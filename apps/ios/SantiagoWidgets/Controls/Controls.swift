@@ -7,7 +7,11 @@ import WidgetKit
 struct SearchControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "app.omniroute.santiago.control.search") {
-            ControlWidgetButton(action: SearchIntent()) { Label { Text(verbatim: OutsideStore.shared.state.words.search) } icon: { Image(systemName: "magnifyingglass") } }
+            ControlWidgetButton(action: SearchIntent()) {
+                Label { Text(verbatim: OutsideStore.shared.state.words.search) } icon: {
+                    Image(systemName: "magnifyingglass")
+                }
+            }
         }
         .displayName("Search")
         .description("Opens the search of Santiago.")
@@ -17,7 +21,11 @@ struct SearchControl: ControlWidget {
 struct TripHomeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "app.omniroute.santiago.control.home") {
-            ControlWidgetButton(action: TripHomeIntent()) { Label { Text(verbatim: OutsideStore.shared.state.words.tripHome) } icon: { Image(symbol: AppSymbol.house) } }
+            ControlWidgetButton(action: TripHomeIntent()) {
+                Label { Text(verbatim: OutsideStore.shared.state.words.tripHome) } icon: {
+                    Image(symbol: AppSymbol.house)
+                }
+            }
         }
         .displayName("Trip home")
         .description("Plans the trip home from where you are.")
@@ -27,7 +35,9 @@ struct TripHomeControl: ControlWidget {
 struct NearbyDeparturesControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "app.omniroute.santiago.control.departures") {
-            ControlWidgetButton(action: NearbyDeparturesIntent()) { Label { Text(verbatim: OutsideStore.shared.state.words.near) } icon: { Image(systemName: "tram") } }
+            ControlWidgetButton(action: NearbyDeparturesIntent()) {
+                Label { Text(verbatim: OutsideStore.shared.state.words.near) } icon: { Image(systemName: "tram") }
+            }
         }
         .displayName("Departures near you")
         .description("Shows the departures of the stop nearest to you.")

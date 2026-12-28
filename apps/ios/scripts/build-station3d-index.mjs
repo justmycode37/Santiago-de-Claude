@@ -10,7 +10,8 @@ vm.createContext(ctx);
 const run = (file) => vm.runInContext(readFileSync(`data/stations3d/${file}`, 'utf8'), ctx);
 run('index.js');
 run('layouts/index.js');
-const uics = ctx.window.STATION3D_INDEX, models = [];
+const uics = ctx.window.STATION3D_INDEX,
+  models = [];
 for (const key of [...new Set(Object.values(uics))]) {
   run(`${key}.js`);
   const { name, uics: own } = ctx.window.STATION3D[key];

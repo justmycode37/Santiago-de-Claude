@@ -7,9 +7,11 @@ import vm from 'node:vm';
 import { parse } from 'acorn';
 
 const read = (text) => {
-  const code = stripTypeScriptTypes(text), constants = new Map();
+  const code = stripTypeScriptTypes(text),
+    constants = new Map();
   for (const statement of parse(code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
-    for (const one of (statement.declaration ?? statement).declarations ?? []) if (one.id.type === 'Identifier' && one.init) constants.set(one.id.name, one.init);
+    for (const one of (statement.declaration ?? statement).declarations ?? [])
+      if (one.id.type === 'Identifier' && one.init) constants.set(one.id.name, one.init);
   }
   return { code, constants };
 };
@@ -22,7 +24,8 @@ const read = (text) => {
 export function webValue(root, file, name) {
   const { code, constants } = read(fs.readFileSync(path.join(root, file), 'utf8'));
   if (!constants.has(name)) throw new Error(`${file} has no constant ${name}, which the Android build reads`);
-  const taken = [], seen = new Set();
+  const taken = [],
+    seen = new Set();
   const take = (constant) => {
     if (seen.has(constant)) return;
     seen.add(constant);

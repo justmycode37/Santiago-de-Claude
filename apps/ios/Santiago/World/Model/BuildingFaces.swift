@@ -48,7 +48,9 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
     private(set) var count: Int = 0
     private let defaultValue: Value
 
-    init(defaultValue: Value) { self.defaultValue = defaultValue }
+    init(defaultValue: Value) {
+        self.defaultValue = defaultValue
+    }
 
     @inline(__always) private static func mix(_ k: Key, _ shift: UInt64) -> Int {
         Int(k.flatHash &>> shift)
@@ -67,7 +69,7 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
             if gen == 0 {
                 slots.withUnsafeMutableBufferPointer { buf in
                     guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
+                    for i in 0 ..< buf.count { p[i].gen = 0 }
                 }
                 gen = 1
             }
@@ -87,14 +89,14 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
         if newCap <= slots.count {
             var live: [(Key, Value)] = []
             live.reserveCapacity(count)
-            for i in 0..<oldCap where slots[i].gen == oldGen {
+            for i in 0 ..< oldCap where slots[i].gen == oldGen {
                 live.append((slots[i].key, slots[i].val))
             }
             gen &+= 1
             if gen == 0 {
                 slots.withUnsafeMutableBufferPointer { buf in
                     guard let p = buf.baseAddress else { return }
-                    for i in 0..<buf.count { p[i].gen = 0 }
+                    for i in 0 ..< buf.count { p[i].gen = 0 }
                 }
                 gen = 1
             }
@@ -124,7 +126,7 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
             var newCount = 0
             slots.withUnsafeMutableBufferPointer { buf in
                 let p = buf.baseAddress!
-                for i in 0..<oldCap where oldSlots[i].gen == oldGen {
+                for i in 0 ..< oldCap where oldSlots[i].gen == oldGen {
                     let s = oldSlots[i]
                     var idx = Self.mix(s.key, sh)
                     while p[idx].gen == 1 { idx = (idx &+ 1) & m }
@@ -168,7 +170,9 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
         return nil
     }
 
-    @inline(__always) func valueAt(_ slot: Int32) -> Value { slots[Int(slot)].val }
+    @inline(__always) func valueAt(_ slot: Int32) -> Value {
+        slots[Int(slot)].val
+    }
 
     @inline(__always) mutating func set(_ key: Key, _ value: Value) {
         if (count + 1) * 10 >= activeCap * 7 { grow() }
@@ -237,7 +241,12 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
         count &+= 1
     }
 
-    @inline(__always) mutating func updateIfHigherZSlot(_ key: Key, _ i: Int32, _ z: Int32, _ ptsP: UnsafePointer<SIMD3<Int32>>) -> Int32 where Value == Int32 {
+    @inline(__always) mutating func updateIfHigherZSlot(
+        _ key: Key,
+        _ i: Int32,
+        _ z: Int32,
+        _ ptsP: UnsafePointer<SIMD3<Int32>>
+    ) -> Int32 where Value == Int32 {
         var idx = Self.mix(key, shift)
         let g = gen, m = mask
         while slots[idx].gen == g {
@@ -269,7 +278,7 @@ nonisolated struct FlatMap<Key: FlatKey, Value> {
         let g = gen, cap = activeCap
         slots.withUnsafeBufferPointer { buf in
             let p = buf.baseAddress!
-            for i in 0..<cap where p[i].gen == g { body(p[i].key, p[i].val) }
+            for i in 0 ..< cap where p[i].gen == g { body(p[i].key, p[i].val) }
         }
     }
 }
@@ -280,9 +289,15 @@ typealias FlatU64Map<Value> = FlatMap<UInt64, Value>
 nonisolated struct FlatU64Set {
     private var map = FlatMap<UInt64, Void>(defaultValue: ())
     var count: Int { map.count }
-    mutating func reset(minCapacity: Int) { map.reset(minCapacity: minCapacity) }
-    @inline(__always) func contains(_ key: UInt64) -> Bool { map.get(key) != nil }
-    @inline(__always) mutating func insert(_ key: UInt64) -> Bool { map.getOrInsertVal(key, ()).inserted }
+    mutating func reset(minCapacity: Int) {
+        map.reset(minCapacity: minCapacity)
+    }
+    @inline(__always) func contains(_ key: UInt64) -> Bool {
+        map.get(key) != nil
+    }
+    @inline(__always) mutating func insert(_ key: UInt64) -> Bool {
+        map.getOrInsertVal(key, ()).inserted
+    }
 }
 
 /// Reusable scratch buffers shared across all buildings of a cell to eliminate per-building heap churn.
@@ -413,18 +428,22 @@ nonisolated struct BuildingFaces {
 
     @inline(__always) static func key(_ a: Int32, _ b: Int32, _ c: Int32) -> UInt64 {
         let low = min(a, min(b, c)), high = max(a, max(b, c)), mid = a ^ b ^ c ^ low ^ high
-        return UInt64(UInt32(bitPattern: low)) << 42 | UInt64(UInt32(bitPattern: mid)) << 21 | UInt64(UInt32(bitPattern: high))
+        return UInt64(UInt32(bitPattern: low)) << 42 | UInt64(UInt32(bitPattern: mid)) << 21 |
+            UInt64(UInt32(bitPattern: high))
     }
     @inline(__always) private static func pair(_ a: Int32, _ b: Int32) -> UInt64 {
         let lo = a < b ? a : b, hi = a < b ? b : a
         return UInt64(UInt32(bitPattern: lo)) << 32 | UInt64(UInt32(bitPattern: hi))
     }
 
-    @inline(__always) func at(_ i: Int32) -> SIMD3<Float> { SIMD3<Float>(points[Int(i)]) }
+    @inline(__always) func at(_ i: Int32) -> SIMD3<Float> {
+        SIMD3<Float>(points[Int(i)])
+    }
 
     /// Where a face looks at one of its points.
     @inline(__always) func normal(_ face: Int32, at point: Int32) -> SIMD3<Float> {
-        !hasBent ? normals[Int(face)] : bent[UInt64(UInt32(bitPattern: point)) << 32 | UInt64(UInt32(bitPattern: face))] ?? normals[Int(face)]
+        !hasBent ? normals[Int(face)] :
+            bent[UInt64(UInt32(bitPattern: point)) << 32 | UInt64(UInt32(bitPattern: face))] ?? normals[Int(face)]
     }
 
     @inline(__always) private static func hashCell(_ cx: Int32, _ cy: Int32, _ cz: Int32) -> UInt64 {
@@ -471,7 +490,7 @@ nonisolated struct BuildingFaces {
                 scratch.joinBloom.withUnsafeMutableBufferPointer { bloomP in
                     let bloom = bloomP.baseAddress!
                     let bloomR = UnsafePointer(bloom)
-                    for i in 0..<nGiven {
+                    for i in 0 ..< nGiven {
                         let p = gP[i], fi = fP[i]
                         let sx = p.x &+ 40_000, sy = p.y &+ 40_000, sz = p.z &+ 80_000
                         let inPos = (sx | sy | sz) >= 0
@@ -490,40 +509,84 @@ nonisolated struct BuildingFaces {
                             let dxLo: Int32 = rx == 3 ? 0 : -1, dxHi: Int32 = rx == 0 ? 0 : 1
                             let dyLo: Int32 = ry == 3 ? 0 : -1, dyHi: Int32 = ry == 0 ? 0 : 1
                             let dzLo: Int32 = rz == 3 ? 0 : -1, dzHi: Int32 = rz == 0 ? 0 : 1
-                            outerPos: for dx in dxLo...dxHi {
+                            outerPos: for dx in dxLo ... dxHi {
                                 let mdx: Int32 = dx < 0 ? rx &+ 1 : (dx > 0 ? 4 &- rx : 0)
                                 let d2x = mdx &* mdx
                                 let nx = cx &+ dx
                                 if d2x == 9 {
-                                    matched = Self.probeJoinCell(nx, cy, cz, p, fi, nearSq, bloomR, scratch, points, isFoot)
+                                    matched = Self.probeJoinCell(
+                                        nx,
+                                        cy,
+                                        cz,
+                                        p,
+                                        fi,
+                                        nearSq,
+                                        bloomR,
+                                        scratch,
+                                        points,
+                                        isFoot
+                                    )
                                     if matched >= 0 { break outerPos }
                                     continue
                                 }
-                                for dy in dyLo...dyHi {
+                                for dy in dyLo ... dyHi {
                                     let mdy: Int32 = dy < 0 ? ry &+ 1 : (dy > 0 ? 4 &- ry : 0)
                                     let d2xy = d2x &+ mdy &* mdy
                                     if d2xy > 9 { continue }
                                     let ny = cy &+ dy
                                     if d2xy == 9 {
-                                        matched = Self.probeJoinCell(nx, ny, cz, p, fi, nearSq, bloomR, scratch, points, isFoot)
+                                        matched = Self.probeJoinCell(
+                                            nx,
+                                            ny,
+                                            cz,
+                                            p,
+                                            fi,
+                                            nearSq,
+                                            bloomR,
+                                            scratch,
+                                            points,
+                                            isFoot
+                                        )
                                         if matched >= 0 { break outerPos }
                                         continue
                                     }
-                                    for dz in dzLo...dzHi {
+                                    for dz in dzLo ... dzHi {
                                         let mdz: Int32 = dz < 0 ? rz &+ 1 : (dz > 0 ? 4 &- rz : 0)
                                         if d2xy &+ mdz &* mdz > 9 { continue }
-                                        matched = Self.probeJoinCell(nx, ny, cz &+ dz, p, fi, nearSq, bloomR, scratch, points, isFoot)
+                                        matched = Self.probeJoinCell(
+                                            nx,
+                                            ny,
+                                            cz &+ dz,
+                                            p,
+                                            fi,
+                                            nearSq,
+                                            bloomR,
+                                            scratch,
+                                            points,
+                                            isFoot
+                                        )
                                         if matched >= 0 { break outerPos }
                                     }
                                 }
                             }
                         } else {
-                            outerNeg: for dx: Int32 in -1...1 {
+                            outerNeg: for dx: Int32 in -1 ... 1 {
                                 let nx = cx &+ dx
-                                for dy: Int32 in -1...1 {
+                                for dy: Int32 in -1 ... 1 {
                                     let ny = cy &+ dy
-                                    for dz: Int32 in -1...1 {
-                                        matched = Self.probeJoinCell(nx, ny, cz &+ dz, p, fi, nearSq, bloomR, scratch, points, isFoot)
+                                    for dz: Int32 in -1 ... 1 {
+                                        matched = Self.probeJoinCell(
+                                            nx,
+                                            ny,
+                                            cz &+ dz,
+                                            p,
+                                            fi,
+                                            nearSq,
+                                            bloomR,
+                                            scratch,
+                                            points,
+                                            isFoot
+                                        )
                                         if matched >= 0 { break outerNeg }
                                     }
                                 }
@@ -568,13 +631,18 @@ nonisolated struct BuildingFaces {
         points.withUnsafeBufferPointer { ptsP in
             triangles.withUnsafeBufferPointer { trisP in
                 scratch.edgeStarts.withUnsafeMutableBufferPointer { esP in
-                    for i in 0..<count {
+                    for i in 0 ..< count {
                         let t = trisP[i]
-                        let a = SIMD3<Float>(ptsP[Int(t.x)]), b = SIMD3<Float>(ptsP[Int(t.y)]), c = SIMD3<Float>(ptsP[Int(t.z)])
+                        let a = SIMD3<Float>(ptsP[Int(t.x)]), b = SIMD3<Float>(ptsP[Int(t.y)]),
+                            c = SIMD3<Float>(ptsP[Int(t.z)])
                         let n = simd_cross(b - a, c - a)
                         scratch.cross.append(n)
                         scratch.area.append(simd_length(n) * 0.5)
-                        let d2ab = simd_distance_squared(a, b), d2bc = simd_distance_squared(b, c), d2ca = simd_distance_squared(c, a)
+                        let d2ab = simd_distance_squared(a, b), d2bc = simd_distance_squared(b, c),
+                            d2ca = simd_distance_squared(
+                                c,
+                                a
+                            )
                         scratch.longest.append(max(d2ab, max(d2bc, d2ca)).squareRoot())
                         esP[Int(t.x < t.y ? t.x : t.y) + 1] &+= 1
                         esP[Int(t.y < t.z ? t.y : t.z) + 1] &+= 1
@@ -587,7 +655,7 @@ nonisolated struct BuildingFaces {
         // Prefix sum for counting sort buckets
         var sumEdges: Int32 = 0
         scratch.edgeStarts.withUnsafeMutableBufferPointer { esP in
-            for i in 0...numPts {
+            for i in 0 ... numPts {
                 sumEdges &+= esP[i]
                 esP[i] = sumEdges
             }
@@ -612,7 +680,7 @@ nonisolated struct BuildingFaces {
                         efP[lo] = Int32(slot + 1)
                         epP[slot] = (hi << 32) | tri
                     }
-                    for i in 0..<count {
+                    for i in 0 ..< count {
                         let t = trisP[i], ti = UInt64(UInt32(i))
                         putEdge(t.x, t.y, ti)
                         putEdge(t.y, t.z, ti)
@@ -631,7 +699,7 @@ nonisolated struct BuildingFaces {
         points.withUnsafeBufferPointer { ptsP in
             scratch.edgeStarts.withUnsafeBufferPointer { esP in
                 scratch.edgePacked.withUnsafeMutableBufferPointer { epP in
-                    for vLo in 0..<numPts {
+                    for vLo in 0 ..< numPts {
                         let start = Int(esP[vLo]), end = Int(esP[vLo + 1])
                         guard start < end else { continue }
                         if end - start <= 32 {
@@ -649,7 +717,7 @@ nonisolated struct BuildingFaces {
                             }
                         } else {
                             // O(n log n) fallback for high-degree vertices
-                            epP[start..<end].sort()
+                            epP[start ..< end].sort()
                         }
                         let pLo = ptsP[vLo]
                         var from = start
@@ -676,7 +744,13 @@ nonisolated struct BuildingFaces {
                             } else {
                                 let q = ptsP[vHi]
                                 if abs(pLo.x - q.x) < 3 && abs(pLo.y - q.y) < 3 && abs(pLo.z - q.z) > 5 {
-                                    scratch.upright.append((Int32(truncatingIfNeeded: epP[from]), pLo.x, pLo.y, min(pLo.z, q.z), max(pLo.z, q.z)))
+                                    scratch.upright.append((
+                                        Int32(truncatingIfNeeded: epP[from]),
+                                        pLo.x,
+                                        pLo.y,
+                                        min(pLo.z, q.z),
+                                        max(pLo.z, q.z)
+                                    ))
                                 }
                             }
                             from = to
@@ -691,16 +765,20 @@ nonisolated struct BuildingFaces {
         if scratch.adjStarts.count < count + 1 {
             scratch.adjStarts = [Int](repeating: 0, count: count + 1)
         } else {
-            scratch.adjStarts.withUnsafeMutableBufferPointer { _ = memset($0.baseAddress!, 0, (count + 1) * MemoryLayout<Int>.stride) }
+            scratch.adjStarts.withUnsafeMutableBufferPointer { _ = memset(
+                $0.baseAddress!,
+                0,
+                (count + 1) * MemoryLayout<Int>.stride
+            ) }
         }
         scratch.besideA.withUnsafeBufferPointer { baP in
             scratch.besideB.withUnsafeBufferPointer { bbP in
                 scratch.adjStarts.withUnsafeMutableBufferPointer { asP in
-                    for i in 0..<besideCount {
+                    for i in 0 ..< besideCount {
                         asP[Int(baP[i]) + 1] += 1
                         asP[Int(bbP[i]) + 1] += 1
                     }
-                    for i in 0..<count { asP[i + 1] += asP[i] }
+                    for i in 0 ..< count { asP[i + 1] += asP[i] }
                 }
             }
         }
@@ -715,7 +793,7 @@ nonisolated struct BuildingFaces {
             scratch.besideB.withUnsafeBufferPointer { bbP in
                 scratch.adjFill.withUnsafeMutableBufferPointer { afP in
                     scratch.adjNext.withUnsafeMutableBufferPointer { anP in
-                        for i in 0..<besideCount {
+                        for i in 0 ..< besideCount {
                             let a = Int(baP[i]), b = Int(bbP[i])
                             let pa = afP[a]; afP[a] = pa + 1; anP[pa] = Int32(b)
                             let pb = afP[b]; afP[b] = pb + 1; anP[pb] = Int32(a)
@@ -728,7 +806,7 @@ nonisolated struct BuildingFaces {
         // Sort seeds by (area descending, index ascending) using packed UInt64 keys
         scratch.seeds.removeAll(keepingCapacity: true); scratch.seeds.reserveCapacity(count)
         scratch.area.withUnsafeBufferPointer { areaP in
-            for i in 0..<count {
+            for i in 0 ..< count {
                 // IEEE-754 non-negative float bits preserve order; invert index so descending sort breaks ties by smaller index
                 let key = (UInt64(areaP[i].bitPattern) << 32) | UInt64(0xFFFF_FFFF &- UInt32(i))
                 scratch.seeds.append(key)
@@ -795,7 +873,7 @@ nonisolated struct BuildingFaces {
         let n = scratch.sums.count
         normals = [SIMD3<Float>](unsafeUninitializedCapacity: n) { dst, used in
             scratch.sums.withUnsafeBufferPointer { sp in
-                for i in 0..<n {
+                for i in 0 ..< n {
                     let v = sp[i], l = simd_length(v)
                     let u = l > 0 ? v / l : SIMD3<Float>(0, 0, 1)
                     dst[i] = u.z < 0 ? -u : u
@@ -804,16 +882,23 @@ nonisolated struct BuildingFaces {
             used = n
         }
 
-        scratch.lowZ.removeAll(keepingCapacity: true); scratch.lowZ.append(contentsOf: repeatElement(Float.infinity, count: n))
-        scratch.highZ.removeAll(keepingCapacity: true); scratch.highZ.append(contentsOf: repeatElement(-Float.infinity, count: n))
+        scratch.lowZ.removeAll(keepingCapacity: true); scratch.lowZ.append(contentsOf: repeatElement(
+            Float.infinity,
+            count: n
+        ))
+        scratch.highZ.removeAll(keepingCapacity: true); scratch.highZ.append(contentsOf: repeatElement(
+            -Float.infinity,
+            count: n
+        ))
         points.withUnsafeBufferPointer { ptsP in
             triangles.withUnsafeBufferPointer { trisP in
                 faces.withUnsafeBufferPointer { facesP in
                     scratch.lowZ.withUnsafeMutableBufferPointer { loP in
                         scratch.highZ.withUnsafeMutableBufferPointer { hiP in
-                            for i in 0..<count {
+                            for i in 0 ..< count {
                                 let t = trisP[i], f = Int(facesP[i])
-                                let z0 = Float(ptsP[Int(t.x)].z), z1 = Float(ptsP[Int(t.y)].z), z2 = Float(ptsP[Int(t.z)].z)
+                                let z0 = Float(ptsP[Int(t.x)].z), z1 = Float(ptsP[Int(t.y)].z),
+                                    z2 = Float(ptsP[Int(t.z)].z)
                                 let lo = min(z0, min(z1, z2)), hi = max(z0, max(z1, z2))
                                 if lo < loP[f] { loP[f] = lo }
                                 if hi > hiP[f] { hiP[f] = hi }
@@ -825,7 +910,7 @@ nonisolated struct BuildingFaces {
         }
 
         scratch.isWall.removeAll(keepingCapacity: true); scratch.isWall.reserveCapacity(n)
-        for f in 0..<n {
+        for f in 0 ..< n {
             scratch.isWall.append(abs(normals[f].z) < 0.25 && scratch.highZ[f] - scratch.lowZ[f] > Self.step)
         }
 
@@ -834,7 +919,7 @@ nonisolated struct BuildingFaces {
         if scratch.upright.count > 1 {
             scratch.upright.sort { ($0.x, $0.y, $0.of, $0.low) < ($1.x, $1.y, $1.of, $1.low) }
             let uCount = scratch.upright.count
-            for i in 0..<uCount {
+            for i in 0 ..< uCount {
                 let a = scratch.upright[i], fa = faces[Int(a.of)]
                 var j = i + 1
                 while j < uCount {
@@ -853,7 +938,7 @@ nonisolated struct BuildingFaces {
             scratch.besideA.withUnsafeBufferPointer { baP in
                 scratch.besideB.withUnsafeBufferPointer { bbP in
                     scratch.besideLong.withUnsafeBufferPointer { blP in
-                        for i in 0..<besideCount {
+                        for i in 0 ..< besideCount {
                             let fa = facesP[Int(baP[i])], fb = facesP[Int(bbP[i])]
                             if fa != fb { scratch.borders.addFloat(Self.pair(fa, fb), blP[i]) }
                         }
@@ -862,11 +947,13 @@ nonisolated struct BuildingFaces {
             }
         }
 
-        @inline(__always) func wide(_ f: Int) -> Float { scratch.areas[f] / max(scratch.long[f], 1) }
+        @inline(__always) func wide(_ f: Int) -> Float {
+            scratch.areas[f] / max(scratch.long[f], 1)
+        }
 
         // Walls and roofs that look nearly the same way have one tone, wherever on the building they are.
         scratch.tones.removeAll(keepingCapacity: true)
-        for f in 0..<n {
+        for f in 0 ..< n {
             let nf = normals[f]
             var matched = -1
             for t in scratch.tones {
@@ -881,7 +968,7 @@ nonisolated struct BuildingFaces {
         scratch.isStrip.removeAll(keepingCapacity: true); scratch.isStrip.reserveCapacity(n)
         scratch.isSmall.removeAll(keepingCapacity: true); scratch.isSmall.reserveCapacity(n)
         var anySmallOrStrip = false
-        for f in 0..<n {
+        for f in 0 ..< n {
             let w = wide(f)
             let strip = w < Self.strip.wide
             let small = scratch.areas[f] < Self.small.area || w < Self.small.wide
@@ -902,15 +989,17 @@ nonisolated struct BuildingFaces {
                 scratch.bestArea = [Float](repeating: 0, count: n)
                 scratch.bestFrom = [Int32](repeating: -1, count: n)
             }
-            for _ in 0..<3 {
+            for _ in 0 ..< 3 {
                 var hasAny = false
-                for f in 0..<n where scratch.isSmall[f] || scratch.isStrip[f] { hasAny = true; break }
+                for f in 0 ..< n where scratch.isSmall[f] || scratch.isStrip[f] { hasAny = true; break }
                 if !hasAny { break }
                 scratch.bestTouched.removeAll(keepingCapacity: true)
 
                 @inline(__always) func consider(_ s: Int, _ g: Int, _ l: Float) {
                     guard scratch.areas[s] > 0 && !scratch.isSmall[g] else { return }
-                    guard scratch.isSmall[s] || (scratch.isStrip[s] && scratch.givenAreas[s] * Self.strip.of < scratch.areas[g]) else { return }
+                    guard scratch
+                        .isSmall[s] || (scratch.isStrip[s] && scratch.givenAreas[s] * Self.strip.of < scratch.areas[g])
+                    else { return }
                     guard !scratch.isWall[s] || scratch.isWall[g] else { return }
                     let isRoof: Int8 = (!scratch.isWall[s] && normals[g].z > 0.25) ? 1 : 0
                     let ga = scratch.areas[g]
@@ -950,7 +1039,7 @@ nonisolated struct BuildingFaces {
 
         // (a low step that touches nothing: the tone of the building's largest roof)
         var largestRoof = -1, largestRoofArea: Float = 0
-        for f in 0..<n where scratch.areas[f] > 0 && normals[f].z > 0.25 {
+        for f in 0 ..< n where scratch.areas[f] > 0 && normals[f].z > 0.25 {
             if largestRoof < 0 || scratch.areas[f] > largestRoofArea {
                 largestRoof = f
                 largestRoofArea = scratch.areas[f]
@@ -958,7 +1047,7 @@ nonisolated struct BuildingFaces {
         }
         if largestRoof >= 0 {
             let rn = normals[largestRoof]
-            for f in 0..<n where scratch.areas[f] > 0 && !scratch.isWall[f] && normals[f].z < 0.25 {
+            for f in 0 ..< n where scratch.areas[f] > 0 && !scratch.isWall[f] && normals[f].z < 0.25 {
                 normals[f] = rn
                 scratch.areas[f] = 0
             }
@@ -982,7 +1071,8 @@ nonisolated struct BuildingFaces {
             let a = Int(k >> 32), b = Int(k & 0xffff_ffff)
             let d = abs(simd_dot(normals[a], normals[b]))
             let across = d > Self.slight.cosine ? Self.slight.wide : Self.bend.wide
-            guard d > Self.bend.cosine && d < 0.9999 && scratch.areas[a] > 0 && scratch.areas[b] > 0 && wide(a) < across && wide(b) < across else { continue }
+            guard d > Self.bend.cosine && d < 0.9999 && scratch.areas[a] > 0 && scratch
+                .areas[b] > 0 && wide(a) < across && wide(b) < across else { continue }
             if !hasSoft {
                 hasSoft = true
                 if scratch.softHead.count < n {
@@ -1028,7 +1118,7 @@ nonisolated struct BuildingFaces {
         triangles.withUnsafeBufferPointer { trisP in
             faces.withUnsafeBufferPointer { facesP in
                 scratch.softHead.withUnsafeBufferPointer { shP in
-                    for i in 0..<count {
+                    for i in 0 ..< count {
                         let f = facesP[i]
                         if shP[Int(f)] >= 0 {
                             let t = trisP[i]
@@ -1093,14 +1183,19 @@ nonisolated struct BuildingFaces {
         computeWaySums(list, onlyRoofs: false, indoors: nil, scratch: scratch)
         var out: [UInt64: SIMD3<Float>] = [:]
         out.reserveCapacity(scratch.waySumKeys.count)
-        for i in 0..<scratch.waySumKeys.count {
+        for i in 0 ..< scratch.waySumKeys.count {
             out[scratch.waySumKeys[i]] = scratch.waySumVals[i]
         }
         return out
     }
 
     /// Fast path for `BuildingMesh`: computes `way` bytes ONLY for non-indoors roof faces and ONLY for unique `(point, face)` keys.
-    func waysRoofBytes(_ list: [(corners: SIMD3<Int32>, face: Int32)], indoors: [Bool], bent: Bool, scratch: BuildingFacesScratch) {
+    func waysRoofBytes(
+        _ list: [(corners: SIMD3<Int32>, face: Int32)],
+        indoors: [Bool],
+        bent: Bool,
+        scratch: BuildingFacesScratch
+    ) {
         let useBent = bent && hasBent
         computeWaySums(list, onlyRoofs: !useBent, indoors: indoors, scratch: scratch)
         let n = scratch.waySumKeys.count
@@ -1127,12 +1222,16 @@ nonisolated struct BuildingFaces {
                         scratch.wayFaceU.withUnsafeMutableBufferPointer { uP in
                             scratch.wayFaceV.withUnsafeMutableBufferPointer { fvP in
                                 scratch.wayFaceGen.withUnsafeMutableBufferPointer { gP in
-                                    for i in 0..<n {
+                                    for i in 0 ..< n {
                                         let key = kP[i]
                                         let f = Int(key & 0xffff_ffff)
                                         if gP[f] != curG {
                                             let nn = simd_normalize((normP[f] * 127).rounded(.toNearestOrAwayFromZero))
-                                            let u = simd_normalize(abs(nn.z) < 0.9 ? SIMD3(-nn.y, nn.x, 0) : SIMD3(0, -nn.z, nn.y))
+                                            let u = simd_normalize(abs(nn.z) < 0.9 ? SIMD3(-nn.y, nn.x, 0) : SIMD3(
+                                                0,
+                                                -nn.z,
+                                                nn.y
+                                            ))
                                             uP[f] = u
                                             fvP[f] = simd_cross(nn, u)
                                             gP[f] = curG
@@ -1140,7 +1239,9 @@ nonisolated struct BuildingFaces {
                                         let out = vP[i]
                                         let x = simd_dot(out, uP[f]), y = simd_dot(out, fvP[f])
                                         let b: UInt8 = x * x + y * y > 0.1
-                                            ? UInt8(clamping: Int((atan2(y, x) / (2 * .pi) * 254 + 254).rounded()) % 254)
+                                            ?
+                                            UInt8(clamping: Int((atan2(y, x) / (2 * .pi) * 254 + 254).rounded()) %
+                                                254)
                                             : 255
                                         scratch.wayByteMap.set(key, b)
                                     }
@@ -1151,7 +1252,7 @@ nonisolated struct BuildingFaces {
                 }
             }
         } else {
-            for i in 0..<n {
+            for i in 0 ..< n {
                 let key = scratch.waySumKeys[i]
                 let pt = Int32(bitPattern: UInt32(key >> 32))
                 let f = Int32(bitPattern: UInt32(key & 0xffff_ffff))
@@ -1161,7 +1262,12 @@ nonisolated struct BuildingFaces {
         }
     }
 
-    private func computeWaySums(_ list: [(corners: SIMD3<Int32>, face: Int32)], onlyRoofs: Bool, indoors: [Bool]?, scratch: BuildingFacesScratch) {
+    private func computeWaySums(
+        _ list: [(corners: SIMD3<Int32>, face: Int32)],
+        onlyRoofs: Bool,
+        indoors: [Bool]?,
+        scratch: BuildingFacesScratch
+    ) {
         scratch.wayEdges.removeAll(keepingCapacity: true)
         scratch.waySumKeys.removeAll(keepingCapacity: true)
         scratch.waySumVals.removeAll(keepingCapacity: true)
@@ -1229,10 +1335,11 @@ nonisolated struct BuildingFaces {
         scratch.waySumMap.reset(minCapacity: max(16, edgeCount))
         points.withUnsafeBufferPointer { ptsP in
             scratch.wayEdges.withUnsafeBufferPointer { eP in
-                for i in 0..<edgeCount {
+                for i in 0 ..< edgeCount {
                     let s = eP[i]
                     if s.times != 1 { continue }
-                    let p = SIMD3<Float>(ptsP[Int(s.a)]), d = SIMD3<Float>(ptsP[Int(s.b)]) - p, v = SIMD3<Float>(ptsP[Int(s.c)]) - p
+                    let p = SIMD3<Float>(ptsP[Int(s.a)]), d = SIMD3<Float>(ptsP[Int(s.b)]) - p,
+                        v = SIMD3<Float>(ptsP[Int(s.c)]) - p
                     let l = simd_length_squared(d)
                     let outVec: SIMD3<Float>
                     if l > 0 {
@@ -1266,7 +1373,11 @@ nonisolated struct BuildingFaces {
     @inline(__always) static func way(_ out: SIMD3<Float>?, _ normal: SIMD3<Float>) -> UInt8 {
         guard let out else { return 255 }
         let n = simd_normalize((normal * 127).rounded(.toNearestOrAwayFromZero))
-        let u = simd_normalize(abs(n.z) < 0.9 ? SIMD3(-n.y, n.x, 0) : SIMD3(0, -n.z, n.y)), v = simd_cross(n, u), x = simd_dot(out, u), y = simd_dot(out, v)
+        let u = simd_normalize(abs(n.z) < 0.9 ? SIMD3(-n.y, n.x, 0) : SIMD3(0, -n.z, n.y)), v = simd_cross(n, u),
+            x = simd_dot(
+                out,
+                u
+            ), y = simd_dot(out, v)
         // (a small face has another one's direction: what lies across that is no way out)
         guard x * x + y * y > 0.1 else { return 255 }
         return UInt8(clamping: Int((atan2(y, x) / (2 * .pi) * 254 + 254).rounded()) % 254)
@@ -1281,7 +1392,7 @@ nonisolated struct BuildingFaces {
     func coarser(_ grid: Int32) -> [(corners: SIMD3<Int32>, face: Int32)] {
         let scratch = BuildingFacesScratch()
         if coarserInto(grid, scratch: scratch) {
-            return (0..<triangles.count).map { (triangles[$0], faces[$0]) }
+            return (0 ..< triangles.count).map { (triangles[$0], faces[$0]) }
         }
         return scratch.coarserOut
     }
@@ -1311,7 +1422,7 @@ nonisolated struct BuildingFaces {
         points.withUnsafeBufferPointer { ptsP in
             let ptsBase = ptsP.baseAddress!
             isFoot.withUnsafeBufferPointer { footP in
-                for i in 0..<nPts {
+                for i in 0 ..< nPts {
                     let p = ptsBase[i]
                     let z: Int32 = footP[i] ? 0 : divGrid(p.z &+ 80_000) &+ 1
                     let h = UInt64(UInt32(bitPattern: divGrid(p.x &+ 40_000))) << 42
@@ -1328,14 +1439,14 @@ nonisolated struct BuildingFaces {
         scratch.coarserSeen.reset(minCapacity: nTris)
         scratch.coarserOut.removeAll(keepingCapacity: true); scratch.coarserOut.reserveCapacity(nTris)
         scratch.coarserSlots.withUnsafeBufferPointer { sP in
-            for i in 0..<nPts {
+            for i in 0 ..< nPts {
                 scratch.coarserInstead.append(scratch.coarserStand.valueAt(sP[i]))
             }
         }
         scratch.coarserInstead.withUnsafeBufferPointer { insP in
             triangles.withUnsafeBufferPointer { trisP in
                 faces.withUnsafeBufferPointer { facesP in
-                    for i in 0..<nTris {
+                    for i in 0 ..< nTris {
                         let t = trisP[i]
                         let a = insP[Int(t.x)], b = insP[Int(t.y)], c = insP[Int(t.z)]
                         if a != b && b != c && a != c && scratch.coarserSeen.insert(Self.key(a, b, c)) {

@@ -14,7 +14,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private fun JSONArray.rows() = List(length()) { getJSONArray(it) }
+
 private fun String.bytes() = Base64.getDecoder().decode(this)
+
 private fun String.floats(): FloatArray {
     val buffer = ByteBuffer.wrap(bytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
     return FloatArray(buffer.remaining()).also { buffer.get(it) }
@@ -59,27 +61,35 @@ internal class PhotoProjection(pca: JSONObject) {
 
 private val bundled = Regex("^t:([a-f0-9]{16}):")
 private val pano = Regex("/derivat\\w*/(\\w\\w)/(\\w\\w)/(\\w\\w)/(\\w\\w)/([\\w-]+)/")
+
 internal data class PhotoCredit(val ref: String, val author: String, val licence: String) {
     val localThumbnail = bundled.find(ref)?.let { "public/stop-images/thumbs/" + it.groupValues[1] + ".webp" }
-    val source: String? get() {
-        val original = ref.replaceFirst(bundled, "")
-        return when {
-            original.startsWith("c:") -> original.drop(2).split('/').getOrNull(2)?.let {
-                "https://commons.wikimedia.org/wiki/File:$it"
+    val source: String?
+        get() {
+            val original = ref.replaceFirst(bundled, "")
+            return when {
+                original.startsWith("c:") ->
+                    original.drop(2).split('/').getOrNull(2)?.let {
+                        "https://commons.wikimedia.org/wiki/File:$it"
+                    }
+                original.startsWith("p:") ->
+                    pano.find(original)?.groupValues?.let {
+                        "https://api.panoramax.xyz/#focus=pic&pic=" + it[1] + it[2] + it[3] + it[4] + "-" + it[5]
+                    }
+                original.startsWith("m:") -> "https://www.mapillary.com/app/?pKey=" + original.drop(2)
+                else -> null
             }
-            original.startsWith("p:") -> pano.find(original)?.groupValues?.let {
-                "https://api.panoramax.xyz/#focus=pic&pic=" + it[1] + it[2] + it[3] + it[4] + "-" + it[5]
-            }
-            original.startsWith("m:") -> "https://www.mapillary.com/app/?pKey=" + original.drop(2)
-            else -> null
         }
-    }
 }
 
 internal class PhotoReference(
-    val credit: PhotoCredit, private val heading: Float?, private val geotag: Boolean, private val embedding: ByteArray,
+    val credit: PhotoCredit,
+    private val heading: Float?,
+    private val geotag: Boolean,
+    private val embedding: ByteArray,
 ) {
     private val norm = sqrt(embedding.sumOf { it.toInt() * it }.toFloat()).coerceAtLeast(1f)
+
     fun score(query: FloatArray, direction: Float?): Float {
         if (query.size != embedding.size) return -1f
         var dot = 0f
@@ -90,14 +100,19 @@ internal class PhotoReference(
 }
 
 internal data class EdgeServices(val edge: Int?, val lines: Set<String>, val destinations: List<String>)
+
 internal data class References(val images: List<PhotoReference>, val services: List<EdgeServices>)
 
 /** Read only the JSON payload of the packaged stop-image tiles. No scripts or camera requests. */
 internal class StopReferences(private val asset: (String) -> ByteArray) {
-    private fun script(name: String) = JSONObject(String(asset("public/stop-images/$name"), Charsets.UTF_8)
-        .substringAfter('=').trim().removeSuffix(";"))
+    private fun script(name: String) =
+        JSONObject(
+            String(asset("public/stop-images/$name"), Charsets.UTF_8).substringAfter('=').trim().removeSuffix(";"),
+        )
+
     private val index = script("index.js")
-    private val packs = index.getJSONArray("packs").let { input -> List(input.length()) { input.getString(it) }.toSet() }
+    private val packs =
+        index.getJSONArray("packs").let { input -> List(input.length()) { input.getString(it) }.toSet() }
     private val size = index.getDouble("tile")
     val projection by lazy { PhotoProjection(script("pca.js")) }
     private val tiles = linkedMapOf<String, JSONObject>()
@@ -106,10 +121,16 @@ internal class StopReferences(private val asset: (String) -> ByteArray) {
     private fun tile(a: Int, b: Int): JSONObject? {
         val key = a.toString() + "_" + b
         if (!index.getJSONObject("tiles").has(key)) return null
-        tiles[key]?.let { return it }
-        val pack = (0..8).asSequence().map { level ->
-            level.toString() + "_" + (a shr level) + "_" + (b shr level)
-        }.firstOrNull { it in packs } ?: return null
+        tiles[key]?.let {
+            return it
+        }
+        val pack =
+            (0..8)
+                .asSequence()
+                .map { level ->
+                    level.toString() + "_" + (a shr level) + "_" + (b shr level)
+                }
+                .firstOrNull { it in packs } ?: return null
         val script = String(asset("public/stop-images/p/$pack.js"), Charsets.UTF_8)
         val start = script.indexOf("STOP_IMAGES_TILE(\"$key\",")
         if (start < 0) return null
@@ -124,20 +145,26 @@ internal class StopReferences(private val asset: (String) -> ByteArray) {
 
     fun lookup(stop: Place): References {
         val uic = uicOf(stop.id) ?: return References(emptyList(), emptyList())
-        decoded[uic]?.let { return it }
+        decoded[uic]?.let {
+            return it
+        }
         val a = floor(stop.pos.lat / size).toInt()
         val b = floor(stop.pos.lon / size).toInt()
         val data = tile(a, b)
-        val images = data?.optJSONObject("s")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
-            val credit = PhotoCredit(row.getString(4), row.getString(5), row.getString(6))
-            val heading = if (row.isNull(3)) null else row.getDouble(3).toFloat()
-            PhotoReference(credit, heading, row.getString(1) == "geo", row.getString(7).bytes())
-        }
-        val services = data?.optJSONObject("d")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
-            EdgeServices(if (row.isNull(0)) null else row.getInt(0),
-                row.getString(1).split(' ').map(::lineKey).filter { it.isNotBlank() }.toSet(),
-                row.optString(2).split('|').filter { it.isNotBlank() })
-        }
+        val images =
+            data?.optJSONObject("s")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
+                val credit = PhotoCredit(row.getString(4), row.getString(5), row.getString(6))
+                val heading = if (row.isNull(3)) null else row.getDouble(3).toFloat()
+                PhotoReference(credit, heading, row.getString(1) == "geo", row.getString(7).bytes())
+            }
+        val services =
+            data?.optJSONObject("d")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
+                EdgeServices(
+                    if (row.isNull(0)) null else row.getInt(0),
+                    row.getString(1).split(' ').map(::lineKey).filter { it.isNotBlank() }.toSet(),
+                    row.optString(2).split('|').filter { it.isNotBlank() },
+                )
+            }
         if (decoded.size >= 32) decoded.remove(decoded.keys.first())
         return References(images, services).also { decoded[uic] = it }
     }
@@ -152,12 +179,19 @@ internal class PhotoVotes {
 
     fun select(candidates: Map<Place, References>, query: FloatArray, heading: Float?, still: Boolean): PhotoMatch? {
         val counts = candidates.values.flatMap { it.images }.groupingBy { it.credit.ref }.eachCount()
-        val ranked = candidates.mapNotNull { (stop, refs) ->
-            refs.images.filter { counts[it.credit.ref] == 1 }.map { item ->
-                PhotoMatch(stop, item.credit, item.score(query, heading))
-            }.maxByOrNull { it.score }
-        }.sortedByDescending { it.score }
-        val best = ranked.firstOrNull()?.takeIf { it.score >= .6f && it.score - (ranked.getOrNull(1)?.score ?: 0f) >= .05f }
+        val ranked =
+            candidates
+                .mapNotNull { (stop, refs) ->
+                    refs.images
+                        .filter { counts[it.credit.ref] == 1 }
+                        .map { item ->
+                            PhotoMatch(stop, item.credit, item.score(query, heading))
+                        }
+                        .maxByOrNull { it.score }
+                }
+                .sortedByDescending { it.score }
+        val best =
+            ranked.firstOrNull()?.takeIf { it.score >= .6f && it.score - (ranked.getOrNull(1)?.score ?: 0f) >= .05f }
         streak = if (best == null) 0 else if (best.place.id == previous) streak + 1 else 1
         previous = best?.place?.id
         return best?.takeIf { still || streak >= 3 }

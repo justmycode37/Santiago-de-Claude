@@ -13,7 +13,13 @@ nonisolated struct LevelRails: Sendable {
     init(_ lines: [(line: [XY], up: Double, floor: Int)]) {
         rails = lines.compactMap { l in
             guard let a = l.line.first, l.line.count > 1 else { return nil }
-            return Rail(line: l.line, low: l.line.reduce(a, simd_min) - Self.beside, high: l.line.reduce(a, simd_max) + Self.beside, up: l.up, floor: l.floor)
+            return Rail(
+                line: l.line,
+                low: l.line.reduce(a, simd_min) - Self.beside,
+                high: l.line.reduce(a, simd_max) + Self.beside,
+                up: l.up,
+                floor: l.floor
+            )
         }
     }
 
@@ -23,9 +29,11 @@ nonisolated struct LevelRails: Sendable {
     /// The track a vehicle is on: the nearest, and of two one above the other the one nearer to its height.
     func rail(at p: XY, sea: Double) -> (floor: Int, up: Double)? {
         var best: (cost: Double, floor: Int, up: Double)?
-        for r in rails where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && abs(sea - r.up) < Self.over {
+        for r in rails
+            where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && abs(sea - r.up) < Self.over
+        {
             var away = Double.infinity
-            for i in 1..<r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
+            for i in 1 ..< r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
             let cost = away + abs(sea - r.up) / 2
             if away < Self.beside, cost < best?.cost ?? .infinity { best = (cost, r.floor, r.up) }
         }
@@ -36,7 +44,7 @@ nonisolated struct LevelRails: Sendable {
     func floor(at p: XY, where isOn: (Int) -> Bool) -> Int? {
         var best: (away: Double, floor: Int)?
         for r in rails where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && isOn(r.floor) {
-            for i in 1..<r.line.count {
+            for i in 1 ..< r.line.count {
                 let away = Plane.distance(p, r.line[i - 1], r.line[i])
                 if away < min(Self.beside, best?.away ?? .infinity) { best = (away, r.floor) }
             }
@@ -63,7 +71,8 @@ nonisolated struct LevelSight {
     func sees(_ c: CLLocationCoordinate2D, isUnder: Bool) -> Bool {
         let p = scene.frame.metres(c)
         guard scene.mesh.floors[floor].field.contains(p) else { return true }
-        return scene.rails.floor(at: p) { (scene.levels[$0].id < 0) == isUnder }.map { $0 == floor } ?? (!isUnder && scene.levels[floor].id == 0)
+        return scene.rails.floor(at: p) { (scene.levels[$0].id < 0) == isUnder }
+            .map { $0 == floor } ?? (!isUnder && scene.levels[floor].id == 0)
     }
 
     /// Whether what stands on the land there has to go: the land is open there, or it is between the eye and the level.
@@ -83,11 +92,14 @@ nonisolated struct LevelSight {
     /// The parts of a vehicle that are seen, each on its rails.
     func seen(_ parts: [Traffic.Coach], round zero: LocalFrame) -> [Traffic.Coach] {
         let field = scene.mesh.floors[floor].field
-        func at(_ v: SIMD3<Float>) -> SIMD2<Double> { scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y)))) }
+        func at(_ v: SIMD3<Float>) -> SIMD2<Double> {
+            scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y))))
+        }
         var out: [Traffic.Coach] = []
         for c in parts {
             let p = at((c.rear + c.front) / 2)
-            guard field.contains(p) else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
+            guard field.contains(p)
+            else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
             guard !c.isBar else { continue }
             var on = c
             on.flags |= Traffic.Coach.clear

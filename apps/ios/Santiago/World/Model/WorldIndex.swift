@@ -23,7 +23,10 @@ nonisolated final class WorldIndex: Sendable {
         init?(_ raw: [UInt8]) {
             guard raw.count >= 16 else { return nil }
             func u32(_ byteOffset: Int) -> UInt32 {
-                raw.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: byteOffset, as: UInt32.self)) }
+                raw
+                    .withUnsafeBytes {
+                        UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: byteOffset, as: UInt32.self))
+                    }
             }
             let x0 = Int(u32(0)), y0 = Int(u32(4)), w = Int(u32(8)), h = Int(u32(12))
             guard w > 0, h > 0, w <= 1024, h <= 1024 else { return nil }
@@ -33,19 +36,19 @@ nonisolated final class WorldIndex: Sendable {
             let offsetsBytes = offsetsCount * 4
             let headerEnd = 16 + flagsBytes + offsetsBytes
             guard raw.count >= headerEnd else { return nil }
-            let flags = (0..<buckets).map { u32(16 + $0 * 4) }
-            let offsets = (0..<offsetsCount).map { u32(16 + flagsBytes + $0 * 4) }
+            let flags = (0 ..< buckets).map { u32(16 + $0 * 4) }
+            let offsets = (0 ..< offsetsCount).map { u32(16 + flagsBytes + $0 * 4) }
             let totalRects = Int(offsets[offsetsCount - 1])
             guard raw.count == headerEnd + totalRects * 16 else { return nil }
-            var rects = (0..<(totalRects * 4)).map { u32(headerEnd + $0 * 4) }
+            var rects = (0 ..< (totalRects * 4)).map { u32(headerEnd + $0 * 4) }
             var prefixMaxEndY = [UInt32](repeating: 0, count: totalRects)
-            for slot in 0..<(offsetsCount - 1) {
+            for slot in 0 ..< (offsetsCount - 1) {
                 let from = Int(offsets[slot]), to = Int(offsets[slot + 1])
                 guard from < to else { continue }
                 if to - from > 1 {
                     var slice: [(UInt32, UInt32, UInt32, UInt32)] = []
                     slice.reserveCapacity(to - from)
-                    for i in from..<to {
+                    for i in from ..< to {
                         let o = i * 4
                         slice.append((rects[o], rects[o + 1], rects[o + 2], rects[o + 3]))
                     }
@@ -56,17 +59,26 @@ nonisolated final class WorldIndex: Sendable {
                     }
                 }
                 var bestEndY: UInt32 = 0
-                for i in from..<to {
+                for i in from ..< to {
                     bestEndY = max(bestEndY, rects[i * 4 + 3])
                     prefixMaxEndY[i] = bestEndY
                 }
             }
-            (self.x0, self.y0, self.w, self.h, self.flags, self.offsets, self.rects, self.prefixMaxEndY) = (x0, y0, w, h, flags, offsets, rects, prefixMaxEndY)
+            (self.x0, self.y0, self.w, self.h, self.flags, self.offsets, self.rects, self.prefixMaxEndY) = (
+                x0,
+                y0,
+                w,
+                h,
+                flags,
+                offsets,
+                rects,
+                prefixMaxEndY
+            )
         }
 
         func contains(_ k: TileKey) -> Bool {
             let level = Int(k.level)
-            guard (10...18).contains(level), k.x >= 0, k.y >= 0 else { return false }
+            guard (10 ... 18).contains(level), k.x >= 0, k.y >= 0 else { return false }
             let shift = level - 10
             let bx = Int(k.x) >> shift - x0, by = Int(k.y) >> shift - y0
             guard bx >= 0, bx < w, by >= 0, by < h else { return false }
@@ -120,12 +132,13 @@ nonisolated final class WorldIndex: Sendable {
         let count = Int(u32(8))
         guard count > 0, count <= 32, data.count >= 16 + count * 24 else { return nil }
         var map: [Kind: Section] = [:]
-        for i in 0..<count {
+        for i in 0 ..< count {
             let o = 16 + i * 24
             guard let kind = Kind(rawValue: u32(o)) else { continue }
-            let tag = Int(u32(o + 4)), level = Int(u32(o + 8)), rawSize = Int(u32(o + 12)), at = Int(u32(o + 16)), packed = Int(u32(o + 20))
+            let tag = Int(u32(o + 4)), level = Int(u32(o + 8)), rawSize = Int(u32(o + 12)), at = Int(u32(o + 16)),
+                packed = Int(u32(o + 20))
             guard rawSize > 0, rawSize <= 16 << 20, at >= 16 + count * 24, at + packed <= data.count else { return nil }
-            map[kind] = Section(kind: kind, tag: tag, level: level, rawSize: rawSize, range: at..<at + packed)
+            map[kind] = Section(kind: kind, tag: tag, level: level, rawSize: rawSize, range: at ..< at + packed)
         }
         (self.data, self.sections) = (data, map)
     }
@@ -144,7 +157,9 @@ nonisolated final class WorldIndex: Sendable {
         }
     }
 
-    private func warmInBackground() { _ = sharedWarmTask() }
+    private func warmInBackground() {
+        _ = sharedWarmTask()
+    }
 
     private func warmSync() {
         cache.withLock { $0.warmRuns += 1 }
@@ -175,7 +190,14 @@ nonisolated final class WorldIndex: Sendable {
         let decoded = data.withUnsafeBytes { all in
             out.withUnsafeMutableBufferPointer { dst in
                 guard let src = all.baseAddress, let to = dst.baseAddress else { return 0 }
-                return compression_decode_buffer(to, s.rawSize, src.assumingMemoryBound(to: UInt8.self) + s.range.lowerBound, s.range.count, nil, COMPRESSION_ZLIB)
+                return compression_decode_buffer(
+                    to,
+                    s.rawSize,
+                    src.assumingMemoryBound(to: UInt8.self) + s.range.lowerBound,
+                    s.range.count,
+                    nil,
+                    COMPRESSION_ZLIB
+                )
             }
         }
         return decoded == s.rawSize ? out : nil
@@ -244,7 +266,8 @@ nonisolated final class WorldIndex: Sendable {
     static let app: WorldIndex? = {
         let idx = (Bundle.main.url(forResource: "world-index", withExtension: "bin", subdirectory: "Data/Map")
             ?? Bundle.main.url(forResource: "world-index", withExtension: "bin")
-            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/world-index.bin") })
+            ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            .map { URL(filePath: $0 + "/Map/world-index.bin") })
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(WorldIndex.init)
         idx?.warmInBackground()
         return idx

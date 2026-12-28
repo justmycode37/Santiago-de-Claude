@@ -72,12 +72,14 @@ nonisolated enum TrainFormation {
     static func sectorList(_ s: String?) -> [String] {
         let t = (s ?? "").uppercased().filter { !$0.isWhitespace }
         if t.isEmpty || t == "N/A" { return [] }
-        func code(_ c: Character) -> UInt8? { c.asciiValue.flatMap { (65...90).contains($0) ? $0 : nil } }
+        func code(_ c: Character) -> UInt8? {
+            c.asciiValue.flatMap { (65 ... 90).contains($0) ? $0 : nil }
+        }
         var out = Set<String>()
         for part in t.split(separator: ",") {
             let chars = Array(part)
             if chars.count == 3, chars[1] == "-" || chars[1] == "–", let a = code(chars[0]), let b = code(chars[2]) {
-                for c in min(a, b)...max(a, b) { out.insert(String(UnicodeScalar(c))) }
+                for c in min(a, b) ... max(a, b) { out.insert(String(UnicodeScalar(c))) }
             } else {
                 for ch in chars where code(ch) != nil { out.insert(String(ch)) }
             }
@@ -87,8 +89,15 @@ nonisolated enum TrainFormation {
 
     /// The short codes of the service ("1", "2", "FA", "LK" …).
     private static let short: [String: (TrainCoach.Kind, TrainCoach.Classes?)] = [
-        "1": (.coach, .first), "2": (.coach, .second), "12": (.coach, .both), "FA": (.coach, .second), "K": (.other, nil), "CC": (.sleeper, .second),
-        "WL": (.sleeper, nil), "WR": (.restaurant, nil), "W1": (.restaurant, .first), "W2": (.restaurant, .second), "LK": (.loco, nil), "D": (.luggage, nil),
+        "1": (.coach, .first), "2": (.coach, .second), "12": (.coach, .both), "FA": (.coach, .second), "K": (
+            .other,
+            nil
+        ), "CC": (.sleeper, .second),
+        "WL": (.sleeper, nil), "WR": (.restaurant, nil), "W1": (.restaurant, .first), "W2": (.restaurant, .second),
+        "LK": (
+            .loco,
+            nil
+        ), "D": (.luggage, nil),
     ]
 
     private static func kindAndClasses(_ v: Kante_V1_FormationVehicle) -> (TrainCoach.Kind, TrainCoach.Classes?) {
@@ -103,21 +112,30 @@ nonisolated enum TrainFormation {
         return (kind, classes(first: v.seatsFirst > 0, second: v.seatsSecond > 0))
     }
 
-    static func classes(first: Bool, second: Bool) -> TrainCoach.Classes? { first && second ? .both : first ? .first : second ? .second : nil }
+    static func classes(first: Bool, second: Bool) -> TrainCoach
+        .Classes?
+    {
+        first && second ? .both : first ? .first : second ? .second : nil
+    }
 
     private static func finish(_ list: [TrainCoach], toUic: String?) -> [TrainCoach]? {
         if list.isEmpty { return nil }
         var out = list
         // a formation that lists its coaches only where it starts and ends says nothing about where you get off
-        if toUic != nil && !out.contains(where: { $0.reaches == true }) { for i in out.indices { out[i].reaches = nil } }
+        if toUic != nil && !out
+            .contains(where: { $0.reaches == true }) { for i in out.indices { out[i].reaches = nil } }
         return out.enumerated().sorted { ($0.element.pos, $0.offset) < ($1.element.pos, $1.offset) }.map(\.element)
     }
 
     /// The coaches standing at stop `uic`, in the formation's order; nil when the formation does not have this stop.
     /// `toUic`: where you get off (a coach that does not stop there is marked); `arriving`: the coaches arriving count.
-    static func coaches(_ formation: Kante_V1_Formation?, at uic: String, toUic: String? = nil, arriving: Bool = false) -> [TrainCoach]? {
+    static func coaches(_ formation: Kante_V1_Formation?, at uic: String, toUic: String? = nil,
+                        arriving: Bool = false) -> [TrainCoach]?
+    {
         guard let formation else { return nil }
-        func here(_ s: String) -> Bool { !s.isEmpty && s == uic }
+        func here(_ s: String) -> Bool {
+            !s.isEmpty && s == uic
+        }
         let goals = formation.stops.first { here($0.uic) }?.goals ?? []
         var order: [String: Int] = [:]
         for (i, s) in formation.stops.enumerated() { order[s.uic] = i }
@@ -134,19 +152,29 @@ nonisolated enum TrainFormation {
             return Cand(v: v, sectors: at.sectors, ends: here(v.toUic), starts: here(v.fromUic))
         }
         // a railcar's coaches may all carry the number of the whole unit: those are told apart by type and turn
-        func part(_ v: Kante_V1_FormationVehicle) -> String { "\(v.evn)|\(v.fromUic)|\(v.toUic)" }
+        func part(_ v: Kante_V1_FormationVehicle) -> String {
+            "\(v.evn)|\(v.fromUic)|\(v.toUic)"
+        }
         var places: [String: Set<UInt32>] = [:]
         for v in formation.vehicles where !v.evn.isEmpty { places[part(v), default: []].insert(v.position) }
-        let units = Set(places.filter { $0.value.count > 1 }.map { String($0.key.split(separator: "|", omittingEmptySubsequences: false)[0]) })
+        let units = Set(places.filter { $0.value.count > 1 }.map { String($0.key.split(
+            separator: "|",
+            omittingEmptySubsequences: false
+        )[0]) })
         func identity(_ v: Kante_V1_FormationVehicle) -> String {
             if v.evn.isEmpty { return !v.shortKind.isEmpty && v.number > 0 ? "no:\(v.number)" : "" }
             guard units.contains(v.evn) else { return v.evn }
-            let same = formation.vehicles.filter { part($0) == part(v) && $0.typeCode == v.typeCode }.map(\.position).sorted()
+            let same = formation.vehicles.filter { part($0) == part(v) && $0.typeCode == v.typeCode }.map(\.position)
+                .sorted()
             let n = same.firstIndex(of: v.position) ?? 0
             return "\(v.evn)/\(v.typeCode)\(n > 0 ? "#\(n)" : "")"
         }
-        func turnsHere(_ c: Cand) -> Bool { arriving ? c.starts : c.ends }
-        func first(_ c: Cand) -> Bool { arriving ? c.ends : c.starts }
+        func turnsHere(_ c: Cand) -> Bool {
+            arriving ? c.starts : c.ends
+        }
+        func first(_ c: Cand) -> Bool {
+            arriving ? c.ends : c.starts
+        }
         let staying = cands.contains { !turnsHere($0) } ? cands.filter { !turnsHere($0) } : cands
         var seen = Set<String>()
         var out: [TrainCoach] = []
@@ -165,7 +193,8 @@ nonisolated enum TrainFormation {
                 bike: v.bike || v.bikePlatform || v.bikeHooks > 0,
                 stroller: v.stroller, family: v.family, business: v.business, lowFloor: v.lowFloor,
                 goesTo: goal.flatMap { $0.destination.isEmpty ? nil : $0.destination },
-                reaches: toUic.map { u in v.stops.contains { !$0.uic.isEmpty && $0.uic == u } && within(v, u) }))
+                reaches: toUic.map { u in v.stops.contains { !$0.uic.isEmpty && $0.uic == u } && within(v, u) }
+            ))
         }
         return finish(out, toUic: toUic)
     }
@@ -183,7 +212,8 @@ nonisolated enum TrainFormation {
             var offers: [String]?
             var closed: Bool?
         }
-        struct Destination: Decodable, Sendable { var id: LooseString?; var name: String?; var fromPosition: Int?; var toPosition: Int? }
+        struct Destination: Decodable,
+            Sendable { var id: LooseString?; var name: String?; var fromPosition: Int?; var toPosition: Int? }
         var station: Station?
         var coaches: [Coach]?
         var destinations: [Destination]?
@@ -191,31 +221,62 @@ nonisolated enum TrainFormation {
     struct TripAnswer: Decodable, Sendable { var status: String?; var availableFrom: String?; var stops: [TripStop]? }
 
     static func coaches(trip stops: [TripStop]?, at uic: String, toUic: String? = nil) -> [TrainCoach]? {
-        func at(_ u: String) -> TripStop? { stops?.first { $0.station != nil && $0.station?.id?.value == u } }
+        func at(_ u: String) -> TripStop? {
+            stops?.first { $0.station != nil && $0.station?.id?.value == u }
+        }
         guard let here = at(uic), let list = here.coaches, !list.isEmpty else { return nil }
         func identity(_ c: TripStop.Coach, _ u: String) -> String {
             if let n = c.number?.value, !n.isEmpty { return "no:\(n)" }
             return "pos:\(c.position.map(String.init) ?? "")@\(u)"
         }
         let goals = here.destinations ?? []
-        let there = toUic.flatMap { u in at(u)?.coaches.map { cs in Set(cs.filter { $0.type != "parked" }.map { identity($0, u) }) } }
-        let kinds: [String: TrainCoach.Kind] = ["coach": .coach, "family": .coach, "restaurant": .restaurant, "couchette": .sleeper, "sleeper": .sleeper,
-                                                "baggage": .luggage, "locomotive": .loco]
+        let there = toUic
+            .flatMap { u in at(u)?.coaches.map { cs in Set(cs.filter { $0.type != "parked" }.map { identity(
+                $0,
+                u
+            ) }) } }
+        let kinds: [String: TrainCoach.Kind] = [
+            "coach": .coach,
+            "family": .coach,
+            "restaurant": .restaurant,
+            "couchette": .sleeper,
+            "sleeper": .sleeper,
+            "baggage": .luggage,
+            "locomotive": .loco
+        ]
         return finish(list.enumerated().map { idx, c in
-            let pos = c.position.flatMap { $0 == 0 ? nil : $0 } ?? idx + 1, offers = Set(c.offers ?? []), cls = Set(c.classes ?? []), type = c.type ?? ""
+            let pos = c.position.flatMap { $0 == 0 ? nil : $0 } ?? idx + 1, offers = Set(c.offers ?? []),
+                cls = Set(c.classes ?? []), type = c.type ?? ""
             let kind = !cls.isEmpty || !(type == "coach" || type == "family") ? kinds[type] ?? .other : .other
-            let goal = goals.count > 1 ? goals.first { ($0.fromPosition ?? 0) <= pos && pos <= ($0.toPosition ?? 0) } : nil
+            let goal = goals.count > 1 ? goals
+                .first { ($0.fromPosition ?? 0) <= pos && pos <= ($0.toPosition ?? 0) } : nil
             let id = identity(c, uic), number = c.number.flatMap { Int($0.value) }
             let reaches: Bool?
             if let toUic, let g = goal?.id?.value, g == toUic { reaches = true }
-            else if let toUic, let there { reaches = there.contains(identity(c, toUic)) ? true : id.hasPrefix("pos:") ? (goals.count > 1 ? nil : true) : false }
-            else { reaches = nil }
-            return TrainCoach(id: id, pos: pos, number: number.flatMap { $0 > 0 ? $0 : nil }, sectors: sectorList(c.sector),
-                              classes: classes(first: cls.contains(1), second: cls.contains(2)), kind: kind, length: kind == .loco ? 18.5 : 26.5,
-                              closed: c.closed == true || type == "parked", wheelchair: offers.contains("wheelchair"),
-                              bike: offers.contains("bicycle") || offers.contains("bicycleReservation"), stroller: offers.contains("stroller"),
-                              family: type == "family" || offers.contains("family"), business: offers.contains("business"),
-                              lowFloor: offers.contains("lowFloor"), goesTo: goal?.name, reaches: reaches)
+            else if let toUic,
+                    let there
+            {
+                reaches = there.contains(identity(c, toUic)) ? true : id
+                    .hasPrefix("pos:") ? (goals.count > 1 ? nil : true) : false
+            } else { reaches = nil }
+            return TrainCoach(
+                id: id,
+                pos: pos,
+                number: number.flatMap { $0 > 0 ? $0 : nil },
+                sectors: sectorList(c.sector),
+                classes: classes(first: cls.contains(1), second: cls.contains(2)),
+                kind: kind,
+                length: kind == .loco ? 18.5 : 26.5,
+                closed: c.closed == true || type == "parked",
+                wheelchair: offers.contains("wheelchair"),
+                bike: offers.contains("bicycle") || offers.contains("bicycleReservation"),
+                stroller: offers.contains("stroller"),
+                family: type == "family" || offers.contains("family"),
+                business: offers.contains("business"),
+                lowFloor: offers.contains("lowFloor"),
+                goesTo: goal?.name,
+                reaches: reaches
+            )
         }, toUic: toUic)
     }
 
@@ -223,10 +284,18 @@ nonisolated enum TrainFormation {
 
     /// The coaches to get on (indices): open, with seats, in the part of the train that stops where you get off, of
     /// your class, with a wheelchair space when you need one.
-    static func coachesFor(_ coaches: [TrainCoach], travelClass: Int, wheelchair: Bool) -> (picks: [Int], missing: PickMissing?) {
-        var pool = coaches.indices.filter { !coaches[$0].closed && coaches[$0].hasSeats && !coaches[$0].sectors.isEmpty }
+    static func coachesFor(_ coaches: [TrainCoach], travelClass: Int,
+                           wheelchair: Bool) -> (picks: [Int], missing: PickMissing?)
+    {
+        var pool = coaches.indices
+            .filter { !coaches[$0].closed && coaches[$0].hasSeats && !coaches[$0].sectors.isEmpty }
         if pool.contains(where: { coaches[$0].reaches == true }) { pool = pool.filter { coaches[$0].reaches == true } }
-        else if coaches.contains(where: { $0.reaches == false }) || Set(coaches.compactMap(\.goesTo)).count > 1 { return ([], .portion) }
+        else if coaches.contains(where: { $0.reaches == false }) || Set(coaches.compactMap(\.goesTo))
+            .count > 1
+        { return (
+            [],
+            .portion
+        ) }
         pool = pool.filter { i in
             let c = coaches[i]
             return c.classes == .both || c.classes?.rawValue == travelClass || (travelClass == 2 && c.declassed)
@@ -244,6 +313,7 @@ nonisolated enum TrainFormation {
     static func sectionSectors(_ coaches: [TrainCoach]) -> [String] {
         if coaches.contains(where: { $0.sectors.isEmpty }) { return [] }
         let other = Set(coaches.filter { $0.reaches != true }.flatMap(\.sectors))
-        return Set(coaches.filter { $0.reaches == true && !$0.closed && $0.hasSeats }.flatMap(\.sectors)).subtracting(other).sorted()
+        return Set(coaches.filter { $0.reaches == true && !$0.closed && $0.hasSeats }.flatMap(\.sectors))
+            .subtracting(other).sorted()
     }
 }

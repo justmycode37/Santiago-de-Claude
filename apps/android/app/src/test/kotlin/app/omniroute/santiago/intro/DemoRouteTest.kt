@@ -5,12 +5,12 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.Mode
 import kante.v1.WalkKind
+import kotlin.math.abs
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.hypot
 
 class DemoRouteTest {
     private fun dist(a: P, b: P) = hypot(a.x - b.x, a.y - b.y)
@@ -41,8 +41,8 @@ class DemoRouteTest {
         assertEquals(P(5.0, 10.0), p.at(15.0))
         assertEquals(P(10.0, 10.0), p.at(99.0))
         assertEquals(P(0.0, 0.0), p.at(-3.0))
-        assertEquals(0.0, p.bearing(2.0), 1e-9)          // north
-        assertEquals(90.0, p.bearing(18.0), 1e-9)        // east
+        assertEquals(0.0, p.bearing(2.0), 1e-9) // north
+        assertEquals(90.0, p.bearing(18.0), 1e-9) // east
         assertEquals(12.0, p.nearest(P(2.0, 11.0)), 1e-9)
     }
 
@@ -104,8 +104,11 @@ class DemoRouteTest {
         assertFalse(s.frame(s.endAt - 1).arrived)
         assertEquals(DemoCard.Done, s.frame(s.endAt + 5000).card)
         // the cards, in the order the app tells them
-        val cards = generateSequence(0.0) { it + 50 }.takeWhile { it <= s.endAt + 100 }.map { s.frame(it).card }
-            .fold(emptyList<DemoCard>()) { seen, c -> if (seen.lastOrNull() == c) seen else seen + c }
+        val cards =
+            generateSequence(0.0) { it + 50 }
+                .takeWhile { it <= s.endAt + 100 }
+                .map { s.frame(it).card }
+                .fold(emptyList<DemoCard>()) { seen, c -> if (seen.lastOrNull() == c) seen else seen + c }
         assertEquals(DemoCard.entries.toList(), cards)
     }
 
@@ -159,7 +162,7 @@ class DemoRouteTest {
         c.advance(50.0)
         assertEquals(600.0, c.ms, 1e-9)
         c.fast = false
-        c.advance(10_000.0)                       // the app was away: no skipping ahead
+        c.advance(10_000.0) // the app was away: no skipping ahead
         assertEquals(900.0, c.ms, 1e-9)
         c.advance(-5.0)
         c.advance(Double.NaN)

@@ -23,10 +23,23 @@ struct ExploreListScreen: View {
     var body: some View {
         List {
             // (while one searches the results are what counts)
-            if query.isEmpty, list != .skiDay, let photo = gallery.photos.ofKind([list.photoKind], AppClock.now, turn: 1, missing: gallery.shelf.missing) {
-                PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 26, style: .continuous)).plain()
+            if query.isEmpty, list != .skiDay, let photo = gallery.photos.ofKind(
+                [list.photoKind],
+                AppClock.now,
+                turn: 1,
+                missing: gallery.shelf.missing
+            ) {
+                PhotoPoster(photo: photo) { EmptyView() }.aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(
+                    cornerRadius: 26,
+                    style: .continuous
+                )).plain()
             }
-            if list == .skiDay, query.isEmpty { Text("Where to go up, when to leave, the last way home").foregroundStyle(.secondary).wholeText().plain() }
+            if list == .skiDay,
+               query
+                   .isEmpty
+            {
+                Text("Where to go up, when to leave, the last way home").foregroundStyle(.secondary).wholeText().plain()
+            }
             if list == .hikes || list == .trips {
                 Button { isBarrierFree = !free } label: { Text("Barrier-free") }
                     .buttonStyle(.chip(on: free))
@@ -41,7 +54,8 @@ struct ExploreListScreen: View {
                     }
                 } header: { heading("Your hikes") }
             }
-            if query.isEmpty, !best.isEmpty { Section { ForEach(best, content: row) } header: { heading("Worth a day") } }
+            if query.isEmpty,
+               !best.isEmpty { Section { ForEach(best, content: row) } header: { heading("Worth a day") } }
             if !rows.isEmpty {
                 Section { ForEach(rows, content: row) } header: { heading("Nearest first") } footer: { footer }
             }
@@ -51,7 +65,10 @@ struct ExploreListScreen: View {
         .scrollDismissesKeyboard(.immediately)
         .softEdges()
         .overlay {
-            if isReady, rows.isEmpty { if query.isEmpty { ContentUnavailableView("Nothing here", systemImage: "magnifyingglass") } else { ContentUnavailableView.search(text: query) } }
+            if isReady, rows.isEmpty { if query.isEmpty { ContentUnavailableView(
+                "Nothing here",
+                systemImage: "magnifyingglass"
+            ) } else { ContentUnavailableView.search(text: query) } }
         }
         .navigationTitle(Text(list.title))
         // (small: under a page without a bar a large one lies over the search field, now and then)
@@ -59,17 +76,25 @@ struct ExploreListScreen: View {
         .toolbar {
             // (the first in the map's sheet has nothing to go back to)
             if page == .map, app.mapPath.first == .explore(list) {
-                ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.paths[.map].removeAll { $0 == .explore(list) } } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close", systemImage: "xmark") { app.paths[.map].removeAll { $0 == .explore(list) } }
+                }
             }
             if list == .hikes {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
+                    Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }
+                        .tint(.primary).accessibilityLabel("On the map")
                 }
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(list.prompt))
         .task { await gallery.load(); gallery.retry() }
-        .task(id: Question(query: query, isBarrierFree: free, isActive: scene == .active, day: SwissTime.calendar.startOfDay(for: AppClock.now))) { await fill() }
+        .task(id: Question(
+            query: query,
+            isBarrierFree: free,
+            isActive: scene == .active,
+            day: SwissTime.calendar.startOfDay(for: AppClock.now)
+        )) { await fill() }
         .onChange(of: isOn) { _, isOn in if !isOn { dismiss() } } // (its add-on was switched off meanwhile)
     }
 
@@ -86,7 +111,7 @@ struct ExploreListScreen: View {
 
     private func fill() async {
         #if DEBUG
-        if let fixed = ExploreScenes.standIn { (rows, isReady) = (fixed, true); return }
+            if let fixed = ExploreScenes.standIn { (rows, isReady) = (fixed, true); return }
         #endif
         let data = await ExploreData.bundled.value
         let found = await ExploreRow.find(list, in: data, query: query, isBarrierFree: free, here: SportPoint(app.here))
@@ -98,12 +123,19 @@ struct ExploreListScreen: View {
 
     private func heading(_ title: LocalizedStringKey) -> some View {
         // (the colour itself: `.secondary` of a header, grey already, is too pale to read)
-        Text(title).font(.subheadline).foregroundStyle(Color.secondary).textCase(nil).listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
+        Text(title).font(.subheadline).foregroundStyle(Color.secondary).textCase(nil).listRowInsets(EdgeInsets(
+            top: 12,
+            leading: 20,
+            bottom: 4,
+            trailing: 20
+        ))
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if list == .hikes, let note = ExploreText.snow(AppClock.now) { Text(verbatim: note).font(.footnote).foregroundStyle(.secondary).wholeText() }
+            if list == .hikes,
+               let note = ExploreText
+                   .snow(AppClock.now) { Text(verbatim: note).font(.footnote).foregroundStyle(.secondary).wholeText() }
             OutdoorAttribution(text: list == .hikes ? Wanderland.attribution : ExploreText.attribution)
             PhotoCredits()
         }
@@ -123,7 +155,8 @@ struct ExploreListScreen: View {
             PhotoPoster(photo: pick.photo, next: pick.next, tone: pick.tone) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).font(.title3.bold()).lineLimit(3)
-                    let about = [r.line, r.km.map(ExploreText.distance) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                    let about = [r.line, r.km.map(ExploreText.distance) ?? ""].filter { !$0.isEmpty }
+                        .joined(separator: " · ")
                     if !about.isEmpty { PartsText(NumberUnit.tied(about)).font(.subheadline).monospacedDigit() }
                     if pick.isExample { Text("Example photo").font(.caption) }
                 }
@@ -140,7 +173,12 @@ struct ExploreListScreen: View {
         .buttonStyle(PressFade())
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(Text(verbatim: [r.title, r.line, r.km.map(ExploreText.away) ?? "", pick.isExample ? String(localized: "The photo is an example.") : ""].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [
+            r.title,
+            r.line,
+            r.km.map(ExploreText.away) ?? "",
+            pick.isExample ? String(localized: "The photo is an example.") : ""
+        ].filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityAction { open(r) }
         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
         .listRowBackground(Color.clear)
@@ -149,17 +187,26 @@ struct ExploreListScreen: View {
 
     private func line(_ r: ExploreRow, _ pick: ExplorePhotos.Pick?) -> some View {
         Button { open(r) } label: {
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+            let layout = typeSize
+                .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) :
+                AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if let pick, pick.isOfPlace, !typeSize.isAccessibilitySize { PhotoPoster(photo: pick.photo) { EmptyView() }.frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 12, style: .continuous)) }
+                if let pick, pick.isOfPlace,
+                   !typeSize.isAccessibilitySize
+                { PhotoPoster(photo: pick.photo) { EmptyView() }.frame(
+                    width: 56,
+                    height: 56
+                ).clipShape(.rect(cornerRadius: 12, style: .continuous)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).foregroundStyle(.primary)
-                    if !r.line.isEmpty { PartsText(NumberUnit.tied(r.line)).font(.subheadline).foregroundStyle(.secondary) }
+                    if !r.line
+                        .isEmpty { PartsText(NumberUnit.tied(r.line)).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let km = r.km {
-                    Text(verbatim: ExploreText.distance(km)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().accessibilityLabel(Text(verbatim: ExploreText.away(km)))
+                    Text(verbatim: ExploreText.distance(km)).font(.subheadline).foregroundStyle(.secondary)
+                        .monospacedDigit().accessibilityLabel(Text(verbatim: ExploreText.away(km)))
                 }
             }
             .padding(.vertical, 6)
@@ -189,7 +236,11 @@ struct PhotoCredits: View {
 
     var body: some View {
         Button { app.openSettings(at: .acknowledgement(Acknowledgement.photos)) } label: {
-            Text("Photo credits").font(.caption2).underline().foregroundStyle(Color.secondary).frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            Text("Photo credits").font(.caption2).underline().foregroundStyle(Color.secondary).frame(
+                minWidth: 44,
+                minHeight: 44,
+                alignment: .leading
+            ).contentShape(Rectangle())
         }
         .buttonStyle(.words)
     }
@@ -197,7 +248,10 @@ struct PhotoCredits: View {
 
 private extension View {
     /// Not a row: no line, no ground.
-    func plain() -> some View { listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear) }
+    func plain() -> some View {
+        listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
 }
 
 extension ExploreList {

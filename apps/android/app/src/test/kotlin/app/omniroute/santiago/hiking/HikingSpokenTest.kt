@@ -1,12 +1,12 @@
 package app.omniroute.santiago.hiking
 
 import app.omniroute.santiago.kante.lat
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 class HikingSpokenTest {
 
@@ -64,8 +64,15 @@ class HikingSpokenTest {
     @Test
     fun trailTextHasEveryLanguageAndKeepsItsPlaceholder() {
         fun lookup(key: String, lang: String) = app.omniroute.santiago.i18n.NativeOfflineDictionary.words(lang)[key]
-        for (key in listOf("Trail start", "Trail end", "To start", "Not available", "Delete “{1}” from this device?",
-                "Height profile: drag or swipe up and down to move along the trail")) {
+        for (key in
+            listOf(
+                "Trail start",
+                "Trail end",
+                "To start",
+                "Not available",
+                "Delete “{1}” from this device?",
+                "Height profile: drag or swipe up and down to move along the trail",
+            )) {
             for (lang in listOf("de", "fr", "it")) {
                 val text = lookup(key, lang)
                 assertNotNull("$key / $lang", text)
@@ -81,11 +88,12 @@ class HikingSpokenTest {
     @Test
     fun pointAtFractionWalksTheTrailByDistance() {
         // a short leg then a long leg: the middle of the length is in the long leg, not at the middle point
-        val pts = listOf(
-            HikePoint(lon = 7.000, lat = 46.0, ele = 500.0),
-            HikePoint(lon = 7.001, lat = 46.0, ele = 510.0),
-            HikePoint(lon = 7.011, lat = 46.0, ele = 610.0),
-        )
+        val pts =
+            listOf(
+                HikePoint(lon = 7.000, lat = 46.0, ele = 500.0),
+                HikePoint(lon = 7.001, lat = 46.0, ele = 510.0),
+                HikePoint(lon = 7.011, lat = 46.0, ele = 610.0),
+            )
         assertEquals(pts.first(), pointAtFraction(pts, 0.0))
         assertEquals(pts.last(), pointAtFraction(pts, 1.0))
         val mid = pointAtFraction(pts, 0.5)!!

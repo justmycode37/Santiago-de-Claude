@@ -10,11 +10,20 @@ final class Station3DLoaderTests: XCTestCase {
         nonisolated(unsafe) static var mime = "application/javascript"
         nonisolated(unsafe) static var status = 200
         nonisolated(unsafe) static var requests = 0
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
         override func startLoading() {
             Stub.requests += 1
-            let r = HTTPURLResponse(url: request.url!, statusCode: Stub.status, httpVersion: nil, headerFields: ["Content-Type": Stub.mime])!
+            let r = HTTPURLResponse(
+                url: request.url!,
+                statusCode: Stub.status,
+                httpVersion: nil,
+                headerFields: ["Content-Type": Stub.mime]
+            )!
             client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Stub.body)
             client?.urlProtocolDidFinishLoading(self)
@@ -25,7 +34,10 @@ final class Station3DLoaderTests: XCTestCase {
     private var dir: URL!
     private var loader: Station3DLoader!
     /// The made-up station, renamed to a key the catalogue knows.
-    private let bern = Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: #""key":"bern""#).utf8)
+    private let bern = Data(Station3DFixture.script.replacingOccurrences(
+        of: #""key":"_fixture""#,
+        with: #""key":"bern""#
+    ).utf8)
     private let portal = Data(#"<html><script>var cfg = {"portal": true};</script></html>"#.utf8)
 
     override func setUp() {
@@ -39,7 +51,9 @@ final class Station3DLoaderTests: XCTestCase {
         Stub.mime = "application/javascript"
     }
 
-    override func tearDown() { try? FileManager.default.removeItem(at: dir) }
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: dir)
+    }
 
     func testABadCachedFileIsReplaced() async throws {
         try portal.write(to: dir.appendingPathComponent("bern.js"))
@@ -60,13 +74,19 @@ final class Station3DLoaderTests: XCTestCase {
     private func old(_ name: String, days: Double, _ data: Data) throws {
         var file = dir.appendingPathComponent(name), v = URLResourceValues()
         try data.write(to: file)
-        (v.contentModificationDate, v.contentAccessDate) = (Date(timeIntervalSinceNow: -days * 86400), Date(timeIntervalSinceNow: -days * 86400))
+        (v.contentModificationDate, v.contentAccessDate) = (
+            Date(timeIntervalSinceNow: -days * 86400),
+            Date(timeIntervalSinceNow: -days * 86400)
+        )
         try file.setResourceValues(v)
     }
-    private func there() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() }
+    private func there() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+    }
     /// Days since a file was downloaded.
     private func age(_ name: String) throws -> Double {
-        let v = try URL(fileURLWithPath: dir.appendingPathComponent(name).path).resourceValues(forKeys: [.contentModificationDateKey])
+        let v = try URL(fileURLWithPath: dir.appendingPathComponent(name).path)
+            .resourceValues(forKeys: [.contentModificationDateKey])
         return -(try XCTUnwrap(v.contentModificationDate)).timeIntervalSinceNow / 86400
     }
     private var session: URLSession {
@@ -83,7 +103,9 @@ final class Station3DLoaderTests: XCTestCase {
         _ = try await loader.model("bern")
         XCTAssertEqual(Stub.requests, 0)
         XCTAssertEqual(try age("bern.js"), 5, accuracy: 0.1)
-        Stub.body = Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: #""key":"zurich""#).utf8)
+        Stub
+            .body = Data(Station3DFixture.script
+                .replacingOccurrences(of: #""key":"_fixture""#, with: #""key":"zurich""#).utf8)
         _ = try await Station3DLoader(session: session, directory: dir, limit: size * 14 / 5).model("zurich")
         XCTAssertEqual(try there(), ["bern.js", "zurich.js"])
     }
@@ -130,7 +152,8 @@ final class Station3DLoaderTests: XCTestCase {
 
     /// The made-up station as one of the catalogue's, on disk.
     private func put(_ key: String) throws {
-        try Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: "\"key\":\"\(key)\"").utf8).write(to: dir.appendingPathComponent("\(key).js"))
+        try Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: "\"key\":\"\(key)\"")
+            .utf8).write(to: dir.appendingPathComponent("\(key).js"))
     }
     private func inMemory(_ key: String) async -> Bool {
         // (not on disk any more and nothing for it on the web: what comes was in memory)
@@ -173,20 +196,44 @@ final class Station3DLoaderTests: XCTestCase {
     }
 
     func testAModelWithNumbersNoStationHasIsNotKept() async {
-        for (number, other) in [(#"{"level":0,"kind":"plaza""#, #"{"level":1e19,"kind":"plaza""#), (#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""id":1,"z":6"#, #""id":0,"z":6"#),
-                                ("[0,-34,0]", "[1e10,-34,0]"), ("[0,-34,0]", "[4900,4900,0]"), (#""len":20.88"#, #""len":1e300"#), ("[-60,-50,60,24]", "[-60,-50,60,1e12]"), ("[7.4391,46.9488]", "[7.4391,90]")] {
+        for (number, other) in [
+            (#"{"level":0,"kind":"plaza""#, #"{"level":1e19,"kind":"plaza""#),
+            (#""id":1,"z":6"#, #""id":1,"z":1e18"#),
+            (#""id":1,"z":6"#, #""id":0,"z":6"#),
+            ("[0,-34,0]", "[1e10,-34,0]"),
+            ("[0,-34,0]", "[4900,4900,0]"),
+            (#""len":20.88"#, #""len":1e300"#),
+            ("[-60,-50,60,24]", "[-60,-50,60,1e12]"),
+            ("[7.4391,46.9488]", "[7.4391,90]")
+        ] {
             Stub.body = changed(number, to: other)
-            do { _ = try await loader.model("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
+            do { _ = try await loader.model("bern"); XCTFail(other) } catch { XCTAssertEqual(
+                error as? Station3DLoader.LoadError,
+                .offline,
+                other
+            ) }
             XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path), other)
         }
     }
 
     func testACompanionWithNumbersNoStationHasIsNotKept() async {
-        for (number, other) in [(#""id":1,"z":6"#, #""id":1,"z":1e18"#), (#""width":4}"#, #""width":4,"steps":9223372036854775807}"#), (#""width":4}"#, #""width":1e300}"#),
-                                (#""top":12"#, #""top":1e12"#), (#""xy":[-3,-14]"#, #""xy":[-3,1e11]"#)] {
+        for (number, other) in [
+            (#""id":1,"z":6"#, #""id":1,"z":1e18"#),
+            (#""width":4}"#, #""width":4,"steps":9223372036854775807}"#),
+            (#""width":4}"#, #""width":1e300}"#),
+            (#""top":12"#, #""top":1e12"#),
+            (#""xy":[-3,-14]"#, #""xy":[-3,1e11]"#)
+        ] {
             Stub.body = changed(number, to: other)
-            do { _ = try await loader.solid("bern"); XCTFail(other) } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline, other) }
-            XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.solid.js").path), other)
+            do { _ = try await loader.solid("bern"); XCTFail(other) } catch { XCTAssertEqual(
+                error as? Station3DLoader.LoadError,
+                .offline,
+                other
+            ) }
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.solid.js").path),
+                other
+            )
         }
     }
 
@@ -204,7 +251,10 @@ final class Station3DLoaderTests: XCTestCase {
         let file = dir.appendingPathComponent("bern.js"), most = Station3DLoader.maxBytes
         // (what follows the station in its script is passed over)
         Stub.body = bern + Data(repeating: 0x20, count: most + 1 - bern.count)
-        do { _ = try await loader.model("bern"); XCTFail("too long") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+        do { _ = try await loader.model("bern"); XCTFail("too long") } catch { XCTAssertEqual(
+            error as? Station3DLoader.LoadError,
+            .offline
+        ) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         Stub.body.removeLast()
         let m = try await loader.model("bern")
@@ -214,15 +264,22 @@ final class Station3DLoaderTests: XCTestCase {
 
     func testNoFileIsNoStationAndABrokenServerSaysSo() async {
         Stub.body = portal
-        for (status, want) in [(404, .unknownStation), (500, .download("HTTP 500")), (203, .download("HTTP 203"))] as [(Int, Station3DLoader.LoadError)] {
+        for (status, want) in [(404, .unknownStation), (500, .download("HTTP 500")), (
+            203,
+            .download("HTTP 203")
+        )] as [(Int, Station3DLoader.LoadError)] {
             Stub.status = status
-            do { _ = try await loader.model("bern"); XCTFail("\(status)") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, want) }
+            do { _ = try await loader.model("bern"); XCTFail("\(status)") } catch { XCTAssertEqual(
+                error as? Station3DLoader.LoadError,
+                want
+            ) }
         }
     }
 
     /// A pack with one made-up layout: two levels and the stairs between them.
     private func pack(levels: String = "0,1", stairs: String = "0,1", label: String = "0,5") -> Data {
-        Data(#"{"built":"2026-12-09","stations":{"8500016":{"name":"Test","origin":[7.5,47],"bbox":[-50,-20,50,20],"levels":[\#(levels)],"slabs":[],"tracks":[],"rooms":[],"walls":[],"stairs":[[\#(stairs),[[0,0],[10,0]],"stairs"]],"lifts":[],"labels":[[\#(label),0,"1",""]],"evidence":[]}}}"#.utf8)
+        Data(#"{"built":"2026-12-09","stations":{"8500016":{"name":"Test","origin":[7.5,47],"bbox":[-50,-20,50,20],"levels":[\#(levels)],"slabs":[],"tracks":[],"rooms":[],"walls":[],"stairs":[[\#(stairs),[[0,0],[10,0]],"stairs"]],"lifts":[],"labels":[[\#(label),0,"1",""]],"evidence":[]}}}"#
+            .utf8)
     }
 
     func testALayoutWithLevelsNoStationHasIsNone() throws {
@@ -239,7 +296,10 @@ final class Station3DLoaderTests: XCTestCase {
         let file = dir.appendingPathComponent("layouts-85000.json").path
         for bad in [pack(stairs: "0,1e300"), pack(label: "0,1e12"), pack(levels: "0,0")] {
             Stub.body = bad
-            do { _ = try await loader.model("rail-8500016"); XCTFail("no such station") } catch { XCTAssertEqual(error as? Station3DLoader.LoadError, .offline) }
+            do { _ = try await loader.model("rail-8500016"); XCTFail("no such station") } catch { XCTAssertEqual(
+                error as? Station3DLoader.LoadError,
+                .offline
+            ) }
             XCTAssertFalse(FileManager.default.fileExists(atPath: file))
         }
         Stub.body = pack()
@@ -249,7 +309,7 @@ final class Station3DLoaderTests: XCTestCase {
     }
 
     func testAnotherStationsFileIsNotKept() async {
-        Stub.body = Data(Station3DFixture.script.utf8)   // key "_fixture", asked for "bern"
+        Stub.body = Data(Station3DFixture.script.utf8) // key "_fixture", asked for "bern"
         do { _ = try await loader.model("bern"); XCTFail("the wrong station") } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("bern.js").path))
     }

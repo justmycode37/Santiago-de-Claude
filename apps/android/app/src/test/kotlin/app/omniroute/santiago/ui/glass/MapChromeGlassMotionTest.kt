@@ -75,8 +75,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapChromeGlassMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -110,9 +109,12 @@ class MapChromeGlassMotionTest {
     fun pureGlassMotionGatingRulesCoverEarlyPeekPopoverSettleAndPinRelease() {
         // 1. Settings covers its own part of the window from the first pixel on, and nothing while it is out.
         val peek = SettingsPeekState()
-        fun page() = settingsCover(
-            settingsShownSlide(settingsOpen = false, peek = peek, reducedMotion = false), rootWidth = 400f, rtl = false,
-        )
+        fun page() =
+            settingsCover(
+                settingsShownSlide(settingsOpen = false, peek = peek, reducedMotion = false),
+                rootWidth = 400f,
+                rtl = false,
+            )
         assertNull(page())
 
         // Dragging between Satellite and Maps (reveal == 0) while closed covers nothing
@@ -411,10 +413,10 @@ class MapChromeGlassMotionTest {
                             Box(Modifier.fillMaxSize()) {
                                 PlannerBar(
                                     model = model,
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                                        .fillMaxWidth(),
+                                    modifier =
+                                        Modifier.align(Alignment.TopCenter)
+                                            .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                            .fillMaxWidth(),
                                     pinDrag = controller,
                                 )
                                 PinDragOverlay(controller)
@@ -480,10 +482,10 @@ class MapChromeGlassMotionTest {
                                     model = model,
                                     planExpanded = expanded,
                                     onPlanExpandedChange = { expanded = it },
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                                        .fillMaxWidth(),
+                                    modifier =
+                                        Modifier.align(Alignment.TopCenter)
+                                            .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                            .fillMaxWidth(),
                                 )
                             }
                         }
@@ -552,7 +554,10 @@ class MapChromeGlassMotionTest {
 
     @Test
     fun mapAttributionPlacementAvoidsLayerPopoverAndStatusBarWhilePreservingCredit() {
-        assertTrue(mapAttributionHeightDp(hiking = true, fontScale = 1f) > mapAttributionHeightDp(hiking = false, fontScale = 1f))
+        assertTrue(
+            mapAttributionHeightDp(hiking = true, fontScale = 1f) >
+                mapAttributionHeightDp(hiking = false, fontScale = 1f),
+        )
 
         // Open home map: bottom-start when popover closed, top-start while popover visible (never stripped).
         assertEquals(
@@ -606,7 +611,8 @@ class MapChromeGlassMotionTest {
             ),
         )
 
-        // Full-height portrait sheet (only 12dp sliver below status bar) hides attribution instead of colliding with status bar.
+        // Full-height portrait sheet (only 12dp sliver below status bar) hides attribution instead of colliding with
+        // status bar.
         assertEquals(
             MapAttributionPlacement.Hidden,
             resolveMapAttributionPlacement(
@@ -675,14 +681,16 @@ class MapChromeGlassMotionTest {
             ui.waitForIdle()
 
             ui.onNodeWithText("Map layers").assertIsDisplayed()
-            val attrBounds = ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-            val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
+            val attrBounds =
+                ui.onNodeWithTag(RELOCATED_ATTRIBUTION_TAG, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            val popoverBounds =
+                ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
             ui.onNodeWithText("© swisstopo · © OpenStreetMap").assertIsDisplayed()
             assertTrue(
                 "Relocated attribution (${attrBounds.top}) must sit below top search chrome (${searchBounds.bottom})",

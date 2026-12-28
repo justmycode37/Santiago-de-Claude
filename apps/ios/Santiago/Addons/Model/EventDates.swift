@@ -11,7 +11,10 @@ nonisolated enum EventDates {
     }()
 
     static func iso(_ s: String) -> Date? {
-        (try? Date(s, strategy: .iso8601)) ?? (try? Date(s, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        (try? Date(s, strategy: .iso8601)) ?? (try? Date(
+            s,
+            strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        ))
     }
 
     // MARK: Events with a date and a time
@@ -19,7 +22,8 @@ nonisolated enum EventDates {
     /// The parts of "23 Nov 2026 · 14:00–16:00": the day, when it starts, the rest ("–16:00").
     private static func timed(_ when: String) -> (day: DateComponents, hour: Int, minute: Int, rest: Substring)? {
         guard let m = when.prefixMatch(of: #/(\d{1,2}) ([A-Z][a-z]{2}) (\d{4}) · (\d{1,2}):(\d{2})/#),
-              let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].firstIndex(of: String(m.2)),
+              let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+                  .firstIndex(of: String(m.2)),
               let d = Int(m.1), let y = Int(m.3), let h = Int(m.4), let min = Int(m.5) else { return nil }
         return (DateComponents(year: y, month: month + 1, day: d), h, min, when[m.range.upperBound...])
     }
@@ -28,12 +32,15 @@ nonisolated enum EventDates {
     private static func moment(_ day: DateComponents, _ hour: Int, _ minute: Int) -> Date? {
         var c = day
         (c.hour, c.minute) = (hour, minute)
-        guard hour < 24, minute < 60, let date = calendar.date(from: c), calendar.component(.day, from: date) == day.day else { return nil }
+        guard hour < 24, minute < 60, let date = calendar.date(from: c),
+              calendar.component(.day, from: date) == day.day else { return nil }
         return date
     }
 
     /// The Swiss moment an event starts, where its text says one.
-    static func start(_ when: String) -> Date? { timed(when).flatMap { moment($0.day, $0.hour, $0.minute) } }
+    static func start(_ when: String) -> Date? {
+        timed(when).flatMap { moment($0.day, $0.hour, $0.minute) }
+    }
 
     /// The time it ends, where its text says one: after midnight that is the next day.
     static func finish(_ when: String) -> Date? {
@@ -54,11 +61,15 @@ nonisolated enum EventDates {
     /// The year only where the day could be meant of another one: when it is past, or most of a year away.
     static func text(_ when: String, locale: Locale, now: Date = AppClock.now) -> String {
         guard let start = start(when), over(when) != nil else { return short(when, now: now) }
-        var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).weekday(.abbreviated).day().month(.abbreviated)
+        var day = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: zone).weekday(.abbreviated).day()
+            .month(.abbreviated)
         let away = start.timeIntervalSince(now) / 86400
-        if calendar.component(.year, from: start) != calendar.component(.year, from: now), !(0...300).contains(away) { day = day.year() }
-        let clock = Date.FormatStyle(locale: Locale(identifier: "de_CH"), calendar: calendar, timeZone: zone).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
-        return "\(start.formatted(day)) · \(start.formatted(clock))" + (finish(when).map { "–\($0.formatted(clock))" } ?? "")
+        if calendar.component(.year, from: start) != calendar.component(.year, from: now),
+           !(0 ... 300).contains(away) { day = day.year() }
+        let clock = Date.FormatStyle(locale: Locale(identifier: "de_CH"), calendar: calendar, timeZone: zone)
+            .hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        return "\(start.formatted(day)) · \(start.formatted(clock))" +
+            (finish(when).map { "–\($0.formatted(clock))" } ?? "")
     }
 
     /// Month names and abbreviations in English, German, French and Italian (the events are written in all four).

@@ -1,12 +1,12 @@
 package app.omniroute.santiago.rendering.glass
 
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 class GlassMirrorRimTest {
     private val w = 1080
@@ -19,10 +19,11 @@ class GlassMirrorRimTest {
         msaa: Boolean = false,
         vpW: Int = w,
         vpH: Int = h,
-    ) = GlassPlan().also {
-        it.plan(regions.toList(), 0, 0, vpW, vpH, style, msaa)
-        it.bind(maxOf(it.areaWidth, 1), maxOf(it.areaHeight, 1))
-    }
+    ) =
+        GlassPlan().also {
+            it.plan(regions.toList(), 0, 0, vpW, vpH, style, msaa)
+            it.bind(maxOf(it.areaWidth, 1), maxOf(it.areaHeight, 1))
+        }
 
     /** Mirrors [GlassShaders.COMPOSITE_FRAGMENT]'s viewport-intersected mirrorRim available-reach calculation. */
     private fun mirrorRimAvailCpu(
@@ -48,11 +49,12 @@ class GlassMirrorRimTest {
     private fun vec(p: GlassPlan, k: Int, index: Int) =
         FloatArray(4) { p.composite[(k * GlassPlan.COMPOSITE + index) * 4 + it] }
 
-    private fun linear(hex: Int) = floatArrayOf(
-        GlassOptics.toLinear(((hex shr 16) and 0xFF) / 255f),
-        GlassOptics.toLinear(((hex shr 8) and 0xFF) / 255f),
-        GlassOptics.toLinear((hex and 0xFF) / 255f),
-    )
+    private fun linear(hex: Int) =
+        floatArrayOf(
+            GlassOptics.toLinear(((hex shr 16) and 0xFF) / 255f),
+            GlassOptics.toLinear(((hex shr 8) and 0xFF) / 255f),
+            GlassOptics.toLinear((hex and 0xFF) / 255f),
+        )
 
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
@@ -94,11 +96,24 @@ class GlassMirrorRimTest {
         return out
     }
 
-    @Test fun mirrorStrengthIsEnabledAcrossPresetsAndInvariantToScaling() {
-        for (m in listOf(GlassMaterial.DARK_BAR, GlassMaterial.DARK_SHEET, GlassMaterial.LIGHT_BAR, GlassMaterial.LIGHT_SHEET)) {
+    @Test
+    fun mirrorStrengthIsEnabledAcrossPresetsAndInvariantToScaling() {
+        for (m in
+            listOf(
+                GlassMaterial.DARK_BAR,
+                GlassMaterial.DARK_SHEET,
+                GlassMaterial.LIGHT_BAR,
+                GlassMaterial.LIGHT_SHEET,
+            )) {
             assertEquals(1f, m.mirrorStrength, 0f)
         }
-        for (style in listOf(GlassStyle.DARK, GlassStyle.LIGHT, GlassStyle.CLEAR_DARK, GlassStyle(blurScale = 0f, tintScale = 0f))) {
+        for (style in
+            listOf(
+                GlassStyle.DARK,
+                GlassStyle.LIGHT,
+                GlassStyle.CLEAR_DARK,
+                GlassStyle(blurScale = 0f, tintScale = 0f),
+            )) {
             assertEquals(1f, GlassMaterial.of(GlassKind.BAR, style).mirrorStrength, 0f)
             assertEquals(1f, GlassMaterial.of(GlassKind.CARD, style).mirrorStrength, 0f)
         }
@@ -106,7 +121,8 @@ class GlassMirrorRimTest {
         assertEquals(0f, disabled.mirrorStrength, 0f)
     }
 
-    @Test fun mirrorReachMatchesSpecForBarsAndPillsAndCapsTallCards() {
+    @Test
+    fun mirrorReachMatchesSpecForBarsAndPillsAndCapsTallCards() {
         val bar = GlassRegion(8 * dp, h - 68 * dp, w - 16 * dp, 60 * dp, 30 * dp, dp, GlassKind.BAR)
         val pill = GlassRegion(400f, 800f, 44 * dp, 44 * dp, 22 * dp, dp, GlassKind.PILL)
         val tiny = GlassRegion(400f, 600f, 20f, 12f, 6f, dp, GlassKind.PILL)
@@ -122,7 +138,8 @@ class GlassMirrorRimTest {
         assertEquals(0f, GlassPlan.mirrorReach(165f, dp, 0f), 0f)
     }
 
-    @Test fun retainedPaddedCropsCoverMirrorReachWithoutWholeViewportExpansion() {
+    @Test
+    fun retainedPaddedCropsCoverMirrorReachWithoutWholeViewportExpansion() {
         val pill = GlassRegion(420f, 900f, 44 * dp, 44 * dp, 22 * dp, dp, GlassKind.PILL)
         val frosted = planned(pill, style = GlassStyle.DARK)
         val reach = vec(frosted, 0, GlassPlan.V_SHEEN)[2]
@@ -145,11 +162,17 @@ class GlassMirrorRimTest {
         val edgePlan = planned(flushCard, style = GlassStyle.DARK)
         val cardReach = vec(edgePlan, 0, GlassPlan.V_SHEEN)[2]
         val cardClamp = vec(edgePlan, 0, GlassPlan.V_BLUR_CLAMP)
-        assertTrue(edgePlan.capture[0] >= 0 && edgePlan.capture[1] >= 0 && edgePlan.capture[2] <= w && edgePlan.capture[3] <= h)
+        assertTrue(
+            edgePlan.capture[0] >= 0 &&
+                edgePlan.capture[1] >= 0 &&
+                edgePlan.capture[2] <= w &&
+                edgePlan.capture[3] <= h,
+        )
         assertTrue(cardClamp[1] <= flushCard.top - cardReach)
     }
 
-    @Test fun uniformBackdropCancelsMirrorRimExactly() {
+    @Test
+    fun uniformBackdropCancelsMirrorRimExactly() {
         val bevel = GlassMaterial.DARK_BAR.bevel * dp
         val hair = GlassMaterial.DARK_BAR.hairline * dp
         val depths = floatArrayOf(0f, 1.8f * dp, 5f * dp, 11f * dp, 11.9f * dp)
@@ -163,7 +186,8 @@ class GlassMirrorRimTest {
         }
     }
 
-    @Test fun contrastingEnvironmentReflectsOnRimAndPreservesDarkMixLegibility() {
+    @Test
+    fun contrastingEnvironmentReflectsOnRimAndPreservesDarkMixLegibility() {
         val bevel = GlassMaterial.DARK_BAR.bevel * dp
         val hair = GlassMaterial.DARK_BAR.hairline * dp
         val underDark = linear(0x303830)
@@ -194,7 +218,8 @@ class GlassMirrorRimTest {
         for (c in 0..2) assertEquals(baseDark[c], interior[c], 0f)
     }
 
-    @Test fun shadersEnforceMirrorRimPlacementGammaAndMobileBudgetInvariants() {
+    @Test
+    fun shadersEnforceMirrorRimPlacementGammaAndMobileBudgetInvariants() {
         // With uView 20 vectors, of the 224 every ES 3.0 device gives a fragment shader.
         assertEquals(19, GlassPlan.COMPOSITE)
         assertEquals(19, GlassShaders.COMPOSITE_VECTORS.size)
@@ -227,7 +252,8 @@ class GlassMirrorRimTest {
         assertTrue(blur.contains("max(uv - d, uClamp.xy)"))
     }
 
-    @Test fun oddAndTinyViewportsIntersectMirrorBoundsWithoutOverhangOrInvertedClamp() {
+    @Test
+    fun oddAndTinyViewportsIntersectMirrorBoundsWithoutOverhangOrInvertedClamp() {
         val oddW = 1081
         val oddH = 2401
         val bevel = GlassMaterial.DARK_SHEET.bevel * dp
@@ -247,13 +273,14 @@ class GlassMirrorRimTest {
             assertTrue("Expected raw blur clamp overhang on odd width", blurClamp[2] > oddW.toFloat())
             assertTrue("Expected raw blur clamp overhang on odd height", blurClamp[1] < 0f)
 
-            val flushCases = listOf(
-                floatArrayOf(oddW.toFloat(), 500f, 1f, 0f),      // right edge flush
-                floatArrayOf(500f, 0f, 0f, -1f),                 // top edge flush
-                floatArrayOf(0f, 500f, -1f, 0f),                 // left edge flush
-                floatArrayOf(500f, oddH.toFloat(), 0f, 1f),      // bottom edge flush
-                floatArrayOf(oddW.toFloat(), 0f, 0.70710678f, -0.70710678f), // top-right flush corner
-            )
+            val flushCases =
+                listOf(
+                    floatArrayOf(oddW.toFloat(), 500f, 1f, 0f), // right edge flush
+                    floatArrayOf(500f, 0f, 0f, -1f), // top edge flush
+                    floatArrayOf(0f, 500f, -1f, 0f), // left edge flush
+                    floatArrayOf(500f, oddH.toFloat(), 0f, 1f), // bottom edge flush
+                    floatArrayOf(oddW.toFloat(), 0f, 0.70710678f, -0.70710678f), // top-right flush corner
+                )
             for (c in flushCases) {
                 val avail = mirrorRimAvailCpu(c[0], c[1], c[2], c[3], reach, blurClamp, oddW.toFloat(), oddH.toFloat())
                 assertTrue("Flush edge (${c[0]},${c[1]}) n=(${c[2]},${c[3]}) must not overhang: $avail", avail <= 0f)
@@ -264,14 +291,19 @@ class GlassMirrorRimTest {
 
         // Top-right flush pill at LIVE 420dpi (step=4 overhang): flush edges stay 0, open sides reflect normally.
         val liveDp = 2.625f
-        val topRightPill = GlassRegion(oddW - 44 * liveDp, 0f, 44 * liveDp, 44 * liveDp, 22 * liveDp, liveDp, GlassKind.PILL)
+        val topRightPill =
+            GlassRegion(oddW - 44 * liveDp, 0f, 44 * liveDp, 44 * liveDp, 22 * liveDp, liveDp, GlassKind.PILL)
         val pillPlan = planned(topRightPill, style = GlassStyle.LIVE, vpW = oddW, vpH = oddH)
         assertEquals(4, pillPlan.laneStep[0])
         val pillClamp = vec(pillPlan, 0, GlassPlan.V_BLUR_CLAMP)
         val pillReach = vec(pillPlan, 0, GlassPlan.V_SHEEN)[2]
         assertTrue(pillClamp[2] > oddW.toFloat() && pillClamp[1] < 0f)
-        assertTrue(mirrorRimAvailCpu(oddW.toFloat(), 40f, 1f, 0f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()) <= 0f)
-        assertTrue(mirrorRimAvailCpu(oddW - 40f, 0f, 0f, -1f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()) <= 0f)
+        assertTrue(
+            mirrorRimAvailCpu(oddW.toFloat(), 40f, 1f, 0f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()) <= 0f,
+        )
+        assertTrue(
+            mirrorRimAvailCpu(oddW - 40f, 0f, 0f, -1f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()) <= 0f,
+        )
         assertEquals(
             pillReach,
             mirrorRimAvailCpu(topRightPill.left, 40f, -1f, 0f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()),
@@ -279,7 +311,16 @@ class GlassMirrorRimTest {
         )
         assertEquals(
             pillReach,
-            mirrorRimAvailCpu(oddW - 40f, topRightPill.height, 0f, 1f, pillReach, pillClamp, oddW.toFloat(), oddH.toFloat()),
+            mirrorRimAvailCpu(
+                oddW - 40f,
+                topRightPill.height,
+                0f,
+                1f,
+                pillReach,
+                pillClamp,
+                oddW.toFloat(),
+                oddH.toFloat(),
+            ),
             1e-3f,
         )
 
@@ -296,13 +337,24 @@ class GlassMirrorRimTest {
                 assertTrue(blurClamp[2] >= blurClamp[0] && blurClamp[3] >= blurClamp[1])
                 val clampBox = if (p.laneFrosted[1]) blurClamp else sharpClamp
                 val reach = vec(p, 0, GlassPlan.V_SHEEN)[2]
-                for (edge in listOf(
-                    floatArrayOf(vw.toFloat(), vh * 0.5f, 1f, 0f),
-                    floatArrayOf(0f, vh * 0.5f, -1f, 0f),
-                    floatArrayOf(vw * 0.5f, 0f, 0f, -1f),
-                    floatArrayOf(vw * 0.5f, vh.toFloat(), 0f, 1f),
-                )) {
-                    val avail = mirrorRimAvailCpu(edge[0], edge[1], edge[2], edge[3], reach, clampBox, vw.toFloat(), vh.toFloat())
+                for (edge in
+                    listOf(
+                        floatArrayOf(vw.toFloat(), vh * 0.5f, 1f, 0f),
+                        floatArrayOf(0f, vh * 0.5f, -1f, 0f),
+                        floatArrayOf(vw * 0.5f, 0f, 0f, -1f),
+                        floatArrayOf(vw * 0.5f, vh.toFloat(), 0f, 1f),
+                    )) {
+                    val avail =
+                        mirrorRimAvailCpu(
+                            edge[0],
+                            edge[1],
+                            edge[2],
+                            edge[3],
+                            reach,
+                            clampBox,
+                            vw.toFloat(),
+                            vh.toFloat(),
+                        )
                     assertTrue("Tiny ${vw}x$vh ($style) must stay safe: $avail", avail.isFinite() && avail <= 0f)
                 }
             }

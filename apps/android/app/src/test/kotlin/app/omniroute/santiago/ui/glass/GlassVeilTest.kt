@@ -69,8 +69,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassVeilTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
     private lateinit var glass: GlassRegistry
@@ -124,8 +123,7 @@ class GlassVeilTest {
     private fun Surface() {
         SideEffect { compositions++ }
         Box(
-            Modifier
-                .padding(start = 40.dp, top = 40.dp)
+            Modifier.padding(start = 40.dp, top = 40.dp)
                 .size(300.dp, 60.dp)
                 .absoluteOffset { IntOffset(shift.floatValue.roundToInt(), 0) }
                 .liquidGlassSurface(
@@ -157,10 +155,11 @@ class GlassVeilTest {
     private fun loseGlass() = ui.runOnUiThread { glass.showLive(emptySet()) }
 
     /** Body luma in each of the next [frames] frames, 16 ms apart. */
-    private fun film(frames: Int): List<Int> = List(frames) {
-        ui.mainClock.advanceTimeByFrame()
-        body()
-    }
+    private fun film(frames: Int): List<Int> =
+        List(frames) {
+            ui.mainClock.advanceTimeByFrame()
+            body()
+        }
 
     @Test
     fun theVeilClearsSmoothlyOverNewGlassAndIsGoneWithinTheHandoff() {
@@ -231,10 +230,13 @@ class GlassVeilTest {
     fun aSurfaceThatChangesKindUnderItsGlassIsVeiledInTheFrameThatShowsIt() {
         show()
         ui.runOnUiThread {
-            glass.attach(object : GlassRegistry.Listener {
-                override fun glassChanged(urgent: Boolean) = Unit // the map takes it up after that frame
-                override fun serves(entry: GlassEntry): Boolean = entry.kind == GlassKind.BAR
-            })
+            glass.attach(
+                object : GlassRegistry.Listener {
+                    override fun glassChanged(urgent: Boolean) = Unit // the map takes it up after that frame
+
+                    override fun serves(entry: GlassEntry): Boolean = entry.kind == GlassKind.BAR
+                },
+            )
         }
         goLive()
         ui.waitForIdle()
@@ -367,7 +369,13 @@ class GlassVeilTest {
         ui.waitForIdle()
         assertEquals(200, seam(shot()))
         // Nonsense covers nothing.
-        for (bad in listOf(Rect(Float.NaN, 0f, 300f, 300f), Rect(300f, 0f, 200f, 100f), Rect.Zero, Rect(0f, 500f, 400f, 600f))) {
+        for (bad in
+            listOf(
+                Rect(Float.NaN, 0f, 300f, 300f),
+                Rect(300f, 0f, 200f, 100f),
+                Rect.Zero,
+                Rect(0f, 500f, 400f, 600f),
+            )) {
             cover = { bad }
             ui.waitForIdle()
             assertEquals("$bad", 255, body())
@@ -511,11 +519,12 @@ class GlassVeilTest {
                 for (x in 45..335 step 5) for (y in 41..99 step 1) {
                     val p = a.getPixel(x, y)
                     val q = b.getPixel(x, y)
-                    most = maxOf(
-                        most,
-                        abs(AndroidColor.red(p) - AndroidColor.red(q)),
-                        abs(AndroidColor.blue(p) - AndroidColor.blue(q)),
-                    )
+                    most =
+                        maxOf(
+                            most,
+                            abs(AndroidColor.red(p) - AndroidColor.red(q)),
+                            abs(AndroidColor.blue(p) - AndroidColor.blue(q)),
+                        )
                 }
                 return most
             }
@@ -548,15 +557,17 @@ class GlassVeilTest {
     @Test
     fun aFadeTakesItsShareOfTheTimeAndSleepsAtItsGoal() = runTest {
         var frames = 0
-        val clock = object : MonotonicFrameClock {
-            private var nanos = 0L
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(8L)
-                frames++
-                nanos += 8_000_000L
-                return onFrame(nanos)
+        val clock =
+            object : MonotonicFrameClock {
+                private var nanos = 0L
+
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(8L)
+                    frames++
+                    nanos += 8_000_000L
+                    return onFrame(nanos)
+                }
             }
-        }
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + clock)
         try {
             val fade = GlassFade(1f)

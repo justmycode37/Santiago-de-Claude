@@ -121,20 +121,22 @@ class SearchUxRedesignTest {
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
-    private fun manyFavorites(count: Int): List<SavedPlace> = (1..count).map { i ->
-        SavedPlace(
-            id = "fav$i",
-            place = Place.newBuilder()
-                .setId("poi:f$i")
-                .setName("Place $i")
-                .setKind(PlaceKind.PLACE_KIND_POI)
-                .setPos(coord(46.94 + i * 0.001, 7.44 + i * 0.001))
-                .build(),
-            role = "fav",
-            name = "Favorite $i",
-            time = 1_000L + i,
-        )
-    }
+    private fun manyFavorites(count: Int): List<SavedPlace> =
+        (1..count).map { i ->
+            SavedPlace(
+                id = "fav$i",
+                place =
+                    Place.newBuilder()
+                        .setId("poi:f$i")
+                        .setName("Place $i")
+                        .setKind(PlaceKind.PLACE_KIND_POI)
+                        .setPos(coord(46.94 + i * 0.001, 7.44 + i * 0.001))
+                        .build(),
+                role = "fav",
+                name = "Favorite $i",
+                time = 1_000L + i,
+            )
+        }
 
     private fun nodeLabel(node: SemanticsNode): String {
         val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { it.text }.orEmpty()
@@ -143,8 +145,8 @@ class SearchUxRedesignTest {
     }
 
     private fun assertNoNestedClickables() {
-        val clickableNodes = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickableNodes =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         val ids = clickableNodes.map { it.id }.toSet()
         for (node in clickableNodes) {
             var parent = node.parent
@@ -219,8 +221,9 @@ class SearchUxRedesignTest {
                 )
             }
         }
-        val height = ui.onNodeWithTag("strip").fetchSemanticsNode().boundsInRoot.height /
-            host.get().resources.displayMetrics.density
+        val height =
+            ui.onNodeWithTag("strip").fetchSemanticsNode().boundsInRoot.height /
+                host.get().resources.displayMetrics.density
         // ~350dp above a typical keyboard: the strip leaves room for the Recent header and one row.
         assertTrue("Strip is ${height}dp tall at 360dp", height <= 200f)
         ui.onNodeWithText("Your location").assertIsDisplayed()
@@ -263,14 +266,15 @@ class SearchUxRedesignTest {
 
     @Test
     fun interactiveTargetsMeet48dpMinimumInHeaderAndRows() {
-        val station = Place.newBuilder()
-            .setId("st:8507000")
-            .setName("Bern")
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .addModes(Mode.MODE_RAIL)
-            .setDistM(180)
-            .setPos(coord(46.9488, 7.4391))
-            .build()
+        val station =
+            Place.newBuilder()
+                .setId("st:8507000")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .addModes(Mode.MODE_RAIL)
+                .setDistM(180)
+                .setPos(coord(46.9488, 7.4391))
+                .build()
         val row = preparePlaceRows("res", listOf(station), emptyList(), "en", lightPalette, noon).single()
         val recent = Recent("r1", station, null, null, "", 1_000L, 1.0)
 
@@ -330,8 +334,8 @@ class SearchUxRedesignTest {
 
         val density = host.get().resources.displayMetrics.density
         val minPx = 47.5f * density
-        val clickables = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickables =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         assertTrue(clickables.isNotEmpty())
         for (node in clickables) {
             assertTrue(
@@ -347,15 +351,16 @@ class SearchUxRedesignTest {
 
     @Test
     fun largeFontCompactStationRowStacksActionsAndStaysIndependentlyClickable() {
-        val station = Place.newBuilder()
-            .setId("st:8503000")
-            .setName("Zürich, Bahnhofplatz/HB")
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .addModes(Mode.MODE_RAIL)
-            .addModes(Mode.MODE_TRAM)
-            .setDistM(120)
-            .setPos(coord(47.3779, 8.5402))
-            .build()
+        val station =
+            Place.newBuilder()
+                .setId("st:8503000")
+                .setName("Zürich, Bahnhofplatz/HB")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .addModes(Mode.MODE_RAIL)
+                .addModes(Mode.MODE_TRAM)
+                .setDistM(120)
+                .setPos(coord(47.3779, 8.5402))
+                .build()
         val row = preparePlaceRows("res", listOf(station), emptyList(), "en", lightPalette, noon).single()
         var selected = 0
         var departures = 0
@@ -458,21 +463,54 @@ class SearchUxRedesignTest {
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         val model = Planner(activity.application)
-        val bern = Place.newBuilder().setId("st:8507000").setName("Bern")
-            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(46.9488, 7.4391)).build()
-        val zurich = Place.newBuilder().setId("st:8503000").setName("Zürich HB")
-            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.3779, 8.5402)).build()
-        val olten = Place.newBuilder().setId("st:8500218").setName("Olten")
-            .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.3519, 7.9077)).build()
+        val bern =
+            Place.newBuilder()
+                .setId("st:8507000")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(46.9488, 7.4391))
+                .build()
+        val zurich =
+            Place.newBuilder()
+                .setId("st:8503000")
+                .setName("Zürich HB")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.3779, 8.5402))
+                .build()
+        val olten =
+            Place.newBuilder()
+                .setId("st:8500218")
+                .setName("Olten")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.3519, 7.9077))
+                .build()
         model.library.savePlace(bern, "home")
         model.library.savePlace(zurich, "work")
         for (fav in manyFavorites(6)) {
             model.library.savePlace(fav.place, "fav", fav.name)
         }
         val now = (EngineClock.nowMs() / 1000L).toInt()
-        assertTrue(model.library.saveTrip(savedTrip("Bern", "Zürich HB", now + 600, "train|20270115|1|4"), now + 600, now + 3600))
-        assertTrue(model.library.saveTrip(savedTrip("Bern", "Basel SBB", now + 1200, "train|20270115|2|5"), now + 1200, now + 4200))
-        assertTrue(model.library.saveTrip(savedTrip("Bern", "Genève", now + 1800, "train|20270115|3|6"), now + 1800, now + 5400))
+        assertTrue(
+            model.library.saveTrip(
+                savedTrip("Bern", "Zürich HB", now + 600, "train|20270115|1|4"),
+                now + 600,
+                now + 3600,
+            ),
+        )
+        assertTrue(
+            model.library.saveTrip(
+                savedTrip("Bern", "Basel SBB", now + 1200, "train|20270115|2|5"),
+                now + 1200,
+                now + 4200,
+            ),
+        )
+        assertTrue(
+            model.library.saveTrip(
+                savedTrip("Bern", "Genève", now + 1800, "train|20270115|3|6"),
+                now + 1800,
+                now + 5400,
+            ),
+        )
         model.library.remember(olten)
 
         activity.setContent {
@@ -557,8 +595,8 @@ class SearchUxRedesignTest {
         assertTrue("Query text field was squeezed to ${fieldWidthDp}dp at 360dp", fieldWidthDp >= 200f)
 
         val minPx = 47.5f * density
-        val clickables = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickables =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         for (node in clickables) {
             assertTrue("${nodeLabel(node)} height < 48dp", node.boundsInRoot.height >= minPx)
             assertTrue("${nodeLabel(node)} width < 48dp", node.boundsInRoot.width >= minPx)
@@ -613,18 +651,16 @@ class SearchUxRedesignTest {
         val drawable = requireNotNull(ContextCompat.getDrawable(host.get(), R.drawable.chrome_trip_plan))
         assertTrue("chrome_trip_plan.xml must declare android:autoMirrored=true", drawable.isAutoMirrored)
 
-        val ltrSearch = ui.onNodeWithContentDescription("Choose where the trip starts")
-            .captureToImage().asAndroidBitmap()
-        val ltrChrome = ui.onNodeWithTag("chrome-plan-icon")
-            .captureToImage().asAndroidBitmap()
+        val ltrSearch =
+            ui.onNodeWithContentDescription("Choose where the trip starts").captureToImage().asAndroidBitmap()
+        val ltrChrome = ui.onNodeWithTag("chrome-plan-icon").captureToImage().asAndroidBitmap()
 
         ui.runOnIdle { dir = LayoutDirection.Rtl }
         ui.waitForIdle()
 
-        val rtlSearch = ui.onNodeWithContentDescription("Choose where the trip starts")
-            .captureToImage().asAndroidBitmap()
-        val rtlChrome = ui.onNodeWithTag("chrome-plan-icon")
-            .captureToImage().asAndroidBitmap()
+        val rtlSearch =
+            ui.onNodeWithContentDescription("Choose where the trip starts").captureToImage().asAndroidBitmap()
+        val rtlChrome = ui.onNodeWithTag("chrome-plan-icon").captureToImage().asAndroidBitmap()
 
         val ltrSearchMean = topHalfInkMeanX(ltrSearch)
         val rtlSearchMean = topHalfInkMeanX(rtlSearch)
@@ -652,23 +688,25 @@ class SearchUxRedesignTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-mdpi")
     fun largeFontCompactPoiStaysInlineAndStationActionsIndentToContent() {
-        val poi = Place.newBuilder()
-            .setId("poi:cafe-aare")
-            .setName("Café Aare")
-            .setCategory("Café")
-            .setDetail("Café · Bahnhofplatz 1")
-            .setKind(PlaceKind.PLACE_KIND_POI)
-            .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Su 07:00-20:00"))
-            .setPos(coord(46.9489, 7.4396))
-            .build()
-        val station = Place.newBuilder()
-            .setId("st:8507001")
-            .setName("Bern, Zytglogge")
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .addModes(Mode.MODE_TRAM)
-            .setDistM(20)
-            .setPos(coord(46.9480, 7.4478))
-            .build()
+        val poi =
+            Place.newBuilder()
+                .setId("poi:cafe-aare")
+                .setName("Café Aare")
+                .setCategory("Café")
+                .setDetail("Café · Bahnhofplatz 1")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setInfo(PoiInfo.newBuilder().setOpeningHours("Mo-Su 07:00-20:00"))
+                .setPos(coord(46.9489, 7.4396))
+                .build()
+        val station =
+            Place.newBuilder()
+                .setId("st:8507001")
+                .setName("Bern, Zytglogge")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .addModes(Mode.MODE_TRAM)
+                .setDistM(20)
+                .setPos(coord(46.9480, 7.4478))
+                .build()
         val rows = preparePlaceRows("res", listOf(poi, station), emptyList(), "en", lightPalette, noon)
 
         show(fontScale = 1.35f) {
@@ -719,8 +757,8 @@ class SearchUxRedesignTest {
         )
 
         // Station indents Departures to align with its title content edge and aligns Star/Fill on the same row.
-        val stationTitleBounds = ui.onNodeWithText("Bern, Zytglogge", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+        val stationTitleBounds =
+            ui.onNodeWithText("Bern, Zytglogge", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val departuresBounds = ui.onNodeWithText("Departures").fetchSemanticsNode().boundsInRoot
         val stationStarBounds = starNodes[1].boundsInRoot
         val stationFillBounds = fillNodes[1].boundsInRoot

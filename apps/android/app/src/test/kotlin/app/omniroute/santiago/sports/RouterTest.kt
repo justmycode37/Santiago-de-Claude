@@ -7,21 +7,31 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A made-up area: a gondola from the base (7.000, 46.000) up to the top (7.000, 46.010), a long blue run and a short red run down. */
+/**
+ * A made-up area: a gondola from the base (7.000, 46.000) up to the top (7.000, 46.010), a long blue run and a short
+ * red run down.
+ */
 private fun line(vararg p: Double, z: DoubleArray? = null): Line {
     val n = p.size / 2
     return Line(DoubleArray(n) { p[2 * it] }, DoubleArray(n) { p[2 * it + 1] }, z)
 }
 
-private fun skiArea(): Area = Area(
-    Sport.SKI, "Testhorn", 6.99, 45.99, 7.02, 46.02,
-    lifts = listOf(Lift("Testhorn-Express", "gondola", line(7.000, 46.000, 7.000, 46.010), 0, false, false)),
-    tracks = listOf(
-        Track("Blue 1", "1", 1, "", false, false, line(7.000, 46.010, 7.010, 46.005, 7.000, 46.0002)),
-        Track("Red 2", "2", 2, "", false, false, line(7.000, 46.010, 7.000, 46.0002)),
-    ),
-    spots = listOf(Spot("Hütte", "restaurant", 7.0, 46.0052)),
-)
+private fun skiArea(): Area =
+    Area(
+        Sport.SKI,
+        "Testhorn",
+        6.99,
+        45.99,
+        7.02,
+        46.02,
+        lifts = listOf(Lift("Testhorn-Express", "gondola", line(7.000, 46.000, 7.000, 46.010), 0, false, false)),
+        tracks =
+            listOf(
+                Track("Blue 1", "1", 1, "", false, false, line(7.000, 46.010, 7.010, 46.005, 7.000, 46.0002)),
+                Track("Red 2", "2", 2, "", false, false, line(7.000, 46.010, 7.000, 46.0002)),
+            ),
+        spots = listOf(Spot("Hütte", "restaurant", 7.0, 46.0052)),
+    )
 
 class SkiRouterTest {
     private val base = LngLat(7.000, 46.000)
@@ -36,7 +46,8 @@ class SkiRouterTest {
         assertTrue(options[1].s < options[0].s - 60)
         assertEquals("Blue 1", options[0].legs.first { it.kind == LegKind.TRACK }.name)
         assertEquals("Red 2", options[1].legs.first { it.kind == LegKind.TRACK }.name)
-        // the way down by blue runs rides no lift: the gondola would take longer than skiing, and the options never get worse
+        // the way down by blue runs rides no lift: the gondola would take longer than skiing, and the options never get
+        // worse
         assertTrue(options.all { it.m > 900 })
     }
 
@@ -49,7 +60,9 @@ class SkiRouterTest {
         // a lift's estimated wait replaces the 2 minutes, and a closed lift is left out: no way up on skis
         val noWait = SkiRouter.route(skiArea(), base, top, SkiRouter.Prefs(25.0, 3, doubleArrayOf(0.0)))!!
         assertEquals(metres / 5.5, noWait.s, 1.0)
-        assertNull(SkiRouter.route(skiArea(), base, top, SkiRouter.Prefs(25.0, 3, doubleArrayOf(Double.POSITIVE_INFINITY))))
+        assertNull(
+            SkiRouter.route(skiArea(), base, top, SkiRouter.Prefs(25.0, 3, doubleArrayOf(Double.POSITIVE_INFINITY))),
+        )
     }
 
     @Test
@@ -66,7 +79,14 @@ class SkiRouterTest {
         assertTrue(fast.s < slow.s)
         val red = skiArea().tracks[1].line.lengthM()
         // 90 % of the easy-run speed on a red run
-        assertEquals(red / (25.0 / 3.6 * .9), SkiRouter.route(skiArea(), top, base, SkiRouter.Prefs(25.0, 2))!!.legs.filter { it.kind == LegKind.TRACK }.sumOf { it.s }, 5.0)
+        assertEquals(
+            red / (25.0 / 3.6 * .9),
+            SkiRouter.route(skiArea(), top, base, SkiRouter.Prefs(25.0, 2))!!
+                .legs
+                .filter { it.kind == LegKind.TRACK }
+                .sumOf { it.s },
+            5.0,
+        )
     }
 
     @Test
@@ -88,12 +108,18 @@ class SkiRouterTest {
     @Test
     fun theWalkBetweenARunAndALiftIsOneWalkAtATime() {
         // the run ends 23 m from the lift's base: joined by a walk, then the lift up
-        val area = Area(
-            Sport.SKI, "walk", 6.99, 45.99, 7.02, 46.02,
-            lifts = listOf(Lift("L", "chair_lift", line(7.0003, 46.0, 7.0003, 46.012), 0, false, false)),
-            tracks = listOf(Track("R", "", 1, "", false, false, line(7.0, 46.004, 7.0, 46.0))),
-            spots = emptyList(),
-        )
+        val area =
+            Area(
+                Sport.SKI,
+                "walk",
+                6.99,
+                45.99,
+                7.02,
+                46.02,
+                lifts = listOf(Lift("L", "chair_lift", line(7.0003, 46.0, 7.0003, 46.012), 0, false, false)),
+                tracks = listOf(Track("R", "", 1, "", false, false, line(7.0, 46.004, 7.0, 46.0))),
+                spots = emptyList(),
+            )
         val route = SkiRouter.route(area, LngLat(7.0, 46.004), LngLat(7.0003, 46.012), SkiRouter.Prefs(25.0, 2))!!
         assertEquals(listOf(LegKind.TRACK, LegKind.WALK, LegKind.LIFT), route.legs.map { it.kind })
         assertEquals(23.0, route.legs[1].m, 2.0)
@@ -110,7 +136,10 @@ class MtbRouterTest {
         assertEquals(44.2, MtbRouter.segmentSeconds(5000.0, 400.0, 0, steady) / 60, .3)
         assertEquals(12.5, MtbRouter.segmentSeconds(3000.0, -360.0, 2, steady) / 60, .01)
         // faster riders, quicker; never slower than walking downhill
-        assertTrue(MtbRouter.segmentSeconds(1000.0, 0.0, 1, MtbRouter.Prefs(22.0, 900.0)) < MtbRouter.segmentSeconds(1000.0, 0.0, 1, MtbRouter.Prefs(12.0, 400.0)))
+        assertTrue(
+            MtbRouter.segmentSeconds(1000.0, 0.0, 1, MtbRouter.Prefs(22.0, 900.0)) <
+                MtbRouter.segmentSeconds(1000.0, 0.0, 1, MtbRouter.Prefs(12.0, 400.0)),
+        )
         assertTrue(MtbRouter.segmentSeconds(100.0, -40.0, 5, steady) <= 100.0 / MtbRouter.WALK_MS + 1e-9)
         // a climb steeper than the grade is ridden is pushed, at 60 % of the climbing rate
         val pushed = MtbRouter.segmentSeconds(100.0, 30.0, 3, steady)
@@ -129,23 +158,43 @@ class MtbRouterTest {
     }
 
     private fun bikeArea(): Area {
-        // a bike lift from the base (7.000, 46.000, 1000 m) to the top (7.000, 46.010, 2000 m), an S1 trail down in curves and
+        // a bike lift from the base (7.000, 46.000, 1000 m) to the top (7.000, 46.010, 2000 m), an S1 trail down in
+        // curves and
         // a shorter S3 trail down the fall line
-        val s1 = Track(
-            "Flow", "", 1, "path", false, false,
-            Line(
-                doubleArrayOf(7.000, 7.006, 7.006, 7.000), doubleArrayOf(46.010, 46.007, 46.003, 46.000),
-                doubleArrayOf(2000.0, 1600.0, 1300.0, 1000.0),
-            ),
-        )
-        val s3 = Track(
-            "Steep", "", 3, "path", false, false,
-            Line(doubleArrayOf(7.0001, 7.0001), doubleArrayOf(46.010, 46.000), doubleArrayOf(2000.0, 1000.0)),
-        )
+        val s1 =
+            Track(
+                "Flow",
+                "",
+                1,
+                "path",
+                false,
+                false,
+                Line(
+                    doubleArrayOf(7.000, 7.006, 7.006, 7.000),
+                    doubleArrayOf(46.010, 46.007, 46.003, 46.000),
+                    doubleArrayOf(2000.0, 1600.0, 1300.0, 1000.0),
+                ),
+            )
+        val s3 =
+            Track(
+                "Steep",
+                "",
+                3,
+                "path",
+                false,
+                false,
+                Line(doubleArrayOf(7.0001, 7.0001), doubleArrayOf(46.010, 46.000), doubleArrayOf(2000.0, 1000.0)),
+            )
         return Area(
-            Sport.BIKE, "Bikehorn", 6.99, 45.99, 7.02, 46.02,
+            Sport.BIKE,
+            "Bikehorn",
+            6.99,
+            45.99,
+            7.02,
+            46.02,
             lifts = listOf(Lift("Bikehorn-Bahn", "gondola", line(7.000, 46.000, 7.000, 46.010), 360, false, false)),
-            tracks = listOf(s1, s3), spots = emptyList(),
+            tracks = listOf(s1, s3),
+            spots = emptyList(),
         )
     }
 
@@ -184,9 +233,14 @@ class MtbRouterTest {
     fun aTrailHarderThanTheOptionIsLeftOutAndUnratedRoadsAreRidden() {
         val area = bikeArea()
         val onlyS3 = Area(Sport.BIKE, "x", 6.99, 45.99, 7.02, 46.02, emptyList(), listOf(area.tracks[1]), emptyList())
-        assertNull(MtbRouter.route(onlyS3, LngLat(7.0001, 46.010), LngLat(7.0001, 46.000), MtbRouter.Prefs(16.0, 600.0, 2)))
-        assertNotNull(MtbRouter.route(onlyS3, LngLat(7.0001, 46.010), LngLat(7.0001, 46.000), MtbRouter.Prefs(16.0, 600.0, 3)))
-        val road = Track("", "", -1, "track", false, false, line(7.0, 46.0, 7.0, 46.003, z = doubleArrayOf(1000.0, 1001.0)))
+        assertNull(
+            MtbRouter.route(onlyS3, LngLat(7.0001, 46.010), LngLat(7.0001, 46.000), MtbRouter.Prefs(16.0, 600.0, 2)),
+        )
+        assertNotNull(
+            MtbRouter.route(onlyS3, LngLat(7.0001, 46.010), LngLat(7.0001, 46.000), MtbRouter.Prefs(16.0, 600.0, 3)),
+        )
+        val road =
+            Track("", "", -1, "track", false, false, line(7.0, 46.0, 7.0, 46.003, z = doubleArrayOf(1000.0, 1001.0)))
         assertEquals(0, MtbRouter.difficultyOf(road))
         assertEquals(1, MtbRouter.difficultyOf(Track("", "", -1, "path", false, false, road.line)))
     }
@@ -201,10 +255,20 @@ class MtbRouterTest {
 
     @Test
     fun aTrailGoingOneWayIsNotRiddenBack() {
-        val oneWay = Track("Down", "", 1, "path", true, false, Line(doubleArrayOf(7.0, 7.0), doubleArrayOf(46.01, 46.0), doubleArrayOf(2000.0, 1000.0)))
+        val oneWay =
+            Track(
+                "Down",
+                "",
+                1,
+                "path",
+                true,
+                false,
+                Line(doubleArrayOf(7.0, 7.0), doubleArrayOf(46.01, 46.0), doubleArrayOf(2000.0, 1000.0)),
+            )
         val area = Area(Sport.BIKE, "x", 6.99, 45.99, 7.02, 46.02, emptyList(), listOf(oneWay), emptyList())
         assertNotNull(MtbRouter.route(area, LngLat(7.0, 46.01), LngLat(7.0, 46.0), steady))
-        // against the way the trail goes, up, the only way is pushing a trail with no lift: walking the whole 1.1 km is not a route
+        // against the way the trail goes, up, the only way is pushing a trail with no lift: walking the whole 1.1 km is
+        // not a route
         assertNull(MtbRouter.route(area, LngLat(7.0, 46.0), LngLat(7.0, 46.01), steady))
     }
 }

@@ -21,7 +21,8 @@ import org.robolectric.annotation.Config
 class LegacyPhotoTest {
     @get:Rule val files = TemporaryFolder()
 
-    @Test fun thePickedPhotoIsUprightForRecognition() = runBlocking {
+    @Test
+    fun thePickedPhotoIsUprightForRecognition() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = files.newFile("portrait.jpg")
         ImageIO.write(BufferedImage(120, 80, BufferedImage.TYPE_INT_RGB), "jpeg", file)

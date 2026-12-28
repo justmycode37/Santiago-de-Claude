@@ -9,9 +9,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Atomic (version, footprints) snapshot handed from [CityLayer] to [CityBuildingsRenderer]
- * via [CityShared], matching web `glassFootprints()` (`src/app/station-ghost.ts`) and `placeBases()`
- * (`apps/web/src/app/buildings.ts`).
+ * Atomic (version, footprints) snapshot handed from [CityLayer] to [CityBuildingsRenderer] via [CityShared], matching
+ * web `glassFootprints()` (`src/app/station-ghost.ts`) and `placeBases()` (`apps/web/src/app/buildings.ts`).
  */
 internal class GlassSnapshot(
     val version: Int,
@@ -19,23 +18,27 @@ internal class GlassSnapshot(
 )
 
 /**
- * Above-ground 2D footprints of active 3D glass stations, extracted directly from existing
- * [StationMesh.plates] (`z > 0` with `EVEN_ODD` courtyard holes and verified 3D vertex coordinates)
- * and above-ground exterior roof faces in [StationMesh.triangles].
+ * Above-ground 2D footprints of active 3D glass stations, extracted directly from existing [StationMesh.plates] (`z >
+ * 0` with `EVEN_ODD` courtyard holes and verified 3D vertex coordinates) and above-ground exterior roof faces in
+ * [StationMesh.triangles].
  *
- * Coordinates inside [StationMesh.vertices] are Web Mercator offsets (`StationFrame.x/y`) in X/Y
- * and true metres above station level zero in Z. Keeping footprints in each station's Mercator
- * frame avoids trigonometric calls during triangle testing and prevents `sec(lat)` scaling errors.
+ * Coordinates inside [StationMesh.vertices] are Web Mercator offsets (`StationFrame.x/y`) in X/Y and true metres above
+ * station level zero in Z. Keeping footprints in each station's Mercator frame avoids trigonometric calls during
+ * triangle testing and prevents `sec(lat)` scaling errors.
  */
-internal class GlassFootprints private constructor(
+internal class GlassFootprints
+private constructor(
     private val stations: Array<StationFootprint>,
 ) {
-    val isEmpty: Boolean get() = stations.isEmpty()
-    val stationCount: Int get() = stations.size
+    val isEmpty: Boolean
+        get() = stations.isEmpty()
+
+    val stationCount: Int
+        get() = stations.size
 
     /**
-     * Whether [cell] (padded for buildings overhanging their tile border) overlaps any active
-     * station's above-ground floor plates or occupied exterior roof grid cells.
+     * Whether [cell] (padded for buildings overhanging their tile border) overlaps any active station's above-ground
+     * floor plates or occupied exterior roof grid cells.
      */
     fun touches(cell: BuildingCell): Boolean {
         if (stations.isEmpty()) return false
@@ -61,8 +64,8 @@ internal class GlassFootprints private constructor(
     }
 
     /**
-     * Binds stations overlapping a cell's local plan bounds (`[minX, maxX] × [minY, maxY]` in true
-     * metres round [originLon]/[originLat], with Mercator [stretch]), or returns null if none touch.
+     * Binds stations overlapping a cell's local plan bounds (`[minX, maxX] × [minY, maxY]` in true metres round
+     * [originLon]/[originLat], with Mercator [stretch]), or returns null if none touch.
      */
     fun at(
         originLon: Double,
@@ -198,10 +201,18 @@ internal class GlassFootprints private constructor(
                 val cx = xyz[3 * c].toDouble()
                 val cy = xyz[3 * c + 1].toDouble()
                 val cz = xyz[3 * c + 2].toDouble()
-                if (!ax.isFinite() || !ay.isFinite() || !az.isFinite() ||
-                    !bx.isFinite() || !by.isFinite() || !bz.isFinite() ||
-                    !cx.isFinite() || !cy.isFinite() || !cz.isFinite()
-                ) continue
+                if (
+                    !ax.isFinite() ||
+                        !ay.isFinite() ||
+                        !az.isFinite() ||
+                        !bx.isFinite() ||
+                        !by.isFinite() ||
+                        !bz.isFinite() ||
+                        !cx.isFinite() ||
+                        !cy.isFinite() ||
+                        !cz.isFinite()
+                )
+                    continue
                 if (maxOf(az, bz, cz) <= 0.0 || az + bz + cz <= 0.0) continue
 
                 val ux = bx - ax
@@ -242,13 +253,14 @@ internal class GlassFootprints private constructor(
                 if (tMaxY > rMaxY) rMaxY = tMaxY
             }
 
-            val roofGrid = if (roofCount > 0) {
-                if (rMinX < stMinX) stMinX = rMinX
-                if (rMinY < stMinY) stMinY = rMinY
-                if (rMaxX > stMaxX) stMaxX = rMaxX
-                if (rMaxY > stMaxY) stMaxY = rMaxY
-                RoofGrid.build(roofBuf, roofCount, rMinX, rMinY, rMaxX, rMaxY)
-            } else null
+            val roofGrid =
+                if (roofCount > 0) {
+                    if (rMinX < stMinX) stMinX = rMinX
+                    if (rMinY < stMinY) stMinY = rMinY
+                    if (rMaxX > stMaxX) stMaxX = rMaxX
+                    if (rMaxY > stMaxY) stMaxY = rMaxY
+                    RoofGrid.build(roofBuf, roofCount, rMinX, rMinY, rMaxX, rMaxY)
+                } else null
 
             if (plateShapes.isEmpty() && roofGrid == null) return null
             return StationFootprint(
@@ -304,7 +316,8 @@ internal class GlassFootprints private constructor(
 }
 
 /** Cell-bound view into [GlassFootprints]: zero-allocation point and bounding-box queries. */
-internal class GlassLocal internal constructor(
+internal class GlassLocal
+internal constructor(
     private val stations: Array<StationFootprint>,
     private val dx: DoubleArray,
     private val dy: DoubleArray,
@@ -352,8 +365,7 @@ internal class StationFootprint(
         return roofs?.touchesBox(x0, y0, x1, y1) == true
     }
 
-    fun containsMerc(mx: Double, my: Double): Boolean =
-        containsLocal(mx - frameX, my - frameY)
+    fun containsMerc(mx: Double, my: Double): Boolean = containsLocal(mx - frameX, my - frameY)
 
     fun containsLocal(lx: Double, ly: Double): Boolean {
         if (lx < minX || lx > maxX || ly < minY || ly > maxY) return false
@@ -483,9 +495,12 @@ internal class RoofGrid(
 
             for (t in 0 until triCount) {
                 val o = t * 6
-                val ax = tris[o].toDouble(); val ay = tris[o + 1].toDouble()
-                val bx = tris[o + 2].toDouble(); val by = tris[o + 3].toDouble()
-                val cx = tris[o + 4].toDouble(); val cy = tris[o + 5].toDouble()
+                val ax = tris[o].toDouble()
+                val ay = tris[o + 1].toDouble()
+                val bx = tris[o + 2].toDouble()
+                val by = tris[o + 3].toDouble()
+                val cx = tris[o + 4].toDouble()
+                val cy = tris[o + 5].toDouble()
                 val gx0 = floor((min(ax, min(bx, cx)) - eps - minX) * invStep).toInt().coerceIn(0, cols - 1)
                 val gx1 = floor((max(ax, max(bx, cx)) + eps - minX) * invStep).toInt().coerceIn(0, cols - 1)
                 val gy0 = floor((min(ay, min(by, cy)) - eps - minY) * invStep).toInt().coerceIn(0, rows - 1)
@@ -508,9 +523,12 @@ internal class RoofGrid(
             val entries = IntArray(total)
             for (t in 0 until triCount) {
                 val o = t * 6
-                val ax = tris[o].toDouble(); val ay = tris[o + 1].toDouble()
-                val bx = tris[o + 2].toDouble(); val by = tris[o + 3].toDouble()
-                val cx = tris[o + 4].toDouble(); val cy = tris[o + 5].toDouble()
+                val ax = tris[o].toDouble()
+                val ay = tris[o + 1].toDouble()
+                val bx = tris[o + 2].toDouble()
+                val by = tris[o + 3].toDouble()
+                val cx = tris[o + 4].toDouble()
+                val cy = tris[o + 5].toDouble()
                 val gx0 = floor((min(ax, min(bx, cx)) - eps - minX) * invStep).toInt().coerceIn(0, cols - 1)
                 val gx1 = floor((max(ax, max(bx, cx)) + eps - minX) * invStep).toInt().coerceIn(0, cols - 1)
                 val gy0 = floor((min(ay, min(by, cy)) - eps - minY) * invStep).toInt().coerceIn(0, rows - 1)
@@ -528,13 +546,23 @@ internal class RoofGrid(
         }
 
         private fun inRoofTri(
-            px: Double, py: Double,
-            ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double,
+            px: Double,
+            py: Double,
+            ax: Double,
+            ay: Double,
+            bx: Double,
+            by: Double,
+            cx: Double,
+            cy: Double,
         ): Boolean {
             val eps = GlassFootprints.SEAM_EPS
-            if (px < min(ax, min(bx, cx)) - eps || px > max(ax, max(bx, cx)) + eps ||
-                py < min(ay, min(by, cy)) - eps || py > max(ay, max(by, cy)) + eps
-            ) return false
+            if (
+                px < min(ax, min(bx, cx)) - eps ||
+                    px > max(ax, max(bx, cx)) + eps ||
+                    py < min(ay, min(by, cy)) - eps ||
+                    py > max(ay, max(by, cy)) + eps
+            )
+                return false
             val d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by)
             val d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy)
             val d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay)

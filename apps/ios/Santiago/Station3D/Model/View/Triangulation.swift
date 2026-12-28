@@ -8,7 +8,9 @@ nonisolated enum Triangulation {
     private final class Node {
         let i: Int, p: XY
         unowned(unsafe) var prev: Node!, next: Node!
-        init(_ i: Int, _ p: XY) { self.i = i; self.p = p }
+        init(_ i: Int, _ p: XY) {
+            self.i = i; self.p = p
+        }
     }
 
     static func area(_ r: [XY]) -> Double {
@@ -41,7 +43,8 @@ nonisolated enum Triangulation {
         for h in rings.dropFirst() {
             if let n = list(h, from: at, ccw: false) {
                 var left = n, q = n.next!
-                while q !== n { if q.p.x < left.p.x || (q.p.x == left.p.x && q.p.y < left.p.y) { left = q }; q = q.next }
+                while q !==
+                    n { if q.p.x < left.p.x || (q.p.x == left.p.x && q.p.y < left.p.y) { left = q }; q = q.next }
                 holes.append(left)
             }
             at += h.count
@@ -63,9 +66,23 @@ nonisolated enum Triangulation {
         return out
     }
 
-    private static func distance(_ a: XY, _ b: XY) -> Double { abs(a.x - b.x) + abs(a.y - b.y) }
-    private static func turn(_ a: XY, _ b: XY, _ c: XY) -> Double { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
-    private static func inside(_ p: XY, _ a: XY, _ b: XY, _ c: XY) -> Bool { turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0 }
+    private static func distance(_ a: XY, _ b: XY) -> Double {
+        abs(a.x - b.x) + abs(a.y - b.y)
+    }
+    private static func turn(_ a: XY, _ b: XY,
+                             _ c: XY) -> Double
+    {
+        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    }
+    private static func inside(_ p: XY, _ a: XY, _ b: XY,
+                               _ c: XY) -> Bool
+    {
+        turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(
+            c,
+            a,
+            p
+        ) >= 0
+    }
 
     /// The point of the outline a hole is joined to: seen from the hole's leftmost point, looking left.
     private static func bridge(_ h: Node, _ start: Node) -> Node? {
@@ -91,7 +108,8 @@ nonisolated enum Triangulation {
         p = best
         repeat {
             if hp.x >= p.p.x && p.p.x >= mp.x && hp.x != p.p.x,
-               within(p.p, hp, mp, XY(qx, hp.y)) {
+               within(p.p, hp, mp, XY(qx, hp.y))
+            {
                 let t = abs(hp.y - p.p.y) / (hp.x - p.p.x)
                 if sees(p, h), t < tanMin || (t == tanMin && p.p.x > best.p.x) { best = p; tanMin = t }
             }
@@ -137,11 +155,20 @@ nonisolated enum Triangulation {
         let a = e.prev!, b = e, c = e.next!
         if turn(a.p, b.p, c.p) <= 0 { return false }
         if relaxed { return true }
-        let x0 = min(a.p.x, b.p.x, c.p.x), x1 = max(a.p.x, b.p.x, c.p.x), y0 = min(a.p.y, b.p.y, c.p.y), y1 = max(a.p.y, b.p.y, c.p.y)
+        let x0 = min(a.p.x, b.p.x, c.p.x), x1 = max(a.p.x, b.p.x, c.p.x), y0 = min(a.p.y, b.p.y, c.p.y), y1 = max(
+            a.p.y,
+            b.p.y,
+            c.p.y
+        )
         var p = c.next!
         while p !== a {
             let q = p.p
-            if q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1 && q != a.p && q != b.p && q != c.p && inside(q, a.p, b.p, c.p) && turn(p.prev.p, q, p.next.p) <= 0 { return false }
+            if q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1 && q != a.p && q != b.p && q != c.p && inside(
+                q,
+                a.p,
+                b.p,
+                c.p
+            ) && turn(p.prev.p, q, p.next.p) <= 0 { return false }
             p = p.next
         }
         return true

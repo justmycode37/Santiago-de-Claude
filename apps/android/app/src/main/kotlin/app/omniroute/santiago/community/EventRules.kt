@@ -21,21 +21,31 @@ internal fun metersBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Doubl
 }
 
 /** "850 m", "3.4 km", "27 km". */
-internal fun distanceText(meters: Double): String = when {
-    meters < 50 -> "<50 m"
-    meters < 950 -> "${(meters / 50).roundToInt() * 50} m"
-    meters < 9_950 -> String.format(java.util.Locale.ROOT, "%.1f km", meters / 1000)
-    else -> "${(meters / 1000).roundToInt()} km"
-}
+internal fun distanceText(meters: Double): String =
+    when {
+        meters < 50 -> "<50 m"
+        meters < 950 -> "${(meters / 50).roundToInt() * 50} m"
+        meters < 9_950 -> String.format(java.util.Locale.ROOT, "%.1f km", meters / 1000)
+        else -> "${(meters / 1000).roundToInt()} km"
+    }
 
 /** A box in degrees. */
 internal data class GeoBox(val west: Double, val south: Double, val east: Double, val north: Double) {
-    val width: Double get() = east - west
-    val height: Double get() = north - south
+    val width: Double
+        get() = east - west
+
+    val height: Double
+        get() = north - south
+
     fun contains(lon: Double, lat: Double) = lon in west..east && lat in south..north
+
     fun intersects(o: GeoBox) = west <= o.east && east >= o.west && south <= o.north && north >= o.south
-    val centerLon: Double get() = (west + east) / 2
-    val centerLat: Double get() = (south + north) / 2
+
+    val centerLon: Double
+        get() = (west + east) / 2
+
+    val centerLat: Double
+        get() = (south + north) / 2
 
     companion object {
         /** About [km] kilometres around a point. */
@@ -48,8 +58,8 @@ internal data class GeoBox(val west: Double, val south: Double, val east: Double
 }
 
 /**
- * Which events show for whom (Settings › "Events for you"). The same five switches as the web app; each stands for tags.
- * With none on, every event shows but those for newcomers ("New to Switzerland" off).
+ * Which events show for whom (Settings › "Events for you"). The same five switches as the web app; each stands for
+ * tags. With none on, every event shows but those for newcomers ("New to Switzerland" off).
  */
 data class EventFilters(
     val newcomer: Boolean = false,
@@ -71,7 +81,8 @@ data class EventFilters(
         if (adaptiveSport) add("adaptive-sport")
     }
 
-    val anyPreference: Boolean get() = newcomer || lowVision || freeFood || women || adaptiveSport
+    val anyPreference: Boolean
+        get() = newcomer || lowVision || freeFood || women || adaptiveSport
 
     companion object {
         val NEWCOMER_TAGS = listOf("newcomers", "language")
@@ -99,9 +110,13 @@ internal object EventRules {
         }
     }
 
-    private val supportTags = setOf("newcomers", "language", "free-food", "blind-low-vision", "deaf", "wheelchair", "adaptive-sport")
+    private val supportTags =
+        setOf("newcomers", "language", "free-food", "blind-low-vision", "deaf", "wheelchair", "adaptive-sport")
 
-    /** Local support programmes first, exact venues before town areas, soonest end first, then by id (the web cards' order). */
+    /**
+     * Local support programmes first, exact venues before town areas, soonest end first, then by id (the web cards'
+     * order).
+     */
     val priority: Comparator<CommunityEvent> = Comparator { a, b ->
         val support = (b.tags.any { it in supportTags }).compareTo(a.tags.any { it in supportTags })
         if (support != 0) return@Comparator support
@@ -121,18 +136,31 @@ internal object EventRules {
 
     /** The events at one door (the map shows them as one pin; the page lists them, soonest end first). */
     fun atPin(events: List<CommunityEvent>, event: CommunityEvent): List<CommunityEvent> =
-        events.filter { it.lon == event.lon && it.lat == event.lat }
+        events
+            .filter { it.lon == event.lon && it.lat == event.lat }
             .sortedBy { it.through ?: Long.MAX_VALUE }
             .let { if (event in it) it else listOf(event) + it }
 
     // ---------- search ----------
 
     /** "Language courses" and what means it (events/index.ts languageCourses.words). */
-    private val languageWords = listOf(
-        "language course", "language courses", "language cafe", "german course", "german courses", "learn german",
-        "learn french", "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais",
-        "corso di italiano", "integration course",
-    )
+    private val languageWords =
+        listOf(
+            "language course",
+            "language courses",
+            "language cafe",
+            "german course",
+            "german courses",
+            "learn german",
+            "learn french",
+            "deutschkurs",
+            "deutschkurse",
+            "sprachkurs",
+            "sprachkurse",
+            "cours de francais",
+            "corso di italiano",
+            "integration course",
+        )
 
     fun normalise(text: String): String =
         Normalizer.normalize(text.lowercase().replace("ß", "ss"), Normalizer.Form.NFD)
@@ -143,11 +171,16 @@ internal object EventRules {
     /** Does the query name the language-courses category? */
     fun isLanguageQuery(query: String): Boolean {
         val q = normalise(query)
-        return q.isNotEmpty() && languageWords.any { word -> normalise(word).let { it == q || (q.length >= 4 && it.startsWith(q)) } }
+        return q.isNotEmpty() &&
+            languageWords.any { word -> normalise(word).let { it == q || (q.length >= 4 && it.startsWith(q)) } }
     }
 
     /** Events that have every word of the query in their title, town, venue, kind, tags, text or audience. */
-    fun search(events: List<CommunityEvent>, query: String, translated: Map<String, String> = emptyMap()): List<CommunityEvent> {
+    fun search(
+        events: List<CommunityEvent>,
+        query: String,
+        translated: Map<String, String> = emptyMap(),
+    ): List<CommunityEvent> {
         val q = normalise(query)
         if (q.isEmpty()) return events
         val language = isLanguageQuery(query)
@@ -163,20 +196,36 @@ internal object EventRules {
     fun translatedIndex(events: List<CommunityEvent>, words: Map<String, String>): Map<String, String> {
         if (words.isEmpty()) return emptyMap()
         return events.associate { e ->
-            val text = listOf(e.title, e.kind.label, e.about, e.audience, e.cost, e.attendance)
-                .mapNotNull { app.omniroute.santiago.i18n.TranslateRules.resolveTranslation(it, words) }
+            val text =
+                listOf(e.title, e.kind.label, e.about, e.audience, e.cost, e.attendance).mapNotNull {
+                    app.omniroute.santiago.i18n.TranslateRules.resolveTranslation(it, words)
+                }
             e.id to normalise(text.joinToString(" "))
         }
     }
 
     fun haystackOf(event: CommunityEvent): String =
-        normalise(listOf(event.title, event.city, event.venue, event.kind.label, event.tags.joinToString(" "), event.about, event.audience).joinToString(" "))
+        normalise(
+            listOf(
+                    event.title,
+                    event.city,
+                    event.venue,
+                    event.kind.label,
+                    event.tags.joinToString(" "),
+                    event.about,
+                    event.audience,
+                )
+                .joinToString(" "),
+        )
 }
 
 /** A door with events: its place, and the events there, the most important first. */
 internal class Venue(val lon: Double, val lat: Double, val events: List<CommunityEvent>) {
-    val top: CommunityEvent get() = events.first()
+    val top: CommunityEvent
+        get() = events.first()
 }
 
 internal fun venuesOf(events: List<CommunityEvent>): List<Venue> =
-    events.groupBy { it.lon to it.lat }.map { (at, list) -> Venue(at.first, at.second, list.sortedWith(EventRules.priority)) }
+    events
+        .groupBy { it.lon to it.lat }
+        .map { (at, list) -> Venue(at.first, at.second, list.sortedWith(EventRules.priority)) }

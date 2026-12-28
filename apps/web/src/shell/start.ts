@@ -6,24 +6,32 @@ import { failed } from './failed.ts';
 export { failed };
 import type { BootHandle } from './boot-now.ts';
 let pendingBoot: BootHandle | null = null;
-export const setBootHandle = (b: BootHandle | null) => { pendingBoot = b; };
-const frame = () => load(import.meta.url, () => import('./frame.ts')).then(async (m) => {
-  if (m.needsImmediateTrip()) await m.preloadTrip();
-  const b = pendingBoot;
-  pendingBoot = null;
-  m.start(b);
-});
+export const setBootHandle = (b: BootHandle | null) => {
+  pendingBoot = b;
+};
+const frame = () =>
+  load(import.meta.url, () => import('./frame.ts')).then(async (m) => {
+    if (m.needsImmediateTrip()) await m.preloadTrip();
+    const b = pendingBoot;
+    pendingBoot = null;
+    m.start(b);
+  });
 export function startFrame(run: () => Promise<void> = frame, reload = () => location.reload()): Promise<void> {
-  let box: HTMLElement | null = null, behind: HTMLElement[] = [], busy = false;
+  let box: HTMLElement | null = null,
+    behind: HTMLElement[] = [],
+    busy = false;
   const gone = () => {
     removeEventListener('online', again);
-    behind.forEach((el) => { el.inert = false; });
+    behind.forEach((el) => {
+      el.inert = false;
+    });
     box?.remove();
     [box, behind] = [null, []];
   };
   const tell = (e: unknown) => {
     console.warn('The new look did not start', e);
-    const say = failed(e), first = !box;
+    const say = failed(e),
+      first = !box;
     document.querySelector('.look-still')?.remove();
     box ??= h('div', 'start-failure');
     box.setAttribute('role', 'alert');
@@ -31,7 +39,9 @@ export function startFrame(run: () => Promise<void> = frame, reload = () => loca
     box.replaceChildren(h('div', null, h('p', null, say.text), button));
     if (!first) return void button.focus();
     behind = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.inert);
-    behind.forEach((el) => { el.inert = true; });
+    behind.forEach((el) => {
+      el.inert = true;
+    });
     document.body.append(box);
     addEventListener('online', again);
     button.focus();
@@ -40,7 +50,9 @@ export function startFrame(run: () => Promise<void> = frame, reload = () => loca
   function again() {
     if (busy) return;
     busy = true;
-    void go().finally(() => { busy = false; });
+    void go().finally(() => {
+      busy = false;
+    });
   }
   return go();
 }

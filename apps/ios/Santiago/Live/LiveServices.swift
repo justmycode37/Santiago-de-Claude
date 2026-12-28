@@ -27,16 +27,19 @@ final class LiveServices {
             }
         }
         TripActivityActions.findWay = { [weak self] in self?.findAnotherWay() }
-        TripActivityActions.next = { [tracking] in if tracking.isTracking { tracking.lookAhead() } else { await TripActivity.markOrphans() } }
+        TripActivityActions
+            .next = { [tracking] in
+                if tracking.isTracking { tracking.lookAhead() } else { await TripActivity.markOrphans() }
+            }
     }
 
     private static var ownDefaults: UserDefaults {
         #if DEBUG
-        // (a scene leaves nothing behind for the next one)
-        if DebugScene.requested != nil, let own = UserDefaults(suiteName: "santiago.scene") {
-            own.removePersistentDomain(forName: "santiago.scene")
-            return own
-        }
+            // (a scene leaves nothing behind for the next one)
+            if DebugScene.requested != nil, let own = UserDefaults(suiteName: "santiago.scene") {
+                own.removePersistentDomain(forName: "santiago.scene")
+                return own
+            }
         #endif
         return .standard
     }
@@ -86,12 +89,19 @@ final class LiveServices {
         // (the notification has its trip as it was called when it was booked)
         let set = reminders.rules.reminder(ofTrip: a.trip), journey = set?.journey ?? a.journey
         if let t = tracking.trip, TripReminders.isTrip(a.trip, journey, t) { return openTracking() }
-        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map { TripReminders.isTrip(a.trip, journey, $0) } == true }) {
+        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map { TripReminders.isTrip(
+            a.trip,
+            journey,
+            $0
+        ) } == true }) {
             app.path = [.journeys, .journeyDetail(j.id)]
             show(j, isStarted: a.action == .start)
         } else if let journey {
             // (the planner has a cancelled ride no more: the reminder has the journey itself, with what was heard of it)
-            Task { if case .found(let j) = await app.journeys.reopen(journey, orShow: set?.kept) { show(j, isStarted: a.action == .start) } }
+            Task { if case .found(let j) = await app.journeys.reopen(journey, orShow: set?.kept) { show(
+                j,
+                isStarted: a.action == .start
+            ) } }
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {

@@ -11,17 +11,32 @@ final class SearchSessionTests: XCTestCase {
     private static let swiss = #"{"results":[{"attrs":{"label":"Kramgasse 12 <b>3011 Bern</b>","origin":"address","lon":7.4491,"lat":46.9479}}]}"#
 
     func session(_ field: SearchField = .to) -> SearchSession {
-        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        let area = SearchArea(
+            west: here.lon - 0.02,
+            south: here.lat - 0.01,
+            east: here.lon + 0.02,
+            north: here.lat + 0.01
+        )
         return SearchSession(field: field, env: .init(
-            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
-            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) }, isOnline: { self.online }))
+            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
+            tiles: tiles,
+            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) },
+            isOnline: { self.online }
+        ))
     }
-    func search(_ s: SearchSession, _ q: String) async { s.type(q); await s.searchNow { false } }
+    func search(_ s: SearchSession, _ q: String) async {
+        s.type(q); await s.searchNow { false }
+    }
 
     override func setUp() {
         clock.stop(for: self)
-        engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station) { ($0.modes, $0.distM) = ([.bus], 120) },
-                                                                     enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] : [] }
+        engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [
+            enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station) { ($0.modes, $0.distM) = (
+                [.bus],
+                120
+            ) },
+            enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)
+        ] : [] }
         web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
     }
 
@@ -42,7 +57,9 @@ final class SearchSessionTests: XCTestCase {
     }
 
     /// Lets everything that can go on do so, for what must not happen: too short a time never fails a test.
-    private func aMoment() async { for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(1)) } }
+    private func aMoment() async {
+        for _ in 0 ..< 20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(1)) }
+    }
 
     func testASlowAnswerNeverReplacesTheRowsOfALaterText() async {
         // "ber" is answered after the search for "bern" was typed, but before it started
@@ -84,7 +101,11 @@ final class SearchSessionTests: XCTestCase {
         await gate.open()
         await aMoment()
         XCTAssertEqual(s.results.map(\.title), ["Bern"])
-        XCTAssertEqual(web.asked, [], "swisstopo and Photon stand in for the engine, but nobody wants the rows of \"ber\" any more")
+        XCTAssertEqual(
+            web.asked,
+            [],
+            "swisstopo and Photon stand in for the engine, but nobody wants the rows of \"ber\" any more"
+        )
     }
 
     func testEnterDoesNotWaitForWhatCannotChangeTheFirstRow() async {
@@ -94,10 +115,22 @@ final class SearchSessionTests: XCTestCase {
             if url.absoluteString.contains("photon") { await gate.wait() }
             return try await answers.get(url, t)
         }
-        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        let area = SearchArea(
+            west: here.lon - 0.02,
+            south: here.lat - 0.01,
+            east: here.lon + 0.02,
+            north: here.lat + 0.01
+        )
         func new() -> SearchSession {
-            SearchSession(field: .to, env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
-                                                 context: { [here] in SearchContext(gps: nil, center: here, view: area, start: nil) }, isOnline: { true }))
+            SearchSession(
+                field: .to,
+                env: .init(
+                    places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
+                    tiles: tiles,
+                    context: { [here] in SearchContext(gps: nil, center: here, view: area, start: nil) },
+                    isOnline: { true }
+                )
+            )
         }
         let s = new()
         s.type("kramgasse")
@@ -139,9 +172,17 @@ final class SearchSessionTests: XCTestCase {
             if url.absoluteString.contains("geo.admin") { await gate.wait() }
             return try await answers.get(url, t)
         }
-        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
-        let s = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
-                                         context: { [here] in SearchContext(gps: nil, center: here, view: area) }))
+        let area = SearchArea(
+            west: here.lon - 0.02,
+            south: here.lat - 0.01,
+            east: here.lon + 0.02,
+            north: here.lat + 0.01
+        )
+        let s = SearchSession(env: .init(
+            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
+            tiles: tiles,
+            context: { [here] in SearchContext(gps: nil, center: here, view: area) }
+        ))
         s.type("kramgasse")
         await s.searchNow()
         XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
@@ -159,9 +200,17 @@ final class SearchSessionTests: XCTestCase {
             return try await answers.get(url, t)
         }
         engine.answers { _ in [enginePlace("st:1", "Kramgasse", lon: 6.14, lat: 46.2, kind: .station)] }
-        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
-        let s = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
-                                         context: { [here] in SearchContext(gps: here, center: here, view: area) }))
+        let area = SearchArea(
+            west: here.lon - 0.02,
+            south: here.lat - 0.01,
+            east: here.lon + 0.02,
+            north: here.lat + 0.01
+        )
+        let s = SearchSession(env: .init(
+            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
+            tiles: tiles,
+            context: { [here] in SearchContext(gps: here, center: here, view: area) }
+        ))
         var isBack = false
         s.type("kramgasse 12")
         Task { await s.searchNow(); isBack = true }
@@ -272,7 +321,10 @@ final class SearchSessionTests: XCTestCase {
 
     func testAPartOfTheMap() async {
         engine.features = ["search-tags"]
-        engine.answers { r in r.hasWithin && !r.tags.isEmpty ? [enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }, enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }] : [] }
+        engine.answers { r in r.hasWithin && !r.tags.isEmpty ? [
+            enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" },
+            enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }
+        ] : [] }
         let s = session()
         let got = await s.searchArea("bar")
         XCTAssertEqual(got?.places.map(\.title), ["Bar A"], "only what is in it")
@@ -319,11 +371,22 @@ final class SearchSessionTests: XCTestCase {
 
     func testAPlatformOfAStation() async throws {
         let file = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { $0 + "/Stops/platforms.bin" }
-            ?? URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data/Stops/platforms.bin").path
+            ?? URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appendingPathComponent("../Santiago/Resources/Data/Stops/platforms.bin").path
         let pack = try XCTUnwrap(PlatformStore.unpack(try Data(contentsOf: URL(fileURLWithPath: file))))
-        engine.answers { r in r.q == "Bern" ? [enginePlace("st:Parentch:1:sloid:7000", "Bern", lon: 7.4391, kind: .station) { $0.modes = [.rail] }] : [] }
+        engine.answers { r in r.q == "Bern" ? [enginePlace(
+            "st:Parentch:1:sloid:7000",
+            "Bern",
+            lon: 7.4391,
+            kind: .station
+        ) { $0.modes = [.rail] }] : [] }
         let base = session().env
-        let s = SearchSession(env: .init(places: base.places, tiles: base.tiles, platforms: { KanteSearch.finder(pack) }, context: base.context))
+        let s = SearchSession(env: .init(
+            places: base.places,
+            tiles: base.tiles,
+            platforms: { KanteSearch.finder(pack) },
+            context: base.context
+        ))
         await search(s, "Bern Gleis 7")
         XCTAssertEqual(s.results.prefix(2).map(\.title), ["Bern, platform 7", "Bern"])
         XCTAssertEqual(s.results.first?.subtitle.hasPrefix("Train · "), true)
@@ -335,16 +398,38 @@ final class SearchSessionTests: XCTestCase {
         func name(_ mode: String, _ modes: [Kante_V1_Mode]) -> String {
             KanteSearch.result(.init(stop: "X", ref: "2", mode: mode, position: here), modes: modes, from: here).title
         }
-        XCTAssertEqual([name("bus", [.bus]), name("tram", [.tram]), name("tram", [.bus, .tram]), name("boat", [.boat])], ["X, bay 2", "X, bay 2", "X, bay 2", "X, pier 2"])
-        for mode in [LineMode.train, .tram, .bus, .boat, .cable] { XCTAssertEqual(QuayText.Kind(stopOf: [mode]), QuayText.Kind(mode), "as in the timetable") }
-        let others: [(String, [Kante_V1_Mode])] = [("train", [.rail]), ("train", [.rail, .tram, .bus]), ("cable", [.funicular]), ("tram", [.tram, .funicular]), ("train", [.bus]), ("boat", [.boat, .bus]),
-                                                   ("bus", []), ("bus", [.bus, .other]), ("bus", [.unspecified]), ("", [.bus])]
+        XCTAssertEqual(
+            [name("bus", [.bus]), name("tram", [.tram]), name("tram", [.bus, .tram]), name("boat", [.boat])],
+            ["X, bay 2", "X, bay 2", "X, bay 2", "X, pier 2"]
+        )
+        for mode in [LineMode.train, .tram, .bus, .boat, .cable] { XCTAssertEqual(
+            QuayText.Kind(stopOf: [mode]),
+            QuayText.Kind(mode),
+            "as in the timetable"
+        ) }
+        let others: [(String, [Kante_V1_Mode])] = [
+            ("train", [.rail]),
+            ("train", [.rail, .tram, .bus]),
+            ("cable", [.funicular]),
+            ("tram", [.tram, .funicular]),
+            ("train", [.bus]),
+            ("boat", [.boat, .bus]),
+            ("bus", []),
+            ("bus", [.bus, .other]),
+            ("bus", [.unspecified]),
+            ("", [.bus])
+        ]
         for (mode, modes) in others { XCTAssertEqual(name(mode, modes), "X, platform 2", "\(mode) \(modes)") }
     }
 
     func testWhereTheSearchMeasuresFrom() {
         let view = SearchArea(west: 7.4, south: 46.9, east: 7.5, north: 47)
-        var c = SearchContext(gps: LatLon(lat: 46.95, lon: 7.41), center: here, view: view, start: LatLon(lat: 46.91, lon: 7.49))
+        var c = SearchContext(
+            gps: LatLon(lat: 46.95, lon: 7.41),
+            center: here,
+            view: view,
+            start: LatLon(lat: 46.91, lon: 7.49)
+        )
         XCTAssertEqual(c.origin(for: .to), c.start)
         XCTAssertEqual(c.origin(for: .from), c.gps)
         c.start = LatLon(lat: 47.4, lon: 8.5)
@@ -352,6 +437,14 @@ final class SearchSessionTests: XCTestCase {
         c.gps = nil
         XCTAssertEqual(c.origin(for: .to), here)
         XCTAssertEqual(c.radiusKm, hypot((7.5 - here.lon) * 76, (47 - here.lat) * 111), accuracy: 0.001)
-        XCTAssertEqual(SearchContext(center: here, view: SearchArea(west: here.lon, south: here.lat, east: here.lon, north: here.lat)).radiusKm, 1)
+        XCTAssertEqual(
+            SearchContext(center: here, view: SearchArea(
+                west: here.lon,
+                south: here.lat,
+                east: here.lon,
+                north: here.lat
+            )).radiusKm,
+            1
+        )
     }
 }

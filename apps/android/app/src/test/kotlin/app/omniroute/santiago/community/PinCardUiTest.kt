@@ -39,8 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PinCardUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
 
@@ -59,40 +58,43 @@ class PinCardUiTest {
         ui.waitForIdle()
     }
 
-    private fun toiletPin(): Place = Place.newBuilder()
-        .setId(placeId("toilets", 7.439, 46.948))
-        .setKind(PlaceKind.PLACE_KIND_POI)
-        .setName("Hygienecenter")
-        .setCategory("Public toilet")
-        .setIcon("wc")
-        .setPos(coord(46.948, 7.439))
-        .build()
+    private fun toiletPin(): Place =
+        Place.newBuilder()
+            .setId(placeId("toilets", 7.439, 46.948))
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setName("Hygienecenter")
+            .setCategory("Public toilet")
+            .setIcon("wc")
+            .setPos(coord(46.948, 7.439))
+            .build()
 
     @Test
     fun overflowingPinCardShowsScrollCueWithPinnedDirectionsAndRevealsAccessibleLinksOnScroll() {
         val openedUrls = mutableListOf<String>()
         var directedTo: Place? = null
-        val card = PinCardData(
-            pin = toiletPin(),
-            isEvent = false,
-            title = "Hygienecenter",
-            translateTitle = false,
-            subtitle = "Public toilet",
-            style = checkNotNull(communityPinStyle(toiletPin())),
-            tags = listOf("Fee", "Wheelchair accessible", "Wheelchair toilet", "Baby changing"),
-            lines = listOf(
-                PlaceLine("Address", "3011 Bern"),
-                PlaceLine("Opening hours", "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00"),
-                PlaceLine("Floor", "-1"),
-                PlaceLine("Run by", "Schweizerische Bundesbahnen SBB"),
-                PlaceLine("Phone", "+41 61 3274646", link = "tel:+41613274646"),
-                PlaceLine("Website", "cff.ch", link = "https://www.cff.ch"),
-            ),
-            source = "OpenStreetMap",
-            photo = null,
-            areaCity = null,
-            complete = true,
-        )
+        val card =
+            PinCardData(
+                pin = toiletPin(),
+                isEvent = false,
+                title = "Hygienecenter",
+                translateTitle = false,
+                subtitle = "Public toilet",
+                style = checkNotNull(communityPinStyle(toiletPin())),
+                tags = listOf("Fee", "Wheelchair accessible", "Wheelchair toilet", "Baby changing"),
+                lines =
+                    listOf(
+                        PlaceLine("Address", "3011 Bern"),
+                        PlaceLine("Opening hours", "Mo-Th 06:00-24:00, Fr-Sa 06:00-02:30, Su 06:00-24:00"),
+                        PlaceLine("Floor", "-1"),
+                        PlaceLine("Run by", "Schweizerische Bundesbahnen SBB"),
+                        PlaceLine("Phone", "+41 61 3274646", link = "tel:+41613274646"),
+                        PlaceLine("Website", "cff.ch", link = "https://www.cff.ch"),
+                    ),
+                source = "OpenStreetMap",
+                photo = null,
+                areaCity = null,
+                complete = true,
+            )
 
         launch {
             SantiagoTheme("en", dark = true) {
@@ -139,20 +141,21 @@ class PinCardUiTest {
 
     @Test
     fun shortPinCardHidesScrollCue() {
-        val card = PinCardData(
-            pin = toiletPin(),
-            isEvent = false,
-            title = "Hygienecenter",
-            translateTitle = false,
-            subtitle = "Public toilet",
-            style = checkNotNull(communityPinStyle(toiletPin())),
-            tags = listOf("Free"),
-            lines = listOf(PlaceLine("Address", "3011 Bern")),
-            source = "OpenStreetMap",
-            photo = null,
-            areaCity = null,
-            complete = true,
-        )
+        val card =
+            PinCardData(
+                pin = toiletPin(),
+                isEvent = false,
+                title = "Hygienecenter",
+                translateTitle = false,
+                subtitle = "Public toilet",
+                style = checkNotNull(communityPinStyle(toiletPin())),
+                tags = listOf("Free"),
+                lines = listOf(PlaceLine("Address", "3011 Bern")),
+                source = "OpenStreetMap",
+                photo = null,
+                areaCity = null,
+                complete = true,
+            )
 
         launch {
             SantiagoTheme("en", dark = false) {

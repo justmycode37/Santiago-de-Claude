@@ -13,14 +13,15 @@ internal interface MarkerPicture {
     /** The [MarkerAtlas] generation its sprites were placed in. */
     val atlasGeneration: Int
     val empty: Boolean
+
     /** Render thread: the shapes for the pen's camera. [table] is null while the sprites cannot be drawn. */
     fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?)
 }
 
 /**
- * Hands pictures from the main thread to the render thread without either waiting for the other's work: three
- * pictures change hands under a lock held only for the swap. The writer always has one to fill, the reader keeps
- * the last one published for as many frames as it likes.
+ * Hands pictures from the main thread to the render thread without either waiting for the other's work: three pictures
+ * change hands under a lock held only for the swap. The writer always has one to fill, the reader keeps the last one
+ * published for as many frames as it likes.
  */
 internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
     private var back = make()
@@ -68,14 +69,14 @@ internal class MarkerPictures<T : MarkerPicture>(make: () -> T) {
 }
 
 /**
- * Draws a marker layer's pictures inside MapLibre's frame, straight into its framebuffer: every frame the picture
- * is laid out for that frame's camera on the CPU and sent as one batch of triangles, so markers move with the map
- * exactly and no style source changes when they do. Nothing here reads or writes MapLibre's depth or stencil.
- * While neither the picture nor the camera changes (only the glass above moves), the batch on the GPU is drawn again.
+ * Draws a marker layer's pictures inside MapLibre's frame, straight into its framebuffer: every frame the picture is
+ * laid out for that frame's camera on the CPU and sent as one batch of triangles, so markers move with the map exactly
+ * and no style source changes when they do. Nothing here reads or writes MapLibre's depth or stencil. While neither the
+ * picture nor the camera changes (only the glass above moves), the batch on the GPU is drawn again.
  *
- * MapLibre lets a custom layer change the GL state while it renders and sets its own again afterwards, except
- * the framebuffer binding, the viewport and the scissor test: those three stay as they are here. So nothing is
- * read back and restored each frame, which would cost a round trip to the GPU for every value.
+ * MapLibre lets a custom layer change the GL state while it renders and sets its own again afterwards, except the
+ * framebuffer binding, the viewport and the scissor test: those three stay as they are here. So nothing is read back
+ * and restored each frame, which would cost a round trip to the GPU for every value.
  */
 internal class MarkerRenderer(
     private val tag: String,
@@ -118,7 +119,10 @@ internal class MarkerRenderer(
 
     override fun contextCreated() {
         built = false
-        program = 0; vertexArray = 0; vertexBuffer = 0; texture = 0
+        program = 0
+        vertexArray = 0
+        vertexBuffer = 0
+        texture = 0
         textureGeneration = -1
         seenWidth = -1.0
         laidOut = false
@@ -153,7 +157,8 @@ internal class MarkerRenderer(
         camera.set(frame)
         camera.ratio = if (frame.width > 0.0) viewport[2] / frame.width else 1.0
         batch.clear()
-        val table = atlas.table.takeIf { it.generation == picture.atlasGeneration && it.generation == textureGeneration }
+        val table =
+            atlas.table.takeIf { it.generation == picture.atlasGeneration && it.generation == textureGeneration }
         picture.paint(pen, atlas, table)
         if (batch.count > 0) draw(again = false)
         shownPicture = pictures.taken
@@ -224,13 +229,24 @@ internal class MarkerRenderer(
     /** A transparent texture [size] pixels square (cleared through a framebuffer: its storage starts undefined). */
     private fun empty(size: Int) {
         if (texture == 0 || textureSize != size) {
-            if (texture != 0) { ids[0] = texture; GLES20.glDeleteTextures(1, ids, 0) }
+            if (texture != 0) {
+                ids[0] = texture
+                GLES20.glDeleteTextures(1, ids, 0)
+            }
             GLES20.glGenTextures(1, ids, 0)
             texture = ids[0]
             textureSize = size
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
             GLES20.glTexImage2D(
-                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, size, size, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
+                GLES20.GL_TEXTURE_2D,
+                0,
+                GLES20.GL_RGBA,
+                size,
+                size,
+                0,
+                GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE,
+                null,
             )
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
@@ -244,7 +260,13 @@ internal class MarkerRenderer(
         GLES20.glGenFramebuffers(1, ids, 0)
         val framebuffer = ids[0]
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
-        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture, 0)
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER,
+            GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D,
+            texture,
+            0,
+        )
         if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) {
             val scissor = GLES20.glIsEnabled(GLES20.GL_SCISSOR_TEST)
             GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
@@ -274,7 +296,12 @@ internal class MarkerRenderer(
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendEquation(GLES20.GL_FUNC_ADD)
         // (every colour leaves the shader multiplied by its alpha, as MapLibre's own do)
-        GLES20.glBlendFuncSeparate(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glBlendFuncSeparate(
+            GLES20.GL_ONE,
+            GLES20.GL_ONE_MINUS_SRC_ALPHA,
+            GLES20.GL_ONE,
+            GLES20.GL_ONE_MINUS_SRC_ALPHA,
+        )
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
@@ -294,7 +321,10 @@ internal class MarkerRenderer(
 
     override fun contextLost() {
         built = false
-        program = 0; vertexArray = 0; vertexBuffer = 0; texture = 0
+        program = 0
+        vertexArray = 0
+        vertexBuffer = 0
+        texture = 0
         textureGeneration = -1
         seenWidth = -1.0
         laidOut = false
@@ -302,14 +332,24 @@ internal class MarkerRenderer(
 
     override fun contextDestroyed() {
         if (program != 0) GLES20.glDeleteProgram(program)
-        if (vertexArray != 0) { ids[0] = vertexArray; GLES30.glDeleteVertexArrays(1, ids, 0) }
-        if (vertexBuffer != 0) { ids[0] = vertexBuffer; GLES20.glDeleteBuffers(1, ids, 0) }
-        if (texture != 0) { ids[0] = texture; GLES20.glDeleteTextures(1, ids, 0) }
+        if (vertexArray != 0) {
+            ids[0] = vertexArray
+            GLES30.glDeleteVertexArrays(1, ids, 0)
+        }
+        if (vertexBuffer != 0) {
+            ids[0] = vertexBuffer
+            GLES20.glDeleteBuffers(1, ids, 0)
+        }
+        if (texture != 0) {
+            ids[0] = texture
+            GLES20.glDeleteTextures(1, ids, 0)
+        }
         contextLost()
     }
 
     private companion object {
-        const val VERTEX = """#version 300 es
+        const val VERTEX =
+            """#version 300 es
 in vec4 aPos;
 in vec2 aUv;
 in vec4 aColor;
@@ -335,7 +375,8 @@ void main() {
         //  1  a sprite from the atlas at vUv, as opaque as vColor.a.
         //  2  a circle: vUv is the place from its middle, vParams.y its radius in the same unit, vParams.z the width
         //     of a ring outside it. vColor fills the circle, vColor2 draws the ring.
-        const val FRAGMENT = """#version 300 es
+        const val FRAGMENT =
+            """#version 300 es
 precision highp float;
 uniform sampler2D uAtlas;
 in vec2 vUv;

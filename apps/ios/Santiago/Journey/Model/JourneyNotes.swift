@@ -11,7 +11,9 @@ nonisolated struct ChangeSpare: Sendable, Equatable {
     enum Level: Sendable {
         case ok, tight, missed
         /// - Parameter isAsPlanned: it still fits the engine's own walk (`JourneyRide.isAsPlanned`): only ours takes longer
-        init(_ seconds: Double, isAsPlanned: Bool) { self = seconds < 0 && !isAsPlanned ? .missed : seconds < 120 ? .tight : .ok }
+        init(_ seconds: Double, isAsPlanned: Bool) {
+            self = seconds < 0 && !isAsPlanned ? .missed : seconds < 120 ? .tight : .ok
+        }
     }
     var seconds: Int
     var level: Level
@@ -63,7 +65,15 @@ nonisolated enum JourneyNotes {
             case .ride(let ride):
                 if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
                     let s = Int(d) - Int(a) - walkS
-                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isAsPlanned: prev.isAsPlanned(to: ride, roomS: Double(d) - Double(a), walkS: j.engineWalkS(before: rides))), short: extraMin > 0 && s < extraMin * 60))
+                    out.append(ChangeSpare(
+                        seconds: s,
+                        level: .init(Double(s), isAsPlanned: prev.isAsPlanned(
+                            to: ride,
+                            roomS: Double(d) - Double(a),
+                            walkS: j.engineWalkS(before: rides)
+                        )),
+                        short: extraMin > 0 && s < extraMin * 60
+                    ))
                 }
                 prev = ride
                 (walkS, rides) = (0, rides + 1)
@@ -74,7 +84,8 @@ nonisolated enum JourneyNotes {
 
     /// "2 min to spare", "tight", "too late".
     static func spareText(_ s: Int) -> String {
-        s < 0 ? String(localized: "too late") : s < 60 ? String(localized: "tight") : String(localized: "\(s / 60) min to spare")
+        s < 0 ? String(localized: "too late") : s < 60 ? String(localized: "tight") :
+            String(localized: "\(s / 60) min to spare")
     }
 
     /// What a row of the list says about a journey besides its times: `flag` (its tightest change: tight or missed;
@@ -90,7 +101,8 @@ nonisolated enum JourneyNotes {
     /// `shown`: the spares the open journey's steps say, where they are known.
     static func rowNotes(_ j: Journey, extraMin: Int = 0, shown: [ChangeSpare]? = nil) -> RowNotes {
         let spares = shown ?? changeSpares(j, extraMin: extraMin)
-        let flag: ChangeSpare.Level? = spares.contains { $0.level == .missed } ? .missed : spares.contains { $0.level == .tight || $0.short } ? .tight : nil
+        let flag: ChangeSpare.Level? = spares.contains { $0.level == .missed } ? .missed : spares
+            .contains { $0.level == .tight || $0.short } ? .tight : nil
         let said: Set<Kante_V1_AlertKind> = [.cancelled, .tightChange, .missedConnection, .longWalk]
         let first = j.api.legs.firstIndex { $0.rideLeg != nil }
         let alert = j.alerts.filter { a in
@@ -106,7 +118,13 @@ nonisolated enum JourneyNotes {
 
     /// What the timeline already says at its step, by the live times: a tight or missed change, a changed platform,
     /// a delay, a walk beyond the maximum walk.
-    static let saidInPlace: Set<Kante_V1_AlertKind> = [.tightChange, .missedConnection, .platformChange, .delay, .longWalk]
+    static let saidInPlace: Set<Kante_V1_AlertKind> = [
+        .tightChange,
+        .missedConnection,
+        .platformChange,
+        .delay,
+        .longWalk
+    ]
 
     /// The walk leg an alert is about, if it is about one.
     static func walkOf(_ j: Kante_V1_Journey, _ a: Kante_V1_JourneyAlert) -> Kante_V1_Walk? {
@@ -117,7 +135,8 @@ nonisolated enum JourneyNotes {
     /// The engine's alerts the sheet shows at the top of the journey: a warning or worse that no step says by itself.
     static func topAlerts(_ j: Journey) -> [Kante_V1_JourneyAlert] {
         j.alerts.filter { a in
-            a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue && !saidInPlace.contains(a.kind) && a.kind != .cancelled
+            a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue && !saidInPlace.contains(a.kind) && a
+                .kind != .cancelled
                 && walkOf(j.api, a) == nil
         }.sorted { $0.severity.rawValue > $1.severity.rawValue }
     }
@@ -134,7 +153,12 @@ nonisolated enum JourneyNotes {
 
     /// What a walk has in it, as the engine counts it: "30 steps up", "2 escalators", "lift".
     static func walkFeatures(_ w: Kante_V1_Walk) -> [String] {
-        WalkParts.features(up: Int(w.stairsUp), down: Int(w.stairsDown), escalators: Int(w.escalators), lifts: Int(w.lifts))
+        WalkParts.features(
+            up: Int(w.stairsUp),
+            down: Int(w.stairsDown),
+            escalators: Int(w.escalators),
+            lifts: Int(w.lifts)
+        )
     }
 
     /// Said where every part of the walk is the engine's, none a guess, and it has an escalator or lift or the
@@ -148,13 +172,17 @@ nonisolated enum JourneyNotes {
     static func stepFreeUnknown(_ w: Kante_V1_Walk, stepFreeAsked: Bool) -> Bool {
         stepFreeAsked && (w.approximate || w.hasApproxStart || w.hasApproxEnd)
     }
-    static var stepFreeUnknownText: String { String(localized: "Step-free access not checked: part of this walk is not mapped") }
+    static var stepFreeUnknownText: String {
+        String(localized: "Step-free access not checked: part of this walk is not mapped")
+    }
 
     /// A change with less time than the timetable's official change time there (seconds between getting off and the
     /// next departure) → "Shorter than the official 6 min change time here"; "" otherwise.
     static func officialShort(waitS: Int?, officialMinS: UInt32?) -> String {
         guard let waitS, let officialMinS, officialMinS > 0, waitS < Int(officialMinS) else { return "" }
-        return String(localized: "Shorter than the official \(Int((Double(officialMinS) / 60).rounded(.up))) min change time here")
+        return String(
+            localized: "Shorter than the official \(Int((Double(officialMinS) / 60).rounded(.up))) min change time here"
+        )
     }
 
     /// The walk to the first stop: how early that gets you there ("to be there 3 min early") when it is a minute or
@@ -186,7 +214,10 @@ nonisolated enum JourneyNotes {
 
     /// "Stay on board, it goes on as [S5] → Neuchâtel" for each leg the vehicle goes on as another line or place.
     static func continuesText(_ ride: JourneyRide) -> [String] {
-        ride.continuations.map { "\(String(localized: "Stay on board, it goes on as")) \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)" }
+        ride.continuations
+            .map {
+                "\(String(localized: "Stay on board, it goes on as")) \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)"
+            }
     }
 
     // MARK: The leeway (apps/web/src/app/leeway.ts)
@@ -210,8 +241,15 @@ nonisolated enum JourneyNotes {
             let base = (walkS: Int(w.walkS), dep: w.dep, arr: w.arr)
             switch w.way {
             case .ride(let r)?:
-                return Way(kind: .ride, line: ShownLine(r.line, to: r.headsign), board: r.board.quay.stationName, alight: r.alight.quay.stationName,
-                           walkS: base.walkS, dep: base.dep, arr: base.arr)
+                return Way(
+                    kind: .ride,
+                    line: ShownLine(r.line, to: r.headsign),
+                    board: r.board.quay.stationName,
+                    alight: r.alight.quay.stationName,
+                    walkS: base.walkS,
+                    dep: base.dep,
+                    arr: base.arr
+                )
             case .stay(let s)?:
                 return Way(kind: .stay, line: ShownLine(s.line, to: s.headsign), alight: s.alight.quay.stationName,
                            walkS: base.walkS, dep: base.dep, arr: base.arr)

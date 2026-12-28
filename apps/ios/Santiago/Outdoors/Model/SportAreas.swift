@@ -4,7 +4,9 @@ import Foundation
 nonisolated enum SportAreas {
     /// The areas whose box holds p, or is within `margin` (degrees) of it: the one with the nearest lift or way first (of those
     /// loaded), then those that hold it, then the smallest.
-    static func at(_ list: [SportAreaInfo], loaded: [String: SportArea], _ p: SportPoint, margin: Double = 0) -> [SportAreaInfo] {
+    static func at(_ list: [SportAreaInfo], loaded: [String: SportArea], _ p: SportPoint,
+                   margin: Double = 0) -> [SportAreaInfo]
+    {
         // (how near an area is, is the same for both sports)
         SportAround(list, loaded: loaded, p, margin: margin, .ski).at(margin: margin)
     }
@@ -25,7 +27,14 @@ nonisolated enum SportAreas {
 
     /// The first area with a way from the start, else the first tried without one; nil when none is loaded, or one that holds the
     /// start could not be.
-    static func pick(near: [SportArea], lost: [SportAreaInfo], start: SportStart?, you: SportPoint?, margin: Double, route: (SportArea, SportPoint) -> [SportRoute]) -> Pick? {
+    static func pick(
+        near: [SportArea],
+        lost: [SportAreaInfo],
+        start: SportStart?,
+        you: SportPoint?,
+        margin: Double,
+        route: (SportArea, SportPoint) -> [SportRoute]
+    ) -> Pick? {
         guard let fallback = near.first else { return nil }
         let tries = toTry(near, start: start?.point, you: you, margin: margin)
         var best = Pick(area: tries.first ?? fallback, from: start, options: [])
@@ -35,7 +44,8 @@ nonisolated enum SportAreas {
             if i == 0 || !options.isEmpty { best = Pick(area: a, from: from, options: options) }
             if !options.isEmpty { return best }
         }
-        if let begin = start?.point ?? you, lost.contains(where: { $0.box.contains(begin, margin: margin) }) { return nil }
+        if let begin = start?.point ?? you,
+           lost.contains(where: { $0.box.contains(begin, margin: margin) }) { return nil }
         return best
     }
 }
@@ -78,18 +88,30 @@ nonisolated struct SportAround: Sendable {
     /// - Parameter margin: degrees round an area's box: nobody may ask for a wider one later.
     init(_ list: [SportAreaInfo], loaded: [String: SportArea], _ p: SportPoint, margin: Double, _ sport: Sport) {
         point = p
-        let near = list.filter { $0.box.contains(p, margin: margin) }.enumerated().map { i, a in (info: a, sight: loaded[a.id]?.sight(p, sport), i: i) }
+        let near = list.filter { $0.box.contains(p, margin: margin) }.enumerated().map { i, a in (
+            info: a,
+            sight: loaded[a.id]?.sight(p, sport),
+            i: i
+        ) }
         func rank(_ a: (info: SportAreaInfo, sight: SportSight?, i: Int)) -> (Double, Int, Double, Int) {
             (a.sight?.nearest ?? .infinity, a.info.box.contains(p) ? 0 : 1, a.info.box.size, a.i)
         }
         areas = near.sorted { rank($0) < rank($1) }.map { ($0.info, $0.sight) }
     }
 
-    func at(margin: Double) -> [SportAreaInfo] { areas.filter { $0.info.box.contains(point, margin: margin) }.map(\.info) }
-    func sight(of area: String) -> SportSight? { areas.first { $0.info.id == area }?.sight }
+    func at(margin: Double) -> [SportAreaInfo] {
+        areas.filter { $0.info.box.contains(point, margin: margin) }
+            .map(\.info)
+    }
+    func sight(of area: String) -> SportSight? {
+        areas.first { $0.info.id == area }?.sight
+    }
     /// Whether a run, trail or lift is within so many metres.
     func isNear(within m: Double) -> Bool {
-        areas.contains { a in a.sight.map { $0.nearest <= m } == true && a.info.box.contains(point, margin: m / SportGeo.mPerDeg) }
+        areas.contains { a in a.sight.map { $0.nearest <= m } == true && a.info.box.contains(
+            point,
+            margin: m / SportGeo.mPerDeg
+        ) }
     }
 }
 

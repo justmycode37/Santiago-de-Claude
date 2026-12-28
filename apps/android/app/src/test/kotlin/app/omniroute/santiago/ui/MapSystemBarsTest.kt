@@ -52,21 +52,21 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapSystemBarsTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
-    private val worstBackdrops = listOf(
-        Color(0xFF000000),
-        Color(0xFFFFFFFF),
-        Color(0xFFFF0000),
-        Color(0xFF00FF00),
-        Color(0xFF0000FF),
-        Color(0xFFFFFF00),
-        Color(0xFF00FFFF),
-        Color(0xFFFF00FF),
-    )
+    private val worstBackdrops =
+        listOf(
+            Color(0xFF000000),
+            Color(0xFFFFFFFF),
+            Color(0xFFFF0000),
+            Color(0xFF00FF00),
+            Color(0xFF0000FF),
+            Color(0xFFFFFF00),
+            Color(0xFF00FFFF),
+            Color(0xFFFF00FF),
+        )
 
     @Before
     fun setup() {
@@ -95,10 +95,11 @@ class MapSystemBarsTest {
     }
 
     private fun dispatchInsets(window: Window, top: Int, bottom: Int) {
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bottom))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, top, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bottom))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(window.decorView, insets)
     }
 
@@ -142,7 +143,10 @@ class MapSystemBarsTest {
         assertEquals(MAP_SYSTEM_BAR_EDGE_ALPHA, previous, 0.0001f)
         for (d in 1..total) {
             val current = mapSystemBarFadeAlpha(d.toFloat(), insetPx, tailPx)
-            assertTrue("Expected monotonic non-increasing alpha at $d ($current > $previous)", current <= previous + 0.0001f)
+            assertTrue(
+                "Expected monotonic non-increasing alpha at $d ($current > $previous)",
+                current <= previous + 0.0001f,
+            )
             assertTrue("Expected no abrupt drop at $d (step=${previous - current})", previous - current <= 0.10f)
             previous = current
         }
@@ -185,50 +189,82 @@ class MapSystemBarsTest {
         val sampleX = 200
 
         // Light app theme with mismatched dark glass tone over pure black (worst satellite case).
-        val lightBmp = renderMain(
-            dark = false,
-            glassEnabled = true,
-            glassLight = false,
-            backdrop = Color.Black,
-            topInset = inset,
-            bottomInset = inset,
-        )
+        val lightBmp =
+            renderMain(
+                dark = false,
+                glassEnabled = true,
+                glassLight = false,
+                backdrop = Color.Black,
+                topInset = inset,
+                bottomInset = inset,
+            )
         val h = lightBmp.height
         val lightOpaque = 252
-        assertTrue("Light top edge should stay dense yet translucent: ${lightBmp.luma(sampleX, 0)}", lightBmp.luma(sampleX, 0) in 230 until lightOpaque)
-        assertTrue("Light top inset end should stay high: ${lightBmp.luma(sampleX, inset - 1)}", lightBmp.luma(sampleX, inset - 1) >= 220)
-        assertTrue("Light bottom edge should stay dense yet translucent: ${lightBmp.luma(sampleX, h - 1)}", lightBmp.luma(sampleX, h - 1) in 230 until lightOpaque)
-        assertTrue("Light bottom inset end should stay high: ${lightBmp.luma(sampleX, h - inset)}", lightBmp.luma(sampleX, h - inset) >= 220)
+        assertTrue(
+            "Light top edge should stay dense yet translucent: ${lightBmp.luma(sampleX, 0)}",
+            lightBmp.luma(sampleX, 0) in 230 until lightOpaque,
+        )
+        assertTrue(
+            "Light top inset end should stay high: ${lightBmp.luma(sampleX, inset - 1)}",
+            lightBmp.luma(sampleX, inset - 1) >= 220,
+        )
+        assertTrue(
+            "Light bottom edge should stay dense yet translucent: ${lightBmp.luma(sampleX, h - 1)}",
+            lightBmp.luma(sampleX, h - 1) in 230 until lightOpaque,
+        )
+        assertTrue(
+            "Light bottom inset end should stay high: ${lightBmp.luma(sampleX, h - inset)}",
+            lightBmp.luma(sampleX, h - inset) >= 220,
+        )
         for (y in 0 until inset + tail) {
             assertTrue(
                 "Light top cutoff too sharp at y=$y: ${lightBmp.luma(sampleX, y)} -> ${lightBmp.luma(sampleX, y + 1)}",
                 abs(lightBmp.luma(sampleX, y) - lightBmp.luma(sampleX, y + 1)) <= 24,
             )
-            assertTrue("Light top should not rise at y=$y", lightBmp.luma(sampleX, y + 1) <= lightBmp.luma(sampleX, y) + 1)
+            assertTrue(
+                "Light top should not rise at y=$y",
+                lightBmp.luma(sampleX, y + 1) <= lightBmp.luma(sampleX, y) + 1,
+            )
             val by = h - 1 - y
             assertTrue(
                 "Light bottom cutoff too sharp at y=$by: ${lightBmp.luma(sampleX, by)} -> ${lightBmp.luma(sampleX, by - 1)}",
                 abs(lightBmp.luma(sampleX, by) - lightBmp.luma(sampleX, by - 1)) <= 24,
             )
-            assertTrue("Light bottom should not rise at y=$by", lightBmp.luma(sampleX, by - 1) <= lightBmp.luma(sampleX, by) + 1)
+            assertTrue(
+                "Light bottom should not rise at y=$by",
+                lightBmp.luma(sampleX, by - 1) <= lightBmp.luma(sampleX, by) + 1,
+            )
         }
         assertEquals("Light top past tail should be bare map", 0, lightBmp.luma(sampleX, inset + tail + 1))
         assertEquals("Light bottom past tail should be bare map", 0, lightBmp.luma(sampleX, h - inset - tail - 2))
 
         // Dark app theme with mismatched light glass tone over pure white (worst bright case).
-        val darkBmp = renderMain(
-            dark = true,
-            glassEnabled = true,
-            glassLight = true,
-            backdrop = Color.White,
-            topInset = inset,
-            bottomInset = inset,
-        )
+        val darkBmp =
+            renderMain(
+                dark = true,
+                glassEnabled = true,
+                glassLight = true,
+                backdrop = Color.White,
+                topInset = inset,
+                bottomInset = inset,
+            )
         val darkOpaque = (0x1C + 0x1F + 0x24) / 3
-        assertTrue("Dark top edge should stay dense yet translucent: ${darkBmp.luma(sampleX, 0)}", darkBmp.luma(sampleX, 0) in (darkOpaque + 1)..55)
-        assertTrue("Dark top inset end should stay dark: ${darkBmp.luma(sampleX, inset - 1)}", darkBmp.luma(sampleX, inset - 1) <= 65)
-        assertTrue("Dark bottom edge should stay dense yet translucent: ${darkBmp.luma(sampleX, h - 1)}", darkBmp.luma(sampleX, h - 1) in (darkOpaque + 1)..55)
-        assertTrue("Dark bottom inset end should stay dark: ${darkBmp.luma(sampleX, h - inset)}", darkBmp.luma(sampleX, h - inset) <= 65)
+        assertTrue(
+            "Dark top edge should stay dense yet translucent: ${darkBmp.luma(sampleX, 0)}",
+            darkBmp.luma(sampleX, 0) in (darkOpaque + 1)..55,
+        )
+        assertTrue(
+            "Dark top inset end should stay dark: ${darkBmp.luma(sampleX, inset - 1)}",
+            darkBmp.luma(sampleX, inset - 1) <= 65,
+        )
+        assertTrue(
+            "Dark bottom edge should stay dense yet translucent: ${darkBmp.luma(sampleX, h - 1)}",
+            darkBmp.luma(sampleX, h - 1) in (darkOpaque + 1)..55,
+        )
+        assertTrue(
+            "Dark bottom inset end should stay dark: ${darkBmp.luma(sampleX, h - inset)}",
+            darkBmp.luma(sampleX, h - inset) <= 65,
+        )
         for (y in 0 until inset + tail) {
             assertTrue(
                 "Dark top cutoff too sharp at y=$y: ${darkBmp.luma(sampleX, y)} -> ${darkBmp.luma(sampleX, y + 1)}",
@@ -240,7 +276,10 @@ class MapSystemBarsTest {
                 "Dark bottom cutoff too sharp at y=$by: ${darkBmp.luma(sampleX, by)} -> ${darkBmp.luma(sampleX, by - 1)}",
                 abs(darkBmp.luma(sampleX, by) - darkBmp.luma(sampleX, by - 1)) <= 24,
             )
-            assertTrue("Dark bottom should not dip at y=$by", darkBmp.luma(sampleX, by - 1) + 1 >= darkBmp.luma(sampleX, by))
+            assertTrue(
+                "Dark bottom should not dip at y=$by",
+                darkBmp.luma(sampleX, by - 1) + 1 >= darkBmp.luma(sampleX, by),
+            )
         }
         assertEquals("Dark top past tail should be bare map", 255, darkBmp.luma(sampleX, inset + tail + 1))
         assertEquals("Dark bottom past tail should be bare map", 255, darkBmp.luma(sampleX, h - inset - tail - 2))
@@ -250,14 +289,15 @@ class MapSystemBarsTest {
     fun nonGlassAndHighContrastKeepOpaqueBarsWithoutTail() {
         val inset = 24
         val sampleX = 200
-        val offBmp = renderMain(
-            dark = false,
-            glassEnabled = false,
-            glassLight = true,
-            backdrop = Color.Black,
-            topInset = inset,
-            bottomInset = inset,
-        )
+        val offBmp =
+            renderMain(
+                dark = false,
+                glassEnabled = false,
+                glassLight = true,
+                backdrop = Color.Black,
+                topInset = inset,
+                bottomInset = inset,
+            )
         assertEquals(252, offBmp.luma(sampleX, 0))
         assertEquals(252, offBmp.luma(sampleX, inset - 1))
         assertEquals(0, offBmp.luma(sampleX, inset))
@@ -266,10 +306,11 @@ class MapSystemBarsTest {
         assertEquals(0, offBmp.luma(sampleX, offBmp.height - inset - 1))
 
         val activity = host.get()
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         activity.setContent {
             SantiagoTheme("en", dark = true) {
                 ProvideLiquidGlassPreference(
@@ -296,26 +337,28 @@ class MapSystemBarsTest {
     @Test
     fun zeroInsetsDrawNothing() {
         val sampleX = 200
-        val noBottom = renderMain(
-            dark = false,
-            glassEnabled = true,
-            glassLight = true,
-            backdrop = Color.Black,
-            topInset = 24,
-            bottomInset = 0,
-        )
+        val noBottom =
+            renderMain(
+                dark = false,
+                glassEnabled = true,
+                glassLight = true,
+                backdrop = Color.Black,
+                topInset = 24,
+                bottomInset = 0,
+            )
         assertTrue("Top should still fade when top inset > 0", noBottom.luma(sampleX, 0) > 200)
         assertEquals("Bottom should draw nothing when nav inset is 0", 0, noBottom.luma(sampleX, noBottom.height - 1))
         assertEquals("Bottom region should stay bare", 0, noBottom.luma(sampleX, noBottom.height - 20))
 
-        val none = renderMain(
-            dark = true,
-            glassEnabled = true,
-            glassLight = false,
-            backdrop = Color.White,
-            topInset = 0,
-            bottomInset = 0,
-        )
+        val none =
+            renderMain(
+                dark = true,
+                glassEnabled = true,
+                glassLight = false,
+                backdrop = Color.White,
+                topInset = 0,
+                bottomInset = 0,
+            )
         assertEquals(255, none.luma(sampleX, 0))
         assertEquals(255, none.luma(sampleX, none.height - 1))
     }
@@ -334,10 +377,11 @@ class MapSystemBarsTest {
                     CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
                         Dialog(
                             onDismissRequest = {},
-                            properties = DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false,
-                            ),
+                            properties =
+                                DialogProperties(
+                                    usePlatformDefaultWidth = false,
+                                    decorFitsSystemWindows = false,
+                                ),
                         ) {
                             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
                             SideEffect { dialogWindow = window }
@@ -363,7 +407,11 @@ class MapSystemBarsTest {
             assertEquals("dialog top edge dark=$dark", expectedOpaque, bmp.luma(sampleX, inset - 1))
             assertEquals("dialog top no tail dark=$dark", expectedBackdrop, bmp.luma(sampleX, inset))
             assertEquals("dialog bottom opaque dark=$dark", expectedOpaque, bmp.luma(sampleX, bmp.height - 1))
-            assertEquals("dialog bottom no tail dark=$dark", expectedBackdrop, bmp.luma(sampleX, bmp.height - inset - 1))
+            assertEquals(
+                "dialog bottom no tail dark=$dark",
+                expectedBackdrop,
+                bmp.luma(sampleX, bmp.height - inset - 1),
+            )
         }
     }
 }

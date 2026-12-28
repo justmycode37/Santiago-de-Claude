@@ -8,7 +8,8 @@ import Foundation
 nonisolated struct Guidance: Sendable, Equatable {
     /// `trouble`: the journey no longer works as it is; `gps`: by the position; `estimated`: by the timetable.
     enum Kind: Sendable { case trouble, gps, estimated }
-    enum Action: Sendable { case walk, wait, ride, alight, arrived, ended, offRoute, missed, cancelled, skipped, noTime }
+    enum Action: Sendable { case walk, wait, ride, alight, arrived, ended, offRoute, missed, cancelled, skipped, noTime
+    }
     struct Move: Sendable, Hashable { var kind: QuayText.Kind; var from: String; var to: String }
     struct Change: Sendable, Equatable { var line: ShownLine; var place: String; var at: Double? }
     /// When the ride a trouble is about left, or was to leave.
@@ -56,8 +57,17 @@ nonisolated struct Guidance: Sendable, Equatable {
     /// The step it is about.
     var step: Int?
 
-    static func alightKey(_ ride: Int) -> String { "alight|\(ride)" }
-    init(kind: Kind, action: Action, key: String, step: Int? = nil) { (self.kind, self.action, self.key, self.step) = (kind, action, key, step) }
+    static func alightKey(_ ride: Int) -> String {
+        "alight|\(ride)"
+    }
+    init(kind: Kind, action: Action, key: String, step: Int? = nil) {
+        (self.kind, self.action, self.key, self.step) = (
+            kind,
+            action,
+            key,
+            step
+        )
+    }
 
     // MARK: In words
 
@@ -65,7 +75,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var title: String {
         let place = place ?? "", line = line?.label ?? ""
         return switch action {
-        case .walk: place.isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
+        case .walk: place
+            .isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
         case .wait: place
         case .ride, .alight: String(localized: "Get off at \(place)")
         case .arrived: String(localized: "You have arrived")
@@ -83,11 +94,18 @@ nonisolated struct Guidance: Sendable, Equatable {
     var onward: String? { hill == nil ? nil : place }
 
     /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
-    func isSoonOff(now: Double) -> Bool { action == .alight && (isClose || arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
+    func isSoonOff(now: Double) -> Bool {
+        action == .alight &&
+            (isClose || arrivesAt.map { $0 - now <= Self.soonS } ?? true)
+    }
     static let soonS = 300.0
 
-    var stopsText: String? { stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil } }
-    var towardText: String? { toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") } }
+    var stopsText: String? {
+        stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil }
+    }
+    var towardText: String? {
+        toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") }
+    }
     var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
     var departureText: String? {
         switch departure {
@@ -99,21 +117,45 @@ nonisolated struct Guidance: Sendable, Equatable {
     }
     var changeText: String? {
         guard let c = change else { return nil }
-        return c.at.map { String(localized: "Change to \(c.line.label) at \(c.place), \(Self.clock($0))") } ?? String(localized: "Change to \(c.line.label) at \(c.place)")
+        return c.at
+            .map { String(localized: "Change to \(c.line.label) at \(c.place), \(Self.clock($0))") } ??
+            String(localized: "Change to \(c.line.label) at \(c.place)")
     }
 
     /// Everything else, in order.
     var details: [String] {
         if kind == .trouble {
-            return [metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") }, action == .noTime ? line?.label : nil, departureText].compactMap { $0 }
+            return [
+                metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") },
+                action == .noTime ? line?.label : nil,
+                departureText
+            ].compactMap { $0 }
         }
-        return [metres.map(JourneyTimeline.distance), onward, second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? SwissTime.delay(late) : nil, movedText,
-                timetable ? String(localized: "Timetable") : nil, cue, nextStop.map { String(localized: "Next stop \($0)") }, changeText].compactMap { $0 }
+        return [
+            metres.map(JourneyTimeline.distance),
+            onward,
+            second,
+            line?.label,
+            towardText,
+            leaves,
+            stopsText,
+            arrivesAt.map(Self.clock),
+            late >= 2 ? SwissTime.delay(late) : nil,
+            movedText,
+            timetable ? String(localized: "Timetable") : nil,
+            cue,
+            nextStop.map { String(localized: "Next stop \($0)") },
+            changeText
+        ].compactMap { $0 }
     }
     /// All of it, for VoiceOver.
-    var spoken: String { SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
+    var spoken: String {
+        SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
+    }
 
-    static func clock(_ t: Double) -> String { SwissTime.clock(t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0) }
+    static func clock(_ t: Double) -> String {
+        SwissTime.clock(t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0)
+    }
     /// "Platform 7", "Bay B", "Pier 2".
     static func sign(_ kind: QuayText.Kind, _ label: String) -> String {
         switch kind {
@@ -142,12 +184,23 @@ nonisolated extension TripFollower {
         let t = hasPosition(now: now) ? track : nil
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
-        return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(kind: .estimated, action: .ended, key: "ended") : nil)
+        return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(
+            kind: .estimated,
+            action: .ended,
+            key: "ended"
+        ) : nil)
     }
     /// Over this long after its end (s).
     static let endedS = 120.0
 
-    private func arrived() -> Guidance { Guidance(kind: .gps, action: .arrived, key: "arrived", step: trip.steps.count - 1) }
+    private func arrived() -> Guidance {
+        Guidance(
+            kind: .gps,
+            action: .arrived,
+            key: "arrived",
+            step: trip.steps.count - 1
+        )
+    }
 
     // MARK: What is wrong
 
@@ -171,12 +224,17 @@ nonisolated extension TripFollower {
         }
         for (i, st) in trip.steps.enumerated() where st.kind == .ride && (t == nil || i >= t!.i) {
             let n = st.ride!, r = trip.rides[n]
-            guard let what = r.trouble(aboard: riding.contains(n)), now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
+            guard let what = r.trouble(aboard: riding.contains(n)),
+                  now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
             var g = off(what == .cancelled ? .cancelled : .skipped, "\(what)|\(n)", step: i, line: r.line)
             if what != .cancelled { g.place = (what == .from ? r.from : r.to).stopName }
             return g
         }
-        let walking = t.map { $0.arrived ? false : steps($0.i).kind != .ride && !steps($0.i).isFinal && steps($0.i).nextRide != nil } ?? false
+        let walking = t
+            .map {
+                $0.arrived ? false : steps($0.i).kind != .ride && !steps($0.i).isFinal && steps($0.i).nextRide != nil
+            } ??
+            false
         // (standing at a via with its stay not over: the change after it is still to be made)
         let staying = walking && trip.via != nil && viaStayLeft(t!, now: now) > 0
         if let n = brokenChange(from: t.map { $0.i + (walking && !staying ? 1 : 0) } ?? 0, now: now) {
@@ -188,11 +246,17 @@ nonisolated extension TripFollower {
         }
         return nil
     }
-    private func steps(_ i: Int) -> JourneyStep { trip.steps[i] }
+    private func steps(_ i: Int) -> JourneyStep {
+        trip.steps[i]
+    }
 
     private func viaStayLeft(_ t: TrackState, now: Double) -> Double {
         let g = surePlace(now: now)
-        guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(ahead.number, place: t.snap.place, now: now), a.i <= t.i else { return 0 }
+        guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(
+            ahead.number,
+            place: t.snap.place,
+            now: now
+        ), a.i <= t.i else { return 0 }
         return Double(ahead.stayS)
     }
 
@@ -202,11 +266,26 @@ nonisolated extension TripFollower {
             if st.kind == .change {
                 let a = trip.rides[st.from!], b = trip.rides[st.next!], stay = Double(trip.viaStay(at: i))
                 guard let arr = a.to.live(arrival: true), let dep = b.from.live(arrival: false) else { continue }
-                let there = stay > 0 ? trip.viaArrival(trip.vias(at: st).last?.number, place: track?.snap.place, now: now).flatMap { $0.i == i ? $0.t : nil } : nil
-                if now < dep || now < arr || now < (there ?? arr) + stay, let s = trip.spare(at: i, place: track?.snap.place, now: now), s.level == .missed { return st.next }
-            } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.snap.place, now: now), s.level == .missed, let n = trip.viaOnward(i) {
-                let there = st.via == .to ? trip.endAt(i, place: track?.snap.place, now: now) : i > 0 ? trip.endAt(i - 1, place: track?.snap.place, now: now) : nil
-                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + trip.walkStay(st) { return n }
+                let there = stay > 0 ? trip.viaArrival(
+                    trip.vias(at: st).last?.number,
+                    place: track?.snap.place,
+                    now: now
+                ).flatMap { $0.i == i ? $0.t : nil } : nil
+                if now < dep || now < arr || now < (there ?? arr) + stay, let s = trip.spare(
+                    at: i,
+                    place: track?.snap.place,
+                    now: now
+                ), s.level == .missed { return st.next }
+            } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.snap.place, now: now),
+                      s.level == .missed, let n = trip.viaOnward(i)
+            {
+                let there = st.via == .to ? trip.endAt(i, place: track?.snap.place, now: now) : i > 0 ? trip.endAt(
+                    i - 1,
+                    place: track?.snap.place,
+                    now: now
+                ) : nil
+                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + trip
+                    .walkStay(st) { return n }
             }
         }
         return nil
@@ -216,27 +295,37 @@ nonisolated extension TripFollower {
 
     private func leaves(_ n: Int, now: Double) -> String {
         let t = trip.rides[n].from.live(arrival: false) ?? now, m = Int(((t - now) / 60).rounded())
-        if m < 0, !isGone(n, now: now) { return String(localized: "due \(Guidance.clock(t)) · no departure reported yet") }
-        return m > 0 ? String(localized: "in \(m) min") : m == 0 ? String(localized: "leaving now") : String(localized: "left \(-m) min ago")
+        if m < 0,
+           !isGone(n, now: now) { return String(localized: "due \(Guidance.clock(t)) · no departure reported yet") }
+        return m > 0 ? String(localized: "in \(m) min") : m == 0 ? String(localized: "leaving now") :
+            String(localized: "left \(-m) min ago")
     }
     /// "Platform 7 A–D"; nil where only the stop is known.
     private func sign(_ n: Int) -> String? {
         let q = QuayInfo(trip.rides[n], arrival: false)
         return q.label.isEmpty ? nil : Guidance.sign(q.kind, q.sectors.isEmpty ? q.label : "\(q.label) \(q.sectors)")
     }
-    private func boardingPlace(_ n: Int) -> String { sign(n) ?? trip.rides[n].from.stopName }
+    private func boardingPlace(_ n: Int) -> String {
+        sign(n) ?? trip.rides[n].from.stopName
+    }
 
     /// Fills in the ride to board.
     private func board(_ g: inout Guidance, _ n: Int) {
         let r = trip.rides[n], split = TrainSplit(legs: r.legs), q = QuayInfo(r, arrival: false)
-        (g.line, g.toward, g.section, g.leavesAt) = (r.line, split?.destination ?? r.headsign, split != nil, r.from.live(arrival: false))
+        (g.line, g.toward, g.section, g.leavesAt) = (
+            r.line,
+            split?.destination ?? r.headsign,
+            split != nil,
+            r.from.live(arrival: false)
+        )
         g.late = r.from.lateMinutes(arrival: false)
         g.moved = q.planned.map { .init(kind: q.kind, from: $0, to: q.label) }
     }
 
     /// Waiting where the ride is boarded, or on the way there (`left` m).
     private func boarding(_ n: Int, step i: Int, left: Double?, now: Double) -> Guidance {
-        let waiting = left.map { $0 < 30 } ?? true, far = left.map { $0 > 400 } ?? false, sign = sign(n), stop = trip.rides[n].from.stopName
+        let waiting = left.map { $0 < 30 } ?? true, far = left.map { $0 > 400 } ?? false, sign = sign(n),
+            stop = trip.rides[n].from.stopName
         var g = Guidance(kind: .gps, action: waiting ? .wait : .walk, key: "\(waiting ? "wait" : "walk")|\(n)", step: i)
         g.place = far ? stop : sign ?? stop
         if !waiting { g.metres = left }
@@ -260,16 +349,36 @@ nonisolated extension TripFollower {
         if st.kind == .ride {
             if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(st.ride!, step: i, left: nil, now: now) }
             let km = ridingPlace(t, now: now).kmIn, r = trip.rides[st.ride!], kms = layout.steps[i].stops
-            var g = onRide(i, ahead: r.stops.indices.filter { kms.indices.contains($0) && kms[$0] > km + 0.03 && !r.stops[$0].skipped }.map { r.stops[$0] }, kind: .gps, now: now, edges: edges)
+            var g = onRide(
+                i,
+                ahead: r.stops.indices
+                    .filter { kms.indices.contains($0) && kms[$0] > km + 0.03 && !r.stops[$0].skipped }
+                    .map { r.stops[$0] },
+                kind: .gps,
+                now: now,
+                edges: edges
+            )
             g.isClose = g.action == .alight && isClose(i, km: km)
             return g
         }
         var cue: String?
         if !t.snap.guess, let way = st.parts, st.reroute == nil, st.lines.count == 1 {
-            if t.kmIn < 0.012, i > 0, trip.steps[i - 1].kind == .ride, let t1 = trip.steps[i - 1].t1, abs(now - t1) < 45, let p = position, let end = trip.steps[i - 1].arrAt?.coordinate,
-               LiveGeo.distM(p, end) < 15 {
-                cue = busEnd(i - 1, now: now, edges: edges).map { $0 == .front ? String(localized: "Head toward the front of the bus") : String(localized: "Head toward the back of the bus") }
-            } else if t.kmIn >= 0.012, t.kmIn <= 0.035, WalkCues.continuesStraight(way, metres: t.kmIn * 1000, fixes: recent, now: now * 1000) { cue = String(localized: "Continue straight") }
+            if t.kmIn < 0.012, i > 0, trip.steps[i - 1].kind == .ride, let t1 = trip.steps[i - 1].t1,
+               abs(now - t1) < 45,
+               let p = position, let end = trip.steps[i - 1].arrAt?.coordinate,
+               LiveGeo.distM(p, end) < 15
+            {
+                cue = busEnd(i - 1, now: now, edges: edges)
+                    .map {
+                        $0 == .front ? String(localized: "Head toward the front of the bus") :
+                            String(localized: "Head toward the back of the bus")
+                    }
+            } else if t.kmIn >= 0.012, t.kmIn <= 0.035, WalkCues.continuesStraight(
+                way,
+                metres: t.kmIn * 1000,
+                fixes: recent,
+                now: now * 1000
+            ) { cue = String(localized: "Continue straight") }
         }
         guard !st.isFinal, let n = st.nextRide else {
             var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
@@ -279,8 +388,12 @@ nonisolated extension TripFollower {
         var g = boarding(n, step: i, left: left, now: now)
         if left >= 30 {
             g.cue = cue
-            let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now), s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
-            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)) }
+            let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
+                s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
+            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(
+                leftS: s,
+                walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)
+            ) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
@@ -288,9 +401,14 @@ nonisolated extension TripFollower {
 
     /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of apps/web/src/app/tracking.ts). - Parameter g: what is said now: no other hint is
     func hillWalk(_ g: Guidance?, now: Double) -> (step: Int, way: WalkParts)? {
-        guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false, let t = activeTrack(now: now), !t.snap.guess, t.kmIn < 0.012 else { return nil }
+        guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false,
+              let t = activeTrack(now: now), !t.snap.guess, t.kmIn < 0.012 else { return nil }
         let st = trip.steps[t.i]
-        guard st.isFoot, st.reroute == nil, st.lines.count == 1, let way = st.parts, WalkCues.mayTellHill(way, at: recent.last, now: now * 1000) else { return nil }
+        guard st.isFoot, st.reroute == nil, st.lines.count == 1, let way = st.parts, WalkCues.mayTellHill(
+            way,
+            at: recent.last,
+            now: now * 1000
+        ) else { return nil }
         return (t.i, way)
     }
 
@@ -304,18 +422,39 @@ nonisolated extension TripFollower {
     }
 
     /// `ahead`: the stops still to come, without those left out.
-    private func onRide(_ i: Int, ahead: [Kante_V1_StopCall], kind: Guidance.Kind, now: Double, edges: Edges) -> Guidance {
-        let st = trip.steps[i], r = trip.rides[st.ride!], n = ahead.count, end = n <= 1, from = r.from.stopName, dest = r.to.stopName
-        var g = Guidance(kind: kind, action: end ? .alight : .ride, key: end ? Guidance.alightKey(st.ride!) : "ride|\(st.ride!)", step: i)
+    private func onRide(_ i: Int, ahead: [Kante_V1_StopCall], kind: Guidance.Kind, now: Double,
+                        edges: Edges) -> Guidance
+    {
+        let st = trip.steps[i], r = trip.rides[st.ride!], n = ahead.count, end = n <= 1, from = r.from.stopName,
+            dest = r.to.stopName
+        var g = Guidance(
+            kind: kind,
+            action: end ? .alight : .ride,
+            key: end ? Guidance.alightKey(st.ride!) : "ride|\(st.ride!)",
+            step: i
+        )
         (g.place, g.line) = (Self.stopLabel(dest, from: from, to: dest), r.line)
-        (g.stops, g.arrivesAt, g.late, g.timetable, g.alight) = (n, r.to.live(arrival: true), r.to.lateMinutes(arrival: true), kind == .estimated, end)
+        (g.stops, g.arrivesAt, g.late, g.timetable, g.alight) = (
+            n,
+            r.to.live(arrival: true),
+            r.to.lateMinutes(arrival: true),
+            kind == .estimated,
+            end
+        )
         if n > 1 { g.nextStop = Self.stopLabel(ahead[0].stopName, from: from, to: dest) }
         if end {
             g.cue = busEnd(i, now: now, edges: edges).map {
-                $0 == .front ? String(localized: "When you get off, head toward the front of the bus") : String(localized: "When you get off, head toward the back of the bus")
+                $0 == .front ? String(localized: "When you get off, head toward the front of the bus") :
+                    String(localized: "When you get off, head toward the back of the bus")
             }
-            if trip.steps.indices.contains(i + 1), trip.steps[i + 1].kind == .change, let m = trip.steps[i + 1].nextRide {
-                g.change = .init(line: trip.rides[m].line, place: boardingPlace(m), at: trip.rides[m].from.live(arrival: false))
+            if trip.steps.indices.contains(i + 1), trip.steps[i + 1].kind == .change,
+               let m = trip.steps[i + 1].nextRide
+            {
+                g.change = .init(
+                    line: trip.rides[m].line,
+                    place: boardingPlace(m),
+                    at: trip.rides[m].from.live(arrival: false)
+                )
             }
         }
         return g
@@ -324,17 +463,28 @@ nonisolated extension TripFollower {
     /// Which end of the bus of step `i` the walk after it goes on from.
     private func busEnd(_ i: Int, now: Double, edges: Edges) -> WalkCues.BusEnd? {
         let r = trip.rides[trip.steps[i].ride!], leg = r.legs[r.legs.count - 1]
-        guard trip.steps.indices.contains(i + 1), trip.steps[i + 1].isFoot, trip.steps[i + 1].reroute == nil, trip.steps[i + 1].lines.count == 1, let way = trip.steps[i + 1].parts,
-              let live = r.live[r.legs.count - 1].fresh(now: Date(timeIntervalSince1970: now)), live.tripID == leg.tripID, live.serviceDate == leg.serviceDate else { return nil }
+        guard trip.steps.indices.contains(i + 1), trip.steps[i + 1].isFoot, trip.steps[i + 1].reroute == nil,
+              trip.steps[i + 1].lines.count == 1, let way = trip.steps[i + 1].parts,
+              let live = r.live[r.legs.count - 1].fresh(now: Date(timeIntervalSince1970: now)),
+              live.tripID == leg.tripID, live.serviceDate == leg.serviceDate else { return nil }
         return WalkCues.busExit(live, arrival: r.to, edges: edges(r.to), walk: way)
     }
 
     // MARK: Without a position
 
     private func byTimetable(now: Double, edges: Edges) -> Guidance? {
-        if let i = trip.steps.firstIndex(where: { $0.kind == .ride && $0.t0.map { now >= $0 } == true && now <= $0.t1 ?? 0 }) {
+        if let i = trip.steps
+            .firstIndex(where: { $0.kind == .ride && $0.t0.map { now >= $0 } == true && now <= $0.t1 ?? 0 })
+        {
             let r = trip.rides[trip.steps[i].ride!]
-            return onRide(i, ahead: r.stops.dropFirst().filter { !$0.skipped && ($0.live(arrival: true) ?? $0.live(arrival: false) ?? 0) > now }, kind: .estimated, now: now, edges: edges)
+            return onRide(
+                i,
+                ahead: r.stops.dropFirst()
+                    .filter { !$0.skipped && ($0.live(arrival: true) ?? $0.live(arrival: false) ?? 0) > now },
+                kind: .estimated,
+                now: now,
+                edges: edges
+            )
         }
         let next = trip.steps.firstIndex { $0.kind == .ride && ($0.t0 ?? 0) > now }
         let walk = trip.steps.firstIndex { $0.isFoot && ($0.t0 ?? .infinity) <= now && now < $0.t1 ?? 0 }
@@ -345,7 +495,12 @@ nonisolated extension TripFollower {
         }
         guard let next else { return nil }
         let n = trip.steps[next].ride!
-        var g = Guidance(kind: .estimated, action: walk == nil ? .wait : .walk, key: "\(walk == nil ? "wait" : "walk")|\(n)", step: walk ?? next)
+        var g = Guidance(
+            kind: .estimated,
+            action: walk == nil ? .wait : .walk,
+            key: "\(walk == nil ? "wait" : "walk")|\(n)",
+            step: walk ?? next
+        )
         (g.place, g.second) = (trip.rides[n].from.stopName, sign(n))
         board(&g, n)
         (g.leaves, g.timetable) = (g.leavesAt.map(Guidance.clock), true)

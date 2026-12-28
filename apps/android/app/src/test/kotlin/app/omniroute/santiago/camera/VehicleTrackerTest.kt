@@ -15,13 +15,24 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-internal fun published(line: String, destination: String, id: String) = Due.newBuilder()
-    .setLine(Line.newBuilder().setName(line)).setHeadsign(destination)
-    .setServiceDate("2026-12-16").setTripId(id).setPickup(true).setDep(5000)
-    .setServesTo(true).build()
+internal fun published(line: String, destination: String, id: String) =
+    Due.newBuilder()
+        .setLine(Line.newBuilder().setName(line))
+        .setHeadsign(destination)
+        .setServiceDate("2026-12-16")
+        .setTripId(id)
+        .setPickup(true)
+        .setDep(5000)
+        .setServesTo(true)
+        .build()
 
-internal fun planned(run: Due) = RideLeg.newBuilder()
-    .setLine(run.line).setHeadsign(run.headsign).setServiceDate(run.serviceDate).setTripId(run.tripId).build()
+internal fun planned(run: Due) =
+    RideLeg.newBuilder()
+        .setLine(run.line)
+        .setHeadsign(run.headsign)
+        .setServiceDate(run.serviceDate)
+        .setTripId(run.tripId)
+        .build()
 
 class VehicleTrackerTest {
     private val own = published("10", "Ostermundigen, Rüti", "a")
@@ -30,12 +41,18 @@ class VehicleTrackerTest {
     private val display = Display("10", "Ostermundigen, Rüti")
     private val vehicle = Detection(ViewBox(.1f, .1f, .7f, .65f), .92f)
     private val sign = Reading("10 Rüti", .98f, ViewBox(.2f, .15f, .49f, .2f))
+
     private fun board(
         runs: List<Due> = listOf(own, other),
         complete: Boolean = true,
         truncated: Boolean = false,
         at: Long = 0,
-    ) = DepartureBoard(DueResponse.newBuilder().setComplete(complete).setTruncated(truncated).addAllDue(runs).build(), at, ride)
+    ) =
+        DepartureBoard(
+            DueResponse.newBuilder().setComplete(complete).setTruncated(truncated).addAllDue(runs).build(),
+            at,
+            ride,
+        )
 
     private fun VehicleTracker.frame(
         at: Long,
@@ -49,7 +66,8 @@ class VehicleTrackerTest {
         return labels(at).singleOrNull()?.verdict
     }
 
-    @Test fun displayNormalisationCoversMatrixFontsAndSwissAbbreviations() {
+    @Test
+    fun displayNormalisationCoversMatrixFontsAndSwissAbbreviations() {
         assertTrue(Display("Tram 9", "Bern Wankdorf, Bahnhof").same(Display("9", "Wankdorf Bhf")))
         assertTrue(Display("Bus 10", "Ostermundigen, Rüti").same(Display("10", "Ruti")))
         assertFalse(Display("10", "Bern, Bahnhof").same(Display("10", "Zürich, Bahnhof")))
@@ -57,7 +75,8 @@ class VehicleTrackerTest {
         assertEquals("s7", lineKey("S 7"))
     }
 
-    @Test fun singleStrongOwnReadRequiresFreshCompleteBoardAndSafeTwins() {
+    @Test
+    fun singleStrongOwnReadRequiresFreshCompleteBoardAndSafeTwins() {
         val tracker = VehicleTracker()
         val live = board()
         assertEquals(Verdict.YOURS, tracker.frame(10, live))
@@ -65,18 +84,23 @@ class VehicleTrackerTest {
         assertFalse(board(truncated = true).canBoard(display))
         assertEquals(Verdict.DISPLAY, tracker.frame(500, board(complete = false)))
         assertEquals(Verdict.DISPLAY, tracker.frame(40_001, live))
-        val departed = own.toBuilder().setTripId("another").setServesTo(false)
-            .setState(DueState.DUE_STATE_DEPARTED).build()
+        val departed =
+            own.toBuilder().setTripId("another").setServesTo(false).setState(DueState.DUE_STATE_DEPARTED).build()
         assertFalse(board(listOf(own, departed)).canBoard(display))
-        assertFalse(board(listOf(own, departed.toBuilder().setServesTo(true).setPickup(false).build())).canBoard(display))
+        assertFalse(
+            board(listOf(own, departed.toBuilder().setServesTo(true).setPickup(false).build())).canBoard(display),
+        )
         assertFalse(board(listOf(own.toBuilder().clearDep().build())).canBoard(display))
         assertTrue(board(listOf(own.toBuilder().clearServesTo().build())).canBoard(display))
         assertFalse(board(listOf(own.toBuilder().setServesTo(false).build())).canBoard(display))
-        assertFalse(board(listOf(own.toBuilder().setServiceDate("2026-12-17").clearServesTo().build())).canBoard(display))
+        assertFalse(
+            board(listOf(own.toBuilder().setServiceDate("2026-12-17").clearServesTo().build())).canBoard(display),
+        )
         assertTrue(board(listOf(own, departed.toBuilder().setCancelled(true).build())).canBoard(display))
     }
 
-    @Test fun wrongOrOutOfServiceNeedsTwoDifferentCameraPictures() {
+    @Test
+    fun wrongOrOutOfServiceNeedsTwoDifferentCameraPictures() {
         val b = board()
         val t = VehicleTracker()
         val wrong = sign.copy(text = "9 Wabern")
@@ -92,7 +116,8 @@ class VehicleTrackerTest {
         repeat(3) { assertEquals(Verdict.DISPLAY, t.frame(2_000L + it * 300, b, unlisted)) }
     }
 
-    @Test fun crossingLossAndFastPanRevokeEvidenceAndTwinsNeverBothTurnGreen() {
+    @Test
+    fun crossingLossAndFastPanRevokeEvidenceAndTwinsNeverBothTurnGreen() {
         val t = VehicleTracker()
         val b = board()
         assertEquals(Verdict.YOURS, t.frame(100, b))
@@ -112,7 +137,8 @@ class VehicleTrackerTest {
         assertEquals(listOf(Verdict.DISPLAY, Verdict.DISPLAY), t.labels(3_000).map { it.verdict })
     }
 
-    @Test fun aCredibleContradictionHidesAndThenReplacesRememberedText() {
+    @Test
+    fun aCredibleContradictionHidesAndThenReplacesRememberedText() {
         val b = board()
         val tracker = VehicleTracker()
         val wrong = sign.copy(text = "9 Wabern")
@@ -124,7 +150,8 @@ class VehicleTrackerTest {
         assertNull(tracker.frame(3_900, b, null))
     }
 
-    @Test fun aNewBoardRechecksEveryRunIncludingDepartedOnes() {
+    @Test
+    fun aNewBoardRechecksEveryRunIncludingDepartedOnes() {
         val b = board()
         val t = VehicleTracker()
         assertEquals(Verdict.YOURS, t.frame(1_000, b))
@@ -134,15 +161,20 @@ class VehicleTrackerTest {
         assertEquals(Verdict.DISPLAY, t.frame(2_100, updated, null))
     }
 
-    @Test fun identifyOnlyUsesPublishedNamesAndOnlyOpensConfirmedMatchingTrips() {
+    @Test
+    fun identifyOnlyUsesPublishedNamesAndOnlyOpensConfirmedMatchingTrips() {
         val fix = CameraFix(coord(46.9, 7.4), 5f)
         assertNull(identifyRequest(Display("10", "Unrelated private text"), board(), 300, fix))
         assertNull(identifyRequest(display, board(), 41_000, fix))
         val request = identifyRequest(display, board(), 300, fix)!!
         assertEquals(own.headsign, request.headsign)
         assertFalse(request.hasBearing())
-        val candidate = IdentifyCandidate.newBuilder().setTripId("x").setServiceDate("2026-12-16")
-            .setHeadsign(own.headsign).setLine(own.line)
+        val candidate =
+            IdentifyCandidate.newBuilder()
+                .setTripId("x")
+                .setServiceDate("2026-12-16")
+                .setHeadsign(own.headsign)
+                .setLine(own.line)
         val reply = IdentifyResponse.newBuilder().addCandidates(candidate)
         assertNull(reply.setResult(IdentifyResult.IDENTIFY_RESULT_AMBIGUOUS).build().tripFor(display))
         assertEquals("x", reply.setResult(IdentifyResult.IDENTIFY_RESULT_MATCH).build().tripFor(display)?.id)

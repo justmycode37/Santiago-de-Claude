@@ -12,11 +12,14 @@ struct EventPicture: View {
         Rectangle()
             .fill(.fill.tertiary)
             .overlay {
-                Image(systemName: event.cat.symbol).font(.system(size: glyph, weight: .regular)).foregroundStyle(.secondary)
+                Image(systemName: event.cat.symbol).font(.system(size: glyph, weight: .regular))
+                    .foregroundStyle(.secondary)
             }
             .overlay {
                 if let url = event.imageURL {
-                    PlaceImage(url: url, points: points) { $0.resizable().scaledToFill() } placeholder: { _ in Color.clear }
+                    PlaceImage(url: url, points: points) { $0.resizable().scaledToFill() } placeholder: { _ in
+                        Color.clear
+                    }
                 }
             }
             .clipped()

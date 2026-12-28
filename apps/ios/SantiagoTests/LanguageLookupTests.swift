@@ -15,7 +15,12 @@ import Testing
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func use(_ code: String) { AppText.shared.table = .init(language: AppLanguage.of(code)!, bundle: LanguageFiles(folder: folder).bundle(AppLanguage.of(code)!)) }
+    private func use(_ code: String) {
+        AppText.shared.table = .init(
+            language: AppLanguage.of(code)!,
+            bundle: LanguageFiles(folder: folder).bundle(AppLanguage.of(code)!)
+        )
+    }
     private func shown(_ text: Text) -> String {
         var env = EnvironmentValues()
         env.locale = AppText.locale
@@ -30,7 +35,8 @@ import Testing
         use("fr")
         #expect(String(localized: "Settings") == "Réglages" && AppText.string("Tram") == "Tram")
         use("en")
-        #expect(shown(Text("\(one) months")) == "1 month" && shown(Text("\(many) months")) == "4 months" && String(localized: "Settings") == "Settings")
+        #expect(shown(Text("\(one) months")) == "1 month" && shown(Text("\(many) months")) == "4 months" &&
+            String(localized: "Settings") == "Settings")
     }
 
     @Test func theSameWordsAgainDrawNothingAnew() {
@@ -49,7 +55,8 @@ import Testing
         try #require(keys.count > 300)
         #expect(Bundle.main.url(forResource: "en", withExtension: "lproj") != nil)
         for l in ["de", "fr", "it"] {
-            let bundle = try #require(Bundle.main.url(forResource: l, withExtension: "lproj").flatMap(Bundle.init(url:)))
+            let bundle = try #require(Bundle.main.url(forResource: l, withExtension: "lproj")
+                .flatMap(Bundle.init(url:)))
             let gaps = keys.filter { bundle.localizedString(forKey: $0, value: "\u{1}", table: nil) == "\u{1}" }
             #expect(gaps.isEmpty, "\(gaps.count) of \(keys.count) texts have no \(l):\n\(gaps.joined(separator: "\n"))")
         }
@@ -60,22 +67,28 @@ import Testing
         let own = try #require(LanguageStore.globalLanguages)
         #expect(!own.isEmpty)
         let kept = UserDefaults.standard.object(forKey: "AppleLanguages")
-        let mine = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["AppleLanguages"]
-        defer { if mine != nil { UserDefaults.standard.set(kept, forKey: "AppleLanguages") } else { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } }
+        let mine = UserDefaults.standard
+            .persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["AppleLanguages"]
+        defer {
+            if mine != nil { UserDefaults.standard.set(kept, forKey: "AppleLanguages") }
+            else { UserDefaults.standard.removeObject(forKey: "AppleLanguages") }
+        }
         UserDefaults.standard.set(["ar"], forKey: "AppleLanguages")
         #expect(LanguageStore.globalLanguages == own && LanguageStore.deviceLanguages == own)
     }
 
     /// The phone in English, the app set to German on its page in the iPhone's Settings: the app is in German, also with nothing chosen in it before.
     @Test func theIPhonesChoiceForTheAppCounts() throws {
-        let name = "santiago.tests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), settings = SettingsStore(defaults: defaults)
+        let name = "santiago.tests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)),
+            settings = SettingsStore(defaults: defaults)
         defer { defaults.removePersistentDomain(forName: name) }
         func iPhone(_ list: [String]?) -> String? {
             defaults.set(list, forKey: "AppleLanguages")
             LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
             return settings.settings.language
         }
-        #expect(iPhone(["de-CH", "en-CH"]) == "de" && iPhone(["en-CH"]) == "en" && iPhone(["de-CH"]) == "de" && iPhone(nil) == nil)
+        #expect(iPhone(["de-CH", "en-CH"]) == "de" && iPhone(["en-CH"]) == "en" && iPhone(["de-CH"]) == "de" &&
+            iPhone(nil) == nil)
         // chosen in the app, then changed there
         settings.settings.language = "fr"
         LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
@@ -89,8 +102,12 @@ import Testing
         var down = false
         /// These get an empty answer so many times.
         var empty: [String: Int] = [:]
-        func setDown(_ d: Bool) { down = d }
-        func setEmpty(_ e: [String: Int]) { empty = e }
+        func setDown(_ d: Bool) {
+            down = d
+        }
+        func setEmpty(_ e: [String: Int]) {
+            empty = e
+        }
         func answer(_ r: URLRequest) throws -> (Data, URLResponse) {
             if down { throw URLError(.notConnectedToInternet) }
             let body = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
@@ -107,13 +124,17 @@ import Testing
     }
 
     private func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 200 where !done() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(done())
     }
 
     @Test func anyOtherLanguage() async throws {
         let google = Google(), files = LanguageFiles(folder: folder), who = "Zytglogge", n = 3
-        let strings = [AppString(key: "Settings"), AppString(key: "Walk to %@"), AppString(key: "%lld months", one: "%lld month", other: "%lld months")]
+        let strings = [
+            AppString(key: "Settings"),
+            AppString(key: "Walk to %@"),
+            AppString(key: "%lld months", one: "%lld month", other: "%lld months")
+        ]
         let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
         store.use("ar")
         try await wait { store.state == .ready && AppText.bundle != before.bundle }
@@ -156,40 +177,58 @@ import Testing
 
     /// From one language to another and back, at once or a moment later: the clean-up after the one never takes the other's words.
     @Test func thereAndBack() async throws {
-        let google = Google(), files = LanguageFiles(folder: folder), strings = [AppString(key: "Settings"), AppString(key: "Tram")]
+        let google = Google(), files = LanguageFiles(folder: folder), strings = [
+            AppString(key: "Settings"),
+            AppString(key: "Tram")
+        ]
         let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
         let codes = ["ar", "ja"]
-        for round in 0..<12 {
+        for round in 0 ..< 12 {
             let code = codes[round % 2], language = try #require(AppLanguage.of(code))
             store.use(code)
             // (every fourth time the next one is chosen before this one is through)
             if round % 4 == 3 { try await Task.sleep(for: .milliseconds(round)); continue }
-            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            try await wait {
+                store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›"
+            }
             store.use(codes[(round + 1) % 2])
-            for _ in 0..<round { await Task.yield() }
+            for _ in 0 ..< round { await Task.yield() }
             store.use(code)
-            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            try await wait {
+                store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›"
+            }
             try await Task.sleep(for: .milliseconds(30))
             #expect(AppText.language == language && files.isWritten(language), "round \(round)")
-            #expect(FileManager.default.fileExists(atPath: AppText.bundle.bundlePath) && AppText.string("Tram") == "‹Tram›", "round \(round)")
+            #expect(
+                FileManager.default.fileExists(atPath: AppText.bundle.bundlePath) && AppText.string("Tram") == "‹Tram›",
+                "round \(round)"
+            )
         }
         store.use("de")
     }
 
     /// Google does not answer: asked again after ever longer pauses, and not at all offline or out of sight, until the app is back.
     @Test func theWordsAreAskedForAgainLessAndLess() async throws {
-        #expect((1...4).map(LanguageStore.pause) == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])
+        #expect((1 ... 4).map(LanguageStore.pause) == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])
         #expect(LanguageStore.pause(after: 0) == .seconds(20) && LanguageStore.pause(after: 5000) == .seconds(3600))
 
         let google = Google()
         await google.setDown(true)
         var isReachable = true, pauses: [Duration] = []
-        let store = LanguageStore(files: LanguageFiles(folder: folder), strings: [AppString(key: "Settings")], send: { try await google.answer($0) },
-                                  isReachable: { isReachable }, sleep: { pauses.append($0); if pauses.count == 3 { isReachable = false } })
+        let store = LanguageStore(
+            files: LanguageFiles(folder: folder),
+            strings: [AppString(key: "Settings")],
+            send: { try await google.answer($0) },
+            isReachable: { isReachable },
+            sleep: { pauses.append($0); if pauses.count == 3 { isReachable = false } }
+        )
         store.use("ja")
         try await wait { pauses.count == 3 }
         try await Task.sleep(for: .milliseconds(100))
-        #expect(pauses == [.seconds(20), .seconds(40), .seconds(80)] && store.state == .failed, "nothing more while it is out of reach")
+        #expect(
+            pauses == [.seconds(20), .seconds(40), .seconds(80)] && store.state == .failed,
+            "nothing more while it is out of reach"
+        )
         store.woke()
         try await Task.sleep(for: .milliseconds(100))
         #expect(pauses.count == 3)
@@ -208,8 +247,13 @@ import Testing
         await google.setEmpty(["Tram": 100, "Bus": 2])
         var pauses: [Duration] = [], woke = false
         var store: LanguageStore!
-        store = LanguageStore(files: LanguageFiles(folder: folder), strings: strings, send: { try await google.answer($0) }, isReachable: { true },
-                              sleep: { pauses.append($0); if pauses.count == 1 { store.woke(); woke = true }; await Task.yield() })
+        store = LanguageStore(
+            files: LanguageFiles(folder: folder),
+            strings: strings,
+            send: { try await google.answer($0) },
+            isReachable: { true },
+            sleep: { pauses.append($0); if pauses.count == 1 { store.woke(); woke = true }; await Task.yield() }
+        )
         store.use("ja")
         try await wait { AppText.string("Bus") == "‹Bus›" && pauses.count == 4 }
         try await Task.sleep(for: .milliseconds(100))
@@ -229,7 +273,9 @@ import Testing
     @Test func withoutANetwork() async throws {
         let google = Google()
         await google.setDown(true)
-        let store = LanguageStore(files: LanguageFiles(folder: folder), strings: [AppString(key: "Settings")]) { try await google.answer($0) }
+        let store = LanguageStore(files: LanguageFiles(folder: folder), strings: [AppString(key: "Settings")]) {
+            try await google.answer($0)
+        }
         store.use("ja")
         try await wait { store.state == .failed }
         #expect(AppText.language.code == "ja" && String(localized: "Settings") == "Settings")

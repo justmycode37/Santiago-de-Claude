@@ -32,13 +32,18 @@ nonisolated struct ScreenFit: Equatable, Sendable {
     }
 
     func rect(_ b: TextBox) -> CGRect {
-        CGRect(x: x + b.x * picture.width * scale, y: y + b.y * picture.height * scale, width: b.w * picture.width * scale, height: b.h * picture.height * scale)
+        CGRect(
+            x: x + b.x * picture.width * scale,
+            y: y + b.y * picture.height * scale,
+            width: b.w * picture.width * scale,
+            height: b.h * picture.height * scale
+        )
     }
 
     /// The place in the picture under a point of the screen, as shares of its size.
     func share(of p: CGPoint) -> CGPoint? {
         let q = CGPoint(x: (p.x - x) / (picture.width * scale), y: (p.y - y) / (picture.height * scale))
-        return (0...1).contains(q.x) && (0...1).contains(q.y) ? q : nil
+        return (0 ... 1).contains(q.x) && (0 ... 1).contains(q.y) ? q : nil
     }
 }
 
@@ -60,7 +65,8 @@ nonisolated struct CompassTrust: Sendable {
     mutating func check(_ pose: CameraPose, error: Double?, now: Double) -> (degrees: Double, accuracy: Double)? {
         let sure = error.map { $0 >= 0 && $0 <= Self.mostError } ?? false
         var apart = false
-        if let h = pose.heading, let c = pose.compass { apart = abs(GuidanceMath.turn(toward: c, from: h)) > Self.mostApart }
+        if let h = pose.heading,
+           let c = pose.compass { apart = abs(GuidanceMath.turn(toward: c, from: h)) > Self.mostApart }
         apartSince = apart && sure ? apartSince ?? now : nil
         guard let heading = pose.heading, sure, !apart else {
             (lost, goodSince) = (true, nil)
@@ -87,7 +93,8 @@ nonisolated struct WayAhead: Equatable, Sendable {
     /// nil: there is no way, or the traveller is not near it.
     init?(from here: CLLocationCoordinate2D, accuracy: Double, along way: [CLLocationCoordinate2D]) {
         let line = LiveLine(way)
-        guard way.count > 1, line.lengthKm > 0.002, let at = line.project(here), at.d <= Self.near, let start = line.point(atKm: at.km),
+        guard way.count > 1, line.lengthKm > 0.002, let at = line.project(here), at.d <= Self.near,
+              let start = line.point(atKm: at.km),
               let next = line.point(atKm: min(line.lengthKm, at.km + Self.ahead)) else { return nil }
         underfoot = at.d <= Self.on && accuracy >= 0 && accuracy <= Self.placed && line.lengthKm - at.km > 0.003
         // on it: the way's own direction, which a position a few metres off does not turn

@@ -1,11 +1,11 @@
 package app.omniroute.santiago.board
 
+import java.util.Locale
 import kante.v1.Formation
 import kante.v1.FormationRequest
 import kante.v1.FormationVehicle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.util.Locale
 
 enum class CoachKind {
     COACH,
@@ -49,7 +49,10 @@ internal enum class FormationMissing {
     NONE,
     UNPLACED,
     FAILED,
-    /** Coach order not published yet (transport.opendata.ch `pending`); see [FormationLoadState.Unavailable.availableFromMs]. */
+    /**
+     * Coach order not published yet (transport.opendata.ch `pending`); see
+     * [FormationLoadState.Unavailable.availableFromMs].
+     */
     PENDING,
 }
 
@@ -73,41 +76,42 @@ internal data class StopFormationView(
 
 // Matches apps/web/src/train-formation.ts EVU mapping. Austrian ÖBB is excluded BEFORE SBB
 // because both names contain "Bundesbahnen".
-private val EVU_PATTERNS: List<Pair<Regex, String?>> = listOf(
-    Regex("Oensingen|\\bOeBB\\b") to "OeBB",
-    Regex("[ÖO]BB\\b|sterreichische Bundesbahnen", RegexOption.IGNORE_CASE) to null,
-    Regex("\\bSBB\\b|Schweizerische Bundesbahnen|\\bCFF\\b|\\bFFS\\b", RegexOption.IGNORE_CASE) to "SBBP",
-    Regex("\\bBLS\\b", RegexOption.IGNORE_CASE) to "BLSP",
-    Regex("S[üu]dostbahn|\\bSOB\\b", RegexOption.IGNORE_CASE) to "SOB",
-    Regex("thurbo", RegexOption.IGNORE_CASE) to "THURBO",
-    Regex("Rh[äa]tische|\\bRhB\\b", RegexOption.IGNORE_CASE) to "RhB",
-    Regex("Zentralbahn|\\bzb\\b", RegexOption.IGNORE_CASE) to "ZB",
-    Regex("\\bTPF\\b|fribourgeois", RegexOption.IGNORE_CASE) to "TPF",
-    Regex("\\bTRN\\b|transN", RegexOption.IGNORE_CASE) to "TRN",
-    Regex("\\bMBC\\b|Morges-Bi[èe]re", RegexOption.IGNORE_CASE) to "MBC",
-    Regex("\\bSZU\\b|Sihltal", RegexOption.IGNORE_CASE) to "SZU",
-    Regex("\\bVDBB\\b|Dampfbahn Bern", RegexOption.IGNORE_CASE) to "VDBB",
-)
+private val EVU_PATTERNS: List<Pair<Regex, String?>> =
+    listOf(
+        Regex("Oensingen|\\bOeBB\\b") to "OeBB",
+        Regex("[ÖO]BB\\b|sterreichische Bundesbahnen", RegexOption.IGNORE_CASE) to null,
+        Regex("\\bSBB\\b|Schweizerische Bundesbahnen|\\bCFF\\b|\\bFFS\\b", RegexOption.IGNORE_CASE) to "SBBP",
+        Regex("\\bBLS\\b", RegexOption.IGNORE_CASE) to "BLSP",
+        Regex("S[üu]dostbahn|\\bSOB\\b", RegexOption.IGNORE_CASE) to "SOB",
+        Regex("thurbo", RegexOption.IGNORE_CASE) to "THURBO",
+        Regex("Rh[äa]tische|\\bRhB\\b", RegexOption.IGNORE_CASE) to "RhB",
+        Regex("Zentralbahn|\\bzb\\b", RegexOption.IGNORE_CASE) to "ZB",
+        Regex("\\bTPF\\b|fribourgeois", RegexOption.IGNORE_CASE) to "TPF",
+        Regex("\\bTRN\\b|transN", RegexOption.IGNORE_CASE) to "TRN",
+        Regex("\\bMBC\\b|Morges-Bi[èe]re", RegexOption.IGNORE_CASE) to "MBC",
+        Regex("\\bSZU\\b|Sihltal", RegexOption.IGNORE_CASE) to "SZU",
+        Regex("\\bVDBB\\b|Dampfbahn Bern", RegexOption.IGNORE_CASE) to "VDBB",
+    )
 
 private val SECTOR_RANGE_RE = Regex("^([A-Z])[-–]([A-Z])$")
 private val WHITESPACE_RE = Regex("\\s+")
-private val LOCO_TYPE_RE =
-    Regex("^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\\s_\\d]", RegexOption.IGNORE_CASE)
+private val LOCO_TYPE_RE = Regex("^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\\s_\\d]", RegexOption.IGNORE_CASE)
 
-private val SHORT_KIND_MAP: Map<String, Pair<CoachKind, Int?>> = mapOf(
-    "1" to (CoachKind.COACH to 1),
-    "2" to (CoachKind.COACH to 2),
-    "12" to (CoachKind.COACH to 12),
-    "FA" to (CoachKind.COACH to 2),
-    "K" to (CoachKind.OTHER to null),
-    "CC" to (CoachKind.SLEEPER to 2),
-    "WL" to (CoachKind.SLEEPER to null),
-    "WR" to (CoachKind.RESTAURANT to null),
-    "W1" to (CoachKind.RESTAURANT to 1),
-    "W2" to (CoachKind.RESTAURANT to 2),
-    "LK" to (CoachKind.LOCO to null),
-    "D" to (CoachKind.LUGGAGE to null),
-)
+private val SHORT_KIND_MAP: Map<String, Pair<CoachKind, Int?>> =
+    mapOf(
+        "1" to (CoachKind.COACH to 1),
+        "2" to (CoachKind.COACH to 2),
+        "12" to (CoachKind.COACH to 12),
+        "FA" to (CoachKind.COACH to 2),
+        "K" to (CoachKind.OTHER to null),
+        "CC" to (CoachKind.SLEEPER to 2),
+        "WL" to (CoachKind.SLEEPER to null),
+        "WR" to (CoachKind.RESTAURANT to null),
+        "W1" to (CoachKind.RESTAURANT to 1),
+        "W2" to (CoachKind.RESTAURANT to 2),
+        "LK" to (CoachKind.LOCO to null),
+        "D" to (CoachKind.LUGGAGE to null),
+    )
 
 /** Maps a Swiss railway operator name to its Train Formation Service EVU code, or null if unsupported. */
 internal fun evuOf(operator: String?): String? {
@@ -120,8 +124,8 @@ internal fun evuOf(operator: String?): String? {
 }
 
 /**
- * Expands platform sector strings into sorted unique single letters.
- * Examples: `"A-D"` / `"D-A"` -> `["A", "B", "C", "D"]`, `"AB"` / `"B,A"` -> `["A", "B"]`, `"N/A"` -> `[]`.
+ * Expands platform sector strings into sorted unique single letters. Examples: `"A-D"` / `"D-A"` -> `["A", "B", "C",
+ * "D"]`, `"AB"` / `"B,A"` -> `["A", "B"]`, `"N/A"` -> `[]`.
  */
 internal fun sectorList(raw: String?): List<String> {
     val cleaned = (raw ?: "").uppercase(Locale.ROOT).replace(WHITESPACE_RE, "")
@@ -161,9 +165,9 @@ private fun coachKindOf(v: FormationVehicle): CoachKind {
 }
 
 /**
- * Parses the coaches standing at stop [uic] in formation order (faithful port of `parseFormation`
- * in `apps/web/src/train-formation.ts`, including `within` part bounds, GTW `unitEvn` disambiguation,
- * arriving/leaving filtering, split goals, and `formations_stop_based` short kinds).
+ * Parses the coaches standing at stop [uic] in formation order (faithful port of `parseFormation` in
+ * `apps/web/src/train-formation.ts`, including `within` part bounds, GTW `unitEvn` disambiguation, arriving/leaving
+ * filtering, split goals, and `formations_stop_based` short kinds).
  */
 internal fun parseFormation(
     formation: Formation?,
@@ -218,35 +222,31 @@ internal fun parseFormation(
         val key = "${v.evn}|${v.fromUic}|${v.toUic}"
         placesByEvnPart.getOrPut(key) { mutableSetOf() }.add(v.position)
     }
-    val unitEvns = placesByEvnPart.entries
-        .filter { it.value.size > 1 }
-        .map { it.key.substringBefore('|') }
-        .toSet()
+    val unitEvns = placesByEvnPart.entries.filter { it.value.size > 1 }.map { it.key.substringBefore('|') }.toSet()
 
     fun evnOf(v: FormationVehicle): String {
         if (v.evn.isEmpty()) {
             return if (v.shortKind.isNotEmpty() && v.hasNumber() && v.number > 0) "no:${v.number}" else ""
         }
         if (v.evn !in unitEvns) return v.evn
-        val same = formation.vehiclesList
-            .filter {
-                it.evn == v.evn &&
-                    it.typeCode == v.typeCode &&
-                    it.fromUic == v.fromUic &&
-                    it.toUic == v.toUic
-            }
-            .sortedBy { it.position }
+        val same =
+            formation.vehiclesList
+                .filter {
+                    it.evn == v.evn && it.typeCode == v.typeCode && it.fromUic == v.fromUic && it.toUic == v.toUic
+                }
+                .sortedBy { it.position }
         val idx = same.indexOfFirst { it === v }.coerceAtLeast(0)
         return "${v.evn}/${v.typeCode}${if (idx > 0) "#$idx" else ""}"
     }
 
-    val filtered = if (arriving) {
-        val arrivingOnly = cands.filter { !it.starts }
-        (arrivingOnly.ifEmpty { cands }).sortedByDescending { it.ends }
-    } else {
-        val leavingOnly = cands.filter { !it.ends }
-        (leavingOnly.ifEmpty { cands }).sortedByDescending { it.starts }
-    }
+    val filtered =
+        if (arriving) {
+            val arrivingOnly = cands.filter { !it.starts }
+            (arrivingOnly.ifEmpty { cands }).sortedByDescending { it.ends }
+        } else {
+            val leavingOnly = cands.filter { !it.ends }
+            (leavingOnly.ifEmpty { cands }).sortedByDescending { it.starts }
+        }
 
     val seen = HashSet<String>()
     val out = mutableListOf<TrainCoach>()
@@ -262,18 +262,20 @@ internal fun parseFormation(
         val shortClass = if (hasShort) SHORT_KIND_MAP[v.shortKind]?.second else null
         val c1 = if (hasShort) shortClass == 1 || shortClass == 12 else v.seatsFirst > 0
         val c2 = if (hasShort) shortClass == 2 || shortClass == 12 else v.seatsSecond > 0
-        val travelClass = when {
-            c1 && c2 -> 12
-            c1 -> 1
-            c2 -> 2
-            else -> null
-        }
+        val travelClass =
+            when {
+                c1 && c2 -> 12
+                c1 -> 1
+                c2 -> 2
+                else -> null
+            }
         val status = v.status.ifEmpty { "Normal" }
-        val reaches = if (toUic == null) {
-            null
-        } else {
-            v.stopsList.any { it.uic == toUic } && within(v, toUic)
-        }
+        val reaches =
+            if (toUic == null) {
+                null
+            } else {
+                v.stopsList.any { it.uic == toUic } && within(v, toUic)
+            }
         out.add(
             TrainCoach(
                 pos = pos,
@@ -282,7 +284,8 @@ internal fun parseFormation(
                 sectors = sectorList(cand.sectors),
                 travelClass = travelClass,
                 kind = kind,
-                lengthM = if (v.lengthM > 8f && v.lengthM < 40f) v.lengthM else if (kind == CoachKind.LOCO) 18.5f else 26.5f,
+                lengthM =
+                    if (v.lengthM > 8f && v.lengthM < 40f) v.lengthM else if (kind == CoachKind.LOCO) 18.5f else 26.5f,
                 closed = v.closed || status.startsWith("Geschlossen"),
                 declassed = "Deklassiert" in status,
                 wheelchair = v.wheelchair || v.wheelchairSpaces > 0,
@@ -299,17 +302,18 @@ internal fun parseFormation(
 
     if (out.isEmpty()) return null
     // If no coach claims to reach `toUic` (formation lacks per-stop detail), treat reaches as unknown.
-    val normalized = if (toUic != null && out.none { it.reaches == true }) {
-        out.map { it.copy(reaches = null) }
-    } else {
-        out
-    }
+    val normalized =
+        if (toUic != null && out.none { it.reaches == true }) {
+            out.map { it.copy(reaches = null) }
+        } else {
+            out
+        }
     return normalized.sortedBy { it.pos }
 }
 
 /**
- * Extracts the displayable formation state at [uic], separating placed coaches (with sectors)
- * from unplaced coaches (known order, unknown platform sectors) and falling back to timetable sectors.
+ * Extracts the displayable formation state at [uic], separating placed coaches (with sectors) from unplaced coaches
+ * (known order, unknown platform sectors) and falling back to timetable sectors.
  */
 internal fun extractStopFormation(
     formation: Formation?,
@@ -319,11 +323,12 @@ internal fun extractStopFormation(
     arriving: Boolean = false,
     upstreamMissing: FormationMissing? = null,
 ): StopFormationView {
-    val parsed = if (formation != null && !uic.isNullOrBlank()) {
-        parseFormation(formation, uic, toUic, arriving)
-    } else {
-        null
-    }
+    val parsed =
+        if (formation != null && !uic.isNullOrBlank()) {
+            parseFormation(formation, uic, toUic, arriving)
+        } else {
+            null
+        }
     if (parsed != null) {
         val fromCoaches = parsed.flatMap { it.sectors }.distinct().sorted()
         return if (fromCoaches.isEmpty()) {
@@ -351,8 +356,8 @@ internal fun extractStopFormation(
 }
 
 /**
- * Chooses recommended coach indices for the traveller's class and wheelchair need
- * (port of `coachesFor` in `apps/web/src/train-formation.ts`).
+ * Chooses recommended coach indices for the traveller's class and wheelchair need (port of `coachesFor` in
+ * `apps/web/src/train-formation.ts`).
  */
 internal fun coachesFor(
     coaches: List<TrainCoach>,
@@ -360,15 +365,17 @@ internal fun coachesFor(
     wheelchair: Boolean,
 ): CoachPickResult {
     val hasAnySectors = coaches.any { it.sectors.isNotEmpty() }
-    var pool = coaches.mapIndexed { index, coach -> index to coach }
-        .filter { (_, c) ->
-            !c.closed &&
-                c.kind != CoachKind.LOCO &&
-                c.kind != CoachKind.LUGGAGE &&
-                c.kind != CoachKind.OTHER &&
-                c.kind != CoachKind.RESTAURANT &&
-                (!hasAnySectors || c.sectors.isNotEmpty())
-        }
+    var pool =
+        coaches
+            .mapIndexed { index, coach -> index to coach }
+            .filter { (_, c) ->
+                !c.closed &&
+                    c.kind != CoachKind.LOCO &&
+                    c.kind != CoachKind.LUGGAGE &&
+                    c.kind != CoachKind.OTHER &&
+                    c.kind != CoachKind.RESTAURANT &&
+                    (!hasAnySectors || c.sectors.isNotEmpty())
+            }
     val portions = coaches.mapNotNull { it.goesTo }.toSet()
     if (pool.any { (_, c) -> c.reaches == true }) {
         pool = pool.filter { (_, c) -> c.reaches == true }
@@ -376,9 +383,7 @@ internal fun coachesFor(
         return CoachPickResult(emptySet(), CoachPickMissing.PORTION)
     }
     pool = pool.filter { (_, c) ->
-        c.travelClass == 12 ||
-            c.travelClass == travelClass ||
-            (travelClass == 2 && c.declassed)
+        c.travelClass == 12 || c.travelClass == travelClass || (travelClass == 2 && c.declassed)
     }
     if (pool.isEmpty()) return CoachPickResult(emptySet(), CoachPickMissing.CLASS)
     if (wheelchair) {
@@ -403,12 +408,15 @@ internal const val FORMATION_CACHE_TTL_MS: Long = 180_000L
 
 internal sealed interface FormationLoadState {
     data object Idle : FormationLoadState
+
     data class Loading(val retrying: Boolean = false) : FormationLoadState
+
     /** [tripStops] set: the trip's own coaches from transport.opendata.ch ([formation] is then empty). */
     data class Loaded(
         val formation: Formation,
         val tripStops: List<TripFormationStop>? = null,
     ) : FormationLoadState
+
     /** [availableFromMs]: when a [FormationMissing.PENDING] coach order is due (epoch ms), if known. */
     data class Unavailable(
         val reason: FormationMissing,
@@ -421,6 +429,7 @@ internal class FormationCache(
     private val maxEntries: Int = 64,
 ) {
     private data class Entry(val state: FormationLoadState, val atMs: Long)
+
     private val entries = LinkedHashMap<String, Entry>()
 
     @Synchronized
@@ -440,12 +449,13 @@ internal class FormationCache(
             return
         }
         // (not published yet: kept until it is due, 5–30 s, as it may come out earlier)
-        val heldMs = if (state is FormationLoadState.Unavailable && state.reason == FormationMissing.PENDING) {
-            val due = state.availableFromMs?.let { it - nowMs } ?: 0L
-            due.coerceIn(5_000L, 30_000L)
-        } else {
-            null
-        }
+        val heldMs =
+            if (state is FormationLoadState.Unavailable && state.reason == FormationMissing.PENDING) {
+                val due = state.availableFromMs?.let { it - nowMs } ?: 0L
+                due.coerceIn(5_000L, 30_000L)
+            } else {
+                null
+            }
         if (entries.size >= maxEntries && !entries.containsKey(key)) {
             val oldest = entries.keys.firstOrNull()
             if (oldest != null) entries.remove(oldest)
@@ -465,8 +475,8 @@ internal object SharedFormationCache {
 }
 
 /**
- * Loads a train's formation from [dataSource] with 3-minute caching and the web boarding strip's
- * transient retry schedule (`2s, 6s, 15s, 40s`), emitting state updates via [onState].
+ * Loads a train's formation from [dataSource] with 3-minute caching and the web boarding strip's transient retry
+ * schedule (`2s, 6s, 15s, 40s`), emitting state updates via [onState].
  */
 internal suspend fun loadFormationWithRetries(
     dataSource: BoardDataSource,
@@ -483,9 +493,10 @@ internal suspend fun loadFormationWithRetries(
     onState: (FormationLoadState) -> Unit,
 ): FormationLoadState {
     val evu = evuOf(operator)
-    val cleanNumber = trainNumber?.trim().orEmpty().let { raw ->
-        raw.toIntOrNull()?.takeIf { it > 0 }?.toString() ?: raw
-    }
+    val cleanNumber =
+        trainNumber?.trim().orEmpty().let { raw ->
+            raw.toIntOrNull()?.takeIf { it > 0 }?.toString() ?: raw
+        }
     if (evu == null || cleanNumber.isEmpty() || serviceDate.isBlank()) {
         val unavailable = FormationLoadState.Unavailable(FormationMissing.OPERATOR)
         onState(unavailable)
@@ -502,35 +513,32 @@ internal suspend fun loadFormationWithRetries(
         }
     }
 
-    val request = FormationRequest.newBuilder()
-        .setEvu(evu)
-        .setDate(serviceDate)
-        .setTrain(cleanNumber)
-        .build()
+    val request = FormationRequest.newBuilder().setEvu(evu).setDate(serviceDate).setTrain(cleanNumber).build()
 
     var attempt = 0
     while (true) {
         onState(FormationLoadState.Loading(retrying = attempt > 0))
-        val outcome = try {
-            val formation = dataSource.getFormation(request)
-            if (formation.vehiclesList.isEmpty()) {
-                FormationLoadState.Unavailable(FormationMissing.NONE)
-            } else {
-                FormationLoadState.Loaded(formation)
+        val outcome =
+            try {
+                val formation = dataSource.getFormation(request)
+                if (formation.vehiclesList.isEmpty()) {
+                    FormationLoadState.Unavailable(FormationMissing.NONE)
+                } else {
+                    FormationLoadState.Loaded(formation)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val missing =
+                    when (classifyRpcFailure(t)) {
+                        RpcFailureKind.NO_KEY -> FormationMissing.NO_KEY
+                        RpcFailureKind.NOT_FOUND -> FormationMissing.NONE
+                        RpcFailureKind.TRANSIENT -> FormationMissing.FAILED
+                    }
+                FormationLoadState.Unavailable(missing)
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            val missing = when (classifyRpcFailure(t)) {
-                RpcFailureKind.NO_KEY -> FormationMissing.NO_KEY
-                RpcFailureKind.NOT_FOUND -> FormationMissing.NONE
-                RpcFailureKind.TRANSIENT -> FormationMissing.FAILED
-            }
-            FormationLoadState.Unavailable(missing)
-        }
 
-        val isTransientFailure = outcome is FormationLoadState.Unavailable &&
-            outcome.reason == FormationMissing.FAILED
+        val isTransientFailure = outcome is FormationLoadState.Unavailable && outcome.reason == FormationMissing.FAILED
         if (!isTransientFailure || attempt >= retryDelaysMs.size) {
             cache.put(cacheKey, outcome, clockMs())
             onState(outcome)

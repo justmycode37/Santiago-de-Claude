@@ -32,10 +32,10 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import java.io.File
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -63,8 +63,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsPeekTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -163,14 +162,16 @@ class SettingsPeekTest {
         assertEquals(590f, settingsHorizontalOffsetPx(0.4537f, 1080f, rtl = false), 0f)
         assertEquals(-590f, settingsHorizontalOffsetPx(0.4537f, 1080f, rtl = true), 0f)
 
-        val frameClock = object : MonotonicFrameClock {
-            private var nanos = 0L
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(16L)
-                nanos += 16_000_000L
-                return onFrame(nanos)
+        val frameClock =
+            object : MonotonicFrameClock {
+                private var nanos = 0L
+
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(16L)
+                    nanos += 16_000_000L
+                    return onFrame(nanos)
+                }
             }
-        }
         val dispatcher = StandardTestDispatcher(testScheduler)
         val animScope = CoroutineScope(dispatcher + frameClock)
         try {
@@ -202,7 +203,10 @@ class SettingsPeekTest {
 
             advanceTimeBy(64L)
             val midAbort = state.slide
-            assertTrue("Expected in-flight abort slide in (0, 0.5), got $midAbort", midAbort > 0.02f && midAbort < 0.48f)
+            assertTrue(
+                "Expected in-flight abort slide in (0, 0.5), got $midAbort",
+                midAbort > 0.02f && midAbort < 0.48f,
+            )
 
             // Interrupt mid-abort by retargeting to open (1f) without jumping back to 0f
             state.settleTo(open = true, reducedMotion = false, scope = animScope)
@@ -262,7 +266,10 @@ class SettingsPeekTest {
         assertTrue("Abort release must not flash to full screen: x=$abortStartX", abortStartX > 220f)
         ui.mainClock.advanceTimeBy(48L)
         val abortMidX = peekSurfacePosition().x
-        assertTrue("Expected abort settle to move right ($abortStartX -> $abortMidX)", abortMidX > abortStartX + 20f && abortMidX < 408f)
+        assertTrue(
+            "Expected abort settle to move right ($abortStartX -> $abortMidX)",
+            abortMidX > abortStartX + 20f && abortMidX < 408f,
+        )
         finishPausedSettle()
         ui.onNodeWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true).assertDoesNotExist()
 
@@ -280,10 +287,16 @@ class SettingsPeekTest {
         flushPausedFrame()
         assertEquals(Panel.Settings, model.panel)
         val commitReleaseX = peekSurfacePosition().x
-        assertTrue("Commit release must settle from finger position without jumping to 0: x=$commitReleaseX", commitReleaseX > 120f)
+        assertTrue(
+            "Commit release must settle from finger position without jumping to 0: x=$commitReleaseX",
+            commitReleaseX > 120f,
+        )
         ui.mainClock.advanceTimeBy(48L)
         val commitMidX = peekSurfacePosition().x
-        assertTrue("Expected commit settle toward 0 ($commitReleaseX -> $commitMidX)", commitMidX > 4f && commitMidX < commitReleaseX - 20f)
+        assertTrue(
+            "Expected commit settle toward 0 ($commitReleaseX -> $commitMidX)",
+            commitMidX > 4f && commitMidX < commitReleaseX - 20f,
+        )
         finishPausedSettle()
         assertEquals(0f, peekSurfacePosition().x, 1f)
         assertFalse(
@@ -329,7 +342,10 @@ class SettingsPeekTest {
         val satCenter = ui.onNodeWithContentDescription("Satellite").fetchSemanticsNode().boundsInRoot.center
         val mapsCenter = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
         val settingsCenter = ui.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot.center
-        assertTrue("Expected RTL tab order Settings < Maps < Satellite", settingsCenter.x < mapsCenter.x && mapsCenter.x < satCenter.x)
+        assertTrue(
+            "Expected RTL tab order Settings < Maps < Satellite",
+            settingsCenter.x < mapsCenter.x && mapsCenter.x < satCenter.x,
+        )
         val toSettings = settingsCenter - mapsCenter // negative X in RTL
 
         ui.mainClock.autoAdvance = false
@@ -411,7 +427,10 @@ class SettingsPeekTest {
         assertNull(model.panel)
         ui.mainClock.advanceTimeBy(48L)
         val closingMidX = peekSurfacePosition().x
-        assertTrue("Expected horizontal Back close in flight, got x=$closingMidX", closingMidX > 40f && closingMidX < 380f)
+        assertTrue(
+            "Expected horizontal Back close in flight, got x=$closingMidX",
+            closingMidX > 40f && closingMidX < 380f,
+        )
 
         ui.onNodeWithContentDescription("Settings").performTouchInput {
             down(center)
@@ -430,7 +449,10 @@ class SettingsPeekTest {
             moveTo(center - Offset(0f, 52f))
         }
         flushPausedFrame()
-        assertTrue("Pulling Maps up while Settings is open should shift Settings horizontally", peekSurfacePosition().x > 200f)
+        assertTrue(
+            "Pulling Maps up while Settings is open should shift Settings horizontally",
+            peekSurfacePosition().x > 200f,
+        )
         ui.onNodeWithContentDescription("Maps").performTouchInput { up() }
         finishPausedSettle()
         ui.mainClock.autoAdvance = true
@@ -497,14 +519,16 @@ class SettingsPeekTest {
         assertEquals(28.dp, settingsBottomClearance(alternativeSettings = false))
         assertEquals(98.dp, settingsBottomClearance(alternativeSettings = true))
 
-        val frameClock = object : MonotonicFrameClock {
-            private var nanos = 0L
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(16L)
-                nanos += 16_000_000L
-                return onFrame(nanos)
+        val frameClock =
+            object : MonotonicFrameClock {
+                private var nanos = 0L
+
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(16L)
+                    nanos += 16_000_000L
+                    return onFrame(nanos)
+                }
             }
-        }
         val animScope = CoroutineScope(StandardTestDispatcher(testScheduler) + frameClock)
         try {
             val cursor = BarCursorState(initialPosition = 2f)
@@ -527,7 +551,10 @@ class SettingsPeekTest {
             advanceTimeBy(16L)
             runCurrent()
             val afterFirstStep = cursor.position
-            assertTrue("Expected step left from 1.38 toward 1.0, got $afterFirstStep", afterFirstStep < 1.38f && afterFirstStep >= 0.9f)
+            assertTrue(
+                "Expected step left from 1.38 toward 1.0, got $afterFirstStep",
+                afterFirstStep < 1.38f && afterFirstStep >= 0.9f,
+            )
 
             // 2. Re-grab mid-settle and retarget toward Settings (2.0) -> starts from current animated value
             val midFlight = cursor.position
@@ -536,7 +563,10 @@ class SettingsPeekTest {
             assertEquals(midFlight, cursor.position, 0.001f)
             advanceTimeBy(32L)
             runCurrent()
-            assertTrue("Expected reversal right from $midFlight toward 2.0, got ${cursor.position}", cursor.position > midFlight)
+            assertTrue(
+                "Expected reversal right from $midFlight toward 2.0, got ${cursor.position}",
+                cursor.position > midFlight,
+            )
 
             // 3. Re-grab mid-settle with a direct drag -> cancels settle and tracks finger, then settles from there
             cursor.dragTo(1.72f)
@@ -561,7 +591,10 @@ class SettingsPeekTest {
             assertEquals(1.65f, cursor.position, 0.001f)
             advanceTimeBy(16L)
             runCurrent()
-            assertTrue("Expected cancel settle left from 1.65 toward 1.0, got ${cursor.position}", cursor.position < 1.65f)
+            assertTrue(
+                "Expected cancel settle left from 1.65 toward 1.0, got ${cursor.position}",
+                cursor.position < 1.65f,
+            )
             advanceTimeBy(400L)
             runCurrent()
             assertEquals(1f, cursor.position, 0.001f)
@@ -590,7 +623,8 @@ class SettingsPeekTest {
 
         ui.mainClock.autoAdvance = false
 
-        // 1. Drag from Settings left to pos ~ 1.38 (Maps) and release: first frame stays at release offset, never jumps back to Settings
+        // 1. Drag from Settings left to pos ~ 1.38 (Maps) and release: first frame stays at release offset, never jumps
+        // back to Settings
         val settingsNode = ui.onNodeWithContentDescription("Settings")
         settingsNode.performTouchInput {
             down(center)
@@ -600,8 +634,14 @@ class SettingsPeekTest {
         repeat(4) { flushPausedFrame() }
         val dragPillX = barCursorCenterX()
         val dragHintX = barHintCenterX()
-        assertTrue("Pill should follow finger left of Settings: $dragPillX vs ${settingsCenter.x}", dragPillX < settingsCenter.x - stepX * 0.4f)
-        assertTrue("Hint should follow finger left of Settings: $dragHintX vs ${settingsCenter.x}", dragHintX < settingsCenter.x - stepX * 0.4f)
+        assertTrue(
+            "Pill should follow finger left of Settings: $dragPillX vs ${settingsCenter.x}",
+            dragPillX < settingsCenter.x - stepX * 0.4f,
+        )
+        assertTrue(
+            "Hint should follow finger left of Settings: $dragHintX vs ${settingsCenter.x}",
+            dragHintX < settingsCenter.x - stepX * 0.4f,
+        )
 
         settingsNode.performTouchInput { up() }
         flushPausedFrame()
@@ -614,11 +654,15 @@ class SettingsPeekTest {
         // Next frame advances strictly left toward Maps (never back right toward Settings)
         flushPausedFrame()
         val stepPillX = barCursorCenterX()
-        assertTrue("Pill moved wrong way after release: $releasePillX -> $stepPillX (maps=${mapsCenter.x})", stepPillX < releasePillX - 1f)
+        assertTrue(
+            "Pill moved wrong way after release: $releasePillX -> $stepPillX (maps=${mapsCenter.x})",
+            stepPillX < releasePillX - 1f,
+        )
         finishCursorSettle()
         assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
 
-        // 2. Cancelled drag from Maps right to pos ~ 1.65: stays at release offset on first frame, then settles back to Maps
+        // 2. Cancelled drag from Maps right to pos ~ 1.65: stays at release offset on first frame, then settles back to
+        // Maps
         val mapsNode = ui.onNodeWithContentDescription("Maps")
         mapsNode.performTouchInput {
             down(center)
@@ -632,7 +676,10 @@ class SettingsPeekTest {
         assertNull(model.panel)
         assertEquals("Pill jumped on first frame after cancel", cancelDragX, barCursorCenterX(), 2f)
         flushPausedFrame()
-        assertTrue("Pill should settle left after cancel: $cancelDragX -> ${barCursorCenterX()}", barCursorCenterX() < cancelDragX - 1f)
+        assertTrue(
+            "Pill should settle left after cancel: $cancelDragX -> ${barCursorCenterX()}",
+            barCursorCenterX() < cancelDragX - 1f,
+        )
         finishCursorSettle()
         assertEquals(mapsCenter.x, barCursorCenterX(), 2f)
 
@@ -646,7 +693,10 @@ class SettingsPeekTest {
         flushPausedFrame()
         flushPausedFrame()
         val midSettleX = barCursorCenterX()
-        assertTrue("Expected pill mid-settle between Maps and Settings, got $midSettleX", midSettleX > mapsCenter.x + 10f && midSettleX < settingsCenter.x - 1f)
+        assertTrue(
+            "Expected pill mid-settle between Maps and Settings, got $midSettleX",
+            midSettleX > mapsCenter.x + 10f && midSettleX < settingsCenter.x - 1f,
+        )
 
         // Touch Maps mid-settle while heading right to Settings -> reverses from midSettleX without snapping
         mapsNode.performTouchInput { down(center) }
@@ -682,9 +732,10 @@ class SettingsPeekTest {
 
         // Simulate a 48dp 3-button bottom navigation bar inset (mdpi: 1dp = 1px)
         val decor = host.get().window.decorView
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(decor, insets)
         ui.waitForIdle()
 

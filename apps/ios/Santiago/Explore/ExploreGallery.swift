@@ -7,7 +7,8 @@ nonisolated final class PhotoPicture: @unchecked Sendable {
     let image: CGImage
     let ground: PhotoGround
     init?(_ source: CGImageSource, focus: CGPoint, height: CGFloat, pixels: CGSize) {
-        guard let image = PhotoCrop.cut(source, focus: focus, to: pixels, height: height), let ground = PhotoGround(image) else { return nil }
+        guard let image = PhotoCrop.cut(source, focus: focus, to: pixels, height: height),
+              let ground = PhotoGround(image) else { return nil }
         (self.image, self.ground) = (image, ground)
         PhotoMemory.add(bytes)
     }
@@ -31,7 +32,9 @@ nonisolated final class FinishedPhoto: @unchecked Sendable {
 nonisolated enum PhotoMemory {
     private static let sum = OSAllocatedUnfairLock(initialState: 0)
     static var bytes: Int { sum.withLock { $0 } }
-    static func add(_ bytes: Int) { sum.withLock { $0 += bytes } }
+    static func add(_ bytes: Int) {
+        sum.withLock { $0 += bytes }
+    }
 }
 
 /// The photos of Explore: which there are, and their pictures, made beside the main thread at the size they are shown in. Those the app
@@ -47,11 +50,12 @@ final class ExploreGallery {
     /// Which are made.
     private(set) var stage = PhotoStage()
 
-    @ObservationIgnored nonisolated(unsafe) private let pictures: NSCache<NSString, PhotoPicture> = { // (safe from any thread)
-        let c = NSCache<NSString, PhotoPicture>()
-        c.totalCostLimit = 32_000_000 // (what is on the screen is held by its card besides)
-        return c
-    }()
+    @ObservationIgnored nonisolated(unsafe) private let pictures: NSCache<NSString, PhotoPicture> =
+        { // (safe from any thread)
+            let c = NSCache<NSString, PhotoPicture>()
+            c.totalCostLimit = 32_000_000 // (what is on the screen is held by its card besides)
+            return c
+        }()
     /// The last picture of each photo that somebody still holds: in place of the same one in another size, until that is there.
     @ObservationIgnored private let latest = NSMapTable<NSString, PhotoPicture>.strongToWeakObjects()
 
@@ -67,12 +71,28 @@ final class ExploreGallery {
 
     /// - Parameter without: files that are on the page already
     func picks(for list: [Suggestion], now: Date, without: Set<String> = []) -> [String: ExplorePhotos.Pick] {
-        let picks = photos.picks(for: list, now: now, before: picked, without: without, missing: shelf.missing, doubtful: shelf.doubtful, there: shelf.there)
+        let picks = photos.picks(
+            for: list,
+            now: now,
+            before: picked,
+            without: without,
+            missing: shelf.missing,
+            doubtful: shelf.doubtful,
+            there: shelf.there
+        )
         picked.merge(picks) { $1 }
         return picks
     }
 
-    func pick(for r: ExploreRow, of list: ExploreList) -> ExplorePhotos.Pick? { photos.pick(for: r, of: list, AppClock.now, missing: shelf.missing, there: shelf.there) }
+    func pick(for r: ExploreRow, of list: ExploreList) -> ExplorePhotos.Pick? {
+        photos.pick(
+            for: r,
+            of: list,
+            AppClock.now,
+            missing: shelf.missing,
+            there: shelf.there
+        )
+    }
 
     /// Before the page is opened for the first time: which photos there are, and the one it opens with.
     func warm(_ place: CGSize, scale: CGFloat) async {
@@ -82,10 +102,14 @@ final class ExploreGallery {
     }
 
     /// What the page opens with: what the season is best for.
-    static func opening(_ now: Date) -> [String] { SportTrip.isSkiSeason(now) ? ["ski", "hike"] : ["hike", "trip"] }
+    static func opening(_ now: Date) -> [String] {
+        SportTrip.isSkiSeason(now) ? ["ski", "hike"] : ["hike", "trip"]
+    }
 
     /// Another try for those that could not be had.
-    func retry() { shelf.retry() }
+    func retry() {
+        shelf.retry()
+    }
 
     func forget() {
         pictures.removeAllObjects()
@@ -95,7 +119,9 @@ final class ExploreGallery {
     }
 
     /// Explore is in front, or another page.
-    func turn(inFront: Bool) { stage.turn(inFront: inFront) }
+    func turn(inFront: Bool) {
+        stage.turn(inFront: inFront)
+    }
 
     /// What is not on the screen goes; behind another page that is all of it.
     func memoryIsShort() {
@@ -107,19 +133,28 @@ final class ExploreGallery {
 
     private static func pixels(_ place: CGSize, _ scale: CGFloat) -> CGSize {
         // (in steps: a card two points higher is no other picture)
-        func step(_ v: CGFloat) -> CGFloat { (v * scale / 48).rounded(.up) * 48 }
+        func step(_ v: CGFloat) -> CGFloat {
+            (v * scale / 48).rounded(.up) * 48
+        }
         return CGSize(width: step(place.width), height: step(place.height))
     }
 
-    private static func key(_ photo: ExplorePhoto, _ p: CGSize, _ height: CGFloat) -> NSString { "\(Int(p.width))x\(Int(p.height)) \(height) \(photo.file)" as NSString }
+    private static func key(_ photo: ExplorePhoto, _ p: CGSize,
+                            _ height: CGFloat) -> NSString
+    {
+        "\(Int(p.width))x\(Int(p.height)) \(height) \(photo.file)" as NSString
+    }
 
     /// What there is at once: at this size, else at any.
     func ready(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat, height: CGFloat = 0.5) -> PhotoPicture? {
-        pictures.object(forKey: Self.key(photo, Self.pixels(place, scale), height)) ?? latest.object(forKey: photo.file as NSString)
+        pictures.object(forKey: Self.key(photo, Self.pixels(place, scale), height)) ?? latest
+            .object(forKey: photo.file as NSString)
     }
 
     /// The photo cut to `place`, its focus so far down in it; nil when it cannot be had.
-    func picture(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat, height: CGFloat = 0.5) async -> PhotoPicture? {
+    func picture(_ photo: ExplorePhoto, in place: CGSize, scale: CGFloat,
+                 height: CGFloat = 0.5) async -> PhotoPicture?
+    {
         let pixels = Self.pixels(place, scale), key = Self.key(photo, pixels, height), era = shelf.era
         if let kept = pictures.object(forKey: key) { return kept }
         let made = await make(photo, pixels, height, key as String)
@@ -133,18 +168,29 @@ final class ExploreGallery {
         return made
     }
 
-    private func gone(_ files: Set<String>) { shelf.gone(files) }
+    private func gone(_ files: Set<String>) {
+        shelf.gone(files)
+    }
 
     /// Decoded, and made ready for their place, one after the other.
     nonisolated static let line = PhotoLine()
 
-    @concurrent nonisolated private func make(_ photo: ExplorePhoto, _ pixels: CGSize, _ height: CGFloat, _ key: String) async -> PhotoPicture? {
+    @concurrent nonisolated private func make(
+        _ photo: ExplorePhoto,
+        _ pixels: CGSize,
+        _ height: CGFloat,
+        _ key: String
+    ) async -> PhotoPicture? {
         guard let file = await Self.file(photo, pixels), !Task.isCancelled else { return nil }
         return await Self.line.turn { [self] in
             // (two places may have asked for the same one)
             if let kept = pictures.object(forKey: key as NSString) { return kept }
-            guard let source = CGImageSourceCreateWithURL(file as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let made = PhotoPicture(source, focus: photo.focus, height: height, pixels: pixels) else { return nil }
+            guard let source = CGImageSourceCreateWithURL(
+                      file as CFURL,
+                      [kCGImageSourceShouldCache: false] as CFDictionary
+                  ),
+                  let made = PhotoPicture(source, focus: photo.focus, height: height, pixels: pixels)
+            else { return nil }
             pictures.setObject(made, forKey: key as NSString, cost: made.bytes)
             return made
         }
@@ -152,21 +198,30 @@ final class ExploreGallery {
 
     // MARK: Files
 
-    private static let all = Task.detached(priority: .userInitiated) { ExplorePhotos.read(resource("photos.json").flatMap { try? Data(contentsOf: $0) }) }
+    private static let all = Task
+        .detached(priority: .userInitiated) {
+            ExplorePhotos.read(resource("photos.json").flatMap { try? Data(contentsOf: $0) })
+        }
 
     nonisolated private static func resource(_ name: String) -> URL? {
         #if DEBUG
-        // (other photos for a picture: `-santiago.explore-photos <folder>`, with a photos.json of its own)
-        if let folder = UserDefaults.standard.string(forKey: "santiago.explore-photos") { return URL(filePath: folder).appending(path: name) }
+            // (other photos for a picture: `-santiago.explore-photos <folder>`, with a photos.json of its own)
+            if let folder = UserDefaults.standard
+                .string(forKey: "santiago.explore-photos") { return URL(filePath: folder).appending(path: name) }
         #endif
         return Bundle.main.url(forResource: name, withExtension: nil)
     }
 
-    nonisolated private static let files = PhotoFiles(folder: URL.cachesDirectory.appending(path: "explore-photos"), most: 40_000_000)
+    nonisolated private static let files = PhotoFiles(
+        folder: URL.cachesDirectory.appending(path: "explore-photos"),
+        most: 40_000_000
+    )
     nonisolated private static let maxBytes = 6_000_000
     nonisolated private static let door = PhotoDoor()
 
-    @concurrent private static func namesKept() async -> Set<String> { files.names() }
+    @concurrent private static func namesKept() async -> Set<String> {
+        files.names()
+    }
 
     nonisolated private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -176,7 +231,11 @@ final class ExploreGallery {
         c.httpCookieAcceptPolicy = .never
         c.httpMaximumConnectionsPerHost = 2
         // (Wikimedia wants to know which program asks)
-        c.httpAdditionalHeaders = ["User-Agent": "Santiago-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")"]
+        c
+            .httpAdditionalHeaders =
+            [
+                "User-Agent": "Santiago-iOS/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1")"
+            ]
         return URLSession(configuration: c)
     }()
 
@@ -189,11 +248,23 @@ final class ExploreGallery {
         let loaded: URL? = await door.pass(photo.file) {
             // (the one before may have been for the same photo)
             if let file = files.find(photo.file, width: right) { return file }
-            let data = try? await session.data(of: address, upTo: maxBytes, kind: "image/", follows: ExplorePhoto.isWikimedia) { r in
-                if [429, 503].contains(r.statusCode) { await wait(PhotoDoor.pause(r.value(forHTTPHeaderField: "Retry-After"))) }
+            let data = try? await session.data(
+                of: address,
+                upTo: maxBytes,
+                kind: "image/",
+                follows: ExplorePhoto.isWikimedia
+            ) { r in
+                if [429, 503]
+                    .contains(r.statusCode) { await wait(PhotoDoor.pause(r.value(forHTTPHeaderField: "Retry-After"))) }
             }
             // (an error's page is no photo)
-            guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil), PhotoCrop.canBeMade(source), let kept = files.keep(data, photo.file, width: right, era: era) else { return nil }
+            guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil), PhotoCrop.canBeMade(source),
+                  let kept = files.keep(
+                      data,
+                      photo.file,
+                      width: right,
+                      era: era
+                  ) else { return nil }
             if !kept.gone.isEmpty { await shared.gone(kept.gone) }
             return kept.file
         }

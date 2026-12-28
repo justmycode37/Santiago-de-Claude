@@ -31,9 +31,15 @@ nonisolated enum JourneyGeometry {
             case .walk(let w):
                 let path = Polyline.decode(w.geometry)
                 let straight = path.count < 2
-                let coords = straight ? [w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate } : path
+                let coords = straight ? [w.from.pos.coordinate, w.to.pos.coordinate]
+                    .filter { !$0.isZeroCoordinate } : path
                 guard coords.count > 1 else { return nil }
-                return JourneySegment(index: i, kind: .walk(w), coordinates: coords, approximate: w.approximate || straight)
+                return JourneySegment(
+                    index: i,
+                    kind: .walk(w),
+                    coordinates: coords,
+                    approximate: w.approximate || straight
+                )
             }
         }
     }
@@ -46,10 +52,12 @@ nonisolated enum JourneyGeometry {
             var way = Polyline.decode(leg.path)
             if way.count < 2 { way = Polyline.decode(leg.geometry) }
             if way.count < 2 {
-                way = ([leg.from] + leg.intermediate.filter { !$0.skipped } + [leg.to]).map { $0.quay.pos.coordinate }.filter { !$0.isZeroCoordinate }
+                way = ([leg.from] + leg.intermediate.filter { !$0.skipped } + [leg.to]).map { $0.quay.pos.coordinate }
+                    .filter { !$0.isZeroCoordinate }
             }
             // a trip the vehicle goes on as starts where the one before ended
-            if let last = out.last, let first = way.first, last.latitude == first.latitude, last.longitude == first.longitude { way.removeFirst() }
+            if let last = out.last, let first = way.first, last.latitude == first.latitude,
+               last.longitude == first.longitude { way.removeFirst() }
             out.append(contentsOf: way)
         }
         return out
@@ -59,13 +67,18 @@ nonisolated enum JourneyGeometry {
     static func rideStops(_ r: JourneyRide) -> [(index: Int, place: CLLocationCoordinate2D)]? {
         var out: [(index: Int, place: CLLocationCoordinate2D)] = [], count = 0, last: CLLocationCoordinate2D?
         for (n, leg) in r.legs.enumerated() {
-            let way = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init), calls = [leg.from] + leg.intermediate + [leg.to]
+            let way = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init),
+                calls = [leg.from] + leg.intermediate + [leg.to]
             guard way.count > 1, at.count == calls.count, at.allSatisfy(way.indices.contains) else { return nil }
-            let base = count - (last.map { $0.latitude == way[0].latitude && $0.longitude == way[0].longitude } ?? false ? 1 : 0)
+            let base = count -
+                (last.map { $0.latitude == way[0].latitude && $0.longitude == way[0].longitude } ?? false ? 1 : 0)
             for (i, c) in zip(at, calls) {
                 // (the ride's own stops know a platform that was changed since)
                 let c = r.seqIndex[n][c.seq].map { r.stops[$0] } ?? c
-                if !c.skipped, c.quay.hasPos, base + i > (out.last?.index ?? -1) { out.append((base + i, c.quay.pos.coordinate)) }
+                if !c.skipped, c.quay.hasPos, base + i > (out.last?.index ?? -1) { out.append((
+                    base + i,
+                    c.quay.pos.coordinate
+                )) }
             }
             (count, last) = (base + way.count, way.last)
         }
@@ -79,7 +92,9 @@ nonisolated enum JourneyGeometry {
 
     /// The part of the map (centre and span in degrees) that shows the points with `bottom` of its height kept free
     /// for the sheet: the points sit in the upper part.
-    static func region(_ coords: [CLLocationCoordinate2D], bottom: Double = 0.4, margin: Double = 1.35) -> (center: CLLocationCoordinate2D, latSpan: Double, lonSpan: Double)? {
+    static func region(_ coords: [CLLocationCoordinate2D], bottom: Double = 0.4,
+                       margin: Double = 1.35) -> (center: CLLocationCoordinate2D, latSpan: Double, lonSpan: Double)?
+    {
         guard let first = coords.first else { return nil }
         var minLat = first.latitude, maxLat = first.latitude, minLon = first.longitude, maxLon = first.longitude
         for c in coords {

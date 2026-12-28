@@ -11,7 +11,9 @@ final class StationSceneTests: XCTestCase {
         private let lock = NSLock()
         private var isShut = false, held: [CheckedContinuation<Void, Never>] = []
         var waiting: Int { lock.withLock { held.count } }
-        func shut() { lock.withLock { isShut = true } }
+        func shut() {
+            lock.withLock { isShut = true }
+        }
         func open() {
             let all = lock.withLock { isShut = false; defer { held = [] }; return held }
             for c in all { c.resume() }
@@ -28,17 +30,28 @@ final class StationSceneTests: XCTestCase {
         private let lock = NSLock()
         private var all: [Bool] = []
         var onMain: [Bool] { lock.withLock { all } }
-        func add() { lock.withLock { all.append(Thread.isMainThread) } }
+        func add() {
+            lock.withLock { all.append(Thread.isMainThread) }
+        }
     }
     private let gate = Gate()
     private let model = try! StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.utf8))
     private var solid: Station3D.Solid {
         var s = Station3D.Solid(key: model.key, name: model.name, levels: model.levels)
-        s.slabs = model.levels.map { .init(level: $0.id, z: $0.z, rings: [[XY(-60, -50), XY(60, -50), XY(60, 24), XY(-60, 24)]]) }
+        s.slabs = model.levels.map { .init(
+            level: $0.id,
+            z: $0.z,
+            rings: [[XY(-60, -50), XY(60, -50), XY(60, 24), XY(-60, 24)]]
+        ) }
         return s
     }
     private func way(to ref: String) throws -> StationRouter.Route {
-        try XCTUnwrap(StationRouter.route(model, from: .entrance("Station square"), to: .stop(.init(uic: "0000001", ref: ref)), prefs: .init(day: "2026-12-08")))
+        try XCTUnwrap(StationRouter.route(
+            model,
+            from: .entrance("Station square"),
+            to: .stop(.init(uic: "0000001", ref: ref)),
+            prefs: .init(day: "2026-12-08")
+        ))
     }
     /// The way to platform 1, and one with fewer steps.
     private func ways() throws -> (long: StationRouter.Route, short: StationRouter.Route) {
@@ -46,7 +59,8 @@ final class StationSceneTests: XCTestCase {
         var short = long
         // (as the way to the door of a coach leaves out the last walk)
         let last = short.steps[short.steps.count - 3]
-        short.points = Array(long.points[...last.to]); short.dists = Array(long.dists[...last.to]); short.edges = Array(long.edges.prefix(last.to))
+        short.points = Array(long.points[...last.to]); short.dists = Array(long.dists[...last.to]); short
+            .edges = Array(long.edges.prefix(last.to))
         short.steps.removeLast(2)
         XCTAssertGreaterThan(long.steps.count, short.steps.count); XCTAssertGreaterThan(short.steps.count, 1)
         return (long, short)
@@ -69,13 +83,17 @@ final class StationSceneTests: XCTestCase {
     /// Lets the time pass until nothing moves.
     private func runOut(_ c: StationSceneController) {
         var t = c.now
-        for _ in 0..<4000 where c.playing { t += 0.09; c.tick(t); if let i = c.step { XCTAssertLessThan(i, c.route?.steps.count ?? 0) } }
+        for _ in 0 ..< 4000 where c.playing { t += 0.09; c.tick(t); if let i = c.step { XCTAssertLessThan(
+            i,
+            c.route?.steps.count ?? 0
+        ) } }
         XCTAssertFalse(c.playing)
     }
 
     /// Opening a station lays it out once, and not on the main actor.
     func testAStationIsLaidOutOnce() async throws {
-        let c = StationSceneController(model: model, solid: solid, look: StationLook(dark: false)), way = try way(to: "1")
+        let c = StationSceneController(model: model, solid: solid, look: StationLook(dark: false)),
+            way = try way(to: "1")
         XCTAssertTrue(c.plan.solid.slabs.isEmpty, "nothing yet")
         XCTAssertEqual(c.plan.levels.map(\.id), model.levels.map(\.id).sorted())
         let made = Made()
@@ -121,7 +139,10 @@ final class StationSceneTests: XCTestCase {
     func testATapDoesNotLoseTheNewWay() async throws {
         let (long, short) = try ways()
         let taps: [(String, (StationSceneController) async -> Void)] = [
-            ("the whole station", { await $0.setShowsAll(true) }), ("dark", { await $0.setLook(StationLook(dark: true)) }), ("eye height", { await $0.setFirstPerson(true) }),
+            ("the whole station", { await $0.setShowsAll(true) }), (
+                "dark",
+                { await $0.setLook(StationLook(dark: true)) }
+            ), ("eye height", { await $0.setFirstPerson(true) }),
         ]
         for (name, tap) in taps {
             let c = await scene(long)
@@ -132,13 +153,20 @@ final class StationSceneTests: XCTestCase {
             await a.value; await b.value
             XCTAssertEqual(c.route?.steps, short.steps, name)
             XCTAssertEqual(shown, [short.steps.count], "\(name): told once, when it is shown")
-            XCTAssertEqual(c.wish.showsAll, name == "the whole station"); XCTAssertEqual(c.look.dark, name == "dark"); XCTAssertEqual(c.firstPerson, name == "eye height")
+            XCTAssertEqual(c.wish.showsAll, name == "the whole station"); XCTAssertEqual(
+                c.look.dark,
+                name == "dark"
+            ); XCTAssertEqual(c.firstPerson, name == "eye height")
         }
     }
 
     func testLeavingEyeHeightDoesNotLoseTheNewWay() async throws {
         let (long, short) = try ways(), floor = model.levels[0].id
-        for leave: (StationSceneController) -> Void in [{ $0.showWhole() }, { $0.showFloor(floor) }, { $0.setFollowing(true) }] {
+        for leave: (StationSceneController) -> Void in [
+            { $0.showWhole() },
+            { $0.showFloor(floor) },
+            { $0.setFollowing(true) }
+        ] {
             let c = await scene(long)
             await c.setFirstPerson(true)
             XCTAssertTrue(c.firstPerson)
@@ -154,14 +182,18 @@ final class StationSceneTests: XCTestCase {
 
     func testANewWayDoesNotLoseTheWalkAtEyeHeight() async throws {
         let (long, short) = try ways(), c = await scene(long)
-        let a = await start { await c.setFirstPerson(true, playing: true) }, b = await start(2) { await c.setRoute(short, fly: false) }
+        let a = await start { await c.setFirstPerson(true, playing: true) }, b = await start(2) { await c.setRoute(
+            short,
+            fly: false
+        ) }
         XCTAssertFalse(c.isPlaying, "not before it is there")
         gate.open()
         await a.value; await b.value
         XCTAssertTrue(c.firstPerson); XCTAssertTrue(c.playing); XCTAssertEqual(c.route?.steps, short.steps)
         runOut(c)
         // tapped twice: it stays above
-        let up = await scene(long), on = await start { await up.setFirstPerson(true, playing: true) }, off = await start(2) { await up.setFirstPerson(false) }
+        let up = await scene(long), on = await start { await up.setFirstPerson(true, playing: true) },
+            off = await start(2) { await up.setFirstPerson(false) }
         gate.open()
         await on.value; await off.value
         XCTAssertFalse(up.firstPerson); XCTAssertFalse(up.isPlaying)

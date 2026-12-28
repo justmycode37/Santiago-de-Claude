@@ -45,33 +45,41 @@ import kante.v1.JourneyAlert
 import kante.v1.OtherWay
 import kante.v1.RideLeg
 
-/** The same line can offer a different boarding or alighting stop. Only combine departures
- * whose two stops match, in the order the planner chose. */
+/**
+ * The same line can offer a different boarding or alighting stop. Only combine departures whose two stops match, in the
+ * order the planner chose.
+ */
 internal fun groupOtherWays(ways: List<OtherWay>): List<List<OtherWay>> =
-    ways.filter { it.hasRide() || it.hasWalk() || it.hasStay() }.groupBy { way ->
-        if (way.hasRide()) with(way.ride) {
-            listOf("ride", line.category, line.name, board.quay.stationName, alight.quay.stationName)
-        } else listOf(if (way.hasWalk()) "walk" else "stay")
-    }.values.toList()
+    ways
+        .filter { it.hasRide() || it.hasWalk() || it.hasStay() }
+        .groupBy { way ->
+            if (way.hasRide())
+                with(way.ride) {
+                    listOf("ride", line.category, line.name, board.quay.stationName, alight.quay.stationName)
+                }
+            else listOf(if (way.hasWalk()) "walk" else "stay")
+        }
+        .values
+        .toList()
 
 /** Don't draw the two lines in parallel for an ordinary one-stop change with a walk. */
 internal fun sharedStops(ride: RideLeg): List<ChangeStop> {
     val shared = ride.changeStopsList.filter { it.hasAlight() && it.hasBoard() }
-    return if (shared.count { it.planned || it.spareS >= 0 } >= 2 ||
-        shared.any { it.planned && it.walkS == 0 }) shared else emptyList()
+    return if (shared.count { it.planned || it.spareS >= 0 } >= 2 || shared.any { it.planned && it.walkS == 0 }) shared
+    else emptyList()
 }
 
 @Composable
-private fun spareLabel(seconds: Int): String = when {
-    seconds < 0 -> tr("too late")
-    seconds < 60 -> tr("tight")
-    else -> phrase("{1} to spare", exactDuration(seconds))
-}
+private fun spareLabel(seconds: Int): String =
+    when {
+        seconds < 0 -> tr("too late")
+        seconds < 60 -> tr("tight")
+        else -> phrase("{1} to spare", exactDuration(seconds))
+    }
 
 @Composable
 private fun wayResult(way: OtherWay, nextDeparture: Int?) =
-    if (nextDeparture == null) phrase("there {1}", swissTime(way.arr))
-    else spareLabel(nextDeparture - way.arr)
+    if (nextDeparture == null) phrase("there {1}", swissTime(way.arr)) else spareLabel(nextDeparture - way.arr)
 
 /** Matches `.kj .way` card inside `.ways` (`wayRow()` in src/app/leeway.ts). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -86,20 +94,24 @@ private fun WayCard(group: List<OtherWay>, nextDeparture: Int?) {
         if (onFoot.isNotBlank()) add(if (way.hasStay()) tr("then") + " " + onFoot else onFoot)
         if (end.isNotBlank()) add(end)
         if (way.hasRide() && group.size > 1) {
-            val later = group.drop(1).map {
-                swissTime(it.dep) + " (" + wayResult(it, nextDeparture) + ")"
-            }.joinToString(", ")
+            val later =
+                group
+                    .drop(1)
+                    .map {
+                        swissTime(it.dep) + " (" + wayResult(it, nextDeparture) + ")"
+                    }
+                    .joinToString(", ")
             add(tr("also") + " " + later)
         }
     }
 
     val cardShape = RoundedCornerShape(10.dp)
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(kj.card, cardShape)
-            .border(1.dp, kj.line, cardShape)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(kj.card, cardShape)
+                .border(1.dp, kj.line, cardShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         FlowRow(
@@ -161,16 +173,20 @@ internal fun OtherWays(ride: RideLeg, nextDeparture: Int?) {
     val kj = kjColors()
     val reduced = reduceJourneyMotion()
     var open by rememberSaveable(ride.tripId) { mutableStateOf(false) }
-    val badges = remember(groups) {
-        groups.mapNotNull {
-            val way = it.first()
-            when {
-                way.hasRide() -> way.ride.line to way.ride.headsign
-                way.hasStay() -> way.stay.line to way.stay.headsign
-                else -> null
-            }
-        }.distinctBy { it.first.category to it.first.name }.take(4)
-    }
+    val badges =
+        remember(groups) {
+            groups
+                .mapNotNull {
+                    val way = it.first()
+                    when {
+                        way.hasRide() -> way.ride.line to way.ride.headsign
+                        way.hasStay() -> way.stay.line to way.stay.headsign
+                        else -> null
+                    }
+                }
+                .distinctBy { it.first.category to it.first.name }
+                .take(4)
+        }
     val hasWalk = remember(groups) { groups.any { it.first().hasWalk() } }
 
     Column(Modifier.fillMaxWidth()) {
@@ -196,8 +212,10 @@ internal fun OtherWays(ride: RideLeg, nextDeparture: Int?) {
         }
         AnimatedVisibility(
             visible = open,
-            enter = if (reduced) fadeIn(tween(1)) else expandVertically(tween(240, easing = KjEase)) + fadeIn(tween(180)),
-            exit = if (reduced) fadeOut(tween(1)) else shrinkVertically(tween(200, easing = KjEase)) + fadeOut(tween(140)),
+            enter =
+                if (reduced) fadeIn(tween(1)) else expandVertically(tween(240, easing = KjEase)) + fadeIn(tween(180)),
+            exit =
+                if (reduced) fadeOut(tween(1)) else shrinkVertically(tween(200, easing = KjEase)) + fadeOut(tween(140)),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -205,8 +223,9 @@ internal fun OtherWays(ride: RideLeg, nextDeparture: Int?) {
             ) {
                 val allMakeIt = nextDeparture == null || groups.all { group -> group.all { it.arr <= nextDeparture } }
                 if (allMakeIt) {
-                    val label = if (nextDeparture == null) "Each gets you there about as soon"
-                    else "Each still makes the next connection"
+                    val label =
+                        if (nextDeparture == null) "Each gets you there about as soon"
+                        else "Each still makes the next connection"
                     Text(tr(label), color = kj.ink2, fontSize = 13.sp, lineHeight = 17.sp)
                 }
                 for (group in groups) {
@@ -219,11 +238,21 @@ internal fun OtherWays(ride: RideLeg, nextDeparture: Int?) {
 
 // ---- Parallel Transfer Ladder (.kj .tl-ladder, ladderBlock() in src/app/leeway.ts) ----
 
-private enum class LaneKind { NONE, FULL, IN, OUT, END }
+private enum class LaneKind {
+    NONE,
+    FULL,
+    IN,
+    OUT,
+    END,
+}
 
 private data class LadderLane(val color: Color, val kind: LaneKind, val dot: Boolean = false)
 
-private enum class RungKind { NONE, OK, PLANNED }
+private enum class RungKind {
+    NONE,
+    OK,
+    PLANNED,
+}
 
 @Composable
 private fun LadderRow(
@@ -243,12 +272,8 @@ private fun LadderRow(
     val clickableMod = if (click != null) Modifier.clickable(role = Role.Button, onClick = click) else Modifier
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickableMod)
-            .heightIn(min = 32.dp)
-            .padding(horizontal = 16.dp)
-            .drawBehind {
+        modifier =
+            modifier.fillMaxWidth().then(clickableMod).heightIn(min = 32.dp).padding(horizontal = 16.dp).drawBehind {
                 val isRtl = layoutDirection == LayoutDirection.Rtl
                 val laneW = 16.dp.toPx()
                 val gapW = 10.dp.toPx()
@@ -266,50 +291,54 @@ private fun LadderRow(
                             val top = 12.dp.toPx().coerceAtMost(size.height)
                             val h = (size.height - top).coerceAtLeast(0f)
                             if (h > 0f) {
-                                val p = Path().apply {
-                                    addRoundRect(
-                                        RoundRect(
-                                            rect = Rect(left, top, left + laneW, size.height),
-                                            topLeft = CornerRadius(capR, capR),
-                                            topRight = CornerRadius(capR, capR),
-                                        ),
-                                    )
-                                }
+                                val p =
+                                    Path().apply {
+                                        addRoundRect(
+                                            RoundRect(
+                                                rect = Rect(left, top, left + laneW, size.height),
+                                                topLeft = CornerRadius(capR, capR),
+                                                topRight = CornerRadius(capR, capR),
+                                            ),
+                                        )
+                                    }
                                 drawPath(
                                     path = p,
-                                    brush = Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.6f to lane.color,
-                                        1f to lane.color,
-                                        startY = top,
-                                        endY = size.height,
-                                    ),
+                                    brush =
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.6f to lane.color,
+                                            1f to lane.color,
+                                            startY = top,
+                                            endY = size.height,
+                                        ),
                                 )
                             }
                         }
                         LaneKind.OUT -> {
                             val h = 30.dp.toPx().coerceAtMost(size.height)
                             drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(lane.color, Color.Transparent),
-                                    startY = 0f,
-                                    endY = h,
-                                ),
+                                brush =
+                                    Brush.verticalGradient(
+                                        colors = listOf(lane.color, Color.Transparent),
+                                        startY = 0f,
+                                        endY = h,
+                                    ),
                                 topLeft = Offset(left, 0f),
                                 size = Size(laneW, h),
                             )
                         }
                         LaneKind.END -> {
                             val h = 22.dp.toPx().coerceAtMost(size.height)
-                            val p = Path().apply {
-                                addRoundRect(
-                                    RoundRect(
-                                        rect = Rect(left, 0f, left + laneW, h),
-                                        bottomLeft = CornerRadius(capR, capR),
-                                        bottomRight = CornerRadius(capR, capR),
-                                    ),
-                                )
-                            }
+                            val p =
+                                Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = Rect(left, 0f, left + laneW, h),
+                                            bottomLeft = CornerRadius(capR, capR),
+                                            bottomRight = CornerRadius(capR, capR),
+                                        ),
+                                    )
+                                }
                             drawPath(p, lane.color)
                         }
                         LaneKind.NONE -> Unit
@@ -332,7 +361,8 @@ private fun LadderRow(
                     val corner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                     val strokeW = (if (rung == RungKind.PLANNED) 3.dp else 2.dp).toPx()
                     val borderCol = if (rung == RungKind.PLANNED) kj.brand else kj.dot
-                    val effect = if (rungWalk) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())) else null
+                    val effect =
+                        if (rungWalk) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())) else null
                     drawRoundRect(
                         color = kj.surface,
                         topLeft = Offset(rungLeft, rungTop),
@@ -343,10 +373,11 @@ private fun LadderRow(
                         color = borderCol,
                         topLeft = Offset(rungLeft + strokeW / 2f, rungTop + strokeW / 2f),
                         size = Size(rungW - strokeW, rungH - strokeW),
-                        cornerRadius = CornerRadius(
-                            (10.dp.toPx() - strokeW / 2f).coerceAtLeast(0f),
-                            (10.dp.toPx() - strokeW / 2f).coerceAtLeast(0f),
-                        ),
+                        cornerRadius =
+                            CornerRadius(
+                                (10.dp.toPx() - strokeW / 2f).coerceAtLeast(0f),
+                                (10.dp.toPx() - strokeW / 2f).coerceAtLeast(0f),
+                            ),
                         style = Stroke(width = strokeW, pathEffect = effect),
                     )
                     // Re-draw lane dots inside the capsule so the two stations remain distinct
@@ -358,9 +389,7 @@ private fun LadderRow(
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            modifier = Modifier
-                .width(timeW)
-                .padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
+            modifier = Modifier.width(timeW).padding(top = 6.dp, bottom = 6.dp, end = 6.dp),
         ) {
             if (time.isNotBlank()) {
                 Text(
@@ -376,9 +405,7 @@ private fun LadderRow(
         }
         Spacer(Modifier.width(ladderW))
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.weight(1f).padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
             content = content,
         )
@@ -390,20 +417,18 @@ private fun LadderRow(
 private fun LadderJog(color: Color) {
     val timeW = timelineTimeWidth()
     Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(24.dp)
-            .padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 16.dp),
     ) {
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val timePx = timeW.toPx()
         val startX = if (isRtl) size.width - timePx - 34.dp.toPx() else timePx + 34.dp.toPx()
         val endX = if (isRtl) size.width - timePx - 8.dp.toPx() else timePx + 8.dp.toPx()
         val h = size.height
-        val path = Path().apply {
-            moveTo(startX, 0f)
-            cubicTo(startX, h / 2f, endX, h / 2f, endX, h)
-        }
+        val path =
+            Path().apply {
+                moveTo(startX, 0f)
+                cubicTo(startX, h / 2f, endX, h / 2f, endX, h)
+            }
         drawPath(path, color, style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Butt))
     }
 }
@@ -488,11 +513,12 @@ internal fun TransferLadder(
             val openStation = actions.onStation?.let { open -> { open(stop.alight.quay) } }
 
             if (!ok) {
-                val why = if (depart != null && arrive != null && depart < arrive) {
-                    phrase("{1} leaves first", lineText)
-                } else {
-                    "$lineText ${swissTime(depart)} · ${spareLabel(stop.spareS)}"
-                }
+                val why =
+                    if (depart != null && arrive != null && depart < arrive) {
+                        phrase("{1} leaves first", lineText)
+                    } else {
+                        "$lineText ${swissTime(depart)} · ${spareLabel(stop.spareS)}"
+                    }
                 LadderRow(
                     time = swissTime(arrive),
                     lane0 = LadderLane(firstTrack, l0Kind, dot = true),
@@ -505,7 +531,13 @@ internal fun TransferLadder(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(name, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
-                        Text(why, color = kj.ink2, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.alpha(0.8f))
+                        Text(
+                            why,
+                            color = kj.ink2,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.alpha(0.8f),
+                        )
                     }
                 }
             } else {
@@ -534,8 +566,10 @@ internal fun TransferLadder(
                         if (stop.walkS > 0) {
                             ChainWalkChip(stop.walkS)
                         }
-                        val depInfo = "$lineText ${swissTime(depart)}" +
-                            (if (boardName != null) " " + tr("from") + " $boardName" else "") + " ·"
+                        val depInfo =
+                            "$lineText ${swissTime(depart)}" +
+                                (if (boardName != null) " " + tr("from") + " $boardName" else "") +
+                                " ·"
                         Text(depInfo, color = kj.ink2, fontSize = 13.sp, lineHeight = 17.sp)
                         if (stop.planned) {
                             KjTag(tr("Planned"), KjTagStyle.STRONG)
@@ -563,8 +597,10 @@ internal fun TransferLadder(
 
         val plannedIndex = if (planned != null) stops.indexOf(planned) else -1
         if (foldable && plannedIndex >= 0) {
-            val enterAnim = if (reduced) fadeIn(tween(1)) else expandVertically(tween(260, easing = KjEase)) + fadeIn(tween(180))
-            val exitAnim = if (reduced) fadeOut(tween(1)) else shrinkVertically(tween(220, easing = KjEase)) + fadeOut(tween(140))
+            val enterAnim =
+                if (reduced) fadeIn(tween(1)) else expandVertically(tween(260, easing = KjEase)) + fadeIn(tween(180))
+            val exitAnim =
+                if (reduced) fadeOut(tween(1)) else shrinkVertically(tween(220, easing = KjEase)) + fadeOut(tween(140))
             AnimatedVisibility(visible = !folded, enter = enterAnim, exit = exitAnim) {
                 Column(Modifier.fillMaxWidth()) {
                     for (idx in 0 until plannedIndex) {
@@ -607,11 +643,13 @@ internal fun TransferLadder(
 
         // Extras row: walk features, official short, shelter wait, 3D view, walk directions
         val gone = endsAtLast && !folded
-        val hasExtras = (change.officialSeconds != null && change.gap < change.officialSeconds) ||
-            (wait != null && wait.seconds >= 120) ||
-            walkWarnings.isNotEmpty() ||
-            change.walks.any { it.walk.stepsCount > 0 || it.walk.distanceM > 0 } ||
-            actions.onStationWalk != null || actions.onStationWalkBoarding != null
+        val hasExtras =
+            (change.officialSeconds != null && change.gap < change.officialSeconds) ||
+                (wait != null && wait.seconds >= 120) ||
+                walkWarnings.isNotEmpty() ||
+                change.walks.any { it.walk.stepsCount > 0 || it.walk.distanceM > 0 } ||
+                actions.onStationWalk != null ||
+                actions.onStationWalkBoarding != null
         if (hasExtras) {
             LadderRow(
                 time = "",
@@ -619,7 +657,8 @@ internal fun TransferLadder(
                 lane1 = LadderLane(secondTrack, LaneKind.FULL),
             ) {
                 if (firstWalk != null) {
-                    val (meta, isStepFree) = walkMetaSummary(firstWalk.walk, stepFree, walkWarnings.any { it.stationWarning })
+                    val (meta, isStepFree) =
+                        walkMetaSummary(firstWalk.walk, stepFree, walkWarnings.any { it.stationWarning })
                     if (meta.isNotBlank() || isStepFree) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -632,14 +671,19 @@ internal fun TransferLadder(
                     }
                 }
                 if (change.officialSeconds != null && change.gap < change.officialSeconds) {
-                    val msg = phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60)
-                    if (spareUi != null && !spareUi.easy) Text(msg, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                    val msg =
+                        phrase("Shorter than the official {1} min change time here", (change.officialSeconds + 59) / 60)
+                    if (spareUi != null && !spareUi.easy)
+                        Text(msg, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
                     else Notice(msg)
                 }
                 if (!change.missingPath) WaitShelterLine(wait)
                 for (alert in walkWarnings) {
                     if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
-                        Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+                        Notice(
+                            instructionText(alert.text),
+                            severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE,
+                        )
                     } else {
                         Text(instructionText(alert.text), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
                     }
@@ -657,9 +701,10 @@ internal fun TransferLadder(
 
         // Tail row: "<line> ends at / goes on to <headsign>"
         val incomingLabel = lineLabel(incoming.line)
-        val tailText = if (incoming.headsign.isNotBlank()) {
-            "$incomingLabel ${tr(if (endsAtLast) "ends at" else "goes on to")} ${incoming.headsign}"
-        } else ""
+        val tailText =
+            if (incoming.headsign.isNotBlank()) {
+                "$incomingLabel ${tr(if (endsAtLast) "ends at" else "goes on to")} ${incoming.headsign}"
+            } else ""
         LadderRow(
             time = "",
             lane0 = if (gone) null else LadderLane(firstTrack, LaneKind.OUT),

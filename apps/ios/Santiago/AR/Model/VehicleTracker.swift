@@ -182,7 +182,7 @@ nonisolated final class VehicleSession {
 
     private static func jumpLimit(_ table: [(Double, Double)], _ dt: Double) -> Double {
         if dt <= table[0].0 { return table[0].1 }
-        for i in 1..<table.count {
+        for i in 1 ..< table.count {
             let (t1, v1) = table[i], (t0, v0) = table[i - 1]
             if dt <= t1 { return v0 + (v1 - v0) * (dt - t0) / (t1 - t0) }
         }
@@ -193,14 +193,20 @@ nonisolated final class VehicleSession {
 
     /// A new set of vehicle boxes (one picture, taken at `at`). shift: how far the phone's turn moved the picture since
     /// the last one, as a fraction of its width and height; pan: how far it turned (default: the shift's length).
-    func detections(_ dets: [VehicleDetection], at: Double, shift: (dx: Double, dy: Double)? = nil, pan: Double? = nil) {
+    func detections(_ dets: [VehicleDetection], at: Double, shift: (dx: Double, dy: Double)? = nil,
+                    pan: Double? = nil)
+    {
         let L = limits
         guard at > lastDetections else { return }
         let live = tracks.filter { at - $0.lastSeen <= L.lostS }
         let use = derot.on ? shift : nil
         let turned = pan ?? shift.map { hypot($0.dx, $0.dy) } ?? 0
         if turned > L.panMax { for t in live { contest(t, at) } }
-        func shifted(_ b: TextBox, _ s: (dx: Double, dy: Double)?) -> TextBox { s.map { b.offset(dx: $0.dx, dy: $0.dy) } ?? b }
+        func shifted(_ b: TextBox,
+                     _ s: (dx: Double, dy: Double)?) -> TextBox
+        {
+            s.map { b.offset(dx: $0.dx, dy: $0.dy) } ?? b
+        }
         let pred = live.map { shifted($0.box, use) }
         // learn whether the gyro shift helps, with one vehicle and one box in view only
         if let shift, hypot(shift.dx, shift.dy) > 0.03, live.count == 1, dets.count == 1 {
@@ -214,7 +220,8 @@ nonisolated final class VehicleSession {
         }
         let m = live.indices.map { i in dets.map { pred[i].iou($0.box) } }
         var pairs: [(Int, Int, Double)] = []
-        for (i, row) in m.enumerated() { for (j, v) in row.enumerated() where v >= L.iouMatch { pairs.append((i, j, v)) } }
+        for (i, row) in m
+            .enumerated() { for (j, v) in row.enumerated() where v >= L.iouMatch { pairs.append((i, j, v)) } }
         pairs = stableSorted(pairs) { $0.2 > $1.2 }
         var tUsed = Set<Int>(), dUsed = Set<Int>()
         var matched: [(Int, Int)] = []
@@ -223,14 +230,18 @@ nonisolated final class VehicleSession {
         /// on a part of that vehicle, not a second vehicle.
         func flicker(_ hits: Int, _ box: TextBox, _ of: Track) -> Bool {
             let was = (of.history.count >= 2 ? of.history[of.history.count - 2] : of.history[of.history.count - 1]).box
-            return hits < L.blipHits && of.memory != nil && !jumped.contains(of.id) && box.area < 0.5 * min(was.area, of.box.area)
+            return hits < L.blipHits && of.memory != nil && !jumped.contains(of.id) && box.area < 0.5 * min(
+                was.area,
+                of.box.area
+            )
         }
         for (i, j, v) in pairs {
             if tUsed.contains(i) || dUsed.contains(j) { continue }
             tUsed.insert(i); dUsed.insert(j); matched.append((i, j))
             let t = live[i]
             let rivalDet = m[i].enumerated().contains { k, w in k != j && w >= L.iouMatch && w >= v * L.ambiguousRatio }
-            let rivalTracks = live.indices.filter { k in k != i && m[k][j] >= L.iouMatch && m[k][j] >= v * L.ambiguousRatio }.map { live[$0] }
+            let rivalTracks = live.indices
+                .filter { k in k != i && m[k][j] >= L.iouMatch && m[k][j] >= v * L.ambiguousRatio }.map { live[$0] }
             if rivalDet || !rivalTracks.isEmpty {
                 contest(t, at)
                 rivalTracks.forEach { contest($0, at) }
@@ -278,7 +289,8 @@ nonisolated final class VehicleSession {
                     let pa = A.history[A.history.count - 2].box, pb = B.history[B.history.count - 2].box
                     crossed = Self.sign(pa.midX - pb.midX) != Self.sign(A.box.midX - B.box.midX)
                 }
-                if crossed && !flicker(B.hits, B.box, A) && !flicker(A.hits, A.box, B) { contest(A, at); contest(B, at) }
+                if crossed && !flicker(B.hits, B.box, A) &&
+                    !flicker(A.hits, A.box, B) { contest(A, at); contest(B, at) }
                 else if crossed { for T in [A, B] where T.memory == nil { contest(T, at) } }
             }
         }
@@ -289,7 +301,9 @@ nonisolated final class VehicleSession {
     }
 
     /// The phone is held another way now: nothing lies where it was seen, so every vehicle is a new one until its display is read again.
-    func turned() { (tracks, gone) = ([], []) }
+    func turned() {
+        (tracks, gone) = ([], [])
+    }
 
     /// Where track t was at `when`, from its history (nil when that moment is not covered closely enough).
     func boxAt(_ t: Track, _ when: Double) -> TextBox? {
@@ -309,7 +323,9 @@ nonisolated final class VehicleSession {
 
     // MARK: The board
 
-    func boardFresh(_ now: Double) -> Bool { board.map { now - $0.at <= limits.boardStaleS } ?? false }
+    func boardFresh(_ now: Double) -> Bool {
+        board.map { now - $0.at <= limits.boardStaleS } ?? false
+    }
 
     /// How likely a departure is in view now, from its live time; only orders "not yours" names.
     func inView(_ e: BoardEntry, _ now: Double) -> Double {
@@ -328,7 +344,13 @@ nonisolated final class VehicleSession {
             cands = board.entries.filter { !$0.line.isEmpty && !$0.headsign.isEmpty && !$0.cancelled }
                 .map { DisplayCandidate(line: $0.line, destination: $0.headsign, vias: $0.vias, rank: inView($0, now)) }
         }
-        return RideExpectation(line: ride.line, destination: ride.destination, vias: ride.vias, board: cands, stopsBefore: ride.stopsBefore)
+        return RideExpectation(
+            line: ride.line,
+            destination: ride.destination,
+            vias: ride.vias,
+            board: cands,
+            stopsBefore: ride.stopsBefore
+        )
     }
 
     /// A new board (Kante Due).
@@ -354,10 +376,18 @@ nonisolated final class VehicleSession {
             var read = VehicleReader.read(texts, detection: VehicleDetection(box: box, score: t.score), others: others,
                                           at: capturedAt, frameID: "\(f):\(t.id)")
             if read.raw.isEmpty && read.observed.isEmpty { continue }
-            if !read.ambiguous && twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
+            if !read.ambiguous && twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(
+                t.twoAt,
+                capturedAt
+            ) }
             let twinIndex = t.readings.firstIndex { abs($0.at - capturedAt) <= L.sameFrameS }
             var r = twinIndex.map { Self.join(t.readings[$0], read, "\(f):\(t.id)") } ?? read
-            if twinIndex != nil && !r.ambiguous && twoDisplays(r.observed, box, now) { r.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
+            if twinIndex != nil && !r
+                .ambiguous && twoDisplays(r.observed, box, now)
+            { r.ambiguous = true; t.twoAt = max(
+                t.twoAt,
+                capturedAt
+            ) }
             if let twinIndex { t.readings.remove(at: twinIndex) }
             t.readings.append(r)
             t.readings = stableSorted(t.readings) { $0.at < $1.at }
@@ -371,16 +401,25 @@ nonisolated final class VehicleSession {
     /// Two reads of one picture as one reading.
     static func join(_ a: DisplayReading, _ b: DisplayReading, _ frameID: String) -> DisplayReading {
         var observed = a.observed
-        for t in b.observed where !observed.contains(where: { $0.text == t.text && $0.box.iou(t.box) > 0.5 }) { observed.append(t) }
+        for t in b.observed
+            where !observed.contains(where: { $0.text == t.text && $0.box.iou(t.box) > 0.5 }) { observed.append(t) }
         let pa = a.line != nil && a.destination != nil ? a.line! + "|" + a.destination! : nil
         let pb = b.line != nil && b.destination != nil ? b.line! + "|" + b.destination! : nil
         let clash = pa != nil && pb != nil && pa != pb
         let pick = pa != nil ? a : pb != nil ? b : nil
         var raw = a.raw
         for x in b.raw where !raw.contains(x) { raw.append(x) }
-        return DisplayReading(frameID: frameID, at: a.at, line: clash ? nil : pick?.line, destination: clash ? nil : pick?.destination,
-                              outOfService: a.outOfService || b.outOfService, ambiguous: a.ambiguous || b.ambiguous || clash,
-                              raw: raw, observed: Array(observed.prefix(24)), frameQuality: max(a.frameQuality, b.frameQuality))
+        return DisplayReading(
+            frameID: frameID,
+            at: a.at,
+            line: clash ? nil : pick?.line,
+            destination: clash ? nil : pick?.destination,
+            outOfService: a.outOfService || b.outOfService,
+            ambiguous: a.ambiguous || b.ambiguous || clash,
+            raw: raw,
+            observed: Array(observed.prefix(24)),
+            frameQuality: max(a.frameQuality, b.frameQuality)
+        )
     }
 
     /// Text groups side by side in one box that each match a listed display: the box holds two vehicles.
@@ -390,7 +429,8 @@ nonisolated final class VehicleSession {
         var groups: [[SeenText]] = [[letters[0]]]
         for w in letters.dropFirst() {
             let right = groups[groups.count - 1].map(\.box.maxX).max()!
-            if w.box.x - right > limits.splitGap * box.w { groups.append([w]) } else { groups[groups.count - 1].append(w) }
+            if w.box.x - right > limits.splitGap * box.w { groups.append([w]) }
+            else { groups[groups.count - 1].append(w) }
         }
         guard groups.count >= 2 else { return false }
         let e = expectation(now)
@@ -405,7 +445,9 @@ nonisolated final class VehicleSession {
     }
 
     /// Math.sign: −1, 0 or 1.
-    static func sign(_ v: Double) -> Int { v > 0 ? 1 : v < 0 ? -1 : 0 }
+    static func sign(_ v: Double) -> Int {
+        v > 0 ? 1 : v < 0 ? -1 : 0
+    }
 
     /// /\p{L}{3}/: three letters in a row.
     static func hasThreeLetters(_ s: String) -> Bool {
@@ -430,7 +472,11 @@ nonisolated final class VehicleSession {
     /// What one picture says on its own: the listed display it matches clearly, or out of service.
     func pictureSays(_ r: DisplayReading, _ now: Double) -> Says? {
         if r.ambiguous { return nil }
-        if r.outOfService { return Says(key: "out_of_service", decision: VehicleDecision(.wrong, "out_of_service", frames: 1), strength: 0) }
+        if r.outOfService { return Says(
+            key: "out_of_service",
+            decision: VehicleDecision(.wrong, "out_of_service", frames: 1),
+            strength: 0
+        ) }
         let e = expectation(now)
         let own = DisplayCandidate(line: e.line, destination: e.destination, vias: e.vias, isExpected: true)
         let alternatives = e.board.filter { !DisplayCandidate.sameDisplay($0, own) }
@@ -438,24 +484,50 @@ nonisolated final class VehicleSession {
         if alternatives.isEmpty {
             let m1 = DisplayMatcher.match(r.observed.filter { $0.score >= 0.7 }, candidates: [own])
             guard m1.outcome == .matched, let b = m1.best, b.line == .exact, b.destination >= 0.85 else { return nil }
-            return Says(key: "mine", decision: VehicleDecision(.match, "display_matches", basis: .consensus, confidence: m1.confidence, frames: 1),
-                        strength: m1.confidence * r.frameQuality)
+            return Says(
+                key: "mine",
+                decision: VehicleDecision(
+                    .match,
+                    "display_matches",
+                    basis: .consensus,
+                    confidence: m1.confidence,
+                    frames: 1
+                ),
+                strength: m1.confidence * r.frameQuality
+            )
         }
         let m = DisplayMatcher.match(r.observed, candidates: [own] + alternatives)
         let ny = m.outcome == .ambiguous ? m.notYours : nil
         let conf = ny?.confidence ?? m.confidence
-        guard m.outcome == .matched || ny != nil, let best = m.best, conf * r.frameQuality >= limits.pictureMin else { return nil }
+        guard m.outcome == .matched || ny != nil, let best = m.best,
+              conf * r.frameQuality >= limits.pictureMin else { return nil }
         let c = ny?.candidate ?? best.candidate
         let strength = conf * r.frameQuality
         if c.isExpected {
-            return Says(key: "mine", decision: VehicleDecision(.match, "display_matches", basis: .consensus, confidence: m.confidence, frames: 1),
-                        strength: strength)
+            return Says(
+                key: "mine",
+                decision: VehicleDecision(
+                    .match,
+                    "display_matches",
+                    basis: .consensus,
+                    confidence: m.confidence,
+                    frames: 1
+                ),
+                strength: strength
+            )
         }
         let shortTurn = c.group == nil && DisplayText.lineKey(c.line) == DisplayText.lineKey(e.line)
             && e.stopsBefore.contains { DisplayText.sameDestination($0, c.destination) }
         return Says(key: "other:" + c.identity,
-                    decision: VehicleDecision(.wrong, shortTurn ? "display_short_turn_before_alighting" : "display_matches_other_departure",
-                                              other: c, observed: "\(c.line) \(c.destination)", basis: .consensus, confidence: m.confidence, frames: 1),
+                    decision: VehicleDecision(
+                        .wrong,
+                        shortTurn ? "display_short_turn_before_alighting" : "display_matches_other_departure",
+                        other: c,
+                        observed: "\(c.line) \(c.destination)",
+                        basis: .consensus,
+                        confidence: m.confidence,
+                        frames: 1
+                    ),
                     strength: strength)
     }
 
@@ -468,7 +540,9 @@ nonisolated final class VehicleSession {
     }
 
     /// Does reading r speak against what the track remembers?
-    private func contradicts(_ t: Track, _ r: DisplayReading, _ own: String?, _ now: Double, _ said: VehicleDecision?) -> Bool {
+    private func contradicts(_ t: Track, _ r: DisplayReading, _ own: String?, _ now: Double,
+                             _ said: VehicleDecision?) -> Bool
+    {
         let m = t.memory!
         if let own { return !Self.agree(own, said, m.key, m.decision) }
         if r.ambiguous { return true }
@@ -476,17 +550,27 @@ nonisolated final class VehicleSession {
         if m.key == "mine" { return VehicleReader.credibleContradiction(r, expected: expectation(now)) }
         if m.key.hasPrefix("other:"), let o = m.decision.other {
             return (o.group ?? [o]).allSatisfy {
-                VehicleReader.credibleContradiction(r, expected: RideExpectation(line: $0.line, destination: $0.destination, vias: $0.vias))
+                VehicleReader.credibleContradiction(
+                    r,
+                    expected: RideExpectation(line: $0.line, destination: $0.destination, vias: $0.vias)
+                )
             }
         }
         return false
     }
 
-    private func boardKey(_ now: Double) -> String { Set(expectation(now).board.map(\.identity)).sorted().joined(separator: ";") }
+    private func boardKey(_ now: Double) -> String {
+        Set(expectation(now).board.map(\.identity)).sorted()
+            .joined(separator: ";")
+    }
 
     /// A box that holds most of another vehicle's box now: not one vehicle.
     private func holdsAnother(_ t: Track) -> Bool {
-        tracks.contains { o in o !== t && o.lastSeen == t.lastSeen && o.box.share(inside: t.box) >= 0.8 && o.box.area >= limits.holdsMin * t.box.area }
+        tracks
+            .contains { o in
+                o !== t && o.lastSeen == t.lastSeen && o.box.share(inside: t.box) >= 0.8 && o.box.area >= limits
+                    .holdsMin * t.box.area
+            }
     }
 
     private func decideTrack(_ t: Track, _ now: Double, fresh: DisplayReading? = nil) {
@@ -502,7 +586,10 @@ nonisolated final class VehicleSession {
         guard let fresh else { if t.memory != nil { recheck(t, now) }; return }
         let at = fresh.at, said = pictureSays(fresh, now), own = said?.key
         let samePicture = { (x: Double) in abs(x - at) <= L.sameFrameS }
-        if let said, !t.named.contains(where: { Self.agree($0.key, $0.decision, said.key, said.decision) && samePicture($0.at) }) {
+        if let said,
+           !t.named
+               .contains(where: { Self.agree($0.key, $0.decision, said.key, said.decision) && samePicture($0.at) })
+        {
             t.named.append(Named(key: said.key, at: at, frame: fresh.frameID, decision: said.decision, reading: fresh))
         }
         let latest = max(t.named.map(\.at).max() ?? at, at)
@@ -523,28 +610,46 @@ nonisolated final class VehicleSession {
             return
         }
         // latch only on a fresh, complete board, never near a read of two displays, never on a box over another's
-        guard boardFresh(now), board!.complete, abs(at - t.twoAt) > L.latchS, newest.at - t.twoAt > L.latchS, !holdsAnother(t) else { return }
+        guard boardFresh(now), board!.complete, abs(at - t.twoAt) > L.latchS, newest.at - t.twoAt > L.latchS,
+              !holdsAnother(t) else { return }
         if t.readings.contains(where: \.ambiguous) { return }
         func support(_ key: String, _ dec: VehicleDecision) -> [DisplayReading] {
             t.named.filter { Self.agree($0.key, $0.decision, key, dec) }.map(\.reading)
                 + t.readings.filter { x in
                     guard let p = pictureSays(x, now) else { return false }
-                    return Self.agree(p.key, p.decision, key, dec) && !t.named.contains { $0.reading.frameID == x.frameID && $0.reading.at == x.at }
+                    return Self.agree(p.key, p.decision, key, dec) && !t.named
+                        .contains { $0.reading.frameID == x.frameID && $0.reading.at == x.at }
                 }
         }
         func allAgree(_ key: String, _ dec: VehicleDecision) -> Bool {
             t.named.allSatisfy { Self.agree($0.key, $0.decision, key, dec) }
                 && t.named.indices.allSatisfy { i in t.named.indices.allSatisfy { j in
-                    j <= i || Self.agree(t.named[i].key, t.named[i].decision, t.named[j].key, t.named[j].decision) } }
+                    j <= i || Self.agree(t.named[i].key, t.named[i].decision, t.named[j].key, t.named[j].decision)
+                } }
         }
         if let k = Self.keyOf(d), (d.frames ?? 0) >= L.latchFrames, allAgree(k, d) {
-            t.memory = Memory(key: k, decision: d, since: at, lastSupport: at, frames: d.frames ?? 0, support: support(k, d), board: boardKey(now))
+            t.memory = Memory(
+                key: k,
+                decision: d,
+                since: at,
+                lastSupport: at,
+                frames: d.frames ?? 0,
+                support: support(k, d),
+                board: boardKey(now)
+            )
         } else if let said {
             let same = t.named.filter { Self.agree($0.key, $0.decision, said.key, said.decision) }
             let enough = same.count >= L.latchFrames || (said.key == "mine" && said.strength >= L.latchSingleMin)
             if enough && allAgree(said.key, said.decision) {
-                t.memory = Memory(key: said.key, decision: said.decision, since: same.first?.at ?? at, lastSupport: at, frames: same.count,
-                                  support: support(said.key, said.decision), board: boardKey(now))
+                t.memory = Memory(
+                    key: said.key,
+                    decision: said.decision,
+                    since: same.first?.at ?? at,
+                    lastSupport: at,
+                    frames: same.count,
+                    support: support(said.key, said.decision),
+                    board: boardKey(now)
+                )
             }
         }
         if t.memory != nil { t.against = [] }
@@ -557,14 +662,21 @@ nonisolated final class VehicleSession {
         if key == m.board { return }
         let says = m.support.map { pictureSays($0, now) }
         let ok = says.compactMap { $0 }.filter { Self.agree($0.key, $0.decision, m.key, m.decision) }
-        let enough = ok.count >= limits.latchFrames || (m.key == "mine" && ok.contains { $0.strength >= limits.latchSingleMin })
-        if !enough || says.contains(where: { $0 != nil && !Self.agree($0!.key, $0!.decision, m.key, m.decision) }) { contest(t, now) }
-        else { t.memory!.board = key }
+        let enough = ok.count >= limits
+            .latchFrames || (m.key == "mine" && ok.contains { $0.strength >= limits.latchSingleMin })
+        if !enough || says
+            .contains(where: { $0 != nil && !Self.agree($0!.key, $0!.decision, m.key, m.decision) })
+        { contest(
+            t,
+            now
+        ) } else { t.memory!.board = key }
     }
 
     // MARK: Labels
 
-    private func display(_ line: String, _ dest: String) -> String { "\(line) → \(dest)" }
+    private func display(_ line: String, _ dest: String) -> String {
+        "\(line) → \(dest)"
+    }
 
     /// "Your bus 10 → Rüti", whole for each kind of vehicle: other languages have another "your" for each.
     static func yours(_ mode: String?, _ text: String) -> String {
@@ -584,11 +696,15 @@ nonisolated final class VehicleSession {
         guard let board else { return ([], "no_board") }
         let own = DisplayCandidate(line: ride.line, destination: ride.destination)
         let runs = board.entries.filter { !$0.cancelled && !$0.line.isEmpty && !$0.headsign.isEmpty
-            && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), own) }
-        func isRider(_ e: BoardEntry) -> Bool {
-            ride.tripID != nil && e.tripID == ride.tripID && (ride.serviceDate == nil || e.serviceDate == ride.serviceDate)
+            && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), own)
         }
-        func serves(_ e: BoardEntry) -> Bool { e.servesTo == true || (isRider(e) && e.servesTo == nil) }
+        func isRider(_ e: BoardEntry) -> Bool {
+            ride.tripID != nil && e.tripID == ride
+                .tripID && (ride.serviceDate == nil || e.serviceDate == ride.serviceDate)
+        }
+        func serves(_ e: BoardEntry) -> Bool {
+            e.servesTo == true || (isRider(e) && e.servesTo == nil)
+        }
         let why = runs.isEmpty ? "no_such_run_due"
             : runs.contains(where: { $0.dep == nil || !$0.pickup }) ? "a_run_cannot_be_boarded_here"
             : runs.contains(where: { $0.servesTo == false }) ? "a_run_skips_your_stop"
@@ -634,23 +750,30 @@ nonisolated final class VehicleSession {
             switch d.state {
             case .match:
                 let text = display(ride.line, ride.destination)
-                let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!.complete ? "board_incomplete" : plausibleRuns().why
+                let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!
+                    .complete ? "board_incomplete" : plausibleRuns().why
                 if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
                 else { label(.green, Self.yours(ride.mode, text), d.reason) }
             case .wrong:
                 let other = d.other?.name ?? ""
-                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other.isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")
+                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other
+                    .isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")
                 func onBoard(_ c: DisplayCandidate) -> Bool {
                     board?.entries.contains { !$0.cancelled && !$0.line.isEmpty && !$0.headsign.isEmpty
-                        && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), c) } ?? false
+                        && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), c)
+                    } ?? false
                 }
-                let listed = d.other == nil || d.reason == "display_short_turn_before_alighting" || (d.other!.group ?? [d.other!]).allSatisfy(onBoard)
+                let listed = d.other == nil || d
+                    .reason == "display_short_turn_before_alighting" || (d.other!.group ?? [d.other!])
+                    .allSatisfy(onBoard)
                 let named = (d.other != nil && listed) || d.reason == "out_of_service" || d.reason == "display_short_turn_before_alighting"
-                let why = !fresh ? (board != nil ? "board_stale" : "no_board") : (d.frames ?? 0) < L.redFrames ? "one_frame_only" : !named ? "names_nothing_listed" : ""
+                let why = !fresh ? (board != nil ? "board_stale" : "no_board") : (d.frames ?? 0) < L
+                    .redFrames ? "one_frame_only" : !named ? "names_nothing_listed" : ""
                 if !why.isEmpty {
                     let neutral = !other.isEmpty || d.reason == "out_of_service"
                     label(neutral ? .neutral : .none,
-                          !other.isEmpty ? String(localized: "Display: \(other)") : d.reason == "out_of_service" ? String(localized: "Display: not in service") : "", why)
+                          !other.isEmpty ? String(localized: "Display: \(other)") : d
+                              .reason == "out_of_service" ? String(localized: "Display: not in service") : "", why)
                 } else {
                     label(.red, text, d.reason)
                 }
@@ -666,7 +789,8 @@ nonisolated final class VehicleSession {
     /// The rider's run on the board, bound by trip and day (never guessed by line).
     func riderRun(_ now: Double) -> BoardEntry? {
         guard boardFresh(now), let tripID = ride.tripID else { return nil }
-        return board!.entries.first { $0.tripID == tripID && (ride.serviceDate == nil || $0.serviceDate == ride.serviceDate) }
+        return board!.entries
+            .first { $0.tripID == tripID && (ride.serviceDate == nil || $0.serviceDate == ride.serviceDate) }
     }
 
     enum BannerState: Sendable { case live, notOnBoard, noLive, cancelled, departed }
@@ -676,13 +800,21 @@ nonisolated final class VehicleSession {
         let head = display(ride.line, ride.destination)
         let planned = ride.dep.map { " · " + String(localized: "planned \(SwissClock.hm($0))") } ?? ""
         if !boardFresh(now) { return ("\(head)\(planned) · " + String(localized: "live times unavailable"), .noLive) }
-        guard let e = riderRun(now) else { return ("\(head)\(planned) · " + String(localized: "not on the live board"), .notOnBoard) }
+        guard let e = riderRun(now) else { return (
+            "\(head)\(planned) · " + String(localized: "not on the live board"),
+            .notOnBoard
+        ) }
         if e.cancelled { return ("\(head) · " + String(localized: "cancelled"), .cancelled) }
         let eta = e.etaS.map { $0 - (now - board!.at) }
         var quay = ""
-        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel, !label.isEmpty { quay = " · " + String(localized: "leaves from \(label) today") }
-        if e.state == .departed || (eta ?? 0) < -90 { return ("\(head) · " + String(localized: "has left") + quay, .departed) }
-        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? String(localized: "at the stop now") : eta.map { String(localized: "in \(Int(($0 / 60).rounded())) min") } ?? ""
+        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel,
+           !label.isEmpty { quay = " · " + String(localized: "leaves from \(label) today") }
+        if e.state == .departed || (eta ?? 0) < -90 { return (
+            "\(head) · " + String(localized: "has left") + quay,
+            .departed
+        ) }
+        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? String(localized: "at the stop now") : eta
+            .map { String(localized: "in \(Int(($0 / 60).rounded())) min") } ?? ""
         return ("\(head)\(when.isEmpty ? "" : " · " + when)\(quay)", .live)
     }
 
@@ -693,7 +825,9 @@ nonisolated final class VehicleSession {
         guard !shown.isEmpty else { return nil }
         readTurn += 1
         if readTurn % 4 == 0 { return nil }
-        func known(_ t: Track) -> Bool { t.memory != nil && t.against.isEmpty }
+        func known(_ t: Track) -> Bool {
+            t.memory != nil && t.against.isEmpty
+        }
         let due = shown.filter { !known($0) || now - $0.lastRead >= limits.recheckS }
             .sorted { (known($0) ? 1 : 0, $0.lastRead) < (known($1) ? 1 : 0, $1.lastRead) }
         guard let first = due.first else { return nil }

@@ -55,19 +55,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class TravelOptionsTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
 
-    private val zurich: Place = Place.newBuilder()
-        .setName("Zürich HB")
-        .setId("st:Parentch:1:sloid:3000")
-        .setPos(coord(47.3779, 8.5402))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .build()
+    private val zurich: Place =
+        Place.newBuilder()
+            .setName("Zürich HB")
+            .setId("st:Parentch:1:sloid:3000")
+            .setPos(coord(47.3779, 8.5402))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     @Before
     fun setup() {
@@ -95,7 +95,8 @@ class TravelOptionsTest {
             CompositionLocalProvider(
                 LocalInspectionMode provides true,
                 LocalReducedMotion provides true,
-                LocalDensity provides Density(density = host.get().resources.displayMetrics.density, fontScale = fontScale),
+                LocalDensity provides
+                    Density(density = host.get().resources.displayMetrics.density, fontScale = fontScale),
             ) {
                 SantiagoTheme(model.settings.language, dark) {
                     Santiago(model, dark)
@@ -195,7 +196,8 @@ class TravelOptionsTest {
         assertTrue(savedWithWheelchair.lessOutside)
         assertFalse(savedWithWheelchair.flatterChanges)
 
-        // Reopen, turn Wheelchair off: Step-free returns still enabled; turning Step-free off restores both stair switches.
+        // Reopen, turn Wheelchair off: Step-free returns still enabled; turning Step-free off restores both stair
+        // switches.
         ui.runOnIdle { model.push(Panel.Options) }
         ui.waitForIdle()
         ui.onNodeWithTag("travel-options-wheelchair").performScrollTo().performClick()

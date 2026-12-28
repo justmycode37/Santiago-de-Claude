@@ -7,23 +7,44 @@ import XCTest
 final class LiveStationWalkTests: XCTestCase {
     private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
-    private func south(_ m: Double) -> CLLocationCoordinate2D { .init(latitude: bern.latitude - m / 111_195, longitude: bern.longitude) }
+    private func south(_ m: Double) -> CLLocationCoordinate2D {
+        .init(
+            latitude: bern.latitude - m / 111_195,
+            longitude: bern.longitude
+        )
+    }
     private let prefs: (String?) -> StationRouter.Prefs = { .init(walkKmh: 4.7, day: $0) }
     private typealias Found = (step: Int, ask: StationAsk, way: StationWay)
 
     /// Nine minutes on foot from 300 m south to platform 1, and a train at 12:10.
     private func traveller() -> Traveller {
         Traveller([
-            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), metres: 340, geometry: Polyline.encode([south(300), bern]), from: south(300), to: bern),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
-                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))),
+            Fx.walk(
+                .access,
+                dep: Fx.at(0),
+                arr: Fx.at(9),
+                metres: 340,
+                geometry: Polyline.encode([south(300), bern]),
+                from: south(300),
+                to: bern
+            ),
+            Fx.ride(
+                "ic",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))
+            ),
         ], to: "Work")
     }
     /// What the model says for the first walk, with a street of 200 s to it.
     private func find(_ f: TripFollower) async throws -> Found {
         let ask = try XCTUnwrap(f.stationAsk(0, prefs: prefs))
         let way = await StationWay.find(ask, stations: stations) { r in
-            .with { $0.durationS = 200; $0.distanceM = 260; $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate]) }
+            .with { $0.durationS = 200; $0.distanceM = 260; $0.geometry = Polyline.encode([
+                r.from.pos.coordinate,
+                r.to.pos.coordinate
+            ]) }
         }
         return (0, ask, try XCTUnwrap(way))
     }
@@ -36,7 +57,8 @@ final class LiveStationWalkTests: XCTestCase {
         var m = traveller()
         m.fix(south(290), Double(Fx.at(0)))
         XCTAssertEqual(m.f.track?.i, 0)
-        let found = try await find(m.f), before = m.f.trip.start, version = m.f.version, seconds = Double(200 + found.way.inside.seconds)
+        let found = try await find(m.f), before = m.f.trip.start, version = m.f.version,
+            seconds = Double(200 + found.way.inside.seconds)
         XCTAssertEqual(m.f.took([found], prefs: prefs, watch: &m.watch, now: m.now), [0])
         XCTAssertTrue(m.f.trip.steps[0].isStations)
         XCTAssertEqual(m.f.trip.steps[0].walkS, seconds)

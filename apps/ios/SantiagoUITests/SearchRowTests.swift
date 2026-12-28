@@ -52,12 +52,19 @@ final class SearchRowTests: XCTestCase {
     }
 
     @MainActor func testTheStarSavesThePlaceAndTakesItAway() throws {
-        let row = try typed(), star = app.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: -34, dy: row.frame.midY))
+        let row = try typed(), star = app.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(
+            dx: -34,
+            dy: row.frame.midY
+        ))
         func isSaved(_ yes: Bool) -> Bool {
-            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: yes ? "value == 'Saved'" : "value != 'Saved'"), object: row)
+            let said = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: yes ? "value == 'Saved'" : "value != 'Saved'"),
+                object: row
+            )
             return XCTWaiter.wait(for: [said], timeout: 10) == .completed
         }
-        if row.value as? String == "Saved" { star.tap(); XCTAssertTrue(isSaved(false)) } // (left by a run that broke off)
+        if row
+            .value as? String == "Saved" { star.tap(); XCTAssertTrue(isSaved(false)) } // (left by a run that broke off)
         star.tap()
         XCTAssertTrue(isSaved(true))
         star.tap()

@@ -11,7 +11,9 @@ final class OpeningHoursTests: XCTestCase {
         let p = iso.split(whereSeparator: { "-T:".contains($0) }).compactMap { Int($0) }
         return Wall(year: p[0], month: p[1], day: p[2], hour: p.count > 3 ? p[3] : 0, minute: p.count > 4 ? p[4] : 0)
     }
-    private func text(_ v: String, _ iso: String) -> String? { OpeningHours.openState(v, now: at(iso))?.text }
+    private func text(_ v: String, _ iso: String) -> String? {
+        OpeningHours.openState(v, now: at(iso))?.text
+    }
 
     let shop = "Mo-Fr 08:00-18:30; Sa 09:00-16:00; Su off"
     let closedOnHolidays = "Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off"
@@ -48,7 +50,9 @@ final class OpeningHoursTests: XCTestCase {
     }
 
     func testHolidayCalendar() {
-        func holiday(_ iso: String) -> OpeningHours.Holiday { OpeningHours.publicHoliday(at(iso)) }
+        func holiday(_ iso: String) -> OpeningHours.Holiday {
+            OpeningHours.publicHoliday(at(iso))
+        }
         XCTAssertEqual(holiday("2026-04-05T12:00"), .some) // Easter Sunday
         XCTAssertEqual(holiday("2026-04-06T12:00"), .some)
         XCTAssertEqual(holiday("2027-05-06T12:00"), .all) // Ascension 2027
@@ -125,30 +129,119 @@ final class OpeningHoursTests: XCTestCase {
         let late = "Mo-Su 17:00-01:30", H = "Public holiday · hours may differ"
         let O = "Open · Closes ", C = "Closed · Opens ", W = "2026-11-25T", X = "2026-12-25T"
         let table: [(String, String, String?)] = [
-    (shop, W + "10:00", O + "18:30"), (shop, W + "19:00", C + "tomorrow 08:00"), (shop, "2026-11-28T17:00", C + "Mon 08:00"), (shop, W + "07:00", C + "08:00"),
-    ("24/7", W + "03:00", "Open 24 hours"), ("Mo-Su 00:00-24:00", W + "03:00", "Open 24 hours"), ("Fr-Sa 18:00-02:00", "2026-11-28T01:00", O + "02:00"),
-    ("Mo-Fr 11:30-14:00,18:00-22:00", W + "15:00", C + "18:00"), (hol, W + "10:00", O + "18:00"), (hol, X + "10:00", "Closed"), (hol, "2026-12-24T19:00", "Closed"),
-    (hol, "2026-04-03T10:00", nil), ("Mo-Su,PH 08:00-20:00", "2026-04-03T10:00", O + "20:00"), ("Mo-Sa 18:00-02:00; PH off", "2026-04-04T01:00", nil),
-    ("Mo-Sa 18:00-02:00; PH off", "2026-04-04T03:00", C + "18:00"), ("Su,PH 10:00-17:00", "2026-08-01T11:00", O + "17:00"),
-    ("Mo-Fr 07:30-19:00, Th 07:30-21:00, Sa 07:30-17:00", "2026-11-26T10:00", O + "21:00"), ("Mo-Fr 08:00-21:00; Su,PH 10:00-20:00; Sa 08:00-20:00", "2026-08-01T09:00", nil),
-    ("Sa 08:00-20:00; Su,PH 10:00-20:00", "2026-08-01T09:00", C + "10:00"), ("Mo-Sa 00:00-24:00; Su,PH 10:00-24:00", "2027-01-01T23:00", "Open"),
-    ("Fr 10:00-16:00; PH off", "2026-12-24T17:00", "Closed"), ("Tu-Su 10:00-17:00; PH off", "2026-04-05T11:00", nil), (bar, X + "00:15", nil),
-    (bar, "2026-12-24T23:45", "Open"), (bar, X + "03:00", "Closed"), (bar, "2026-11-26T00:15", O + "01:30"), (lift, X + "06:30", nil), (lift, "2026-11-27T06:30", O + "20:30"),
-    ("Mo-Fr 09:00-12:00; 13:00-16:00; Sa-Su off; PH off", "2026-11-23T10:00", nil), ("Sa 16:00-03:00, Su 01:00-04:00", "2026-11-28T23:00", O + "04:00"),
-    ("Sa 16:00-03:00, Su 01:00-04:00", "2026-11-29T00:30", O + "04:00"), (club, "2026-11-28T23:00", O + "02:00"), (club, "2026-11-29T00:30", O + "02:00"),
-    ("Sa 18:00-05:00; Su 01:00-03:00", "2026-11-29T01:30", O + "05:00"), ("Mo-Th 18:00-03:00; Fr 08:00-18:00; PH 00:00-02:00", X + "01:00", "Open"),
-    ("Mo-Su 00:00-24:00; PH off", "2026-12-21T10:00", O + "Fri 00:00"), ("Mo-Fr 17:00-07:00; Sa-Su, PH 00:00-24:00", "2026-11-28T10:00", O + "Mon 00:00"),
-    ("PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off", X + "10:00", C + "Mon 08:00"), (", Mo-Fr 08:00-18:00", W + "10:00", nil), ("Fr 24:00-05:00", "2026-11-26T10:00", nil),
-    ("Sa 09:00-16:00", "2026-11-28T17:00", C + "Sat 09:00"), ("PH +2 days 08:00-17:00", W + "10:00", nil), ("Mo-Fr 16:00+", W + "10:00", nil),
-    ("Mo-Fr 08:00-12:99", W + "10:00", nil), ("Su[1] 10:00-16:00", W + "10:00", nil), (eve, "2026-12-24T10:00", O + "17:00"), (eve, "2026-12-23T10:00", O + "18:30"),
-    (shop, X + "10:00", H), (shop, X + "03:00", H), (shop, "2026-12-24T10:00", O + "18:30"), (shop, "2026-12-24T19:00", "Closed"), (shop, "2026-12-26T10:00", O + "16:00"),
-    ("24/7", X + "10:00", "Open 24 hours"), (late, "2026-12-24T23:45", "Open"), (late, X + "00:15", H), (late, "2026-12-26T00:15", nil), (late, "2026-12-26T03:00", C + "17:00"),
-    ("Mo-Fr 08:00 - 17:00", W + "10:00", O + "17:00"), ("Mo - Fr 08:00-16:00", W + "10:00", O + "16:00"), ("Mo – Fr 08:00–12:00, 13:30 – 18:00; PH off", W + "14:00", O + "18:00"),
-    (eve.replacingOccurrences(of: "0-", with: "0 - "), "2026-12-24T10:00", O + "17:00"), ("PH 10:00 - 16:00; Mo-Fr 08:00 -18:00", "2026-11-26T10:00", O + "18:00"),
-    (eve, "2026-07-31T18:00", C + "Mon 08:00"), (eve, "2026-04-02T10:00", nil), ("sunrise-sunset", W + "10:00", nil),
+            (shop, W + "10:00", O + "18:30"), (shop, W + "19:00", C + "tomorrow 08:00"), (
+                shop,
+                "2026-11-28T17:00",
+                C + "Mon 08:00"
+            ), (shop, W + "07:00", C + "08:00"),
+            ("24/7", W + "03:00", "Open 24 hours"), ("Mo-Su 00:00-24:00", W + "03:00", "Open 24 hours"), (
+                "Fr-Sa 18:00-02:00",
+                "2026-11-28T01:00",
+                O + "02:00"
+            ),
+            ("Mo-Fr 11:30-14:00,18:00-22:00", W + "15:00", C + "18:00"), (hol, W + "10:00", O + "18:00"), (
+                hol,
+                X + "10:00",
+                "Closed"
+            ), (hol, "2026-12-24T19:00", "Closed"),
+            (hol, "2026-04-03T10:00", nil), ("Mo-Su,PH 08:00-20:00", "2026-04-03T10:00", O + "20:00"), (
+                "Mo-Sa 18:00-02:00; PH off",
+                "2026-04-04T01:00",
+                nil
+            ),
+            ("Mo-Sa 18:00-02:00; PH off", "2026-04-04T03:00", C + "18:00"), (
+                "Su,PH 10:00-17:00",
+                "2026-08-01T11:00",
+                O + "17:00"
+            ),
+            ("Mo-Fr 07:30-19:00, Th 07:30-21:00, Sa 07:30-17:00", "2026-11-26T10:00", O + "21:00"), (
+                "Mo-Fr 08:00-21:00; Su,PH 10:00-20:00; Sa 08:00-20:00",
+                "2026-08-01T09:00",
+                nil
+            ),
+            ("Sa 08:00-20:00; Su,PH 10:00-20:00", "2026-08-01T09:00", C + "10:00"), (
+                "Mo-Sa 00:00-24:00; Su,PH 10:00-24:00",
+                "2027-01-01T23:00",
+                "Open"
+            ),
+            ("Fr 10:00-16:00; PH off", "2026-12-24T17:00", "Closed"), (
+                "Tu-Su 10:00-17:00; PH off",
+                "2026-04-05T11:00",
+                nil
+            ), (bar, X + "00:15", nil),
+            (bar, "2026-12-24T23:45", "Open"), (bar, X + "03:00", "Closed"), (bar, "2026-11-26T00:15", O + "01:30"), (
+                lift,
+                X + "06:30",
+                nil
+            ), (lift, "2026-11-27T06:30", O + "20:30"),
+            ("Mo-Fr 09:00-12:00; 13:00-16:00; Sa-Su off; PH off", "2026-11-23T10:00", nil), (
+                "Sa 16:00-03:00, Su 01:00-04:00",
+                "2026-11-28T23:00",
+                O + "04:00"
+            ),
+            ("Sa 16:00-03:00, Su 01:00-04:00", "2026-11-29T00:30", O + "04:00"),
+            (club, "2026-11-28T23:00", O + "02:00"),
+            (
+                club,
+                "2026-11-29T00:30",
+                O + "02:00"
+            ),
+            ("Sa 18:00-05:00; Su 01:00-03:00", "2026-11-29T01:30", O + "05:00"), (
+                "Mo-Th 18:00-03:00; Fr 08:00-18:00; PH 00:00-02:00",
+                X + "01:00",
+                "Open"
+            ),
+            ("Mo-Su 00:00-24:00; PH off", "2026-12-21T10:00", O + "Fri 00:00"), (
+                "Mo-Fr 17:00-07:00; Sa-Su, PH 00:00-24:00",
+                "2026-11-28T10:00",
+                O + "Mon 00:00"
+            ),
+            ("PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off", X + "10:00", C + "Mon 08:00"), (
+                ", Mo-Fr 08:00-18:00",
+                W + "10:00",
+                nil
+            ), ("Fr 24:00-05:00", "2026-11-26T10:00", nil),
+            ("Sa 09:00-16:00", "2026-11-28T17:00", C + "Sat 09:00"), ("PH +2 days 08:00-17:00", W + "10:00", nil), (
+                "Mo-Fr 16:00+",
+                W + "10:00",
+                nil
+            ),
+            ("Mo-Fr 08:00-12:99", W + "10:00", nil), ("Su[1] 10:00-16:00", W + "10:00", nil), (
+                eve,
+                "2026-12-24T10:00",
+                O + "17:00"
+            ), (eve, "2026-12-23T10:00", O + "18:30"),
+            (shop, X + "10:00", H), (shop, X + "03:00", H), (shop, "2026-12-24T10:00", O + "18:30"), (
+                shop,
+                "2026-12-24T19:00",
+                "Closed"
+            ), (shop, "2026-12-26T10:00", O + "16:00"),
+            ("24/7", X + "10:00", "Open 24 hours"), (late, "2026-12-24T23:45", "Open"), (late, X + "00:15", H), (
+                late,
+                "2026-12-26T00:15",
+                nil
+            ), (late, "2026-12-26T03:00", C + "17:00"),
+            ("Mo-Fr 08:00 - 17:00", W + "10:00", O + "17:00"), ("Mo - Fr 08:00-16:00", W + "10:00", O + "16:00"), (
+                "Mo – Fr 08:00–12:00, 13:30 – 18:00; PH off",
+                W + "14:00",
+                O + "18:00"
+            ),
+            (eve.replacingOccurrences(of: "0-", with: "0 - "), "2026-12-24T10:00", O + "17:00"), (
+                "PH 10:00 - 16:00; Mo-Fr 08:00 -18:00",
+                "2026-11-26T10:00",
+                O + "18:00"
+            ),
+            (eve, "2026-07-31T18:00", C + "Mon 08:00"), (eve, "2026-04-02T10:00", nil), (
+                "sunrise-sunset",
+                W + "10:00",
+                nil
+            ),
         ]
         for (spec, iso, want) in table { XCTAssertEqual(text(spec, iso), want, "\(spec) @ \(iso)") }
-        XCTAssertNil(OpeningHours.openState(shop, now: at(X + "10:00"))?.open, "a holiday without a rule is neither open nor closed")
+        XCTAssertNil(
+            OpeningHours.openState(shop, now: at(X + "10:00"))?.open,
+            "a holiday without a rule is neither open nor closed"
+        )
         XCTAssertNotNil(OpeningHours.openState(shop, now: at(X + "10:00")))
 
         let holW = OpeningHours.weekLines(hol), shopW = OpeningHours.weekLines(shop), eveW = OpeningHours.weekLines(eve)
@@ -156,7 +249,9 @@ final class OpeningHoursTests: XCTestCase {
         XCTAssertEqual(eveW[5], "Saturday: 07:30–17:00")
         XCTAssertEqual(eveW[7], "Public holidays: Closed")
         XCTAssertEqual(eveW[8], "Day before a public holiday: 07:30–17:00")
-        func line(_ w: [String], _ iso: String) -> Int { OpeningHours.todayLine(w, now: at(iso)) }
+        func line(_ w: [String], _ iso: String) -> Int {
+            OpeningHours.todayLine(w, now: at(iso))
+        }
         XCTAssertEqual(line(holW, X + "10:00"), 7)
         XCTAssertEqual(line(holW, W + "10:00"), 2)
         XCTAssertEqual(line(shopW, X + "10:00"), -1)

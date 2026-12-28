@@ -8,7 +8,9 @@ nonisolated enum ScreenEdge: Int, CaseIterable, Sendable {
     case top, right, bottom, left
 
     /// How the sensor's picture has to be turned to stand upright: it lies along the phone's long side, with its left where the screen's top is.
-    var orientation: CGImagePropertyOrientation { switch self { case .top: .right; case .right: .up; case .bottom: .left; case .left: .down } }
+    var orientation: CGImagePropertyOrientation {
+        switch self { case .top: .right; case .right: .up; case .bottom: .left; case .left: .down }
+    }
 
     /// How far what lies on the screen has to turn, clockwise, to stand upright.
     var degrees: Double { switch self { case .top: 0; case .right: 90; case .bottom: 180; case .left: -90 } }
@@ -16,7 +18,9 @@ nonisolated enum ScreenEdge: Int, CaseIterable, Sendable {
     var isSideways: Bool { self == .right || self == .left }
 
     /// The screen as whoever holds the phone this way sees it.
-    func upright(_ screen: CGSize) -> CGSize { isSideways ? CGSize(width: screen.height, height: screen.width) : screen }
+    func upright(_ screen: CGSize) -> CGSize {
+        isSideways ? CGSize(width: screen.height, height: screen.width) : screen
+    }
 
     /// Where a point of the screen lies on the upright one.
     func upright(_ p: CGPoint, on screen: CGSize) -> CGPoint {
@@ -49,5 +53,7 @@ nonisolated struct HeldPhone: Sendable {
 
     /// By ARKit's camera in a world that stands on gravity: its x runs along the phone's long side, down from the screen's top, its y to the
     /// screen's right.
-    mutating func feel(camera t: simd_float4x4) { feel(right: Double(t.columns.1.y), top: -Double(t.columns.0.y)) }
+    mutating func feel(camera t: simd_float4x4) {
+        feel(right: Double(t.columns.1.y), top: -Double(t.columns.0.y))
+    }
 }

@@ -4,5 +4,7 @@ nonisolated enum AppSymbol {
     static let house = "santiago.house"
     static let houseFilled = "santiago.house.fill"
 
-    static func isOwn(_ name: String) -> Bool { name.hasPrefix("santiago.") }
+    static func isOwn(_ name: String) -> Bool {
+        name.hasPrefix("santiago.")
+    }
 }

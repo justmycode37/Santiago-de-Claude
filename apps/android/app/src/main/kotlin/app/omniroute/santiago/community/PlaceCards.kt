@@ -7,14 +7,20 @@ import java.net.URI
  * [translate]: the value is the app's own wording ("Day and night", an event's date or cost), not a name or an address:
  * it is shown in the app's language. An empty [label] is a line without a caption.
  */
-internal data class PlaceLine(val label: String, val value: String, val link: String? = null, val translate: Boolean = false)
+internal data class PlaceLine(
+    val label: String,
+    val value: String,
+    val link: String? = null,
+    val translate: Boolean = false,
+)
 
 private val dayCodes = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su", "PH", "off", "closed")
-private val dayTranslations = mapOf(
-    "fr" to listOf("Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di", "Jours fériés", "fermé", "fermé"),
-    "de" to listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "Feiertage", "geschlossen", "geschlossen"),
-    "it" to listOf("Lu", "Ma", "Me", "Gi", "Ve", "Sa", "Do", "Festivi", "chiuso", "chiuso"),
-)
+private val dayTranslations =
+    mapOf(
+        "fr" to listOf("Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di", "Jours fériés", "fermé", "fermé"),
+        "de" to listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "Feiertage", "geschlossen", "geschlossen"),
+        "it" to listOf("Lu", "Ma", "Me", "Gi", "Ve", "Sa", "Do", "Festivi", "chiuso", "chiuso"),
+    )
 private val dayToken = Regex(""""[^"]*"|\b(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|off|closed)\b""")
 
 /** Translate just OSM day codes. Times, holiday offsets and quoted notes are copied as mapped. */
@@ -39,11 +45,22 @@ internal data class PlaceCard(
 )
 
 private val nonDialChars = Regex("[^\\d+]")
-private val wheelchair = mapOf("yes" to "Wheelchair accessible", "limited" to "Partly wheelchair accessible", "no" to "Not wheelchair accessible")
-private val access = mapOf(
-    "customers" to "Customers only", "private" to "Private", "permit" to "Permit needed", "key" to "Key needed",
-    "permissive" to "Open to the public", "wheelchair" to "Wheelchair users only", "unsure" to "May be closed or locked",
-)
+private val wheelchair =
+    mapOf(
+        "yes" to "Wheelchair accessible",
+        "limited" to "Partly wheelchair accessible",
+        "no" to "Not wheelchair accessible",
+    )
+private val access =
+    mapOf(
+        "customers" to "Customers only",
+        "private" to "Private",
+        "permit" to "Permit needed",
+        "key" to "Key needed",
+        "permissive" to "Open to the public",
+        "wheelchair" to "Wheelchair users only",
+        "unsure" to "May be closed or locked",
+    )
 
 internal fun placeCard(place: LocatedPlace, source: String): PlaceCard {
     val row = place.row
@@ -66,7 +83,10 @@ internal fun placeCard(place: LocatedPlace, source: String): PlaceCard {
 
     val lines = ArrayList<PlaceLine>()
     s("a")?.let { lines += PlaceLine("Address", it) }
-    s("h")?.let { lines += if (it == "24/7") PlaceLine("Open", "Day and night", translate = true) else PlaceLine("Opening hours", it) }
+    s("h")?.let {
+        lines +=
+            if (it == "24/7") PlaceLine("Open", "Day and night", translate = true) else PlaceLine("Opening hours", it)
+    }
     val feeText = s("ft") ?: if (s("f") == "mixed" && s("pr") != null) "${s("pr")} for some of the toilets" else null
     feeText?.let { lines += PlaceLine("Fee", it) }
     s("l")?.let { lines += PlaceLine("Floor", it) }
@@ -78,8 +98,15 @@ internal fun placeCard(place: LocatedPlace, source: String): PlaceCard {
         lines += PlaceLine("Website", host, url.takeIf { it.startsWith("http://") || it.startsWith("https://") })
     }
     return PlaceCard(
-        title = title, subtitle = if (row.name != null) place.category.label else null, label = place.category.label,
-        group = place.category.group, glyph = place.category.glyph, lon = row.lon, lat = row.lat,
-        tags = tags, lines = lines, source = source,
+        title = title,
+        subtitle = if (row.name != null) place.category.label else null,
+        label = place.category.label,
+        group = place.category.group,
+        glyph = place.category.glyph,
+        lon = row.lon,
+        lat = row.lat,
+        tags = tags,
+        lines = lines,
+        source = source,
     )
 }

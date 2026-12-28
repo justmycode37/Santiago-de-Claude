@@ -14,17 +14,17 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal data class StationPoint(val x: Double, val y: Double, val z: Double)
+
 internal data class FloorPlate(val z: Double, val rings: List<IntArray>)
 
 /**
- * Ready for projection. Faces, lines, floors and the frosted ground veil share welded vertex
- * indices. Underground geometry (`z < -1.5 m`) comes first in every index array so the painter can
- * render in three passes (underground -> frosted ground veil -> above-ground), matching
- * `src/ghost-geometry.ts` and `src/app/ghost-layer.ts`.
+ * Ready for projection. Faces, lines, floors and the frosted ground veil share welded vertex indices. Underground
+ * geometry (`z < -1.5 m`) comes first in every index array so the painter can render in three passes (underground ->
+ * frosted ground veil -> above-ground), matching `src/ghost-geometry.ts` and `src/app/ghost-layer.ts`.
  *
- * The low eight bits of a face's shade are its illumination. Bit 8 distinguishes a roof from a
- * wall. Segment arrays store vertex index pairs ordered along chained polylines so the painter
- * strokes continuous paths without overlapping round caps.
+ * The low eight bits of a face's shade are its illumination. Bit 8 distinguishes a roof from a wall. Segment arrays
+ * store vertex index pairs ordered along chained polylines so the painter strokes continuous paths without overlapping
+ * round caps.
  */
 internal class StationMesh(
     val key: String,
@@ -50,8 +50,14 @@ internal class StationMesh(
     val veil: List<List<IntArray>> = emptyList(),
     val footprints: List<List<StationPoint>> = emptyList(),
 ) {
-    val hasUnder: Boolean = underTriangles > 0 || underOutlines > 0 || underCreases > 0 ||
-        underLinks > 0 || underWalls > 0 || underColumns > 0 || plates.any { it.z < UNDER_GROUND }
+    val hasUnder: Boolean =
+        underTriangles > 0 ||
+            underOutlines > 0 ||
+            underCreases > 0 ||
+            underLinks > 0 ||
+            underWalls > 0 ||
+            underColumns > 0 ||
+            plates.any { it.z < UNDER_GROUND }
 }
 
 /** Geometry common to hand-picked station shells, swissBUILDINGS3D exteriors and measured volumes. */
@@ -120,13 +126,25 @@ internal class StationMeshBuilder(
         val triTarget: ArrayList<Int>
         val shadeTarget: ArrayList<Int>
         if (under) {
-            if (roof) { triTarget = underRoofsTris; shadeTarget = underRoofsShades }
-            else { triTarget = underWallsTris; shadeTarget = underWallsShades }
+            if (roof) {
+                triTarget = underRoofsTris
+                shadeTarget = underRoofsShades
+            } else {
+                triTarget = underWallsTris
+                shadeTarget = underWallsShades
+            }
         } else {
-            if (roof) { triTarget = overRoofsTris; shadeTarget = overRoofsShades }
-            else { triTarget = overWallsTris; shadeTarget = overWallsShades }
+            if (roof) {
+                triTarget = overRoofsTris
+                shadeTarget = overRoofsShades
+            } else {
+                triTarget = overWallsTris
+                shadeTarget = overWallsShades
+            }
         }
-        triTarget.add(a); triTarget.add(b); triTarget.add(c)
+        triTarget.add(a)
+        triTarget.add(b)
+        triTarget.add(c)
         shadeTarget.add(shade)
     }
 
@@ -150,8 +168,8 @@ internal class StationMeshBuilder(
     }
 
     /**
-     * Merges a level's raw slab pieces into clean unified floor plates (like `floorShapes()` in
-     * `ghost-geometry.ts`), while keeping each original measured slab's bounds for `StationProfile`.
+     * Merges a level's raw slab pieces into clean unified floor plates (like `floorShapes()` in `ghost-geometry.ts`),
+     * while keeping each original measured slab's bounds for `StationProfile`.
      */
     fun mergedLevel(z: Double, rawRings: List<List<StationPoint>>) {
         if (abs(z) < 0.01 || rawRings.isEmpty()) return
@@ -168,9 +186,8 @@ internal class StationMeshBuilder(
         val holeOwner = HashMap<MergedShape, ArrayList<MergedShape>>()
         for (h in holes) {
             if (h.ring.isEmpty()) continue
-            val owner = outers
-                .filter { inRing(h.ring[0].x, h.ring[0].y, it.ring) }
-                .minByOrNull { abs(ringArea(it.ring)) }
+            val owner =
+                outers.filter { inRing(h.ring[0].x, h.ring[0].y, it.ring) }.minByOrNull { abs(ringArea(it.ring)) }
             if (owner != null) holeOwner.getOrPut(owner) { ArrayList() }.add(h)
         }
         for (outer in outers) {
@@ -231,9 +248,8 @@ internal class StationMeshBuilder(
     }
 
     /**
-     * Adds a fallback measured building or canopy volume (matching `volume()` in
-     * `ghost-geometry.ts`) only when it belongs to the station and is not already covered by a
-     * surveyed exterior mesh.
+     * Adds a fallback measured building or canopy volume (matching `volume()` in `ghost-geometry.ts`) only when it
+     * belongs to the station and is not already covered by a surveyed exterior mesh.
      */
     fun volume(
         ring: List<StationPoint>,
@@ -304,8 +320,10 @@ internal class StationMeshBuilder(
                 val nx = dy / len
                 val ny = -dx / len
                 val light = abs(LIGHT_X * nx + LIGHT_Y * ny).coerceAtMost(1.0)
-                if (b0 != b1 && b1 != t1 && b0 != t1) addTriangle(b0, b1, t1, roof = false, light = light, under = wallUnder)
-                if (b0 != t1 && t1 != t0 && b0 != t0) addTriangle(b0, t1, t0, roof = false, light = light, under = wallUnder)
+                if (b0 != b1 && b1 != t1 && b0 != t1)
+                    addTriangle(b0, b1, t1, roof = false, light = light, under = wallUnder)
+                if (b0 != t1 && t1 != t0 && b0 != t0)
+                    addTriangle(b0, t1, t0, roof = false, light = light, under = wallUnder)
             }
             for (cornerIndex in sharpCornerIndices(smoothed)) {
                 val b0 = baseIds[cornerIndex]
@@ -368,12 +386,18 @@ internal class StationMeshBuilder(
             addTriangle(a, b, c, roof = roof, light = light, under = under)
 
             localTris.add(LocalTri(p, q, r, normal))
-            if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-            if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x
-            if (r.x < minX) minX = r.x; if (r.x > maxX) maxX = r.x
-            if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
-            if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y
-            if (r.y < minY) minY = r.y; if (r.y > maxY) maxY = r.y
+            if (p.x < minX) minX = p.x
+            if (p.x > maxX) maxX = p.x
+            if (q.x < minX) minX = q.x
+            if (q.x > maxX) maxX = q.x
+            if (r.x < minX) minX = r.x
+            if (r.x > maxX) maxX = r.x
+            if (p.y < minY) minY = p.y
+            if (p.y > maxY) maxY = p.y
+            if (q.y < minY) minY = q.y
+            if (q.y > maxY) maxY = q.y
+            if (r.y < minY) minY = r.y
+            if (r.y > maxY) maxY = r.y
 
             addLocalEdge(localEdges, a, b, r, normal)
             addLocalEdge(localEdges, b, c, p, normal)
@@ -463,8 +487,8 @@ internal class StationMeshBuilder(
     }
 
     /**
-     * Surveyed roof slabs have a top and an underside (often subdivided differently). Keep one
-     * stroke per eave even when the underside edge is split into subsegments or reversed.
+     * Surveyed roof slabs have a top and an underside (often subdivided differently). Keep one stroke per eave even
+     * when the underside edge is split into subsegments or reversed.
      */
     private class Segment(val aId: Int, val bId: Int, val a: StationPoint, val b: StationPoint) {
         val mx = (a.x + b.x) / 2.0
@@ -481,8 +505,10 @@ internal class StationMeshBuilder(
             val ux = mx - other.mx
             val uy = my - other.my
             val uz = mz - other.mz
-            if (ux * ux + uy * uy + uz * uz < TWIN_DIST_SQ &&
-                abs(length - other.length) < max(TWIN_DIST, 0.2 * other.length)) {
+            if (
+                ux * ux + uy * uy + uz * uz < TWIN_DIST_SQ &&
+                    abs(length - other.length) < max(TWIN_DIST, 0.2 * other.length)
+            ) {
                 return true
             }
             if (length <= other.length + TWIN_DIST) {
@@ -524,7 +550,8 @@ internal class StationMeshBuilder(
             val b = pairs[i + 1]
             i += 2
             val target = if (min(points[a].z, points[b].z) < UNDER_GROUND) under else over
-            target.add(a); target.add(b)
+            target.add(a)
+            target.add(b)
         }
         val underChained = chainSegments(under, points)
         val overChained = chainSegments(over, points)
@@ -551,7 +578,9 @@ internal class StationMeshBuilder(
             val segs = ArrayList<Segment>(raw.size / 2)
             var i = 0
             while (i + 1 < raw.size) {
-                val a = raw[i]; val b = raw[i + 1]; i += 2
+                val a = raw[i]
+                val b = raw[i + 1]
+                i += 2
                 val seg = Segment(a, b, points[a], points[b])
                 if (seg.length >= minLen) segs.add(seg)
             }
@@ -572,13 +601,15 @@ internal class StationMeshBuilder(
         val (columnsArr, underColumnsCount) = splitAndChain(columns)
 
         // Generate 3 nested frosted-ground veil bands at z = 0 over underground slabs.
-        val veilBands = if (belowSlabs.isEmpty() || points.size > MAX_VERTICES - 1_500) emptyList() else
-            buildVeilBands(belowSlabs).map { band ->
-                band.mapNotNull { ring ->
-                    if (points.size + ring.size >= MAX_VERTICES) null
-                    else IntArray(ring.size) { vertex(StationPoint(ring[it].x, ring[it].y, 0.0)) }
+        val veilBands =
+            if (belowSlabs.isEmpty() || points.size > MAX_VERTICES - 1_500) emptyList()
+            else
+                buildVeilBands(belowSlabs).map { band ->
+                    band.mapNotNull { ring ->
+                        if (points.size + ring.size >= MAX_VERTICES) null
+                        else IntArray(ring.size) { vertex(StationPoint(ring[it].x, ring[it].y, 0.0)) }
+                    }
                 }
-            }
 
         // Pack triangles: [underWalls, underRoofs, overWalls, overRoofs] so roofs layer cleanly
         // above walls inside each single-pane glass pass.
@@ -612,12 +643,14 @@ internal class StationMeshBuilder(
             xyz[i * 3 + 1] = frame.y(p.y).toFloat()
             xyz[i * 3 + 2] = p.z.toFloat()
         }
-        val profile = if (profileBoxes.isEmpty() || uics.isEmpty() || levels.isEmpty()) null else
-            StationProfile(frame, uics, levels, profileBoxes)
-        val footprints = ArrayList<List<StationPoint>>(outside.size + stationFloors.size).apply {
-            addAll(outside)
-            addAll(stationFloors)
-        }
+        val profile =
+            if (profileBoxes.isEmpty() || uics.isEmpty() || levels.isEmpty()) null
+            else StationProfile(frame, uics, levels, profileBoxes)
+        val footprints =
+            ArrayList<List<StationPoint>>(outside.size + stationFloors.size).apply {
+                addAll(outside)
+                addAll(stationFloors)
+            }
         return StationMesh(
             key = key,
             frame = frame,
@@ -668,15 +701,21 @@ internal class StationMeshBuilder(
         val creaseThreshold = cos(Math.toRadians(20.0))
 
         fun dist3(a: StationPoint, b: StationPoint): Double {
-            val dx = b.x - a.x; val dy = b.y - a.y; val dz = b.z - a.z
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val dz = b.z - a.z
             return sqrt(dx * dx + dy * dy + dz * dz)
         }
 
         fun pointToSegmentDistSq(p: StationPoint, a: StationPoint, b: StationPoint): Double {
-            val dx = b.x - a.x; val dy = b.y - a.y; val dz = b.z - a.z
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val dz = b.z - a.z
             val len2 = dx * dx + dy * dy + dz * dz
             if (len2 < 1e-12) {
-                val ux = p.x - a.x; val uy = p.y - a.y; val uz = p.z - a.z
+                val ux = p.x - a.x
+                val uy = p.y - a.y
+                val uz = p.z - a.z
                 return ux * ux + uy * uy + uz * uz
             }
             val t = (((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / len2).coerceIn(0.0, 1.0)
@@ -694,16 +733,24 @@ internal class StationMeshBuilder(
             tris: List<LocalTri>,
             grid: HashMap<Long, ArrayList<Int>>,
         ): Boolean {
-            val dx = pb.x - pa.x; val dy = pb.y - pa.y; val dz = pb.z - pa.z
+            val dx = pb.x - pa.x
+            val dy = pb.y - pa.y
+            val dz = pb.z - pa.z
             var ox = n.y * dz - n.z * dy
             var oy = n.z * dx - n.x * dz
             var oz = n.x * dy - n.y * dx
             val ol = sqrt(ox * ox + oy * oy + oz * oz)
             if (ol < 1e-9) return false
-            ox /= ol; oy /= ol; oz /= ol
-            val mx = (pa.x + pb.x) * 0.5; val my = (pa.y + pb.y) * 0.5; val mz = (pa.z + pb.z) * 0.5
+            ox /= ol
+            oy /= ol
+            oz /= ol
+            val mx = (pa.x + pb.x) * 0.5
+            val my = (pa.y + pb.y) * 0.5
+            val mz = (pa.z + pb.z) * 0.5
             if ((third.x - mx) * ox + (third.y - my) * oy + (third.z - mz) * oz > 0.0) {
-                ox = -ox; oy = -oy; oz = -oz
+                ox = -ox
+                oy = -oy
+                oz = -oz
             }
             for (f in PROBE_FRACTIONS) {
                 val qx = pa.x + dx * f + ox * PROBE_DIST
@@ -724,34 +771,51 @@ internal class StationMeshBuilder(
         val PROBE_FRACTIONS = doubleArrayOf(0.25, 0.5, 0.75)
 
         fun pointOnTriangle(
-            qx: Double, qy: Double, qz: Double,
-            a: StationPoint, b: StationPoint, c: StationPoint,
+            qx: Double,
+            qy: Double,
+            qz: Double,
+            a: StationPoint,
+            b: StationPoint,
+            c: StationPoint,
             n: StationPoint,
         ): Boolean {
             if (abs((qx - a.x) * n.x + (qy - a.y) * n.y + (qz - a.z) * n.z) > PROBE_DIST) return false
             fun side(p: StationPoint, r: StationPoint): Double {
-                val ux = r.x - p.x; val uy = r.y - p.y; val uz = r.z - p.z
-                val wx = qx - p.x; val wy = qy - p.y; val wz = qz - p.z
+                val ux = r.x - p.x
+                val uy = r.y - p.y
+                val uz = r.z - p.z
+                val wx = qx - p.x
+                val wy = qy - p.y
+                val wz = qz - p.z
                 return (uy * wz - uz * wy) * n.x + (uz * wx - ux * wz) * n.y + (ux * wy - uy * wx) * n.z
             }
-            val s1 = side(a, b); val s2 = side(b, c); val s3 = side(c, a)
+            val s1 = side(a, b)
+            val s2 = side(b, c)
+            val s3 = side(c, a)
             return (s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0)
         }
 
         fun traceMeshFootprint(
             tris: List<LocalTri>,
-            minX: Double, minY: Double, maxX: Double, maxY: Double,
+            minX: Double,
+            minY: Double,
+            maxX: Double,
+            maxY: Double,
         ): List<List<StationPoint>> {
-            val x0 = minX - 3.0; val y0 = minY - 3.0
-            val w = maxX - minX + 6.0; val h = maxY - minY + 6.0
+            val x0 = minX - 3.0
+            val y0 = minY - 3.0
+            val w = maxX - minX + 6.0
+            val h = maxY - minY + 6.0
             val cell = max(1.0, sqrt(w * h / 30_000.0))
             val nx = ceil(w / cell).toInt().coerceAtLeast(3)
             val ny = ceil(h / cell).toInt().coerceAtLeast(3)
             if (nx.toLong() * ny.toLong() > 64_000L) return emptyList()
             val cover = FloatArray(nx * ny)
             for (t in tris) {
-                val ux = t.b.x - t.a.x; val uy = t.b.y - t.a.y
-                val wx = t.c.x - t.a.x; val wy = t.c.y - t.a.y
+                val ux = t.b.x - t.a.x
+                val uy = t.b.y - t.a.y
+                val wx = t.c.x - t.a.x
+                val wy = t.c.y - t.a.y
                 val nz = ux * wy - uy * wx
                 if (abs(nz) < 1e-9) continue
                 val i0 = max(0, floor((minOf(t.a.x, t.b.x, t.c.x) - x0) / cell).toInt())
@@ -790,6 +854,7 @@ private const val MAX_VOLUME_CORNERS = 14
 private const val VEIL_SOFT_M = 8.0
 
 internal data class MergedShape(val ring: List<StationPoint>, val hole: Boolean)
+
 internal data class Tri2d(val a: StationPoint, val b: StationPoint, val c: StationPoint)
 
 /** Signed 2D area of a polygon ring (positive counter-clockwise). */
@@ -809,7 +874,8 @@ internal fun inRing(px: Double, py: Double, ring: List<StationPoint>): Boolean {
     var inside = false
     var j = ring.lastIndex
     for (i in ring.indices) {
-        val a = ring[i]; val b = ring[j]
+        val a = ring[i]
+        val b = ring[j]
         if ((a.y > py) != (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) {
             inside = !inside
         }
@@ -821,11 +887,15 @@ internal fun inRing(px: Double, py: Double, ring: List<StationPoint>): Boolean {
 /** Fraction of ring `r` covered by any ring in `targets` (8x8 interior grid, matching `ghost-geometry.ts`). */
 internal fun ringOverlap(r: List<StationPoint>, targets: List<List<StationPoint>>): Double {
     if (r.size < 3 || targets.isEmpty()) return 0.0
-    var minX = Double.POSITIVE_INFINITY; var minY = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
     for (p in r) {
-        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+        if (p.x < minX) minX = p.x
+        if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y
+        if (p.y > maxY) maxY = p.y
     }
     val near = targets.filter { f ->
         f.any { it.x >= minX - 200.0 && it.x <= maxX + 200.0 && it.y >= minY - 200.0 && it.y <= maxY + 200.0 }
@@ -873,21 +943,28 @@ internal fun simplifyLine(line: List<StationPoint>, tol: Double): List<StationPo
     while (top > 0) {
         val j = stack[--top]
         val i = stack[--top]
-        val a = line[i]; val b = line[j]
-        val dx = b.x - a.x; val dy = b.y - a.y
+        val a = line[i]
+        val b = line[j]
+        val dx = b.x - a.x
+        val dy = b.y - a.y
         val len = hypot(dx, dy)
         var far = -1
         var worst = tol
         for (k in i + 1 until j) {
             val p = line[k]
-            val d = if (len > 1e-12) abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / len
-            else hypot(p.x - a.x, p.y - a.y)
-            if (d > worst) { worst = d; far = k }
+            val d =
+                if (len > 1e-12) abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / len else hypot(p.x - a.x, p.y - a.y)
+            if (d > worst) {
+                worst = d
+                far = k
+            }
         }
         if (far >= 0) {
             keep[far] = true
-            stack[top++] = i; stack[top++] = far
-            stack[top++] = far; stack[top++] = j
+            stack[top++] = i
+            stack[top++] = far
+            stack[top++] = far
+            stack[top++] = j
         }
     }
     val out = ArrayList<StationPoint>(line.size)
@@ -902,7 +979,10 @@ internal fun simplifyRing(ring: List<StationPoint>, tol: Double): List<StationPo
     val p0 = ring[0]
     for (i in 1 until ring.size) {
         val d = hypot(ring[i].x - p0.x, ring[i].y - p0.y)
-        if (d > best) { best = d; far = i }
+        if (d > best) {
+            best = d
+            far = i
+        }
     }
     val firstHalf = simplifyLine(ring.subList(0, far + 1), tol)
     val secondInput = ArrayList<StationPoint>(ring.size - far + 1)
@@ -965,8 +1045,7 @@ internal fun triangulateRing(ring: List<StationPoint>): List<Tri2d> {
         pts.addAll(ring)
     }
     val out = ArrayList<Tri2d>(pts.size - 2)
-    fun cross(a: StationPoint, b: StationPoint, c: StationPoint) =
-        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    fun cross(a: StationPoint, b: StationPoint, c: StationPoint) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
     fun inside(p: StationPoint, a: StationPoint, b: StationPoint, c: StationPoint) =
         cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
 
@@ -991,21 +1070,27 @@ internal fun triangulateRing(ring: List<StationPoint>): List<Tri2d> {
 }
 
 /**
- * Merges a level's raw slab polygons into clean unified floor shapes (morphological closing +
- * marching squares + simplify + smooth), matching `floorShapes()` in `ghost-geometry.ts`.
+ * Merges a level's raw slab polygons into clean unified floor shapes (morphological closing + marching squares +
+ * simplify + smooth), matching `floorShapes()` in `ghost-geometry.ts`.
  */
 internal fun floorShapes(rings: List<List<StationPoint>>): List<MergedShape> {
     if (rings.isEmpty()) return emptyList()
-    var minX = Double.POSITIVE_INFINITY; var minY = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
     for (r in rings) for (p in r) {
-        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+        if (p.x < minX) minX = p.x
+        if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y
+        if (p.y > maxY) maxY = p.y
     }
     if (!minX.isFinite()) return emptyList()
     val pad = FLOOR_MERGE * 3.0
-    val x0 = minX - pad; val y0 = minY - pad
-    val w = maxX - minX + pad * 2.0; val h = maxY - minY + pad * 2.0
+    val x0 = minX - pad
+    val y0 = minY - pad
+    val w = maxX - minX + pad * 2.0
+    val h = maxY - minY + pad * 2.0
     val cell = max(0.75, sqrt(w * h / 30_000.0))
     val nx = ceil(w / cell).toInt().coerceAtLeast(3)
     val ny = ceil(h / cell).toInt().coerceAtLeast(3)
@@ -1013,15 +1098,32 @@ internal fun floorShapes(rings: List<List<StationPoint>>): List<MergedShape> {
 
     val radius = max(1, ceil(FLOOR_MERGE / cell / 2.0).toInt())
     var grid = rasterizeRings(rings, x0, y0, cell, nx, ny)
-    grid = morphExtreme(morphExtreme(grid, nx, ny, radius, alongX = true, dilate = true), nx, ny, radius, alongX = false, dilate = true)
-    grid = morphExtreme(morphExtreme(grid, nx, ny, radius, alongX = true, dilate = false), nx, ny, radius, alongX = false, dilate = false)
+    grid =
+        morphExtreme(
+            morphExtreme(grid, nx, ny, radius, alongX = true, dilate = true),
+            nx,
+            ny,
+            radius,
+            alongX = false,
+            dilate = true,
+        )
+    grid =
+        morphExtreme(
+            morphExtreme(grid, nx, ny, radius, alongX = true, dilate = false),
+            nx,
+            ny,
+            radius,
+            alongX = false,
+            dilate = false,
+        )
 
     val tol = max(TRACED_SIMPLIFY, cell * 1.3)
-    val shapes = marchingContours(grid, nx, ny, 0.5f).mapNotNull { ring ->
-        val world = ring.map { p -> StationPoint(x0 + (p.x + 0.5) * cell, y0 + (p.y + 0.5) * cell, 0.0) }
-        val smooth = outlineRing(world, tol)
-        if (smooth.size >= 3 && abs(ringArea(smooth)) >= MIN_FLOOR_AREA) smooth else null
-    }
+    val shapes =
+        marchingContours(grid, nx, ny, 0.5f).mapNotNull { ring ->
+            val world = ring.map { p -> StationPoint(x0 + (p.x + 0.5) * cell, y0 + (p.y + 0.5) * cell, 0.0) }
+            val smooth = outlineRing(world, tol)
+            if (smooth.size >= 3 && abs(ringArea(smooth)) >= MIN_FLOOR_AREA) smooth else null
+        }
     return shapes.map { ring ->
         val area = abs(ringArea(ring))
         val isHole = shapes.any { other ->
@@ -1032,21 +1134,27 @@ internal fun floorShapes(rings: List<List<StationPoint>>): List<MergedShape> {
 }
 
 /**
- * Extracts 3 nested frosted-ground contours (outer -> mid -> inner) over underground slabs,
- * approximating `veilGrid()`'s 8 m feathered ground frost with ~3 lightweight polygons.
+ * Extracts 3 nested frosted-ground contours (outer -> mid -> inner) over underground slabs, approximating
+ * `veilGrid()`'s 8 m feathered ground frost with ~3 lightweight polygons.
  */
 internal fun buildVeilBands(rings: List<List<StationPoint>>): List<List<List<StationPoint>>> {
     if (rings.isEmpty()) return emptyList()
-    var minX = Double.POSITIVE_INFINITY; var minY = Double.POSITIVE_INFINITY
-    var maxX = Double.NEGATIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
     for (r in rings) for (p in r) {
-        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
-        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+        if (p.x < minX) minX = p.x
+        if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y
+        if (p.y > maxY) maxY = p.y
     }
     if (!minX.isFinite()) return emptyList()
     val pad = VEIL_SOFT_M * 1.5
-    val x0 = minX - pad; val y0 = minY - pad
-    val w = maxX - minX + pad * 2.0; val h = maxY - minY + pad * 2.0
+    val x0 = minX - pad
+    val y0 = minY - pad
+    val w = maxX - minX + pad * 2.0
+    val h = maxY - minY + pad * 2.0
     val cell = max(1.5, sqrt(w * h / 18_000.0))
     val nx = ceil(w / cell).toInt().coerceAtLeast(3)
     val ny = ceil(h / cell).toInt().coerceAtLeast(3)
@@ -1073,7 +1181,11 @@ private val VEIL_ISO_LEVELS = floatArrayOf(0.18f, 0.52f, 0.86f)
 
 private fun rasterizeRings(
     rings: List<List<StationPoint>>,
-    x0: Double, y0: Double, cell: Double, nx: Int, ny: Int,
+    x0: Double,
+    y0: Double,
+    cell: Double,
+    nx: Int,
+    ny: Int,
 ): FloatArray {
     val grid = FloatArray(nx * ny)
     val xs = ArrayList<Double>(16)
@@ -1083,7 +1195,8 @@ private fun rasterizeRings(
             xs.clear()
             var k = r.lastIndex
             for (i in r.indices) {
-                val a = r[k]; val b = r[i]
+                val a = r[k]
+                val b = r[i]
                 if ((a.y > y) != (b.y > y)) xs.add(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
                 k = i
             }
@@ -1102,7 +1215,12 @@ private fun rasterizeRings(
 }
 
 private fun morphExtreme(
-    g: FloatArray, nx: Int, ny: Int, r: Int, alongX: Boolean, dilate: Boolean,
+    g: FloatArray,
+    nx: Int,
+    ny: Int,
+    r: Int,
+    alongX: Boolean,
+    dilate: Boolean,
 ): FloatArray {
     val out = FloatArray(g.size)
     val n = if (alongX) nx else ny
@@ -1156,28 +1274,39 @@ private fun marchingContours(g: FloatArray, nx: Int, ny: Int, level: Float): Lis
             val b = if (horiz) g[j * nx + i + 1] else g[(j + 1) * nx + i]
             val denom = b - a
             val t = if (abs(denom) > 1e-9f) ((level - a) / denom).toDouble() else 0.5
-            pointByKey[k] = if (horiz) StationPoint(i + t, j.toDouble(), 0.0) else StationPoint(i.toDouble(), j + t, 0.0)
+            pointByKey[k] =
+                if (horiz) StationPoint(i + t, j.toDouble(), 0.0) else StationPoint(i.toDouble(), j + t, 0.0)
         }
         return k
     }
 
     val segA = ArrayList<Long>()
     val segB = ArrayList<Long>()
-    fun addSeg(u: Long, v: Long) { segA.add(u); segB.add(v) }
+    fun addSeg(u: Long, v: Long) {
+        segA.add(u)
+        segB.add(v)
+    }
 
     for (j in 0 until ny - 1) for (i in 0 until nx - 1) {
-        val c = (if (g[j * nx + i] >= level) 1 else 0) or
-            (if (g[j * nx + i + 1] >= level) 2 else 0) or
-            (if (g[(j + 1) * nx + i + 1] >= level) 4 else 0) or
-            (if (g[(j + 1) * nx + i] >= level) 8 else 0)
+        val c =
+            (if (g[j * nx + i] >= level) 1 else 0) or
+                (if (g[j * nx + i + 1] >= level) 2 else 0) or
+                (if (g[(j + 1) * nx + i + 1] >= level) 4 else 0) or
+                (if (g[(j + 1) * nx + i] >= level) 8 else 0)
         if (c == 0 || c == 15) continue
         when (c) {
-            1, 14 -> addSeg(cross(false, i, j), cross(true, i, j))
-            2, 13 -> addSeg(cross(true, i, j), cross(false, i + 1, j))
-            3, 12 -> addSeg(cross(false, i, j), cross(false, i + 1, j))
-            4, 11 -> addSeg(cross(false, i + 1, j), cross(true, i, j + 1))
-            6, 9 -> addSeg(cross(true, i, j), cross(true, i, j + 1))
-            7, 8 -> addSeg(cross(false, i, j), cross(true, i, j + 1))
+            1,
+            14 -> addSeg(cross(false, i, j), cross(true, i, j))
+            2,
+            13 -> addSeg(cross(true, i, j), cross(false, i + 1, j))
+            3,
+            12 -> addSeg(cross(false, i, j), cross(false, i + 1, j))
+            4,
+            11 -> addSeg(cross(false, i + 1, j), cross(true, i, j + 1))
+            6,
+            9 -> addSeg(cross(true, i, j), cross(true, i, j + 1))
+            7,
+            8 -> addSeg(cross(false, i, j), cross(true, i, j + 1))
             5 -> {
                 addSeg(cross(false, i, j), cross(true, i, j + 1))
                 addSeg(cross(true, i, j), cross(false, i + 1, j))
@@ -1226,7 +1355,10 @@ private fun marchingContours(g: FloatArray, nx: Int, ny: Int, level: Float): Lis
             if (list != null) {
                 for (idx in 0 until cnt) {
                     val cand = list[idx]
-                    if (cand >= 0 && !used[cand]) { next = cand; break }
+                    if (cand >= 0 && !used[cand]) {
+                        next = cand
+                        break
+                    }
                 }
             }
             from = to
@@ -1239,15 +1371,16 @@ private fun marchingContours(g: FloatArray, nx: Int, ny: Int, level: Float): Lis
 }
 
 /**
- * Orders segment pairs `[a0, b0, a1, b1, ...]` along continuous polylines (`b_{k-1} == a_k`),
- * starting from open endpoints first and choosing the straightest continuation at junctions.
+ * Orders segment pairs `[a0, b0, a1, b1, ...]` along continuous polylines (`b_{k-1} == a_k`), starting from open
+ * endpoints first and choosing the straightest continuation at junctions.
  */
 internal fun chainSegments(pairs: List<Int>, points: List<StationPoint>): IntArray {
     val count = pairs.size / 2
     if (count == 0) return IntArray(0)
     val adj = HashMap<Int, ArrayList<Int>>(count * 2)
     for (s in 0 until count) {
-        val a = pairs[s * 2]; val b = pairs[s * 2 + 1]
+        val a = pairs[s * 2]
+        val b = pairs[s * 2 + 1]
         adj.getOrPut(a) { ArrayList(2) }.add(s)
         adj.getOrPut(b) { ArrayList(2) }.add(s)
     }
@@ -1269,13 +1402,19 @@ internal fun chainSegments(pairs: List<Int>, points: List<StationPoint>): IntArr
             val s = incident[k]
             if (used[s]) continue
             if (pPrev == null || inLen < 1e-9) return s
-            val a = pairs[s * 2]; val b = pairs[s * 2 + 1]
+            val a = pairs[s * 2]
+            val b = pairs[s * 2 + 1]
             val other = if (a == node) b else a
             val pOther = points[other]
-            val dx = pOther.x - pNode.x; val dy = pOther.y - pNode.y; val dz = pOther.z - pNode.z
+            val dx = pOther.x - pNode.x
+            val dy = pOther.y - pNode.y
+            val dz = pOther.z - pNode.z
             val len = sqrt(dx * dx + dy * dy + dz * dz)
             val cos = if (len > 1e-9) (inDx * dx + inDy * dy + inDz * dz) / (inLen * len) else 0.0
-            if (cos > bestCos) { bestCos = cos; best = s }
+            if (cos > bestCos) {
+                bestCos = cos
+                best = s
+            }
         }
         return best
     }
@@ -1286,7 +1425,8 @@ internal fun chainSegments(pairs: List<Int>, points: List<StationPoint>): IntArr
         var prevNode = -1
         while (curSeg >= 0 && !used[curSeg]) {
             used[curSeg] = true
-            val a = pairs[curSeg * 2]; val b = pairs[curSeg * 2 + 1]
+            val a = pairs[curSeg * 2]
+            val b = pairs[curSeg * 2 + 1]
             val nextNode = if (a == curNode) b else a
             out[pos++] = curNode
             out[pos++] = nextNode
@@ -1300,12 +1440,12 @@ internal fun chainSegments(pairs: List<Int>, points: List<StationPoint>): IntArr
     for (pass in 0..1) {
         for (s in 0 until count) {
             if (used[s]) continue
-            val a = pairs[s * 2]; val b = pairs[s * 2 + 1]
+            val a = pairs[s * 2]
+            val b = pairs[s * 2 + 1]
             val degA = adj[a]?.size ?: 0
             val degB = adj[b]?.size ?: 0
             if (pass == 0) {
-                if (degA == 1) emitFrom(a, s)
-                else if (degB == 1) emitFrom(b, s)
+                if (degA == 1) emitFrom(a, s) else if (degB == 1) emitFrom(b, s)
             } else {
                 emitFrom(a, s)
             }

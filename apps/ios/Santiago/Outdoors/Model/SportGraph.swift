@@ -73,7 +73,13 @@ nonisolated struct SportVertices {
 nonisolated enum SportGraph {
     /// Joins points of different lifts and ways within `joinM` of each other by a walk (OpenStreetMap seldom joins a run to the
     /// station it ends at). A walk leads to the copy of its point after `foot`, which has no walks of its own.
-    static func addWalks(_ v: SportVertices, _ grid: SportGrid, into out: inout [[SportEdge]], foot: Int, edge: (_ i: Int, _ j: Int, _ m: Double) -> SportEdge) {
+    static func addWalks(
+        _ v: SportVertices,
+        _ grid: SportGrid,
+        into out: inout [[SportEdge]],
+        foot: Int,
+        edge: (_ i: Int, _ j: Int, _ m: Double) -> SportEdge
+    ) {
         for i in v.points.indices {
             grid.near(v.points[i], SportGeo.joinM) { j, m in
                 if j != i, v.owner[i] != v.owner[j] || v.owner[i] == -2 { out[i].append(edge(i, foot + j, m)) }
@@ -83,8 +89,17 @@ nonisolated enum SportGraph {
 
     struct Reached { var best: [Double]; var from: [Int]; var via: [SportEdge?] }
 
-    static func dijkstra(_ out: [[SportEdge]], from src: Int, to stop: Int = -1, allow: (SportEdge) -> Bool = { _ in true }) -> Reached {
-        var r = Reached(best: Array(repeating: .infinity, count: out.count), from: Array(repeating: -1, count: out.count), via: Array(repeating: nil, count: out.count))
+    static func dijkstra(
+        _ out: [[SportEdge]],
+        from src: Int,
+        to stop: Int = -1,
+        allow: (SportEdge) -> Bool = { _ in true }
+    ) -> Reached {
+        var r = Reached(
+            best: Array(repeating: .infinity, count: out.count),
+            from: Array(repeating: -1, count: out.count),
+            via: Array(repeating: nil, count: out.count)
+        )
         var heap: [(s: Double, v: Int)] = [(0, src)]
         r.best[src] = 0
         while let (s, v) = heap.first {
@@ -121,7 +136,14 @@ nonisolated enum SportGraph {
 
     /// The steps of the way found from S to T: the edges on one lift or way are one step, and so are steps of the same kind and
     /// name after each other.
-    static func legs(_ r: Reached, from S: Int, to T: Int, points: [SportPoint], lifts: [SportLift], make: (SportEdge, [SportPoint]) -> SportLeg) -> [SportLeg] {
+    static func legs(
+        _ r: Reached,
+        from S: Int,
+        to T: Int,
+        points: [SportPoint],
+        lifts: [SportLift],
+        make: (SportEdge, [SportPoint]) -> SportLeg
+    ) -> [SportLeg] {
         var steps: [(from: Int, edge: SportEdge)] = []
         var v = T
         while v != S, let e = r.via[v] {
@@ -137,7 +159,14 @@ nonisolated enum SportGraph {
             case .lift(let reversed): path = reversed ? lifts[e.f].path.reversed() : lifts[e.f].path
             }
             if !legs.isEmpty, e.f == last || e.goesOn {
-                join(&legs[legs.count - 1], metres: e.m, seconds: e.s, up: max(0, e.dz), down: max(0, -e.dz), path: path)
+                join(
+                    &legs[legs.count - 1],
+                    metres: e.m,
+                    seconds: e.s,
+                    up: max(0, e.dz),
+                    down: max(0, -e.dz),
+                    path: path
+                )
             } else {
                 legs.append(make(e, path))
             }
@@ -146,7 +175,14 @@ nonisolated enum SportGraph {
         return merge(legs)
     }
 
-    private static func join(_ leg: inout SportLeg, metres: Double, seconds: Double, up: Double, down: Double, path: [SportPoint]) {
+    private static func join(
+        _ leg: inout SportLeg,
+        metres: Double,
+        seconds: Double,
+        up: Double,
+        down: Double,
+        path: [SportPoint]
+    ) {
         leg.metres += metres
         leg.seconds += seconds
         leg.up += up
@@ -157,7 +193,9 @@ nonisolated enum SportGraph {
     private static func merge(_ legs: [SportLeg]) -> [SportLeg] {
         var out: [SportLeg] = []
         for l in legs {
-            if let p = out.last, l.kind != .walk, l.kind == p.kind, !l.name.isEmpty, l.name == p.name, l.liftKind == p.liftKind, l.grade == p.grade {
+            if let p = out.last, l.kind != .walk, l.kind == p.kind, !l.name.isEmpty, l.name == p.name,
+               l.liftKind == p.liftKind, l.grade == p.grade
+            {
                 join(&out[out.count - 1], metres: l.metres, seconds: l.seconds, up: l.up, down: l.down, path: l.path)
             } else {
                 out.append(l)
@@ -168,7 +206,9 @@ nonisolated enum SportGraph {
 
     /// The quickest way for each difficulty, easiest first: a harder one only when it is a minute quicker than the easier one
     /// before it and takes harder ways than it.
-    static func options(_ levels: [Int], solve: (Int) -> SportRoute?, harder: (_ a: Int, _ b: Int) -> Bool) -> [SportRoute] {
+    static func options(_ levels: [Int], solve: (Int) -> SportRoute?,
+                        harder: (_ a: Int, _ b: Int) -> Bool) -> [SportRoute]
+    {
         var out: [SportRoute] = []
         for max in levels {
             guard let r = solve(max) else { continue }

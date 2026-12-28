@@ -6,24 +6,45 @@ import XCTest
 /// The journey as steps, its live times, changes, platforms and via (apps/web/src/app/journey-steps.ts, live-engine.ts).
 final class JourneyStepsTests: XCTestCase {
     private let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
-    private func north(_ metres: Double) -> CLLocationCoordinate2D { .init(latitude: here.latitude + metres / 111_195, longitude: here.longitude) }
-    private func t(_ m: Int, _ s: Int = 0) -> Double { Double(Fx.at(m, s)) }
+    private func north(_ metres: Double) -> CLLocationCoordinate2D {
+        .init(
+            latitude: here.latitude + metres / 111_195,
+            longitude: here.longitude
+        )
+    }
+    private func t(_ m: Int, _ s: Int = 0) -> Double {
+        Double(Fx.at(m, s))
+    }
     private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218", zurich = "st:Parentch:1:sloid:3000"
     private let past = 0.0 // no time has come
 
     /// Walk 5 min, IC 12:10–12:40, change (5 min walk), S3 12:50–13:10, walk 3 min.
-    private func twoRides(live: Bool = false, dep2: Int = 50, toLabel: String = "4", nextLabel: String = "7") -> Journey {
+    private func twoRides(live: Bool = false, dep2: Int = 50, toLabel: String = "4",
+                          nextLabel: String = "7") -> Journey
+    {
         Journey(Fx.journey("two", [
             Fx.walk(.access, dep: Fx.at(4), arr: Fx.at(9), from: north(0), to: north(400)),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: bern, label: "7", dep: Fx.at(10), pos: north(400)),
-                    to: Fx.call(5, "Olten", id: olten, label: toLabel, arr: Fx.at(40), pos: north(5000))),
+            Fx.ride(
+                "ic",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: bern, label: "7", dep: Fx.at(10), pos: north(400)),
+                to: Fx.call(5, "Olten", id: olten, label: toLabel, arr: Fx.at(40), pos: north(5000))
+            ),
             Fx.walk(.transfer, dep: Fx.at(40), arr: Fx.at(45), from: north(5000), to: north(5200)),
-            Fx.ride("s3", line: Fx.s3, headsign: "Aarau", from: Fx.call(2, "Olten", id: olten, label: nextLabel, dep: Fx.at(dep2), pos: north(5200)),
-                    to: Fx.call(6, "Aarau", id: zurich, label: "1", arr: Fx.at(70), pos: north(9000))),
+            Fx.ride(
+                "s3",
+                line: Fx.s3,
+                headsign: "Aarau",
+                from: Fx.call(2, "Olten", id: olten, label: nextLabel, dep: Fx.at(dep2), pos: north(5200)),
+                to: Fx.call(6, "Aarau", id: zurich, label: "1", arr: Fx.at(70), pos: north(9000))
+            ),
             Fx.walk(.egress, dep: Fx.at(70), arr: Fx.at(73), from: north(9000), to: north(9300)),
         ]))
     }
-    private func trip(_ j: Journey, _ n: Int, cancelled: Bool = false, _ change: (inout [Kante_V1_StopCall]) -> Void) -> Kante_V1_Trip {
+    private func trip(_ j: Journey, _ n: Int, cancelled: Bool = false,
+                      _ change: (inout [Kante_V1_StopCall]) -> Void) -> Kante_V1_Trip
+    {
         .with { t in
             t.calls = j.rides[n].legs[0].calls
             for k in t.calls.indices { t.calls[k].live = true }
@@ -52,8 +73,20 @@ final class JourneyStepsTests: XCTestCase {
     func testAChangeWithoutAWalkHasALineOnlyToAnotherPlace() {
         func change(_ metres: Double) -> JourneyStep {
             JourneyTimeline(Journey(Fx.journey("c", [
-                Fx.ride("a", line: Fx.ic, headsign: "x", from: Fx.call(1, "Bern", id: bern, dep: Fx.at(0)), to: Fx.call(2, "Olten", id: olten, label: "4", arr: Fx.at(20), pos: north(0))),
-                Fx.ride("b", line: Fx.s3, headsign: "y", from: Fx.call(1, "Olten", id: olten, label: "5", dep: Fx.at(25), pos: north(metres)), to: Fx.call(2, "Aarau", arr: Fx.at(40))),
+                Fx.ride(
+                    "a",
+                    line: Fx.ic,
+                    headsign: "x",
+                    from: Fx.call(1, "Bern", id: bern, dep: Fx.at(0)),
+                    to: Fx.call(2, "Olten", id: olten, label: "4", arr: Fx.at(20), pos: north(0))
+                ),
+                Fx.ride(
+                    "b",
+                    line: Fx.s3,
+                    headsign: "y",
+                    from: Fx.call(1, "Olten", id: olten, label: "5", dep: Fx.at(25), pos: north(metres)),
+                    to: Fx.call(2, "Aarau", arr: Fx.at(40))
+                ),
             ])), destination: "x").steps[1]
         }
         XCTAssertTrue(change(10).lines.isEmpty)
@@ -93,7 +126,11 @@ final class JourneyStepsTests: XCTestCase {
 
     func testTheEndIsWhereTheTravellerIsSeen() {
         var l = JourneyTimeline(twoRides(), destination: "Home")
-        XCTAssertEqual(l.endAt(1, place: StepPlace(i: 1, kmIn: 1), now: t(42)), t(42), "still on it: not over before now")
+        XCTAssertEqual(
+            l.endAt(1, place: StepPlace(i: 1, kmIn: 1), now: t(42)),
+            t(42),
+            "still on it: not over before now"
+        )
         XCTAssertEqual(l.endAt(1, now: t(42)), t(40))
         l.steps[1].got = .init(at: t(39), coordinate: north(5000))
         XCTAssertEqual(l.endAt(1, now: t(42)), t(39))
@@ -114,7 +151,14 @@ final class JourneyStepsTests: XCTestCase {
         let j = twoRides()
         var l = JourneyTimeline(j, destination: "Home")
         XCTAssertNil(l.requay())
-        l.apply(trip(j, 1) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos = Kante_V1_Coord(self.north(5300)) }, ride: 1, leg: 0, at: Date())
+        l.apply(
+            trip(j, 1) {
+                $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos = Kante_V1_Coord(self.north(5300))
+            },
+            ride: 1,
+            leg: 0,
+            at: Date()
+        )
         XCTAssertEqual(l.requay(), [2])
         XCTAssertEqual(l.steps[2].lines[0][0].latitude, north(5000).latitude, accuracy: 1e-6)
         XCTAssertEqual(l.steps[2].lines[0][1].latitude, north(5300).latitude, accuracy: 1e-6)
@@ -131,7 +175,12 @@ final class JourneyStepsTests: XCTestCase {
         let j = Journey(Fx.direct("a", dep: 10))
         var l = JourneyTimeline(j, destination: "Home")
         let end = l.steps[0].t1!
-        l.apply(trip(j, 0) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos.latE7 += 9000 }, ride: 0, leg: 0, at: Date())
+        l.apply(
+            trip(j, 0) { $0[0].quay.label = "9"; $0[0].quay.id = "q9"; $0[0].quay.pos.latE7 += 9000 },
+            ride: 0,
+            leg: 0,
+            at: Date()
+        )
         XCTAssertEqual(l.requay(), [0])
         func walk(_ s: Int32, _ m: UInt32) -> Kante_V1_Walk {
             .with { $0.durationS = s; $0.distanceM = m; $0.geometry = Polyline.encode([north(0), north(Double(m))]) }
@@ -187,12 +236,20 @@ final class JourneyStepsTests: XCTestCase {
     // MARK: Via
 
     private func viaWalk(stay: Int = 900) -> (Journey, JourneyVia) {
-        let pin = JourneyVia(place: JourneyEnd(title: "Pin", latitude: north(500).latitude, longitude: 7.44), stayS: stay)
+        let pin = JourneyVia(
+            place: JourneyEnd(title: "Pin", latitude: north(500).latitude, longitude: 7.44),
+            stayS: stay
+        )
         return (Journey(Fx.journey("v", [
             Fx.walk(.toVia, dep: Fx.at(0), arr: Fx.at(6), from: north(0), to: north(500)),
             Fx.walk(.fromVia, dep: Fx.at(21), arr: Fx.at(24), from: north(500), to: north(700)),
-            Fx.ride("b", line: Fx.tram9, headsign: "x", from: Fx.call(1, "Zytglogge", id: bern, label: "A", dep: Fx.at(26), pos: north(700)),
-                    to: Fx.call(2, "Wabern", id: olten, label: "A", arr: Fx.at(35), pos: north(3000))),
+            Fx.ride(
+                "b",
+                line: Fx.tram9,
+                headsign: "x",
+                from: Fx.call(1, "Zytglogge", id: bern, label: "A", dep: Fx.at(26), pos: north(700)),
+                to: Fx.call(2, "Wabern", id: olten, label: "A", arr: Fx.at(35), pos: north(3000))
+            ),
         ])), pin)
     }
 
@@ -221,7 +278,10 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.viaStay(at: 2), 120)
         XCTAssertEqual(l.spare(at: 2, now: past)?.seconds, 180)
         XCTAssertEqual(l.changeRoomS(2), 420)
-        let gone = stop, seat = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 0, longitude: 0, kanteID: bern), stayS: 0)
+        let gone = stop, seat = JourneyVia(
+            place: JourneyEnd(title: "Bern", latitude: 0, longitude: 0, kanteID: bern),
+            stayS: 0
+        )
         XCTAssertEqual(JourneyTimeline(twoRides(), destination: "Home", via: seat).viaSpot, .init(i: 1, stop: 0))
         var j = twoRides()
         j.viaLeftOut = true
@@ -244,7 +304,10 @@ final class JourneyStepsTests: XCTestCase {
         let j = twoRides(), now = Date(timeIntervalSince1970: t(0))
         var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
         l.apply(trip(j, 0) { $0[0].dep += 240; $0[0].quay.label = "9" }, ride: 0, leg: 0, at: now)
-        XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 now leaves from platform 9.", "IC 8 is 4 min late, leaves at 12:14."])
+        XCTAssertEqual(
+            news.changes(l.rides, now: now),
+            ["IC 8 now leaves from platform 9.", "IC 8 is 4 min late, leaves at 12:14."]
+        )
         XCTAssertEqual(news.changes(l.rides, now: now), [])
         l.apply(trip(j, 0) { $0[0].quay.label = "9" }, ride: 0, leg: 0, at: now)
         XCTAssertEqual(news.changes(l.rides, now: now), ["IC 8 is on time again, leaves at 12:10."])
@@ -345,8 +408,12 @@ final class JourneyStepsTests: XCTestCase {
             w.distanceM = 300
             w.durationS = 240
             w.levels = [0, 0, -1, -1].map { l in .with { $0.level = l } }
-            let steps: [(Kante_V1_WalkStepKind, UInt32, UInt32, String)] = [(.depart, 0, 1, "Head north"), (.stairsDown, 1, 2, "Take the stairs down"),
-                                                                           (.walk, 2, 3, "Continue"), (.arrive, 3, 3, "Arrive")]
+            let steps: [(Kante_V1_WalkStepKind, UInt32, UInt32, String)] = [
+                (.depart, 0, 1, "Head north"),
+                (.stairsDown, 1, 2, "Take the stairs down"),
+                (.walk, 2, 3, "Continue"),
+                (.arrive, 3, 3, "Arrive")
+            ]
             w.steps = steps.map { s in .with { $0.kind = s.0; $0.from = s.1; $0.to = s.2; $0.text = s.3 } }
             change(&w)
         }
@@ -381,7 +448,10 @@ final class JourneyStepsTests: XCTestCase {
             w.flatter.lessClimbM = 25
         })!
         XCTAssertEqual(p.directions.first?.text, "There is time for a flatter way: 25 m less uphill, 2 min longer")
-        XCTAssertEqual(p.directions.suffix(2).map(\.text), ["No step-free entrance is mapped for this building", "In at the entrance, Kornhausplatz 18"])
+        XCTAssertEqual(
+            p.directions.suffix(2).map(\.text),
+            ["No step-free entrance is mapped for this building", "In at the entrance, Kornhausplatz 18"]
+        )
         XCTAssertEqual(WalkParts(routed { $0.door.kind = .main })!.directions.last?.text, "In at the main entrance")
     }
 

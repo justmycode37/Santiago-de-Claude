@@ -10,7 +10,13 @@ struct SheetSearchField: View {
     /// The one thing on its card: as large as the field over the map.
     var isLarge = false
 
-    init(_ prompt: LocalizedStringKey, text: Binding<String>, isTyping: FocusState<Bool>.Binding, symbol: String = "magnifyingglass", isLarge: Bool = false) {
+    init(
+        _ prompt: LocalizedStringKey,
+        text: Binding<String>,
+        isTyping: FocusState<Bool>.Binding,
+        symbol: String = "magnifyingglass",
+        isLarge: Bool = false
+    ) {
         (self.prompt, _text, self.isTyping, self.symbol, self.isLarge) = (prompt, text, isTyping, symbol, isLarge)
     }
 
@@ -25,7 +31,10 @@ struct SheetSearchField: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(
+                    width: 44,
+                    height: 44
+                ).contentShape(Rectangle()) }
                     .buttonStyle(.feltPlain)
                     .padding(.trailing, -13)
                     .accessibilityLabel("Clear")
@@ -34,7 +43,8 @@ struct SheetSearchField: View {
         .padding(.horizontal, isLarge ? 18 : 14)
         .padding(.vertical, 4)
         .frame(minHeight: isLarge ? 54 : 44)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (as the field of the search: larger, half a word would fill it)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (as the field of the search: larger, half a word would fill it)
         .background(Palette.quiet, in: Capsule())
         .contentShape(Capsule())
         .onTapGesture { isTyping.wrappedValue = true }

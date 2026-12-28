@@ -6,6 +6,8 @@ import app.omniroute.santiago.i18n.TranslationAssetSource
 import app.omniroute.santiago.i18n.TranslationAssets
 import app.omniroute.santiago.journeys.shelterScript
 import app.omniroute.santiago.map.platformPack
+import java.io.FileNotFoundException
+import java.io.InputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,8 +17,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.FileNotFoundException
-import java.io.InputStream
 
 /** Assets in memory. [table] is the text of public-files.json; list() is counted. */
 private class FakeAssets(
@@ -31,13 +31,17 @@ private class FakeAssets(
     }
 
     override fun open(path: String): InputStream {
-        val text = when {
-            path == "public-files.json" -> table
-            path.startsWith("public/i18n-") ->
-                path.removePrefix("public/").takeIf { it.substringBefore('/') in names }?.let { """{"Fixture":"$path"}""" }
-            path.startsWith("public/") -> path.removePrefix("public/").takeIf { it in names }
-            else -> null
-        } ?: throw FileNotFoundException(path)
+        val text =
+            when {
+                path == "public-files.json" -> table
+                path.startsWith("public/i18n-") ->
+                    path
+                        .removePrefix("public/")
+                        .takeIf { it.substringBefore('/') in names }
+                        ?.let { """{"Fixture":"$path"}""" }
+                path.startsWith("public/") -> path.removePrefix("public/").takeIf { it in names }
+                else -> null
+            } ?: throw FileNotFoundException(path)
         return text.byteInputStream()
     }
 
@@ -52,7 +56,8 @@ class PublicAssetsTest {
 
     private fun table(vararg names: String) = names.joinToString(",", "[", "]") { "\"$it\"" }
 
-    @Test fun aCurrentTableNeedsNoListing() {
+    @Test
+    fun aCurrentTableNeedsNoListing() {
         val assets = FakeAssets(shipped, table(*shipped.toTypedArray()))
         assertEquals("shelter-new.js", assets.pick(::shelterScript))
         assertEquals("platforms-new.bin", assets.pick(::platformPack))
@@ -60,12 +65,18 @@ class PublicAssetsTest {
         assertEquals(0, assets.lists)
     }
 
-    @Test fun anUnusableTableFallsBackToListing() {
-        val unusable = listOf(
-            null, "", "not json", "{}", "[]",
-            table("public/shelter-new.js", "public/platforms-new.bin", "public/i18n-new"),
-            table("i18n-old", "platforms-old.bin", "shelter-old.js"),
-        )
+    @Test
+    fun anUnusableTableFallsBackToListing() {
+        val unusable =
+            listOf(
+                null,
+                "",
+                "not json",
+                "{}",
+                "[]",
+                table("public/shelter-new.js", "public/platforms-new.bin", "public/i18n-new"),
+                table("i18n-old", "platforms-old.bin", "shelter-old.js"),
+            )
         for (text in unusable) {
             val assets = FakeAssets(shipped, text)
             assertEquals(text, "shelter-new.js", assets.pick(::shelterScript))
@@ -75,7 +86,8 @@ class PublicAssetsTest {
         }
     }
 
-    @Test fun absenceOrderAndDuplicatesStayAsBefore() {
+    @Test
+    fun absenceOrderAndDuplicatesStayAsBefore() {
         assertNull(FakeAssets(emptyList(), "[]").pick(::shelterScript))
         assertNull(FakeAssets(emptyList()).dictionary())
         val two = listOf("platforms-a.bin", "platforms-b.bin", "shelter-a.js", "shelter-b.js")
@@ -89,7 +101,8 @@ class PublicAssetsTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GeneratedPublicAssetsTest {
-    @Test fun theTableNamesWhatIsPackaged() {
+    @Test
+    fun theTableNamesWhatIsPackaged() {
         val assets = ApplicationProvider.getApplicationContext<Context>().assets
         // A test APK may list the files below a directory instead of the directory.
         val packaged = assets.list("public").orEmpty().map { it.substringBefore('/') }.distinct().sorted()

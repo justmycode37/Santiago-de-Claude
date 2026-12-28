@@ -28,11 +28,14 @@ private struct RideCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let head = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            let head = type
+                .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+                AnyLayout(HStackLayout(spacing: 12))
             head {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(line: say.name).font(.title3.bold()).lineLimit(type.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
+                        Text(line: say.name).font(.title3.bold()).lineLimit(type.isAccessibilitySize ? 3 : 1)
+                            .minimumScaleFactor(0.8)
                         Text(line: say.place).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                 }
@@ -43,10 +46,18 @@ private struct RideCard: View {
                 HStack {
                     Text(berth).font(.footnote).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
-                    if let label = say.showIt { Button("Show it") { store.bringOut(ride.id) }.buttonStyle(.chip()).accessibilityLabel(label) }
+                    if let label = say
+                        .showIt
+                    {
+                        Button("Show it") { store.bringOut(ride.id) }.buttonStyle(.chip()).accessibilityLabel(label)
+                    }
                 }
             }
-            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(cars: ride.cars, isBoarding: ride.isBoarding, margin: 20).padding(.horizontal, -20) }
+            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(
+                cars: ride.cars,
+                isBoarding: ride.isBoarding,
+                margin: 20
+            ).padding(.horizontal, -20) }
             VStack(alignment: .leading, spacing: 2) {
                 if let l = say.lead { Text(line: l).font(.subheadline.weight(.semibold)) }
                 if !say.text.isEmpty { Text(say.text).font(.subheadline).foregroundStyle(.secondary) }
@@ -61,7 +72,13 @@ private struct RideCard: View {
     }
 
     private var classes: some View {
-        Picker("Your class", selection: Binding(get: { store.travelClass }, set: { Haptics.play(.select); store.choose(travelClass: $0) })) {
+        Picker(
+            "Your class",
+            selection: Binding(
+                get: { store.travelClass },
+                set: { Haptics.play(.select); store.choose(travelClass: $0) }
+            )
+        ) {
             Text("1st", comment: "first class").tag(1).accessibilityLabel("1st class")
             Text("2nd", comment: "second class").tag(2).accessibilityLabel("2nd class")
         }
@@ -76,8 +93,10 @@ private struct RideCard: View {
                     if let level = c[k] {
                         HStack(spacing: 6) {
                             HStack(spacing: 1) {
-                                ForEach(1...3, id: \.self) { i in
-                                    Image(systemName: "person.fill").foregroundStyle(i <= level ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
+                                ForEach(1 ... 3, id: \.self) { i in
+                                    Image(systemName: "person.fill")
+                                        .foregroundStyle(i <= level ? AnyShapeStyle(.primary) :
+                                            AnyShapeStyle(.quaternary))
                                 }
                             }
                             .font(.caption2)
@@ -88,7 +107,8 @@ private struct RideCard: View {
                     }
                 }
             }
-            Text(ride.isBoarding ? "expected from here, for the whole train" : "expected on this ride").font(.caption).foregroundStyle(.secondary)
+            Text(ride.isBoarding ? "expected from here, for the whole train" : "expected on this ride").font(.caption)
+                .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -110,9 +130,15 @@ struct CoachStrip: View {
                 HStack(alignment: .top, spacing: 3) {
                     ForEach(cars) { car in
                         VStack(spacing: 3) {
-                            CoachCell(car: car, isFirst: car.id == cars.first?.id, isLast: car.id == cars.last?.id, unit: unit)
+                            CoachCell(
+                                car: car,
+                                isFirst: car.id == cars.first?.id,
+                                isLast: car.id == cars.last?.id,
+                                unit: unit
+                            )
                             if lines > 0 { words(car.words, lines) }
-                            Text(car.startsSector ? car.sector : " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(car.startsSector ? car.sector : " ").font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
                         .fixedSize(horizontal: true, vertical: false) // (a coach is as wide as the words under it)
                         .accessibilityElement(children: .ignore)
@@ -133,8 +159,11 @@ struct CoachStrip: View {
     }
 
     private func words(_ words: [String], _ lines: Int) -> some View {
-        ForEach(0..<lines, id: \.self) { i in
-            Text(verbatim: i < words.count ? words[i] : " ").font(.caption2.weight(.medium)).lineLimit(1).padding(.horizontal, 2)
+        ForEach(0 ..< lines, id: \.self) { i in
+            Text(verbatim: i < words.count ? words[i] : " ").font(.caption2.weight(.medium)).lineLimit(1).padding(
+                .horizontal,
+                2
+            )
         }
     }
 }
@@ -153,10 +182,27 @@ private struct CoachCell: View {
     }
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: isFirst ? 13 : 5, bottomLeadingRadius: isFirst ? 6 : 5, bottomTrailingRadius: isLast ? 6 : 5, topTrailingRadius: isLast ? 13 : 5, style: .continuous)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: isFirst ? 13 : 5,
+            bottomLeadingRadius: isFirst ? 6 : 5,
+            bottomTrailingRadius: isLast ? 6 : 5,
+            topTrailingRadius: isLast ? 13 : 5,
+            style: .continuous
+        )
         HStack(spacing: 3) {
             if let c = coach {
-                if c.kind == .restaurant { Image(systemName: "fork.knife") } else if c.kind == .coach, let k = c.classes { Text(verbatim: k == .both ? "1|2" : "\(k.rawValue)") } else if c.kind == .sleeper { Image(systemName: "bed.double") }
+                if c.kind == .restaurant { Image(systemName: "fork.knife") } else if c.kind == .coach,
+                                                                                     let k = c
+                                                                                         .classes
+                {
+                    Text(verbatim: k == .both ? "1|2" :
+                        "\(k.rawValue)")
+                } else if c
+                    .kind ==
+                    .sleeper
+                {
+                    Image(systemName: "bed.double")
+                }
             }
             if let mark { Image(systemName: mark).font(.system(size: 10 * unit)) }
         }
@@ -164,8 +210,14 @@ private struct CoachCell: View {
         .foregroundStyle(car.mine ? Palette.onAccent : .primary)
         .frame(minWidth: (isShort ? 26 : 46) * unit, maxWidth: .infinity)
         .frame(height: 30 * unit)
-        .background(car.mine ? AnyShapeStyle(Palette.accent) : isShort ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary), in: shape)
-        .overlay { if coach == nil { shape.strokeBorder(.secondary.opacity(0.5), style: .init(lineWidth: 1, dash: [3, 2])) } }
+        .background(
+            car.mine ? AnyShapeStyle(Palette.accent) : isShort ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary),
+            in: shape
+        )
+        .overlay { if coach == nil { shape.strokeBorder(
+            .secondary.opacity(0.5),
+            style: .init(lineWidth: 1, dash: [3, 2])
+        ) } }
         .opacity(coach?.closed == true ? 0.35 : 1)
     }
 }

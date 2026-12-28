@@ -17,9 +17,15 @@ nonisolated struct Easing<V: SIMD & Sendable>: Sendable where V.Scalar == Double
     private(set) var stiff: Double
 
     /// - Parameter takes: seconds until nothing is seen of it any more, about
-    init(takes: Double) { stiff = Self.stiff(takes) }
-    mutating func set(takes: Double) { stiff = Self.stiff(takes) }
-    private static func stiff(_ takes: Double) -> Double { 2 * .pi / max(takes, 0.05) }
+    init(takes: Double) {
+        stiff = Self.stiff(takes)
+    }
+    mutating func set(takes: Double) {
+        stiff = Self.stiff(takes)
+    }
+    private static func stiff(_ takes: Double) -> Double {
+        2 * .pi / max(takes, 0.05)
+    }
 
     mutating func step(_ dt: Double) {
         let a = pace + left * stiff, e = exp(-stiff * dt)
@@ -68,7 +74,16 @@ nonisolated struct MapDolly: Sendable {
     }
 
     private static func point(_ s: MapShot) -> Point {
-        Point((s.center.longitude + 180) / 360, MapFit.mercatorY(s.center.latitude), s.zoom, s.heading, s.pitch, 0, 0, 0)
+        Point(
+            (s.center.longitude + 180) / 360,
+            MapFit.mercatorY(s.center.latitude),
+            s.zoom,
+            s.heading,
+            s.pitch,
+            0,
+            0,
+            0
+        )
     }
 
     // MARK: What it shows
@@ -81,14 +96,21 @@ nonisolated struct MapDolly: Sendable {
             let pace = (b - a) / max(end - start, 1e-6)
             return (a + pace * max(0, t - start), pace)
         case .along(let view, let at, _, let pace):
-            return (Point(at.x, at.y, view[2], view[3], view[4], 0, 0, 0), Point(pace?.x ?? 0, pace?.y ?? 0, 0, 0, 0, 0, 0, 0))
+            return (
+                Point(at.x, at.y, view[2], view[3], view[4], 0, 0, 0),
+                Point(pace?.x ?? 0, pace?.y ?? 0, 0, 0, 0, 0, 0, 0)
+            )
         }
     }
 
     var shot: MapShot {
         let p = goal.at + easing.left, heading = p[3].truncatingRemainder(dividingBy: 360)
-        return MapShot(center: .init(latitude: MapFit.latitude(mercatorY: p[1]), longitude: p[0] * 360 - 180), zoom: p[2] - lift,
-                       heading: heading < 0 ? heading + 360 : heading, pitch: max(0, p[4]))
+        return MapShot(
+            center: .init(latitude: MapFit.latitude(mercatorY: p[1]), longitude: p[0] * 360 - 180),
+            zoom: p[2] - lift,
+            heading: heading < 0 ? heading + 360 : heading,
+            pitch: max(0, p[4])
+        )
     }
     var insets: SIMD4<Double> { room + roomEasing.left }
     /// How much further away it is now than its own zoom has it.
@@ -107,11 +129,21 @@ nonisolated struct MapDolly: Sendable {
     var isBeside: Bool {
         if case .line(_, _, _, let end) = rail, t < end { return false }
         let p = easing.left, points = MapZoom.tile * pow(2, goal.at[2])
-        return hypot(p[0], p[1]) * points < 0.2 && abs(p[2]) < 0.0004 && abs(p[3]) < 0.02 && abs(p[4]) < 0.02 && roomEasing.left.max() < 0.2 && roomEasing.left.min() > -0.2
+        return hypot(p[0], p[1]) * points < 0.2 && abs(p[2]) < 0.0004 && abs(p[3]) < 0.02 && abs(p[4]) < 0.02 &&
+            roomEasing.left.max() < 0.2 && roomEasing.left.min() > -0.2
     }
 
     /// The last fifth of a point.
-    mutating func arrive() { (easing.left, easing.pace, roomEasing.left, roomEasing.pace, outEasing.left, outEasing.pace) = (.zero, .zero, .zero, .zero, .zero, .zero) }
+    mutating func arrive() {
+        (
+            easing.left,
+            easing.pace,
+            roomEasing.left,
+            roomEasing.pace,
+            outEasing.left,
+            outEasing.pace
+        ) = (.zero, .zero, .zero, .zero, .zero, .zero)
+    }
 
     // MARK: Where it goes
 
@@ -120,7 +152,10 @@ nonisolated struct MapDolly: Sendable {
         let was = goal, at = was.at + easing.left
         var pace = was.pace + easing.pace
         // (sent on evenly just as it arrives: it does not stop in between)
-        if case .line(let a, let b, let start, let end) = rail, t >= end, t < end + 0.15 { pace += (b - a) / max(end - start, 1e-6) }
+        if case .line(let a, let b, let start, let end) = rail, t >= end, t < end + 0.15 { pace += (b - a) / max(
+            end - start,
+            1e-6
+        ) }
         rail = new
         let now = goal
         easing = Easing(takes: takes)
@@ -131,7 +166,10 @@ nonisolated struct MapDolly: Sendable {
     }
 
     /// The short way round.
-    private static func turn(_ degrees: Double) -> Double { let d = degrees.truncatingRemainder(dividingBy: 360); return d > 180 ? d - 360 : d < -180 ? d + 360 : d }
+    private static func turn(_ degrees: Double) -> Double {
+        let d = degrees
+            .truncatingRemainder(dividingBy: 360); return d > 180 ? d - 360 : d < -180 ? d + 360 : d
+    }
 
     /// - Parameter evenly: at one pace, there after exactly this long (what follows something is sent on again and again)
     mutating func go(to shot: MapShot, takes: Double, evenly: Bool) {
@@ -147,7 +185,10 @@ nonisolated struct MapDolly: Sendable {
     /// From now on along with something: `move(to:place:)` says where it is.
     mutating func goAlong(zoom: Double, heading: Double, pitch: Double, takes: Double) {
         let view = Point(0, 0, zoom, heading, pitch, 0, 0, 0), now = goal.at + easing.left
-        if case .along(_, let at, let isSeen, let pace) = rail { change(to: .along(view: view, at: at, isSeen: isSeen, pace: pace), takes: takes) } else {
+        if case .along(_, let at, let isSeen, let pace) = rail { change(
+            to: .along(view: view, at: at, isSeen: isSeen, pace: pace),
+            takes: takes
+        ) } else {
             change(to: .along(view: view, at: SIMD2(now[0], now[1]), isSeen: false, pace: nil), takes: takes)
         }
     }
@@ -155,13 +196,14 @@ nonisolated struct MapDolly: Sendable {
     /// Softly to a stand, the way it goes: along with nothing any more.
     mutating func halt() {
         // (as far away as it is: that is its zoom now)
-        let was = goal, further = Point(0, 0, lift, 0, 0, 0, 0, 0), at = was.at + easing.left - further, pace = was.pace + easing.pace
+        let was = goal, further = Point(0, 0, lift, 0, 0, 0, 0, 0), at = was.at + easing.left - further,
+            pace = was.pace + easing.pace
         var to = was.at - further
         (out, outEasing.left, outEasing.pace) = (0, .zero, .zero)
         easing = Easing(takes: 0.9)
         easing.pace = pace
         let run = easing.run
-        for k in 0..<2 { to[k] = isCalm ? at[k] : at[k] + run[k] }
+        for k in 0 ..< 2 { to[k] = isCalm ? at[k] : at[k] + run[k] }
         rail = .still(to)
         if isCalm { easing.pace = .zero } else { easing.left = at - to }
     }
@@ -189,7 +231,12 @@ nonisolated struct MapDolly: Sendable {
         // (after a pause everything is where it belongs)
         guard dt < 1 else {
             arrive()
-            if case .along(let view, let at, let isSeen, _) = rail { rail = .along(view: view, at: place.map(Self.at) ?? at, isSeen: isSeen || place != nil, pace: nil) }
+            if case .along(let view, let at, let isSeen, _) = rail { rail = .along(
+                view: view,
+                at: place.map(Self.at) ?? at,
+                isSeen: isSeen || place != nil,
+                pace: nil
+            ) }
             return
         }
         // (a frame that took long is not made up for: what glides goes on from where it was last seen)
@@ -205,7 +252,8 @@ nonisolated struct MapDolly: Sendable {
             return
         }
         guard dt > 1e-4 else { return }
-        let metre = 1 / (MapZoom.equatorM * cos(place.latitude * .pi / 180)), expected = was + (pace ?? .zero) * dt, miss = p - expected, seen = (p - was) / dt
+        let metre = 1 / (MapZoom.equatorM * cos(place.latitude * .pi / 180)), expected = was + (pace ?? .zero) * dt,
+            miss = p - expected, seen = (p - was) / dt
         let fast = pace.map { hypot($0.x, $0.y) * dt } ?? Self.fastest * metre * dt
         guard hypot(miss.x, miss.y) > Self.slack * metre + fast else {
             // (it is seen for the second time: the camera had no part of its pace yet)
@@ -218,7 +266,12 @@ nonisolated struct MapDolly: Sendable {
         rail = .along(view: view, at: p, isSeen: true, pace: pace)
     }
 
-    private static func at(_ c: CLLocationCoordinate2D) -> SIMD2<Double> { SIMD2((c.longitude + 180) / 360, MapFit.mercatorY(c.latitude)) }
+    private static func at(_ c: CLLocationCoordinate2D) -> SIMD2<Double> {
+        SIMD2(
+            (c.longitude + 180) / 360,
+            MapFit.mercatorY(c.latitude)
+        )
+    }
     /// Metres it may be off from one frame to the next without being taken for a correction; metres a second nothing on the ground goes faster than.
     private static let slack = 0.7, fastest = 100.0
     /// Seconds a glide goes on by in one frame, at most.

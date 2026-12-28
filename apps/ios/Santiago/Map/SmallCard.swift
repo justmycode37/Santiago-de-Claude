@@ -10,13 +10,20 @@ struct SmallCard<Lead: View, Buttons: View>: View {
     @ViewBuilder let buttons: Buttons
     @Environment(\.dynamicTypeSize) private var size
 
-    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, closes: LocalizedStringKey = "Close", onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
+    init(
+        _ title: Text,
+        @ViewBuilder lead: () -> Lead = { EmptyView() },
+        closes: LocalizedStringKey = "Close",
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder buttons: () -> Buttons = { EmptyView() }
+    ) {
         (self.title, self.closes, self.onClose, self.lead, self.buttons) = (title, closes, onClose, lead(), buttons())
     }
 
     var body: some View {
         let isLarge = size.isAccessibilitySize
-        let words = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
+        let words = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) :
+            AnyLayout(HStackLayout(spacing: 10))
         HStack(spacing: 14) {
             words {
                 lead.lineLimit(1).fixedSize(horizontal: !isLarge, vertical: true)
@@ -41,7 +48,9 @@ struct SmallCardPlace: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var size
 
-    static func height(_ size: DynamicTypeSize) -> CGFloat { size.isAccessibilitySize ? 124 : 76 }
+    static func height(_ size: DynamicTypeSize) -> CGFloat {
+        size.isAccessibilitySize ? 124 : 76
+    }
 
     func body(content: Content) -> some View {
         content
@@ -72,11 +81,14 @@ struct SmallSheetCard: View {
         case .addons: SmallCard(Text("Add-ons"), onClose: close)
         case .stations3D: SmallCard(Text("Stations in 3D"), onClose: close)
         case .explore(let list): SmallCard(Text(list.title), onClose: close)
-        case .tracking, .station3D, .station3DWalk, .suggestion: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
+        case .tracking, .station3D, .station3DWalk,
+             .suggestion: EmptyView() // (the guide's lowest height is a layout of its own; the others are not in the sheet)
         }
     }
 
-    private func close() { app.paths[.map].removeAll { $0 == route } }
+    private func close() {
+        app.paths[.map].removeAll { $0 == route }
+    }
 }
 
 private struct SmallPlaceCard: View {
@@ -96,7 +108,10 @@ private struct SmallJourneysCard: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
 
-    var body: some View { SmallCard(store.join != nil ? Text("Join this trip") : Text("Journeys"), onClose: { app.closeTrip() }) }
+    var body: some View { SmallCard(
+        store.join != nil ? Text("Join this trip") : Text("Journeys"),
+        onClose: { app.closeTrip() }
+    ) }
 }
 
 /// "09:07 – 11:14  La Chaux-de-Fonds"
@@ -110,7 +125,8 @@ private struct SmallJourneyCard: View {
         if let j = store.journey(id: id), let t = store.timelines[j.id] {
             let c = context(j), isCancelled = t.isCancelled(c)
             SmallCard(Text(verbatim: t.destination).fontWeight(.regular), lead: {
-                Text(line: t.head(c).times).monospacedDigit().strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary)
+                Text(line: t.head(c).times).monospacedDigit().strikethrough(isCancelled)
+                    .foregroundStyle(isCancelled ? .secondary : .primary)
             }, onClose: { app.closeTrip() })
         } else {
             SmallCard(Text("Journey"), onClose: { app.closeTrip() })
@@ -135,7 +151,9 @@ private struct SmallVehicleCard: View {
         SmallCard(Text(verbatim: headsign), lead: {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)) }
         }, closes: isFollowed ? "Stop following" : "Close", onClose: { app.leave(vehicle: key, vehicles) }, buttons: {
-            RoundButton("dot.viewfinder", label: "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
+            RoundButton("dot.viewfinder", label: "Follow",
+                        isMain: isFollowed)
+            { // (filled while it is on, as the tall card's chip)
                 Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
@@ -148,7 +166,10 @@ private struct SmallLineCard: View {
     @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var live
 
-    var body: some View { SmallCard(Text(verbatim: live.line?.title ?? ""), onClose: { app.paths[.map].removeAll { $0 == .line } }) }
+    var body: some View { SmallCard(
+        Text(verbatim: live.line?.title ?? ""),
+        onClose: { app.paths[.map].removeAll { $0 == .line } }
+    ) }
 }
 
 private struct SmallEventCard: View {
@@ -157,7 +178,10 @@ private struct SmallEventCard: View {
     @Environment(EventsStore.self) private var events
 
     var body: some View {
-        SmallCard(events.event(id: id).map { Text(verbatim: $0.title) } ?? Text("Events"), onClose: { app.paths[.map].removeAll { $0 == .event(id) } })
+        SmallCard(
+            events.event(id: id).map { Text(verbatim: $0.title) } ?? Text("Events"),
+            onClose: { app.paths[.map].removeAll { $0 == .event(id) } }
+        )
     }
 }
 
@@ -170,13 +194,21 @@ private struct SmallOutdoorCard: View {
     var body: some View {
         let hikes = outdoors.hikes
         switch route {
-        case .area(let sport, let id): card(outdoors.store(sport).areas.first { $0.id == id }?.shortName ?? sport.areaTitle)
+        case .area(let sport,
+                   let id): card(outdoors.store(sport).areas.first { $0.id == id }?.shortName ?? sport.areaTitle)
         case .lift(let sport, let area, let i):
             let store = outdoors.store(sport), end = store.lift(i, in: area)
-            card(end?.title ?? "", main: end.map { store.wayThere($0, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) })
+            card(
+                end?.title ?? "",
+                main: end
+                    .map { store.wayThere($0, sport == .ski ? "Ski to this lift" : "Ride to this lift", app, search) }
+            )
         case .place(let sport, let area, let i):
             let store = outdoors.store(sport), end = store.place(i, in: area)
-            card(end?.title ?? "", main: end.map { store.wayThere($0, sport == .ski ? "Ski here" : "Ride here", app, search) })
+            card(
+                end?.title ?? "",
+                main: end.map { store.wayThere($0, sport == .ski ? "Ski here" : "Ride here", app, search) }
+            )
         case .way(let sport): card(outdoors.store(sport).way?.to.title ?? sport.routeTitle)
         case .skiDay: SmallCard(Text("Ski day"), onClose: { app.close(route) })
         case .hikes: SmallCard(Text("Hikes"), onClose: { app.close(route) })

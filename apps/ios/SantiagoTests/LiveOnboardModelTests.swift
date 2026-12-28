@@ -12,7 +12,11 @@ final class LiveOnboardModelTests: XCTestCase {
         t.line = Fx.tram9
         t.headsign = "Wabern"
         t.cancelled = cancelled
-        t.calls = [Fx.call(1, "A", dep: Fx.at(10)), Fx.call(2, "B", id: "st:b", arr: Fx.at(12), dep: Fx.at(12)), Fx.call(3, "C", id: "st:c", arr: Fx.at(15))]
+        t.calls = [
+            Fx.call(1, "A", dep: Fx.at(10)),
+            Fx.call(2, "B", id: "st:b", arr: Fx.at(12), dep: Fx.at(12)),
+            Fx.call(3, "C", id: "st:c", arr: Fx.at(15))
+        ]
         return t
     }
 
@@ -39,19 +43,36 @@ final class LiveOnboardModelTests: XCTestCase {
     func testTheNextStopIsNamedAsItsDisplayDoes() {
         let m = RideMatch(key: "t1|2026-12-08", score: 0, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 0.1)
         XCTAssertEqual(OnboardModel.nextStop(trip(), m), "B")
-        XCTAssertNil(OnboardModel.nextStop(trip(), RideMatch(key: "", score: 0, boardSeq: 1, lastSeq: 3, nextSeq: nil, km: 1)))
+        XCTAssertNil(OnboardModel.nextStop(
+            trip(),
+            RideMatch(key: "", score: 0, boardSeq: 1, lastSeq: 3, nextSeq: nil, km: 1)
+        ))
     }
 
     func ranked(track: Bool, distM: Double?) -> RideRanked {
         let c = RideCandidate(key: "k", line: "9", path: LiveLine([]), stops: [])
-        return RideRanked(cand: c, match: RideMatch(key: "k", score: 0, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 0), score: 0, track: track, distM: distM, turn: nil, toward: nil)
+        return RideRanked(
+            cand: c,
+            match: RideMatch(key: "k", score: 0, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 0),
+            score: 0,
+            track: track,
+            distM: distM,
+            turn: nil,
+            toward: nil
+        )
     }
 
     func testImWalkingHeadsTheListWhenYouWalkOrStandWhereNothingIsNear() {
-        XCTAssertFalse(OnboardModel.walkFirst(pace: .walk, ranked: [ranked(track: true, distM: 5)]), "one moves with you")
+        XCTAssertFalse(
+            OnboardModel.walkFirst(pace: .walk, ranked: [ranked(track: true, distM: 5)]),
+            "one moves with you"
+        )
         XCTAssertTrue(OnboardModel.walkFirst(pace: .walk, ranked: [ranked(track: false, distM: 5)]))
         XCTAssertTrue(OnboardModel.walkFirst(pace: .still, ranked: [ranked(track: false, distM: 400)]))
-        XCTAssertFalse(OnboardModel.walkFirst(pace: .still, ranked: [ranked(track: false, distM: 100)]), "standing at a stop with a vehicle there")
+        XCTAssertFalse(
+            OnboardModel.walkFirst(pace: .still, ranked: [ranked(track: false, distM: 100)]),
+            "standing at a stop with a vehicle there"
+        )
         XCTAssertFalse(OnboardModel.walkFirst(pace: .vehicle, ranked: []))
     }
 

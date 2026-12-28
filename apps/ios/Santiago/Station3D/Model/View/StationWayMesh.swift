@@ -14,12 +14,29 @@ nonisolated struct StationWayMesh: Sendable {
     var marks = MeshData()
 
     /// The spot in front of a coach door and inside it.
-    struct Door: Hashable, Sendable { var board: Bool; var level: Double; var spot: Station3D.XY; var inside: Station3D.XY }
+    struct Door: Hashable,
+        Sendable { var board: Bool; var level: Double; var spot: Station3D.XY; var inside: Station3D.XY }
 
-    private static func isThin(_ k: StationRouter.StepKind) -> Bool { k != .walk && k != .elevator }
-    private static let arrowhead = [V3(0.75, 0, 0), V3(-0.45, 0, -0.45), V3(-0.2, 0, 0), V3(-0.45, 0, 0.45)], floorArrow = [V3(0.3, 0, 0), V3(-0.18, 0, -0.2), V3(-0.08, 0, 0), V3(-0.18, 0, 0.2)]
+    private static func isThin(_ k: StationRouter.StepKind) -> Bool {
+        k != .walk && k != .elevator
+    }
+    private static let arrowhead = [V3(0.75, 0, 0), V3(-0.45, 0, -0.45), V3(-0.2, 0, 0), V3(-0.45, 0, 0.45)],
+                       floorArrow = [
+                           V3(0.3, 0, 0),
+                           V3(-0.18, 0, -0.2),
+                           V3(-0.08, 0, 0),
+                           V3(-0.18, 0, 0.2)
+                       ]
 
-    private mutating func arrows(_ pts: [V3], every m: Float, lift: Float, _ shape: [V3], minimum: Float, on walk: [Bool]?, _ colour: SIMD4<Float>) {
+    private mutating func arrows(
+        _ pts: [V3],
+        every m: Float,
+        lift: Float,
+        _ shape: [V3],
+        minimum: Float,
+        on walk: [Bool]?,
+        _ colour: SIMD4<Float>
+    ) {
         var run: Float = 0, next = m / 2
         for i in pts.indices.dropLast() {
             let a = pts[i], b = pts[i + 1], flat = hypot(b.x - a.x, b.z - a.z)
@@ -27,7 +44,8 @@ nonisolated struct StationWayMesh: Sendable {
             if let walk, !walk[i] { run += flat; next = max(next, run + m / 3); continue }
             let f = normalize(b - a), z = normalize(cross(f, V3(0, 1, 0))), y = cross(z, f)
             while next <= run + flat {
-                let o = a + (b - a) * ((next - run) / flat) + V3(0, lift, 0), p = shape.map { o + f * $0.x + y * $0.y + z * $0.z }
+                let o = a + (b - a) * ((next - run) / flat) + V3(0, lift, 0),
+                    p = shape.map { o + f * $0.x + y * $0.y + z * $0.z }
                 marks.triangle(p[0], p[1], p[2], colour); marks.triangle(p[0], p[2], p[3], colour)
                 next += m
             }
@@ -43,7 +61,11 @@ nonisolated struct StationWayMesh: Sendable {
     static func doorPaths(_ doors: [Door], plan: StationPlan) -> [[V3]] {
         guard let pts = plan.route?.points, let a = pts.first, let z = pts.last else { return [] }
         return doors.map { d in
-            let floor = plan.z(d.level), spot = plan.scene(d.spot, floor, lift: lift), inside = plan.scene(d.inside, floor, lift: 1.3), end = plan.scene(d.board ? z : a, lift: lift)
+            let floor = plan.z(d.level), spot = plan.scene(d.spot, floor, lift: lift), inside = plan.scene(
+                d.inside,
+                floor,
+                lift: 1.3
+            ), end = plan.scene(d.board ? z : a, lift: lift)
             let path = distance(end, spot) < 12 ? [end, spot, inside] : [spot, inside]
             return d.board ? path : path.reversed()
         }
@@ -54,7 +76,11 @@ nonisolated struct StationWayMesh: Sendable {
         guard let route = plan.route, !route.same else { return m }
         let paths = doorPaths(doors, plan: plan)
         if plan.firstPerson { m.floorLine(plan, paths, look); return m }
-        let pieces = route.steps.filter { $0.to > $0.from }.map { (pts: plan.points(of: $0).map { plan.scene($0, lift: lift) }, thin: isThin($0.kind), walk: $0.kind == .walk) }
+        let pieces = route.steps.filter { $0.to > $0.from }.map { (
+            pts: plan.points(of: $0).map { plan.scene($0, lift: lift) },
+            thin: isThin($0.kind),
+            walk: $0.kind == .walk
+        ) }
         for p in pieces {
             let r = p.thin ? thin : thick
             m.tube(p.pts, r, r * 1.55, look)
@@ -73,16 +99,26 @@ nonisolated struct StationWayMesh: Sendable {
             m.marks.cylinder(z - V3(0, 0.2, 0), radius: 0.8, height: 0.8, look.route)
         }
         var line: [V3] = [], walk: [Bool] = []
-        for p in pieces where p.pts.count > 1 { line += p.pts; walk += [Bool](repeating: p.walk, count: p.pts.count - 1) + [false] }
+        for p in pieces where p.pts.count > 1 { line += p.pts; walk += [Bool](
+            repeating: p.walk,
+            count: p.pts.count - 1
+        ) + [false] }
         m.arrows(line, every: arrowM, lift: thick * 1.12, arrowhead, minimum: 0.3, on: walk, look.onRoute)
         return m
     }
 
     private mutating func floorLine(_ plan: StationPlan, _ paths: [[V3]], _ look: StationLook) {
         guard let sw = plan.smooth else { return }
-        let line = sw.xy.indices.map { plan.scene(sw.xy[$0], plan.z(sw.level[$0]), lift: 0.03 + (sw.walk[$0] ? 0 : 0.22)) }
+        let line = sw.xy.indices
+            .map { plan.scene(sw.xy[$0], plan.z(sw.level[$0]), lift: 0.03 + (sw.walk[$0] ? 0 : 0.22)) }
         core.ribbon(line, 0.5, look.route)
-        for p in paths { for (a, b) in zip(p, p.dropFirst()) where hypot(b.x - a.x, b.z - a.z) > 0.1 { core.band(a, b, 0.5, lift: 0.03 - Self.lift, look.route) } }
+        for p in paths { for (a, b) in zip(p, p.dropFirst()) where hypot(b.x - a.x, b.z - a.z) > 0.1 { core.band(
+            a,
+            b,
+            0.5,
+            lift: 0.03 - Self.lift,
+            look.route
+        ) } }
         arrows(line, every: 4, lift: 0.02, Self.floorArrow, minimum: 0.05, on: nil, look.onRoute)
     }
 
@@ -90,7 +126,8 @@ nonisolated struct StationWayMesh: Sendable {
     static func active(_ plan: StationPlan, step i: Int, look: StationLook) -> StationWayMesh {
         var m = StationWayMesh()
         guard let route = plan.route, route.steps.indices.contains(i), !plan.firstPerson else { return m }
-        let s = route.steps[i], pts = plan.points(of: s).map { plan.scene($0, lift: lift) }, r = isThin(s.kind) && s.kind != .arrive ? thin * 1.2 : thick * 1.25
+        let s = route.steps[i], pts = plan.points(of: s).map { plan.scene($0, lift: lift) },
+            r = isThin(s.kind) && s.kind != .arrive ? thin * 1.2 : thick * 1.25
         m.rim.tube(pts, radius: r * 1.6, look.rim)
         m.core.tube(pts, radius: r, look.route)
         return m

@@ -17,21 +17,30 @@ final class MapWarmUp {
     static var isDue: Bool { UserDefaults.standard.string(forKey: key) != version }
 
     /// As sharp as the map itself, which MapLibre draws at the screen's own scale: it has that number written into its programs, and iOS keeps each by all it was made with.
-    static var scale: CGFloat { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.nativeScale }.max() ?? 3 }
+    static var scale: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.nativeScale }.max() ?? 3
+    }
 
     func run(_ style: MapStyle, round c: CLLocationCoordinate2D) async {
         // (its pictures fetch tiles nobody has asked for: not with little data to use)
         guard Self.isDue, let url = style.url, await !MapKeep.isDear() else { return }
         for zoom in Self.zooms {
             let size = CGSize(width: 200, height: 200)
-            let camera = MLNMapCamera(lookingAtCenter: c, altitude: MLNAltitudeForZoomLevel(zoom, 0, c.latitude, size), pitch: 0, heading: 0)
+            let camera = MLNMapCamera(
+                lookingAtCenter: c,
+                altitude: MLNAltitudeForZoomLevel(zoom, 0, c.latitude, size),
+                pitch: 0,
+                heading: 0
+            )
             let options = MLNMapSnapshotOptions(styleURL: url, camera: camera, size: size)
             options.scale = Self.scale
             options.showsLogo = false
             options.showsAttribution = false
             let s = MLNMapSnapshotter(options: options)
             shot = s
-            let done = await withCheckedContinuation { (go: CheckedContinuation<Bool, Never>) in s.start { picture, _ in go.resume(returning: picture != nil) } }
+            let done = await withCheckedContinuation { (go: CheckedContinuation<Bool, Never>) in s.start { picture, _ in
+                go.resume(returning: picture != nil)
+            } }
             guard done else { return } // (no network, or the app went to the background: next time)
         }
         shot = nil
@@ -39,12 +48,14 @@ final class MapWarmUp {
     }
 
     #if DEBUG
-    /// As on a new installation, for the meter.
-    static func forget() {
-        for k in [key, preparedKey] { UserDefaults.standard.removeObject(forKey: k) }
-        for d in [FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]] {
-            for f in (try? FileManager.default.subpathsOfDirectory(atPath: d.path)) ?? [] where f.hasSuffix("com.apple.metal") { try? FileManager.default.removeItem(at: d.appending(path: f)) }
+        /// As on a new installation, for the meter.
+        static func forget() {
+            for k in [key, preparedKey] { UserDefaults.standard.removeObject(forKey: k) }
+            for d in [FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]] {
+                for f in (try? FileManager.default.subpathsOfDirectory(atPath: d.path)) ?? []
+                    where f
+                    .hasSuffix("com.apple.metal") { try? FileManager.default.removeItem(at: d.appending(path: f)) }
+            }
         }
-    }
     #endif
 }

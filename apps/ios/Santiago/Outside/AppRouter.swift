@@ -53,12 +53,24 @@ final class AppRouter {
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
-            if let addon = link.addon { await openPage(link, of: addon, app, search, addons, outdoors) } else { await carryOut(link, app, search) }
+            if let addon = link.addon { await openPage(link, of: addon, app, search, addons, outdoors) }
+            else { await carryOut(
+                link,
+                app,
+                search
+            ) }
         }
     }
 
     /// A page of an add-on; while that is off, the add-ons with a word about which it takes.
-    private func openPage(_ link: AppLink, of addon: Addon, _ app: AppModel, _ search: SearchStore, _ addons: Addons, _ outdoors: Outdoors) async {
+    private func openPage(
+        _ link: AppLink,
+        of addon: Addon,
+        _ app: AppModel,
+        _ search: SearchStore,
+        _ addons: Addons,
+        _ outdoors: Outdoors
+    ) async {
         makeRoom(app, search)
         app.popToRoot()
         guard addons.isEnabled(addon) else {
@@ -79,8 +91,10 @@ final class AppRouter {
             let areas = outdoors.ski
             _ = await StartPosition.wait(3) { !areas.areas.isEmpty }
             guard !Task.isCancelled else { return }
-            guard areas.areas.isEmpty || areas.areas.contains(where: { $0.id == id }) else { return app.open(.explore(.skiDay)) }
-            if let day, day >= SwissTime.date(AppClock.now), let noon = SwissTime.moment(date: day, time: "12:00") { outdoors.skiDay(id)?.be(on: noon) }
+            guard areas.areas.isEmpty || areas.areas.contains(where: { $0.id == id })
+            else { return app.open(.explore(.skiDay)) }
+            if let day, day >= SwissTime.date(AppClock.now),
+               let noon = SwissTime.moment(date: day, time: "12:00") { outdoors.skiDay(id)?.be(on: noon) }
             app.open(.outdoor(.skiDay(id)))
         case .go, .share, .journey, .settings: break
         }
@@ -96,7 +110,9 @@ final class AppRouter {
     private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
         makeRoom(app, search)
         if case .journey(let url) = link { await app.journeys.open(link: url); return }
-        if case .settings(let page) = link { return app.openSettings(at: page == .language ? .language : page == .addons ? .addons : nil) }
+        if case .settings(let page) = link {
+            return app.openSettings(at: page == .language ? .language : page == .addons ? .addons : nil)
+        }
         app.popToRoot()
         if needsPosition(link, search), await !findPosition(app, search) { return }
         switch link {
@@ -105,12 +121,16 @@ final class AppRouter {
         case .go(.home): goTo(.home, app, search)
         case .go(.work): goTo(.work, app, search)
         case .go(.saved(let id)):
-            if let s = search.saved.list.first(where: { $0.id == id }) { leave(to: s, app, search) } else { search.flash(String(localized: "That place is no longer saved.")) }
+            if let s = search.saved.list.first(where: { $0.id == id }) { leave(to: s, app, search) }
+            else { search.flash(String(localized: "That place is no longer saved.")) }
         case .go(.journey(let id)):
             if id == OutsideJourney.followed { return openFollowed() }
-            if let s = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) { app.journeys.open(saved: s) } else { search.flash(String(localized: "That journey is no longer saved.")) }
+            if let s = app.journeys.saved.list(now: AppClock.now)
+                .first(where: { $0.id == id }) { app.journeys.open(saved: s) }
+            else { search.flash(String(localized: "That journey is no longer saved.")) }
         case .go(.recent(let id)):
-            if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
+            if !search
+                .openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
         case .go(.search(let q)):
             app.searching = true
             search.setQuery(q)
@@ -118,7 +138,8 @@ final class AppRouter {
         case .go(.board(let uic)):
             let pack = await (app.stops as? StopStore)?.load()?.pack
             guard !Task.isCancelled else { return }
-            if let stop = Int(uic).flatMap({ pack?.stop(uic: $0) }) { app.open(.departures(stop.place())) } else { search.flash(String(localized: "Santiago does not know this stop.")) }
+            if let stop = Int(uic).flatMap({ pack?.stop(uic: $0) }) { app.open(.departures(stop.place())) }
+            else { search.flash(String(localized: "Santiago does not know this stop.")) }
         case .go(.departures): await openNearest(app, search)
         }
     }
@@ -129,7 +150,9 @@ final class AppRouter {
     }
 
     /// The trip there from where you are, now, whatever was planned before.
-    private func leave(to s: SavedPlace, _ app: AppModel, _ search: SearchStore) { search.planFromHere(to: s.p.searchResult.appPlace) }
+    private func leave(to s: SavedPlace, _ app: AppModel, _ search: SearchStore) {
+        search.planFromHere(to: s.p.searchResult.appPlace)
+    }
 
     /// Waits a moment for a position of now: the last one may be from before the iPhone was locked. Without one it goes on with what is
     /// known, and a trip is planned again once there is one (`JourneyStore.positionCame`). False when the link is not wanted any more.
@@ -153,8 +176,24 @@ final class AppRouter {
         guard !Task.isCancelled else { return }
         if let stop {
             app.open(.departures(stop.place))
-            if isHere, app.location.isRough { search.flash(String(localized: "Precise location is off: the nearest stop may be another one.")) }
-            else if isHere, !app.location.isCurrent { search.flash(String(localized: "Where you are now is not known yet: the nearest stop may be another one.")) }
-        } else { search.flash(isHere ? String(localized: "No stop within 1 km of you.") : String(localized: "No stop within 1 km of the map’s centre.")) }
+            if isHere,
+               app.location
+                   .isRough
+            {
+                search.flash(String(localized: "Precise location is off: the nearest stop may be another one."))
+            } else if isHere,
+                      !app.location
+                          .isCurrent
+            {
+                search
+                    .flash(
+                        String(localized: "Where you are now is not known yet: the nearest stop may be another one.")
+                    )
+            }
+        } else {
+            search
+                .flash(isHere ? String(localized: "No stop within 1 km of you.") :
+                    String(localized: "No stop within 1 km of the map’s centre."))
+        }
     }
 }

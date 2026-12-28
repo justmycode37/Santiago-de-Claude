@@ -8,7 +8,12 @@ import kotlin.math.min
 import kotlin.math.sign
 
 /** What the finger on the bottom bar is doing right now. It can change until the finger lifts. */
-internal enum class BarDragAxis { Pending, Across, Up, Ignore }
+internal enum class BarDragAxis {
+    Pending,
+    Across,
+    Up,
+    Ignore,
+}
 
 /** Bar gesture distances in pixels (velocities in pixels per second) for one screen density. */
 @Immutable
@@ -41,8 +46,8 @@ private const val ACROSS_CONE = 1.75f
 private const val FLICK_MIN_PROGRESS = 0.15f
 
 /**
- * Finger travel with the touch slop taken out at first and handed back over the next [catchUp]
- * pixels: 0 at the slop, exactly [travel] from `slop + catchUp` on, continuous in between.
+ * Finger travel with the touch slop taken out at first and handed back over the next [catchUp] pixels: 0 at the slop,
+ * exactly [travel] from `slop + catchUp` on, continuous in between.
  */
 internal fun absorbDragSlop(travel: Float, slop: Float, catchUp: Float): Float {
     val distance = abs(travel)
@@ -52,24 +57,26 @@ internal fun absorbDragSlop(travel: Float, slop: Float, catchUp: Float): Float {
 }
 
 /** Release rule for a Map layers pull: a real flick wins, otherwise the nearer end does. */
-internal fun barPullOpens(progress: Float, upwardVelocity: Float, flickVelocity: Float): Boolean = when {
-    upwardVelocity >= flickVelocity && progress >= FLICK_MIN_PROGRESS -> true
-    upwardVelocity <= -flickVelocity && progress <= 1f - FLICK_MIN_PROGRESS -> false
-    else -> progress >= 0.5f
-}
+internal fun barPullOpens(progress: Float, upwardVelocity: Float, flickVelocity: Float): Boolean =
+    when {
+        upwardVelocity >= flickVelocity && progress >= FLICK_MIN_PROGRESS -> true
+        upwardVelocity <= -flickVelocity && progress <= 1f - FLICK_MIN_PROGRESS -> false
+        else -> progress >= 0.5f
+    }
 
 /** How far the finger pushed outward past an end tab, not counting where it already was at [originX]. */
-internal fun barOutwardOvershoot(overshoot: Float, originOvershoot: Float): Float = when {
-    originOvershoot < 0f -> min(0f, overshoot - originOvershoot)
-    originOvershoot > 0f -> max(0f, overshoot - originOvershoot)
-    else -> overshoot
-}
+internal fun barOutwardOvershoot(overshoot: Float, originOvershoot: Float): Float =
+    when {
+        originOvershoot < 0f -> min(0f, overshoot - originOvershoot)
+        originOvershoot > 0f -> max(0f, overshoot - originOvershoot)
+        else -> overshoot
+    }
 
 /**
- * Follows one finger on the bar and says whether it is dragging along the bar or pulling
- * Map layers up. Nothing is latched: a drag that reaches Maps from either side and turns upward
- * becomes a pull, and a pull that is still short can become a drag again. Direction is read from
- * a short leash trailing the finger, so jitter and earlier travel don't count.
+ * Follows one finger on the bar and says whether it is dragging along the bar or pulling Map layers up. Nothing is
+ * latched: a drag that reaches Maps from either side and turns upward becomes a pull, and a pull that is still short
+ * can become a drag again. Direction is read from a short leash trailing the finger, so jitter and earlier travel don't
+ * count.
  *
  * An outer tab alone never starts a pull; the finger has to travel along the bar into Maps.
  */
@@ -83,6 +90,7 @@ internal class BarGestureTracker(
     val startTab: MapBarTab = barTargetTab(barDragPosition(downX, barWidth, rtl))
     var axis = BarDragAxis.Pending
         private set
+
     var held = false
         private set
 
@@ -93,8 +101,10 @@ internal class BarGestureTracker(
     /** Where the current axis took hold, and how much of the travel from there was spent deciding. */
     var originX = downX
         private set
+
     var originY = downY
         private set
+
     var originSlop = 0f
         private set
 
@@ -113,8 +123,7 @@ internal class BarGestureTracker(
     }
 
     /** After a hold, whether the finger is up far enough for the pull itself to mean "open". */
-    fun heldPullOpens(y: Float): Boolean =
-        held && axis == BarDragAxis.Up && downY - y >= metrics.pullRange * 0.5f
+    fun heldPullOpens(y: Float): Boolean = held && axis == BarDragAxis.Up && downY - y >= metrics.pullRange * 0.5f
 
     fun moveTo(x: Float, y: Float, panelShowing: Boolean): BarDragAxis {
         val dx = x - downX
@@ -129,8 +138,13 @@ internal class BarGestureTracker(
             axis == BarDragAxis.Pending -> decide(dx, dy)
             else -> reconsider(x, y, dx, dy, panelShowing)
         }
-        if (axis == BarDragAxis.Ignore && before == BarDragAxis.Pending && panelShowing &&
-            !held && startTab == MapBarTab.Maps && dy > 0f
+        if (
+            axis == BarDragAxis.Ignore &&
+                before == BarDragAxis.Pending &&
+                panelShowing &&
+                !held &&
+                startTab == MapBarTab.Maps &&
+                dy > 0f
         ) {
             // An open panel can be pushed back down from the tab it came out of.
             pullFrom(downY, min(dy, metrics.slop))
@@ -161,7 +175,9 @@ internal class BarGestureTracker(
         val alongY = y - leashY
         val decided = hypot(alongX, alongY) >= metrics.turnTravel
         if (axis == BarDragAxis.Up) {
-            if (!held && decided && abs(originY - y) <= metrics.pullUnlock && abs(alongX) >= abs(alongY) * ACROSS_CONE) {
+            if (
+                !held && decided && abs(originY - y) <= metrics.pullUnlock && abs(alongX) >= abs(alongY) * ACROSS_CONE
+            ) {
                 dragFrom(x, 0f)
             }
             return
@@ -210,8 +226,8 @@ internal class BarGestureTracker(
 }
 
 /**
- * Turns finger height into panel progress for one pull. It starts from [baseProgress], wherever the
- * panel was when the finger took hold, so grabbing it mid-flight continues from there.
+ * Turns finger height into panel progress for one pull. It starts from [baseProgress], wherever the panel was when the
+ * finger took hold, so grabbing it mid-flight continues from there.
  */
 internal class BarPull(
     val baseProgress: Float,

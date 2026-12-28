@@ -15,8 +15,8 @@ import org.robolectric.annotation.Implements
 /**
  * The real [GlassRenderer] pass (capture, blur, composite, save and restore, nothing faked) on a recording GL context
  * that starts from a state far from every default:
- * - Framebuffer (both draw and read) and viewport are restored to MapLibre's values, and untracked samplers on units
- *   0 and 1 are reset to 0.
+ * - Framebuffer (both draw and read) and viewport are restored to MapLibre's values, and untracked samplers on units 0
+ *   and 1 are reset to 0.
  * - Untracked states the renderer must not touch (polygon offset, scissor box, stencil/depth func, buffers, units >= 2)
  *   are left alone.
  * - A steady frame issues only the two queries it actually needs (`GL_VIEWPORT` and `GL_DRAW_FRAMEBUFFER_BINDING`).
@@ -32,19 +32,25 @@ class GlassGlStateTest {
     private val drawn = ArrayList<Long>()
     private var failures = 0
 
-    private fun renderer() = GlassRenderer(
-        regions = { listOf(pill, card) },
-        onLive = {},
-        onDrawn = { drawn += it },
-        onFailure = { failures++ },
-    ).also { it.contextCreated() }
+    private fun renderer() =
+        GlassRenderer(
+                regions = { listOf(pill, card) },
+                onLive = {},
+                onDrawn = { drawn += it },
+                onFailure = { failures++ },
+            )
+            .also { it.contextCreated() }
 
     /** Keys the pass must restore/reset or leave untouched (MapLibre's `setDirtyState()` handles the rest). */
     private fun assertRestored(before: Map<String, Int>, after: Map<String, Int>, why: String) {
         val drawFb = before.getValue("drawFramebuffer")
         assertEquals("$why: drawFramebuffer", drawFb, after.getValue("drawFramebuffer"))
         assertEquals("$why: readFramebuffer", drawFb, after.getValue("readFramebuffer"))
-        for (k in 0 until 4) assertEquals("$why: viewport$k", before.getValue("viewport$k"), after.getValue("viewport$k"))
+        for (k in 0 until 4) assertEquals(
+            "$why: viewport$k",
+            before.getValue("viewport$k"),
+            after.getValue("viewport$k"),
+        )
         assertEquals("$why: sampler0", 0, after.getValue("sampler0"))
         assertEquals("$why: sampler1", 0, after.getValue("sampler1"))
         // Untracked by MapLibre: must remain completely untouched.
@@ -64,7 +70,8 @@ class GlassGlStateTest {
         assertRestored(before, RecordingGl.snapshot(), why)
     }
 
-    @Test fun everyRequiredValueIsRestoredAndPassSetsItsOwnDrawState() {
+    @Test
+    fun everyRequiredValueIsRestoredAndPassSetsItsOwnDrawState() {
         for (flags in FlagPattern.entries) for (multisampled in listOf(false, true)) {
             val why = "$flags multisampled=$multisampled"
             RecordingGl.reset(flags, multisampled)
@@ -110,7 +117,8 @@ class GlassGlStateTest {
         assertEquals(0, failures)
     }
 
-    @Test fun aSteadyFrameAsksOnlyForViewportAndDrawFramebuffer() {
+    @Test
+    fun aSteadyFrameAsksOnlyForViewportAndDrawFramebuffer() {
         RecordingGl.reset(FlagPattern.ON, false)
         val renderer = renderer()
         renderer.render(MapLayerFrame())
@@ -122,7 +130,8 @@ class GlassGlStateTest {
         )
     }
 
-    @Test fun aRefusedCopyRestores() {
+    @Test
+    fun aRefusedCopyRestores() {
         RecordingGl.reset(FlagPattern.MIXED, true)
         RecordingGl.onBlit = { RecordingGl.errors += GLES20.GL_INVALID_OPERATION }
         frame(renderer(), "refused copy")
@@ -130,7 +139,8 @@ class GlassGlStateTest {
         assertEquals(0, RecordingGl.draws)
     }
 
-    @Test fun aTargetThatCannotBeMadeRestores() {
+    @Test
+    fun aTargetThatCannotBeMadeRestores() {
         RecordingGl.reset(FlagPattern.MIXED, false)
         RecordingGl.framebufferStatus = 0
         frame(renderer(), "no framebuffer")
@@ -138,7 +148,8 @@ class GlassGlStateTest {
         assertEquals(1, failures)
     }
 
-    @Test fun aGlErrorWhileDrawingRestores() {
+    @Test
+    fun aGlErrorWhileDrawingRestores() {
         RecordingGl.reset(FlagPattern.OFF, false)
         RecordingGl.onDraw = { RecordingGl.errors += GLES20.GL_INVALID_VALUE }
         frame(renderer(), "GL error")
@@ -146,7 +157,8 @@ class GlassGlStateTest {
         assertEquals(1, failures)
     }
 
-    @Test fun anExceptionWhileDrawingRestores() {
+    @Test
+    fun anExceptionWhileDrawingRestores() {
         RecordingGl.reset(FlagPattern.OFF, false)
         val renderer = renderer()
         renderer.render(MapLayerFrame())
@@ -156,17 +168,20 @@ class GlassGlStateTest {
         assertEquals(1, failures)
     }
 
-    @Test fun replayReuseSkipsOffscreenPassesAndPreservesCleanRegionsOnPartialRecapture() {
+    @Test
+    fun replayReuseSkipsOffscreenPassesAndPreservesCleanRegionsOnPartialRecapture() {
         val topPill = GlassRegion(24f, 40f, 360f, 46f * dp, 23f * dp, dp, GlassKind.PILL)
         val lowBar = GlassRegion(24f, 2100f, 1032f, 60f * dp, 30f * dp, dp, GlassKind.BAR)
         var regions = listOf(topPill, lowBar)
         RecordingGl.reset(FlagPattern.ON, false)
-        val renderer = GlassRenderer(
-            regions = { regions },
-            onLive = {},
-            onDrawn = { drawn += it },
-            onFailure = { failures++ },
-        ).also { it.contextCreated() }
+        val renderer =
+            GlassRenderer(
+                    regions = { regions },
+                    onLive = {},
+                    onDrawn = { drawn += it },
+                    onFailure = { failures++ },
+                )
+                .also { it.contextCreated() }
 
         // Frame 1 (copy 1): full capture + blur + composite.
         renderer.hintReplay(copy = 1, markersMoved = true) { _, _, _, _ -> false }
@@ -184,7 +199,11 @@ class GlassGlStateTest {
         RecordingGl.invalidations.clear()
         RecordingGl.drawFramebuffers.clear()
         RecordingGl.onDraw = {
-            assertEquals("scissor disabled even when capture skipped", 0, RecordingGl.snapshot().getValue("enable${GLES20.GL_SCISSOR_TEST}"))
+            assertEquals(
+                "scissor disabled even when capture skipped",
+                0,
+                RecordingGl.snapshot().getValue("enable${GLES20.GL_SCISSOR_TEST}"),
+            )
         }
         renderer.hintReplay(copy = 1, markersMoved = false)
         frame(renderer, "replay clean")
@@ -193,7 +212,8 @@ class GlassGlStateTest {
         assertEquals("clean replay draws only to mapFramebuffer (7)", setOf(7), RecordingGl.drawFramebuffers.toSet())
         assertTrue("clean replay skips blur draws", RecordingGl.draws < fullDraws)
 
-        // Frame 3 (copy 1, marker touches only lowBar at GL y < 400): 1 blit, fewer draws, NO invalidation of capture or frost!
+        // Frame 3 (copy 1, marker touches only lowBar at GL y < 400): 1 blit, fewer draws, NO invalidation of capture
+        // or frost!
         RecordingGl.onDraw = {}
         RecordingGl.blits = 0
         RecordingGl.draws = 0
@@ -220,14 +240,23 @@ class GlassGlStateTest {
 }
 
 /** Which of the map's flags are on before the pass, so that each one is seen both ways. */
-internal enum class FlagPattern { ON, OFF, MIXED }
+internal enum class FlagPattern {
+    ON,
+    OFF,
+    MIXED,
+}
 
 /** A GL context reduced to what a pass can leave behind: every value by name, plus what it asked for. */
 internal object RecordingGl {
-    private val CAPABILITIES = intArrayOf(
-        GLES20.GL_SCISSOR_TEST, GLES20.GL_DEPTH_TEST, GLES20.GL_STENCIL_TEST, GLES20.GL_BLEND,
-        GLES20.GL_CULL_FACE, GLES20.GL_POLYGON_OFFSET_FILL,
-    )
+    private val CAPABILITIES =
+        intArrayOf(
+            GLES20.GL_SCISSOR_TEST,
+            GLES20.GL_DEPTH_TEST,
+            GLES20.GL_STENCIL_TEST,
+            GLES20.GL_BLEND,
+            GLES20.GL_CULL_FACE,
+            GLES20.GL_POLYGON_OFFSET_FILL,
+        )
 
     private val state = HashMap<String, Int>()
     val queries = ArrayList<Int>()
@@ -246,8 +275,15 @@ internal object RecordingGl {
 
     fun reset(flags: FlagPattern, multisampled: Boolean) {
         this.multisampled = multisampled
-        queries.clear(); outside.clear(); errors.clear(); invalidations.clear(); drawFramebuffers.clear()
-        draws = 0; blits = 0; onDraw = {}; onBlit = {}
+        queries.clear()
+        outside.clear()
+        errors.clear()
+        invalidations.clear()
+        drawFramebuffers.clear()
+        draws = 0
+        blits = 0
+        onDraw = {}
+        onBlit = {}
         framebufferStatus = GLES20.GL_FRAMEBUFFER_COMPLETE
         state.clear()
         fun on(k: Int) = if (flags == FlagPattern.ON || (flags == FlagPattern.MIXED && k % 2 == 0)) 1 else 0
@@ -273,7 +309,9 @@ internal object RecordingGl {
         }
     }
 
-    /** Scrambles every GL state outside framebuffer and viewport, simulating an arbitrary caller before a steady frame. */
+    /**
+     * Scrambles every GL state outside framebuffer and viewport, simulating an arbitrary caller before a steady frame.
+     */
     fun scrambleCallerState(flags: FlagPattern) {
         fun on(k: Int) = if (flags == FlagPattern.ON || (flags == FlagPattern.MIXED && k % 2 == 0)) 1 else 0
         for (k in 0 until 4) state["colorMask$k"] = on(k + 1)
@@ -322,32 +360,36 @@ internal object RecordingGl {
 
     fun integers(name: Int, out: IntArray, offset: Int) {
         queries += name
-        val value = when (name) {
-            GLES20.GL_VIEWPORT -> {
-                for (k in 0 until 4) out[offset + k] = state.getValue("viewport$k")
-                return
+        val value =
+            when (name) {
+                GLES20.GL_VIEWPORT -> {
+                    for (k in 0 until 4) out[offset + k] = state.getValue("viewport$k")
+                    return
+                }
+                // what the framebuffer is, asked once per framebuffer and size
+                GLES20.GL_SAMPLE_BUFFERS -> if (multisampled) 1 else 0
+                GLES20.GL_RED_BITS,
+                GLES20.GL_GREEN_BITS,
+                GLES20.GL_BLUE_BITS,
+                GLES20.GL_ALPHA_BITS -> 8
+                GLES30.GL_DRAW_FRAMEBUFFER_BINDING -> state.getValue("drawFramebuffer")
+                GLES30.GL_READ_FRAMEBUFFER_BINDING -> state.getValue("readFramebuffer")
+                GLES20.GL_BLEND_SRC_RGB -> state.getValue("blendSourceRgb")
+                GLES20.GL_BLEND_DST_RGB -> state.getValue("blendTargetRgb")
+                GLES20.GL_BLEND_SRC_ALPHA -> state.getValue("blendSourceAlpha")
+                GLES20.GL_BLEND_DST_ALPHA -> state.getValue("blendTargetAlpha")
+                GLES20.GL_BLEND_EQUATION_RGB -> state.getValue("blendEquationRgb")
+                GLES20.GL_BLEND_EQUATION_ALPHA -> state.getValue("blendEquationAlpha")
+                GLES20.GL_CURRENT_PROGRAM -> state.getValue("program")
+                GLES30.GL_VERTEX_ARRAY_BINDING -> state.getValue("vertexArray")
+                GLES20.GL_ACTIVE_TEXTURE -> state.getValue("activeTexture")
+                GLES20.GL_TEXTURE_BINDING_2D -> state["texture${unit()}"] ?: 0
+                GLES30.GL_SAMPLER_BINDING -> state["sampler${unit()}"] ?: 0
+                else -> {
+                    outside += "glGetIntegerv(0x${Integer.toHexString(name)})"
+                    0
+                }
             }
-            // what the framebuffer is, asked once per framebuffer and size
-            GLES20.GL_SAMPLE_BUFFERS -> if (multisampled) 1 else 0
-            GLES20.GL_RED_BITS, GLES20.GL_GREEN_BITS, GLES20.GL_BLUE_BITS, GLES20.GL_ALPHA_BITS -> 8
-            GLES30.GL_DRAW_FRAMEBUFFER_BINDING -> state.getValue("drawFramebuffer")
-            GLES30.GL_READ_FRAMEBUFFER_BINDING -> state.getValue("readFramebuffer")
-            GLES20.GL_BLEND_SRC_RGB -> state.getValue("blendSourceRgb")
-            GLES20.GL_BLEND_DST_RGB -> state.getValue("blendTargetRgb")
-            GLES20.GL_BLEND_SRC_ALPHA -> state.getValue("blendSourceAlpha")
-            GLES20.GL_BLEND_DST_ALPHA -> state.getValue("blendTargetAlpha")
-            GLES20.GL_BLEND_EQUATION_RGB -> state.getValue("blendEquationRgb")
-            GLES20.GL_BLEND_EQUATION_ALPHA -> state.getValue("blendEquationAlpha")
-            GLES20.GL_CURRENT_PROGRAM -> state.getValue("program")
-            GLES30.GL_VERTEX_ARRAY_BINDING -> state.getValue("vertexArray")
-            GLES20.GL_ACTIVE_TEXTURE -> state.getValue("activeTexture")
-            GLES20.GL_TEXTURE_BINDING_2D -> state["texture${unit()}"] ?: 0
-            GLES30.GL_SAMPLER_BINDING -> state["sampler${unit()}"] ?: 0
-            else -> {
-                outside += "glGetIntegerv(0x${Integer.toHexString(name)})"
-                0
-            }
-        }
         out[offset] = value
     }
 
@@ -369,33 +411,38 @@ internal object RecordingGl {
 @Implements(GLES20::class)
 class ShadowGlassGles20 {
     companion object {
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGetIntegerv(name: Int, out: IntArray, offset: Int) {
             RecordingGl.integers(name, out, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGetBooleanv(name: Int, out: BooleanArray, offset: Int) {
             RecordingGl.booleans(name, out, offset)
         }
 
-        @JvmStatic @Implementation
-        fun glIsEnabled(capability: Int): Boolean = RecordingGl.isEnabled(capability)
+        @JvmStatic @Implementation fun glIsEnabled(capability: Int): Boolean = RecordingGl.isEnabled(capability)
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGetError(): Int = if (RecordingGl.errors.isEmpty()) 0 else RecordingGl.errors.removeAt(0)
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glEnable(capability: Int) {
             RecordingGl.set("enable$capability", 1)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDisable(capability: Int) {
             RecordingGl.set("enable$capability", 0)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glColorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) {
             RecordingGl.flag("colorMask0", red)
             RecordingGl.flag("colorMask1", green)
@@ -403,12 +450,14 @@ class ShadowGlassGles20 {
             RecordingGl.flag("colorMask3", alpha)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDepthMask(flag: Boolean) {
             RecordingGl.flag("depthMask", flag)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glViewport(x: Int, y: Int, width: Int, height: Int) {
             RecordingGl.set("viewport0", x)
             RecordingGl.set("viewport1", y)
@@ -416,40 +465,48 @@ class ShadowGlassGles20 {
             RecordingGl.set("viewport3", height)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindFramebuffer(target: Int, framebuffer: Int) {
             if (target != GLES30.GL_READ_FRAMEBUFFER) RecordingGl.set("drawFramebuffer", framebuffer)
             if (target != GLES30.GL_DRAW_FRAMEBUFFER) RecordingGl.set("readFramebuffer", framebuffer)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glActiveTexture(unit: Int) {
             RecordingGl.set("activeTexture", unit)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindTexture(target: Int, texture: Int) {
-            if (target == GLES20.GL_TEXTURE_2D) RecordingGl.bindTexture(texture) else RecordingGl.outside += "glBindTexture"
+            if (target == GLES20.GL_TEXTURE_2D) RecordingGl.bindTexture(texture)
+            else RecordingGl.outside += "glBindTexture"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glUseProgram(program: Int) {
             RecordingGl.set("program", program)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlendEquation(mode: Int) {
             RecordingGl.set("blendEquationRgb", mode)
             RecordingGl.set("blendEquationAlpha", mode)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlendEquationSeparate(rgb: Int, alpha: Int) {
             RecordingGl.set("blendEquationRgb", rgb)
             RecordingGl.set("blendEquationAlpha", alpha)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlendFuncSeparate(sourceRgb: Int, targetRgb: Int, sourceAlpha: Int, targetAlpha: Int) {
             RecordingGl.set("blendSourceRgb", sourceRgb)
             RecordingGl.set("blendTargetRgb", targetRgb)
@@ -457,150 +514,174 @@ class ShadowGlassGles20 {
             RecordingGl.set("blendTargetAlpha", targetAlpha)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDrawArrays(mode: Int, first: Int, count: Int) {
             RecordingGl.draws++
             RecordingGl.drawFramebuffers += RecordingGl.snapshot().getValue("drawFramebuffer")
             RecordingGl.onDraw()
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGenTextures(count: Int, out: IntArray, offset: Int) {
             RecordingGl.newNames(count, out, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGenFramebuffers(count: Int, out: IntArray, offset: Int) {
             RecordingGl.newNames(count, out, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDeleteTextures(count: Int, names: IntArray, offset: Int) {
             RecordingGl.unbind(listOf("texture"), count, names, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDeleteFramebuffers(count: Int, names: IntArray, offset: Int) {
             RecordingGl.unbind(listOf("drawFramebuffer", "readFramebuffer"), count, names, offset)
         }
 
-        @JvmStatic @Implementation
-        fun glCheckFramebufferStatus(target: Int): Int = RecordingGl.framebufferStatus
+        @JvmStatic @Implementation fun glCheckFramebufferStatus(target: Int): Int = RecordingGl.framebufferStatus
 
-        @JvmStatic @Implementation
-        fun glCreateShader(type: Int): Int = RecordingGl.newName()
+        @JvmStatic @Implementation fun glCreateShader(type: Int): Int = RecordingGl.newName()
 
-        @JvmStatic @Implementation
-        fun glCreateProgram(): Int = RecordingGl.newName()
+        @JvmStatic @Implementation fun glCreateProgram(): Int = RecordingGl.newName()
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGetShaderiv(shader: Int, name: Int, out: IntArray, offset: Int) {
             out[offset] = 1
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGetProgramiv(program: Int, name: Int, out: IntArray, offset: Int) {
             out[offset] = 1
         }
 
         // State that GlassGlState does not keep: the pass must leave these alone.
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glScissor(x: Int, y: Int, width: Int, height: Int) {
             RecordingGl.outside += "glScissor"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glClear(mask: Int) {
             RecordingGl.outside += "glClear"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glClearColor(red: Float, green: Float, blue: Float, alpha: Float) {
             RecordingGl.outside += "glClearColor"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glClearDepthf(depth: Float) {
             RecordingGl.outside += "glClearDepthf"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glClearStencil(value: Int) {
             RecordingGl.outside += "glClearStencil"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDepthFunc(function: Int) {
             RecordingGl.outside += "glDepthFunc"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDepthRangef(near: Float, far: Float) {
             RecordingGl.outside += "glDepthRangef"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilFunc(function: Int, reference: Int, mask: Int) {
             RecordingGl.outside += "glStencilFunc"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilFuncSeparate(face: Int, function: Int, reference: Int, mask: Int) {
             RecordingGl.outside += "glStencilFuncSeparate"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilMask(mask: Int) {
             RecordingGl.outside += "glStencilMask"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilMaskSeparate(face: Int, mask: Int) {
             RecordingGl.outside += "glStencilMaskSeparate"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilOp(fail: Int, depthFail: Int, pass: Int) {
             RecordingGl.outside += "glStencilOp"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glStencilOpSeparate(face: Int, fail: Int, depthFail: Int, pass: Int) {
             RecordingGl.outside += "glStencilOpSeparate"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlendColor(red: Float, green: Float, blue: Float, alpha: Float) {
             RecordingGl.outside += "glBlendColor"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlendFunc(source: Int, target: Int) {
             RecordingGl.outside += "glBlendFunc"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glCullFace(mode: Int) {
             RecordingGl.outside += "glCullFace"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glFrontFace(mode: Int) {
             RecordingGl.outside += "glFrontFace"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glPolygonOffset(factor: Float, units: Float) {
             RecordingGl.outside += "glPolygonOffset"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindBuffer(target: Int, buffer: Int) {
             RecordingGl.outside += "glBindBuffer"
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindRenderbuffer(target: Int, renderbuffer: Int) {
             RecordingGl.outside += "glBindRenderbuffer"
         }
@@ -610,47 +691,62 @@ class ShadowGlassGles20 {
 @Implements(GLES30::class)
 class ShadowGlassGles30 {
     companion object {
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindVertexArray(vertexArray: Int) {
             RecordingGl.set("vertexArray", vertexArray)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBindSampler(unit: Int, sampler: Int) {
             RecordingGl.set("sampler$unit", sampler)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGenVertexArrays(count: Int, out: IntArray, offset: Int) {
             RecordingGl.newNames(count, out, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glGenSamplers(count: Int, out: IntArray, offset: Int) {
             RecordingGl.newNames(count, out, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDeleteVertexArrays(count: Int, names: IntArray, offset: Int) {
             RecordingGl.unbind(listOf("vertexArray"), count, names, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glDeleteSamplers(count: Int, names: IntArray, offset: Int) {
             RecordingGl.unbind(listOf("sampler"), count, names, offset)
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glBlitFramebuffer(
-            sourceX0: Int, sourceY0: Int, sourceX1: Int, sourceY1: Int,
-            targetX0: Int, targetY0: Int, targetX1: Int, targetY1: Int,
-            mask: Int, filter: Int,
+            sourceX0: Int,
+            sourceY0: Int,
+            sourceX1: Int,
+            sourceY1: Int,
+            targetX0: Int,
+            targetY0: Int,
+            targetX1: Int,
+            targetY1: Int,
+            mask: Int,
+            filter: Int,
         ) {
             RecordingGl.blits++
             RecordingGl.onBlit()
         }
 
-        @JvmStatic @Implementation
+        @JvmStatic
+        @Implementation
         fun glInvalidateFramebuffer(target: Int, numAttachments: Int, attachments: IntArray, offset: Int) {
             val key = if (target == GLES30.GL_READ_FRAMEBUFFER) "readFramebuffer" else "drawFramebuffer"
             RecordingGl.invalidations += RecordingGl.snapshot().getValue(key)

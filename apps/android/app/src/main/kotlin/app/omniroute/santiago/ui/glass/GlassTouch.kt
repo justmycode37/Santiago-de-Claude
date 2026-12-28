@@ -12,9 +12,9 @@ import app.omniroute.santiago.rendering.glass.GlassKind
  * Hands [entry] its look, with where a finger bends the glass and how strongly. [focus] is a point of the surface as
  * drawn (0..1 from its physical left and top) and [pressure] its strength (0..1, null: the plain press).
  *
- * [refresh] reads them, so whoever calls it in an observed block hears of the next change and needs neither
- * composition nor a frame loop. Without strength the focus is not even read: a finger that bends nothing wakes nobody,
- * and the last point stays, so that a bulge fades out where it was. Main thread only.
+ * [refresh] reads them, so whoever calls it in an observed block hears of the next change and needs neither composition
+ * nor a frame loop. Without strength the focus is not even read: a finger that bends nothing wakes nobody, and the last
+ * point stays, so that a bulge fades out where it was. Main thread only.
  */
 internal class GlassTouch(
     val entry: GlassEntry,

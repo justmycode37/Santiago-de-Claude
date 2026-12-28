@@ -18,8 +18,10 @@ import app.omniroute.santiago.ui.glass.boxInRoot
 internal class MapGlass(val registry: GlassRegistry, val root: Any) {
     var bounds = GlassBounds.NONE
         private set
+
     var screen = GlassBounds.NONE
         private set
+
     /** The look the map draws the surfaces in: the glass tone and the user's tuning. */
     var style = GlassStyle.LIVE
         private set
@@ -84,8 +86,15 @@ internal class MapGlass(val registry: GlassRegistry, val root: Any) {
         return specs
     }
 
-    private fun specOf(entry: GlassEntry) = GlassSpec(
-        entry.id, entry.kind, GlassBounds(entry.left, entry.top, entry.right, entry.bottom),
-        entry.radius, entry.density, entry.press, focusX = entry.focusX, focusY = entry.focusY,
-    )
+    private fun specOf(entry: GlassEntry) =
+        GlassSpec(
+            entry.id,
+            entry.kind,
+            GlassBounds(entry.left, entry.top, entry.right, entry.bottom),
+            entry.radius,
+            entry.density,
+            entry.press,
+            focusX = entry.focusX,
+            focusY = entry.focusY,
+        )
 }

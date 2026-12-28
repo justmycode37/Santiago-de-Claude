@@ -36,7 +36,8 @@ final class TimetableTests: XCTestCase {
         field.tap()
         field.typeText("Zürich HB")
         // (of the list the search found: the page under it has one of that name as well)
-        let row = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB' AND label CONTAINS 'Train'")).firstMatch
+        let row = app.collectionViews.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB' AND label CONTAINS 'Train'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(says("Zürich HB"))
@@ -49,9 +50,13 @@ final class TimetableTests: XCTestCase {
 
     @MainActor func testASavedPlaceIsOneTapAndASwipeGoesBack() {
         opened()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work' AND label CONTAINS 'Bundesplatz'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work' AND label CONTAINS 'Bundesplatz'")).firstMatch
+            .tap()
         XCTAssertTrue(says("Bundesplatz 3"))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(
+            forDuration: 0.05,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6))
+        )
         XCTAssertTrue(app.buttons["Choose where the trip starts"].waitForExistence(timeout: 10))
     }
 }

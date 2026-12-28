@@ -13,7 +13,8 @@ class SearchContextTest {
     private val thun = coordinatePlace(coord(46.75, 7.63), "Thun")
     private val gps = coord(46.9475, 7.4443)
 
-    @Test fun whereToMeasuresFromSelectedStartWhileItIsOnScreen() {
+    @Test
+    fun whereToMeasuresFromSelectedStartWhileItIsOnScreen() {
         assertEquals(station.pos, searchOrigin(center, view, gps, station, true))
         assertEquals(gps, searchOrigin(center, view, gps, station, false))
         assertEquals(gps, searchOrigin(center, view, gps, thun, true))
@@ -23,7 +24,8 @@ class SearchContextTest {
         assertEquals(center, searchOrigin(center, null, thun.pos, null, false))
     }
 
-    @Test fun pendingSuggestionMatchesNameAddressAndAreaWithoutReplayingAnOutage() {
+    @Test
+    fun pendingSuggestionMatchesNameAddressAndAreaWithoutReplayingAnOutage() {
         val old = SearchResults(listOf(station, market, thun), offline = true, swisstopo = true)
         val partial = requireNotNull(old.narrowed("kr 8 ber", view))
         assertEquals(listOf(market), partial.items)

@@ -19,8 +19,8 @@ import androidx.compose.ui.layout.positionInRoot
 private const val BOTTOM_SHEET_WIDTH = 0.6f
 
 /**
- * How much (0..1) of a scrim at the bottom of the window to show for a [sheet], given from the scrim's own top left.
- * It grows with the part of the scrim that the sheet has reached. A side pane beside the bar needs none.
+ * How much (0..1) of a scrim at the bottom of the window to show for a [sheet], given from the scrim's own top left. It
+ * grows with the part of the scrim that the sheet has reached. A side pane beside the bar needs none.
  */
 internal fun sheetScrimShare(sheet: Rect, scrim: Size): Float =
     if (scrim.height <= 0f || sheet.width < scrim.width * BOTTOM_SHEET_WIDTH) 0f
@@ -34,8 +34,7 @@ internal fun sheetScrimShare(sheet: Rect, scrim: Size): Float =
 internal fun Modifier.onSheetOnly(bounds: () -> Rect?): Modifier {
     var origin by remember { mutableStateOf(Offset.Zero) }
     fun sheet(): Rect? = bounds()?.translate(-origin)
-    return this
-        .onPlaced { origin = it.positionInRoot() }
+    return this.onPlaced { origin = it.positionInRoot() }
         .graphicsLayer { alpha = sheet()?.let { sheetScrimShare(it, size) } ?: 0f }
         .drawWithContent {
             val top = sheet()?.top ?: return@drawWithContent

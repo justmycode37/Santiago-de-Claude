@@ -59,8 +59,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class LiquidGlassPreferenceUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -128,9 +127,10 @@ class LiquidGlassPreferenceUiTest {
         toggle.assert(isToggleable()).assertIsOff()
         ui.onNodeWithText("Liquid Glass", useUnmergedTree = true).assertIsDisplayed()
         ui.onNodeWithText(
-            "Experimental translucent glass look for map controls and panels.",
-            useUnmergedTree = true,
-        ).assertIsDisplayed()
+                "Experimental translucent glass look for map controls and panels.",
+                useUnmergedTree = true,
+            )
+            .assertIsDisplayed()
 
         toggle.performClick()
         ui.waitForIdle()
@@ -148,10 +148,11 @@ class LiquidGlassPreferenceUiTest {
     @Test
     fun highContrastSuppressesEffectiveLocalWithoutLosingSavedPreference() {
         val activity = host.get()
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(true)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(true)
+            }
         SystemSettings.Secure.putInt(activity.contentResolver, "high_text_contrast_enabled", 1)
         assertTrue(readSystemHighContrast(activity))
 
@@ -245,7 +246,10 @@ class LiquidGlassPreferenceUiTest {
             assertEquals(value, value.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
             repeat(layout.lineCount) { line ->
                 assertFalse(value, layout.isLineEllipsized(line))
-                assertTrue("$value at $bounds (line $line)", layout.getLineRight(line) - layout.getLineLeft(line) <= bounds.width + 1)
+                assertTrue(
+                    "$value at $bounds (line $line)",
+                    layout.getLineRight(line) - layout.getLineLeft(line) <= bounds.width + 1,
+                )
                 assertTrue(value, layout.getLineBottom(line) <= bounds.height + 1)
             }
         }
@@ -253,12 +257,13 @@ class LiquidGlassPreferenceUiTest {
 
     @Test
     fun localizedStringsExistOfflineInGermanFrenchAndItalian() {
-        val keys = listOf(
-            "Dev",
-            "Liquid Glass",
-            "Experimental translucent glass look for map controls and panels.",
-            "Paused while Android high contrast is on. Your choice stays saved.",
-        )
+        val keys =
+            listOf(
+                "Dev",
+                "Liquid Glass",
+                "Experimental translucent glass look for map controls and panels.",
+                "Paused while Android high contrast is on. Your choice stays saved.",
+            )
         for (lang in listOf("de", "fr", "it")) {
             val words = TranslationAssets.immediateOfflineDictionary(lang)
             for (key in keys) {

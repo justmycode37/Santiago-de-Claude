@@ -83,24 +83,35 @@ internal fun CameraHeader(
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         CameraButton(Icons.Outlined.Close, tr("Close"), onBack)
-        val title = when {
-            photo -> tr("Photo")
-            stationSign -> tr("Station sign")
-            scanningVehicles -> tr("Vehicle")
-            guide.phase == CameraPhase.SCAN -> tr("Scan for stops")
-            else -> tr("AR camera")
-        }
+        val title =
+            when {
+                photo -> tr("Photo")
+                stationSign -> tr("Station sign")
+                scanningVehicles -> tr("Vehicle")
+                guide.phase == CameraPhase.SCAN -> tr("Scan for stops")
+                else -> tr("AR camera")
+            }
         Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-            Text(title, color = Color.White, style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.background(CameraPanel, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp))
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.background(CameraPanel, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
         if (controls?.flash == true) {
-            CameraButton(if (controls.torch) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+            CameraButton(
+                if (controls.torch) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
                 tr(if (controls.torch) "Turn off flashlight" else "Turn on flashlight"),
-                { controls.controller?.enableTorch(!controls.torch) }, active = controls.torch)
+                { controls.controller?.enableTorch(!controls.torch) },
+                active = controls.torch,
+            )
         }
-        if (guide.scanning && onPick != null) CameraButton(Icons.Outlined.PhotoLibrary, tr("Use a photo instead"), onPick)
+        if (guide.scanning && onPick != null)
+            CameraButton(Icons.Outlined.PhotoLibrary, tr("Use a photo instead"), onPick)
         CameraButton(Icons.Outlined.MoreHoriz, tr("More"), onMenu)
     }
 }
@@ -108,7 +119,10 @@ internal fun CameraHeader(
 @Composable
 private fun CameraButton(icon: ImageVector, title: String, onClick: () -> Unit, active: Boolean = false) {
     IconButton(onClick, modifier = Modifier.size(48.dp)) {
-        Box(Modifier.size(42.dp).background(if (active) Sun else CameraPanel, CircleShape), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(42.dp).background(if (active) Sun else CameraPanel, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(icon, title, tint = if (active) CameraNight else Color.White, modifier = Modifier.size(23.dp))
         }
     }
@@ -119,18 +133,22 @@ internal fun vehicleTitle(vehicle: VehicleLabel): String {
     val name = vehicle.names.joinToString(" / ") { it.title }.ifBlank { vehicle.raw }
     return when (vehicle.verdict) {
         Verdict.YOURS -> "✓ " + cameraText("This is your {1}", name)
-        Verdict.OTHER, Verdict.SHORT_TURN -> "× " + cameraText("Not yours: {1}", name)
+        Verdict.OTHER,
+        Verdict.SHORT_TURN -> "× " + cameraText("Not yours: {1}", name)
         Verdict.CLOSED -> "× " + tr("Not in service")
         Verdict.DISPLAY -> cameraText("Display: {1}", name)
     }
 }
 
 internal val Verdict.tint: Color
-    get() = when (this) {
-        Verdict.YOURS -> CameraGreen
-        Verdict.OTHER, Verdict.SHORT_TURN, Verdict.CLOSED -> CameraRed
-        Verdict.DISPLAY -> Color.White
-    }
+    get() =
+        when (this) {
+            Verdict.YOURS -> CameraGreen
+            Verdict.OTHER,
+            Verdict.SHORT_TURN,
+            Verdict.CLOSED -> CameraRed
+            Verdict.DISPLAY -> Color.White
+        }
 
 private data class Tag(val box: ViewBox, val text: String, val tint: Color, val display: Display? = null)
 
@@ -159,14 +177,18 @@ internal fun CameraMarks(
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val frame = photoBounds(w, h, photo)
-        fun position(box: ViewBox) = Rect(
-            frame.left + frame.width * box.left, frame.top + frame.height * box.top,
-            frame.left + frame.width * box.right, frame.top + frame.height * box.bottom,
-        )
+        fun position(box: ViewBox) =
+            Rect(
+                frame.left + frame.width * box.left,
+                frame.top + frame.height * box.top,
+                frame.left + frame.width * box.right,
+                frame.top + frame.height * box.bottom,
+            )
         Canvas(Modifier.fillMaxSize()) {
             val stroke = (if (contrast) 4.dp else 2.5.dp).toPx()
             if (showReticle || focus != null) {
-                val center = if (focus == null) Offset(w * .5f, h * .44f)
+                val center =
+                    if (focus == null) Offset(w * .5f, h * .44f)
                     else Offset(frame.left + focus.x * frame.width, frame.top + focus.y * frame.height)
                 val dx = if (focus != null) 31.dp.toPx() else min(w * .32f, 136.dp.toPx())
                 val dy = if (focus != null) dx else min(h * .11f, 70.dp.toPx())
@@ -188,8 +210,13 @@ internal fun CameraMarks(
                     drawRect(dim, Offset(0f, box.top), Size(box.left, box.height))
                     drawRect(dim, Offset(box.right, box.top), Size(w - box.right, box.height))
                 }
-                drawRoundRect(CameraNight.copy(alpha = .75f), box.topLeft, box.size, CornerRadius(r),
-                    style = Stroke(stroke + 2.dp.toPx()))
+                drawRoundRect(
+                    CameraNight.copy(alpha = .75f),
+                    box.topLeft,
+                    box.size,
+                    CornerRadius(r),
+                    style = Stroke(stroke + 2.dp.toPx()),
+                )
                 drawRoundRect(tag.tint, box.topLeft, box.size, CornerRadius(r), style = Stroke(stroke))
             }
         }
@@ -201,19 +228,30 @@ internal fun CameraMarks(
             val x = box.left.coerceIn(8f, maxOf(8f, w - maxWidth - 8f))
             val y = maxOf(box.top - height, with(density) { 82.dp.toPx() })
             val candidates = listOf(y, y + height, y - height, y + height * 2)
-            val slot = candidates.map { Rect(x, it, x + maxWidth, it + height) }
-                .firstOrNull { r -> r.top > 0 && r.bottom < h && offsets.none { it.overlaps(r) } } ?: continue
+            val slot =
+                candidates
+                    .map { Rect(x, it, x + maxWidth, it + height) }
+                    .firstOrNull { r -> r.top > 0 && r.bottom < h && offsets.none { it.overlaps(r) } } ?: continue
             offsets.add(slot)
-            val action = tag.display?.let { name -> Modifier.clickable(role = Role.Button) { onIdentify(name) } } ?: Modifier
+            val action =
+                tag.display?.let { name -> Modifier.clickable(role = Role.Button) { onIdentify(name) } } ?: Modifier
             Surface(
                 color = if (contrast) Color.Black else CameraNight,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.offset { IntOffset(slot.left.roundToInt(), slot.top.roundToInt()) }
-                    .widthIn(max = with(density) { maxWidth.toDp() }).then(action),
+                modifier =
+                    Modifier.offset { IntOffset(slot.left.roundToInt(), slot.top.roundToInt()) }
+                        .widthIn(max = with(density) { maxWidth.toDp() })
+                        .then(action),
             ) {
-                Text(tag.text, color = tag.tint, style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                Text(
+                    tag.text,
+                    color = tag.tint,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                )
             }
         }
     }

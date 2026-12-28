@@ -28,8 +28,8 @@ internal object BarSprings {
 }
 
 /**
- * Release speed that a spring can take on without shooting past its target. Speed away from the
- * target is kept, so a reversal still turns around smoothly.
+ * Release speed that a spring can take on without shooting past its target. Speed away from the target is kept, so a
+ * reversal still turns around smoothly.
  */
 internal fun arrivingVelocity(velocity: Float, distance: Float, spec: SpringSpecConfig): Float {
     if (!velocity.isFinite() || distance == 0f) return 0f
@@ -48,37 +48,40 @@ internal suspend fun runBarSpring(
     val startNanos = withFrameNanos { it }
     while (true) {
         val frameNanos = withFrameNanos { it }
-        val sample = sampleAnalyticalSpring(
-            initialOffset = from - target,
-            initialVelocity = velocity,
-            target = target,
-            elapsedSec = (frameNanos - startNanos).coerceAtLeast(0L) / 1_000_000_000f,
-            spec = spec,
-        )
+        val sample =
+            sampleAnalyticalSpring(
+                initialOffset = from - target,
+                initialVelocity = velocity,
+                target = target,
+                elapsedSec = (frameNanos - startNanos).coerceAtLeast(0L) / 1_000_000_000f,
+                spec = spec,
+            )
         onFrame(sample)
         if (sample.settled) return
     }
 }
 
 /**
- * Distance between something and the finger that just grabbed it. It closes quickly on its own,
- * so the grabbed thing glides to the finger instead of jumping there.
+ * Distance between something and the finger that just grabbed it. It closes quickly on its own, so the grabbed thing
+ * glides to the finger instead of jumping there.
  */
 internal class GrabOffset {
     var value = 0f
         private set
+
     private var job: Job? = null
 
     fun start(initial: Float, reducedMotion: Boolean, scope: CoroutineScope, onFrame: () -> Unit) {
         clear()
         if (reducedMotion || !scope.isActive || abs(initial) <= 0.0005f) return
         value = initial
-        val launched = scope.launch(start = CoroutineStart.LAZY) {
-            runBarSpring(from = initial, target = 0f, velocity = 0f, spec = BarSprings.CatchUp) { sample ->
-                value = sample.value
-                onFrame()
+        val launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                runBarSpring(from = initial, target = 0f, velocity = 0f, spec = BarSprings.CatchUp) { sample ->
+                    value = sample.value
+                    onFrame()
+                }
             }
-        }
         job = launched
         launched.start()
     }
@@ -92,9 +95,8 @@ internal class GrabOffset {
 }
 
 /**
- * The Map layers panel's single position (0 closed, 1 open). Finger, release, hold, tap, cancel and
- * re-grab all move this one value and the panel's look is only ever drawn from it, so no hand-over
- * between them can jump or replay.
+ * The Map layers panel's single position (0 closed, 1 open). Finger, release, hold, tap, cancel and re-grab all move
+ * this one value and the panel's look is only ever drawn from it, so no hand-over between them can jump or replay.
  */
 @Stable
 internal class LayersPanelState(initialOpen: Boolean = false) {
@@ -104,6 +106,7 @@ internal class LayersPanelState(initialOpen: Boolean = false) {
     /** A finger owns the panel, by pulling it or by holding it open to aim. */
     var tracking by mutableStateOf(false)
         private set
+
     var settling by mutableStateOf(false)
         private set
 
@@ -139,10 +142,10 @@ internal class LayersPanelState(initialOpen: Boolean = false) {
     }
 
     /**
-     * Lets go of the panel. Repeating the current destination changes nothing, so the recomposition
-     * that follows a release can't restart the motion. [releaseVelocity] is in full openings per
-     * second; without it the panel keeps the speed it had. Release speed against the destination is
-     * dropped: a thumb rolling off the glass must not make an opening panel dip first.
+     * Lets go of the panel. Repeating the current destination changes nothing, so the recomposition that follows a
+     * release can't restart the motion. [releaseVelocity] is in full openings per second; without it the panel keeps
+     * the speed it had. Release speed against the destination is dropped: a thumb rolling off the glass must not make
+     * an opening panel dip first.
      */
     fun settleTo(open: Boolean, reducedMotion: Boolean, scope: CoroutineScope, releaseVelocity: Float? = null) {
         tracking = false
@@ -169,22 +172,23 @@ internal class LayersPanelState(initialOpen: Boolean = false) {
         target = end
         settling = true
         var launched: Job? = null
-        launched = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                runBarSpring(from, end, arrivingVelocity(startVelocity, end - from, spec), spec) { sample ->
-                    velocity = sample.velocity
-                    progress = sample.value.coerceIn(0f, 1f)
-                    onHeldFrame?.invoke(progress)
-                }
-            } finally {
-                if (job === launched) {
-                    job = null
-                    velocity = 0f
-                    progress = end
-                    settling = false
+        launched =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    runBarSpring(from, end, arrivingVelocity(startVelocity, end - from, spec), spec) { sample ->
+                        velocity = sample.velocity
+                        progress = sample.value.coerceIn(0f, 1f)
+                        onHeldFrame?.invoke(progress)
+                    }
+                } finally {
+                    if (job === launched) {
+                        job = null
+                        velocity = 0f
+                        progress = end
+                        settling = false
+                    }
                 }
             }
-        }
         job = launched
         launched.start()
     }

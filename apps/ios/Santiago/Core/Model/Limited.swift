@@ -7,7 +7,9 @@ nonisolated struct Limited<Key: Hashable, Value> {
     /// Oldest first.
     private var order: [Key] = []
 
-    init(_ limit: Int) { self.limit = max(1, limit) }
+    init(_ limit: Int) {
+        self.limit = max(1, limit)
+    }
 
     var count: Int { values.count }
 

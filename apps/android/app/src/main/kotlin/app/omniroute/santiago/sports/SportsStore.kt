@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * The few things kept on the device: the speed picked for each sport, whether lift status is read, and (when you switch it
- * on) the speeds measured. Never sent anywhere.
+ * The few things kept on the device: the speed picked for each sport, whether lift status is read, and (when you switch
+ * it on) the speeds measured. Never sent anywhere.
  */
 internal class SportsStore(private val prefs: SharedPreferences?) {
     private val memory = HashMap<String, Any>()
@@ -49,7 +49,12 @@ internal class SportsStore(private val prefs: SharedPreferences?) {
             if (json == null) memory.remove("${sport.folder}.history") else memory["${sport.folder}.history"] = json
             return
         }
-        prefs.edit().apply { if (json == null) remove("${sport.folder}.history") else putString("${sport.folder}.history", json) }.apply()
+        prefs
+            .edit()
+            .apply {
+                if (json == null) remove("${sport.folder}.history") else putString("${sport.folder}.history", json)
+            }
+            .apply()
     }
 
     private fun bool(key: String): Boolean = prefs?.getBoolean(key, false) ?: (memory[key] as? Boolean ?: false)
@@ -70,6 +75,7 @@ internal class SportsStore(private val prefs: SharedPreferences?) {
     }
 
     companion object {
-        fun of(context: Context) = SportsStore(context.applicationContext.getSharedPreferences("santiago_sports", Context.MODE_PRIVATE))
+        fun of(context: Context) =
+            SportsStore(context.applicationContext.getSharedPreferences("santiago_sports", Context.MODE_PRIVATE))
     }
 }

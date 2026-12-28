@@ -57,15 +57,20 @@ internal fun Place.displayName(): String {
 internal fun ActionIcon(icon: ImageVector, label: String, active: Boolean = false, action: () -> Unit) {
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
-    val scale = animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.92f),
-        animationSpec = SantiagoMotion.springTween(180, isReducedMotion),
-        label = "actionIconScale",
-    )
+    val scale =
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.92f),
+            animationSpec = SantiagoMotion.springTween(180, isReducedMotion),
+            label = "actionIconScale",
+        )
     IconButton(
         onClick = action,
         interactionSource = interaction,
-        modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+        modifier =
+            Modifier.graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            },
     ) {
         Icon(
             imageVector = icon,
@@ -83,10 +88,7 @@ internal fun TopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .heightIn(min = 52.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ActionIcon(
@@ -111,8 +113,7 @@ internal fun Section(name: String, actions: @Composable RowScope.() -> Unit = {}
     val colors = santiagoColors
     val hPad = settingsHorizontalPadding()
     Row(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .padding(start = hPad + 12.dp, end = hPad, top = 22.dp, bottom = 7.dp)
             .heightIn(min = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -196,22 +197,23 @@ internal fun SettingsEntry(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg = animateColorAsState(
-        targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "entryBg",
-    )
+    val bg =
+        animateColorAsState(
+            targetValue = if (pressed && onClick != null) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "entryBg",
+        )
     Row(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .drawBehind { drawRect(bg.value) }
             .then(
-                if (onClick != null) Modifier.clickable(
-                    role = Role.Button,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick,
-                )
+                if (onClick != null)
+                    Modifier.clickable(
+                        role = Role.Button,
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
                 else Modifier,
             )
             .heightIn(min = 56.dp)
@@ -284,14 +286,14 @@ internal fun SettingsToggle(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg = animateColorAsState(
-        targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "toggleBg",
-    )
+    val bg =
+        animateColorAsState(
+            targetValue = if (pressed && switchEnabled) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "toggleBg",
+        )
     Row(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .drawBehind { drawRect(bg.value) }
             .toggleable(
                 value = enabled,
@@ -358,47 +360,74 @@ internal fun Pending(message: String) {
     }
 }
 
-internal fun placeIcon(place: Place): ImageVector = when {
-    place.isStation -> when (place.modesList.firstOrNull()) {
-        Mode.MODE_BUS -> Icons.Rounded.DirectionsBus
-        Mode.MODE_TRAM -> Icons.Rounded.Tram
-        Mode.MODE_BOAT -> Icons.Rounded.DirectionsBoat
-        else -> Icons.Rounded.Train
+internal fun placeIcon(place: Place): ImageVector =
+    when {
+        place.isStation ->
+            when (place.modesList.firstOrNull()) {
+                Mode.MODE_BUS -> Icons.Rounded.DirectionsBus
+                Mode.MODE_TRAM -> Icons.Rounded.Tram
+                Mode.MODE_BOAT -> Icons.Rounded.DirectionsBoat
+                else -> Icons.Rounded.Train
+            }
+        else -> categoryIcon(place.icon)
     }
-    else -> categoryIcon(place.icon)
-}
 
-internal fun categoryIcon(category: String): ImageVector = with(Icons.Rounded) {
-    when (category.lowercase().removeSuffix("s")) {
-        "restaurant", "food", "fast_food" -> Restaurant
-        "cafe", "café", "coffee" -> LocalCafe
-        "bakery", "bakerie" -> BakeryDining
-        "bar", "pub" -> LocalBar
-        "supermarket", "shop", "grocerie" -> ShoppingCart
-        "hospital", "clinic", "health", "doctor" -> LocalHospital
-        "pharmacie", "pharmacy" -> LocalPharmacy
-        "drinking water", "water" -> WaterDrop
-        "toilet", "wc" -> Wc
-        "atm", "cash" -> LocalAtm
-        "bank" -> AccountBalance
-        "hotel", "hostel" -> Hotel
-        "park", "nature" -> Park
-        "museum" -> Museum
-        "library", "librarie" -> LocalLibrary
-        "university", "school" -> School
-        "playground" -> ChildFriendly
-        "post office", "post" -> LocalPostOffice
-        "parking", "car park" -> LocalParking
-        "address", "home" -> Home
-        "cinema" -> LocalMovies
-        "fuel", "petrol station" -> LocalGasStation
-        "swimming pool" -> Pool
-        "station" -> Train
-        "airport" -> Flight
-        "sport", "gym" -> FitnessCenter
-        else -> Place
+internal fun categoryIcon(category: String): ImageVector =
+    with(Icons.Rounded) {
+        when (category.lowercase().removeSuffix("s")) {
+            "restaurant",
+            "food",
+            "fast_food" -> Restaurant
+            "cafe",
+            "café",
+            "coffee" -> LocalCafe
+            "bakery",
+            "bakerie" -> BakeryDining
+            "bar",
+            "pub" -> LocalBar
+            "supermarket",
+            "shop",
+            "grocerie" -> ShoppingCart
+            "hospital",
+            "clinic",
+            "health",
+            "doctor" -> LocalHospital
+            "pharmacie",
+            "pharmacy" -> LocalPharmacy
+            "drinking water",
+            "water" -> WaterDrop
+            "toilet",
+            "wc" -> Wc
+            "atm",
+            "cash" -> LocalAtm
+            "bank" -> AccountBalance
+            "hotel",
+            "hostel" -> Hotel
+            "park",
+            "nature" -> Park
+            "museum" -> Museum
+            "library",
+            "librarie" -> LocalLibrary
+            "university",
+            "school" -> School
+            "playground" -> ChildFriendly
+            "post office",
+            "post" -> LocalPostOffice
+            "parking",
+            "car park" -> LocalParking
+            "address",
+            "home" -> Home
+            "cinema" -> LocalMovies
+            "fuel",
+            "petrol station" -> LocalGasStation
+            "swimming pool" -> Pool
+            "station" -> Train
+            "airport" -> Flight
+            "sport",
+            "gym" -> FitnessCenter
+            else -> Place
+        }
     }
-}
 
 @Composable
 internal fun PlaceRow(
@@ -412,27 +441,30 @@ internal fun PlaceRow(
         if (alias != null && alias != place.name) add(place.name)
         if (place.detail.isNotBlank() && place.detail != place.name) add(place.detail)
         if (place.hasDistM()) add(distanceLabel(place.distM))
-    }.joinToString(" · ")
+    }
+        .joinToString(" · ")
     Entry(alias ?: place.displayName(), icon, description, choose) {
-        if (inspect != null) ActionIcon(
-            if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
-            if (place.isStation) "Departures" else "Details",
-            true,
-            inspect,
-        )
+        if (inspect != null)
+            ActionIcon(
+                if (place.isStation) Icons.Rounded.DepartureBoard else Icons.Rounded.Info,
+                if (place.isStation) "Departures" else "Details",
+                true,
+                inspect,
+            )
     }
 }
 
-internal fun addonIcon(id: String): ImageVector = with(Icons.Rounded) {
-    when (id) {
-        "ar" -> ViewInAr
-        "station-3d" -> Apartment
-        "events" -> Event
-        "places" -> Explore
-        "hiking" -> Hiking
-        "ski" -> DownhillSkiing
-        "mtb" -> DirectionsBike
-        "fares" -> ConfirmationNumber
-        else -> Extension
+internal fun addonIcon(id: String): ImageVector =
+    with(Icons.Rounded) {
+        when (id) {
+            "ar" -> ViewInAr
+            "station-3d" -> Apartment
+            "events" -> Event
+            "places" -> Explore
+            "hiking" -> Hiking
+            "ski" -> DownhillSkiing
+            "mtb" -> DirectionsBike
+            "fares" -> ConfirmationNumber
+            else -> Extension
+        }
     }
-}

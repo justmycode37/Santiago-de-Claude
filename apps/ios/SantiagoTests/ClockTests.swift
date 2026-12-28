@@ -10,10 +10,14 @@ struct ClockTests {
         var wall = 1_796_569_200.0 // 2026-12-06T15:00Z
         var steady = 1000.0
         var source: AppClock.Source { .init(wall: { self.wall }, steady: { self.steady }) }
-        func pass(_ s: Double) { wall += s; steady += s }
+        func pass(_ s: Double) {
+            wall += s; steady += s
+        }
     }
 
-    static func utc(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+    static func utc(_ s: String) -> Date {
+        ISO8601DateFormatter().date(from: s)!
+    }
 
     @Test(arguments: [
         ("2026-11-23T08:00", "2026-11-23T07:00:00Z"), ("2026-11-23 08:00", "2026-11-23T07:00:00Z"),
@@ -22,10 +26,14 @@ struct ClockTests {
         ("2026-11-23T08:00:00+0100", "2026-11-23T07:00:00Z"), ("2026-11-23T08:00:00.000+01:00", "2026-11-23T07:00:00Z"),
         ("2026-10-25 02:30", "2026-10-25T00:30:00Z"), // the hour that comes twice: the first
     ])
-    func reads(_ text: String, _ want: String) { #expect(AppClock.parse(text) == Self.utc(want)) }
+    func reads(_ text: String, _ want: String) {
+        #expect(AppClock.parse(text) == Self.utc(want))
+    }
 
     @Test(arguments: ["", "tomorrow", "2026-13-45T08:00", "2026-02-30", "2026-11-23T25:00", "23.11.2026"])
-    func refuses(_ text: String) { #expect(AppClock.parse(text) == nil) }
+    func refuses(_ text: String) {
+        #expect(AppClock.parse(text) == nil)
+    }
 
     @Test func simulated() {
         let hands = Hands(), clock = AppClock(source: hands.source, at: "2026-11-23T08:00")
@@ -77,7 +85,7 @@ struct ClockTests {
         hands.pass(0.5)
         #expect(abs(clock.engineNow - (t0 + 0.5)) < 1e-6)
         var last = clock.engineNow
-        for k in 0..<200 {
+        for k in 0 ..< 200 {
             if k % 15 == 0 { clock.note(engine: hands.wall - (k % 30 == 0 ? 0.1 : 0.9)) }
             hands.pass(1)
             #expect(clock.engineNow >= last)
@@ -95,13 +103,17 @@ struct ClockTests {
     @Test func aPhoneWhoseClockIsOff() {
         let hands = Hands(), clock = AppClock(source: hands.source)
         var engine = hands.wall
-        func answer() { engine += 0.2; hands.pass(0.2); clock.note(engine: engine.rounded(.down)) }
-        func pass(_ s: Double) { engine += s; hands.pass(s) }
+        func answer() {
+            engine += 0.2; hands.pass(0.2); clock.note(engine: engine.rounded(.down))
+        }
+        func pass(_ s: Double) {
+            engine += s; hands.pass(s)
+        }
         hands.wall += 5 // five seconds: left alone
         answer()
         #expect(clock.seconds == hands.wall)
         hands.wall += 415 // seven minutes: corrected
-        for _ in 0..<3 { pass(1); answer() }
+        for _ in 0 ..< 3 { pass(1); answer() }
         #expect(abs(clock.seconds - engine) < 2)
         hands.wall = engine // set right again
         pass(1); answer()

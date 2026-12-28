@@ -162,7 +162,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   run_rec aaaaaaa1 1 switch "$new_rel"
   check "killed after switch, healthy: stays, tree recorded, marker gone" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a "$(cat "$ROOT/state/tree")" == tree-of-aaaaaaa1 \
-      -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
+    -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
   chk_log "  restarted engine" "systemctl --user restart kante-engine.service"
 
   healthy_now=0
@@ -185,7 +185,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   recover aaaaaaa1
   check "killed after switch of first release, unhealthy: stays, COMMIT & tree dropped" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" \
-      -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
+    -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
 
   # --- roll_back
   : >"$tmp/log"
@@ -222,8 +222,8 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   unset -f cp
   check "link_shares: moved, linked, old+late kept, no temp dirs" \
     [ -L "$new_rel/data/shares" -a "$(readlink "$new_rel/data/shares")" == "$ROOT/shares" \
-      -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
-      -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
+    -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
+    -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
   mkdir -p "$new_rel/data/.shares.cut/shares/cd"
   echo stranded >"$new_rel/data/.shares.cut/shares/cd/stranded.json"
   link_shares
@@ -255,7 +255,7 @@ if command -v xz >/dev/null && ln -s "$tmp" "$tmp/symlink2" 2>/dev/null && [[ -L
   pack_release "$prel"
   check "prior release packed, smaller, keeps mtime" \
     [ -f "$built/a.bin.xz" -a -f "$built/b.bin.xz" -a ! -e "$built/a.bin" -a ! -e "$built/b.bin" \
-      -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
+    -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
   cp "$built/b.bin.xz" "$tmp/b.xz"
   unpack_release "$prel"
   check "unpacked identically with ns mtime and clean dir" eval \

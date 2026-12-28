@@ -22,14 +22,23 @@ class PlanLiveTest {
 
     private fun answer(ride: Leg, late: Int = 0, platform: String = "7", cancelled: Boolean = false): Trip {
         val r = ride.ride
-        return Trip.newBuilder().setTripId(r.tripId).setServiceDate(r.serviceDate)
-            .addCalls(r.from.toBuilder().setDep(r.from.dep + late).setLive(true)
-                .setQuay(r.from.quay.toBuilder().setLabel(platform)))
+        return Trip.newBuilder()
+            .setTripId(r.tripId)
+            .setServiceDate(r.serviceDate)
+            .addCalls(
+                r.from
+                    .toBuilder()
+                    .setDep(r.from.dep + late)
+                    .setLive(true)
+                    .setQuay(r.from.quay.toBuilder().setLabel(platform)),
+            )
             .addCalls(r.to.toBuilder().setArr(r.to.arr + late).setLive(true))
-            .setCancelled(cancelled).build()
+            .setCancelled(cancelled)
+            .build()
     }
 
-    @Test fun tripsAreDeduplicatedAndNoBackgroundOrFarFutureTraffic() {
+    @Test
+    fun tripsAreDeduplicatedAndNoBackgroundOrFarFutureTraffic() {
         assertEquals(2, tripsToRefresh(first, listOf(other), T.toLong()).size)
         assertTrue(tripsToRefresh(first, emptyList(), T - 1800L).isEmpty())
         assertTrue(tripsToRefresh(first, emptyList(), T + 3000L).isEmpty())
@@ -40,17 +49,19 @@ class PlanLiveTest {
         assertEquals(listOf("a", "b"), ids.take(2))
     }
 
-    @Test fun realTimeCallsUpdateBothRowsAndRecomputeWalkAndMargin() = runBlocking {
+    @Test
+    fun realTimeCallsUpdateBothRowsAndRecomputeWalkAndMargin() = runBlocking {
         val hits = AtomicInteger()
         val refinements = AtomicInteger()
-        val reader = PlanLive({
-            hits.incrementAndGet()
-            if (it.id == "a") answer(train, late = 260) else answer(bus, late = 20, platform = "8")
-        }) { j, options ->
-            assertEquals(opts, options)
-            refinements.incrementAndGet()
-            j
-        }
+        val reader =
+            PlanLive({
+                hits.incrementAndGet()
+                if (it.id == "a") answer(train, late = 260) else answer(bus, late = 20, platform = "8")
+            }) { j, options ->
+                assertEquals(opts, options)
+                refinements.incrementAndGet()
+                j
+            }
         val result = reader.update(plan, first, opts, now, true)
         val fresh = result.selected
         assertEquals(fresh, result.plan!!.journeysList.first())
@@ -71,10 +82,12 @@ class PlanLiveTest {
         assertEquals(4, hits.get())
     }
 
-    @Test fun theWalkToTheFirstTrainMovesWithItBothWays() = runBlocking {
+    @Test
+    fun theWalkToTheFirstTrainMovesWithItBothWays() = runBlocking {
         var late = 0
         var cancelled = false
-        val reader = PlanLive({ if (it.id == "a") answer(train, late, cancelled = cancelled) else answer(bus) }) { j, _ -> j }
+        val reader =
+            PlanLive({ if (it.id == "a") answer(train, late, cancelled = cancelled) else answer(bus) }) { j, _ -> j }
         val start = trip("one", walk(-60, 60, WalkKind.WALK_KIND_ACCESS), train, transfer, bus, end)
         var shown = start
         suspend fun after(seconds: Int): Journey {
@@ -98,13 +111,17 @@ class PlanLiveTest {
         assertEquals(T - 60 + 600, after(600).dep)
     }
 
-    @Test fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {
+    @Test
+    fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {
         var failing = false
         var cancelled = true
-        val reader = PlanLive({
-            if (failing && it.id == "b") throw IOException("offline")
-            if (it.id == "a") answer(train, cancelled = cancelled) else answer(bus, 87)
-        }) { j, _ -> j }
+        val reader =
+            PlanLive({
+                if (failing && it.id == "b") throw IOException("offline")
+                if (it.id == "a") answer(train, cancelled = cancelled) else answer(bus, 87)
+            }) { j, _ ->
+                j
+            }
         val result = reader.update(plan, first, opts, now, false)
         assertTrue(result.selected.cancelled)
         cancelled = false
@@ -115,7 +132,8 @@ class PlanLiveTest {
         assertEquals(setOf(tripKey("b", "20270115")), next.failed)
     }
 
-    @Test fun wrongTripDateNeverReplacesAStop() = runBlocking {
+    @Test
+    fun wrongTripDateNeverReplacesAStop() = runBlocking {
         val reader = PlanLive({ answer(train).toBuilder().setServiceDate("20270116").build() }) { j, _ -> j }
         val result = reader.update(plan, first, opts, now, true)
         assertSame(first, result.selected)

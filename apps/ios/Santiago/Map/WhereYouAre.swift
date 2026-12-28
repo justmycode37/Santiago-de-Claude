@@ -11,7 +11,9 @@ final class WhereYouAre: MapLayer {
     /// (made once: two colours made anew are not equal, and the circle would be drawn again with each turn of the phone)
     private static let haze = UIColor(Palette.accent).withAlphaComponent(0.12)
 
-    init(map: MapModel) { self.map = map }
+    init(map: MapModel) {
+        self.map = map
+    }
 
     func attach(to surface: MapSurface) {
         surface.observe { [weak self, weak surface] in
@@ -42,8 +44,14 @@ final class WhereYouAre: MapLayer {
         }
         surface.setMarkers(list, moving: Self.seconds(from: last, to: here.at))
         last = here.at
-        guard let r = here.accuracy, r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
-        surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), fill: Self.haze, band: .user)])
+        guard let r = here.accuracy,
+              r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
+        surface.setShapes([MapShape(
+            id: "accuracy",
+            geometry: .circle(here.at, radius: r),
+            fill: Self.haze,
+            band: .user
+        )])
     }
 }
 
@@ -61,8 +69,12 @@ extension MapIcon {
         g.addArc(center: c, radius: r.width / 2, startAngle: -.pi / 2 - 0.5, endAngle: -.pi / 2 + 0.5, clockwise: false)
         g.closePath()
         g.clip()
-        let colors = [theme.accent.withAlphaComponent(0.55).cgColor, theme.accent.withAlphaComponent(0).cgColor] as CFArray
-        guard let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.2, 1]) else { return }
+        let colors = [
+            theme.accent.withAlphaComponent(0.55).cgColor,
+            theme.accent.withAlphaComponent(0).cgColor
+        ] as CFArray
+        guard let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.2, 1])
+        else { return }
         g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: r.width / 2, options: [])
     }
 }

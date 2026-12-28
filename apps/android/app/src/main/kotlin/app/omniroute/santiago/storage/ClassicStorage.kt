@@ -11,10 +11,10 @@ import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
-import kotlinx.coroutines.asExecutor
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,9 +22,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Loads an empty, private document at the previous APK's origin. This is a
- * local storage adapter only. No network, bridge objects, files or navigation.
- * Bounded messages keep even a large imported GPX below Android's IPC limits.
+ * Loads an empty, private document at the previous APK's origin. This is a local storage adapter only. No network,
+ * bridge objects, files or navigation. Bounded messages keep even a large imported GPX below Android's IPC limits.
  */
 internal object ClassicStorage {
     private const val ORIGIN = "https://localhost/"
@@ -32,15 +31,18 @@ internal object ClassicStorage {
     private const val MAX_PAYLOAD = 12 * 1024 * 1024
 
     private val startup = ClassicStartup()
-    val ready get() = startup.ready
+    val ready
+        get() = startup.ready
 
     // Initialize only on first import or a Classic handoff. Creating the first
     // WebView synchronously inside the button listener can time out input dispatch.
     internal suspend fun prepare(context: Context): Boolean = startup.await { complete ->
         WebViewCompat.startUpWebView(
-            context.applicationContext, WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build(),
+            context.applicationContext,
+            WebViewStartUpConfig.Builder(Dispatchers.IO.asExecutor()).build(),
             object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
                 override fun onResult(result: WebViewStartUpResult) = complete(true)
+
                 override fun onError(error: WebViewStartupException) = complete(false)
             },
         )
@@ -60,23 +62,31 @@ internal object ClassicStorage {
                 allowFileAccess = false
                 blockNetworkLoads = true
             }
-            val loaded = withTimeoutOrNull(6000) {
-                suspendCancellableCoroutine { continuation ->
-                    web.webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
-                            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(byteArrayOf()))
-                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                            if (continuation.isActive) continuation.resume(false)
-                            return true
-                        }
-                        override fun onPageFinished(view: WebView, url: String) {
-                            if (continuation.isActive && url == ORIGIN) continuation.resume(true)
-                        }
+            val loaded =
+                withTimeoutOrNull(6000) {
+                    suspendCancellableCoroutine { continuation ->
+                        web.webViewClient =
+                            object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+                                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+                                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(byteArrayOf()))
+
+                                override fun onRenderProcessGone(
+                                    view: WebView,
+                                    detail: RenderProcessGoneDetail,
+                                ): Boolean {
+                                    if (continuation.isActive) continuation.resume(false)
+                                    return true
+                                }
+
+                                override fun onPageFinished(view: WebView, url: String) {
+                                    if (continuation.isActive && url == ORIGIN) continuation.resume(true)
+                                }
+                            }
+                        web.loadDataWithBaseURL(ORIGIN, "<!doctype html><title></title>", "text/html", "UTF-8", null)
                     }
-                    web.loadDataWithBaseURL(ORIGIN, "<!doctype html><title></title>", "text/html", "UTF-8", null)
                 }
-            }
             if (loaded != true) return false
             val values = withTimeoutOrNull(12_000) { web.readSnapshot() } ?: return false
             use(values) { patch ->
@@ -91,7 +101,9 @@ internal object ClassicStorage {
         evaluateJavascript(script) { if (c.isActive) c.resume(it) }
     }
 
-    internal val readScript get() = """
+    internal val readScript
+        get() =
+            """
         (() => {
           try {
             if (location.origin !== 'https://localhost') return null;
@@ -102,7 +114,8 @@ internal object ClassicStorage {
             return wire.length;
           } catch (_) { return null; }
         })()
-    """.trimIndent()
+    """
+                .trimIndent()
 
     private suspend fun WebView.readSnapshot(): Map<String, String?>? {
         val size = js(readScript)?.toIntOrNull()?.takeIf { it in 1..MAX_PAYLOAD } ?: return null
@@ -119,25 +132,30 @@ internal object ClassicStorage {
         }
         return withContext(Dispatchers.Default) {
             val obj = JSONObject(buffer.toString())
-            readKeys.filter { it in sharedKeys || obj.has(it) }.associateWith { key ->
-                require(obj.has(key))
-                if (obj.isNull(key)) null else obj.getString(key)
-            }
+            readKeys
+                .filter { it in sharedKeys || obj.has(it) }
+                .associateWith { key ->
+                    require(obj.has(key))
+                    if (obj.isNull(key)) null else obj.getString(key)
+                }
         }
     }
 
-    internal fun chunkScript(start: Int) = """
+    internal fun chunkScript(start: Int) =
+        """
         (() => {
           let end = Math.min($start + $CHUNK, wire.length);
           if (end < wire.length && end > $start + 1 && (wire.charCodeAt(end - 1) & 0xFC00) === 0xD800) end--;
           return {part: wire.slice($start, end)};
         })()
-    """.trimIndent()
+    """
+            .trimIndent()
 
     // Test and commit in the same JavaScript turn. A full quota or an edit in
     // another WebView must leave the old records in place. Removing all edited
     // keys before rollback makes room for their original, already-fitting values.
-    internal val commitScript = """
+    internal val commitScript =
+        """
         (() => {
           let keys = [];
           try {
@@ -155,13 +173,15 @@ internal object ClassicStorage {
             return false;
           }
         })()
-    """.trimIndent()
+        """
+            .trimIndent()
 
     private suspend fun WebView.writePatch(patch: Map<String, String?>): Boolean {
         require(readKeys.containsAll(patch.keys))
-        val text = withContext(Dispatchers.Default) {
-            JSONObject().apply { patch.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }.toString()
-        }
+        val text =
+            withContext(Dispatchers.Default) {
+                JSONObject().apply { patch.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }.toString()
+            }
         if (text.length > MAX_PAYLOAD) return false
         var start = 0
         while (start < text.length) {

@@ -5,7 +5,9 @@ async function restartFilm() {
   film.load();
   film.currentTime = 0;
   film.muted = false;
-  try { await film.play(); } catch (e) {
+  try {
+    await film.play();
+  } catch (e) {
     if ((e as Error).name !== 'NotAllowedError') return;
     film.muted = true;
     await film.play().catch(() => {});
@@ -21,7 +23,9 @@ function togglePlayback() {
 }
 
 void restartFilm();
-addEventListener('pageshow', (e) => { if (e.persisted) void restartFilm(); });
+addEventListener('pageshow', (e) => {
+  if (e.persisted) void restartFilm();
+});
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' && e.key !== ' ') return;
   e.preventDefault();

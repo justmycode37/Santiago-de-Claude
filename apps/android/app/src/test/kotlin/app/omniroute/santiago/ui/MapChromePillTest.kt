@@ -17,19 +17,21 @@ import org.junit.Test
 
 /** Pure logic behind the journey progress pill and the corner menu's Saved/glass handling. */
 class MapChromePillTest {
-    private val journey: Journey = Journey.newBuilder()
-        .setId("j1")
-        .setDep(1_000)
-        .setArr(2_200)
-        .addLegs(
-            Leg.newBuilder().setRide(
-                RideLeg.newBuilder()
-                    .setLine(Line.newBuilder().setName("10").setCategory("B").setMode(Mode.MODE_BUS))
-                    .setFrom(StopCall.newBuilder().setDep(1_200).setQuay(Quay.newBuilder().setStationName("A")))
-                    .setTo(StopCall.newBuilder().setArr(2_000).setQuay(Quay.newBuilder().setStationName("B"))),
-            ),
-        )
-        .build()
+    private val journey: Journey =
+        Journey.newBuilder()
+            .setId("j1")
+            .setDep(1_000)
+            .setArr(2_200)
+            .addLegs(
+                Leg.newBuilder()
+                    .setRide(
+                        RideLeg.newBuilder()
+                            .setLine(Line.newBuilder().setName("10").setCategory("B").setMode(Mode.MODE_BUS))
+                            .setFrom(StopCall.newBuilder().setDep(1_200).setQuay(Quay.newBuilder().setStationName("A")))
+                            .setTo(StopCall.newBuilder().setArr(2_000).setQuay(Quay.newBuilder().setStationName("B"))),
+                    ),
+            )
+            .build()
 
     private fun layout(width: Float = 220f) =
         layoutProgressBar(FollowState(journey, 0, null, null), widthPx = width, density = 1f)
@@ -37,9 +39,18 @@ class MapChromePillTest {
     @Test
     fun nowFollowsGpsProgressOrTheClock() {
         // (a walk until 1200, then the ride)
-        val trip = journey.toBuilder().addLegs(0, Leg.newBuilder().setWalk(Walk.newBuilder().setDep(1_000).setArr(1_200))).build()
-        fun now(leg: Int, along: Float, gps: Boolean = true, nowMs: Long = 9_999_000L) = pillNowSeconds(
-            FollowState(trip, leg, null, null, gps = gps, legProgress = along, tripProgress = 0.01f), nowMs, 1_000L, 2_200L)
+        val trip =
+            journey
+                .toBuilder()
+                .addLegs(0, Leg.newBuilder().setWalk(Walk.newBuilder().setDep(1_000).setArr(1_200)))
+                .build()
+        fun now(leg: Int, along: Float, gps: Boolean = true, nowMs: Long = 9_999_000L) =
+            pillNowSeconds(
+                FollowState(trip, leg, null, null, gps = gps, legProgress = along, tripProgress = 0.01f),
+                nowMs,
+                1_000L,
+                2_200L,
+            )
         // GPS: that far into the ride one is on, however little of the whole way that is.
         assertEquals(1_100L, now(0, 0.5f))
         assertEquals(1_000L, now(0, -3f))
@@ -120,13 +131,21 @@ class MapChromePillTest {
         assertEquals(
             CornerMenuLayoutMode.CompactBelow,
             cornerMenuLayoutMode(
-                availableHeight = 800.dp, availableWidth = 400.dp, slotCount = 6, fontScale = 1f, glass = true,
+                availableHeight = 800.dp,
+                availableWidth = 400.dp,
+                slotCount = 6,
+                fontScale = 1f,
+                glass = true,
             ),
         )
         assertEquals(
             CornerMenuLayoutMode.CompactBeside,
             cornerMenuLayoutMode(
-                availableHeight = 120.dp, availableWidth = 400.dp, slotCount = 6, fontScale = 1f, glass = true,
+                availableHeight = 120.dp,
+                availableWidth = 400.dp,
+                slotCount = 6,
+                fontScale = 1f,
+                glass = true,
             ),
         )
     }

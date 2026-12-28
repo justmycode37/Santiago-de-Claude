@@ -74,9 +74,10 @@ internal fun routeTicketFare(fare: Double?, halfFare: Double?, useHalfFare: Bool
 
 private fun bestDailyFare(day: FareDay, options: DailyFareOptions): DailyChoice {
     val ticketCost = routeTicketFare(day.fare, day.halfFare, options.halfFare)
-    val choices = mutableListOf(
-        DailyChoice(cost = ticketCost, label = "route tickets", url = SbbOffers.TICKETS),
-    )
+    val choices =
+        mutableListOf(
+            DailyChoice(cost = ticketCost, label = "route tickets", url = SbbOffers.TICKETS),
+        )
     if (options.covered) {
         if (options.halfFare && isValidFare(options.dayPassPrice)) {
             choices.add(
@@ -132,43 +133,49 @@ private fun compareTickets(
         total += best.cost
         counts[best.label] = (counts[best.label] ?: 0) + 1
         links.add(best.url)
-        if (options.halfFare && best.url == SbbOffers.TICKETS && (!isValidFare(day.halfFare) || day.estimatedHalfFare)) {
+        if (
+            options.halfFare && best.url == SbbOffers.TICKETS && (!isValidFare(day.halfFare) || day.estimatedHalfFare)
+        ) {
             usingEstimatedHalfFare = true
         }
     }
 
     val onlyOffer = if (counts.size == 1) counts.keys.first() else null
-    val ticketLabel = when {
-        onlyOffer?.startsWith("Friends Day Pass") == true -> "Friends Day Pass for Youth"
-        onlyOffer == "route tickets" -> "Point-to-point tickets"
-        onlyOffer != null -> onlyOffer
-        else -> "A mix of tickets and day passes"
-    }
+    val ticketLabel =
+        when {
+            onlyOffer?.startsWith("Friends Day Pass") == true -> "Friends Day Pass for Youth"
+            onlyOffer == "route tickets" -> "Point-to-point tickets"
+            onlyOffer != null -> onlyOffer
+            else -> "A mix of tickets and day passes"
+        }
     val summary = counts.entries.joinToString(", ") { (label, count) -> "${count * months} × $label" }
     val cardNote = if (cardCost > 0) " Includes CHF $cardCost for the annual Half Fare Travelcard." else ""
-    val saverNote = if (SbbOffers.SAVER_DAY in links) {
-        " Saver Day Pass prices assume the quoted fare is available each time."
-    } else ""
-    val estimationNote = if (usingEstimatedHalfFare) {
-        " Missing discounted fares are estimated at 50% of the full fare."
-    } else ""
+    val saverNote =
+        if (SbbOffers.SAVER_DAY in links) {
+            " Saver Day Pass prices assume the quoted fare is available each time."
+        } else ""
+    val estimationNote =
+        if (usingEstimatedHalfFare) {
+            " Missing discounted fares are estimated at 50% of the full fare."
+        } else ""
 
     return FareOffer(
         id = if (cardCost > 0) FareOfferId.BUY_HALF_FARE else FareOfferId.TICKETS,
         label = if (cardCost > 0) "Half Fare Travelcard + tickets" else ticketLabel,
         cost = roundMoney(total * months + cardCost),
         detail = "$summary.$cardNote$saverNote$estimationNote",
-        url = when {
-            cardCost > 0 -> SbbOffers.HALF_FARE
-            links.size == 1 -> links.first()
-            else -> SbbOffers.TICKETS
-        },
+        url =
+            when {
+                cardCost > 0 -> SbbOffers.HALF_FARE
+                links.size == 1 -> links.first()
+                else -> SbbOffers.TICKETS
+            },
     )
 }
 
 /**
- * Compares personal second-class costs in CHF over `profile.months` (default 1, 1..12),
- * matching `recommendFares` in `src/extensions/fares/pricing-panel.ts`.
+ * Compares personal second-class costs in CHF over `profile.months` (default 1, 1..12), matching `recommendFares` in
+ * `src/extensions/fares/pricing-panel.ts`.
  */
 internal fun recommendFares(
     days: List<FareDay>,
@@ -187,31 +194,34 @@ internal fun recommendFares(
 
     val validAge = profile.age?.takeIf { it in 16..130 }
     val newTariff = date != null && date >= "2026-12-13"
-    val options = DailyFareOptions(
-        age = validAge,
-        covered = covered,
-        halfFare = hasHalfFare,
-        saver = profile.saver,
-        dayPassPrice = if (newTariff) 81.0 else 78.0,
-    )
+    val options =
+        DailyFareOptions(
+            age = validAge,
+            covered = covered,
+            halfFare = hasHalfFare,
+            saver = profile.saver,
+            dayPassPrice = if (newTariff) 81.0 else 78.0,
+        )
 
     val results = mutableListOf(compareTickets(pricedDays, months, options))
 
     if (!hasHalfFare && validAge != null) {
-        val cardPrice = when {
-            validAge < 25 -> 120
-            newTariff -> 195
-            else -> 190
-        }
+        val cardPrice =
+            when {
+                validAge < 25 -> 120
+                newTariff -> 195
+                else -> 190
+            }
         results.add(compareTickets(pricedDays, months, options.copy(halfFare = true), cardPrice))
     }
 
     if (covered && validAge != null) {
-        val monthPrice = if (validAge < 25) {
-            if (newTariff) 310 else 295
-        } else {
-            if (newTariff) 465 else 440
-        }
+        val monthPrice =
+            if (validAge < 25) {
+                if (newTariff) 310 else 295
+            } else {
+                if (newTariff) 465 else 440
+            }
         results.add(
             FareOffer(
                 id = FareOfferId.ONE_MONTH_GA,
@@ -224,21 +234,22 @@ internal fun recommendFares(
 
         if (validAge != 64 || profile.seniorEligibility != null) {
             val senior = validAge >= 65 || (validAge == 64 && profile.seniorEligibility == true)
-            val (yearPrice, monthlyPrice) = if (newTariff) {
-                when {
-                    senior -> 3260 to 295
-                    validAge < 25 -> 2875 to 265
-                    validAge == 25 -> 3535 to 315
-                    else -> 4095 to 365
+            val (yearPrice, monthlyPrice) =
+                if (newTariff) {
+                    when {
+                        senior -> 3260 to 295
+                        validAge < 25 -> 2875 to 265
+                        validAge == 25 -> 3535 to 315
+                        else -> 4095 to 365
+                    }
+                } else {
+                    when {
+                        senior -> 3040 to 275
+                        validAge < 25 -> 2780 to 260
+                        validAge == 25 -> 3495 to 310
+                        else -> 3995 to 355
+                    }
                 }
-            } else {
-                when {
-                    senior -> 3040 to 275
-                    validAge < 25 -> 2780 to 260
-                    validAge == 25 -> 3495 to 310
-                    else -> 3995 to 355
-                }
-            }
             val gaName = if (senior) "GA Travelcard for Seniors" else "GA Travelcard"
             val gaUrl = if (senior) SbbOffers.SENIOR_GA else SbbOffers.GA
             val travelSpan = if (months == 1) "one month" else "$months months"
@@ -257,7 +268,8 @@ internal fun recommendFares(
                     id = FareOfferId.MONTHLY_GA,
                     label = "$gaName, monthly payment",
                     cost = (monthlyPrice * billedMonths).toDouble(),
-                    detail = "CHF $monthlyPrice per month for $billedMonths months. Six-month minimum term. Check SBB’s cancellation deadline.",
+                    detail =
+                        "CHF $monthlyPrice per month for $billedMonths months. Six-month minimum term. Check SBB’s cancellation deadline.",
                     url = gaUrl,
                 ),
             )
@@ -268,8 +280,8 @@ internal fun recommendFares(
 }
 
 /**
- * Aggregates confirmed trips from the last 30 Swiss calendar dates into complete travel days
- * and ranks fare offers, matching `recommendFromHistory` in `src/extensions/fares/pricing-panel.ts`.
+ * Aggregates confirmed trips from the last 30 Swiss calendar dates into complete travel days and ranks fare offers,
+ * matching `recommendFromHistory` in `src/extensions/fares/pricing-panel.ts`.
  */
 internal fun recommendFromHistory(
     trips: List<SavedPricingTrip>,
@@ -305,11 +317,12 @@ internal fun recommendFromHistory(
             val dates = routeDays.getOrPut(pairKey) { LinkedHashSet() }
             dates.add(trip.date)
             if (dates.size > (repeatedRoute?.dayCount ?: 1)) {
-                repeatedRoute = RepeatedFareRoute(
-                    from = trip.from,
-                    to = trip.to,
-                    dayCount = dates.size,
-                )
+                repeatedRoute =
+                    RepeatedFareRoute(
+                        from = trip.from,
+                        to = trip.to,
+                        dayCount = dates.size,
+                    )
             }
         }
     }
@@ -318,11 +331,12 @@ internal fun recommendFromHistory(
     val days = mutableListOf<FareDay>()
     for (routes in byDate.values) {
         if (!routes.all { isValidFare(it.fare) || (hasHalfFare && isValidFare(it.halfFare)) }) continue
-        val dayFullFare = if (routes.all { isValidFare(it.fare) }) {
-            routes.sumOf { it.fare!! }
-        } else {
-            null
-        }
+        val dayFullFare =
+            if (routes.all { isValidFare(it.fare) }) {
+                routes.sumOf { it.fare!! }
+            } else {
+                null
+            }
         val dayHalfFare = routes.sumOf { routeTicketFare(it.fare, it.halfFare, useHalfFare = true) }
         days.add(
             FareDay(

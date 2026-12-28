@@ -18,8 +18,10 @@ internal enum class PositionMode {
 internal fun sheetHidesMap(panel: Panel?, exploring: Boolean, windowWidthDp: Float, sheetFraction: Float): Boolean =
     panel != null && panel != Panel.FollowRide && !exploring && windowWidthDp < 700f && sheetFraction >= .9f
 
-/** User-initiated fixes, active guidance and opted-in speed measurement outlive panels.
- * A screen with no map or position control needs neither one-second GPS nor the compass. */
+/**
+ * User-initiated fixes, active guidance and opted-in speed measurement outlive panels. A screen with no map or position
+ * control needs neither one-second GPS nor the compass.
+ */
 internal fun needsForegroundPosition(
     panel: Panel?,
     ready: Boolean,
@@ -33,7 +35,12 @@ internal fun needsForegroundPosition(
     if (!ready) return false
     if (measuring || pickingPin) return true
     return when (panel) {
-        Panel.Settings, Panel.Addons, Panel.Language, Panel.Intro, Panel.Options, Panel.Saved -> false
+        Panel.Settings,
+        Panel.Addons,
+        Panel.Language,
+        Panel.Intro,
+        Panel.Options,
+        Panel.Saved -> false
         is Panel.Addon -> panel.id != "fares"
         is Panel.Search -> showingCategory
         else -> true
@@ -41,9 +48,8 @@ internal fun needsForegroundPosition(
 }
 
 /**
- * Keeps 1 s HIGH_ACCURACY whenever the blue dot can be seen (allowing a 5 s HIGH_ACCURACY slowdown
- * only after sustained stillness) and drops to 10 s BALANCED only when the dot is off-screen or
- * covered and no feature needs fresh fixes.
+ * Keeps 1 s HIGH_ACCURACY whenever the blue dot can be seen (allowing a 5 s HIGH_ACCURACY slowdown only after sustained
+ * stillness) and drops to 10 s BALANCED only when the dot is off-screen or covered and no feature needs fresh fixes.
  */
 internal fun foregroundPositionMode(
     panel: Panel?,
@@ -65,7 +71,9 @@ internal fun foregroundPositionMode(
     }
     if (following || locating || measuring) return PositionMode.HIGH_ACCURACY_FAST
     when (panel) {
-        is Panel.Station, Panel.Nearby, Panel.Onboard -> return PositionMode.HIGH_ACCURACY_FAST
+        is Panel.Station,
+        Panel.Nearby,
+        Panel.Onboard -> return PositionMode.HIGH_ACCURACY_FAST
         is Panel.Addon -> if (panel.id == "ar") return PositionMode.HIGH_ACCURACY_FAST
         else -> Unit
     }
@@ -79,9 +87,9 @@ internal fun foregroundPositionMode(
 }
 
 /**
- * The map's compass cone needs the rotation sensor only while a blue dot can be seen on screen
- * (or the camera faces forward). Station 3D and the AR camera read a rotation sensor of their own, and fall back to
- * this heading on a phone where the camera finds none ([cameraHasSensor]).
+ * The map's compass cone needs the rotation sensor only while a blue dot can be seen on screen (or the camera faces
+ * forward). Station 3D and the AR camera read a rotation sensor of their own, and fall back to this heading on a phone
+ * where the camera finds none ([cameraHasSensor]).
  */
 internal fun needsForegroundCompass(
     panel: Panel?,

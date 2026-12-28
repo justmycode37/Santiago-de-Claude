@@ -96,11 +96,15 @@ final class SearchStore {
     /// The place search the tests put in place of the app's.
     @ObservationIgnored private let given: PlaceSearch?
 
-    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
+    init(
+        history: SearchHistory = SearchHistory(),
+        saved: SavedPlaces = SavedPlaces(),
+        places given: PlaceSearch? = nil
+    ) {
         self.history = history
         self.saved = saved
         #if DEBUG
-        let given = given ?? SearchScenes.standIn
+            let given = given ?? SearchScenes.standIn
         #endif
         self.given = given
         let places = given ?? Self.placeSearch(engine)
@@ -117,7 +121,7 @@ final class SearchStore {
         guard self.app !== app else { return }
         self.app = app
         #if DEBUG
-        SearchScenes.store = self
+            SearchScenes.store = self
         #endif
         mapReturn = MapReturn(map: app.map)
         app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
@@ -157,17 +161,24 @@ final class SearchStore {
         Task { [weak self] in
             if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
         }
-        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
+        app.map
+            .onUserGesture(self) { [weak self] gesture in
+                if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() }
+            }
     }
 
     /// Whether the add-on "Community events" is on: "Language courses" is its category.
     @ObservationIgnored var hasEvents: () -> Bool = { true }
 
     /// The words of the app are another language's now: the rows on show are made again with them.
-    func languageChanged() { sessions.allObjects.forEach { $0.searchAgain() } }
+    func languageChanged() {
+        sessions.allObjects.forEach { $0.searchAgain() }
+    }
 
     /// The map's places answer in the search too.
-    func use(_ places: PlacesStore) { if tiles?.store !== places { tiles = MapPlacesSearch(places) } }
+    func use(_ places: PlacesStore) {
+        if tiles?.store !== places { tiles = MapPlacesSearch(places) }
+    }
 
     /// A search of its own for a field ("from", "via"), with everything this one knows. Whoever shows it keeps it.
     func makeSession(_ field: SearchField) -> SearchSession {
@@ -176,7 +187,8 @@ final class SearchStore {
                 guard let self else { return nil }
                 return platforms
             },
-            context: { [weak self] in self?.context ?? .bern }, isOnline: { [weak self] in self?.isOnline ?? true }))
+            context: { [weak self] in self?.context ?? .bern }, isOnline: { [weak self] in self?.isOnline ?? true }
+        ))
         sessions.add(s)
         return s
     }
@@ -184,10 +196,16 @@ final class SearchStore {
     /// The map's places, whichever store has them by now.
     private final class TilesLink: SearchTiles {
         weak var store: SearchStore?
-        init(store: SearchStore) { self.store = store }
+        init(store: SearchStore) {
+            self.store = store
+        }
         var kinds: [MapPlaceCategory] { store?.tiles?.kinds ?? [] }
-        func load(_ box: GeoBox) async { await store?.tiles?.load(box) }
-        func searchIndex() async -> BundledPlaces.Index { await store?.tiles?.searchIndex() ?? .empty }
+        func load(_ box: GeoBox) async {
+            await store?.tiles?.load(box)
+        }
+        func searchIndex() async -> BundledPlaces.Index {
+            await store?.tiles?.searchIndex() ?? .empty
+        }
     }
 
     var isOnline: Bool { connection?.isOnline ?? true }
@@ -212,7 +230,12 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes, skiing: offersSkiDay)
+        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(
+            typed,
+            events: hasEvents(),
+            hiking: offersHikes,
+            skiing: offersSkiDay
+        )
         session.type(text)
         lookForLines()
     }
@@ -224,7 +247,9 @@ final class SearchStore {
     }
 
     /// The arrow of a row: its name goes into the field, to type on from there.
-    func fill(_ r: SearchResult) { setQuery(session.fill(r)) }
+    func fill(_ r: SearchResult) {
+        setQuery(session.fill(r))
+    }
 
     /// The saved places the typed text names, shown above the results.
     var savedMatches: [SavedPlace] {
@@ -271,7 +296,12 @@ final class SearchStore {
             await session.searchNow { self.savedMatches.isEmpty && self.historyMatches.isEmpty }
             isSubmitting = false
             guard typed == q else { return }
-            switch SearchEnter.row(saved: savedMatches, history: historyMatches, results: session.results, assigning: assigning != nil) {
+            switch SearchEnter.row(
+                saved: savedMatches,
+                history: historyMatches,
+                results: session.results,
+                assigning: assigning != nil
+            ) {
             case .saved(let s): pick(saved: s)
             case .history(let e): pick(history: e)
             case .places: showPlaces()
@@ -293,7 +323,9 @@ final class SearchStore {
     private func lookForLines() {
         let q = typed, now = ProcessInfo.processInfo.systemUptime
         lineTask?.cancel()
-        guard openLine != nil, assigning == nil, let line = LineSearch.query(q), engine.isAvailable, let kante = app?.kante else {
+        guard openLine != nil, assigning == nil, let line = LineSearch.query(q), engine.isAvailable,
+              let kante = app?.kante
+        else {
             linesFor = nil
             foundLines = []
             return
@@ -342,7 +374,8 @@ final class SearchStore {
         switch e.item {
         case .place(let p): pick(p.searchResult)
         case .category(let c):
-            if let cat = SearchCategories.fromHistory(c, events: hasEvents()) { open(cat) } else { history.remove(e.id) }
+            if let cat = SearchCategories.fromHistory(c, events: hasEvents()) { open(cat) }
+            else { history.remove(e.id) }
         case .trip(let f, let t): plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
         }
     }
@@ -361,12 +394,16 @@ final class SearchStore {
     func plan(to place: AppPlace) {
         guard let app, let ends else { return }
         // (the page is not that trip's any more, and the trip over: it goes on from where it started, at the time and by the stops chosen for it)
-        guard var before = tripUnder, app.page == .map, !app.isTripOpen, app.journeys.followedID == nil, app.to == nil || app.to?.id == before.to.id else { return showJourneys(ends.choose(place)) }
+        guard var before = tripUnder, app.page == .map, !app.isTripOpen, app.journeys.followedID == nil,
+              app.to == nil || app.to?.id == before.to.id else { return showJourneys(ends.choose(place)) }
         guard !place.isSameEnd(as: before.from) else { return flash(Self.sameEnds) }
         (app.from, app.to) = (before.from, nil)
         let isTrip = ends.choose(place)
         // (a time that is over by now, as the app slept with the list open, is now)
-        (app.journeys.query, app.journeys.via) = (before.query.date.map { $0 < AppClock.now } == true ? .init() : before.query, before.via)
+        (app.journeys.query, app.journeys.via) = (
+            before.query.date.map { $0 < AppClock.now } == true ? .init() : before.query,
+            before.via
+        )
         // (the next one of the list is another destination of it too)
         before.to = place
         tripUnder = before
@@ -374,20 +411,27 @@ final class SearchStore {
     }
 
     /// Plans a trip of before again, leaving now.
-    func plan(from: AppPlace, to: AppPlace) { if let ends { showJourneys(ends.choose(from: from, to: to)) } }
+    func plan(from: AppPlace, to: AppPlace) {
+        if let ends { showJourneys(ends.choose(from: from, to: to)) }
+    }
 
     /// A place put into the trip's start or destination on its card or the timetable; what is chosen there besides stays. False, and said
     /// so, where both would be one spot.
     @discardableResult
-    func fill(start: Bool, with place: AppPlace) -> Bool { filled(ends?.fill(start: start, with: place)) }
+    func fill(start: Bool, with place: AppPlace) -> Bool {
+        filled(ends?.fill(start: start, with: place))
+    }
 
     /// Both ends of a trip of before, on the timetable.
     @discardableResult
-    func fill(from: AppPlace, to: AppPlace) -> Bool { filled(ends?.fill(from: from, to: to)) }
+    func fill(from: AppPlace, to: AppPlace) -> Bool {
+        filled(ends?.fill(from: from, to: to))
+    }
 
     /// The way back, on the trip's card; nil, and said so, where both ends would be one spot.
     func swapEnds() -> TripEnds.Swapped? {
-        guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
+        guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) })
+        else { return nil }
         if swapped == .sameSpot { flash(Self.sameEnds); return nil }
         // (the way back goes by the stops on the way the other way round)
         if swapped == .trip, let journeys = app?.journeys { journeys.via = .chain(journeys.vias.reversed()) }
@@ -438,14 +482,20 @@ final class SearchStore {
     }
 
     /// Fills a place's card, and again when more is known.
-    func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async { await places.showDetails(of: p, show: show) }
+    func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async {
+        await places.showDetails(
+            of: p,
+            show: show
+        )
+    }
 
     // MARK: Opened from outside
 
     /// A place another app shared: planned to where it has a spot, else its text is searched for. False when there is none.
     @discardableResult
     func openShared(_ shared: SharedPlace.Shared) -> Bool {
-        guard let place = SharedPlace(shared) else { flash(String(localized: "No place found in what was shared.")); return false }
+        guard let place = SharedPlace(shared)
+        else { flash(String(localized: "No place found in what was shared.")); return false }
         guard let at = place.at else {
             ends?.startAfresh()
             app?.popToRoot()
@@ -456,7 +506,8 @@ final class SearchStore {
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return false }
         sharedTask = Task { [weak self, places] in
             // (the plan's heading shows the name: it gets a moment to come)
-            let known = if let name = place.name { name } else { await Within.seconds(2) { try? await places.reverse(at) } }
+            let known = if let name = place.name { name }
+            else { await Within.seconds(2) { try? await places.reverse(at) } }
             guard let self, !Task.isCancelled else { return }
             planFromHere(to: Self.pin(at, title: known).appPlace)
         }
@@ -464,7 +515,12 @@ final class SearchStore {
     }
 
     /// Plans the trip there from where you are, now or `leaving` then.
-    func planFromHere(to place: AppPlace, leaving: Date? = nil) { planFromHere(to: place, at: leaving.map { .picked(arriveBy: false, $0) }) }
+    func planFromHere(to place: AppPlace, leaving: Date? = nil) {
+        planFromHere(
+            to: place,
+            at: leaving.map { .picked(arriveBy: false, $0) }
+        )
+    }
 
     /// Plans the trip there from where you are, whatever was planned before: also where the same trip is on show from earlier.
     /// - Parameter query: the time that was said beside it (a suggestion of Explore, the last way home); nil is now
@@ -477,7 +533,12 @@ final class SearchStore {
         if let query { app.journeys.query = query }
         app.journeys.plan()
         // (a rough start has its own note above the journeys)
-        if app.location.location != nil, !app.location.isCurrent { flash(String(localized: "Where you are now is not known yet. Once it is, the trip is planned again.")) }
+        if app.location.location != nil,
+           !app.location
+               .isCurrent
+        {
+            flash(String(localized: "Where you are now is not known yet. Once it is, the trip is planned again."))
+        }
     }
 
     /// Whether a recent search starts where you are: a place does, a trip has its own start.
@@ -493,7 +554,8 @@ final class SearchStore {
         case .place(let p): planFromHere(to: p.searchResult.appPlace)
         case .trip(let f, let t):
             plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
-            if app?.path.last == .journeys { app?.journeys.plan() } // (leaving now, also where it is on show from earlier)
+            if app?.path
+                .last == .journeys { app?.journeys.plan() } // (leaving now, also where it is on show from earlier)
         case .category: return false
         }
         return true
@@ -502,10 +564,22 @@ final class SearchStore {
     /// Says something for a moment, also to VoiceOver; with `undo`, long enough to take it back (`NoticeRules`).
     /// - Parameter button: what stands on its button in place of "Undo"
     func flash(_ text: String, _ kind: SearchNotice.Kind = .info, button: String? = nil, undo: (() -> Void)? = nil) {
-        let hasUndo = undo != nil, isAssisted = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+        let hasUndo = undo != nil,
+            isAssisted = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
         noticeCount += 1
-        notice = SearchNotice(id: noticeCount, text: text, kind: kind, canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted), button: button, undo: undo)
-        AccessibilityNotification.Announcement(NoticeRules.spoken(text, hasUndo: hasUndo && button == nil, isAssisted: isAssisted)).post()
+        notice = SearchNotice(
+            id: noticeCount,
+            text: text,
+            kind: kind,
+            canClose: NoticeRules.canClose(hasUndo: hasUndo, isAssisted: isAssisted),
+            button: button,
+            undo: undo
+        )
+        AccessibilityNotification.Announcement(NoticeRules.spoken(
+            text,
+            hasUndo: hasUndo && button == nil,
+            isAssisted: isAssisted
+        )).post()
         if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
@@ -570,27 +644,44 @@ extension SavedTrips {
     init(_ app: AppModel) {
         self.init(list: { [weak app] in
             let now = AppClock.now
-            return app?.journeys.saved.list(now: now).map { Trip(id: $0.id, title: $0.title, subtitle: $0.subtitle(now: now)) } ?? []
+            return app?.journeys.saved.list(now: now).map { Trip(
+                id: $0.id,
+                title: $0.title,
+                subtitle: $0.subtitle(now: now)
+            ) } ?? []
         }, open: { [weak app] id in
-            guard let app, let e = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return }
+            guard let app,
+                  let e = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return }
             app.journeys.open(saved: e)
         }, remove: { [weak app] id in
-            guard let saved = app?.journeys.saved, let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
+            guard let saved = app?.journeys.saved,
+                  let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
             saved.remove(id, now: AppClock.now)
             // (saved again meanwhile: it is back already)
-            return { saved.restore(e, now: AppClock.now) || saved.list(now: AppClock.now).contains { SavedJourneyLog.same($0.j, e.j) } }
+            return {
+                saved.restore(e, now: AppClock.now) || saved.list(now: AppClock.now).contains { SavedJourneyLog.same(
+                    $0.j,
+                    e.j
+                ) }
+            }
         })
     }
 }
 
 extension AppModel: TripHost {
     var isTripOpen: Bool { path.contains(where: \.isTrip) }
-    func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
+    func resetTime() {
+        (journeys.query, journeys.via) = (.init(), nil)
+    }
 }
 
 extension SearchArea {
     init(_ r: MKCoordinateRegion) {
-        self.init(west: r.center.longitude - r.span.longitudeDelta / 2, south: r.center.latitude - r.span.latitudeDelta / 2,
-                  east: r.center.longitude + r.span.longitudeDelta / 2, north: r.center.latitude + r.span.latitudeDelta / 2)
+        self.init(
+            west: r.center.longitude - r.span.longitudeDelta / 2,
+            south: r.center.latitude - r.span.latitudeDelta / 2,
+            east: r.center.longitude + r.span.longitudeDelta / 2,
+            north: r.center.latitude + r.span.latitudeDelta / 2
+        )
     }
 }

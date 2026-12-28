@@ -9,18 +9,30 @@ nonisolated struct StationLetters {
     private let pixels: [UInt8]
     private static let cell = 64, columns = 16, rows = 12
 
-    static let all = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,-–'’()/&+:ÄÖÜäöüßÀÂÇÈÉÊËÎÏÔÙÛàâçèéêëìîïòôùûœáíóúñŒ")
+    static let all =
+        Array(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,-–'’()/&+:ÄÖÜäöüßÀÂÇÈÉÊËÎÏÔÙÛàâçèéêëìîïòôùûœáíóúñŒ"
+        )
 
     init?() {
         let w = Self.cell * Self.columns, h = Self.cell * Self.rows
         var pixels = [UInt8](repeating: 0, count: w * h), letters: [Character: StationLetter] = [:]
         let ok = pixels.withUnsafeMutableBytes { raw -> Bool in
-            guard let g = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            guard let g = CGContext(
+                data: raw.baseAddress,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: w,
+                space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
             // The cell is 1.5 times the letter's height each way: the foot at 0.62, a quarter free on the left.
             let one = CGFloat(Self.cell) / 1.5, font = CTFontCreateWithName("Helvetica-Bold" as CFString, one, nil)
             g.setFillColor(gray: 1, alpha: 1)
             for (i, c) in Self.all.enumerated() {
-                let x = CGFloat(i % Self.columns * Self.cell), y = CGFloat(h - (i / Self.columns + 1) * Self.cell), units = Array(String(c).utf16)
+                let x = CGFloat(i % Self.columns * Self.cell), y = CGFloat(h - (i / Self.columns + 1) * Self.cell),
+                    units = Array(String(c).utf16)
                 var glyphs = [CGGlyph](repeating: 0, count: units.count)
                 guard CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count) else { continue }
                 var advance = CGSize(), at = CGPoint(x: x + one * 0.25, y: y + one * 0.26)
@@ -30,7 +42,13 @@ nonisolated struct StationLetters {
                 CTFontDrawGlyphs(font, glyphs, &at, 1, g)
                 g.restoreGState()
                 let u = Float(i % Self.columns) / Float(Self.columns), v = Float(i / Self.columns) / Float(Self.rows)
-                letters[c] = StationLetter(u0: u, v0: v, u1: u + 1 / Float(Self.columns), v1: v + 1 / Float(Self.rows), advance: Float(advance.width / one))
+                letters[c] = StationLetter(
+                    u0: u,
+                    v0: v,
+                    u1: u + 1 / Float(Self.columns),
+                    v1: v + 1 / Float(Self.rows),
+                    advance: Float(advance.width / one)
+                )
             }
             return true
         }
@@ -44,12 +62,18 @@ nonisolated struct StationLetters {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: w, height: h, mipmapped: true)
         d.mipmapLevelCount = 5
         guard let t = device.makeTexture(descriptor: d) else { return nil }
-        for level in 0..<5 {
-            from.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level, withBytes: $0.baseAddress!, bytesPerRow: w) }
+        for level in 0 ..< 5 {
+            from.withUnsafeBytes { t.replace(
+                region: MTLRegionMake2D(0, 0, w, h),
+                mipmapLevel: level,
+                withBytes: $0.baseAddress!,
+                bytesPerRow: w
+            ) }
             var next = [UInt8](repeating: 0, count: w / 2 * (h / 2))
-            for y in 0..<h / 2 {
-                for x in 0..<w / 2 {
-                    let a = 2 * y * w + 2 * x, b = a + w, sum = Int(from[a]) + Int(from[a + 1]) + Int(from[b]) + Int(from[b + 1])
+            for y in 0 ..< h / 2 {
+                for x in 0 ..< w / 2 {
+                    let a = 2 * y * w + 2 * x, b = a + w,
+                        sum = Int(from[a]) + Int(from[a + 1]) + Int(from[b]) + Int(from[b + 1])
                     next[y * (w / 2) + x] = UInt8((sum + 2) / 4)
                 }
             }
@@ -77,6 +101,14 @@ final class StationAlphabet {
         making = task
         await task.value
     }
-    @concurrent nonisolated private static func draw() async -> StationLetters? { StationLetters() }
-    @concurrent nonisolated private static func picture(_ l: StationLetters, _ device: any MTLDevice) async -> sending (any MTLTexture)? { l.texture(device) }
+    @concurrent nonisolated private static func draw() async -> StationLetters? {
+        StationLetters()
+    }
+    @concurrent nonisolated private static func picture(_ l: StationLetters,
+                                                        _ device: any MTLDevice) async -> sending (any MTLTexture)?
+    {
+        l.texture(
+            device
+        )
+    }
 }

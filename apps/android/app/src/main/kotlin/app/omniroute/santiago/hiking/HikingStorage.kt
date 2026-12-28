@@ -1,12 +1,12 @@
 package app.omniroute.santiago.hiking
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val MAX_STORE_FILE_BYTES = KEEP_CHARS * 4L
 private const val MAX_STORED_HIKES = 200
@@ -17,13 +17,16 @@ private val RANDOM = SecureRandom()
 /** Outcome of persisting the local imported-hikes list. */
 sealed interface StorageWriteResult {
     data object Saved : StorageWriteResult
+
     data object QuotaExceeded : StorageWriteResult
+
     data class Failed(val cause: Throwable? = null) : StorageWriteResult
 }
 
 /** Persistence abstraction for locally imported GPX hikes. */
 interface HikeStore {
     fun load(): List<Hike>
+
     fun saveAll(hikes: List<Hike>): StorageWriteResult
 }
 
@@ -36,8 +39,8 @@ fun newImportedHikeId(nowMs: Long = System.currentTimeMillis()): String {
 }
 
 /**
- * Serialize imported hikes using the same compact JSON schema as `ext:hiking:hikes`:
- * `[{ "id": "g:...", "name": "...", "stretch": "...", "points": [[lng, lat, ele?], ...] }]`.
+ * Serialize imported hikes using the same compact JSON schema as `ext:hiking:hikes`: `[{ "id": "g:...", "name": "...",
+ * "stretch": "...", "points": [[lng, lat, ele?], ...] }]`.
  */
 fun serializeHikesJson(hikes: List<Hike>): String {
     val out = JSONArray()
@@ -53,25 +56,30 @@ fun serializeHikesJson(hikes: List<Hike>): String {
             }
             points.put(point)
         }
-        out.put(JSONObject().put("id", hike.id.take(80))
-            .put("name", hike.name.take(MAX_STORED_NAME_LEN))
-            .put("stretch", hike.stretch.take(MAX_STORED_STRETCH_LEN))
-            .put("points", points).apply { if (hike.gapKm > 0.0 && hike.gapKm.isFinite()) put("gapKm", hike.gapKm) })
+        out.put(
+            JSONObject()
+                .put("id", hike.id.take(80))
+                .put("name", hike.name.take(MAX_STORED_NAME_LEN))
+                .put("stretch", hike.stretch.take(MAX_STORED_STRETCH_LEN))
+                .put("points", points)
+                .apply { if (hike.gapKm > 0.0 && hike.gapKm.isFinite()) put("gapKm", hike.gapKm) },
+        )
     }
     return out.toString()
 }
 
 /**
- * Parse stored hikes JSON with per-entry validation: a single malformed hike is dropped rather
- * than discarding the entire list (matching `docs/hiking.md`).
+ * Parse stored hikes JSON with per-entry validation: a single malformed hike is dropped rather than discarding the
+ * entire list (matching `docs/hiking.md`).
  */
 fun parseHikesJson(raw: String): List<Hike> {
     if (raw.isBlank() || raw.length > KEEP_CHARS + 100_000) return emptyList()
-    val arr = try {
-        JSONArray(raw)
-    } catch (_: Exception) {
-        return emptyList()
-    }
+    val arr =
+        try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            return emptyList()
+        }
     val out = ArrayList<Hike>(minOf(arr.length(), MAX_STORED_HIKES))
     val seenIds = HashSet<String>()
     val limit = minOf(arr.length(), MAX_STORED_HIKES)
@@ -103,22 +111,28 @@ private fun parseStoredHike(obj: JSONObject): Hike? {
         val lon = pt.optDouble(0, Double.NaN)
         val lat = pt.optDouble(1, Double.NaN)
         if (!lon.isFinite() || !lat.isFinite() || abs(lon) > 180.0 || abs(lat) > 90.0) return null
-        val ele = if (len == 3) {
-            val e = pt.optDouble(2, Double.NaN)
-            if (!e.isFinite()) return null
-            e
-        } else {
-            null
-        }
+        val ele =
+            if (len == 3) {
+                val e = pt.optDouble(2, Double.NaN)
+                if (!e.isFinite()) return null
+                e
+            } else {
+                null
+            }
         points.add(HikePoint(lon = lon, lat = lat, ele = ele))
     }
-    return Hike(id = id, name = name.ifBlank { "Hike" }, stretch = stretch, points = points,
-        gapKm = obj.optDouble("gapKm", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0)
+    return Hike(
+        id = id,
+        name = name.ifBlank { "Hike" },
+        stretch = stretch,
+        points = points,
+        gapKm = obj.optDouble("gapKm", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+    )
 }
 
 /**
- * Atomic file-backed [HikeStore] in app-private storage (`filesDir/hiking_hikes.json`).
- * Enforces the 2,000,000-character device quota before writing.
+ * Atomic file-backed [HikeStore] in app-private storage (`filesDir/hiking_hikes.json`). Enforces the
+ * 2,000,000-character device quota before writing.
  */
 class FileHikeStore(
     private val file: File,
@@ -132,10 +146,11 @@ class FileHikeStore(
         if (!file.isFile) return emptyList()
         return try {
             if (file.length() > MAX_STORE_FILE_BYTES) return emptyList()
-            val raw = file.inputStream().use { input ->
-                val bytes = readBoundedBytes(input, MAX_STORE_FILE_BYTES) ?: return emptyList()
-                String(bytes, Charsets.UTF_8)
-            }
+            val raw =
+                file.inputStream().use { input ->
+                    val bytes = readBoundedBytes(input, MAX_STORE_FILE_BYTES) ?: return emptyList()
+                    String(bytes, Charsets.UTF_8)
+                }
             parseHikesJson(raw)
         } catch (_: Exception) {
             emptyList()
@@ -144,11 +159,12 @@ class FileHikeStore(
 
     @Synchronized
     override fun saveAll(hikes: List<Hike>): StorageWriteResult {
-        val json = try {
-            serializeHikesJson(hikes)
-        } catch (t: Throwable) {
-            return StorageWriteResult.Failed(t)
-        }
+        val json =
+            try {
+                serializeHikesJson(hikes)
+            } catch (t: Throwable) {
+                return StorageWriteResult.Failed(t)
+            }
         if (json.length > maxChars) {
             return StorageWriteResult.QuotaExceeded
         }
@@ -184,8 +200,7 @@ class InMemoryHikeStore(
 ) : HikeStore {
     private var payload: String = serializeHikesJson(initial)
 
-    @Synchronized
-    override fun load(): List<Hike> = parseHikesJson(payload)
+    @Synchronized override fun load(): List<Hike> = parseHikesJson(payload)
 
     @Synchronized
     override fun saveAll(hikes: List<Hike>): StorageWriteResult {

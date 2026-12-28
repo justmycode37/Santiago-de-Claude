@@ -29,7 +29,12 @@ final class StopStore: StopDirectory {
         guard let pack = await load()?.pack else { return [] }
         return pack.stops(near: c, within: metres).prefix(count).map { near in
             let e = near.stop.edges[near.edge]
-            return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
+            return NearbyStop(
+                id: String(near.stop.uic),
+                name: near.stop.name,
+                coordinate: e.coordinate,
+                distance: near.distance
+            )
         }
     }
 }
@@ -38,14 +43,25 @@ extension PlatformStop {
     /// The middle of its edges.
     nonisolated var middle: CLLocationCoordinate2D {
         let n = Double(max(edges.count, 1))
-        return CLLocationCoordinate2D(latitude: edges.reduce(0) { $0 + $1.latitude } / n, longitude: edges.reduce(0) { $0 + $1.longitude } / n)
+        return CLLocationCoordinate2D(
+            latitude: edges.reduce(0) { $0 + $1.latitude } / n,
+            longitude: edges.reduce(0) { $0 + $1.longitude } / n
+        )
     }
 
     /// As a place for the sheet; with an edge, its board opens at that platform (`AppPlace.info["platform"]`).
     func place(edge: PlatformEdge? = nil) -> AppPlace {
         let c = edge?.coordinate ?? middle
         let platform = edge.flatMap { $0.ref.isEmpty ? nil : ["platform": $0.ref] }
-        return AppPlace(id: "stop:\(uic)", name: name, coordinate: c, kind: .stop, kanteID: Station.id(uic: String(uic)), symbol: mode.symbol, info: platform)
+        return AppPlace(
+            id: "stop:\(uic)",
+            name: name,
+            coordinate: c,
+            kind: .stop,
+            kanteID: Station.id(uic: String(uic)),
+            symbol: mode.symbol,
+            info: platform
+        )
     }
 }
 

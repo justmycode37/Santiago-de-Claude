@@ -77,8 +77,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SheetTransitionRegressionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private var mountedModel: Planner? = null
@@ -124,28 +123,34 @@ class SheetTransitionRegressionTest {
     private fun clientWithPlanHandler(onPlan: (Int) -> PlanResponse): KanteClient {
         val planCalls = AtomicInteger(0)
         return KanteClient(
-            http = OkHttpClient.Builder().addInterceptor { chain ->
-                val req = chain.request()
-                val body: MessageLite = when (val rpc = req.url.pathSegments.last()) {
-                    "Plan" -> onPlan(planCalls.incrementAndGet())
-                    "Departures" -> PhoneExperienceFixtures.boardResponse()
-                    "Search" -> SearchResponse.newBuilder()
-                        .addResults(PhoneExperienceFixtures.bern)
-                        .addResults(PhoneExperienceFixtures.zurich)
-                        .build()
-                    else -> throw IOException("Unhandled test RPC $rpc")
-                }
-                grpcOk(req, body)
-            }.build(),
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val body: MessageLite =
+                            when (val rpc = req.url.pathSegments.last()) {
+                                "Plan" -> onPlan(planCalls.incrementAndGet())
+                                "Departures" -> PhoneExperienceFixtures.boardResponse()
+                                "Search" ->
+                                    SearchResponse.newBuilder()
+                                        .addResults(PhoneExperienceFixtures.bern)
+                                        .addResults(PhoneExperienceFixtures.zurich)
+                                        .build()
+                                else -> throw IOException("Unhandled test RPC $rpc")
+                            }
+                        grpcOk(req, body)
+                    }
+                    .build(),
         )
     }
 
     private fun mountSantiago(client: KanteClient = PhoneExperienceFixtures.offlineClient()): Planner {
         val activity = host.get()
-        val model = Planner(activity.application, client).apply {
-            ready = true
-            settings.completeIntro()
-        }
+        val model =
+            Planner(activity.application, client).apply {
+                ready = true
+                settings.completeIntro()
+            }
         mountedModel = model
         activity.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -195,7 +200,8 @@ class SheetTransitionRegressionTest {
         ui.onAllNodesWithText("Try again", useUnmergedTree = true).assertCountEquals(0)
         assertTrue(
             ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("IC 1"), useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty(),
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
         )
 
         ui.mainClock.autoAdvance = false
@@ -217,7 +223,8 @@ class SheetTransitionRegressionTest {
             assertTrue(
                 "Last good plan should remain rendered while sliding out",
                 ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("IC 1"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
             )
             ui.onAllNodesWithText("No connections found", useUnmergedTree = true).assertCountEquals(0)
             ui.onAllNodesWithText("Try again", useUnmergedTree = true).assertCountEquals(0)
@@ -263,7 +270,8 @@ class SheetTransitionRegressionTest {
             assertTrue(
                 "Detail sheet must keep its journey content instead of blanking out during exit",
                 ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("IC 1"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
             )
             ui.onAllNodesWithText("Classic map", useUnmergedTree = true).assertCountEquals(0)
             ui.onAllNodesWithContentDescription("Close journey", useUnmergedTree = false).assertCountEquals(0)
@@ -279,14 +287,15 @@ class SheetTransitionRegressionTest {
     @Test
     fun genuineEmptyErrorRemainsVisibleAndClosingWhileLoadingAvoidsFakeErrorOrAnnouncement() {
         // 1. Genuine empty plan still renders full error & retry controls when open.
-        val emptyModel = mountSantiago(
-            clientWithPlanHandler {
-                PlanResponse.newBuilder()
-                    .setFrom(PhoneExperienceFixtures.bern)
-                    .setTo(PhoneExperienceFixtures.zurich)
-                    .build()
-            },
-        )
+        val emptyModel =
+            mountSantiago(
+                clientWithPlanHandler {
+                    PlanResponse.newBuilder()
+                        .setFrom(PhoneExperienceFixtures.bern)
+                        .setTo(PhoneExperienceFixtures.zurich)
+                        .build()
+                },
+            )
         emptyModel.origin = PhoneExperienceFixtures.bern
         emptyModel.choose(PhoneExperienceFixtures.zurich)
         awaitPlanSettled(emptyModel)
@@ -297,17 +306,18 @@ class SheetTransitionRegressionTest {
         // 2. Closing a loading Results sheet never flashes fake error or skeleton announcement.
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val loadingModel = mountSantiago(
-            clientWithPlanHandler {
-                started.countDown()
-                try {
-                    release.await(5, TimeUnit.SECONDS)
-                } catch (_: InterruptedException) {
-                    // Canceled during close.
-                }
-                throw IOException("Canceled")
-            },
-        )
+        val loadingModel =
+            mountSantiago(
+                clientWithPlanHandler {
+                    started.countDown()
+                    try {
+                        release.await(5, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        // Canceled during close.
+                    }
+                    throw IOException("Canceled")
+                },
+            )
         try {
             ui.mainClock.autoAdvance = false
             loadingModel.origin = PhoneExperienceFixtures.bern
@@ -341,26 +351,28 @@ class SheetTransitionRegressionTest {
     fun rapidReopenDuringExitClearsPreviousPresentationAndShowsFreshLoadingThenRealError() {
         val secondStarted = CountDownLatch(1)
         val releaseSecond = CountDownLatch(1)
-        val model = mountSantiago(
-            clientWithPlanHandler { call ->
-                when (call) {
-                    1 -> PhoneExperienceFixtures.planResponse()
-                    2 -> {
-                        secondStarted.countDown()
-                        try {
-                            releaseSecond.await(5, TimeUnit.SECONDS)
-                        } catch (_: InterruptedException) {
-                            // Canceled during second close.
+        val model =
+            mountSantiago(
+                clientWithPlanHandler { call ->
+                    when (call) {
+                        1 -> PhoneExperienceFixtures.planResponse()
+                        2 -> {
+                            secondStarted.countDown()
+                            try {
+                                releaseSecond.await(5, TimeUnit.SECONDS)
+                            } catch (_: InterruptedException) {
+                                // Canceled during second close.
+                            }
+                            throw IOException("Canceled")
                         }
-                        throw IOException("Canceled")
+                        else ->
+                            PlanResponse.newBuilder()
+                                .setFrom(PhoneExperienceFixtures.bern)
+                                .setTo(PhoneExperienceFixtures.olten)
+                                .build()
                     }
-                    else -> PlanResponse.newBuilder()
-                        .setFrom(PhoneExperienceFixtures.bern)
-                        .setTo(PhoneExperienceFixtures.olten)
-                        .build()
-                }
-            },
-        )
+                },
+            )
         try {
             // Load good Bern -> Zürich HB plan.
             model.origin = PhoneExperienceFixtures.bern
@@ -368,7 +380,8 @@ class SheetTransitionRegressionTest {
             awaitPlanSettled(model)
             assertTrue(
                 ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("IC 1"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
             )
 
             ui.mainClock.autoAdvance = false
@@ -379,7 +392,8 @@ class SheetTransitionRegressionTest {
             flushPausedFrame()
             assertTrue(
                 ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("IC 1"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
             )
 
             // Rapidly reopen Results mid-exit for a new loading route -> must show live loading, never stale IC 1.
@@ -426,18 +440,20 @@ class SheetTransitionRegressionTest {
     @Test
     fun outgoingSearchHandsOffCleanlyToIncomingSheetsWhilePreservingMapFadeOut() {
         val releasePlan = CountDownLatch(1)
-        val model = mountSantiago(
-            clientWithPlanHandler {
-                try {
-                    releasePlan.await(5, TimeUnit.SECONDS)
-                } catch (_: InterruptedException) {
-                    // Canceled when switching away.
-                }
-                throw IOException("Canceled")
-            },
-        )
+        val model =
+            mountSantiago(
+                clientWithPlanHandler {
+                    try {
+                        releasePlan.await(5, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        // Canceled when switching away.
+                    }
+                    throw IOException("Canceled")
+                },
+            )
         try {
-            // 1. Search -> incoming Results loading sheet: outgoing Search disappears immediately (ExitTransition.None).
+            // 1. Search -> incoming Results loading sheet: outgoing Search disappears immediately
+            // (ExitTransition.None).
             model.origin = PhoneExperienceFixtures.bern
             model.search(start = false)
             ui.waitForIdle()
@@ -468,8 +484,12 @@ class SheetTransitionRegressionTest {
             flushPausedFrame()
             ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
             assertTrue(
-                ui.onAllNodes(hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("Café Aare"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty(),
+                ui.onAllNodes(
+                        hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG)) and hasText("Café Aare"),
+                        useUnmergedTree = true,
+                    )
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
             )
             model.home()
             ui.mainClock.advanceTimeBy(260L)
@@ -495,7 +515,8 @@ class SheetTransitionRegressionTest {
             ui.mainClock.autoAdvance = true
             ui.waitForIdle()
 
-            // 4. Dismissing Search back to the plain map takes its field at once; the plate travels back to the planner.
+            // 4. Dismissing Search back to the plain map takes its field at once; the plate travels back to the
+            // planner.
             model.search(start = false)
             ui.waitForIdle()
             ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(1)
@@ -538,23 +559,22 @@ class SheetTransitionRegressionTest {
                     CompositionLocalProvider(LocalReducedMotion provides reduced) {
                         Box(Modifier.size(412.dp, 800.dp)) {
                             MapSheet(
-                                target = if (open) {
-                                    SheetTarget(
-                                        panel = Panel.Results,
-                                        fraction = 0.5f,
-                                        stops = stops,
-                                        side = 0.dp,
-                                        bottom = 80.dp,
-                                    )
-                                } else {
-                                    null
-                                },
+                                target =
+                                    if (open) {
+                                        SheetTarget(
+                                            panel = Panel.Results,
+                                            fraction = 0.5f,
+                                            stops = stops,
+                                            side = 0.dp,
+                                            bottom = 80.dp,
+                                        )
+                                    } else {
+                                        null
+                                    },
                                 onAdjust = { adjustments++ },
                             ) { _, modifier ->
                                 Box(
-                                    modifier
-                                        .testTag("exit-tap-target")
-                                        .clickable { clicks++ },
+                                    modifier.testTag("exit-tap-target").clickable { clicks++ },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text("Tap me")
@@ -582,8 +602,8 @@ class SheetTransitionRegressionTest {
             assertTrue(SemanticsProperties.HideFromAccessibility in exitingSheet.config)
             ui.onAllNodesWithText("Tap me", useUnmergedTree = false).assertCountEquals(0)
 
-            val exitingCenter = ui.onNodeWithTag("exit-tap-target", useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot.center
+            val exitingCenter =
+                ui.onNodeWithTag("exit-tap-target", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
             ui.onRoot().performTouchInput {
                 down(exitingCenter)
                 advanceEventTime(16L)
@@ -617,25 +637,27 @@ class SheetTransitionRegressionTest {
         val routeStarted = CountDownLatch(1)
         val releaseRoute = CountDownLatch(1)
         val routeFinished = CountDownLatch(1)
-        val routeModel = Planner(
-            host.get().application,
-            clientWithPlanHandler {
-                routeStarted.countDown()
-                try {
-                    try {
-                        releaseRoute.await(5, TimeUnit.SECONDS)
-                    } catch (_: InterruptedException) {
-                        // Interrupted by OkHttp cancel.
-                    }
-                    throw IOException("Canceled")
-                } finally {
-                    routeFinished.countDown()
+        val routeModel =
+            Planner(
+                    host.get().application,
+                    clientWithPlanHandler {
+                        routeStarted.countDown()
+                        try {
+                            try {
+                                releaseRoute.await(5, TimeUnit.SECONDS)
+                            } catch (_: InterruptedException) {
+                                // Interrupted by OkHttp cancel.
+                            }
+                            throw IOException("Canceled")
+                        } finally {
+                            routeFinished.countDown()
+                        }
+                    },
+                )
+                .apply {
+                    ready = true
+                    settings.completeIntro()
                 }
-            },
-        ).apply {
-            ready = true
-            settings.completeIntro()
-        }
         try {
             routeModel.origin = PhoneExperienceFixtures.bern
             routeModel.choose(PhoneExperienceFixtures.zurich)
@@ -658,29 +680,31 @@ class SheetTransitionRegressionTest {
         val pageStarted = CountDownLatch(1)
         val releasePage = CountDownLatch(1)
         val pageFinished = CountDownLatch(1)
-        val pageModel = Planner(
-            host.get().application,
-            clientWithPlanHandler { call ->
-                if (call == 1) {
-                    PhoneExperienceFixtures.planResponse().toBuilder().setLater("cursor-later").build()
-                } else {
-                    pageStarted.countDown()
-                    try {
-                        try {
-                            releasePage.await(5, TimeUnit.SECONDS)
-                        } catch (_: InterruptedException) {
-                            // Interrupted by OkHttp cancel.
+        val pageModel =
+            Planner(
+                    host.get().application,
+                    clientWithPlanHandler { call ->
+                        if (call == 1) {
+                            PhoneExperienceFixtures.planResponse().toBuilder().setLater("cursor-later").build()
+                        } else {
+                            pageStarted.countDown()
+                            try {
+                                try {
+                                    releasePage.await(5, TimeUnit.SECONDS)
+                                } catch (_: InterruptedException) {
+                                    // Interrupted by OkHttp cancel.
+                                }
+                                throw IOException("Canceled")
+                            } finally {
+                                pageFinished.countDown()
+                            }
                         }
-                        throw IOException("Canceled")
-                    } finally {
-                        pageFinished.countDown()
-                    }
+                    },
+                )
+                .apply {
+                    ready = true
+                    settings.completeIntro()
                 }
-            },
-        ).apply {
-            ready = true
-            settings.completeIntro()
-        }
         try {
             pageModel.origin = PhoneExperienceFixtures.bern
             pageModel.choose(PhoneExperienceFixtures.zurich)

@@ -15,10 +15,10 @@ nonisolated final class EngineClock: @unchecked Sendable {
     init() {}
 
     #if DEBUG
-    /// For the scenes: a trip is looked at as if it were this much later (s).
-    nonisolated(unsafe) static var ahead = 0.0
+        /// For the scenes: a trip is looked at as if it were this much later (s).
+        nonisolated(unsafe) static var ahead = 0.0
     #else
-    private static let ahead = 0.0
+        private static let ahead = 0.0
     #endif
     /// The clock that times what is asked for: it goes on while the phone sleeps, and does not jump when the time is set.
     static var instant: ContinuousClock.Instant { .now + .seconds(ahead) }
@@ -32,7 +32,8 @@ nonisolated final class EngineClock: @unchecked Sendable {
 
     /// The engine's clock now (unix s) for the device's `device`; never earlier than it has been.
     func now(device: Double = AppClock.now.timeIntervalSince1970) -> Double {
-        if era != AppClock.shared.era { era = AppClock.shared.era; offset = 0; last = 0; corrected = AppClock.shared.offset }
+        if era != AppClock.shared
+            .era { era = AppClock.shared.era; offset = 0; last = 0; corrected = AppClock.shared.offset }
         last = max(last, device + offset - (AppClock.shared.offset - corrected) + Self.ahead)
         return last
     }

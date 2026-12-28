@@ -42,7 +42,9 @@ nonisolated struct SportWatch: Sendable {
     }
     private let patience: Patience
 
-    init(patience: Patience = Patience()) { self.patience = patience }
+    init(patience: Patience = Patience()) {
+        self.patience = patience
+    }
 
     /// Since when you are at about the same place.
     private var spot: (time: Double, point: SportPoint)?
@@ -67,7 +69,9 @@ nonisolated struct SportWatch: Sendable {
     /// holds this keeps the time too, and then calls `end`.
     var leftS: Double? { level == .off ? nil : timeLeft }
     private var timeLeft: Double {
-        func left(_ since: Double, _ s: Double) -> Double { s - ((latest ?? since) - since) / 1000 }
+        func left(_ since: Double, _ s: Double) -> Double {
+            s - ((latest ?? since) - since) / 1000
+        }
         let first = isFromHome ? patience.home : patience.first
         return max(0, run.map { left($0, patience.later) } ?? 0, active.map { left($0, first) } ?? first)
     }
@@ -79,7 +83,9 @@ nonisolated struct SportWatch: Sendable {
         if level == .off { (run, latest) = (nil, nil) }
     }
 
-    mutating func end() { (level, isTired) = (.off, true) }
+    mutating func end() {
+        (level, isTired) = (.off, true)
+    }
 
     /// - Parameters:
     ///   - isNear: within `reachM` of a run, trail or lift; nil: not known.
@@ -89,8 +95,15 @@ nonisolated struct SportWatch: Sendable {
     ///   - isHome: at the saved Home.
     ///   - measured: a stretch ended with this fix.
     ///   - mayBegin: false: what goes on goes on, but nothing begins now.
-    mutating func step(isNear: Bool?, fix: LiveFix? = nil, height: Double? = nil, isInside: Bool = false, isHome: Bool = false, measured: Bool = false,
-                       mayBegin: Bool = true) {
+    mutating func step(
+        isNear: Bool?,
+        fix: LiveFix? = nil,
+        height: Double? = nil,
+        isInside: Bool = false,
+        isHome: Bool = false,
+        measured: Bool = false,
+        mayBegin: Bool = true
+    ) {
         guard let fix else {
             if active == nil { isFromHome = isHome }
             if isNear == true, level == .off, !isTired, mayBegin { level = .measure }
@@ -102,9 +115,18 @@ nonisolated struct SportWatch: Sendable {
         if measured { (run, isTired) = (fix.time, false) }
         guard !isTired else { return }
         let p = SportPoint(fix.coordinate)
-        if active == nil || (run == nil && isInside && getsAbout(p, fix.accuracy, height)) { (active, base, isFromHome) = (fix.time, (p, height), isHome) }
+        if active == nil ||
+            (run == nil && isInside && getsAbout(p, fix.accuracy, height))
+        { (active, base, isFromHome) = (
+            fix.time,
+            (p, height),
+            isHome
+        ) }
         if let height, height < base?.height ?? .infinity { base?.height = height }
-        if measured || spot.map({ SportGeo.distM($0.point, p) > max(Self.stillM, fix.accuracy) }) ?? true { spot = (fix.time, p) }
+        if measured || spot.map({ SportGeo.distM($0.point, p) > max(Self.stillM, fix.accuracy) }) ?? true { spot = (
+            fix.time,
+            p
+        ) }
         latest = fix.time
         if timeLeft <= 0 { return end() }
         level = fix.time - (spot?.time ?? fix.time) > Self.stillS * 1000 ? .rest : .measure

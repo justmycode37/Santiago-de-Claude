@@ -21,12 +21,14 @@ private data class Sample(
 )
 
 /**
- * Both detectors read the very same camera image on one worker. Only associate boxes across
- * consecutive detections. A lost or disputed identity never transfers its label to another box.
+ * Both detectors read the very same camera image on one worker. Only associate boxes across consecutive detections. A
+ * lost or disputed identity never transfers its label to another box.
  */
 internal class VehicleTracker {
     private class Track(var detection: Detection, var at: Long) {
-        val box get() = detection.box
+        val box
+            get() = detection.box
+
         var readAt = -1L
         var raw = ""
         var latest: Sample? = null
@@ -87,8 +89,9 @@ internal class VehicleTracker {
             val score = similarity[i][j]
             val rival = max(.2f, score * .7f)
             val old = before[i]
-            val contested = before.indices.any { it != i && similarity[it][j] >= rival } ||
-                detections.indices.any { it != j && similarity[i][it] >= rival }
+            val contested =
+                before.indices.any { it != i && similarity[it][j] >= rival } ||
+                    detections.indices.any { it != j && similarity[i][it] >= rival }
             if (contested || jumps(old.box, item.box, now - old.at)) {
                 return@mapIndexed Track(item, now).apply { needsConfirmation = true }
             }
@@ -130,19 +133,28 @@ internal class VehicleTracker {
                 val needsConfirmation = track.needsConfirmation
                 track.forget()
                 track.needsConfirmation = disputed || needsConfirmation
-                if (!disputed) for (sample in samples) {
-                    val vote = observe(sample.at, sample.detection, sample.text, current) ?: continue
-                    if (vote.agrees(sample.vote)) track.record(sample.copy(vote = vote))
-                }
+                if (!disputed)
+                    for (sample in samples) {
+                        val vote = observe(sample.at, sample.detection, sample.text, current) ?: continue
+                        if (vote.agrees(sample.vote)) track.record(sample.copy(vote = vote))
+                    }
             }
             board = current
         }
     }
 
     /** Prioritise unread vehicles, then revisit known displays to catch a changed destination. */
-    fun target(now: Long): ViewBox? = tracks.asSequence().filter {
-        !it.disputed && (it.readAt < 0 || now - it.readAt >= if (it.previous != null && it.contradiction == null) 1_500 else 260)
-    }.minWithOrNull(compareBy<Track>({ it.readAt }, { -it.box.area }))?.box?.region(-.06f, -.06f, 1.06f, .72f)
+    fun target(now: Long): ViewBox? =
+        tracks
+            .asSequence()
+            .filter {
+                !it.disputed &&
+                    (it.readAt < 0 ||
+                        now - it.readAt >= if (it.previous != null && it.contradiction == null) 1_500 else 260)
+            }
+            .minWithOrNull(compareBy<Track>({ it.readAt }, { -it.box.area }))
+            ?.box
+            ?.region(-.06f, -.06f, 1.06f, .72f)
 
     fun read(region: ViewBox, text: List<Reading>) {
         for (track in tracks) {
@@ -172,11 +184,17 @@ internal class VehicleTracker {
                 if (track.raw.isBlank() || now - track.readAt > 900) return@mapNotNull null
                 return@mapNotNull VehicleLabel(track.box, emptyList(), Verdict.DISPLAY, track.raw)
             }
-            val color = if (track.needsConfirmation && track.previous == null) Verdict.DISPLAY
+            val color =
+                if (track.needsConfirmation && track.previous == null) Verdict.DISPLAY
                 else vote.verdict(board, now, repeated = track.previous != null)
             if (vote.closed && color != Verdict.CLOSED) return@mapNotNull null
-            VehicleLabel(track.box, vote.names, color, observations = if (track.previous == null) 1 else 2,
-                confidence = vote.confidence)
+            VehicleLabel(
+                track.box,
+                vote.names,
+                color,
+                observations = if (track.previous == null) 1 else 2,
+                confidence = vote.confidence,
+            )
         }
         if (labels.count { it.verdict == Verdict.YOURS } <= 1) return labels
         return labels.map { if (it.verdict == Verdict.YOURS) it.copy(verdict = Verdict.DISPLAY) else it }
@@ -188,9 +206,12 @@ private fun splitDisplay(items: List<Reading>, detection: Detection, board: Depa
     val sorted = items.sortedBy { it.box.left }
     var right = sorted.first().box.right
     for (i in 1 until sorted.size) {
-        if (sorted[i].box.left - right > .12f * detection.box.width &&
-            observe(0L, detection, sorted.take(i), board) != null &&
-            observe(0L, detection, sorted.drop(i), board) != null) return true
+        if (
+            sorted[i].box.left - right > .12f * detection.box.width &&
+                observe(0L, detection, sorted.take(i), board) != null &&
+                observe(0L, detection, sorted.drop(i), board) != null
+        )
+            return true
         right = max(right, sorted[i].box.right)
     }
     return false
@@ -206,4 +227,5 @@ private fun jumps(before: ViewBox, after: ViewBox, elapsed: Long): Boolean {
 
 private val widthLimit = floatArrayOf(1.66f, 1.76f, 1.99f, 2.37f, 2.78f)
 private val heightLimit = floatArrayOf(1.31f, 1.42f, 1.61f, 1.77f, 2f)
+
 internal fun turn(to: Float, from: Float) = ((to - from + 540f) % 360f) - 180f

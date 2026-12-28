@@ -20,8 +20,8 @@ import kotlin.math.min
 import kotlin.math.tan
 
 /**
- * Pure metrics, theme tokens, title localization, bounded cache, spring motion and collision/hit
- * placement for [SearchPinsView], matching web `.place-pin` (`index.html`, `apps/web/src/app/search-pins.ts`).
+ * Pure metrics, theme tokens, title localization, bounded cache, spring motion and collision/hit placement for
+ * [SearchPinsView], matching web `.place-pin` (`index.html`, `apps/web/src/app/search-pins.ts`).
  *
  * Kept free of Android framework and I/O dependencies so rules tests run directly on the JVM.
  */
@@ -53,8 +53,8 @@ internal object SearchPinsMetrics {
     const val MAX_TITLE_CHARS = 96
 
     /**
-     * Circular icon collision radii: suppresses stacked duplicates (< 22dp unselected, < 25dp against
-     * selected) while keeping nearby distinct search results across a street or square tappable.
+     * Circular icon collision radii: suppresses stacked duplicates (< 22dp unselected, < 25dp against selected) while
+     * keeping nearby distinct search results across a street or square tappable.
      */
     const val ICON_COLLISION_HALF_DP = 11f
     const val SELECTED_COLLISION_HALF_DP = 14f
@@ -67,17 +67,17 @@ internal object SearchPinsMetrics {
     const val LABEL_ANCHOR_DP = 8f
 
     /**
-     * Lower-start attribution chip (`SantiagoMap.MapAttribution`: 10dp start margin + single-line
-     * `© swisstopo · © OpenStreetMap` pill inside a `40dp` min-height clickable box, or two lines
-     * with hiking credit). Pin labels avoid this corner while discs remain visible and tappable.
+     * Lower-start attribution chip (`SantiagoMap.MapAttribution`: 10dp start margin + single-line `© swisstopo · ©
+     * OpenStreetMap` pill inside a `40dp` min-height clickable box, or two lines with hiking credit). Pin labels avoid
+     * this corner while discs remain visible and tappable.
      */
     const val CREDITS_WIDTH_DP = 216f
     const val CREDITS_HEIGHT_DP = 40f
     const val CREDITS_HEIGHT_2LINE_DP = 44f
 
     /**
-     * A generic caption ("Toilettes") repeats what an identical icon already says, so it is only drawn
-     * while at most this many pins share that icon in view (sparse or high-zoom maps).
+     * A generic caption ("Toilettes") repeats what an identical icon already says, so it is only drawn while at most
+     * this many pins share that icon in view (sparse or high-zoom maps).
      */
     const val GENERIC_LABEL_MAX_SAME_ICON = 2
 
@@ -129,11 +129,12 @@ internal fun sameSearchPinPlace(a: Place, b: Place): Boolean {
     return a.name == b.name && a.pos == b.pos
 }
 
-internal fun sameNullableSearchPinPlace(a: Place?, b: Place?): Boolean = when {
-    a === b -> true
-    a == null || b == null -> false
-    else -> sameSearchPinPlace(a, b)
-}
+internal fun sameNullableSearchPinPlace(a: Place?, b: Place?): Boolean =
+    when {
+        a === b -> true
+        a == null || b == null -> false
+        else -> sameSearchPinPlace(a, b)
+    }
 
 internal fun sameSearchPinList(a: List<Place>, b: List<Place>): Boolean {
     if (a === b) return true
@@ -149,8 +150,8 @@ internal data class SearchPinEntry(
 )
 
 /**
- * Filters to usable coordinates up to [maxPins], always preserving [selected] even when [selected]
- * appears past [maxPins] or is an unlisted card selection.
+ * Filters to usable coordinates up to [maxPins], always preserving [selected] even when [selected] appears past
+ * [maxPins] or is an unlisted card selection.
  */
 internal fun resolveSearchPinEntries(
     places: List<Place>,
@@ -159,9 +160,12 @@ internal fun resolveSearchPinEntries(
 ): List<SearchPinEntry> {
     if (maxPins <= 0) return emptyList()
     val usableSelected = selected?.takeIf { it.hasPos() && it.pos.usable() }
-    val chosenListIndex = if (usableSelected == null) -1 else places.indexOfFirst {
-        it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, usableSelected)
-    }
+    val chosenListIndex =
+        if (usableSelected == null) -1
+        else
+            places.indexOfFirst {
+                it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, usableSelected)
+            }
     val out = ArrayList<SearchPinEntry>(min(maxPins, places.size + 1))
     var selectedAdded = false
     val reserveSlot = usableSelected != null
@@ -181,68 +185,103 @@ internal fun resolveSearchPinEntries(
 }
 
 /** Category disc badge matching native search rows (`SearchVisuals.placeBadge`) and web `KIND`. */
-internal fun searchPinBadge(place: Place, dark: Boolean): SearchBadgeSpec =
-    placeBadge(place, searchPalette(dark))
+internal fun searchPinBadge(place: Place, dark: Boolean): SearchBadgeSpec = placeBadge(place, searchPalette(dark))
 
 /** Reusable cache key per `(fill, ink, svgPath, dark)` — independent of venue names or coordinates. */
 internal fun searchPinSpriteKey(spec: SearchBadgeSpec, dark: Boolean): String =
     "sp:${spec.fill.toString(16)}:${spec.ink.toString(16)}:${spec.path.hashCode()}:${if (dark) 1 else 0}"
 
-private val COORD_PLACEHOLDERS = setOf(
-    "Your location",
-    "Dropped pin",
-    "Map centre",
-    "Start of hike",
-    "End of hike",
-)
+private val COORD_PLACEHOLDERS =
+    setOf(
+        "Your location",
+        "Dropped pin",
+        "Map centre",
+        "Start of hike",
+        "End of hike",
+    )
 
 private fun inferredKindHint(icon: String, tag: String): String {
-    val key = icon.trim().lowercase(Locale.ROOT).ifEmpty {
-        tag.substringAfter(':', "").trim().lowercase(Locale.ROOT)
-    }
+    val key =
+        icon.trim().lowercase(Locale.ROOT).ifEmpty {
+            tag.substringAfter(':', "").trim().lowercase(Locale.ROOT)
+        }
     return when (key) {
-        "toilet", "toilets", "wc" -> "Toilets"
-        "drinking_water", "water_point", "drink", "drop" -> "Drinking water"
-        "pharmacy", "cross" -> "Pharmacy"
+        "toilet",
+        "toilets",
+        "wc" -> "Toilets"
+        "drinking_water",
+        "water_point",
+        "drink",
+        "drop" -> "Drinking water"
+        "pharmacy",
+        "cross" -> "Pharmacy"
         "chemist" -> "Chemist"
-        "atm", "cash" -> "Cash machine"
-        "bank", "money" -> "Bank"
+        "atm",
+        "cash" -> "Cash machine"
+        "bank",
+        "money" -> "Bank"
         "hospital" -> "Hospital"
-        "dentist", "tooth" -> "Dentist"
-        "doctor", "doctors", "clinic", "health" -> "Doctor"
-        "restaurant", "food", "fork" -> "Restaurant"
+        "dentist",
+        "tooth" -> "Dentist"
+        "doctor",
+        "doctors",
+        "clinic",
+        "health" -> "Doctor"
+        "restaurant",
+        "food",
+        "fork" -> "Restaurant"
         "fast_food" -> "Fast food"
-        "cafe", "cup" -> "Café"
+        "cafe",
+        "cup" -> "Café"
         "bakery" -> "Bakery"
-        "ice_cream", "icecream" -> "Ice cream"
-        "bar", "glass" -> "Bar"
+        "ice_cream",
+        "icecream" -> "Ice cream"
+        "bar",
+        "glass" -> "Bar"
         "pub" -> "Pub"
-        "supermarket", "grocery", "cart" -> "Supermarket"
-        "shop", "mall", "bag" -> "Shop"
+        "supermarket",
+        "grocery",
+        "cart" -> "Supermarket"
+        "shop",
+        "mall",
+        "bag" -> "Shop"
         "hairdresser" -> "Hairdresser"
-        "hotel", "bed" -> "Hotel"
+        "hotel",
+        "bed" -> "Hotel"
         "hostel" -> "Hostel"
-        "camping", "camp_site" -> "Campsite"
-        "hut", "alpine_hut" -> "Mountain hut"
+        "camping",
+        "camp_site" -> "Campsite"
+        "hut",
+        "alpine_hut" -> "Mountain hut"
         "museum" -> "Museum"
         "theatre" -> "Theatre"
         "cinema" -> "Cinema"
-        "library", "book" -> "Library"
+        "library",
+        "book" -> "Library"
         "school" -> "School"
         "university" -> "University"
-        "worship", "place_of_worship" -> "Place of worship"
-        "police", "shield" -> "Police"
-        "post", "post_office" -> "Post office"
-        "post_box", "mail" -> "Post box"
+        "worship",
+        "place_of_worship" -> "Place of worship"
+        "police",
+        "shield" -> "Police"
+        "post",
+        "post_office" -> "Post office"
+        "post_box",
+        "mail" -> "Post box"
         "parking" -> "Parking"
-        "charging_station", "plug" -> "Charging station"
+        "charging_station",
+        "plug" -> "Charging station"
         "fuel" -> "Petrol station"
         "bicycle_parking" -> "Bike parking"
-        "bicycle_rental", "bike" -> "Bike rental"
-        "park", "nature" -> "Park"
+        "bicycle_rental",
+        "bike" -> "Bike rental"
+        "park",
+        "nature" -> "Park"
         "playground" -> "Playground"
-        "swimming_pool", "swim" -> "Swimming pool"
-        "sports_centre", "sport" -> "Sports centre"
+        "swimming_pool",
+        "swim" -> "Swimming pool"
+        "sports_centre",
+        "sport" -> "Sports centre"
         "bench" -> "Bench"
         "shelter" -> "Shelter"
         else -> ""
@@ -251,33 +290,35 @@ private fun inferredKindHint(icon: String, tag: String): String {
 
 /**
  * Localised single-line display title for a search pin:
- * - Unnamed kind-fallback POIs ("Toilets", "Toilets (Stadt Bern)", "Cash machine (UBS)", blank name)
- *   localize into [language] without mutating [Place] or altering proper venue names ("Park" restaurant).
+ * - Unnamed kind-fallback POIs ("Toilets", "Toilets (Stadt Bern)", "Cash machine (UBS)", blank name) localize into
+ *   [language] without mutating [Place] or altering proper venue names ("Park" restaurant).
  * - Collapses newlines/tabs/multiple spaces to a single line and bounds character length.
  */
 internal fun searchPinTitle(place: Place, language: String): String {
-    val raw = when {
-        place.kind == PlaceKind.PLACE_KIND_COORD && place.id.isBlank() -> {
-            val trimmed = place.name.trim()
-            val lang = language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
-            if (trimmed in COORD_PLACEHOLDERS && (lang == "de" || lang == "fr" || lang == "it")) {
-                TranslationAssets.immediateOfflineDictionary(lang)[trimmed] ?: trimmed
-            } else {
-                trimmed
+    val raw =
+        when {
+            place.kind == PlaceKind.PLACE_KIND_COORD && place.id.isBlank() -> {
+                val trimmed = place.name.trim()
+                val lang = language.lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+                if (trimmed in COORD_PLACEHOLDERS && (lang == "de" || lang == "fr" || lang == "it")) {
+                    TranslationAssets.immediateOfflineDictionary(lang)[trimmed] ?: trimmed
+                } else {
+                    trimmed
+                }
+            }
+            place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD ->
+                place.name
+            else -> {
+                val split = kindAndAddress(place.name, place.category, place.detail)
+                val hint =
+                    if (place.category.isBlank() && split.kind.isBlank()) {
+                        inferredKindHint(place.icon, place.tag)
+                    } else {
+                        split.kind
+                    }
+                localizedPlaceTitle(place, language, hint)
             }
         }
-        place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD ->
-            place.name
-        else -> {
-            val split = kindAndAddress(place.name, place.category, place.detail)
-            val hint = if (place.category.isBlank() && split.kind.isBlank()) {
-                inferredKindHint(place.icon, place.tag)
-            } else {
-                split.kind
-            }
-            localizedPlaceTitle(place, language, hint)
-        }
-    }
     val single = collapseSingleLine(raw)
     return truncatePinTitle(single)
 }
@@ -293,11 +334,11 @@ internal object SearchPinLabelTier {
 
 /**
  * Concise single-line map caption for a search pin:
- * - For generated localized `Category (Operator)` labels only (e.g. "Toilets (Ristorante Santa Lucia)",
- *   "Toilets (Stadt Bern)", "Cash machine (UBS)"), uses the operator so the pin's category disc icon is
- *   not repeated and the distinguishing name is not buried or truncated away.
- * - Preserves actual proper venue names (including names containing parentheses), stations, addresses,
- *   coordinates, exact known parenthesized kinds ("Defibrillator (AED)"), and generic category fallbacks.
+ * - For generated localized `Category (Operator)` labels only (e.g. "Toilets (Ristorante Santa Lucia)", "Toilets (Stadt
+ *   Bern)", "Cash machine (UBS)"), uses the operator so the pin's category disc icon is not repeated and the
+ *   distinguishing name is not buried or truncated away.
+ * - Preserves actual proper venue names (including names containing parentheses), stations, addresses, coordinates,
+ *   exact known parenthesized kinds ("Defibrillator (AED)"), and generic category fallbacks.
  * - Never mutates [Place].
  */
 internal fun searchPinCaption(place: Place, language: String): String {
@@ -307,9 +348,8 @@ internal fun searchPinCaption(place: Place, language: String): String {
 }
 
 /**
- * Extracts the operator from an engine-generated `Category (Operator)` POI label (in English or a
- * localized kind form), or null for actual proper names, non-POIs, exact known parenthesized kinds,
- * and bare category labels.
+ * Extracts the operator from an engine-generated `Category (Operator)` POI label (in English or a localized kind form),
+ * or null for actual proper names, non-POIs, exact known parenthesized kinds, and bare category labels.
  */
 internal fun searchPinGeneratedOperator(place: Place): String? {
     if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
@@ -320,30 +360,36 @@ internal fun searchPinGeneratedOperator(place: Place): String? {
     if (isKnownLocalizedKind(raw)) return null
     val category = place.category.trim()
     if (category.isNotEmpty()) {
-        extractGeneratedOperator(raw, category)?.let { return it }
+        extractGeneratedOperator(raw, category)?.let {
+            return it
+        }
     }
     val split = kindAndAddress(place.name, place.category, place.detail)
     val splitKind = split.kind.trim()
     if (splitKind.isNotEmpty() && !splitKind.equals(category, ignoreCase = true) && isKnownLocalizedKind(splitKind)) {
-        extractGeneratedOperator(raw, splitKind)?.let { return it }
+        extractGeneratedOperator(raw, splitKind)?.let {
+            return it
+        }
     }
     val inferred = inferredKindHint(place.icon, place.tag)
     if (inferred.isNotEmpty() && !inferred.equals(category, ignoreCase = true)) {
-        extractGeneratedOperator(raw, inferred)?.let { return it }
+        extractGeneratedOperator(raw, inferred)?.let {
+            return it
+        }
     }
     return null
 }
 
-internal fun searchPinLabelTier(place: Place): Byte = when {
-    searchPinTitleIsGeneric(place) -> SearchPinLabelTier.GENERIC
-    searchPinGeneratedOperator(place) != null -> SearchPinLabelTier.OPERATOR
-    else -> SearchPinLabelTier.REAL
-}
+internal fun searchPinLabelTier(place: Place): Byte =
+    when {
+        searchPinTitleIsGeneric(place) -> SearchPinLabelTier.GENERIC
+        searchPinGeneratedOperator(place) != null -> SearchPinLabelTier.OPERATOR
+        else -> SearchPinLabelTier.REAL
+    }
 
 private fun truncatePinTitle(single: String): String {
     if (single.length <= SearchPinsMetrics.MAX_TITLE_CHARS) return single
-    return single.take(SearchPinsMetrics.MAX_TITLE_CHARS)
-        .trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+    return single.take(SearchPinsMetrics.MAX_TITLE_CHARS).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
 }
 
 private val GENERIC_TITLE_LANGS = arrayOf("de", "fr", "it")
@@ -360,11 +406,15 @@ private fun isKnownLocalizedKind(text: String): Boolean {
 private fun extractGeneratedOperator(raw: String, kind: String): String? {
     val trimmedKind = kind.trim()
     if (trimmedKind.isEmpty()) return null
-    extractAfterKindPrefix(raw, trimmedKind)?.let { return it }
+    extractAfterKindPrefix(raw, trimmedKind)?.let {
+        return it
+    }
     for (lang in GENERIC_TITLE_LANGS) {
         val local = localizedPlaceKind(trimmedKind, lang)
         if (!local.equals(trimmedKind, ignoreCase = true)) {
-            extractAfterKindPrefix(raw, local)?.let { return it }
+            extractAfterKindPrefix(raw, local)?.let {
+                return it
+            }
         }
     }
     return null
@@ -393,9 +443,9 @@ private fun extractAfterKindPrefix(raw: String, kindForm: String): String? {
 }
 
 /**
- * True when the pin's caption only restates its category ("Toilets", "Toilettes", blank name with a
- * kind fallback). Such captions add nothing next to an identical icon, so placement hides them on
- * crowded maps. Proper names and operator forms ("Toilets (Stadt Bern)", "Park") are never generic.
+ * True when the pin's caption only restates its category ("Toilets", "Toilettes", blank name with a kind fallback).
+ * Such captions add nothing next to an identical icon, so placement hides them on crowded maps. Proper names and
+ * operator forms ("Toilets (Stadt Bern)", "Park") are never generic.
  */
 internal fun searchPinTitleIsGeneric(place: Place): Boolean {
     if (place.isStation || place.kind == PlaceKind.PLACE_KIND_ADDRESS || place.kind == PlaceKind.PLACE_KIND_COORD) {
@@ -458,24 +508,23 @@ internal fun collapseSingleLine(text: String): String {
 internal class BoundedSpriteCache<V>(
     private val maxEntries: Int = SearchPinsMetrics.MAX_SPRITES,
 ) {
-    private val map = object : LinkedHashMap<String, V>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?): Boolean =
-            size > maxEntries.coerceAtLeast(1)
-    }
+    private val map =
+        object : LinkedHashMap<String, V>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?): Boolean =
+                size > maxEntries.coerceAtLeast(1)
+        }
 
     val size: Int
         @Synchronized get() = map.size
 
-    @Synchronized
-    operator fun get(key: String): V? = map[key]
+    @Synchronized operator fun get(key: String): V? = map[key]
 
     @Synchronized
     fun put(key: String, value: V) {
         map[key] = value
     }
 
-    @Synchronized
-    fun keysSnapshot(): Set<String> = if (map.isEmpty()) emptySet() else HashSet(map.keys)
+    @Synchronized fun keysSnapshot(): Set<String> = if (map.isEmpty()) emptySet() else HashSet(map.keys)
 
     @Synchronized
     fun retainAll(used: Set<String>) {
@@ -489,18 +538,20 @@ internal class BoundedSpriteCache<V>(
 }
 
 /**
- * Allocation-free spring pop (`1.0 -> ~1.28 -> 1.25`) and press (`0.9x`) scale tracker.
- * Snaps immediately with zero animation frames when [reducedMotion] is enabled.
+ * Allocation-free spring pop (`1.0 -> ~1.28 -> 1.25`) and press (`0.9x`) scale tracker. Snaps immediately with zero
+ * animation frames when [reducedMotion] is enabled.
  */
 internal class SearchPinSpring {
     var selectedPin: Int = -1
         private set
+
     private var previousPin: Int = -1
     private var selectStartMs: Long = 0L
     private var deselectStartMs: Long = 0L
 
     var pressedPin: Int = -1
         private set
+
     private var releasePin: Int = -1
     private var pressStartMs: Long = 0L
     private var releaseStartMs: Long = 0L
@@ -562,71 +613,73 @@ internal class SearchPinSpring {
 
     fun discScale(pinIndex: Int, nowMs: Long, reducedMotion: Boolean): Float {
         if (pinIndex < 0) return 1f
-        val selScale = when {
-            pinIndex == selectedPin -> {
-                if (reducedMotion || selectStartMs <= 0L) {
-                    SearchPinsMetrics.SELECTED_SCALE
-                } else {
-                    val elapsed = (nowMs - selectStartMs).coerceAtLeast(0L)
-                    if (elapsed >= SearchPinsMetrics.POP_DURATION_MS) {
+        val selScale =
+            when {
+                pinIndex == selectedPin -> {
+                    if (reducedMotion || selectStartMs <= 0L) {
                         SearchPinsMetrics.SELECTED_SCALE
                     } else {
-                        val t = elapsed.toFloat() / SearchPinsMetrics.POP_DURATION_MS.toFloat()
-                        1f + (SearchPinsMetrics.SELECTED_SCALE - 1f) * springPopCurve(t)
+                        val elapsed = (nowMs - selectStartMs).coerceAtLeast(0L)
+                        if (elapsed >= SearchPinsMetrics.POP_DURATION_MS) {
+                            SearchPinsMetrics.SELECTED_SCALE
+                        } else {
+                            val t = elapsed.toFloat() / SearchPinsMetrics.POP_DURATION_MS.toFloat()
+                            1f + (SearchPinsMetrics.SELECTED_SCALE - 1f) * springPopCurve(t)
+                        }
                     }
                 }
-            }
-            !reducedMotion && pinIndex == previousPin && deselectStartMs > 0L -> {
-                val elapsed = (nowMs - deselectStartMs).coerceAtLeast(0L)
-                if (elapsed >= SearchPinsMetrics.SETTLE_DURATION_MS) {
-                    previousPin = -1
-                    1f
-                } else {
-                    val t = elapsed.toFloat() / SearchPinsMetrics.SETTLE_DURATION_MS.toFloat()
-                    SearchPinsMetrics.SELECTED_SCALE - (SearchPinsMetrics.SELECTED_SCALE - 1f) * smoothStep(t)
+                !reducedMotion && pinIndex == previousPin && deselectStartMs > 0L -> {
+                    val elapsed = (nowMs - deselectStartMs).coerceAtLeast(0L)
+                    if (elapsed >= SearchPinsMetrics.SETTLE_DURATION_MS) {
+                        previousPin = -1
+                        1f
+                    } else {
+                        val t = elapsed.toFloat() / SearchPinsMetrics.SETTLE_DURATION_MS.toFloat()
+                        SearchPinsMetrics.SELECTED_SCALE - (SearchPinsMetrics.SELECTED_SCALE - 1f) * smoothStep(t)
+                    }
                 }
+                else -> 1f
             }
-            else -> 1f
-        }
-        val pressFactor = when {
-            pinIndex == pressedPin -> {
-                if (reducedMotion || pressStartMs <= 0L) {
-                    SearchPinsMetrics.PRESSED_SCALE
-                } else {
-                    val elapsed = (nowMs - pressStartMs).coerceAtLeast(0L)
-                    if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
+        val pressFactor =
+            when {
+                pinIndex == pressedPin -> {
+                    if (reducedMotion || pressStartMs <= 0L) {
                         SearchPinsMetrics.PRESSED_SCALE
                     } else {
-                        val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
-                        1f - (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                        val elapsed = (nowMs - pressStartMs).coerceAtLeast(0L)
+                        if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
+                            SearchPinsMetrics.PRESSED_SCALE
+                        } else {
+                            val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
+                            1f - (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                        }
                     }
                 }
-            }
-            !reducedMotion && pinIndex == releasePin && releaseStartMs > 0L -> {
-                val elapsed = (nowMs - releaseStartMs).coerceAtLeast(0L)
-                if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
-                    releasePin = -1
-                    1f
-                } else {
-                    val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
-                    SearchPinsMetrics.PRESSED_SCALE + (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                !reducedMotion && pinIndex == releasePin && releaseStartMs > 0L -> {
+                    val elapsed = (nowMs - releaseStartMs).coerceAtLeast(0L)
+                    if (elapsed >= SearchPinsMetrics.PRESS_DURATION_MS) {
+                        releasePin = -1
+                        1f
+                    } else {
+                        val t = elapsed.toFloat() / SearchPinsMetrics.PRESS_DURATION_MS.toFloat()
+                        SearchPinsMetrics.PRESSED_SCALE + (1f - SearchPinsMetrics.PRESSED_SCALE) * smoothStep(t)
+                    }
                 }
+                else -> 1f
             }
-            else -> 1f
-        }
         return selScale * pressFactor
     }
 
     fun isAnimating(nowMs: Long, reducedMotion: Boolean): Boolean {
         if (reducedMotion) return false
-        val popActive = selectedPin >= 0 && selectStartMs > 0L &&
-            (nowMs - selectStartMs) < SearchPinsMetrics.POP_DURATION_MS
-        val settleActive = previousPin >= 0 && deselectStartMs > 0L &&
-            (nowMs - deselectStartMs) < SearchPinsMetrics.SETTLE_DURATION_MS
-        val pressActive = pressedPin >= 0 && pressStartMs > 0L &&
-            (nowMs - pressStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
-        val releaseActive = releasePin >= 0 && releaseStartMs > 0L &&
-            (nowMs - releaseStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
+        val popActive =
+            selectedPin >= 0 && selectStartMs > 0L && (nowMs - selectStartMs) < SearchPinsMetrics.POP_DURATION_MS
+        val settleActive =
+            previousPin >= 0 && deselectStartMs > 0L && (nowMs - deselectStartMs) < SearchPinsMetrics.SETTLE_DURATION_MS
+        val pressActive =
+            pressedPin >= 0 && pressStartMs > 0L && (nowMs - pressStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
+        val releaseActive =
+            releasePin >= 0 && releaseStartMs > 0L && (nowMs - releaseStartMs) < SearchPinsMetrics.PRESS_DURATION_MS
         if (!settleActive) previousPin = -1
         if (!releaseActive) releasePin = -1
         return popActive || settleActive || pressActive || releaseActive
@@ -648,33 +701,37 @@ internal class SearchPinSpring {
 
 /**
  * Two-pass priority symbol placement and 3-tier pixel hit-testing with zero per-frame allocations:
- * 1. Icons pass (`selected` first, then `0, 1, 2, …`): suppresses stacked overlapping discs while
- *    preventing wide labels from hiding nearby search results' discs.
- * 2. Labels pass (`selected` first, then real proper names, then generated operator captions, then
- *    generic captions, each in list order): `selected` keeps its label on top and prefers a side
- *    clear of edges, credits and neighbour discs; unselected labels drop when they would collide with
- *    any placed disc, earlier label, or the lower-start credits chip. Generic captions ("Toilettes")
- *    that only repeat an identical icon are skipped once more than
- *    [SearchPinsMetrics.GENERIC_LABEL_MAX_SAME_ICON] such pins are in view.
- *    Every label must fit whole inside the visible rect (viewport minus sheet insets) and stay clear
- *    of the lower-start credits chip: it flips above the disc at a bottom edge/sheet/credits chip,
- *    non-generic labels slide sideways at a side edge, and the rest are dropped (discs stay tappable).
+ * 1. Icons pass (`selected` first, then `0, 1, 2, …`): suppresses stacked overlapping discs while preventing wide
+ *    labels from hiding nearby search results' discs.
+ * 2. Labels pass (`selected` first, then real proper names, then generated operator captions, then generic captions,
+ *    each in list order): `selected` keeps its label on top and prefers a side clear of edges, credits and neighbour
+ *    discs; unselected labels drop when they would collide with any placed disc, earlier label, or the lower-start
+ *    credits chip. Generic captions ("Toilettes") that only repeat an identical icon are skipped once more than
+ *    [SearchPinsMetrics.GENERIC_LABEL_MAX_SAME_ICON] such pins are in view. Every label must fit whole inside the
+ *    visible rect (viewport minus sheet insets) and stay clear of the lower-start credits chip: it flips above the disc
+ *    at a bottom edge/sheet/credits chip, non-generic labels slide sideways at a side edge, and the rest are dropped
+ *    (discs stay tappable).
  * 3. Back-to-front draw order (`drawOrder`): later items first, earlier items above them, `selected` last.
  */
 internal class SearchPinsPlacement {
     var count: Int = 0
         private set
+
     var selectedIndex: Int = -1
         private set
 
     var x = FloatArray(0)
         private set
+
     var y = FloatArray(0)
         private set
+
     var perspective = FloatArray(0)
         private set
+
     var visualDiscRadius = FloatArray(0)
         private set
+
     var labelTop = FloatArray(0)
         private set
 
@@ -684,14 +741,17 @@ internal class SearchPinsPlacement {
 
     var placed = BooleanArray(0)
         private set
+
     var visible = BooleanArray(0)
         private set
+
     var labeled = BooleanArray(0)
         private set
 
     /** Visible pin indices ordered back-to-front for [onDraw]; `selectedIndex` is always last when visible. */
     var drawOrder = IntArray(0)
         private set
+
     var drawCount: Int = 0
         private set
 
@@ -816,13 +876,17 @@ internal class SearchPinsPlacement {
             if (avoidCredits && safeR > safeL && safeB > safeT) {
                 // The measured chip begins 10dp inside the safe edge. Allow a
                 // small extra gap for the white halo around a place name.
-                val creditsW = if (creditWidthPx > 0) creditWidthPx + 14f * density
+                val creditsW =
+                    if (creditWidthPx > 0) creditWidthPx + 14f * density
                     else min((safeR - safeL) * 0.72f, SearchPinsMetrics.CREDITS_WIDTH_DP * density)
-                val creditsH = if (creditHeightPx > 0) creditHeightPx + 4f * density else (if (twoLineCredits) {
-                    SearchPinsMetrics.CREDITS_HEIGHT_2LINE_DP
-                } else {
-                    SearchPinsMetrics.CREDITS_HEIGHT_DP
-                }) * density
+                val creditsH =
+                    if (creditHeightPx > 0) creditHeightPx + 4f * density
+                    else
+                        (if (twoLineCredits) {
+                            SearchPinsMetrics.CREDITS_HEIGHT_2LINE_DP
+                        } else {
+                            SearchPinsMetrics.CREDITS_HEIGHT_DP
+                        }) * density
                 exclB = height - rawB
                 exclT = exclB - creditsH
                 if (rtl) {
@@ -906,7 +970,15 @@ internal class SearchPinsPlacement {
                 val w = labelW[i] * k
                 val h = labelH[i] * k
                 if (w <= 0f || h <= 0f) continue
-                placeLabel(i, isSel, mayShift = tier != SearchPinLabelTier.GENERIC, w = w, h = h, k = k, density = density)
+                placeLabel(
+                    i,
+                    isSel,
+                    mayShift = tier != SearchPinLabelTier.GENERIC,
+                    w = w,
+                    h = h,
+                    k = k,
+                    density = density,
+                )
             }
         }
 
@@ -916,16 +988,17 @@ internal class SearchPinsPlacement {
             val i = placedIcons[p]
             val sx = x[i]
             val discInView = discInViewport(i, width, height, true)
-            val labelInView = if (labeled[i]) {
-                val k = perspective[i]
-                val hw = labelW[i] * k * 0.5f
-                val lx = sx + labelDx[i]
-                val top = labelTop[i]
-                val h = labelH[i] * k
-                lx + hw > 0f && lx - hw < width && top < height && top + h > 0f
-            } else {
-                false
-            }
+            val labelInView =
+                if (labeled[i]) {
+                    val k = perspective[i]
+                    val hw = labelW[i] * k * 0.5f
+                    val lx = sx + labelDx[i]
+                    val top = labelTop[i]
+                    val h = labelH[i] * k
+                    lx + hw > 0f && lx - hw < width && top < height && top + h > 0f
+                } else {
+                    false
+                }
             visible[i] = discInView || labelInView
         }
         for (p in placedIconCount - 1 downTo 0) {
@@ -937,11 +1010,12 @@ internal class SearchPinsPlacement {
     private fun clampInset(value: Float, extent: Int): Float =
         if (!value.isFinite() || value <= 0f) 0f else min(value, extent.toFloat())
 
-    private fun tierOf(i: Int, tiers: ByteArray?, gen: BooleanArray?): Byte = when {
-        tiers != null && i < tiers.size -> tiers[i]
-        gen != null && i < gen.size && gen[i] -> SearchPinLabelTier.GENERIC
-        else -> SearchPinLabelTier.REAL
-    }
+    private fun tierOf(i: Int, tiers: ByteArray?, gen: BooleanArray?): Byte =
+        when {
+            tiers != null && i < tiers.size -> tiers[i]
+            gen != null && i < gen.size && gen[i] -> SearchPinLabelTier.GENERIC
+            else -> SearchPinLabelTier.REAL
+        }
 
     private fun overlapsExclusion(tl: Float, tt: Float, tr: Float, tb: Float): Boolean =
         hasExcl && tl < exclR && tr > exclL && tt < exclB && tb > exclT
@@ -954,12 +1028,12 @@ internal class SearchPinsPlacement {
 
     /**
      * Places pin [i]'s label whole inside the safe rect and clear of the lower-start credits chip:
-     * - Below the disc when that fits clear of edges and credits; above it when the bottom edge,
-     *   sheet or credits chip is in the way.
-     * - Non-generic labels ([mayShift]) may slide sideways while the disc stays under the label;
-     *   generic captions and any label that would detach from its disc are dropped instead.
-     * - The selected label is never dropped: it prefers a side clear of edges, credits and neighbour
-     *   discs, and falls back smoothly when tight.
+     * - Below the disc when that fits clear of edges and credits; above it when the bottom edge, sheet or credits chip
+     *   is in the way.
+     * - Non-generic labels ([mayShift]) may slide sideways while the disc stays under the label; generic captions and
+     *   any label that would detach from its disc are dropped instead.
+     * - The selected label is never dropped: it prefers a side clear of edges, credits and neighbour discs, and falls
+     *   back smoothly when tight.
      */
     private fun placeLabel(i: Int, isSel: Boolean, mayShift: Boolean, w: Float, h: Float, k: Float, density: Float) {
         val sx = x[i]
@@ -998,27 +1072,31 @@ internal class SearchPinsPlacement {
         val belowClear = belowFits && !overlapsExclusion(tl, belowTop - pad, tr, belowTop + h + pad)
         val aboveClear = aboveFits && !overlapsExclusion(tl, aboveTop - pad, tr, aboveTop + h + pad)
 
-        val top = if (isSel) {
-            when {
-                belowClear && !labelCollidesWithOtherDiscs(i, tl, belowTop - pad, tr, belowTop + h + pad) -> belowTop
-                aboveClear && !labelCollidesWithOtherDiscs(i, tl, aboveTop - pad, tr, aboveTop + h + pad) -> aboveTop
-                belowClear -> belowTop
-                aboveClear -> aboveTop
-                belowFits -> belowTop
-                aboveFits -> aboveTop
-                else -> belowTop
+        val top =
+            if (isSel) {
+                when {
+                    belowClear && !labelCollidesWithOtherDiscs(i, tl, belowTop - pad, tr, belowTop + h + pad) ->
+                        belowTop
+                    aboveClear && !labelCollidesWithOtherDiscs(i, tl, aboveTop - pad, tr, aboveTop + h + pad) ->
+                        aboveTop
+                    belowClear -> belowTop
+                    aboveClear -> aboveTop
+                    belowFits -> belowTop
+                    aboveFits -> aboveTop
+                    else -> belowTop
+                }
+            } else {
+                when {
+                    belowClear -> belowTop
+                    aboveClear -> aboveTop
+                    else -> return
+                }
             }
-        } else {
-            when {
-                belowClear -> belowTop
-                aboveClear -> aboveTop
-                else -> return
-            }
-        }
 
         val tt = top - pad
         val tb = top + h + pad
-        if (!isSel && (labelCollidesWithOtherDiscs(i, tl, tt, tr, tb) || collidesWithPlacedLabels(tl, tt, tr, tb))) return
+        if (!isSel && (labelCollidesWithOtherDiscs(i, tl, tt, tr, tb) || collidesWithPlacedLabels(tl, tt, tr, tb)))
+            return
         labeled[i] = true
         labelDx[i] = dx
         labelTop[i] = top
@@ -1052,8 +1130,8 @@ internal class SearchPinsPlacement {
         var idx = 0
         val end = labelBoxCount * 4
         while (idx < end) {
-            if (tl < labelBoxes[idx + 2] && tr > labelBoxes[idx] &&
-                tt < labelBoxes[idx + 3] && tb > labelBoxes[idx + 1]
+            if (
+                tl < labelBoxes[idx + 2] && tr > labelBoxes[idx] && tt < labelBoxes[idx + 3] && tb > labelBoxes[idx + 1]
             ) {
                 return true
             }
@@ -1074,11 +1152,11 @@ internal class SearchPinsPlacement {
 
     /**
      * Resolves the visible pin at `(qx, qy)` in pixels with [padding] px touch margin:
-     * - Tier 0: direct round disc hit (`selected` wins if its top-drawn disc is hit; otherwise nearest
-     *   disc centre, tie-breaking to earlier list items).
+     * - Tier 0: direct round disc hit (`selected` wins if its top-drawn disc is hit; otherwise nearest disc centre,
+     *   tie-breaking to earlier list items).
      * - Tier 1: direct shown-label hit (`selected` first, then nearest centre / earlier item).
-     * - Tier 2: padded margin hit (`<= padding` outside disc or shown label), nearest edge distance,
-     *   tie-breaking to `selected` then earlier list items.
+     * - Tier 2: padded margin hit (`<= padding` outside disc or shown label), nearest edge distance, tie-breaking to
+     *   `selected` then earlier list items.
      */
     fun hit(qx: Float, qy: Float, padding: Float): Int {
         if (!qx.isFinite() || !qy.isFinite() || drawCount == 0) return -1
@@ -1114,11 +1192,12 @@ internal class SearchPinsPlacement {
                 val top = labelTop[i]
                 val bottom = top + labelH[i] * k
                 val dx = max(0f, abs(qx - lx) - hw)
-                val dy = when {
-                    qy < top -> top - qy
-                    qy > bottom -> qy - bottom
-                    else -> 0f
-                }
+                val dy =
+                    when {
+                        qy < top -> top - qy
+                        qy > bottom -> qy - bottom
+                        else -> 0f
+                    }
                 if (dx == 0f && dy == 0f) {
                     if (bestTier > 0) {
                         val metric = if (isSel) -1f else hypot(qx - lx, qy - (top + bottom) * 0.5f)

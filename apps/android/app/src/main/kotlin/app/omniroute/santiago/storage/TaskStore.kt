@@ -22,9 +22,8 @@ private val disk = Dispatchers.IO.limitedParallelism(1)
 private val saves = CoroutineScope(SupervisorJob() + disk)
 
 /**
- * One short-lived, private, evictable snapshot. The random key goes in the
- * Android task's state. A cold launch or incoming shortcut cannot replay it.
- * Large journey geometry must never be written into a Binder transaction.
+ * One short-lived, private, evictable snapshot. The random key goes in the Android task's state. A cold launch or
+ * incoming shortcut cannot replay it. Large journey geometry must never be written into a Binder transaction.
  */
 internal class TaskStore(context: Context) {
     private val app = context.applicationContext
@@ -58,11 +57,14 @@ internal class TaskStore(context: Context) {
             return null
         }
         return withContext(disk) {
-            val snapshot = try {
-                file.openRead().use { input ->
-                    if (input.channel.size() !in 1L..MAX_BYTES.toLong()) null else SessionSnapshot.parseFrom(input)
+            val snapshot =
+                try {
+                    file.openRead().use { input ->
+                        if (input.channel.size() !in 1L..MAX_BYTES.toLong()) null else SessionSnapshot.parseFrom(input)
+                    }
+                } catch (_: IOException) {
+                    null
                 }
-            } catch (_: IOException) { null }
             if (snapshot == null || snapshot.key != token || now - snapshot.savedAtMs !in 0 until EXPIRY) {
                 if (snapshot == null || snapshot.key == token) file.delete()
                 return@withContext null
@@ -75,48 +77,50 @@ internal class TaskStore(context: Context) {
 internal fun Panel.savePage(sheetFraction: Float = 0f): SessionPage? {
     val page = SessionPage.newBuilder()
     if (sheetFraction in .1f..1f) page.sheetFraction = sheetFraction
-    page.type = when (this) {
-        Panel.Results -> Type.RESULTS
-        Panel.Details -> Type.DETAILS
-        Panel.FollowRide -> Type.FOLLOW
-        Panel.Settings -> Type.SETTINGS
-        Panel.Language -> Type.LANGUAGE
-        Panel.Addons -> Type.ADDONS
-        Panel.Saved -> Type.SAVED
-        Panel.Menu -> Type.MENU
-        Panel.Time -> Type.TIME
-        Panel.Options -> Type.OPTIONS
-        is Panel.Board -> {
-            page.setPlace(station).setPlatform(filter.orEmpty())
-            Type.BOARD
+    page.type =
+        when (this) {
+            Panel.Results -> Type.RESULTS
+            Panel.Details -> Type.DETAILS
+            Panel.FollowRide -> Type.FOLLOW
+            Panel.Settings -> Type.SETTINGS
+            Panel.Language -> Type.LANGUAGE
+            Panel.Addons -> Type.ADDONS
+            Panel.Saved -> Type.SAVED
+            Panel.Menu -> Type.MENU
+            Panel.Time -> Type.TIME
+            Panel.Options -> Type.OPTIONS
+            is Panel.Board -> {
+                page.setPlace(station).setPlatform(filter.orEmpty())
+                Type.BOARD
+            }
+            is Panel.TripInfo -> {
+                page.setTrip(request).setPlatform(quayId.orEmpty())
+                Type.TRIP
+            }
+            is Panel.Info -> {
+                page.place = place
+                Type.PLACE
+            }
+            // Never serialize an editable search, camera evidence or add-on form.
+            else -> return null
         }
-        is Panel.TripInfo -> {
-            page.setTrip(request).setPlatform(quayId.orEmpty())
-            Type.TRIP
-        }
-        is Panel.Info -> {
-            page.place = place
-            Type.PLACE
-        }
-        // Never serialize an editable search, camera evidence or add-on form.
-        else -> return null
-    }
     return page.build()
 }
 
-internal fun SessionPage.restorePage(): Panel? = when (type) {
-    Type.RESULTS -> Panel.Results
-    Type.DETAILS -> Panel.Details
-    Type.FOLLOW -> Panel.FollowRide
-    Type.SETTINGS -> Panel.Settings
-    Type.LANGUAGE -> Panel.Language
-    Type.ADDONS -> Panel.Addons
-    Type.SAVED -> Panel.Saved
-    Type.MENU -> Panel.Menu
-    Type.TIME -> Panel.Time
-    Type.OPTIONS -> Panel.Options
-    Type.BOARD -> if (hasPlace()) Panel.Board(place, platform.takeIf { it.isNotBlank() }) else null
-    Type.TRIP -> if (hasTrip()) Panel.TripInfo(trip, platform.takeIf { it.isNotBlank() }) else null
-    Type.PLACE -> if (hasPlace()) Panel.Info(place) else null
-    else -> null
-}
+internal fun SessionPage.restorePage(): Panel? =
+    when (type) {
+        Type.RESULTS -> Panel.Results
+        Type.DETAILS -> Panel.Details
+        Type.FOLLOW -> Panel.FollowRide
+        Type.SETTINGS -> Panel.Settings
+        Type.LANGUAGE -> Panel.Language
+        Type.ADDONS -> Panel.Addons
+        Type.SAVED -> Panel.Saved
+        Type.MENU -> Panel.Menu
+        Type.TIME -> Panel.Time
+        Type.OPTIONS -> Panel.Options
+        Type.BOARD -> if (hasPlace()) Panel.Board(place, platform.takeIf { it.isNotBlank() }) else null
+        Type.TRIP -> if (hasTrip()) Panel.TripInfo(trip, platform.takeIf { it.isNotBlank() }) else null
+        Type.PLACE -> if (hasPlace()) Panel.Info(place) else null
+        else -> null
+    }

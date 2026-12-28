@@ -56,10 +56,12 @@ class LiveAnnouncementsTest {
     private val region = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
 
     private fun lateBus(lateS: Int) = journey(ride(from = call(1, 600, lateS = lateS)))
+
     private fun lateText(minutes: Int) =
         "Bus 10 is $minutes min late, leaves at ${FollowText.clock(NOW + 600_000L + minutes * 60_000L)}."
 
-    @Before fun setup() {
+    @Before
+    fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
             LiveAnnouncementsHost(journey, Modifier, LiveAnnouncementEnv({ NOW }, { screenReader }))
@@ -68,17 +70,20 @@ class LiveAnnouncementsTest {
         ui.mainClock.autoAdvance = false // the 120 ms and 7 s of the announcer are driven by hand
     }
 
-    private companion object { const val FRAME_MS = 16L }
+    private companion object {
+        const val FRAME_MS = 16L
+    }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
     /**
      * Time on the test clock, a frame at a time. State written outside composition (the journey here, the message from
-     * the announcer's coroutines and its lifecycle observer) reaches the recomposer only by an apply notification, which
-     * Compose posts to the paused Robolectric looper; without them two quick writes melt into one frame and the change
-     * between them is never seen.
+     * the announcer's coroutines and its lifecycle observer) reaches the recomposer only by an apply notification,
+     * which Compose posts to the paused Robolectric looper; without them two quick writes melt into one frame and the
+     * change between them is never seen.
      */
     private fun advance(ms: Long) {
         var left = ms
@@ -97,8 +102,8 @@ class LiveAnnouncementsTest {
     }
 
     /**
-     * What the live region holds now. Read from the activity's own semantics tree, not through the rule's finders: those
-     * see only resumed roots, and the stopped activity is just what two of the tests look at.
+     * What the live region holds now. Read from the activity's own semantics tree, not through the rule's finders:
+     * those see only resumed roots, and the stopped activity is just what two of the tests look at.
      */
     private fun said(): String? {
         Snapshot.sendApplyNotifications()
@@ -110,20 +115,26 @@ class LiveAnnouncementsTest {
         return regions.single().config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
     }
 
-    private fun composeRoot(view: View): ViewRootForTest? = view as? ViewRootForTest
-        ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { composeRoot(group.getChildAt(it)) } }
+    private fun composeRoot(view: View): ViewRootForTest? =
+        view as? ViewRootForTest
+            ?: (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).firstNotNullOfOrNull { composeRoot(group.getChildAt(it)) }
+            }
 
     private fun liveRegions(node: SemanticsNode): List<SemanticsNode> =
-        (if (SemanticsProperties.LiveRegion in node.config) listOf(node) else emptyList()) + node.children.flatMap(::liveRegions)
+        (if (SemanticsProperties.LiveRegion in node.config) listOf(node) else emptyList()) +
+            node.children.flatMap(::liveRegions)
 
-    @Test fun theNodeIsOnePoliteLiveRegionAndEmptyUntilSomethingIsSaid() {
+    @Test
+    fun theNodeIsOnePoliteLiveRegionAndEmptyUntilSomethingIsSaid() {
         val config = ui.onNode(region, useUnmergedTree = true).fetchSemanticsNode().config
         assertEquals(LiveRegionMode.Polite, config[SemanticsProperties.LiveRegion])
         assertNull(said())
         assertNull(config.getOrNull(SemanticsProperties.Text))
     }
 
-    @Test fun aChangeIsPutInAMomentAfterTheRegionIsEmptiedAndTakenOutAgainAfterSevenSeconds() {
+    @Test
+    fun aChangeIsPutInAMomentAfterTheRegionIsEmptiedAndTakenOutAgainAfterSevenSeconds() {
         show(lateBus(0)) // the baseline: nothing said
         advance(500)
         assertNull(said())
@@ -137,29 +148,39 @@ class LiveAnnouncementsTest {
         assertNull(said()) // nothing old left to find by swiping
     }
 
-    @Test fun theSameThingIsNotSaidTwiceButItIsSaidAgainWhenItChangesBack() {
+    @Test
+    fun theSameThingIsNotSaidTwiceButItIsSaidAgainWhenItChangesBack() {
         show(lateBus(0))
-        show(lateBus(120)); advance(8_000)
+        show(lateBus(120))
+        advance(8_000)
         assertNull(said())
-        show(lateBus(120)); advance(300) // refreshed, the same: not said again
+        show(lateBus(120))
+        advance(300) // refreshed, the same: not said again
         assertNull(said())
-        show(lateBus(0)); advance(300)
+        show(lateBus(0))
+        advance(300)
         assertEquals("Bus 10 is on time again, leaves at ${FollowText.clock(NOW + 600_000L)}.", said())
         advance(8_000)
-        show(lateBus(120)); advance(300)
+        show(lateBus(120))
+        advance(300)
         assertEquals(lateText(2), said()) // late again: a new change, said again
     }
 
-    @Test fun aNewerMessageTakesThePlaceOfOneStillWaiting() {
+    @Test
+    fun aNewerMessageTakesThePlaceOfOneStillWaiting() {
         show(lateBus(0))
         show(lateBus(120), 40)
         show(lateBus(240), 40)
         val seen = mutableListOf<String>()
-        repeat(20) { advance(20); said()?.let(seen::add) }
+        repeat(20) {
+            advance(20)
+            said()?.let(seen::add)
+        }
         assertTrue(seen.toString(), seen.isNotEmpty() && seen.all { it == lateText(4) })
     }
 
-    @Test fun withoutAJourneyNothingIsWaitingAndTheNextOneStartsOver() {
+    @Test
+    fun withoutAJourneyNothingIsWaitingAndTheNextOneStartsOver() {
         show(lateBus(0))
         show(lateBus(120), 40)
         show(null, 40) // the sheet closed before it was said
@@ -170,7 +191,8 @@ class LiveAnnouncementsTest {
         assertNull(said())
     }
 
-    @Test fun anotherJourneyTakesTheMessageOfTheOldOneOut() {
+    @Test
+    fun anotherJourneyTakesTheMessageOfTheOldOneOut() {
         val other = journey(ride(trip = "t2", from = call(1, 900, lateS = 600)), id = "j2")
         show(lateBus(0))
         show(lateBus(120), 40) // waiting to be put in
@@ -178,46 +200,58 @@ class LiveAnnouncementsTest {
         advance(500)
         assertNull(said())
         show(lateBus(0))
-        show(lateBus(120)); advance(300)
+        show(lateBus(120))
+        advance(300)
         assertEquals(lateText(2), said())
-        show(other); advance(40) // and one already in the region is taken out too
+        show(other)
+        advance(40) // and one already in the region is taken out too
         assertNull(said())
     }
 
-    @Test fun withNoAccessibilityServiceNothingIsSaidButTheStateIsStillFollowed() {
+    @Test
+    fun withNoAccessibilityServiceNothingIsSaidButTheStateIsStillFollowed() {
         screenReader = false
         show(lateBus(0))
-        show(lateBus(120)); advance(500)
+        show(lateBus(120))
+        advance(500)
         assertNull(said())
         screenReader = true
-        show(lateBus(120)); advance(500) // switched on: what was already so is not news
+        show(lateBus(120))
+        advance(500) // switched on: what was already so is not news
         assertNull(said())
-        show(lateBus(240)); advance(500)
+        show(lateBus(240))
+        advance(500)
         assertEquals(lateText(4), said())
     }
 
-    @Test fun whatHappensWhileTheAppIsOutOfSightIsNotSaidOnReturn() {
+    @Test
+    fun whatHappensWhileTheAppIsOutOfSightIsNotSaidOnReturn() {
         show(lateBus(0))
         host.pause().stop()
-        show(lateBus(120)); advance(500)
+        show(lateBus(120))
+        advance(500)
         assertNull(said())
         host.start().resume()
         advance(500)
         assertNull(said())
-        show(lateBus(480)); advance(500) // and a change after that is said as ever
+        show(lateBus(480))
+        advance(500) // and a change after that is said as ever
         assertNotNull(said())
     }
 
-    @Test fun goingOutOfSightTakesTheMessageBackOut() {
+    @Test
+    fun goingOutOfSightTakesTheMessageBackOut() {
         show(lateBus(0))
-        show(lateBus(120)); advance(300)
+        show(lateBus(120))
+        advance(300)
         assertEquals(lateText(2), said())
         host.pause().stop()
         advance(300)
         assertNull(said())
     }
 
-    @Test fun theSystemEnvironmentAsksTheAccessibilityManagerAtTheTime() {
+    @Test
+    fun theSystemEnvironmentAsksTheAccessibilityManagerAtTheTime() {
         val app = host.get().applicationContext
         val manager = app.getSystemService(AccessibilityManager::class.java)!!
         val env = LiveAnnouncementEnv.system(app)

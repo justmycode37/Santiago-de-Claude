@@ -10,7 +10,11 @@ struct PlaceGroupsList: View {
         DisclosureGroup(isExpanded: $isOpen) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(MapGroup.placeGroups) { row($0) }
-                Text("Icons show when you zoom in. Tap one for its card.").font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
+                Text("Icons show when you zoom in. Tap one for its card.").font(.footnote).foregroundStyle(.secondary)
+                    .padding(
+                        .vertical,
+                        8
+                    )
             }
         } label: {
             HStack {
@@ -31,13 +35,17 @@ struct PlaceGroupsList: View {
                 SettingIcon(symbol: PlaceGlyph.symbol(group.glyph))
                 Text(title).multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.accentInk).opacity(isOn ? 1 : 0)
+                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Palette.accentInk)
+                    .opacity(isOn ? 1 : 0)
             }
             .foregroundStyle(isOn ? .primary : .secondary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())
-        .accessibilityRepresentation { Toggle(title, isOn: Binding { store.settings.shows(group) } set: { store.settings.show(group, $0) }) }
+        .accessibilityRepresentation { Toggle(
+            title,
+            isOn: Binding { store.settings.shows(group) } set: { store.settings.show(group, $0) }
+        ) }
     }
 }

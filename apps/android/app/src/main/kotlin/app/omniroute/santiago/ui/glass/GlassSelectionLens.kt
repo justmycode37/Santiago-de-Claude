@@ -47,14 +47,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * The travelling selection lens (`SPEC.md` Section 5). At rest a tinted pill framed by a restrained 1dp directional
- * rim (slate with a top-left glint on light glass, soft white on dark glass) so the selected tab reads clearly
- * without competing with the lifted droplet. [openProvider] (0..1) lifts it into a droplet of clear glass: a soft
- * shadow under it, light pooling at the far edge, a sliding highlight, a dispersion rim and the 135° specular rim.
+ * The travelling selection lens (`SPEC.md` Section 5). At rest a tinted pill framed by a restrained 1dp directional rim
+ * (slate with a top-left glint on light glass, soft white on dark glass) so the selected tab reads clearly without
+ * competing with the lifted droplet. [openProvider] (0..1) lifts it into a droplet of clear glass: a soft shadow under
+ * it, light pooling at the far edge, a sliding highlight, a dispersion rim and the 135° specular rim.
  *
- * The droplet has inertia: it takes the speed of its own layout position, trails a narrower tail behind the finger
- * and settles with one small wobble once it stops ([DropletFlow]). Frames are asked for only while it moves or
- * settles; one held still under a finger costs none, and with reduced motion it never deforms.
+ * The droplet has inertia: it takes the speed of its own layout position, trails a narrower tail behind the finger and
+ * settles with one small wobble once it stops ([DropletFlow]). Frames are asked for only while it moves or settles; one
+ * held still under a finger costs none, and with reduced motion it never deforms.
  */
 internal fun Modifier.liquidSelectionLens(
     radius: Dp,
@@ -94,6 +94,7 @@ internal fun dropletPull(dpPerSecond: Float): Float =
 internal class DropletFlow {
     var value by mutableFloatStateOf(0f)
         private set
+
     private var velocity = 0f
 
     /** It moved [dp] in [seconds]. False once it lies still and round again: no further step is needed. */
@@ -146,25 +147,27 @@ private class SelectionLensNode(var lens: SelectionLensElement) :
     /** Runs from the first move until the droplet has settled. Positions come from the layout of the frame before. */
     private fun follow() {
         val dp = requireDensity().density
-        chase = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var last = withFrameNanos { it }
-            var seen = x
-            do {
-                val now = withFrameNanos { it }
-                val here = x
-                val going = flow.step((here - seen) / dp, (now - last) / 1e9f)
-                last = now
-                seen = here
-            } while (going)
-        }
+        chase =
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                var last = withFrameNanos { it }
+                var seen = x
+                do {
+                    val now = withFrameNanos { it }
+                    val here = x
+                    val going = flow.step((here - seen) / dp, (now - last) / 1e9f)
+                    last = now
+                    seen = here
+                } while (going)
+            }
     }
 
     override fun ContentDrawScope.draw() {
         if (size.width > 0f && size.height > 0f) {
             val light = currentValueOf(LocalGlassLight)
             val depth = currentValueOf(LocalGlassAppearance).depth
-            val paint = painter?.takeIf { it.fits(size, density, lens.radius, light, lens.sheet, depth) }
-                ?: DropletPainter(size, density, lens.radius, light, lens.sheet, depth).also { painter = it }
+            val paint =
+                painter?.takeIf { it.fits(size, density, lens.radius, light, lens.sheet, depth) }
+                    ?: DropletPainter(size, density, lens.radius, light, lens.sheet, depth).also { painter = it }
             val open = lens.open().coerceIn(0f, 1f)
             if (open > LENS_AT_REST) {
                 paint.droplet(this, open, if (currentValueOf(LocalReducedMotion)) 0f else flow.value * open)
@@ -210,24 +213,32 @@ private class DropletPainter(
 
     private val diagonal = specularDiagonalEnd(w, h)
     /** Light that entered at the top left gathers at the far edge; in light glass that edge shades instead. */
-    private val pool = (if (light) LiquidGlassTokens.LightShade else Color.White).let { ink ->
-        val alpha = (if (light) 0.10f else 0.17f) * strength
+    private val pool =
+        (if (light) LiquidGlassTokens.LightShade else Color.White).let { ink ->
+            val alpha = (if (light) 0.10f else 0.17f) * strength
+            Brush.linearGradient(
+                0f to ink.copy(alpha = 0f),
+                0.56f to ink.copy(alpha = 0f),
+                0.80f to ink.copy(alpha = (alpha * 0.45f).coerceAtMost(1f)),
+                1f to ink.copy(alpha = alpha.coerceAtMost(1f)),
+                start = Offset.Zero,
+                end = diagonal,
+            )
+        }
+    private val dispersion =
         Brush.linearGradient(
-            0f to ink.copy(alpha = 0f),
-            0.56f to ink.copy(alpha = 0f),
-            0.80f to ink.copy(alpha = (alpha * 0.45f).coerceAtMost(1f)),
-            1f to ink.copy(alpha = alpha.coerceAtMost(1f)),
+            0f to
+                (if (light) LiquidGlassTokens.LightDispersionCool else LiquidGlassTokens.DispersionCool).copy(
+                    alpha = if (light) 0.32f else 0.26f,
+                ),
+            0.5f to Color.Transparent,
+            1f to
+                (if (light) LiquidGlassTokens.LightDispersionWarm else LiquidGlassTokens.DispersionWarm).copy(
+                    alpha = if (light) 0.32f else 0.26f,
+                ),
             start = Offset.Zero,
             end = diagonal,
         )
-    }
-    private val dispersion = Brush.linearGradient(
-        0f to (if (light) LiquidGlassTokens.LightDispersionCool else LiquidGlassTokens.DispersionCool).copy(alpha = if (light) 0.32f else 0.26f),
-        0.5f to Color.Transparent,
-        1f to (if (light) LiquidGlassTokens.LightDispersionWarm else LiquidGlassTokens.DispersionWarm).copy(alpha = if (light) 0.32f else 0.26f),
-        start = Offset.Zero,
-        end = diagonal,
-    )
     private val rim = specularRimBrush(if (light) 1f else 0.78f, diagonal)
     private val rimStroke = Stroke(with(px) { 1.dp.toPx() })
     private val dispersionStroke = Stroke(with(px) { 2.5.dp.toPx() })
@@ -244,137 +255,153 @@ private class DropletPainter(
     private val restGlint = if (light) selectionRestGlintBrush(diagonal) else null
     private val restGlintInset = rimStroke.width * 1.5f
     private val restGlintTopLeft = Offset(restGlintInset, restGlintInset)
-    private val restGlintSize = Size(
-        (w - 2f * restGlintInset).coerceAtLeast(0f),
-        (h - 2f * restGlintInset).coerceAtLeast(0f),
-    )
+    private val restGlintSize =
+        Size(
+            (w - 2f * restGlintInset).coerceAtLeast(0f),
+            (h - 2f * restGlintInset).coerceAtLeast(0f),
+        )
     private val restGlintCorner = CornerRadius((corner - restGlintInset).coerceAtLeast(0f))
 
     private val glintRadius = w * 0.30f
-    private val glint = Brush.radialGradient(
-        0f to Color.White.copy(alpha = if (light) 0.85f else 0.20f),
-        0.55f to Color.White.copy(alpha = if (light) 0.34f else 0.08f),
-        1f to Color.White.copy(alpha = 0f),
-        center = Offset.Zero,
-        radius = glintRadius.coerceAtLeast(0.5f),
-    )
-    private val shadow = with(px) {
-        buildAnalyticalShadow(w, h, corner, (if (light) 0.20f else 0.34f) * strength, 9.dp.toPx(), 3.dp.toPx())
-    }
+    private val glint =
+        Brush.radialGradient(
+            0f to Color.White.copy(alpha = if (light) 0.85f else 0.20f),
+            0.55f to Color.White.copy(alpha = if (light) 0.34f else 0.08f),
+            1f to Color.White.copy(alpha = 0f),
+            center = Offset.Zero,
+            radius = glintRadius.coerceAtLeast(0.5f),
+        )
+    private val shadow =
+        with(px) {
+            buildAnalyticalShadow(w, h, corner, (if (light) 0.20f else 0.34f) * strength, 9.dp.toPx(), 3.dp.toPx())
+        }
 
     fun fits(size: Size, density: Float, radius: Dp, light: Boolean, sheet: Boolean, depth: Float) =
-        this.size == size && this.density == density && this.radius == radius && this.light == light &&
-            this.sheet == sheet && this.depth == depth
+        this.size == size &&
+            this.density == density &&
+            this.radius == radius &&
+            this.light == light &&
+            this.sheet == sheet &&
+            this.depth == depth
 
-    fun pill(scope: DrawScope) = with(scope) {
-        drawRoundRect(color = rest, cornerRadius = restCorner)
-        if (restRimSize.width > 0f && restRimSize.height > 0f) {
-            drawRoundRect(
-                brush = restRim,
-                topLeft = restRimTopLeft,
-                size = restRimSize,
-                cornerRadius = restRimCorner,
-                style = rimStroke,
-            )
+    fun pill(scope: DrawScope) =
+        with(scope) {
+            drawRoundRect(color = rest, cornerRadius = restCorner)
+            if (restRimSize.width > 0f && restRimSize.height > 0f) {
+                drawRoundRect(
+                    brush = restRim,
+                    topLeft = restRimTopLeft,
+                    size = restRimSize,
+                    cornerRadius = restRimCorner,
+                    style = rimStroke,
+                )
+            }
+            if (restGlint != null && restGlintSize.width > 0f && restGlintSize.height > 0f) {
+                drawRoundRect(
+                    brush = restGlint,
+                    topLeft = restGlintTopLeft,
+                    size = restGlintSize,
+                    cornerRadius = restGlintCorner,
+                    style = rimStroke,
+                )
+            }
         }
-        if (restGlint != null && restGlintSize.width > 0f && restGlintSize.height > 0f) {
-            drawRoundRect(
-                brush = restGlint,
-                topLeft = restGlintTopLeft,
-                size = restGlintSize,
-                cornerRadius = restGlintCorner,
-                style = rimStroke,
-            )
-        }
-    }
 
     /** [flow] is the signed stretch: the tail grows out of the side it leaves behind. */
-    fun droplet(scope: DrawScope, open: Float, flow: Float) = with(scope) {
-        val pull = abs(flow)
-        val taper = TAIL_TAPER * flow
-        if (taper != shaped) {
-            shaped = taper
-            outline.droplet(w, h, corner, taper, inset = 0f)
-            rimLine.droplet(w, h, corner, taper, inset = rimStroke.width * 0.5f)
-            dispersionLine.droplet(w, h, corner, taper, inset = dispersionStroke.width * 0.5f)
-            if (restGlintLine != null && restGlintSize.width > 0f && restGlintSize.height > 0f) {
-                restGlintLine.droplet(w, h, corner, taper, inset = restGlintInset)
-            }
-        }
-        val tail = min(TAIL_REACH, with(px) { TAIL_MAX.toPx() } / w) * pull
-        val lead = Offset(if (flow >= 0f) w else 0f, h * 0.5f)
-        val restAlpha = 1f - open
-        scale(1f + tail, 1f - FLATTEN * pull, lead) {
-            clipPath(outline, ClipOp.Difference) { drawAnalyticalShadow(shadow, open) }
-            drawPath(outline, lerp(rest, clear, open))
-            if (restAlpha > 0.002f) {
-                if (restRimSize.width > 0f && restRimSize.height > 0f) {
-                    drawPath(rimLine, restRim, alpha = restAlpha, style = rimStroke)
-                }
-                if (restGlint != null && restGlintLine != null && restGlintSize.width > 0f && restGlintSize.height > 0f) {
-                    drawPath(restGlintLine, restGlint, alpha = restAlpha, style = rimStroke)
+    fun droplet(scope: DrawScope, open: Float, flow: Float) =
+        with(scope) {
+            val pull = abs(flow)
+            val taper = TAIL_TAPER * flow
+            if (taper != shaped) {
+                shaped = taper
+                outline.droplet(w, h, corner, taper, inset = 0f)
+                rimLine.droplet(w, h, corner, taper, inset = rimStroke.width * 0.5f)
+                dispersionLine.droplet(w, h, corner, taper, inset = dispersionStroke.width * 0.5f)
+                if (restGlintLine != null && restGlintSize.width > 0f && restGlintSize.height > 0f) {
+                    restGlintLine.droplet(w, h, corner, taper, inset = restGlintInset)
                 }
             }
-            drawPath(outline, pool, alpha = open)
-            // The highlight lags behind like the liquid it lies on.
-            withTransform({
-                translate(w * (0.5f - 0.17f * flow), h * 0.24f)
-                scale(1f, h * 0.17f / glintRadius, Offset.Zero)
-            }) {
-                drawCircle(glint, glintRadius, Offset.Zero, alpha = open)
+            val tail = min(TAIL_REACH, with(px) { TAIL_MAX.toPx() } / w) * pull
+            val lead = Offset(if (flow >= 0f) w else 0f, h * 0.5f)
+            val restAlpha = 1f - open
+            scale(1f + tail, 1f - FLATTEN * pull, lead) {
+                clipPath(outline, ClipOp.Difference) { drawAnalyticalShadow(shadow, open) }
+                drawPath(outline, lerp(rest, clear, open))
+                if (restAlpha > 0.002f) {
+                    if (restRimSize.width > 0f && restRimSize.height > 0f) {
+                        drawPath(rimLine, restRim, alpha = restAlpha, style = rimStroke)
+                    }
+                    if (
+                        restGlint != null &&
+                            restGlintLine != null &&
+                            restGlintSize.width > 0f &&
+                            restGlintSize.height > 0f
+                    ) {
+                        drawPath(restGlintLine, restGlint, alpha = restAlpha, style = rimStroke)
+                    }
+                }
+                drawPath(outline, pool, alpha = open)
+                // The highlight lags behind like the liquid it lies on.
+                withTransform({
+                    translate(w * (0.5f - 0.17f * flow), h * 0.24f)
+                    scale(1f, h * 0.17f / glintRadius, Offset.Zero)
+                }) {
+                    drawCircle(glint, glintRadius, Offset.Zero, alpha = open)
+                }
+                drawPath(dispersionLine, dispersion, alpha = open, style = dispersionStroke)
+                drawPath(rimLine, rim, alpha = open, style = rimStroke)
+                if (edge.alpha > 0f) drawPath(outline, edge, alpha = open, style = edgeStroke)
             }
-            drawPath(dispersionLine, dispersion, alpha = open, style = dispersionStroke)
-            drawPath(rimLine, rim, alpha = open, style = rimStroke)
-            if (edge.alpha > 0f) drawPath(outline, edge, alpha = open, style = edgeStroke)
         }
-    }
 }
 
 /** The resting selection: a clear lift on dark glass (~22% white), a grounded shade on light glass (~18% ink). */
-internal fun selectionRestFill(light: Boolean): Color =
-    if (light) Color(0x2E1A1D21) else Color(0x38FFFFFF)
+internal fun selectionRestFill(light: Boolean): Color = if (light) Color(0x2E1A1D21) else Color(0x38FFFFFF)
 
 /**
- * Restrained 1dp directional resting rim along the 135° specular diagonal: cool slate shading by day
- * (paired with [selectionRestGlintBrush]), and soft directional white by night.
+ * Restrained 1dp directional resting rim along the 135° specular diagonal: cool slate shading by day (paired with
+ * [selectionRestGlintBrush]), and soft directional white by night.
  */
-internal fun selectionRestRimBrush(light: Boolean, end: Offset): Brush = if (light) {
-    Brush.linearGradient(
-        0f to LiquidGlassTokens.LightShade.copy(alpha = 0.16f),
-        0.50f to LiquidGlassTokens.LightShade.copy(alpha = 0.22f),
-        1f to LiquidGlassTokens.LightShade.copy(alpha = 0.34f),
-        start = Offset.Zero,
-        end = end,
-    )
-} else {
-    Brush.linearGradient(
-        0f to Color.White.copy(alpha = 0.36f),
-        0.26f to Color.White.copy(alpha = 0.16f),
-        0.54f to Color.White.copy(alpha = 0.10f),
-        0.78f to Color.White.copy(alpha = 0.16f),
-        1f to Color.White.copy(alpha = 0.34f),
-        start = Offset.Zero,
-        end = end,
-    )
-}
+internal fun selectionRestRimBrush(light: Boolean, end: Offset): Brush =
+    if (light) {
+        Brush.linearGradient(
+            0f to LiquidGlassTokens.LightShade.copy(alpha = 0.16f),
+            0.50f to LiquidGlassTokens.LightShade.copy(alpha = 0.22f),
+            1f to LiquidGlassTokens.LightShade.copy(alpha = 0.34f),
+            start = Offset.Zero,
+            end = end,
+        )
+    } else {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.36f),
+            0.26f to Color.White.copy(alpha = 0.16f),
+            0.54f to Color.White.copy(alpha = 0.10f),
+            0.78f to Color.White.copy(alpha = 0.16f),
+            1f to Color.White.copy(alpha = 0.34f),
+            start = Offset.Zero,
+            end = end,
+        )
+    }
 
 /** Subtle inner 135° white specular glint inside the daylight resting slate rim. */
-internal fun selectionRestGlintBrush(end: Offset): Brush = Brush.linearGradient(
-    0f to Color.White.copy(alpha = 0.62f),
-    0.28f to Color.White.copy(alpha = 0.24f),
-    0.52f to Color.White.copy(alpha = 0f),
-    0.80f to Color.White.copy(alpha = 0f),
-    1f to Color.White.copy(alpha = 0.18f),
-    start = Offset.Zero,
-    end = end,
-)
+internal fun selectionRestGlintBrush(end: Offset): Brush =
+    Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.62f),
+        0.28f to Color.White.copy(alpha = 0.24f),
+        0.52f to Color.White.copy(alpha = 0f),
+        0.80f to Color.White.copy(alpha = 0f),
+        1f to Color.White.copy(alpha = 0.18f),
+        start = Offset.Zero,
+        end = end,
+    )
 
 /** The body of the lifted droplet. Over a sheet ([sheet]) it needs more of its own, as nothing shines through. */
-internal fun selectionLiftedFill(light: Boolean, sheet: Boolean): Color = when {
-    light -> if (sheet) Color(0xC7FFFFFF) else Color(0x9EFFFFFF)
-    sheet -> Color(0x3DFFFFFF)
-    else -> Color(0x1FFFFFFF)
-}
+internal fun selectionLiftedFill(light: Boolean, sheet: Boolean): Color =
+    when {
+        light -> if (sheet) Color(0xC7FFFFFF) else Color(0x9EFFFFFF)
+        sheet -> Color(0x3DFFFFFF)
+        else -> Color(0x1FFFFFFF)
+    }
 
 /**
  * A rounded box whose tail is narrower: by |[taper]| of the height above and below, on the left for a positive taper

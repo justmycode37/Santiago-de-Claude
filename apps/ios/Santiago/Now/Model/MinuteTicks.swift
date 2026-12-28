@@ -18,14 +18,17 @@ nonisolated struct MinuteTicks: TimelineSchedule {
     }
 
     func next(after phone: Date) -> Date {
-        let t = phone.timeIntervalSince1970 + offset + 0.01 // (a tick is not its own next one, however its time was rounded)
+        let t = phone
+            .timeIntervalSince1970 + offset + 0.01 // (a tick is not its own next one, however its time was rounded)
         let minute = (((t - Self.after) / 60).rounded(.down) + 1) * 60
         let next = goes.map(\.timeIntervalSince1970).filter { $0 + Self.after > t && $0 < minute }.min() ?? minute
         return Date(timeIntervalSince1970: max(next + Self.after, t) - offset)
     }
 
     /// The app's time to draw a tick for. (A picture can be drawn a little before its moment, and again long after it.)
-    static func now(_ tick: Date, offset: Double, clock: Date) -> Date { max(tick.addingTimeInterval(offset), clock) }
+    static func now(_ tick: Date, offset: Double, clock: Date) -> Date {
+        max(tick.addingTimeInterval(offset), clock)
+    }
 }
 
 /// Draws its content at `MinuteTicks`, with the app's time.
@@ -36,6 +39,10 @@ struct MinuteView<Content: View>: View {
 
     var body: some View {
         let offset = AppClock.shared.offset
-        TimelineView(MinuteTicks(isOn: isOn, offset: offset, goes: goes)) { content(MinuteTicks.now($0.date, offset: offset, clock: AppClock.now)) }
+        TimelineView(MinuteTicks(isOn: isOn, offset: offset, goes: goes)) { content(MinuteTicks.now(
+            $0.date,
+            offset: offset,
+            clock: AppClock.now
+        )) }
     }
 }

@@ -9,11 +9,10 @@ import kante.v1.Coord
 /**
  * Pure still/moving classifier for the foreground blue dot.
  *
- * Enters [isStill] only after [WINDOW_MS] of good fixes ([accuracy] <= [MAX_GOOD_ACCURACY_M])
- * staying within an accuracy-derived enter radius and with no reported speed above
- * [ENTER_SPEED_MPS]. Uses wider radius and speed thresholds to exit so standing GPS jitter
- * cannot oscillate between 1 s and 5 s updates, while real movement wakes back to 1 s on the
- * very first fix.
+ * Enters [isStill] only after [WINDOW_MS] of good fixes ([accuracy] <= [MAX_GOOD_ACCURACY_M]) staying within an
+ * accuracy-derived enter radius and with no reported speed above [ENTER_SPEED_MPS]. Uses wider radius and speed
+ * thresholds to exit so standing GPS jitter cannot oscillate between 1 s and 5 s updates, while real movement wakes
+ * back to 1 s on the very first fix.
  */
 internal class StillnessDetector {
     private val samples = ArrayDeque<Fix>()
@@ -120,8 +119,7 @@ internal class StillnessDetector {
         const val ENTER_SPEED_MPS = 0.5f
         const val EXIT_SPEED_MPS = 0.75f
 
-        internal fun enterRadiusM(accuracyM: Float): Double =
-            (accuracyM.toDouble() * 1.5).coerceIn(8.0, 20.0)
+        internal fun enterRadiusM(accuracyM: Float): Double = (accuracyM.toDouble() * 1.5).coerceIn(8.0, 20.0)
 
         internal fun exitRadiusM(accuracyM: Float): Double =
             maxOf(enterRadiusM(accuracyM) + 4.0, (accuracyM.toDouble() * 2.0).coerceIn(12.0, 28.0))

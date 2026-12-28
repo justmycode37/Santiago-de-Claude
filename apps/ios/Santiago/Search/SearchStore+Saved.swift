@@ -12,7 +12,9 @@ enum MapPick: Equatable {
 extension SearchStore {
     static var cannotChange: String { String(localized: "Could not change your saved places on this device.") }
 
-    func role(of p: AppPlace) -> SavedRole? { p.historyPlace.flatMap { saved.find($0)?.role } }
+    func role(of p: AppPlace) -> SavedRole? {
+        p.historyPlace.flatMap { saved.find($0)?.role }
+    }
 
     /// Stars a place, or takes the star away. Home and Work are changed with "Set as".
     func toggleStar(_ p: AppPlace) {
@@ -23,13 +25,16 @@ extension SearchStore {
             Haptics.play(.toggle(true))
         } else {
             let full = saved.list.count { $0.role == .fav } >= SavedLog.maxFavs
-            flash(full ? String(localized: "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings.") : Self.cannotChange)
+            flash(full ? String(localized: "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings.") :
+                Self.cannotChange)
         }
     }
 
     func setRole(_ role: SavedRole, _ p: AppPlace) {
         let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role, name = AppText.string(role.name)
-        guard let hp, saved.setRole(role, hp) else { flash(String(localized: "\(name) could not be saved on this device.")); return }
+        guard let hp,
+              saved.setRole(role, hp)
+        else { flash(String(localized: "\(name) could not be saved on this device.")); return }
         if let was, was != role, was != .fav {
             flash(String(localized: "\(name) saved. It is no longer your \(KindWord.inSentence(was.name))."), .done)
         } else {
@@ -112,7 +117,8 @@ extension SearchStore {
     /// The map waits for no tap any more, and a name still being looked up is not wanted.
     private func stopPicking() {
         // (the trip was ended while the map waited: its guide does not come back)
-        if pickingOnMap == .underWay, app?.journeys.followedID == nil { mapBefore.removeAll { if case .tracking = $0 { true } else { false } } }
+        if pickingOnMap == .underWay,
+           app?.journeys.followedID == nil { mapBefore.removeAll { if case .tracking = $0 { true } else { false } } }
         (pickingOnMap, spotPicked) = (nil, nil)
         if let back = pageBefore { app?.page = back }
         pageBefore = nil
@@ -185,7 +191,8 @@ extension SearchStore {
             guard let self, !Task.isCancelled, pickingOnMap == pick else { return asked.cancel() }
             let pin = Self.pin(at, title: name), place = pin.appPlace
             // (a slow network: it is set already, and called by its name once that is there)
-            if name == nil { Task { [weak self] in if let name = await asked.value { self?.rename(pin, title: name) } } }
+            if name ==
+                nil { Task { [weak self] in if let name = await asked.value { self?.rename(pin, title: name) } } }
             switch pick {
             case .saved(let role): assign(role, place)
             case .trip(let end):
@@ -211,7 +218,8 @@ extension SearchStore {
             if let place { guard fill(start: true, with: place) else { return false } } else { app.from = nil }
             app.journeys.startPicked()
         case .to: guard let place, fill(start: false, with: place) else { return false }
-        case .via(let i): if let place { app.journeys.vias.put(JourneyEnd(place), at: i) } else { app.journeys.vias.drop(at: i) }
+        case .via(let i): if let place { app.journeys.vias.put(JourneyEnd(place), at: i) }
+            else { app.journeys.vias.drop(at: i) }
         }
         return true
     }

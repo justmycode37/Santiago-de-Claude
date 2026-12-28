@@ -33,7 +33,14 @@ final class TourFilm {
     @ObservationIgnored private var stills: Task<Void, Never>?
     @ObservationIgnored private var seeks = 0
 
-    init(isCalm: Bool, isDark: Bool, file: @escaping (_ isDark: Bool) -> URL? = { Bundle.main.url(forResource: $0 ? "tour-dark" : "tour-light", withExtension: "mov") }) {
+    init(
+        isCalm: Bool,
+        isDark: Bool,
+        file: @escaping (_ isDark: Bool) -> URL? = { Bundle.main.url(
+            forResource: $0 ? "tour-dark" : "tour-light",
+            withExtension: "mov"
+        ) }
+    ) {
         self.isDark = isDark
         self.file = file
         isStill = isCalm
@@ -43,10 +50,14 @@ final class TourFilm {
         player.preventsDisplaySleepDuringVideoPlayback = false
         player.actionAtItemEnd = .pause
         load()
-        beat = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { self?.came(to: t.seconds) }
-        }
-        stops = player.observe(\.timeControlStatus) { [weak self] _, _ in Task { @MainActor [weak self] in self?.pausedByItself() } }
+        beat = player
+            .addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+                MainActor.assumeIsolated { self?.came(to: t.seconds) }
+            }
+        stops = player
+            .observe(\.timeControlStatus) { [weak self] _, _ in Task { @MainActor [weak self] in
+                self?.pausedByItself()
+            } }
     }
 
     private func load() {
@@ -90,7 +101,8 @@ final class TourFilm {
         if let s = span {
             stop()
             // (back on the first page it goes on from where it stands: nobody is to see it jump)
-            if TourReel.isRound(to), before != nil, !isStill, picture == nil, s.contains(clock) { isOver = false; return play() }
+            if TourReel.isRound(to), before != nil, !isStill, picture == nil,
+               s.contains(clock) { isOver = false; return play() }
             return begin()
         }
         isOver = false
@@ -106,7 +118,8 @@ final class TourFilm {
 
     private func linger() {
         stills = Task { [weak self] in
-            guard (try? await Task.sleep(for: .milliseconds(700))) != nil, let self, self.page == .search else { return }
+            guard (try? await Task.sleep(for: .milliseconds(700))) != nil, let self,
+                  self.page == .search else { return }
             self.stop()
         }
     }
@@ -136,21 +149,28 @@ final class TourFilm {
         seeks += 1
         isSeeking = true
         let mine = seeks
-        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: TourReel.end(of: TourReel.shot(at: t)) - 1.0 / 60, preferredTimescale: 600)
-        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.seeks == mine else { return }
-                self.isSeeking = false
-                if self.player.currentItem?.status == .failed { return self.giveUp() }
-                if self.picture != nil { self.picture = nil }
-                if plays, !self.isAsleep { self.play() }
+        player.currentItem?.forwardPlaybackEndTime = CMTime(
+            seconds: TourReel.end(of: TourReel.shot(at: t)) - 1.0 / 60,
+            preferredTimescale: 600
+        )
+        player
+            .seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero,
+                  toleranceAfter: .zero)
+            { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.seeks == mine else { return }
+                    self.isSeeking = false
+                    if self.player.currentItem?.status == .failed { return self.giveUp() }
+                    if self.picture != nil { self.picture = nil }
+                    if plays, !self.isAsleep { self.play() }
+                }
             }
-        }
     }
 
     /// A call or Siri stopped it: the button says so, and it goes on with that. (Its own end stops it too, before the clock has quite told so.)
     private func pausedByItself() {
-        guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused, let end = span?.upperBound else { return }
+        guard !isStill, isPlaying, !isSeeking, !isAsleep, player.timeControlStatus == .paused,
+              let end = span?.upperBound else { return }
         // (a file shorter than the pages take it for ends there)
         let last = player.currentItem.map(\.duration.seconds) ?? end
         if player.currentTime().seconds >= min(end, last.isFinite ? last : end) - 0.1 { came(to: end) } else { stop() }
@@ -201,7 +221,10 @@ final class TourFilm {
     private func read(_ t: Double) {
         let s = TourReel.shot(at: t)
         if shot != s { shot = s }
-        if isStill, picture != TourStill.name(TourPhoto(s), isDark: isDark) { picture = TourStill.name(TourPhoto(s), isDark: isDark) }
+        if isStill, picture != TourStill.name(TourPhoto(s), isDark: isDark) { picture = TourStill.name(
+            TourPhoto(s),
+            isDark: isDark
+        ) }
         guard s == .walk else { return }
         let c = TourReel.card(at: t), m = TourReel.metres(at: t)
         if metres != m { metres = m }
@@ -219,12 +242,12 @@ final class TourFilm {
     }
 
     #if DEBUG
-    /// A scene: this second of the page's part, and it stands.
-    func hold(at t: Double) {
-        guard let s = span else { return }
-        stop()
-        go(to: min(s.lowerBound + t, s.upperBound - 0.05), thenPlays: false)
-    }
+        /// A scene: this second of the page's part, and it stands.
+        func hold(at t: Double) {
+            guard let s = span else { return }
+            stop()
+            go(to: min(s.lowerBound + t, s.upperBound - 0.05), thenPlays: false)
+        }
     #endif
 }
 
@@ -268,5 +291,7 @@ private struct FilmLayer: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: Screen, context: Context) {}
-    static func dismantleUIView(_ v: Screen, coordinator: ()) { v.film.player = nil }
+    static func dismantleUIView(_ v: Screen, coordinator: ()) {
+        v.film.player = nil
+    }
 }

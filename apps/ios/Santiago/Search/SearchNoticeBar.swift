@@ -3,7 +3,9 @@ import SwiftUI
 extension View {
     /// Shows what the search says for a moment ("Home saved", "“Gym” removed · Undo") `foot` points over the bottom of a screen of its own.
     /// (page and map sheet: `notices`, with those of the journeys)
-    func searchNotices(foot: CGFloat = 12) -> some View { modifier(SearchNotices(foot: foot)) }
+    func searchNotices(foot: CGFloat = 12) -> some View {
+        modifier(SearchNotices(foot: foot))
+    }
 }
 
 private struct SearchNotices: ViewModifier {
@@ -35,18 +37,24 @@ struct SearchNoticeBar: View {
     var body: some View {
         // (the largest letters need the whole width: the buttons stand under the words)
         let isLarge = size.isAccessibilitySize
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
+            AnyLayout(HStackLayout(spacing: 10))
         layout {
-            if !isLarge { Image(systemName: notice.kind == .done ? "checkmark.circle.fill" : "info.circle.fill").accessibilityHidden(true) }
+            if !isLarge {
+                Image(systemName: notice.kind == .done ? "checkmark.circle.fill" : "info.circle.fill")
+                    .accessibilityHidden(true)
+            }
             Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading).wholeText()
             if notice.undo != nil {
                 if !isLarge { Spacer(minLength: 8) }
-                Button { Haptics.play(.select); withAnimation { search.undo() } } label: { notice.button.map { Text(verbatim: $0) } ?? Text("Undo") }
-                    .fontWeight(.bold)
-                    .buttonStyle(.feltPlain)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, isLarge ? 0 : -12)
+                Button { Haptics.play(.select); withAnimation { search.undo() } } label: {
+                    notice.button.map { Text(verbatim: $0) } ?? Text("Undo")
+                }
+                .fontWeight(.bold)
+                .buttonStyle(.feltPlain)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .padding(.vertical, isLarge ? 0 : -12)
             }
             if notice.canClose {
                 Button { withAnimation { search.closeNotice() } } label: {

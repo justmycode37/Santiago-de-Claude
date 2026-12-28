@@ -25,7 +25,9 @@ nonisolated struct PisteMap: Hashable, Sendable {
     func pixel(_ p: SportPoint) -> CGPoint? {
         guard let fit else { return nil }
         let b = Self.basis(p, marks)
-        func value(_ weights: [Double]) -> Double { zip(b, weights).reduce(0) { $0 + $1.0 * $1.1 } }
+        func value(_ weights: [Double]) -> Double {
+            zip(b, weights).reduce(0) { $0 + $1.0 * $1.1 }
+        }
         let x = value(fit.x), y = value(fit.y)
         return x.isFinite && y.isFinite ? CGPoint(x: x, y: y) : nil
     }
@@ -44,35 +46,41 @@ nonisolated struct PisteMap: Hashable, Sendable {
         guard !marks.isEmpty else { return nil }
         let n = marks.count, N = n + 3
         var a = marks.map { basis($0.at, marks) + [$0.x, $0.y] }
-        for j in n..<N { a.append((0..<n).map { a[$0][j] } + [0, 0, 0, 0, 0]) }
-        for c in 0..<N {
+        for j in n ..< N { a.append((0 ..< n).map { a[$0][j] } + [0, 0, 0, 0, 0]) }
+        for c in 0 ..< N {
             var r = c
-            for i in c + 1..<max(N, c + 1) where abs(a[i][c]) > abs(a[r][c]) { r = i }
+            for i in c + 1 ..< max(N, c + 1) where abs(a[i][c]) > abs(a[r][c]) { r = i }
             a.swapAt(c, r)
             guard abs(a[c][c]) > 1e-10 else { return nil }
-            for i in 0..<N where i != c {
+            for i in 0 ..< N where i != c {
                 let f = a[i][c] / a[c][c]
                 if f == 0 { continue }
-                for j in c..<N + 2 { a[i][j] -= f * a[c][j] }
+                for j in c ..< N + 2 { a[i][j] -= f * a[c][j] }
             }
         }
-        return Fit(x: (0..<N).map { a[$0][N] / a[$0][$0] }, y: (0..<N).map { a[$0][N + 1] / a[$0][$0] })
+        return Fit(x: (0 ..< N).map { a[$0][N] / a[$0][$0] }, y: (0 ..< N).map { a[$0][N + 1] / a[$0][$0] })
     }
 
     /// The same, where the map shows the place: within 1.5 km of a mark, and inside the picture.
     func spot(_ p: SportPoint) -> CGPoint? {
         let k = SportGeo.cosLat(p.lat)
-        guard marks.contains(where: { hypot(($0.at.lon - p.lon) * k, $0.at.lat - p.lat) <= 1500 / SportGeo.mPerDeg }), let c = pixel(p) else { return nil }
+        guard marks.contains(where: { hypot(($0.at.lon - p.lon) * k, $0.at.lat - p.lat) <= 1500 / SportGeo.mPerDeg }),
+              let c = pixel(p) else { return nil }
         return c.x >= 0 && c.x <= width && c.y >= 0 && c.y <= height ? c : nil
     }
 
     /// The map to show at p, of the areas there (nearest first): of the first area with a picture that shows p, the one with a mark nearest
     /// to it (the marks say where a picture is exact), else the first map of the nearest area. None where the nearest area has no map: a
     /// practice lift is not on its big neighbour's painting.
-    static func pick(_ maps: [String: [PisteMap]], areas: [String], at p: SportPoint) -> (area: String, map: PisteMap)? {
+    static func pick(_ maps: [String: [PisteMap]], areas: [String],
+                     at p: SportPoint) -> (area: String, map: PisteMap)?
+    {
         guard let own = areas.first, let first = maps[own]?.first else { return nil }
         let k = SportGeo.cosLat(p.lat)
-        func nearest(_ m: PisteMap) -> Double { m.marks.map { hypot(($0.at.lon - p.lon) * k, $0.at.lat - p.lat) }.min() ?? .infinity }
+        func nearest(_ m: PisteMap) -> Double {
+            m.marks.map { hypot(($0.at.lon - p.lon) * k, $0.at.lat - p.lat) }
+                .min() ?? .infinity
+        }
         for id in areas {
             let there = (maps[id] ?? []).filter { $0.isPicture && $0.spot(p) != nil }.map { (map: $0, d: nearest($0)) }
             if let best = there.min(by: { $0.d < $1.d }) { return (id, best.map) }
@@ -84,7 +92,8 @@ nonisolated struct PisteMap: Hashable, Sendable {
 
     static func parse(_ data: Data) throws -> [String: [PisteMap]] {
         guard data.count <= SportParsing.maxBytes else { throw SportParsing.Bad() }
-        return try JSONDecoder().decode([String: Entry].self, from: data).mapValues { $0.maps.compactMap(\.map) }.filter { !$0.value.isEmpty }
+        return try JSONDecoder().decode([String: Entry].self, from: data).mapValues { $0.maps.compactMap(\.map) }
+            .filter { !$0.value.isEmpty }
     }
 
     /// One map, or several.
@@ -106,7 +115,8 @@ nonisolated struct PisteMap: Hashable, Sendable {
                 guard q.count == 4, q.allSatisfy(\.isFinite), SportPoint(q[0], q[1]).isValid else { return nil }
                 return Mark(at: SportPoint(q[0], q[1]), x: q[2], y: q[3])
             }
-            guard let w, let h, w > 0, h > 0, w <= 30_000, h <= 30_000, (4...200).contains(marks.count) else { return PisteMap(url: url) }
+            guard let w, let h, w > 0, h > 0, w <= 30_000, h <= 30_000,
+                  (4 ... 200).contains(marks.count) else { return PisteMap(url: url) }
             return PisteMap(url: url, width: w, height: h, marks: marks)
         }
     }

@@ -8,11 +8,15 @@ nonisolated final class WorldDoor: Sendable {
     struct Path: Equatable, Sendable { var isConstrained = false, isExpensive = false }
 
     private let state = OSAllocatedUnfairLock(initialState: false), web: TileFeed.Fetch
-    init(_ web: @escaping TileFeed.Fetch = TileFeed.web) { self.web = web }
+    init(_ web: @escaping TileFeed.Fetch = TileFeed.web) {
+        self.web = web
+    }
 
     var isOpen: Bool { state.withLock { $0 } }
     /// - Returns: whether it was closed until now, and what failed can be had
-    func open(_ now: Bool) -> Bool { state.withLock { was in defer { was = now }; return now && !was } }
+    func open(_ now: Bool) -> Bool {
+        state.withLock { was in defer { was = now }; return now && !was }
+    }
 
     var fetch: TileFeed.Fetch {
         { [state, web] url in

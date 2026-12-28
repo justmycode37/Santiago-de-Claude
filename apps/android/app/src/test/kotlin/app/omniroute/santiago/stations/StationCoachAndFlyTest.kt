@@ -2,6 +2,10 @@ package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.stations.StationTrain.Coach
 import app.omniroute.santiago.stations.StationTrain.CoachKind
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -10,26 +14,26 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.sqrt
 
 /**
  * Tests for shaped 3D coach geometry (body/roof curvature, recessed windows without door claims, class/dining markings,
- * undercarriage, cab justification, conservative GL budget), coach selection on real floors, and [StationFly] transitions.
+ * undercarriage, cab justification, conservative GL budget), coach selection on real floors, and [StationFly]
+ * transitions.
  */
 class StationCoachAndFlyTest {
-    private val F get() = StationRouterTest.F
+    private val F
+        get() = StationRouterTest.F
 
-    @Test fun shapedCoachMeshHasValidNormalsTaperedRoofWindowsAndConservativeBudget() {
-        val coaches = listOf(
-            Coach(1, null, listOf("A"), kind = CoachKind.LOCO),
-            Coach(11, 1, listOf("A")),
-            Coach(12, 12, listOf("B"), recommended = true),
-            Coach(13, null, listOf("B"), kind = CoachKind.RESTAURANT),
-            Coach(14, 2, listOf("C")),
-        )
+    @Test
+    fun shapedCoachMeshHasValidNormalsTaperedRoofWindowsAndConservativeBudget() {
+        val coaches =
+            listOf(
+                Coach(1, null, listOf("A"), kind = CoachKind.LOCO),
+                Coach(11, 1, listOf("A")),
+                Coach(12, 12, listOf("B"), recommended = true),
+                Coach(13, null, listOf("B"), kind = CoachKind.RESTAURANT),
+                Coach(14, 2, listOf("C")),
+            )
         val t = requireNotNull(StationTrain.layout(F, "1", coaches, listOf("A", "B", "C")))
         val mesh = StationTrain.mesh(F, t, StationPalette.LIGHT, selected = 2, focusSector = "B")
         assertTrue(mesh.vertexCount > 0)
@@ -51,8 +55,13 @@ class StationCoachAndFlyTest {
             val o = i * MeshData.STRIDE
             val wy = mesh.data[o + 1]
             val wz = mesh.data[o + 2]
-            val nx = mesh.data[o + 3]; val ny = mesh.data[o + 4]; val nz = mesh.data[o + 5]
-            val r = mesh.data[o + 6]; val g = mesh.data[o + 7]; val b = mesh.data[o + 8]; val a = mesh.data[o + 9]
+            val nx = mesh.data[o + 3]
+            val ny = mesh.data[o + 4]
+            val nz = mesh.data[o + 5]
+            val r = mesh.data[o + 6]
+            val g = mesh.data[o + 7]
+            val b = mesh.data[o + 8]
+            val a = mesh.data[o + 9]
 
             // Opaque pass requires alpha >= 0.985; every normal must be finite and unit-length.
             assertEquals(1f, a, 1e-4f)
@@ -76,14 +85,18 @@ class StationCoachAndFlyTest {
 
         // Shaped cross-section: roof crown tapers narrower than the coach waist
         assertTrue("expected waist > 1.4m, got $maxWaistWidth", maxWaistWidth > 1.42f)
-        assertTrue("expected tapered roof crown < waist, got $maxCrownWidth vs $maxWaistWidth", maxCrownWidth < maxWaistWidth - 0.4f)
+        assertTrue(
+            "expected tapered roof crown < waist, got $maxCrownWidth vs $maxWaistWidth",
+            maxCrownWidth < maxWaistWidth - 0.4f,
+        )
         assertTrue("expected recessed window glass vertices", recessedWindowVerts >= 24)
         assertTrue("expected smooth angled roof normals", smoothRoofNormals >= 24)
         assertTrue("expected 1st-class yellow markings", yellowStripeVerts >= 12)
         assertTrue("expected dining car red markings", diningStripeVerts >= 12)
     }
 
-    @Test fun compositeFirstSecondClassMarksHalfAsMuchYellowAsFullFirstClass() {
+    @Test
+    fun compositeFirstSecondClassMarksHalfAsMuchYellowAsFullFirstClass() {
         val fullFirst = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(10, 1, listOf("B"))), emptyList()))
         val composite = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(10, 12, listOf("B"))), emptyList()))
         val secondOnly = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(10, 2, listOf("B"))), emptyList()))
@@ -103,15 +116,18 @@ class StationCoachAndFlyTest {
         val y2 = countYellow(secondOnly)
         assertEquals(0, y2)
         assertTrue("expected composite yellow ($y12) > 0 and == full first ($y1)", y12 > 0)
-        // Full 1st class is 1 strip per side (12 verts); composite splits the band into yellow half + body half (still 12 yellow verts, half the span)
+        // Full 1st class is 1 strip per side (12 verts); composite splits the band into yellow half + body half (still
+        // 12 yellow verts, half the span)
         val m1 = StationTrain.mesh(F, fullFirst, StationPalette.LIGHT)
         val m12 = StationTrain.mesh(F, composite, StationPalette.LIGHT)
         fun yellowSpanX(m: MeshData): Float {
-            var lo = Float.POSITIVE_INFINITY; var hi = Float.NEGATIVE_INFINITY
+            var lo = Float.POSITIVE_INFINITY
+            var hi = Float.NEGATIVE_INFINITY
             for (i in 0 until m.vertexCount) {
                 val o = i * MeshData.STRIDE
                 if (m.data[o + 6] > 0.9f && m.data[o + 7] > 0.72f && m.data[o + 8] < 0.2f) {
-                    lo = minOf(lo, m.data[o + 0]); hi = maxOf(hi, m.data[o + 0])
+                    lo = minOf(lo, m.data[o + 0])
+                    hi = maxOf(hi, m.data[o + 0])
                 }
             }
             return hi - lo
@@ -119,13 +135,16 @@ class StationCoachAndFlyTest {
         assertTrue(yellowSpanX(m12) < yellowSpanX(m1) * 0.6f)
     }
 
-    @Test fun cabsAreOnlyClaimedWhereJustifiedAndLocosKeepShortLength() {
-        // Locomotive at one end, dining car at the other end of a partial formation: loco gets dual cabs (18.5 m), dining car gets no cab
-        val partial = listOf(
-            Coach(null, null, listOf("A"), kind = CoachKind.LOCO),
-            Coach(21, 2, listOf("B")),
-            Coach(null, null, listOf("C"), kind = CoachKind.RESTAURANT),
-        )
+    @Test
+    fun cabsAreOnlyClaimedWhereJustifiedAndLocosKeepShortLength() {
+        // Locomotive at one end, dining car at the other end of a partial formation: loco gets dual cabs (18.5 m),
+        // dining car gets no cab
+        val partial =
+            listOf(
+                Coach(null, null, listOf("A"), kind = CoachKind.LOCO),
+                Coach(21, 2, listOf("B")),
+                Coach(null, null, listOf("C"), kind = CoachKind.RESTAURANT),
+            )
         val t = requireNotNull(StationTrain.layout(F, "1", partial, emptyList()))
         val locoCar = t.cars.first { it.coach?.kind == CoachKind.LOCO }
         val restCar = t.cars.first { it.coach?.kind == CoachKind.RESTAURANT }
@@ -139,9 +158,18 @@ class StationCoachAndFlyTest {
         assertFalse(singleCoach.cars[0].noseA && singleCoach.cars[0].noseB)
     }
 
-    @Test fun offTrackLayoutKeepsMeshAbovePlatformSurface() {
+    @Test
+    fun offTrackLayoutKeepsMeshAbovePlatformSurface() {
         val noTracks = F.copy(tracks = emptyList())
-        val t = requireNotNull(StationTrain.layout(noTracks, "1", listOf(Coach(11, 2, listOf("A")), Coach(12, 1, listOf("B"))), emptyList()))
+        val t =
+            requireNotNull(
+                StationTrain.layout(
+                    noTracks,
+                    "1",
+                    listOf(Coach(11, 2, listOf("A")), Coach(12, 1, listOf("B"))),
+                    emptyList(),
+                ),
+            )
         assertTrue(t.offTrack)
         val m = StationTrain.mesh(noTracks, t, StationPalette.DARK)
         for (i in 0 until m.vertexCount) {
@@ -150,9 +178,18 @@ class StationCoachAndFlyTest {
         }
     }
 
-    @Test fun narrowGaugeTrackUsesNarrowSingleDeckProfile() {
+    @Test
+    fun narrowGaugeTrackUsesNarrowSingleDeckProfile() {
         val narrowModel = F.copy(tracks = F.tracks.map { if (it.ref == "1") it.copy(kind = "narrow_gauge") else it })
-        val t = requireNotNull(StationTrain.layout(narrowModel, "1", listOf(Coach(1, 2, listOf("A")), Coach(2, 1, listOf("B"))), emptyList()))
+        val t =
+            requireNotNull(
+                StationTrain.layout(
+                    narrowModel,
+                    "1",
+                    listOf(Coach(1, 2, listOf("A")), Coach(2, 1, listOf("B"))),
+                    emptyList(),
+                ),
+            )
         assertTrue(t.narrow)
         val m = StationTrain.mesh(narrowModel, t, StationPalette.LIGHT)
         var maxY = Float.NEGATIVE_INFINITY
@@ -161,11 +198,18 @@ class StationCoachAndFlyTest {
         assertTrue("expected lower narrow-gauge roof, got $maxY", maxY in 2.75f..3.10f)
     }
 
-    @Test fun singleCoachFocusDoesNotStretchToDistantWalkSector() {
-        val coaches = (1..8).map { i ->
-            val sec = when { i <= 3 -> "A"; i <= 5 -> "B"; else -> "C" }
-            Coach(10 + i, 2, listOf(sec), recommended = i == 1)
-        }
+    @Test
+    fun singleCoachFocusDoesNotStretchToDistantWalkSector() {
+        val coaches =
+            (1..8).map { i ->
+                val sec =
+                    when {
+                        i <= 3 -> "A"
+                        i <= 5 -> "B"
+                        else -> "C"
+                    }
+                Coach(10 + i, 2, listOf(sec), recommended = i == 1)
+            }
         val t = requireNotNull(StationTrain.layout(F, "1", coaches, listOf("A", "B", "C")))
         // Walk targets sector A (x ~ -40), traveller inspects coach index 7 in sector C (x ~ +65)
         val f = requireNotNull(StationTrain.focus(t, sector = "A", coachIndex = 7))
@@ -174,21 +218,38 @@ class StationCoachAndFlyTest {
         assertTrue("single coach focus stretched too wide ($spanX m)", spanX < 45.0)
     }
 
-    @Test fun coachSelectionRespectsRealFloorsAndStepsInPlatformOrder() {
+    @Test
+    fun coachSelectionRespectsRealFloorsAndStepsInPlatformOrder() {
         val s = StationViewState("8507000", CoroutineScope(Dispatchers.Unconfined), null, null, StationRouter.Prefs())
-        val solid = StationSolid(
-            key = "_fixture", name = "Test", levels = F.levels, slabs = emptyList(), walls = emptyList(),
-            rooms = emptyList(), pins = emptyList(), connectors = emptyList(), tracks = emptyList(),
-            labels = emptyList(), shell = emptyList(), attribution = emptyList(),
-        )
-        s.loaded = StationCatalog.Loaded(F, solid)
-        s.train = requireNotNull(
-            StationTrain.layout(
-                F, "1",
-                listOf(Coach(11, 1, listOf("A")), Coach(12, 2, listOf("B"), recommended = true), Coach(13, 2, listOf("C"))),
-                listOf("A", "B", "C"),
+        val solid =
+            StationSolid(
+                key = "_fixture",
+                name = "Test",
+                levels = F.levels,
+                slabs = emptyList(),
+                walls = emptyList(),
+                rooms = emptyList(),
+                pins = emptyList(),
+                connectors = emptyList(),
+                tracks = emptyList(),
+                labels = emptyList(),
+                shell = emptyList(),
+                attribution = emptyList(),
             )
-        )
+        s.loaded = StationCatalog.Loaded(F, solid)
+        s.train =
+            requireNotNull(
+                StationTrain.layout(
+                    F,
+                    "1",
+                    listOf(
+                        Coach(11, 1, listOf("A")),
+                        Coach(12, 2, listOf("B"), recommended = true),
+                        Coach(13, 2, listOf("C")),
+                    ),
+                    listOf("A", "B", "C"),
+                ),
+            )
 
         // Snaps fractional levels to real floors in model.levels (-1, 0, 1)
         s.chooseFloor(-0.15)
@@ -223,9 +284,12 @@ class StationCoachAndFlyTest {
         assertNull(s.selectedCoach)
     }
 
-    @Test fun flyTransitionRespectsReducedMotionAndInterpolatesSmoothly() {
-        val from = StationCamera(targetX = -50.0, targetY = 0.0, targetZ = -18.0, distance = 260.0, yaw = 3.0, pitch = 0.95)
-        val to = StationCamera(targetX = 35.0, targetY = 2.0, targetZ = -22.0, distance = 38.0, yaw = -3.0, pitch = 0.56)
+    @Test
+    fun flyTransitionRespectsReducedMotionAndInterpolatesSmoothly() {
+        val from =
+            StationCamera(targetX = -50.0, targetY = 0.0, targetZ = -18.0, distance = 260.0, yaw = 3.0, pitch = 0.95)
+        val to =
+            StationCamera(targetX = 35.0, targetY = 2.0, targetZ = -22.0, distance = 38.0, yaw = -3.0, pitch = 0.56)
 
         // Reduced motion snaps immediately in 0 ms
         val reduced = StationFly.plan(from, to, reduceMotion = true)
@@ -233,7 +297,8 @@ class StationCoachAndFlyTest {
         assertEquals(0, reduced.durationMs)
         assertEquals(to.clamped(), reduced.atElapsedMs(0.0))
 
-        // Normal transition uses a short conservative duration (260..460 ms), shortest yaw wrap across +-PI, and smooth progress
+        // Normal transition uses a short conservative duration (260..460 ms), shortest yaw wrap across +-PI, and smooth
+        // progress
         val anim = StationFly.plan(from, to, reduceMotion = false)
         assertFalse(anim.isInstant)
         assertTrue(anim.durationMs in StationFly.MIN_DURATION_MS..StationFly.MAX_DURATION_MS)
@@ -251,8 +316,19 @@ class StationCoachAndFlyTest {
         assertTrue(hop.at(0.5).distance > 42.0 && hop.at(0.5).distance < 52.0)
 
         // trainCamera produces a valid framed camera for a selected coach
-        val t = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(11, 1, listOf("A")), Coach(12, 2, listOf("B"), recommended = true)), emptyList()))
-        val cam = requireNotNull(StationFly.trainCamera(F, t, aspect = 0.55, selectedCoach = 0, frameOnTrain = true, currentCamera = c1))
+        val t =
+            requireNotNull(
+                StationTrain.layout(
+                    F,
+                    "1",
+                    listOf(Coach(11, 1, listOf("A")), Coach(12, 2, listOf("B"), recommended = true)),
+                    emptyList(),
+                ),
+            )
+        val cam =
+            requireNotNull(
+                StationFly.trainCamera(F, t, aspect = 0.55, selectedCoach = 0, frameOnTrain = true, currentCamera = c1),
+            )
         assertTrue(cam.distance in 15.0..180.0)
         assertEquals(1.0, hypot(cam.planLookDirection().x, cam.planLookDirection().y), 1e-9)
     }

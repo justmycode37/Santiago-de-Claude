@@ -15,7 +15,9 @@ nonisolated struct TrackSide: Hashable, Sendable {
 
     struct Spot: Hashable, Sendable {
         var latitude: Double, longitude: Double
-        init(_ c: CLLocationCoordinate2D) { (latitude, longitude) = (c.latitude, c.longitude) }
+        init(_ c: CLLocationCoordinate2D) {
+            (latitude, longitude) = (c.latitude, c.longitude)
+        }
     }
 
     /// Half the way from a road's middle to its edge.
@@ -29,16 +31,24 @@ nonisolated struct TrackSide: Hashable, Sendable {
         }
     }
 
-    func line(_ way: [CLLocationCoordinate2D]) -> LiveLine { passes ? FunicularTracks.app.line(way) : LiveLine(lay(way)) }
+    func line(_ way: [CLLocationCoordinate2D]) -> LiveLine {
+        passes ? FunicularTracks.app
+            .line(way) : LiveLine(lay(way))
+    }
 
-    func lay(_ line: [CLLocationCoordinate2D], on funiculars: @autoclosure () -> FunicularTracks = .app) -> [CLLocationCoordinate2D] {
+    func lay(_ line: [CLLocationCoordinate2D],
+             on funiculars: @autoclosure () -> FunicularTracks = .app) -> [CLLocationCoordinate2D]
+    {
         if passes { return funiculars().lay(line) }
         guard line.count > 1, right != 0 else { return line }
         let zero = line[0], way = LiveLine(line), total = way.lengthKm
         guard total > 0.001 else { return line }
         return line.indices.map { k in
             // (from a little before to a little after, as its points are a metre off)
-            let a = LiveGeo.pointAt(line, way.cum, km: max(0, way.cum[k] - 0.004)), v = LiveGeo.xy(LiveGeo.pointAt(line, way.cum, km: min(total, way.cum[k] + 0.004)), from: a), l = hypot(v.x, v.y)
+            let a = LiveGeo.pointAt(line, way.cum, km: max(0, way.cum[k] - 0.004)), v = LiveGeo.xy(
+                LiveGeo.pointAt(line, way.cum, km: min(total, way.cum[k] + 0.004)),
+                from: a
+            ), l = hypot(v.x, v.y)
             guard l > 0 else { return line[k] }
             let p = LiveGeo.xy(line[k], from: zero)
             return LiveGeo.offset(zero, east: p.x + v.y / l * right, north: p.y - v.x / l * right)

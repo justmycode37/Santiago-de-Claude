@@ -11,20 +11,25 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Your measured speed for one sport (SpeedTracking.kt): switched on by you, fed the device's fixes by the app, kept on the
- * device. One per sport for the whole app, so it measures whether the sports sheet is open or not; the sheet offers its speed
- * as "Mine" once enough is measured. Fixes are matched against the app's own area files only: nothing is sent anywhere.
+ * Your measured speed for one sport (SpeedTracking.kt): switched on by you, fed the device's fixes by the app, kept on
+ * the device. One per sport for the whole app, so it measures whether the sports sheet is open or not; the sheet offers
+ * its speed as "Mine" once enough is measured. Fixes are matched against the app's own area files only: nothing is sent
+ * anywhere.
  */
 @Stable
-class SportsSpeed internal constructor(
+class SportsSpeed
+internal constructor(
     val sport: Sport,
     private val repo: SportsRepository,
     private val store: SportsStore,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     @set:JvmName("updateTrackingFlag")
-    var tracking by mutableStateOf(store.tracking(sport)); private set
-    var history by mutableStateOf(SpeedTrack.fromJson(sport, store.history(sport))); private set
+    var tracking by mutableStateOf(store.tracking(sport))
+        private set
+
+    var history by mutableStateOf(SpeedTrack.fromJson(sport, store.history(sport)))
+        private set
 
     private val tracker = StretchTracker(sport)
     private val lock = Mutex()
@@ -32,10 +37,15 @@ class SportsSpeed internal constructor(
     private var savedAt = 0L
 
     /** The speed measured (ski: on an easy run; bike: on the flat), km/h, or null before enough is measured. */
-    val kmh: Double? get() = if (sport == Sport.SKI) SpeedTrack.skiKmh(history) else SpeedTrack.bikeKmh(history)
+    val kmh: Double?
+        get() = if (sport == Sport.SKI) SpeedTrack.skiKmh(history) else SpeedTrack.bikeKmh(history)
 
-    /** The bike's climbing rate measured, m/h (null: not enough climbing measured; the speed's usual ratio is then used). */
-    val climb: Double? get() = kmh?.let { if (sport == Sport.BIKE) SpeedTrack.bikeClimb(history, it) else null }
+    /**
+     * The bike's climbing rate measured, m/h (null: not enough climbing measured; the speed's usual ratio is then
+     * used).
+     */
+    val climb: Double?
+        get() = kmh?.let { if (sport == Sport.BIKE) SpeedTrack.bikeClimb(history, it) else null }
 
     fun setTracking(on: Boolean) {
         tracking = on
@@ -52,13 +62,15 @@ class SportsSpeed internal constructor(
     }
 
     /** The sums of the last day measured, and of all days, by kind (bike: "down2", "flat0", "up1"). */
-    fun lastDay(): Pair<String, Map<String, Tally>>? = history.keys.maxOrNull()?.let { it to SpeedTrack.tally(history, listOf(it)) }
+    fun lastDay(): Pair<String, Map<String, Tally>>? =
+        history.keys.maxOrNull()?.let { it to SpeedTrack.tally(history, listOf(it)) }
 
     fun all(): Map<String, Tally> = SpeedTrack.tally(history)
 
     /**
-     * A fix from the device. Ignored unless tracking is on; matched against the area there (the app's files; loaded if need be).
-     * Call it from a coroutine with every fix while the app has location; mocked and coarse fixes are left out.
+     * A fix from the device. Ignored unless tracking is on; matched against the area there (the app's files; loaded if
+     * need be). Call it from a coroutine with every fix while the app has location; mocked and coarse fixes are left
+     * out.
      */
     suspend fun take(fix: SportsFix) {
         if (!tracking) return
@@ -89,17 +101,21 @@ class SportsSpeed internal constructor(
 
     companion object {
         private val shared = HashMap<Sport, SportsSpeed>()
-        fun flush() = synchronized(shared) { shared.values.forEach { it.save(force = true) } }
-        fun refresh() = synchronized(shared) {
-            for (meter in shared.values) {
-                meter.tracking = meter.store.tracking(meter.sport)
-                if (!meter.unsaved)
-                    meter.history = SpeedTrack.fromJson(meter.sport, meter.store.history(meter.sport))
-            }
-        }
 
-        fun of(context: Context, sport: Sport): SportsSpeed = synchronized(shared) {
-            shared.getOrPut(sport) { SportsSpeed(sport, SportsRepository.of(context), SportsStore.of(context)) }
-        }
+        fun flush() = synchronized(shared) { shared.values.forEach { it.save(force = true) } }
+
+        fun refresh() =
+            synchronized(shared) {
+                for (meter in shared.values) {
+                    meter.tracking = meter.store.tracking(meter.sport)
+                    if (!meter.unsaved)
+                        meter.history = SpeedTrack.fromJson(meter.sport, meter.store.history(meter.sport))
+                }
+            }
+
+        fun of(context: Context, sport: Sport): SportsSpeed =
+            synchronized(shared) {
+                shared.getOrPut(sport) { SportsSpeed(sport, SportsRepository.of(context), SportsStore.of(context)) }
+            }
     }
 }

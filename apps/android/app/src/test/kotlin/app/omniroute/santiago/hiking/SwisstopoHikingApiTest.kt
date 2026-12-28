@@ -1,19 +1,20 @@
 package app.omniroute.santiago.hiking
 
+import java.io.IOException
+import java.net.URLDecoder
 import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
-import java.net.URLDecoder
 
 class SwisstopoHikingApiTest {
 
     @Test
     fun parseIdentifyResponseParsesDeduplicatesAndStripsHtml() {
-        val raw = """
+        val raw =
+            """
             {
               "results": [
                 {"featureId": "2.09", "attributes": {"label": "Trans Swiss Trail (Laupen - Bern)"}},
@@ -23,7 +24,8 @@ class SwisstopoHikingApiTest {
                 {"featureId": "4.29", "attributes": {"label": null}}
               ]
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         val rows = parseIdentifyResponse(raw)
         assertEquals(2, rows.size)
         assertEquals(RouteRow("s:2.09", "Trans Swiss Trail", "Laupen – Bern"), rows[0])
@@ -32,7 +34,8 @@ class SwisstopoHikingApiTest {
 
     @Test
     fun parseSearchResponseParsesHighlightsAndFallbackFeatureId() {
-        val raw = """
+        val raw =
+            """
             {
               "results": [
                 {"attrs": {"featureId": "1.01", "label": "<b>Via Alpina</b> (Vaduz (Gaflei, FL) - Sargans)"}},
@@ -40,7 +43,8 @@ class SwisstopoHikingApiTest {
                 {"attrs": {"featureId": "1.01", "label": "Duplicate"}}
               ]
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         val rows = parseSearchResponse(raw)
         assertEquals(2, rows.size)
         assertEquals("s:1.01", rows[0].id)
@@ -51,7 +55,8 @@ class SwisstopoHikingApiTest {
 
     @Test
     fun parseRouteFeatureResponseJoinsMultiLineStringAndFiltersBadCoords() {
-        val raw = """
+        val raw =
+            """
             {
               "feature": {
                 "properties": {"label": "Trans Swiss Trail (Laupen - Bern)"},
@@ -65,7 +70,8 @@ class SwisstopoHikingApiTest {
                 }
               }
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         val hike = parseRouteFeatureResponse("2.09", raw)
         assertEquals("s:2.09", hike.id)
         assertEquals("Trans Swiss Trail", hike.name)
@@ -77,27 +83,31 @@ class SwisstopoHikingApiTest {
 
     @Test(expected = IOException::class)
     fun parseRouteFeatureResponseRejectsEmptyLine() {
-        val raw = """
+        val raw =
+            """
             {
               "feature": {
                 "properties": {"label": "Broken"},
                 "geometry": {"type": "LineString", "coordinates": [[7.44, 46.95]]}
               }
             }
-        """.trimIndent()
+            """
+                .trimIndent()
         parseRouteFeatureResponse("9.01", raw)
     }
 
     @Test
     fun parseProfileResponsePrefersCombThenDtm2ThenDtm25() {
-        val raw = """
+        val raw =
+            """
             [
               {"alts": {"COMB": 555.5, "DTM2": 554.0, "DTM25": 550.0}},
               {"alts": {"DTM2": 610.2, "DTM25": 605.0}},
               {"alts": {"DTM25": 700.0}},
               {"alts": {}}
             ]
-        """.trimIndent()
+            """
+                .trimIndent()
         val hs = parseProfileResponse(raw)
         assertEquals(4, hs.size)
         assertEquals(555.5, hs[0], 1e-6)
@@ -117,10 +127,11 @@ class SwisstopoHikingApiTest {
         val buffer = Buffer()
         body.writeTo(buffer)
         val encoded = buffer.readUtf8()
-        val params = encoded.split('&').associate { pair ->
-            val idx = pair.indexOf('=')
-            pair.substring(0, idx) to URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
-        }
+        val params =
+            encoded.split('&').associate { pair ->
+                val idx = pair.indexOf('=')
+                pair.substring(0, idx) to URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+            }
         assertEquals("2056", params["sr"])
         assertEquals("300", params["nb_points"])
 

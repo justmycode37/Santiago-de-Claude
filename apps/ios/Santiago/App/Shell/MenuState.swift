@@ -36,7 +36,9 @@ final class MenuState {
         }
         settle(true)
     }
-    func close() { if isOpen || progress > 0 { Haptics.answer(.snap); settle(false) } }
+    func close() {
+        if isOpen || progress > 0 { Haptics.answer(.snap); settle(false) }
+    }
 
     func fingerDown() {
         if !isActive { isActive = true }
@@ -63,18 +65,20 @@ final class MenuState {
     }
 
     #if DEBUG
-    /// Half way, for a picture.
-    func hold(at p: CGFloat) {
-        if p > 0, !isActive { isActive = true }
-        (isOpen, progress) = (p > 0.5, p)
-    }
+        /// Half way, for a picture.
+        func hold(at p: CGFloat) {
+            if p > 0, !isActive { isActive = true }
+            (isOpen, progress) = (p > 0.5, p)
+        }
     #endif
 }
 
 /// The page behind the menu is out of VoiceOver's way.
 struct UnderMenu: ViewModifier {
     let menu: MenuState
-    func body(content: Content) -> some View { content.accessibilityHidden(menu.isOpen) }
+    func body(content: Content) -> some View {
+        content.accessibilityHidden(menu.isOpen)
+    }
 }
 
 /// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs
@@ -83,10 +87,11 @@ enum MenuPart: String {
     case blur, list, foot
 
     #if DEBUG
-    private static let without = Set((UserDefaults.standard.string(forKey: "santiago.menu-without") ?? "").split(separator: ",").map(String.init))
-    var isLeftOut: Bool { Self.without.contains(rawValue) }
+        private static let without = Set((UserDefaults.standard.string(forKey: "santiago.menu-without") ?? "")
+            .split(separator: ",").map(String.init))
+        var isLeftOut: Bool { Self.without.contains(rawValue) }
     #else
-    var isLeftOut: Bool { false }
+        var isLeftOut: Bool { false }
     #endif
 }
 
@@ -101,7 +106,8 @@ struct MenuFade: ViewModifier {
     func body(content: Content) -> some View {
         let p = menu.progress
         content
-            .modifier(MenuSlide(x: slides && !still ? (p - 1) * 110 * (direction == .rightToLeft ? -1 : 1) : 0).ignoredByLayout())
+            .modifier(MenuSlide(x: slides && !still ? (p - 1) * 110 * (direction == .rightToLeft ? -1 : 1) : 0)
+                .ignoredByLayout())
             .opacity(max(0, (p - from) / (1 - from)))
     }
 }
@@ -110,7 +116,11 @@ struct MenuFade: ViewModifier {
 private struct MenuSlide: GeometryEffect {
     var x: CGFloat
     var animatableData: CGFloat { get { x } set { x = newValue } }
-    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
+    func effectValue(size: CGSize)
+        -> ProjectionTransform
+    {
+        ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
+    }
 }
 
 /// Known by its class: a card of the Now page goes before it (`CardFinger`).
@@ -124,7 +134,9 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
     let isAllowed: Bool
     @Environment(\.layoutDirection) private var direction
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
 
     func makeUIGestureRecognizer(context: Context) -> MenuPan {
         let pan = MenuPan()
@@ -134,9 +146,17 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
         return pan
     }
 
-    func updateUIGestureRecognizer(_ pan: MenuPan, context: Context) { update(context.coordinator) }
+    func updateUIGestureRecognizer(_ pan: MenuPan, context: Context) {
+        update(context.coordinator)
+    }
 
-    private func update(_ c: Coordinator) { (c.menu, c.isAllowed, c.isRightToLeft) = (menu, isAllowed, direction == .rightToLeft) }
+    private func update(_ c: Coordinator) {
+        (c.menu, c.isAllowed, c.isRightToLeft) = (
+            menu,
+            isAllowed,
+            direction == .rightToLeft
+        )
+    }
 
     func handleUIGestureRecognizerAction(_ pan: MenuPan, context: Context) {
         let mirrored = direction == .rightToLeft
@@ -155,7 +175,9 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard let pan = g as? UIPanGestureRecognizer, let menu, menu.isOpen || isAllowed else { return false }
-            if !menu.isOpen, let view = pan.view, pan.location(in: view).y > view.bounds.height - ShellSize.tabs { return false } // (there it takes the tabs' pill along)
+            if !menu.isOpen, let view = pan.view,
+               pan.location(in: view).y > view.bounds.height - ShellSize
+                   .tabs { return false } // (there it takes the tabs' pill along)
             let v = pan.velocity(in: pan.view)
             return MenuProgress.begins(v, isOpen: menu.isOpen, isRightToLeft: isRightToLeft) && !goesToARow(pan)
         }
@@ -166,7 +188,8 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
             var v = root.hitTest(pan.location(in: root), with: nil)
             while let at = v, at !== root {
                 if let row = at as? UIScrollView, row.contentSize.width > row.bounds.width + 1 {
-                    let rest = isRightToLeft ? row.contentSize.width + row.adjustedContentInset.right - row.bounds.width - row.contentOffset.x : row.contentOffset.x + row.adjustedContentInset.left
+                    let rest = isRightToLeft ? row.contentSize.width + row.adjustedContentInset.right - row.bounds
+                        .width - row.contentOffset.x : row.contentOffset.x + row.adjustedContentInset.left
                     if rest > 1 { return true }
                 }
                 v = at.superview

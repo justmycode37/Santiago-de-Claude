@@ -1,5 +1,9 @@
 package app.omniroute.santiago.bridges
 
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,12 +12,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
 
-/** The deck heights vehicles read from the drawn bridges ([DeckIndex]): the web's matching rules, the mesh's own deck. */
+/**
+ * The deck heights vehicles read from the drawn bridges ([DeckIndex]): the web's matching rules, the mesh's own deck.
+ */
 class DeckIndexTest {
     private val lon0 = 8.0
     private val lat0 = 47.0
@@ -29,11 +31,21 @@ class DeckIndexTest {
 
     /** East-west from the origin, [eastM] m long, deck [from] to [to]; [northM] m north of the origin. */
     private fun eastWest(id: Int, cls: String, eastM: Double, from: Double, to: Double, northM: Double = 0.0) =
-        bridge(id, cls, listOf(lon0 to lat0 + northM / M_PER_DEG, lon0 + eastM / kx to lat0 + northM / M_PER_DEG), listOf(from, to))
+        bridge(
+            id,
+            cls,
+            listOf(lon0 to lat0 + northM / M_PER_DEG, lon0 + eastM / kx to lat0 + northM / M_PER_DEG),
+            listOf(from, to),
+        )
 
     /** North-south through the road's middle (100 m east), 200 m long. */
     private fun northSouth(id: Int, cls: String, deck: Double) =
-        bridge(id, cls, listOf(lon0 + 100 / kx to lat0 - 100 / M_PER_DEG, lon0 + 100 / kx to lat0 + 100 / M_PER_DEG), listOf(deck, deck))
+        bridge(
+            id,
+            cls,
+            listOf(lon0 + 100 / kx to lat0 - 100 / M_PER_DEG, lon0 + 100 / kx to lat0 + 100 / M_PER_DEG),
+            listOf(deck, deck),
+        )
 
     private val high = BridgeGround { _, _ -> 400.0 }
 
@@ -43,9 +55,11 @@ class DeckIndexTest {
         return b.build()
     }
 
-    private val midLon get() = lon0 + 100 / kx
+    private val midLon
+        get() = lon0 + 100 / kx
 
-    @Test fun readsTheMeshedDeckAlongTheBridge() {
+    @Test
+    fun readsTheMeshedDeckAlongTheBridge() {
         val road = eastWest(1, "road", 200.0, 500.0, 510.0)
         val ix = index(road)
         val deck = BridgeMeshes.profile(road, high)
@@ -65,7 +79,8 @@ class DeckIndexTest {
         assertNull(ix.metres(lon0 + 50 / kx, lat0, false, 40.0))
     }
 
-    @Test fun matchesOnlyWithinEightMetres() {
+    @Test
+    fun matchesOnlyWithinEightMetres() {
         val ix = index(eastWest(1, "road", 200.0, 500.0, 510.0))
         assertNotNull(ix.metres(midLon, lat0 + 7.0 / M_PER_DEG, false, 90.0))
         assertNull(ix.metres(midLon, lat0 + 9.0 / M_PER_DEG, false, 90.0))
@@ -80,7 +95,8 @@ class DeckIndexTest {
         assertNull(DeckIndex.EMPTY.metres(midLon, lat0, false))
     }
 
-    @Test fun aRoadIsNeverOnARailBridgeNorARailwayOnARoadOne() {
+    @Test
+    fun aRoadIsNeverOnARailBridgeNorARailwayOnARoadOne() {
         val road = eastWest(1, "road", 200.0, 500.0, 510.0)
         val rail = northSouth(2, "rail", 530.0)
         val ix = index(road, rail)
@@ -102,7 +118,8 @@ class DeckIndexTest {
         assertNull(tram.metres(midLon, lat0, false, 0.0))
     }
 
-    @Test fun stackedDecksThatDifferAreNotGuessedButCarriagewaysSideBySideAre() {
+    @Test
+    fun stackedDecksThatDifferAreNotGuessedButCarriagewaysSideBySideAre() {
         val a = eastWest(1, "road", 200.0, 500.0, 500.0)
         val over = eastWest(2, "road", 200.0, 520.0, 520.0, northM = 1.0)
         assertNull(index(a, over).metres(midLon, lat0, false, 90.0))
@@ -116,7 +133,8 @@ class DeckIndexTest {
         assertEquals(500.0, index(a, far).metres(midLon, lat0, false, 90.0)!!, 0.01)
     }
 
-    @Test fun aBridgeMadeWithSomeGroundMissingIsNotIn() {
+    @Test
+    fun aBridgeMadeWithSomeGroundMissingIsNotIn() {
         val road = eastWest(1, "road", 200.0, 500.0, 510.0)
         val bare = BridgeGround { _, _ -> null }
         val deck = BridgeMeshes.profile(road, bare)
@@ -128,10 +146,17 @@ class DeckIndexTest {
         assertEquals(0, ix.size)
         assertNull(ix.metres(midLon, lat0, false, 90.0))
         // a repeated point or a bridge without length is not one either
-        assertFalse(DeckIndex.Builder().add(bridge(5, "road", listOf(lon0 to lat0, lon0 to lat0), listOf(1.0, 1.0)), DeckProfile(false, false, false) { 1.0 }))
+        assertFalse(
+            DeckIndex.Builder()
+                .add(
+                    bridge(5, "road", listOf(lon0 to lat0, lon0 to lat0), listOf(1.0, 1.0)),
+                    DeckProfile(false, false, false) { 1.0 },
+                ),
+        )
     }
 
-    @Test fun manyBridgesAreFoundThroughTheirCells() {
+    @Test
+    fun manyBridgesAreFoundThroughTheirCells() {
         // 400 parallel bridges 30 m apart, so a lookup sees the neighbours' cells but picks its own
         val list = (0 until 400).map { eastWest(it, "road", 200.0, 420.0 + it, 420.0 + it, northM = 30.0 * it) }
         val ix = index(*list.toTypedArray())
@@ -146,22 +171,31 @@ class DeckIndexTest {
 
     // ---- With the repository's real bridges (skipped where bridges/ is not found) ----
 
-    private val data: File? = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-        .map { File(it, "data/bridges") }.firstOrNull { File(it, "index.json").isFile }
+    private val data: File? =
+        generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .map { File(it, "data/bridges") }
+            .firstOrNull { File(it, "index.json").isFile }
 
     private class Flat(val lon0: Double, val lat0: Double) : BridgeFrame {
         val kx = cos(lat0 * PI / 180) * M_PER_DEG
+
         override fun x(lon: Double) = (lon - lon0) * kx
+
         override fun y(lat: Double) = (lat - lat0) * M_PER_DEG
+
         override fun stretch(lat: Double) = 1.0
     }
 
-    private fun source() = BridgeSource(BridgeFiles { name, max ->
-        val f = File(data, name)
-        if (f.isFile) BridgeSource.readBounded(f.inputStream(), max) else null
-    })
+    private fun source() =
+        BridgeSource(
+            BridgeFiles { name, max ->
+                val f = File(data, name)
+                if (f.isFile) BridgeSource.readBounded(f.inputStream(), max) else null
+            },
+        )
 
-    @Test fun sceneGivesTheIndexOfItsMeshedBridgesOnly() = runBlocking {
+    @Test
+    fun sceneGivesTheIndexOfItsMeshedBridgesOnly() = runBlocking {
         assumeTrue("bridges/ not found", data != null)
         val src = source()
         val scene = BridgeScene(src)
@@ -169,7 +203,19 @@ class DeckIndexTest {
         val ground = BridgeGround { _, _ -> 400.0 }
         var calls = 0
         var got: DeckIndex? = null
-        val meshes = scene.meshes(8.50, 47.38, 8.53, 47.40, ground, frame, onDeckIndex = { calls++; got = it })
+        val meshes =
+            scene.meshes(
+                8.50,
+                47.38,
+                8.53,
+                47.40,
+                ground,
+                frame,
+                onDeckIndex = {
+                    calls++
+                    got = it
+                },
+            )
         assertEquals(1, calls)
         val ix = got!!
         assertTrue(meshes.isNotEmpty())
@@ -188,7 +234,8 @@ class DeckIndexTest {
         assertEquals(0, bare!!.size)
     }
 
-    @Test fun everyRealBridgeReadsItsOwnMeshDeck() = runBlocking {
+    @Test
+    fun everyRealBridgeReadsItsOwnMeshDeck() = runBlocking {
         assumeTrue("bridges/ not found", data != null)
         val src = source()
         val ground = BridgeGround { _, _ -> 400.0 }
@@ -201,7 +248,8 @@ class DeckIndexTest {
         for (b in bridges) {
             // the middle of a piece of it, running its way
             val k = maxOf(1, b.size / 2)
-            val lon = (b.lon[k - 1] + b.lon[k]) / 2; val lat = (b.lat[k - 1] + b.lat[k]) / 2
+            val lon = (b.lon[k - 1] + b.lon[k]) / 2
+            val lat = (b.lat[k - 1] + b.lat[k]) / 2
             val kxh = cos(lat * PI / 180) * M_PER_DEG
             val bearing = Math.toDegrees(atan2((b.lon[k] - b.lon[k - 1]) * kxh, (b.lat[k] - b.lat[k - 1]) * M_PER_DEG))
             val hit = index.hit(lon, lat, b.rail, bearing)

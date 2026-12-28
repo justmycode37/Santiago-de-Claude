@@ -80,12 +80,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -158,21 +158,23 @@ internal enum class GlassPreset(val frost: Float, val tint: Float, val depth: Fl
 }
 
 @Composable
-internal fun GlassPreset.label(): String = when (this) {
-    // "Clear" is already the shared key for erasing a field ("Löschen"), so the look has a key of its own.
-    GlassPreset.Clear -> tr("Clear glass").let { if (it == "Clear glass") "Clear" else it }
-    GlassPreset.Balanced -> tr("Balanced")
-    GlassPreset.Soft -> tr("Soft")
-}
+internal fun GlassPreset.label(): String =
+    when (this) {
+        // "Clear" is already the shared key for erasing a field ("Löschen"), so the look has a key of its own.
+        GlassPreset.Clear -> tr("Clear glass").let { if (it == "Clear glass") "Clear" else it }
+        GlassPreset.Balanced -> tr("Balanced")
+        GlassPreset.Soft -> tr("Soft")
+    }
 
 /** Saves what the sliders show: whole percentages. */
-private fun Settings.saveGlass(look: GlassAppearance) = setGlassAppearance(
-    look.copy(
-        frost = tuningPercent(look.frost) / 100f,
-        tint = tuningPercent(look.tint) / 100f,
-        depth = tuningPercent(look.depth) / 100f,
-    ),
-)
+private fun Settings.saveGlass(look: GlassAppearance) =
+    setGlassAppearance(
+        look.copy(
+            frost = tuningPercent(look.frost) / 100f,
+            tint = tuningPercent(look.tint) / 100f,
+            depth = tuningPercent(look.depth) / 100f,
+        ),
+    )
 
 /** Picking a look asks for glass, so it also switches the glass on. Color and calm motion stay as they are. */
 private fun Settings.choosePreset(preset: GlassPreset) {
@@ -185,9 +187,9 @@ private val Settings.showsGlass: Boolean
     @Composable get() = liquidGlass && !LocalLiquidGlassPolicy.current.highContrastActive
 
 /**
- * The step between the compact sheet, which holds the switch and the looks, and the full one with every control.
- * Only the row at the foot of the sheet takes it. The glass going on or off never does: the switch and the looks
- * have to stay where they are while someone compares them.
+ * The step between the compact sheet, which holds the switch and the looks, and the full one with every control. Only
+ * the row at the foot of the sheet takes it. The glass going on or off never does: the switch and the looks have to
+ * stay where they are while someone compares them.
  */
 @Stable
 private class TuningReveal(wanted: MutableState<Boolean>, private val shown: State<Float>) {
@@ -195,17 +197,24 @@ private class TuningReveal(wanted: MutableState<Boolean>, private val shown: Sta
     var open by wanted
 
     /** 0: only the looks, 1: every control. Read it while measuring or drawing. */
-    val progress: Float get() = shown.value
+    val progress: Float
+        get() = shown.value
 
     /** Any of the controls is on screen. */
-    val present: Boolean get() = open || progress > 0f
-    val moving: Boolean get() = progress != if (open) 1f else 0f
-    val arrived: Boolean get() = open && progress >= REVEALED_AT
+    val present: Boolean
+        get() = open || progress > 0f
+
+    val moving: Boolean
+        get() = progress != if (open) 1f else 0f
+
+    val arrived: Boolean
+        get() = open && progress >= REVEALED_AT
 
     /** When the latest touch on the row that opens the controls began, in the time of pointer events. */
     var touchedAt = -10_000L
 
-    // Heights from the latest measure pass: all of the scrolling part, the controls in it, the window over it once it is
+    // Heights from the latest measure pass: all of the scrolling part, the controls in it, the window over it once it
+    // is
     // fully open, what stands above the controls, and the sliders, which come first among them.
     var content = 0
     var tuning = 0
@@ -214,7 +223,8 @@ private class TuningReveal(wanted: MutableState<Boolean>, private val shown: Sta
     var sliders = 0
 
     /** As little scrolling as it takes to have all three sliders in the window. */
-    val toSliders: Int get() = (above + sliders - window).coerceIn(0, above)
+    val toSliders: Int
+        get() = (above + sliders - window).coerceIn(0, above)
 }
 
 @Composable
@@ -222,11 +232,12 @@ private fun rememberTuningReveal(settings: Settings): TuningReveal {
     // With the glass in sight the controls are there from the start: whoever comes back wants to tune it.
     val tunable = settings.showsGlass
     val open = remember { mutableStateOf(tunable) }
-    val shown = animateFloatAsState(
-        targetValue = if (open.value) 1f else 0f,
-        animationSpec = SantiagoMotion.springTween(REVEAL_MS, isReducedMotion),
-        label = "glassTuning",
-    )
+    val shown =
+        animateFloatAsState(
+            targetValue = if (open.value) 1f else 0f,
+            animationSpec = SantiagoMotion.springTween(REVEAL_MS, isReducedMotion),
+            label = "glassTuning",
+        )
     return remember(open, shown) { TuningReveal(open, shown) }
 }
 
@@ -237,19 +248,18 @@ private fun Modifier.recordHeight(record: (Int) -> Unit) = layout { measurable, 
 }
 
 /**
- * Tunes Liquid Glass over the real map: a bottom sheet, or a sheet at the end side in landscape, that
- * leaves the search bar at the top start in view. Nothing is drawn over the upper map, so the glass
- * keeps its true colors.
+ * Tunes Liquid Glass over the real map: a bottom sheet, or a sheet at the end side in landscape, that leaves the search
+ * bar at the top start in view. Nothing is drawn over the upper map, so the glass keeps its true colors.
  *
  * The sheet starts small, with the switch, the looks and one row at its foot. Opening it changes nothing; picking a
- * look switches the glass on with it. The row then offers the other controls, which grow out between the looks and
- * the row itself, so the row stays under the finger and a second tap takes them back in. With the glass already on
- * they are out from the start. Switching the glass on or off moves nothing and keeps all tuning.
+ * look switches the glass on with it. The row then offers the other controls, which grow out between the looks and the
+ * row itself, so the row stays under the finger and a second tap takes them back in. With the glass already on they are
+ * out from the start. Switching the glass on or off moves nothing and keeps all tuning.
  *
- * Every change shows at once. A drag is only a preview until the finger lifts; leaving the composition
- * drops an unfinished one. The host animates this in and out, handles system Back and hides what is
- * underneath from accessibility. [onClose] comes from Done, a tap outside or pulling the sheet down,
- * and can come more than once while the host is still animating out.
+ * Every change shows at once. A drag is only a preview until the finger lifts; leaving the composition drops an
+ * unfinished one. The host animates this in and out, handles system Back and hides what is underneath from
+ * accessibility. [onClose] comes from Done, a tap outside or pulling the sheet down, and can come more than once while
+ * the host is still animating out.
  */
 @Composable
 internal fun GlassAppearanceEditor(settings: Settings, onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -266,14 +276,14 @@ internal fun GlassAppearanceEditor(settings: Settings, onClose: () -> Unit, modi
     BoxWithConstraints(modifier.fillMaxSize()) {
         val side = maxWidth > maxHeight && maxWidth >= 560.dp
         Box(
-            Modifier
-                .fillMaxSize()
+            Modifier.fillMaxSize()
                 .testTag(GLASS_EDITOR_OUTSIDE_TAG)
                 .clearAndSetSemantics {}
                 .drawWithCache {
-                    val scrim = if (!side) {
-                        Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f))
-                    } else null
+                    val scrim =
+                        if (!side) {
+                            Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f))
+                        } else null
                     onDrawBehind {
                         if (scrim != null) drawRect(scrim)
                     }
@@ -292,27 +302,39 @@ internal fun GlassAppearanceEditor(settings: Settings, onClose: () -> Unit, modi
         if (side) {
             // The search bar is at most 420dp wide; both keep 12dp margins inside the safe area.
             val safe = WindowInsets.safeDrawing.asPaddingValues()
-            val insets = safe.calculateLeftPadding(LayoutDirection.Ltr) + safe.calculateRightPadding(LayoutDirection.Ltr)
+            val insets =
+                safe.calculateLeftPadding(LayoutDirection.Ltr) + safe.calculateRightPadding(LayoutDirection.Ltr)
             val width = (maxWidth - insets - 456.dp).coerceIn(300.dp, 400.dp)
             EditorSheet(
-                settings, reveal, onClose = { close() }, done = done, side = true, width = width,
+                settings,
+                reveal,
+                onClose = { close() },
+                done = done,
+                side = true,
+                width = width,
                 height = maxHeight - 24.dp,
-                modifier = Modifier
-                    // From the bottom like the other sheet, so the row at its foot stays under the finger.
-                    .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(12.dp)
-                    .width(width),
+                modifier =
+                    Modifier
+                        // From the bottom like the other sheet, so the row at its foot stays under the finger.
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(12.dp)
+                        .width(width),
             )
         } else {
             EditorSheet(
-                settings, reveal, onClose = { close() }, done = done, side = false, width = minOf(maxWidth, 560.dp),
+                settings,
+                reveal,
+                onClose = { close() },
+                done = done,
+                side = false,
+                width = minOf(maxWidth, 560.dp),
                 height = maxHeight * 0.66f,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = maxHeight * 0.66f),
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight * 0.66f),
             )
         }
     }
@@ -348,55 +370,70 @@ private fun EditorSheet(
         if (reveal.open) withFrameNanos {}
         scroll.animateScrollTo(if (reveal.open) reveal.toSliders else 0, SantiagoMotion.springTween(REVEAL_MS, reduced))
     }
-    val foot = @Composable { modifier: Modifier ->
-        SheetFoot(settings, reveal, largeText, modifier)
-    }
+    val foot =
+        @Composable { modifier: Modifier ->
+            SheetFoot(settings, reveal, largeText, modifier)
+        }
 
     var pulled by remember { mutableFloatStateOf(0f) }
     val pull = rememberDraggableState { pulled = (pulled + it).coerceAtLeast(0f) }
-    val pullDown = if (side) Modifier else Modifier.draggable(
-        state = pull,
-        orientation = Orientation.Vertical,
-        onDragStopped = { velocity ->
-            if (with(density) { pulled > 96.dp.toPx() || pulled > 0f && velocity > 900.dp.toPx() }) {
-                onClose()
-                // The host slides the sheet away from here. If it stays open after all, put it back.
-                delay(600)
-            }
-            pull.drag { animate(pulled, 0f, animationSpec = SantiagoMotion.springTween(280, reduced)) { y, _ -> dragBy(y - pulled) } }
-        },
-    )
+    val pullDown =
+        if (side) Modifier
+        else
+            Modifier.draggable(
+                state = pull,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (with(density) { pulled > 96.dp.toPx() || pulled > 0f && velocity > 900.dp.toPx() }) {
+                        onClose()
+                        // The host slides the sheet away from here. If it stays open after all, put it back.
+                        delay(600)
+                    }
+                    pull.drag {
+                        animate(pulled, 0f, animationSpec = SantiagoMotion.springTween(280, reduced)) { y, _ ->
+                            dragBy(y - pulled)
+                        }
+                    }
+                },
+            )
 
     Surface(
-        modifier = modifier
-            .offset { IntOffset(0, pulled.roundToInt()) }
-            .testTag(GLASS_EDITOR_SHEET_TAG)
-            .semantics {
-                paneTitle = pane
-                isTraversalGroup = true
-            }
-            .focusProperties { onExit = { cancelFocusChange() } }
-            .focusGroup(),
+        modifier =
+            modifier
+                .offset { IntOffset(0, pulled.roundToInt()) }
+                .testTag(GLASS_EDITOR_SHEET_TAG)
+                .semantics {
+                    paneTitle = pane
+                    isTraversalGroup = true
+                }
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
         shape = if (side) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = colors.sheetBg,
         contentColor = colors.barText,
         shadowElevation = 14.dp,
         border = BorderStroke(0.5.dp, colors.hair),
     ) {
-        val edges = if (side) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        val bottomEdge = if (side) Modifier.padding(bottom = 8.dp) else Modifier.windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = 8.dp)),
-        )
+        val edges =
+            if (side) Modifier
+            else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        val bottomEdge =
+            if (side) Modifier.padding(bottom = 8.dp)
+            else
+                Modifier.windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom).union(WindowInsets(bottom = 8.dp)),
+                )
         Column(edges) {
             Column(pullDown.testTag(GLASS_EDITOR_HANDLE_TAG)) {
-                if (side) Spacer(Modifier.height(8.dp)) else Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(top = 8.dp, bottom = 2.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .drawBehind { drawRect(colors.settingsRail) },
-                )
+                if (side) Spacer(Modifier.height(8.dp))
+                else
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .padding(top = 8.dp, bottom = 2.dp)
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .drawBehind { drawRect(colors.settingsRail) },
+                    )
                 Row(
                     Modifier.padding(start = 12.dp, end = 20.dp, bottom = 4.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -413,8 +450,7 @@ private fun EditorSheet(
                 color = colors.hair,
             )
             Column(
-                Modifier
-                    .weight(1f, fill = false)
+                Modifier.weight(1f, fill = false)
                     .testTag(GLASS_EDITOR_SCROLL_TAG)
                     .clipToBounds()
                     .layout { measurable, constraints ->
@@ -423,20 +459,26 @@ private fun EditorSheet(
                         val placeable = measurable.measure(constraints)
                         reveal.window = placeable.height
                         val compact = minOf(placeable.height, reveal.content - reveal.tuning)
-                        layout(placeable.width, lerp(compact, placeable.height, reveal.progress)) { placeable.place(0, 0) }
+                        layout(placeable.width, lerp(compact, placeable.height, reveal.progress)) {
+                            placeable.place(0, 0)
+                        }
                     }
                     .verticalScroll(scroll)
                     .recordHeight { reveal.content = it }
                     .then(if (footPinned) Modifier else bottomEdge),
             ) {
                 Spacer(Modifier.height(4.dp))
-                if (!switchPinned) GlassSwitchRow(settings, largeText, Modifier.padding(horizontal = 12.dp).fillMaxWidth())
+                if (!switchPinned)
+                    GlassSwitchRow(settings, largeText, Modifier.padding(horizontal = 12.dp).fillMaxWidth())
                 PresetRow(settings, largeText)
                 if (!footPinned) foot(Modifier.padding(top = 4.dp))
                 if (present) {
                     TuningControls(
-                        settings, reveal, largeText,
-                        Modifier.recordHeight { reveal.tuning = it }.onPlaced { reveal.above = it.positionInParent().y.roundToInt() },
+                        settings,
+                        reveal,
+                        largeText,
+                        Modifier.recordHeight { reveal.tuning = it }
+                            .onPlaced { reveal.above = it.positionInParent().y.roundToInt() },
                     )
                     DisposableEffect(reveal) { onDispose { reveal.tuning = 0 } }
                 }
@@ -457,18 +499,21 @@ private fun EditorSheet(
  * Drops touches that were not meant for the controls: all of them while the controls are moving or not [live], and the
  * second half of a double tap on the row that opened them, even when a stalled frame has put them in its place at once.
  */
-private fun Modifier.touchableAtRest(reveal: TuningReveal, live: Boolean) = pointerInput(reveal, live) {
-    awaitPointerEventScope {
-        var stray = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }?.let {
-                stray = it.uptimeMillis - reveal.touchedAt < viewConfiguration.doubleTapTimeoutMillis
+private fun Modifier.touchableAtRest(reveal: TuningReveal, live: Boolean) =
+    pointerInput(reveal, live) {
+        awaitPointerEventScope {
+            var stray = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes
+                    .firstOrNull { it.changedToDownIgnoreConsumed() }
+                    ?.let {
+                        stray = it.uptimeMillis - reveal.touchedAt < viewConfiguration.doubleTapTimeoutMillis
+                    }
+                if (stray || !live || !reveal.arrived) event.changes.forEach { it.consume() }
             }
-            if (stray || !live || !reveal.arrived) event.changes.forEach { it.consume() }
         }
     }
-}
 
 /**
  * Everything that only makes sense with the glass in sight. Switched off while they are out, the controls keep their
@@ -477,17 +522,17 @@ private fun Modifier.touchableAtRest(reveal: TuningReveal, live: Boolean) = poin
 @Composable
 private fun TuningControls(settings: Settings, reveal: TuningReveal, largeText: Boolean, modifier: Modifier) {
     val live = settings.showsGlass && reveal.open
-    val strengthState = animateFloatAsState(
-        targetValue = if (settings.showsGlass) 1f else 0.38f,
-        animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
-        label = "tuningStrength",
-    )
+    val strengthState =
+        animateFloatAsState(
+            targetValue = if (settings.showsGlass) 1f else 0.38f,
+            animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
+            label = "tuningStrength",
+        )
     // A drag that is under way when the glass goes off ends there and then.
     DisposableEffect(settings, live) { onDispose { settings.previewGlassAppearance(null) } }
     Box(modifier.graphicsLayer { alpha = reveal.progress * strengthState.value }) {
         Column(
-            Modifier
-                .touchableAtRest(reveal, live)
+            Modifier.touchableAtRest(reveal, live)
                 .focusProperties { if (!live) canFocus = false }
                 .then(if (live) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }),
         ) {
@@ -540,11 +585,12 @@ private fun GlassSwitchRow(settings: Settings, largeText: Boolean, modifier: Mod
                 // The longest of them keeps its room, so the switch stays put where only that one takes two lines.
                 Text(saved, Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}, style = style)
                 Text(
-                    text = when {
-                        !on -> if (preset == null) saved else tr("Off")
-                        paused -> tr("Paused")
-                        else -> preset?.label() ?: tr("Custom")
-                    },
+                    text =
+                        when {
+                            !on -> if (preset == null) saved else tr("Off")
+                            paused -> tr("Paused")
+                            else -> preset?.label() ?: tr("Custom")
+                        },
                     style = style,
                     color = colors.barSecondary,
                 )
@@ -579,7 +625,8 @@ private fun DoneButton(iconOnly: Boolean, onClick: () -> Unit, modifier: Modifie
 
 /**
  * The row at the foot of the sheet: what to do while the glass is off, the way to the other controls while it is on, or
- * why there is nothing to adjust while it is paused. All of them keep their room, so changing between them moves nothing.
+ * why there is nothing to adjust while it is paused. All of them keep their room, so changing between them moves
+ * nothing.
  */
 @Composable
 private fun SheetFoot(settings: Settings, reveal: TuningReveal, largeText: Boolean, modifier: Modifier) {
@@ -590,29 +637,30 @@ private fun SheetFoot(settings: Settings, reveal: TuningReveal, largeText: Boole
 
     @Composable
     fun Line(shown: Boolean, content: @Composable () -> Unit) {
-        val alphaState = animateFloatAsState(
-            targetValue = if (shown) 1f else 0f,
-            animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
-            label = "glassFoot",
-        )
+        val alphaState =
+            animateFloatAsState(
+                targetValue = if (shown) 1f else 0f,
+                animationSpec = SantiagoMotion.easeTween(180, isReducedMotion),
+                label = "glassFoot",
+            )
         Box(
-            Modifier
-                .graphicsLayer { alpha = alphaState.value }
+            Modifier.graphicsLayer { alpha = alphaState.value }
                 .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
-        ) { content() }
+        ) {
+            content()
+        }
     }
 
     @Composable
-    fun Note(text: String, small: Boolean) = Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        style = if (small) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-        fontWeight = FontWeight.Medium,
-        color = santiagoColors.barText,
-    )
+    fun Note(text: String, small: Boolean) =
+        Text(
+            text = text,
+            modifier =
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = if (small) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = santiagoColors.barText,
+        )
 
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         Line(!settings.liquidGlass) { Note(tr("Choose a look to turn on Liquid Glass."), small = largeText) }
@@ -631,8 +679,7 @@ private fun AdjustRow(reveal: TuningReveal, enabled: Boolean, largeText: Boolean
     val colors = santiagoColors
     val state = tr(if (reveal.open) "Expanded" else "Collapsed")
     Row(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.rowBg)
@@ -640,7 +687,9 @@ private fun AdjustRow(reveal: TuningReveal, enabled: Boolean, largeText: Boolean
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }?.let { reveal.touchedAt = it.uptimeMillis }
+                        event.changes
+                            .firstOrNull { it.changedToDownIgnoreConsumed() }
+                            ?.let { reveal.touchedAt = it.uptimeMillis }
                     }
                 }
             }
@@ -661,11 +710,12 @@ private fun AdjustRow(reveal: TuningReveal, enabled: Boolean, largeText: Boolean
                 color = colors.accentInk,
             )
             // Names what is in there. No values: they would change the length of the line with every look.
-            if (!largeText) Text(
-                listOf(tr("Frost"), tr("Tint"), tr("Edge depth")).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.barSecondary,
-            )
+            if (!largeText)
+                Text(
+                    listOf(tr("Frost"), tr("Tint"), tr("Edge depth")).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.barSecondary,
+                )
         }
         Icon(
             Icons.Rounded.ExpandLess,
@@ -682,19 +732,21 @@ private fun Modifier.clickLabel(label: String?) = semantics { if (label != null)
 /** The looks. None of them is in use while the glass is off, so none is marked then. */
 @Composable
 private fun PresetRow(settings: Settings, largeText: Boolean) {
-    val selected by remember(settings) {
-        derivedStateOf { if (settings.liquidGlass) GlassPreset.of(settings.glassAppearance) else null }
-    }
+    val selected by
+        remember(settings) {
+            derivedStateOf { if (settings.liquidGlass) GlassPreset.of(settings.glassAppearance) else null }
+        }
     val turnsOn = if (settings.liquidGlass) null else tr("Turn on Liquid Glass with this look")
 
     @Composable
-    fun Card(preset: GlassPreset, modifier: Modifier) = PresetCard(
-        preset = preset,
-        selected = preset == selected,
-        stacked = largeText,
-        onClick = { settings.choosePreset(preset) },
-        modifier = modifier.clickLabel(turnsOn),
-    )
+    fun Card(preset: GlassPreset, modifier: Modifier) =
+        PresetCard(
+            preset = preset,
+            selected = preset == selected,
+            stacked = largeText,
+            onClick = { settings.choosePreset(preset) },
+            modifier = modifier.clickLabel(turnsOn),
+        )
 
     if (largeText) {
         Column(Modifier.padding(horizontal = 12.dp).selectableGroup()) {
@@ -721,76 +773,86 @@ private fun PresetCard(
     val colors = santiagoColors
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
-    val pressState = animateFloatAsState(
-        targetValue = rememberPressScale(interaction),
-        animationSpec = SantiagoMotion.easeTween(140, reduced),
-        label = "presetPress",
-    )
-    val ringState = animateColorAsState(
-        targetValue = if (selected) colors.accentInk else colors.accentInk.copy(alpha = 0f),
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "presetRing",
-    )
-    val look = remember(preset) { preset.applyTo(GlassAppearance()) }
-    val pick = modifier
-        .clip(RoundedCornerShape(18.dp))
-        .selectable(
-            selected = selected,
-            interactionSource = interaction,
-            indication = LocalIndication.current,
-            role = Role.RadioButton,
-            onClick = onClick,
+    val pressState =
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction),
+            animationSpec = SantiagoMotion.easeTween(140, reduced),
+            label = "presetPress",
         )
-        .padding(6.dp)
+    val ringState =
+        animateColorAsState(
+            targetValue = if (selected) colors.accentInk else colors.accentInk.copy(alpha = 0f),
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "presetRing",
+        )
+    val look = remember(preset) { preset.applyTo(GlassAppearance()) }
+    val pick =
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(6.dp)
 
     @Composable
-    fun Swatch(modifier: Modifier) = AppearanceGlassSwatch(
-        look = { look },
-        light = LocalGlassLight.current,
-        modifier = modifier
-            .graphicsLayer {
-                val p = pressState.value
-                scaleX = p
-                scaleY = p
-            }
-            .drawWithCache {
-                val strokeWidth = 2.dp.toPx()
-                val half = strokeWidth * 0.5f
-                val corner = CornerRadius((15.dp.toPx() - half).coerceAtLeast(0f))
-                val stroke = Stroke(strokeWidth)
-                val ringSize = Size((size.width - strokeWidth).coerceAtLeast(0f), (size.height - strokeWidth).coerceAtLeast(0f))
-                val ringTopLeft = Offset(half, half)
-                onDrawWithContent {
-                    drawContent()
-                    val c = ringState.value
-                    if (c.alpha > 0.002f) {
-                        drawRoundRect(
-                            color = c,
-                            topLeft = ringTopLeft,
-                            size = ringSize,
-                            cornerRadius = corner,
-                            style = stroke,
-                        )
+    fun Swatch(modifier: Modifier) =
+        AppearanceGlassSwatch(
+            look = { look },
+            light = LocalGlassLight.current,
+            modifier =
+                modifier
+                    .graphicsLayer {
+                        val p = pressState.value
+                        scaleX = p
+                        scaleY = p
                     }
-                }
-            }
-            .padding(4.dp)
-            .height(if (stacked) 40.dp else 52.dp)
-            .clip(RoundedCornerShape(11.dp)),
-    )
+                    .drawWithCache {
+                        val strokeWidth = 2.dp.toPx()
+                        val half = strokeWidth * 0.5f
+                        val corner = CornerRadius((15.dp.toPx() - half).coerceAtLeast(0f))
+                        val stroke = Stroke(strokeWidth)
+                        val ringSize =
+                            Size(
+                                (size.width - strokeWidth).coerceAtLeast(0f),
+                                (size.height - strokeWidth).coerceAtLeast(0f),
+                            )
+                        val ringTopLeft = Offset(half, half)
+                        onDrawWithContent {
+                            drawContent()
+                            val c = ringState.value
+                            if (c.alpha > 0.002f) {
+                                drawRoundRect(
+                                    color = c,
+                                    topLeft = ringTopLeft,
+                                    size = ringSize,
+                                    cornerRadius = corner,
+                                    style = stroke,
+                                )
+                            }
+                        }
+                    }
+                    .padding(4.dp)
+                    .height(if (stacked) 40.dp else 52.dp)
+                    .clip(RoundedCornerShape(11.dp)),
+        )
 
     @Composable
-    fun Name(modifier: Modifier, align: TextAlign) = Text(
-        text = preset.label(),
-        modifier = modifier,
-        style = MaterialTheme.typography.bodyMedium,
-        // The same weight for all: a bolder name could need a second line and move the whole sheet.
-        fontWeight = FontWeight.SemiBold,
-        color = if (selected) colors.accentInk else colors.barText,
-        textAlign = align,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
+    fun Name(modifier: Modifier, align: TextAlign) =
+        Text(
+            text = preset.label(),
+            modifier = modifier,
+            style = MaterialTheme.typography.bodyMedium,
+            // The same weight for all: a bolder name could need a second line and move the whole sheet.
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.accentInk else colors.barText,
+            textAlign = align,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
 
     if (stacked) {
         Row(pick, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -834,24 +896,30 @@ private fun ToneRow(settings: Settings, largeText: Boolean) {
     val reduced = isReducedMotion
     val tone = settings.glassAppearance.tone
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 2.dp)) {
-        val title = @Composable { modifier: Modifier ->
-            Text(
-                tr("Glass color"),
-                modifier,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = colors.barText,
-            )
-        }
-        val hint = @Composable {
-            AnimatedVisibility(
-                visible = tone == GlassTone.Auto,
-                enter = fadeIn(SantiagoMotion.easeTween(180, reduced)),
-                exit = fadeOut(SantiagoMotion.easeTween(120, reduced)),
-            ) {
-                Text(tr("Follows app theme"), style = MaterialTheme.typography.bodyMedium, color = colors.barSecondary)
+        val title =
+            @Composable { modifier: Modifier ->
+                Text(
+                    tr("Glass color"),
+                    modifier,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.barText,
+                )
             }
-        }
+        val hint =
+            @Composable {
+                AnimatedVisibility(
+                    visible = tone == GlassTone.Auto,
+                    enter = fadeIn(SantiagoMotion.easeTween(180, reduced)),
+                    exit = fadeOut(SantiagoMotion.easeTween(120, reduced)),
+                ) {
+                    Text(
+                        tr("Follows app theme"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.barSecondary,
+                    )
+                }
+            }
         if (largeText) {
             title(Modifier)
             hint()
@@ -864,13 +932,14 @@ private fun ToneRow(settings: Settings, largeText: Boolean) {
         val autoLabel = tr("Auto")
         val lightLabel = tr("Light")
         val darkLabel = tr("Dark")
-        val toneOptions = remember(autoLabel, lightLabel, darkLabel) {
-            listOf(
-                Triple(GlassTone.Auto, autoLabel, null),
-                Triple(GlassTone.Light, lightLabel, null),
-                Triple(GlassTone.Dark, darkLabel, null),
-            )
-        }
+        val toneOptions =
+            remember(autoLabel, lightLabel, darkLabel) {
+                listOf(
+                    Triple(GlassTone.Auto, autoLabel, null),
+                    Triple(GlassTone.Light, lightLabel, null),
+                    Triple(GlassTone.Dark, darkLabel, null),
+                )
+            }
         SantiagoSegmentedControl(
             options = toneOptions,
             selected = tone,
@@ -889,8 +958,7 @@ private fun CalmRow(settings: Settings) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Row(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .padding(horizontal = 12.dp)
             .clip(RoundedCornerShape(16.dp))
             .toggleable(

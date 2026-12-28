@@ -14,16 +14,22 @@ nonisolated enum StationDetail {
     ///   - now: what it has: another one only when it is clearly due
     static func level(away: Double, focal: Double, tight: Double, now: StationLevel?) -> StationLevel? {
         let k = min(1.5, focal / Self.focal)
-        func isPast(_ border: Double, _ was: Bool?) -> Bool { away > border * (was.map { $0 ? 0.93 : 1.07 } ?? 1) }
+        func isPast(_ border: Double, _ was: Bool?) -> Bool {
+            away > border * (was.map { $0 ? 0.93 : 1.07 } ?? 1)
+        }
         if isPast(reach.none * k, now.map { _ in false }) { return nil }
         if isPast(reach.far * k * tight, now.map { $0 == .far }) { return .far }
         return isPast(reach.middle * k * tight, now.map { $0 != .near }) ? .middle : .near
     }
 
-    static func tight(_ pieces: [(away: Double, triangles: SIMD3<Int32>)], focal: Double, most: Int = most, now: Double) -> Double {
+    static func tight(_ pieces: [(away: Double, triangles: SIMD3<Int32>)], focal: Double, most: Int = most,
+                      now: Double) -> Double
+    {
         func sum(_ t: Double) -> Int {
             var n = 0
-            for p in pieces { if let l = level(away: p.away, focal: focal, tight: t, now: nil) { n += Int(p.triangles[l.rawValue]) } }
+            for p in pieces {
+                if let l = level(away: p.away, focal: focal, tight: t, now: nil) { n += Int(p.triangles[l.rawValue]) }
+            }
             return n
         }
         var t = now
@@ -41,13 +47,19 @@ nonisolated struct StationFade: Sendable, Equatable {
 
     /// - Returns: whether it is there or on its way; a change under way is finished first
     /// There from now on, without a change to be seen.
-    init(at l: StationLevel? = nil) { level = l }
+    init(at l: StationLevel? = nil) {
+        level = l
+    }
 
     @discardableResult mutating func go(to l: StationLevel?, at now: Double) -> Bool {
         guard l != level, !isMoving(now) else { return l == level }
         (before, level, began) = (level, l, now)
         return true
     }
-    func isMoving(_ now: Double) -> Bool { now - began < Self.takes }
-    func share(_ now: Double) -> Double { min(1, max(0, (now - began) / Self.takes)) }
+    func isMoving(_ now: Double) -> Bool {
+        now - began < Self.takes
+    }
+    func share(_ now: Double) -> Double {
+        min(1, max(0, (now - began) / Self.takes))
+    }
 }

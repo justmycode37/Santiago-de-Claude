@@ -9,7 +9,13 @@ struct NextTripWidget: Widget {
         StaticConfiguration(kind: Self.kind, provider: NextTripTimeline()) { NextTripView(entry: $0) }
             .configurationDisplayName("Next trip")
             .description("The next journey you saved: when to leave, and on the way what comes next.")
-            .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
+            .supportedFamilies([
+                .systemSmall,
+                .systemMedium,
+                .accessoryRectangular,
+                .accessoryCircular,
+                .accessoryInline
+            ])
     }
 }
 
@@ -27,8 +33,19 @@ struct NextTripTimeline: TimelineProvider {
     private var store: OutsideStore { .shared }
     private var now: Double { Date.now.timeIntervalSince1970 + store.clockError }
 
-    private func entry(_ all: [OutsideJourney], _ state: OutsideState, now: Double, isLast: Bool = false, isLocked: Bool = false) -> NextTripEntry {
-        NextTripEntry(date: Date(timeIntervalSince1970: now - store.clockError), now: Date(timeIntervalSince1970: now), shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast), isLocked: isLocked)
+    private func entry(
+        _ all: [OutsideJourney],
+        _ state: OutsideState,
+        now: Double,
+        isLast: Bool = false,
+        isLocked: Bool = false
+    ) -> NextTripEntry {
+        NextTripEntry(
+            date: Date(timeIntervalSince1970: now - store.clockError),
+            now: Date(timeIntervalSince1970: now),
+            shown: TripShown(all, words: state.words, isRightToLeft: state.isRightToLeft, now: now, isLast: isLast),
+            isLocked: isLocked
+        )
     }
     private func sample(isLocked: Bool = false) -> NextTripEntry {
         let now = now
@@ -37,7 +54,9 @@ struct NextTripTimeline: TimelineProvider {
         return e
     }
 
-    func placeholder(in context: Context) -> NextTripEntry { sample() }
+    func placeholder(in context: Context) -> NextTripEntry {
+        sample()
+    }
 
     /// (in the gallery one that is made up; a widget that is placed never has that)
     func getSnapshot(in context: Context, completion: @escaping @Sendable (NextTripEntry) -> Void) {
@@ -47,14 +66,20 @@ struct NextTripTimeline: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<NextTripEntry>) -> Void) {
-        guard store.isOpen else { return completion(Timeline(entries: [sample(isLocked: true)], policy: .after(.now.addingTimeInterval(OutsideStore.lockedS)))) }
+        guard store.isOpen else { return completion(Timeline(
+            entries: [sample(isLocked: true)],
+            policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))
+        )) }
         Task {
             let store = OutsideStore.shared, state = store.state, now = now
             let heard = await OutsideTrip.ask(store, now: now)
             // (saved, removed or ended in the app while it asked: what is there now)
             let all = store.journeys.map { $0.with(heard[$0.id]) }, dates = OutsideJourney.dates(of: all, from: now)
             let ask = OutsideJourney.nextAsk(of: all, heard: heard, now: now)
-            completion(Timeline(entries: dates.enumerated().map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) }, policy: ask.map { .after(Date(timeIntervalSince1970: $0 - store.clockError)) } ?? .never))
+            completion(Timeline(
+                entries: dates.enumerated().map { entry(all, state, now: $1, isLast: $0 > 0 && $0 == dates.count - 1) },
+                policy: ask.map { .after(Date(timeIntervalSince1970: $0 - store.clockError)) } ?? .never
+            ))
         }
     }
 }
@@ -68,7 +93,8 @@ struct NextTripView: View {
         Group {
             switch family {
             case .accessoryInline: NextTripLine(shown: shown)
-            case .accessoryCircular: NextTripCircle(shown: shown).background { AccessoryWidgetBackground().clipShape(Circle()) }
+            case .accessoryCircular: NextTripCircle(shown: shown)
+                .background { AccessoryWidgetBackground().clipShape(Circle()) }
             case .accessoryRectangular: NextTripRectangle(shown: shown)
             case .systemSmall: NextTripSmall(shown: shown)
             default: NextTripWide(shown: shown)
@@ -81,7 +107,15 @@ struct NextTripView: View {
 
 private func example(_ ahead: Double) -> NextTripEntry {
     let now = Date.now
-    return NextTripEntry(date: now, now: now, shown: TripShown([.sample(now: now.timeIntervalSince1970, ahead: ahead)], words: .own, now: now.timeIntervalSince1970))
+    return NextTripEntry(
+        date: now,
+        now: now,
+        shown: TripShown(
+            [.sample(now: now.timeIntervalSince1970, ahead: ahead)],
+            words: .own,
+            now: now.timeIntervalSince1970
+        )
+    )
 }
 #Preview("Small", as: .systemSmall) { NextTripWidget() } timeline: { example(1440); example(-2700) }
 #Preview("Medium", as: .systemMedium) { NextTripWidget() } timeline: { example(1440); example(-1620); example(-2700) }

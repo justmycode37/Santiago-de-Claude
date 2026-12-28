@@ -24,9 +24,15 @@ struct FilmWalk: Decodable {
 /// The axis of a shot over a station's model: metres along it and to its right, from metres east and north.
 nonisolated struct FilmAxis: Sendable {
     let along: SIMD2<Double>, right: SIMD2<Double>
-    init(toward: Double) { let h = toward * .pi / 180; (along, right) = (SIMD2(sin(h), cos(h)), SIMD2(cos(h), -sin(h))) }
-    func callAsFunction(_ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(simd_dot(p, along), simd_dot(p, right)) }
-    func back(_ q: SIMD2<Double>) -> SIMD2<Double> { along * q.x + right * q.y }
+    init(toward: Double) {
+        let h = toward * .pi / 180; (along, right) = (SIMD2(sin(h), cos(h)), SIMD2(cos(h), -sin(h)))
+    }
+    func callAsFunction(_ p: SIMD2<Double>) -> SIMD2<Double> {
+        SIMD2(simd_dot(p, along), simd_dot(p, right))
+    }
+    func back(_ q: SIMD2<Double>) -> SIMD2<Double> {
+        along * q.x + right * q.y
+    }
 }
 
 @MainActor final class FilmCut {
@@ -34,23 +40,41 @@ nonisolated struct FilmAxis: Sendable {
     let frame: LocalFrame, walk: FilmWalk, route: StationRouter.Route, line: [SIMD3<Double>], lengths: [Double]
     private let corners: any MTLBuffer, count: Int, mask: any MTLBuffer, masked: Int
     private let axis: FilmAxis, device: any MTLDevice
-    private let draws: any MTLRenderPipelineState, hides: any MTLRenderPipelineState, joins: any MTLRenderPipelineState, nearest: any MTLDepthStencilState, always: any MTLDepthStencilState
+    private let draws: any MTLRenderPipelineState, hides: any MTLRenderPipelineState, joins: any MTLRenderPipelineState,
+                nearest: any MTLDepthStencilState, always: any MTLDepthStencilState
     /// The sign of the platform.
     let sign: any MTLTexture
 
-    static func model(_ w: FilmWalk) throws -> Station3D.Model { try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/\(w.station).js")) }
+    static func model(_ w: FilmWalk) throws -> Station3D.Model {
+        try StationScriptPayload.decode(
+            Station3D.Model.self,
+            from: RepoFiles.data("data/stations3d/\(w.station).js")
+        )
+    }
 
     /// How high the street, or a platform, is.
-    private static func top(_ w: FilmWalk, _ along: Double) -> Double { let t = min(1, max(0, (along + 25) / 20)); return w.street + (w.top - w.street) * t * t * (3 - 2 * t) }
+    private static func top(_ w: FilmWalk, _ along: Double) -> Double {
+        let t = min(
+            1,
+            max(0, (along + 25) / 20)
+        ); return w.street + (w.top - w.street) * t * t * (3 - 2 * t)
+    }
 
     init?(_ w: FilmWalk, toward: Double, _ device: any MTLDevice) throws {
         let m = try Self.model(w), axis = FilmAxis(toward: toward)
         frame = LocalFrame(CLLocationCoordinate2D(latitude: m.origin.y, longitude: m.origin.x))
-        guard let r = StationRouter.route(m, from: .entrance(w.from), to: .stop(.init(uic: w.uic, ref: w.platform)), prefs: .init(day: "2027-01-12")) else { print("TROUBLE no way to platform \(w.platform)"); return nil }
+        guard let r = StationRouter.route(
+            m,
+            from: .entrance(w.from),
+            to: .stop(.init(uic: w.uic, ref: w.platform)),
+            prefs: .init(day: "2027-01-12")
+        ) else { print("TROUBLE no way to platform \(w.platform)"); return nil }
         (walk, route, self.axis, self.device) = (w, r, axis, device)
         print("FILM the way: \(r.length) m, \(r.seconds) s: \(r.steps.map(\.text).joined(separator: "; "))")
         let deep = (m.levels.first { $0.id == -1 }?.z ?? -5), low = w.top + deep
-        func top(_ p: SIMD2<Double>) -> Double { Self.top(w, axis(p).x) }
+        func top(_ p: SIMD2<Double>) -> Double {
+            Self.top(w, axis(p).x)
+        }
         line = r.points.map { SIMD3($0.x, $0.y, low + (top($0.xy) - low) * min(1, max(0, $0.level + 1))) }
         lengths = zip(line.dropFirst(), line).reduce(into: [0]) { $0.append($0.last! + simd_distance($1.0, $1.1)) }
 
@@ -58,7 +82,9 @@ nonisolated struct FilmAxis: Sendable {
         typealias Ring = [SIMD2<Double>]
         func isIn(_ p: SIMD2<Double>, _ r: Ring) -> Bool {
             var odd = false, b = r[r.count - 1]
-            for a in r { if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { odd.toggle() }; b = a }
+            for a in r { if (a.y > p.y) != (b.y > p.y),
+                            p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { odd.toggle() }; b = a
+            }
             return odd
         }
         func cut(_ r: Ring) -> Ring {
@@ -70,15 +96,29 @@ nonisolated struct FilmAxis: Sendable {
             }
             return out
         }
-        func isNear(_ r: Ring) -> Bool { r.contains { let q = axis($0); return q.x > -90 && q.x < 130 && q.y > -80 && q.y < 110 } }
-        let floors = m.areas.filter { $0.level == -1 && ($0.kind == .floor || $0.kind == .platform) && $0.ring.count > 2 && isNear($0.ring) }
-        let shops = m.areas.filter { $0.level == -1 && $0.kind == .room && $0.ring.count > 2 && isNear($0.ring) }.map(\.ring)
+        func isNear(_ r: Ring) -> Bool {
+            r
+                .contains { let q = axis($0); return q.x > -90 && q.x < 130 && q.y > -80 && q.y < 110 }
+        }
+        let floors = m.areas
+            .filter {
+                $0.level == -1 && ($0.kind == .floor || $0.kind == .platform) && $0.ring.count > 2 && isNear($0.ring)
+            }
+        let shops = m.areas.filter { $0.level == -1 && $0.kind == .room && $0.ring.count > 2 && isNear($0.ring) }
+            .map(\.ring)
         // (those the way goes through)
-        let walked = floors.filter { f in r.points.contains { $0.level == -1 && isIn($0.xy, f.ring) } || (axis(f.ring[0]).x > -40 && f.ring.count < 8) }
+        let walked = floors
+            .filter { f in
+                r.points
+                    .contains { $0.level == -1 && isIn($0.xy, f.ring) } || (axis(f.ring[0]).x > -40 && f.ring.count < 8)
+            }
         func leads(_ c: Station3D.Connector) -> Bool {
-            guard c.line.count > 1, c.line.contains(where: { $0.level == 0 }), c.line.allSatisfy({ axis($0.xy).x < w.until }), let i = c.line.firstIndex(where: { $0.level == -1 }) else { return false }
+            guard c.line.count > 1, c.line.contains(where: { $0.level == 0 }),
+                  c.line.allSatisfy({ axis($0.xy).x < w.until }),
+                  let i = c.line.firstIndex(where: { $0.level == -1 }) else { return false }
             // (a step on from its foot one is in what is open)
-            let foot = c.line[i].xy, before = c.line[i == 0 ? 1 : i - 1].xy, on = foot + simd_normalize(foot - before) * 0.5
+            let foot = c.line[i].xy, before = c.line[i == 0 ? 1 : i - 1].xy,
+                on = foot + simd_normalize(foot - before) * 0.5
             return walked.contains { isIn(on, $0.ring) }
         }
         let stairs = m.connectors.filter(leads)
@@ -86,21 +126,49 @@ nonisolated struct FilmAxis: Sendable {
             let p = c.line.map(\.xy), half = max(1, c.width) / 2 + 0.15
             var l: Ring = [], q: Ring = []
             for i in p.indices {
-                let next: SIMD2<Double> = p[min(p.count - 1, i + 1)], last: SIMD2<Double> = p[max(0, i - 1)], d = simd_normalize(next - last), n = SIMD2<Double>(-d.y, d.x) * half
+                let next: SIMD2<Double> = p[min(p.count - 1, i + 1)], last: SIMD2<Double> = p[max(0, i - 1)],
+                    d = simd_normalize(next - last), n = SIMD2<Double>(
+                        -d.y,
+                        d.x
+                    ) * half
                 l.append(p[i] + n); q.append(p[i] - n)
             }
             return (l, q)
         }
         let wells: [Ring] = stairs.map { let s = sides($0); return s.left + s.right.reversed() }
-        let open: [Ring] = walked.map { cut($0.ring) }.filter { $0.count > 2 } + wells, under: [Ring] = floors.map(\.ring)
+        let open: [Ring] = walked.map { cut($0.ring) }.filter { $0.count > 2 } + wells,
+            under: [Ring] = floors.map(\.ring)
 
         var out: [SIMD4<Float>] = [], hole: [SIMD4<Float>] = []
-        func at(_ p: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(p.x, p.y, z) }
-        func put(_ p: SIMD3<Double>, _ t: Tone) { out.append(SIMD4(Float(p.x), Float(p.y), Float(p.z - w.top), t.rawValue)) }
-        func quad(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, _ t: Tone) { for p in [a, b, c, a, c, d] { put(p, t) } }
+        func at(_ p: SIMD2<Double>, _ z: Double) -> SIMD3<Double> {
+            SIMD3(p.x, p.y, z)
+        }
+        func put(_ p: SIMD3<Double>, _ t: Tone) {
+            out.append(SIMD4(
+                Float(p.x),
+                Float(p.y),
+                Float(p.z - w.top),
+                t.rawValue
+            ))
+        }
+        func quad(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, _ t: Tone) {
+            for p in [
+                a,
+                b,
+                c,
+                a,
+                c,
+                d
+            ] { put(p, t) }
+        }
         func ears(_ given: Ring) -> [Ring] {
-            var r = given.indices.filter { simd_distance(given[$0], given[($0 + 1) % given.count]) > 1e-4 }.map { given[$0] }, out: [Ring] = []
-            func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> Double { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+            var r = given.indices.filter { simd_distance(given[$0], given[($0 + 1) % given.count]) > 1e-4 }
+                .map { given[$0] }, out: [Ring] = []
+            func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>,
+                       _ c: SIMD2<Double>) -> Double
+            {
+                (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+            }
             var area = 0.0
             for (a, b) in zip(r, r.dropFirst() + r.prefix(1)) { area += a.x * b.y - b.x * a.y }
             if area < 0 { r.reverse() }
@@ -109,7 +177,14 @@ nonisolated struct FilmAxis: Sendable {
                 for i in r.indices {
                     let a = r[(i + r.count - 1) % r.count], b = r[i], c = r[(i + 1) % r.count]
                     guard cross(a, b, c) > -1e-9 else { continue }
-                    if r.contains(where: { p in p != a && p != b && p != c && cross(a, b, p) > 1e-9 && cross(b, c, p) > 1e-9 && cross(c, a, p) > 1e-9 }) { continue }
+                    if r
+                        .contains(where: { p in
+                            p != a && p != b && p != c && cross(a, b, p) > 1e-9 && cross(b, c, p) > 1e-9 && cross(
+                                c,
+                                a,
+                                p
+                            ) > 1e-9
+                        }) { continue }
                     out.append([a, b, c]); r.remove(at: i); found = true
                     break
                 }
@@ -117,17 +192,31 @@ nonisolated struct FilmAxis: Sendable {
             }
             return r.count > 2 ? out + [Array(r.prefix(3))] : out
         }
-        for o in open { for t in ears(o) { for p in t { hole.append(SIMD4(Float(p.x), Float(p.y), Float(top(p) + 0.12 - w.top), 0)) } } }
+        for o in open { for t in ears(o) { for p in t { hole.append(SIMD4(
+            Float(p.x),
+            Float(p.y),
+            Float(top(p) + 0.12 - w.top),
+            0
+        )) } } }
         for f in under { for t in ears(f) { for p in t { put(at(p, low), .floor) } } }
         /// Along an outline, piece by piece: what is on its outer side.
-        func round(_ ring: Ring, _ all: [Ring], step: Double = 1, _ piece: (SIMD2<Double>, SIMD2<Double>, SIMD2<Double>, Int) -> Void) {
+        func round(
+            _ ring: Ring,
+            _ all: [Ring],
+            step: Double = 1,
+            _ piece: (SIMD2<Double>, SIMD2<Double>, SIMD2<Double>, Int) -> Void
+        ) {
             var k = 0
             for (a, b) in zip(ring, ring.dropFirst() + [ring[0]]) {
                 let long = simd_distance(a, b)
                 guard long > 1e-3 else { continue }
                 let n = max(1, Int((long / step).rounded())), d = (b - a) / long
-                for i in 0..<n {
-                    let p = a + (b - a) * (Double(i) / Double(n)), q = a + (b - a) * (Double(i + 1) / Double(n)), mid = (p + q) / 2, side = SIMD2(-d.y, d.x) * 0.2
+                for i in 0 ..< n {
+                    let p = a + (b - a) * (Double(i) / Double(n)), q = a + (b - a) * (Double(i + 1) / Double(n)),
+                        mid = (p + q) / 2, side = SIMD2(
+                            -d.y,
+                            d.x
+                        ) * 0.2
                     let l = all.contains { isIn(mid + side, $0) }, r = all.contains { isIn(mid - side, $0) }
                     guard l != r else { continue }
                     piece(p, q, l ? -side / 0.2 : side / 0.2, k)
@@ -151,18 +240,38 @@ nonisolated struct FilmAxis: Sendable {
                 quad(at(p, top(p) - slab), at(q, top(q) - slab), at(q, top(q) + 0.14), at(p, top(p) + 0.14), .slab)
                 // (what was cut through, seen from above)
                 let wide = 0.28
-                quad(at(p, top(p) + 0.14), at(q, top(q) + 0.14), at(q + outward * wide, top(q) + 0.14), at(p + outward * wide, top(p) + 0.14), .rim)
+                quad(
+                    at(p, top(p) + 0.14),
+                    at(q, top(q) + 0.14),
+                    at(q + outward * wide, top(q) + 0.14),
+                    at(p + outward * wide, top(p) + 0.14),
+                    .rim
+                )
             }
         }
         for c in stairs {
             let s = sides(c), z = c.line.map { low + (top($0.xy) - low) * ($0.level + 1) }
-            for ring in [s.left, s.right] { for i in 0..<ring.count - 1 { quad(at(ring[i], min(z[i], z[i + 1])  - 0.3), at(ring[i + 1], min(z[i], z[i + 1]) - 0.3), at(ring[i + 1], z[i + 1] + 0.95), at(ring[i], z[i] + 0.95), .wall) } }
-            for i in 0..<c.line.count - 1 {
-                let a = (s.left[i], s.right[i], z[i]), b = (s.left[i + 1], s.right[i + 1], z[i + 1]), n = c.kind == "ramp" ? 1 : max(1, Int((abs(b.2 - a.2) / 0.17).rounded()))
-                func p(_ k: Double) -> (SIMD2<Double>, SIMD2<Double>) { (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k) }
+            for ring in [s.left, s.right] { for i in 0 ..< ring.count - 1 { quad(
+                at(ring[i], min(z[i], z[i + 1]) - 0.3),
+                at(ring[i + 1], min(z[i], z[i + 1]) - 0.3),
+                at(ring[i + 1], z[i + 1] + 0.95),
+                at(ring[i], z[i] + 0.95),
+                .wall
+            ) } }
+            for i in 0 ..< c.line.count - 1 {
+                let a = (s.left[i], s.right[i], z[i]), b = (s.left[i + 1], s.right[i + 1], z[i + 1]),
+                    n = c.kind == "ramp" ? 1 : max(
+                        1,
+                        Int((abs(b.2 - a.2) / 0.17).rounded())
+                    )
+                func p(_ k: Double) -> (SIMD2<Double>, SIMD2<Double>) {
+                    (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)
+                }
                 if n == 1 { quad(at(a.0, a.2), at(a.1, a.2), at(b.1, b.2), at(b.0, b.2), .tread); continue }
-                for k in 0..<n {
-                    let f = p(Double(k) / Double(n)), g = p(Double(k + 1) / Double(n)), up = a.2 + (b.2 - a.2) * (Double(k) + (b.2 > a.2 ? 1 : 0)) / Double(n), before = up - abs(b.2 - a.2) / Double(n)
+                for k in 0 ..< n {
+                    let f = p(Double(k) / Double(n)), g = p(Double(k + 1) / Double(n)),
+                        up = a.2 + (b.2 - a.2) * (Double(k) + (b.2 > a.2 ? 1 : 0)) / Double(n),
+                        before = up - abs(b.2 - a.2) / Double(n)
                     quad(at(f.0, up), at(f.1, up), at(g.1, up), at(g.0, up), .tread)
                     let e = b.2 > a.2 ? f : g
                     quad(at(e.0, before), at(e.1, before), at(e.1, up), at(e.0, up), .riser)
@@ -170,15 +279,30 @@ nonisolated struct FilmAxis: Sendable {
             }
         }
         // The hall and its rooms, cut a little over the height of a table, open where the way goes through.
-        let steps = zip(line, line.dropFirst()).flatMap { a, b in stride(from: 0, to: 1, by: 0.7 / max(0.7, simd_distance(a, b))).map { SIMD2(a.x, a.y) + SIMD2(b.x - a.x, b.y - a.y) * $0 } }
+        let steps = zip(line, line.dropFirst()).flatMap { a, b in stride(
+            from: 0,
+            to: 1,
+            by: 0.7 / max(0.7, simd_distance(a, b))
+        ).map { SIMD2(a.x, a.y) + SIMD2(b.x - a.x, b.y - a.y) * $0 } }
         func fence(_ ring: Ring, _ high: Double) {
             for (a, b) in zip(ring, ring.dropFirst() + [ring[0]]) {
-                let long = simd_distance(a, b), n = max(1, Int((long / 0.5).rounded())), side = long > 0 ? SIMD2(-(b - a).y, (b - a).x) / long * 0.17 : .zero
-                for i in 0..<n {
-                    let p = a + (b - a) * (Double(i) / Double(n)), q = a + (b - a) * (Double(i + 1) / Double(n)), mid = (p + q) / 2
-                    if steps.contains(where: { simd_distance($0, mid) < 2.6 }) || open.contains(where: { isIn(mid, $0) }) { continue }
+                let long = simd_distance(a, b), n = max(1, Int((long / 0.5).rounded())), side = long > 0 ? SIMD2(
+                    -(b - a).y,
+                    (b - a).x
+                ) / long * 0.17 : .zero
+                for i in 0 ..< n {
+                    let p = a + (b - a) * (Double(i) / Double(n)), q = a + (b - a) * (Double(i + 1) / Double(n)),
+                        mid = (p + q) / 2
+                    if steps.contains(where: { simd_distance($0, mid) < 2.6 }) || open
+                        .contains(where: { isIn(mid, $0) }) { continue }
                     let z = top(mid), h = z + high
-                    for s in [side, -side] { quad(at(p + s, z - 0.4), at(q + s, z - 0.4), at(q + s, h), at(p + s, h), .wall) }
+                    for s in [side, -side] { quad(
+                        at(p + s, z - 0.4),
+                        at(q + s, z - 0.4),
+                        at(q + s, h),
+                        at(p + s, h),
+                        .wall
+                    ) }
                     quad(at(p + side, h), at(q + side, h), at(q - side, h), at(p - side, h), .rim)
                 }
             }
@@ -189,12 +313,18 @@ nonisolated struct FilmAxis: Sendable {
         }
         for a in m.areas where a.level == 0 && a.kind == .room && a.ring.count > 2 && isNear(a.ring) {
             let mid = a.ring.reduce(SIMD2<Double>(), +) / Double(a.ring.count)
-            guard axis(mid).x < 0, !open.contains(where: { o in isIn(mid, o) || a.ring.contains { isIn($0, o) } }) else { continue }
+            guard axis(mid).x < 0,
+                  !open.contains(where: { o in isIn(mid, o) || a.ring.contains { isIn($0, o) } }) else { continue }
             for t in ears(a.ring) { for p in t { put(at(p, top(p) + 0.16), .room) } }
             fence(a.ring, 1.2)
         }
         (count, masked) = (out.count, hole.count)
-        guard let c = device.makeBuffer(bytes: out, length: out.count * 16, options: .storageModeShared), let h = device.makeBuffer(bytes: hole, length: hole.count * 16, options: .storageModeShared), let s = Self.sign(w.platform, device) else { return nil }
+        guard let c = device.makeBuffer(bytes: out, length: out.count * 16, options: .storageModeShared),
+              let h = device.makeBuffer(
+                  bytes: hole,
+                  length: hole.count * 16,
+                  options: .storageModeShared
+              ), let s = Self.sign(w.platform, device) else { return nil }
         (corners, mask, sign) = (c, h, s)
 
         let l = try device.makeLibrary(source: Self.source, options: nil)
@@ -204,24 +334,78 @@ nonisolated struct FilmAxis: Sendable {
             (d.colorAttachments[0].pixelFormat, d.depthAttachmentPixelFormat) = (colour, .depth32Float)
             return try device.makeRenderPipelineState(descriptor: d)
         }
-        (draws, hides, joins) = (try pipeline("cutVertex", "cutFragment", .rgba16Float), try pipeline("cutVertex", nil, .invalid), try pipeline("joinVertex", "joinFragment", .rgba16Float))
-        func depth(_ f: MTLCompareFunction) -> (any MTLDepthStencilState)? { let d = MTLDepthStencilDescriptor(); (d.depthCompareFunction, d.isDepthWriteEnabled) = (f, true); return device.makeDepthStencilState(descriptor: d) }
+        (draws, hides, joins) = (
+            try pipeline("cutVertex", "cutFragment", .rgba16Float),
+            try pipeline("cutVertex", nil, .invalid),
+            try pipeline("joinVertex", "joinFragment", .rgba16Float)
+        )
+        func depth(_ f: MTLCompareFunction) -> (any MTLDepthStencilState)? {
+            let d = MTLDepthStencilDescriptor(); (
+                d.depthCompareFunction,
+                d.isDepthWriteEnabled
+            ) = (f, true); return device.makeDepthStencilState(descriptor: d)
+        }
         guard let n = depth(.greater), let a = depth(.always) else { return nil }
         (nearest, always) = (n, a)
     }
 
     /// The sign as `MapIcon.board` draws it, three pixels a point.
     private static func sign(_ label: String, _ device: any MTLDevice) -> (any MTLTexture)? {
-        let n = 144, k = 3.0, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: n, height: n, mipmapped: false)
-        guard let t = device.makeTexture(descriptor: d), let g = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let font = CTFontCreateUIFontForLanguage(.system, 17 * k, nil).flatMap { CTFontCreateCopyWithSymbolicTraits($0, 0, nil, .traitBold, .traitBold) } ?? CTFontCreateWithName("Helvetica-Bold" as CFString, 17 * k, nil)
-        let text = CTLineCreateWithAttributedString(NSAttributedString(string: label, attributes: [kCTFontAttributeName as NSAttributedString.Key: font, kCTForegroundColorAttributeName as NSAttributedString.Key: CGColor(red: 1, green: 1, blue: 1, alpha: 1)]))
-        let box = CTLineGetBoundsWithOptions(text, .useGlyphPathBounds), wide = max(28 * k, Double(box.width) + 18 * k), c = Double(n) / 2, r = CGRect(x: c - wide / 2, y: c - 14 * k, width: wide, height: 28 * k)
+        let n = 144, k = 3.0, d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm,
+            width: n,
+            height: n,
+            mipmapped: false
+        )
+        guard let t = device.makeTexture(descriptor: d), let g = CGContext(
+            data: nil,
+            width: n,
+            height: n,
+            bitsPerComponent: 8,
+            bytesPerRow: n * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        let font = CTFontCreateUIFontForLanguage(.system, 17 * k, nil).flatMap { CTFontCreateCopyWithSymbolicTraits(
+            $0,
+            0,
+            nil,
+            .traitBold,
+            .traitBold
+        ) } ?? CTFontCreateWithName("Helvetica-Bold" as CFString, 17 * k, nil)
+        let text = CTLineCreateWithAttributedString(NSAttributedString(
+            string: label,
+            attributes: [
+                kCTFontAttributeName as NSAttributedString.Key: font,
+                kCTForegroundColorAttributeName as NSAttributedString.Key: CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+            ]
+        ))
+        let box = CTLineGetBoundsWithOptions(text, .useGlyphPathBounds), wide = max(28 * k, Double(box.width) + 18 * k),
+            c = Double(n) / 2, r = CGRect(
+                x: c - wide / 2,
+                y: c - 14 * k,
+                width: wide,
+                height: 28 * k
+            )
         g.saveGState()
-        g.setShadow(offset: CGSize(width: 0, height: -k), blur: 3 * k, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25))
-        g.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); g.addPath(CGPath(roundedRect: r, cornerWidth: 6 * k, cornerHeight: 6 * k, transform: nil)); g.fillPath()
+        g.setShadow(
+            offset: CGSize(width: 0, height: -k),
+            blur: 3 * k,
+            color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.25)
+        )
+        g.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); g.addPath(CGPath(
+            roundedRect: r,
+            cornerWidth: 6 * k,
+            cornerHeight: 6 * k,
+            transform: nil
+        )); g.fillPath()
         g.restoreGState()
-        g.setFillColor(CGColor(red: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1)); g.addPath(CGPath(roundedRect: r.insetBy(dx: k, dy: k), cornerWidth: 5 * k, cornerHeight: 5 * k, transform: nil)); g.fillPath()
+        g.setFillColor(CGColor(red: 0x15 / 255, green: 0x15 / 255, blue: 0x15 / 255, alpha: 1)); g.addPath(CGPath(
+            roundedRect: r.insetBy(dx: k, dy: k),
+            cornerWidth: 5 * k,
+            cornerHeight: 5 * k,
+            transform: nil
+        )); g.fillPath()
         g.textPosition = CGPoint(x: c - Double(box.midX), y: c - Double(box.midY))
         CTLineDraw(text, g)
         guard let data = g.data else { return nil }
@@ -233,7 +417,8 @@ nonisolated struct FilmAxis: Sendable {
 
     /// The place so many metres along the way.
     func place(_ s: Double) -> SIMD3<Double> {
-        let s = min(max(0, s), lengths.last!), i = min(line.count - 2, max(0, (lengths.lastIndex { $0 <= s } ?? 0))), d = lengths[i + 1] - lengths[i]
+        let s = min(max(0, s), lengths.last!), i = min(line.count - 2, max(0, (lengths.lastIndex { $0 <= s } ?? 0))),
+            d = lengths[i + 1] - lengths[i]
         return d > 0 ? line[i] + (line[i + 1] - line[i]) * ((s - lengths[i]) / d) : line[i]
     }
 
@@ -261,15 +446,30 @@ nonisolated struct FilmAxis: Sendable {
         }
         var out: [Sign] = []
         func add(_ s: Double, _ kind: Float, _ size: Double, _ way: SIMD2<Double> = SIMD2(0, -1), up: Double = 0.18) {
-            guard let p = see(place(s) + SIMD3(0, 0, up)), p.at.x > -200, p.at.x < pixels.x / down + 200, p.at.y > -200, p.at.y < pixels.y / down + 200 else { return }
-            out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(1.25, max(0.55, middle / p.away)) : 1)), kind), more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), kind < 2 && s < here ? 0.35 : 1)))
+            guard let p = see(place(s) + SIMD3(0, 0, up)), p.at.x > -200, p.at.x < pixels.x / down + 200, p.at.y > -200,
+                  p.at.y < pixels.y / down + 200 else { return }
+            out.append(Sign(
+                at: SIMD4(Float(p.at.x), Float(p.at.y), Float(size * point * (kind == 0 ? min(
+                    1.25,
+                    max(0.55, middle / p.away)
+                ) : 1)), kind),
+                more: SIMD4(Float(way.x), Float(way.y), Float(1 / p.away), kind < 2 && s < here ? 0.35 : 1)
+            ))
         }
         // (as far from each other as in the app, but the same all along the shot: they do not wander)
         let period = Self.period, each = Self.period * 6
         for s in stride(from: 0, through: whole, by: period) { add(s, 0, 4.2) }
-        for s in stride(from: each * 0.75, through: whole - 1, by: each) where abs(s - here) * metre > 22 * point { add(s, 1, 8, toward(s, 0.6)) }
+        for s in stride(from: each * 0.75, through: whole - 1, by: each) where abs(s - here) * metre > 22 * point { add(
+            s,
+            1,
+            8,
+            toward(s, 0.6)
+        ) }
         add(here, 2, 48, toward(here, 2.5))
-        if let p = see(SIMD3(axis.back(SIMD2(walk.sign[0], walk.sign[1])), walk.top + walk.sign[2])) { out.append(Sign(at: SIMD4(Float(p.at.x), Float(p.at.y), 72, 4), more: SIMD4(0, -1, Float(1 / p.away), 1))) }
+        if let p = see(SIMD3(axis.back(SIMD2(walk.sign[0], walk.sign[1])), walk.top + walk.sign[2])) { out.append(Sign(
+            at: SIMD4(Float(p.at.x), Float(p.at.y), 72, 4),
+            more: SIMD4(0, -1, Float(1 / p.away), 1)
+        )) }
         add(here, 3, 11)
         return out
     }
@@ -277,7 +477,13 @@ nonisolated struct FilmAxis: Sendable {
 
     // MARK: Drawn
 
-    private var targets: [ObjectIdentifier: (colour: any MTLTexture, depth: any MTLTexture, mask: any MTLTexture, whole: any MTLTexture, away: any MTLTexture)] = [:]
+    private var targets: [ObjectIdentifier: (
+        colour: any MTLTexture,
+        depth: any MTLTexture,
+        mask: any MTLTexture,
+        whole: any MTLTexture,
+        away: any MTLTexture
+    )] = [:]
     private struct View { var clip: simd_float4x4, at: SIMD4<Float>, sun: SIMD4<Float> }
 
     /// The world of one picture with the station cut open in it.
@@ -290,17 +496,33 @@ nonisolated struct FilmAxis: Sendable {
                 (d.usage, d.storageMode) = ([.renderTarget, .shaderRead], .private)
                 return device.makeTexture(descriptor: d)
             }
-            guard let a = texture(.rgba16Float), let b = texture(.depth32Float), let k = texture(.depth32Float), let d = texture(.rgba16Float), let e = texture(.depth32Float) else { return nil }
+            guard let a = texture(.rgba16Float), let b = texture(.depth32Float), let k = texture(.depth32Float),
+                  let d = texture(.rgba16Float), let e = texture(.depth32Float) else { return nil }
             targets[id] = (a, b, k, d, e)
         }
         guard let t = targets[id] else { return nil }
         // (its own metres to those round the eye)
-        let zero = f.metres(frame.place(.zero), height: walk.top) - f.eye, k = f.metres(frame.place(SIMD2(1000, 0)), height: walk.top).x - f.metres(frame.place(.zero), height: walk.top).x
-        var v = View(clip: f.clip, at: SIMD4(SIMD3<Float>(zero), Float(k / 1000)), sun: SIMD4(p.renderer.context.look.sun, p.renderer.context.look.isDark ? 1 : 0))
+        let zero = f.metres(frame.place(.zero), height: walk.top) - f.eye, k = f.metres(
+            frame.place(SIMD2(1000, 0)),
+            height: walk.top
+        ).x - f.metres(frame.place(.zero), height: walk.top).x
+        var v = View(
+            clip: f.clip,
+            at: SIMD4(SIMD3<Float>(zero), Float(k / 1000)),
+            sun: SIMD4(p.renderer.context.look.sun, p.renderer.context.look.isDark ? 1 : 0)
+        )
         func pass(_ colour: (any MTLTexture)?, _ depth: any MTLTexture, _ body: (any MTLRenderCommandEncoder) -> Void) {
             let d = MTLRenderPassDescriptor()
-            if let colour { d.colorAttachments[0].texture = colour; d.colorAttachments[0].loadAction = .clear; d.colorAttachments[0].storeAction = .store }
-            (d.depthAttachment.texture, d.depthAttachment.loadAction, d.depthAttachment.storeAction, d.depthAttachment.clearDepth) = (depth, .clear, .store, 0)
+            if let colour {
+                d.colorAttachments[0].texture = colour; d.colorAttachments[0].loadAction = .clear; d.colorAttachments[0]
+                    .storeAction = .store
+            }
+            (
+                d.depthAttachment.texture,
+                d.depthAttachment.loadAction,
+                d.depthAttachment.storeAction,
+                d.depthAttachment.clearDepth
+            ) = (depth, .clear, .store, 0)
             guard let e = c.makeRenderCommandEncoder(descriptor: d) else { return }
             e.setVertexBytes(&v, length: MemoryLayout<View>.stride, index: 0)
             e.setFragmentBytes(&v, length: MemoryLayout<View>.stride, index: 0)
@@ -308,16 +530,25 @@ nonisolated struct FilmAxis: Sendable {
             e.endEncoding()
         }
         pass(nil, t.mask) { e in
-            e.setRenderPipelineState(hides); e.setDepthStencilState(nearest); e.setVertexBuffer(mask, offset: 0, index: 1)
+            e.setRenderPipelineState(hides); e.setDepthStencilState(nearest); e.setVertexBuffer(
+                mask,
+                offset: 0,
+                index: 1
+            )
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: masked)
         }
         pass(t.colour, t.depth) { e in
-            e.setRenderPipelineState(draws); e.setDepthStencilState(nearest); e.setVertexBuffer(corners, offset: 0, index: 1); e.setFragmentTexture(t.mask, index: 0)
+            e.setRenderPipelineState(draws); e.setDepthStencilState(nearest); e.setVertexBuffer(
+                corners,
+                offset: 0,
+                index: 1
+            ); e.setFragmentTexture(t.mask, index: 0)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count)
         }
         pass(t.whole, t.away) { e in
             e.setRenderPipelineState(joins); e.setDepthStencilState(always)
-            for (i, x) in [p.picture, away, t.colour, t.depth, t.mask].enumerated() { e.setFragmentTexture(x, index: i) }
+            for (i, x) in [p.picture, away, t.colour, t.depth, t.mask]
+                .enumerated() { e.setFragmentTexture(x, index: i) }
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         return (t.whole, t.away)
@@ -366,13 +597,17 @@ nonisolated struct FilmAxis: Sendable {
 
 extension FilmWalk {
     /// What stands over the cut is not there: roofs, decks, masts. And nothing stands on the opening itself.
-    nonisolated static func clears(_ clear: [Double], axis: FilmAxis, origin: LocalFrame) -> @Sendable (inout WorldStationPlan, LocalFrame) -> Void {
+    nonisolated static func clears(_ clear: [Double], axis: FilmAxis,
+                                   origin: LocalFrame) -> @Sendable (inout WorldStationPlan, LocalFrame) -> Void
+    {
         { plan, frame in
             func isIn(_ p: SIMD3<Float>) -> Bool {
                 let q = axis(origin.metres(frame.place(SIMD2(Double(p.x), Double(p.y)))))
                 return q.x > clear[0] && q.x < clear[1] && q.y > clear[2] && q.y < clear[3]
             }
-            func middle(_ p: [SIMD3<Float>]) -> SIMD3<Float> { p.reduce(SIMD3<Float>(), +) / Float(max(1, p.count)) }
+            func middle(_ p: [SIMD3<Float>]) -> SIMD3<Float> {
+                p.reduce(SIMD3<Float>(), +) / Float(max(1, p.count))
+            }
             plan.bodies.removeAll { isIn(middle($0.points)) }
             plan.decks.removeAll { $0.line.contains(where: isIn) }
             plan.masts.removeAll { isIn($0.at) }

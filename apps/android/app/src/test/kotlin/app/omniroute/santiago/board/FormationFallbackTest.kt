@@ -23,7 +23,8 @@ import org.junit.Test
 class FormationFallbackTest {
 
     // Two stops; a portion of coaches 21-22 splits off at Zürich (8503000), 1-2 run on to Chur (8509000).
-    private val answer = """
+    private val answer =
+        """
         {"status":"available","stops":[
           {"station":{"id":"8507000"},
            "coaches":[
@@ -40,7 +41,8 @@ class FormationFallbackTest {
              {"position":1,"sector":"E","number":"1","type":"coach","classes":[2]},
              {"position":2,"sector":"F","number":"2","type":"family","classes":[2]}]}
         ]}
-    """.trimIndent()
+        """
+            .trimIndent()
 
     @Test
     fun readsAnswerStatuses() {
@@ -48,12 +50,19 @@ class FormationFallbackTest {
         assertEquals(TripFormationMissing.NONE, readTripFormationAnswer(404, null).missing)
         assertEquals(TripFormationMissing.FAILED, readTripFormationAnswer(500, "oops").missing)
         assertEquals(TripFormationMissing.FAILED, readTripFormationAnswer(0, null).missing)
-        val pending = readTripFormationAnswer(200, """{"status":"pending","availableFrom":"2026-12-16T13:08:00+0100"}""")
+        val pending =
+            readTripFormationAnswer(200, """{"status":"pending","availableFrom":"2026-12-16T13:08:00+0100"}""")
         assertEquals(TripFormationMissing.PENDING, pending.missing)
         assertEquals("2026-12-16T13:08:00+0100", pending.availableFrom)
-        assertEquals(TripFormationMissing.OPERATOR, readTripFormationAnswer(200, """{"status":"unsupported"}""").missing)
+        assertEquals(
+            TripFormationMissing.OPERATOR,
+            readTripFormationAnswer(200, """{"status":"unsupported"}""").missing,
+        )
         assertEquals(TripFormationMissing.UNKNOWN, readTripFormationAnswer(200, """{"status":"unknown"}""").missing)
-        assertEquals(TripFormationMissing.NONE, readTripFormationAnswer(200, """{"status":"available","stops":[]}""").missing)
+        assertEquals(
+            TripFormationMissing.NONE,
+            readTripFormationAnswer(200, """{"status":"available","stops":[]}""").missing,
+        )
     }
 
     @Test
@@ -61,7 +70,10 @@ class FormationFallbackTest {
         val stops = readTripFormationAnswer(200, answer).stops
         val coaches = parseTripFormation(stops, "8507000", toUic = "8509000")!!
         assertEquals(listOf(1, 2, 3, 4, 5), coaches.map { it.pos })
-        assertEquals(listOf(CoachKind.COACH, CoachKind.RESTAURANT, CoachKind.COACH, CoachKind.COACH, CoachKind.LOCO), coaches.map { it.kind })
+        assertEquals(
+            listOf(CoachKind.COACH, CoachKind.RESTAURANT, CoachKind.COACH, CoachKind.COACH, CoachKind.LOCO),
+            coaches.map { it.kind },
+        )
         assertEquals(listOf(1, null, 2, 2, null), coaches.map { it.travelClass })
         assertTrue(coaches[0].wheelchair)
         assertTrue(coaches[2].bike && coaches[2].lowFloor)
@@ -110,13 +122,22 @@ class FormationFallbackTest {
         assertTrue(needsTripFormationFallback(loadedEngine, "8509000"))
         assertTrue(needsTripFormationFallback(FormationLoadState.Unavailable(FormationMissing.NO_KEY), "8507000"))
 
-        val viaTrip = combineFormationSources(FormationLoadState.Unavailable(FormationMissing.NO_KEY), TripFormationGot(stops = stops))
+        val viaTrip =
+            combineFormationSources(
+                FormationLoadState.Unavailable(FormationMissing.NO_KEY),
+                TripFormationGot(stops = stops),
+            )
         assertEquals(stops, (viaTrip as FormationLoadState.Loaded).tripStops)
         // engine formation without this stop stands when the trip's answer has nothing
-        assertEquals(loadedEngine, combineFormationSources(loadedEngine, TripFormationGot(missing = TripFormationMissing.NONE)))
+        assertEquals(
+            loadedEngine,
+            combineFormationSources(loadedEngine, TripFormationGot(missing = TripFormationMissing.NONE)),
+        )
 
         fun reason(engine: FormationMissing, alt: TripFormationMissing) =
-            (combineFormationSources(FormationLoadState.Unavailable(engine), TripFormationGot(missing = alt)) as FormationLoadState.Unavailable).reason
+            (combineFormationSources(FormationLoadState.Unavailable(engine), TripFormationGot(missing = alt))
+                    as FormationLoadState.Unavailable)
+                .reason
         assertEquals(FormationMissing.PENDING, reason(FormationMissing.NONE, TripFormationMissing.PENDING))
         assertEquals(FormationMissing.NONE, reason(FormationMissing.NO_KEY, TripFormationMissing.NONE))
         assertEquals(FormationMissing.FAILED, reason(FormationMissing.FAILED, TripFormationMissing.UNKNOWN))
@@ -152,12 +173,23 @@ class FormationFallbackTest {
         val tripCache = PublicAnswerCache<TripFormationGot>()
         val states = mutableListOf<FormationLoadState>()
         val noKey = engineThrowing(RuntimeException("FAILED_PRECONDITION: no key"))
-        val result = loadFormationWithFallback(
-            dataSource = noKey, operator = "SBB", serviceDate = "2026-12-16", trainNumber = "905",
-            tripId = "t1", uic = "8507000", depSec = 0L, publicSource = source,
-            cache = FormationCache(), tripCache = tripCache, retryDelaysMs = LongArray(0),
-            clockMs = { 0L }, delayFn = {}, onState = { states.add(it) },
-        )
+        val result =
+            loadFormationWithFallback(
+                dataSource = noKey,
+                operator = "SBB",
+                serviceDate = "2026-12-16",
+                trainNumber = "905",
+                tripId = "t1",
+                uic = "8507000",
+                depSec = 0L,
+                publicSource = source,
+                cache = FormationCache(),
+                tripCache = tripCache,
+                retryDelaysMs = LongArray(0),
+                clockMs = { 0L },
+                delayFn = {},
+                onState = { states.add(it) },
+            )
         assertTrue(result is FormationLoadState.Loaded && result.tripStops != null)
         assertEquals(1, source.formationCalls)
         // the engine's own "no key" outcome is never shown in between
@@ -166,42 +198,85 @@ class FormationFallbackTest {
 
         // kept: not asked again
         loadFormationWithFallback(
-            dataSource = noKey, operator = "SBB", serviceDate = "2026-12-16", trainNumber = "905",
-            tripId = "t1", uic = "8507000", depSec = 0L, publicSource = source,
-            cache = FormationCache(), tripCache = tripCache, retryDelaysMs = LongArray(0),
-            clockMs = { 1_000L }, delayFn = {}, onState = {},
+            dataSource = noKey,
+            operator = "SBB",
+            serviceDate = "2026-12-16",
+            trainNumber = "905",
+            tripId = "t1",
+            uic = "8507000",
+            depSec = 0L,
+            publicSource = source,
+            cache = FormationCache(),
+            tripCache = tripCache,
+            retryDelaysMs = LongArray(0),
+            clockMs = { 1_000L },
+            delayFn = {},
+            onState = {},
         )
         assertEquals(1, source.formationCalls)
 
         // the engine has the stop: no public request
         val engineOk = engineReturning(formationAt("8507000"))
         val fresh = FakePublic(TripFormationGot(missing = TripFormationMissing.NONE))
-        val direct = loadFormationWithFallback(
-            dataSource = engineOk, operator = "SBB", serviceDate = "2026-12-16", trainNumber = "906",
-            tripId = "t2", uic = "8507000", depSec = 0L, publicSource = fresh,
-            cache = FormationCache(), tripCache = PublicAnswerCache(), retryDelaysMs = LongArray(0),
-            clockMs = { 0L }, delayFn = {}, onState = {},
-        )
+        val direct =
+            loadFormationWithFallback(
+                dataSource = engineOk,
+                operator = "SBB",
+                serviceDate = "2026-12-16",
+                trainNumber = "906",
+                tripId = "t2",
+                uic = "8507000",
+                depSec = 0L,
+                publicSource = fresh,
+                cache = FormationCache(),
+                tripCache = PublicAnswerCache(),
+                retryDelaysMs = LongArray(0),
+                clockMs = { 0L },
+                delayFn = {},
+                onState = {},
+            )
         assertTrue(direct is FormationLoadState.Loaded && direct.tripStops == null)
         assertEquals(0, fresh.formationCalls)
 
         // an operator the engine cannot ask (no EVU) still gets the trip's own formation
         val other = FakePublic(TripFormationGot(stops = readTripFormationAnswer(200, answer).stops))
-        val byTrip = loadFormationWithFallback(
-            dataSource = engineOk, operator = "Some Bahn", serviceDate = "2026-12-16", trainNumber = null,
-            tripId = "t3", uic = "8507000", depSec = 0L, publicSource = other,
-            cache = FormationCache(), tripCache = PublicAnswerCache(), retryDelaysMs = LongArray(0),
-            clockMs = { 0L }, delayFn = {}, onState = {},
-        )
+        val byTrip =
+            loadFormationWithFallback(
+                dataSource = engineOk,
+                operator = "Some Bahn",
+                serviceDate = "2026-12-16",
+                trainNumber = null,
+                tripId = "t3",
+                uic = "8507000",
+                depSec = 0L,
+                publicSource = other,
+                cache = FormationCache(),
+                tripCache = PublicAnswerCache(),
+                retryDelaysMs = LongArray(0),
+                clockMs = { 0L },
+                delayFn = {},
+                onState = {},
+            )
         assertTrue(byTrip is FormationLoadState.Loaded)
         assertEquals(1, other.formationCalls)
 
         // without a public source: the engine's answer as before
-        val off = loadFormationWithFallback(
-            dataSource = noKey, operator = "SBB", serviceDate = "2026-12-16", trainNumber = "907",
-            tripId = "t4", uic = "8507000", depSec = 0L, publicSource = null,
-            cache = FormationCache(), retryDelaysMs = LongArray(0), clockMs = { 0L }, delayFn = {}, onState = {},
-        )
+        val off =
+            loadFormationWithFallback(
+                dataSource = noKey,
+                operator = "SBB",
+                serviceDate = "2026-12-16",
+                trainNumber = "907",
+                tripId = "t4",
+                uic = "8507000",
+                depSec = 0L,
+                publicSource = null,
+                cache = FormationCache(),
+                retryDelaysMs = LongArray(0),
+                clockMs = { 0L },
+                delayFn = {},
+                onState = {},
+            )
         assertEquals(FormationMissing.NO_KEY, (off as FormationLoadState.Unavailable).reason)
     }
 
@@ -226,12 +301,14 @@ class FormationFallbackTest {
     fun stationboardOccupancyMatchesByNumberOrLineAndPlatform() {
         val dep = 1_797_000_000L
         val iso = java.time.Instant.ofEpochSecond(dep).toString()
-        val body = """
+        val body =
+            """
             {"stationboard":[
               {"name":"1083","category":"IC","number":"1","stop":{"departure":"$iso","platform":"7","prognosis":{"capacity1st":1,"capacity2nd":3}}},
               {"name":"019045","category":"S","number":"12","stop":{"departure":"$iso","platform":"3D","prognosis":{}},"capacity1st":"2","capacity2nd":null}
             ]}
-        """.trimIndent()
+        """
+                .trimIndent()
         val board = parseStationboard(body)!!
         val byNumber = matchStationboardOccupancy(board, "1083", dep + 100, "IC1", "7")!!
         assertEquals(OccupancyLevel.OCCUPANCY_LEVEL_LOW, byNumber.first)
@@ -244,16 +321,26 @@ class FormationFallbackTest {
         assertEquals(OccupancyLevel.OCCUPANCY_LEVEL_UNSPECIFIED, byLine.second)
         assertNull(matchStationboardOccupancy(board, null, dep + 30, "S12", "4"))
         assertNull(parseStationboard("not json"))
-        assertEquals("2026-12-16 13:40", swissMinute(java.time.ZonedDateTime.of(2026, 12, 16, 13, 40, 0, 0, java.time.ZoneId.of("Europe/Zurich")).toEpochSecond()))
+        assertEquals(
+            "2026-12-16 13:40",
+            swissMinute(
+                java.time.ZonedDateTime.of(2026, 12, 16, 13, 40, 0, 0, java.time.ZoneId.of("Europe/Zurich"))
+                    .toEpochSecond(),
+            ),
+        )
     }
 
     @Test
     fun stationboardLoaderCachesHitsAndMisses() = runBlocking {
         val dep = 1_797_000_000L
         val iso = java.time.Instant.ofEpochSecond(dep).toString()
-        val source = FakePublic(TripFormationGot(), parseStationboard(
-            """{"stationboard":[{"name":"1083","stop":{"departure":"$iso","prognosis":{"capacity2nd":2}}}]}""",
-        ))
+        val source =
+            FakePublic(
+                TripFormationGot(),
+                parseStationboard(
+                    """{"stationboard":[{"name":"1083","stop":{"departure":"$iso","prognosis":{"capacity2nd":2}}}]}""",
+                ),
+            )
         val crowds = PublicAnswerCache<Occupancy>()
         val none = PublicAnswerCache<Boolean>()
         val hit = loadStationboardOccupancy(source, "8503000", dep, "1083", null, "7", crowds, none) { 0L }
@@ -265,15 +352,47 @@ class FormationFallbackTest {
         assertEquals(2, source.boardCalls)
         // a board that could not be asked is not kept
         val down = FakePublic(TripFormationGot(), null)
-        assertNull(loadStationboardOccupancy(down, "8503000", dep, "1083", null, "7", crowdCache = PublicAnswerCache(), noneCache = none) { 0L })
-        assertNull(loadStationboardOccupancy(down, "8503000", dep, "1083", null, "7", crowdCache = PublicAnswerCache(), noneCache = none) { 0L })
+        assertNull(
+            loadStationboardOccupancy(
+                down,
+                "8503000",
+                dep,
+                "1083",
+                null,
+                "7",
+                crowdCache = PublicAnswerCache(),
+                noneCache = none,
+            ) {
+                0L
+            },
+        )
+        assertNull(
+            loadStationboardOccupancy(
+                down,
+                "8503000",
+                dep,
+                "1083",
+                null,
+                "7",
+                crowdCache = PublicAnswerCache(),
+                noneCache = none,
+            ) {
+                0L
+            },
+        )
         assertEquals(2, down.boardCalls)
     }
 
     @Test
     fun boardingCoachesForStationView() {
         val stops = readTripFormationAnswer(200, answer).stops
-        val view = stopFormationFor(FormationLoadState.Loaded(Formation.getDefaultInstance(), stops), "8507000", null, "8509000")
+        val view =
+            stopFormationFor(
+                FormationLoadState.Loaded(Formation.getDefaultInstance(), stops),
+                "8507000",
+                null,
+                "8509000",
+            )
         val info = boardingCoachesOf(view, "8507000", "7", travelClass = 2, wheelchair = false)
         assertEquals(listOf("C", "D"), info.pickSectors)
         assertEquals(listOf(false, false, true, true, false), info.coaches.map { it.recommended })
@@ -294,13 +413,17 @@ class FormationFallbackTest {
     @Test
     fun callSeqForHintMatchesQuayStationOrUic() {
         fun call(seq: Int, quayId: String, stationId: String, sloid: String, skipped: Boolean = false) =
-            StopCall.newBuilder().setSeq(seq).setSkipped(skipped)
-                .setQuay(Quay.newBuilder().setId(quayId).setStationId(stationId).setSloid(sloid)).build()
-        val trip = Trip.newBuilder()
-            .addCalls(call(1, "q1", "8507000", "ch:1:sloid:7000:0:7"))
-            .addCalls(call(2, "q2", "8503000", "ch:1:sloid:3000:1:12", skipped = true))
-            .addCalls(call(3, "q3", "8509000", "ch:1:sloid:9000:0:1"))
-            .build()
+            StopCall.newBuilder()
+                .setSeq(seq)
+                .setSkipped(skipped)
+                .setQuay(Quay.newBuilder().setId(quayId).setStationId(stationId).setSloid(sloid))
+                .build()
+        val trip =
+            Trip.newBuilder()
+                .addCalls(call(1, "q1", "8507000", "ch:1:sloid:7000:0:7"))
+                .addCalls(call(2, "q2", "8503000", "ch:1:sloid:3000:1:12", skipped = true))
+                .addCalls(call(3, "q3", "8509000", "ch:1:sloid:9000:0:1"))
+                .build()
         assertEquals(1, callSeqForHint(trip, "q1"))
         assertEquals(3, callSeqForHint(trip, "ch:1:sloid:9000:0:1"))
         assertEquals(3, callSeqForHint(trip, "8509000"))
@@ -312,10 +435,11 @@ class FormationFallbackTest {
 
     @Test
     fun resolvePlatformHintReadsQuayIdsAndLabels() {
-        val quays = listOf(
-            Quay.newBuilder().setId("q7").setSloid("ch:1:sloid:3000:0:7").setLabel("7").build(),
-            Quay.newBuilder().setId("q12").setSloid("ch:1:sloid:3000:1:12").setLabel("12 A-C").build(),
-        )
+        val quays =
+            listOf(
+                Quay.newBuilder().setId("q7").setSloid("ch:1:sloid:3000:0:7").setLabel("7").build(),
+                Quay.newBuilder().setId("q12").setSloid("ch:1:sloid:3000:1:12").setLabel("12 A-C").build(),
+            )
         assertEquals("12", resolvePlatformHint("q12", quays))
         assertEquals("7", resolvePlatformHint("ch:1:sloid:3000:0:7", quays))
         assertEquals("7", resolvePlatformHint("7", quays))
@@ -327,23 +451,36 @@ class FormationFallbackTest {
 
     // ------------------------------------------------------------------ helpers
 
-    private fun formationAt(uic: String): Formation = Formation.newBuilder()
-        .addVehicles(
-            FormationVehicle.newBuilder().setPosition(1).setNumber(5).setEvn("e1").setSeatsSecond(60)
-                .addStops(FormationVehicleAt.newBuilder().setUic(uic).setSectors("B")),
-        ).build()
+    private fun formationAt(uic: String): Formation =
+        Formation.newBuilder()
+            .addVehicles(
+                FormationVehicle.newBuilder()
+                    .setPosition(1)
+                    .setNumber(5)
+                    .setEvn("e1")
+                    .setSeatsSecond(60)
+                    .addStops(FormationVehicleAt.newBuilder().setUic(uic).setSectors("B")),
+            )
+            .build()
 
-    private fun engineThrowing(t: Throwable) = object : BoardDataSource {
-        override suspend fun departures(request: DeparturesRequest): DeparturesResponse = throw t
-        override suspend fun getTrip(request: TripRequest): Trip = throw t
-        override suspend fun getFormation(request: FormationRequest): Formation = throw t
-    }
+    private fun engineThrowing(t: Throwable) =
+        object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse = throw t
 
-    private fun engineReturning(f: Formation) = object : BoardDataSource {
-        override suspend fun departures(request: DeparturesRequest): DeparturesResponse = DeparturesResponse.getDefaultInstance()
-        override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
-        override suspend fun getFormation(request: FormationRequest): Formation = f
-    }
+            override suspend fun getTrip(request: TripRequest): Trip = throw t
+
+            override suspend fun getFormation(request: FormationRequest): Formation = throw t
+        }
+
+    private fun engineReturning(f: Formation) =
+        object : BoardDataSource {
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                DeparturesResponse.getDefaultInstance()
+
+            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+            override suspend fun getFormation(request: FormationRequest): Formation = f
+        }
 
     private class FakePublic(
         val formation: TripFormationGot,
@@ -351,10 +488,12 @@ class FormationFallbackTest {
     ) : PublicTrainSource {
         var formationCalls = 0
         var boardCalls = 0
+
         override suspend fun tripFormation(tripId: String, serviceDate: String): TripFormationGot {
             formationCalls++
             return formation
         }
+
         override suspend fun stationboard(uic: String, depSec: Long): List<StationboardEntry>? {
             boardCalls++
             return board

@@ -10,8 +10,14 @@ import Testing
 @MainActor struct MetalBufferLayoutTests {
     @Test func swiftSizeMatchesStrideAndShaderStructSize() throws {
         func check<T>(_ type: T.Type, metalSize: Int, _ name: String) {
-            #expect(MemoryLayout<T>.size == MemoryLayout<T>.stride, "\(name): size (\(MemoryLayout<T>.size)) != stride (\(MemoryLayout<T>.stride))")
-            #expect(MemoryLayout<T>.stride == metalSize, "\(name): stride (\(MemoryLayout<T>.stride)) != Metal sizeof (\(metalSize))")
+            #expect(
+                MemoryLayout<T>.size == MemoryLayout<T>.stride,
+                "\(name): size (\(MemoryLayout<T>.size)) != stride (\(MemoryLayout<T>.stride))"
+            )
+            #expect(
+                MemoryLayout<T>.stride == metalSize,
+                "\(name): stride (\(MemoryLayout<T>.stride)) != Metal sizeof (\(metalSize))"
+            )
         }
 
         // All structs passed to setVertexBytes / setFragmentBytes with `.stride`

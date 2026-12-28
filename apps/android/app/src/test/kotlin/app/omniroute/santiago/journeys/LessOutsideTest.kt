@@ -12,7 +12,8 @@ import org.junit.Test
 class LessOutsideTest {
     private val shelters = parseShelters("10 0:1751r43,i,1:1o42;5 A:1:2u;985 0:1r;1000 0:1r60;1000 0:1u")
 
-    @Test fun resolvesStationDeltasAndEachQuaySuffix() {
+    @Test
+    fun resolvesStationDeltasAndEachQuaySuffix() {
         assertEquals(Shelter(Cover.ROOF, 43), shelters["10:0:1751"])
         assertEquals(Shelter(Cover.INDOOR, null), shelters["10"])
         assertEquals(Shelter(Cover.OPEN, 42), shelters["10:1:1"])
@@ -23,27 +24,32 @@ class LessOutsideTest {
 
     // Four equal eastward segments starting at 47.37, 8.5 (protocol polyline, 7 places).
     private val eastward = "_ijof[_s~baD?_pR?_pR?_pR?_pR"
+
     private fun cover(from: Int, to: Int, kind: CoverKind) =
         Covered.newBuilder().setKind(kind).setFrom(from).setTo(to).build()
 
-    @Test fun weightsIndoorArcadeStreetAndBelowStreetByLength() {
-        val leg = walk(0, 400) {
-            setGeometry(eastward)
-            addCovered(cover(0, 1, CoverKind.COVER_KIND_INDOORS))
-            addCovered(cover(1, 2, CoverKind.COVER_KIND_ARCADE))
-            for (level in listOf(0f, 0f, 0f, 0f, -1f)) addLevels(Floor.newBuilder().setLevel(level))
-        }
+    @Test
+    fun weightsIndoorArcadeStreetAndBelowStreetByLength() {
+        val leg =
+            walk(0, 400) {
+                setGeometry(eastward)
+                addCovered(cover(0, 1, CoverKind.COVER_KIND_INDOORS))
+                addCovered(cover(1, 2, CoverKind.COVER_KIND_ARCADE))
+                for (level in listOf(0f, 0f, 0f, 0f, -1f)) addLevels(Floor.newBuilder().setLevel(level))
+            }
         val outside = exposure(trip("walk", leg))
         assertEquals(listOf(Cover.INDOOR, Cover.ROOF, Cover.OPEN, Cover.UNDER), outside.spans.map { it.cover })
         assertEquals(200.0, outside.seconds, .01)
         assertEquals(175.0, outside.cost, .01)
     }
 
-    @Test fun mergesContiguousStretchesAndFallsBackForUnmappedWalks() {
-        val covered = walk(0, 400) {
-            setGeometry(eastward)
-            addCovered(cover(2, 99, CoverKind.COVER_KIND_INDOORS))
-        }
+    @Test
+    fun mergesContiguousStretchesAndFallsBackForUnmappedWalks() {
+        val covered =
+            walk(0, 400) {
+                setGeometry(eastward)
+                addCovered(cover(2, 99, CoverKind.COVER_KIND_INDOORS))
+            }
         val outside = exposure(trip("valid", covered))
         assertEquals(listOf(Cover.OPEN, Cover.INDOOR), outside.spans.map { it.cover })
         assertEquals(200.0, outside.seconds, .01)
@@ -53,7 +59,8 @@ class LessOutsideTest {
         assertEquals(20.0, exposure(trip("invalid", invalid)).cost, .01)
     }
 
-    @Test fun standingVehicleStationWideShelterAndUnknownStops() {
+    @Test
+    fun standingVehicleStationWideShelterAndUnknownStops() {
         val access = walk(0, 120, WalkKind.WALK_KIND_ACCESS)
         fun waitAt(quay: String, at: Int? = null) =
             exposure(trip("one", access, ride("A", 300, 900, quay, vehicleAt = at)), shelters)
@@ -65,7 +72,8 @@ class LessOutsideTest {
         assertEquals(0.0, waitAt("unknown").riskSeconds, .01)
     }
 
-    @Test fun indoorRefugeIncludesTheReturnWalkAndOneMinuteToBoard() {
+    @Test
+    fun indoorRefugeIncludesTheReturnWalkAndOneMinuteToBoard() {
         fun route(dep: Int) = exposure(trip("one", walk(0, 60), ride("A", dep, 900, "2000:0:1")), shelters)
         val long = route(660)
         assertEquals(StopWait(600, Cover.ROOF, 60), long.beforeLeg[1])
@@ -78,7 +86,8 @@ class LessOutsideTest {
         assertEquals(200.0, short.seconds, .01)
     }
 
-    @Test fun tightTransfersCostMoreAndWaitingUndergroundWeighsLess() {
+    @Test
+    fun tightTransfersCostMoreAndWaitingUndergroundWeighsLess() {
         val first = ride("A", 0, 600)
         val change = walk(600, 60)
         val tight = exposure(trip("tight", first, change, ride("B", 660, 1200, "4000:0:1")), shelters)
@@ -91,7 +100,8 @@ class LessOutsideTest {
         assertEquals(.49 * 900, exposure(trip("rail", first, change, train)).riskSeconds, .01)
     }
 
-    @Test fun lessOutsideConsidersAlternativesWithinTenMinutes() {
+    @Test
+    fun lessOutsideConsidersAlternativesWithinTenMinutes() {
         val previous = JourneyData.knownShelters
         try {
             JourneyData.setShelters(shelters)

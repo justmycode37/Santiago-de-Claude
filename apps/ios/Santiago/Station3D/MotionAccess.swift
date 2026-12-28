@@ -9,11 +9,13 @@ struct MotionAccess {
     static let phone = MotionAccess()
 
     private static func ask() async {
-        guard CMAltimeter.isRelativeAltitudeAvailable(), CMAltimeter.authorizationStatus() == .notDetermined else { return }
+        guard CMAltimeter.isRelativeAltitudeAvailable(),
+              CMAltimeter.authorizationStatus() == .notDetermined else { return }
         // (there is no other way to ask than to begin)
         let altimeter = CMAltimeter()
         altimeter.startRelativeAltitudeUpdates(to: .main) { _, _ in }
-        while CMAltimeter.authorizationStatus() == .notDetermined, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
+        while CMAltimeter.authorizationStatus() == .notDetermined,
+              !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
         altimeter.stopRelativeAltitudeUpdates()
     }
 }

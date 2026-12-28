@@ -14,9 +14,18 @@ nonisolated struct PhoneClock: Codable, Equatable, Sendable {
     /// - Parameters:
     ///   - wall: the phone's clock (Unix seconds)
     ///   - steady: a clock that is never set and goes on while the phone sleeps, from its start on
-    init(error: Double, wall: Double = Self.wall, steady: Double = Self.steady) { (ahead, started) = (error, wall - steady) }
+    init(error: Double, wall: Double = Self.wall, steady: Double = Self.steady) {
+        (ahead, started) = (
+            error,
+            wall - steady
+        )
+    }
 
-    func error(wall: Double = Self.wall, steady: Double = Self.steady) -> Double { abs(wall - steady - started) < Self.driftS ? ahead : 0 }
+    func error(wall: Double = Self.wall,
+               steady: Double = Self.steady) -> Double
+    {
+        abs(wall - steady - started) < Self.driftS ? ahead : 0
+    }
 
     static var wall: Double { Date().timeIntervalSince1970 }
     static var steady: Double { Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9 }
@@ -24,7 +33,12 @@ nonisolated struct PhoneClock: Codable, Equatable, Sendable {
 
 nonisolated extension OutsideStore {
     private static let clockKey = "outside.clock.v1"
-    private var clock: PhoneClock? { !isOpen ? nil : defaults.data(forKey: Self.clockKey).flatMap { try? JSONDecoder().decode(PhoneClock.self, from: $0) } }
+    private var clock: PhoneClock? {
+        !isOpen ? nil : defaults.data(forKey: Self.clockKey).flatMap { try? JSONDecoder().decode(
+            PhoneClock.self,
+            from: $0
+        ) }
+    }
 
     /// What to add to the phone's clock to have the engine's (s); 0 where it is right, or not known.
     var clockError: Double { clock?.error() ?? 0 }
@@ -32,7 +46,9 @@ nonisolated extension OutsideStore {
     @discardableResult
     func tell(clockError e: Double) -> Bool {
         guard isOpen, abs(clockError - e) > 1 else { return false }
-        if e != 0, let data = try? JSONEncoder().encode(PhoneClock(error: e)) { defaults.set(data, forKey: Self.clockKey) } else { defaults.removeObject(forKey: Self.clockKey) }
+        if e != 0,
+           let data = try? JSONEncoder().encode(PhoneClock(error: e)) { defaults.set(data, forKey: Self.clockKey) }
+        else { defaults.removeObject(forKey: Self.clockKey) }
         return true
     }
 }
@@ -45,7 +61,11 @@ nonisolated extension KeptBoard {
     /// picture comes is given in the phone's time: the times printed in it stay the timetable's.
     func pictures(phone: Date, error: Double) -> (board: KeptBoard, pictures: [Picture], ask: Date) {
         let now = phone.addingTimeInterval(error), ahead = ahead(from: now)
-        return (ahead.board, ahead.dates.map { Picture(at: $0.addingTimeInterval(-error), now: $0) }, nextAsk(now).addingTimeInterval(-error))
+        return (
+            ahead.board,
+            ahead.dates.map { Picture(at: $0.addingTimeInterval(-error), now: $0) },
+            nextAsk(now).addingTimeInterval(-error)
+        )
     }
 
     /// Where a picture made ahead says something else before the next one comes: its minutes in place of a time and in one digit, and how old it is.
@@ -55,7 +75,13 @@ nonisolated extension KeptBoard {
     ///   - minutesS: from so long before on the minutes are said, not the time
     func turns(between dates: [Date], oldS: Double, minutesS: Double) -> [Date] {
         var out = at.map { [$0.addingTimeInterval(oldS)] } ?? []
-        for d in dates { if let next = upcoming(d).first(where: { !$0.cancelled }) { out += [1 - minutesS, -599].map { next.date.addingTimeInterval($0) }.filter { $0 > d } } }
+        for d in dates {
+            if let next = upcoming(d)
+                .first(where: { !$0.cancelled })
+            {
+                out += [1 - minutesS, -599].map { next.date.addingTimeInterval($0) }.filter { $0 > d }
+            }
+        }
         guard let first = dates.first, let last = dates.last else { return [] }
         return Set(out).subtracting(dates).filter { $0 > first && $0 < last }.sorted()
     }

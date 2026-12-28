@@ -111,11 +111,13 @@ nonisolated enum RideDetect {
     /// since the last gap of more than 30 s, and since the last time you stood still for 45 s (waiting at the stop: from the
     /// last fix there, when the vehicle left; a vehicle's stop on the way is shorter).
     static func recentFixes(_ fixes: [LiveFix], now: Double) -> [LiveFix] {
-        var win = fixes.filter { $0.time > now - T.windowMs && $0.time <= now + 5000 && $0.accuracy <= T.maxAcc }.sorted { $0.time < $1.time }
+        var win = fixes.filter { $0.time > now - T.windowMs && $0.time <= now + 5000 && $0.accuracy <= T.maxAcc }
+            .sorted { $0.time < $1.time }
         var k = win.count - 1
         while k > 0, win[k].time - win[k - 1].time <= T.maxGapMs { k -= 1 }
         win = Array(win[max(0, k)...])
-        win = win.enumerated().filter { i, f in i == 0 || f.time > win[i - 1].time }.map(\.element) // (one fix per moment)
+        win = win.enumerated().filter { i, f in i == 0 || f.time > win[i - 1].time }
+            .map(\.element) // (one fix per moment)
         var z = win.count - 1
         while z > 0 {
             var j = z
@@ -153,9 +155,16 @@ nonisolated enum RideDetect {
     static func vehicleTime(_ stops: [RideStop], atKm km: Double) -> (Double, Double)? {
         let s = stops.filter { $0.arr != nil || $0.dep != nil }
         guard s.count >= 2, km >= s[0].km - 0.03, km <= s[s.count - 1].km + 0.03 else { return nil }
-        func arr(_ x: RideStop) -> Double { x.arr ?? x.dep! }
-        func dep(_ x: RideStop) -> Double { x.dep ?? x.arr! }
-        if let at = s.first(where: { abs(km - $0.km) <= 0.03 }) { return (arr(at), dep(at)) } // at a stop (also just before it)
+        func arr(_ x: RideStop) -> Double {
+            x.arr ?? x.dep!
+        }
+        func dep(_ x: RideStop) -> Double {
+            x.dep ?? x.arr!
+        }
+        if let at = s.first(where: { abs(km - $0.km) <= 0.03 }) { return (
+            arr(at),
+            dep(at)
+        ) } // at a stop (also just before it)
         for i in s.indices {
             if i + 1 < s.count, km < s[i + 1].km {
                 let n = s[i + 1]
@@ -171,9 +180,13 @@ nonisolated enum RideDetect {
     static func vehicleKm(_ stops: [RideStop], at t: Double) -> Double? {
         let s = stops.filter { $0.arr != nil || $0.dep != nil }
         guard s.count >= 2 else { return nil }
-        func arr(_ x: RideStop) -> Double { x.arr ?? x.dep! }
-        func dep(_ x: RideStop) -> Double { x.dep ?? x.arr! }
-        for i in 0..<(s.count - 1) {
+        func arr(_ x: RideStop) -> Double {
+            x.arr ?? x.dep!
+        }
+        func dep(_ x: RideStop) -> Double {
+            x.dep ?? x.arr!
+        }
+        for i in 0 ..< (s.count - 1) {
             let a = s[i], b = s[i + 1]
             if t <= dep(a) { return a.km } // standing there (or not left its first stop yet)
             if t < arr(b) { return a.km + (b.km - a.km) * (t - dep(a)) / max(1, arr(b) - dep(a)) }
@@ -188,7 +201,7 @@ nonisolated enum RideDetect {
         var cur: (km: Double, d: Double)?
         let cs = line.points, cum = line.cum
         guard cs.count >= 2 else { return out }
-        for j in 0..<(cs.count - 1) {
+        for j in 0 ..< (cs.count - 1) {
             let (d, t) = LiveGeo.project(p, onSegment: cs[j], cs[j + 1])
             if d <= tol {
                 if cur == nil || d < cur!.d { cur = (cum[j] + t * (cum[j + 1] - cum[j]), d) }
@@ -206,14 +219,17 @@ nonisolated enum RideDetect {
         return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
     }
 
-    private static func tol(_ f: LiveFix) -> Double { min(90, max(40, f.accuracy + 30)) }
+    private static func tol(_ f: LiveFix) -> Double {
+        min(90, max(40, f.accuracy + 30))
+    }
 
     /// Do the fixes (`recentFixes`, moving at `now`) fit this trip: along its way, forward, with its vehicle?
     static func match(_ all: [LiveFix], _ c: RideCandidate, now: Double) -> RideMatch? {
         guard c.path.points.count >= 2, c.stops.count >= 2, all.count >= 2 else { return nil }
         // the way to the stop (off the trip's way) is left out: from the first fix on it, if what is left still moves like
         // a vehicle
-        guard let k0 = all.firstIndex(where: { f in c.path.project(f.coordinate).map { $0.d <= tol(f) } ?? false }) else { return nil }
+        guard let k0 = all.firstIndex(where: { f in c.path.project(f.coordinate).map { $0.d <= tol(f) } ?? false })
+        else { return nil }
         let win = Array(all[k0...])
         if k0 > 0, motion(win, now: now) == nil { return nil }
         // along the way, each fix from where the one before was, unless that leaves it far off the way (it is then where it is
@@ -224,7 +240,10 @@ nonisolated enum RideDetect {
             for f in win.dropFirst() {
                 let prev = pr[pr.count - 1].km - T.maxBackKm
                 var q = c.path.project(f.coordinate, from: prev).map { (km: $0.km, d: $0.d) }
-                if q == nil || q!.d > tol(f), let any = c.path.project(f.coordinate), q == nil || any.d < q!.d { q = (any.km, any.d) }
+                if q == nil || q!.d > tol(f), let any = c.path.project(f.coordinate), q == nil || any.d < q!.d { q = (
+                    any.km,
+                    any.d
+                ) }
                 guard let q else { return nil }
                 pr.append(q)
             }
@@ -233,7 +252,8 @@ nonisolated enum RideDetect {
         let dispKm = LiveGeo.distM(win[0].coordinate, win[win.count - 1].coordinate) / 1000
         func fits(_ pr: [(km: Double, d: Double)]) -> Bool {
             let near = pr.enumerated().filter { k, q in q.d <= tol(win[k]) }.count
-            if Double(near) < T.nearShare * Double(win.count) || pr[pr.count - 1].d > tol(win[win.count - 1]) { return false }
+            if Double(near) < T.nearShare * Double(win.count) || pr[pr.count - 1]
+                .d > tol(win[win.count - 1]) { return false }
             if pr[pr.count - 1].km - pr[0].km < T.forwardShare * dispKm { return false } // forward along the way
             var top = -Double.infinity
             for q in pr {
@@ -248,11 +268,14 @@ nonisolated enum RideDetect {
     }
 
     /// The fixes along the trip's way (`pr`): with its vehicle, where its live times put it when each fix was taken?
-    private static func withVehicle(_ win: [LiveFix], _ c: RideCandidate, _ pr: [(km: Double, d: Double)]) -> RideMatch? {
+    private static func withVehicle(_ win: [LiveFix], _ c: RideCandidate,
+                                    _ pr: [(km: Double, d: Double)]) -> RideMatch?
+    {
         var gaps: [Double] = []
         for k in win.indices {
             if pr[k].d > tol(win[k]) { continue }
-            guard let span = vehicleTime(c.stops, atKm: pr[k].km) else { return nil } // before its first stop or past its last: not on this trip
+            guard let span = vehicleTime(c.stops, atKm: pr[k].km)
+            else { return nil } // before its first stop or past its last: not on this trip
             let t = win[k].time / 1000
             gaps.append(t < span.0 ? span.0 - t : t > span.1 ? t - span.1 : 0)
         }
@@ -288,7 +311,11 @@ nonisolated enum RideDetect {
         if best.cand.planned { return .planned(key: best.cand.key, score: best.match.score) }
         // anything else that fits nearly as well (a planned ride, another line on the same road, another run of the same line
         // bunched with it): not sure which, so nothing is said yet
-        if fits.dropFirst().contains(where: { $0.cand.key != best.cand.key && $0.match.score - best.match.score < T.rivalS }) { return .unsure }
+        if fits.dropFirst()
+            .contains(where: { $0.cand.key != best.cand.key && $0.match.score - best.match.score < T.rivalS })
+        {
+            return .unsure
+        }
         return .ride(best.cand, best.match)
     }
 
@@ -300,7 +327,10 @@ nonisolated enum RideDetect {
     static func confirm(_ seen: Seen?, _ d: RideDecision, fixAt: Double) -> (seen: Seen?, sure: Bool) {
         guard case .ride(let cand, _) = d else { return (nil, false) }
         let key = cand.key
-        guard let seen, seen.key == key, fixAt - seen.at <= T.confirmGapMs else { return (Seen(key: key, at: fixAt, n: 1), false) }
+        guard let seen, seen.key == key, fixAt - seen.at <= T.confirmGapMs else { return (
+            Seen(key: key, at: fixAt, n: 1),
+            false
+        ) }
         if fixAt - seen.at < T.confirmMs { return (seen, seen.n >= 2) }
         let next = Seen(key: key, at: fixAt, n: seen.n + 1)
         return (next, next.n >= 2)
@@ -374,7 +404,8 @@ nonisolated extension RideDetect {
 
     /// The direction of the way at km (degrees), from the stretch of 40 m around it.
     static func wayBearing(_ line: LiveLine, atKm km: Double) -> Double? {
-        guard let a = line.point(atKm: max(0, km - 0.02)), let b = line.point(atKm: min(line.lengthKm, km + 0.02)) else { return nil }
+        guard let a = line.point(atKm: max(0, km - 0.02)),
+              let b = line.point(atKm: min(line.lengthKm, km + 0.02)) else { return nil }
         return LiveGeo.distM(a, b) < 5 ? nil : LiveGeo.bearing(a, b)
     }
 
@@ -392,7 +423,10 @@ nonisolated extension RideDetect {
     /// Which way the fixes go now (degrees): the course the phone gives with the newest fix while it moves, else when they
     /// moved far enough over the last 20 s to tell; else nil.
     static func headingOf(_ win: [LiveFix]) -> Double? {
-        Course.of(win, need: CourseNeed(withinMs: O.headingMs, maxAcc: O.headingAcc, minM: O.headingM, courseMinV: O.courseMinV))?.degrees
+        Course.of(
+            win,
+            need: CourseNeed(withinMs: O.headingMs, maxAcc: O.headingAcc, minM: O.headingM, courseMinV: O.courseMinV)
+        )?.degrees
     }
 
     private static func matchAt(_ c: RideCandidate, score: Double, km: Double) -> RideMatch {
@@ -406,7 +440,8 @@ nonisolated extension RideDetect {
     /// The newest fix alone against a trip: on its way, and where its vehicle is by its live times now (a vehicle that stands at a
     /// stop, or has only just left, has not moved far enough for `match`). Going its way, when the fixes say which way you go.
     static func snapshot(_ fixes: [LiveFix], _ c: RideCandidate, now: Double) -> Snapshot? {
-        guard let z = fixes.last, c.path.points.count >= 2, c.stops.count >= 2, now - z.time <= O.maxAgeMs, z.accuracy <= O.maxAcc else { return nil }
+        guard let z = fixes.last, c.path.points.count >= 2, c.stops.count >= 2, now - z.time <= O.maxAgeMs,
+              z.accuracy <= O.maxAcc else { return nil }
         let tol = min(O.tolMax, max(O.tolMin, z.accuracy + 30))
         let head = headingOf(fixes)
         // each pass of its way near you (a way that comes back along the same street): the one its vehicle is at now
@@ -423,17 +458,23 @@ nonisolated extension RideDetect {
         return best
     }
 
-    struct Near: Sendable { var match: RideMatch; var score: Double; var d: Double; var gap: Double; var distM: Double?; var turn: Double?; var toward: Bool? }
+    struct Near: Sendable {
+        var match: RideMatch; var score: Double; var d: Double; var gap: Double; var distM: Double?; var turn: Double?; var toward: Bool?
+    }
 
     /// The newest fix against a trip, widely: its way passes within `nearWayM` of you and its vehicle is within `nearGapS` of you by
     /// its live times. `score` (seconds, lower is better): how far its vehicle is from you in time, how far you are off its way,
     /// how far its vehicle is from you, and whether it goes your way: by GPS when the fixes tell which way you go, else whether it
     /// heads for your destination (`dest`). nil: it does not come near.
-    static func nearby(_ fixes: [LiveFix], _ c: RideCandidate, now: Double, dest: CLLocationCoordinate2D? = nil) -> Near? {
-        guard let z = fixes.last, c.path.points.count >= 2, c.stops.count >= 2, now - z.time <= O.nearAgeMs, z.accuracy <= O.nearAcc else { return nil }
+    static func nearby(_ fixes: [LiveFix], _ c: RideCandidate, now: Double,
+                       dest: CLLocationCoordinate2D? = nil) -> Near?
+    {
+        guard let z = fixes.last, c.path.points.count >= 2, c.stops.count >= 2, now - z.time <= O.nearAgeMs,
+              z.accuracy <= O.nearAcc else { return nil }
         let tol = max(O.nearWayM, 2 * z.accuracy)
         let head = headingOf(fixes)
-        guard let vkm = vehicleKm(c.stops, at: now / 1000), let vehicle = c.path.point(atKm: vkm) else { return nil } // its trip is over
+        guard let vkm = vehicleKm(c.stops, at: now / 1000),
+              let vehicle = c.path.point(atKm: vkm) else { return nil } // its trip is over
         let vehM = LiveGeo.distM(z.coordinate, vehicle).rounded()
         var best: Near?
         for q in passes(c.path, z.coordinate, tol: tol) {
@@ -446,7 +487,15 @@ nonisolated extension RideDetect {
             let away = turn.map { O.turnS * (1 - cos($0 * Double.pi / 180)) } ?? (toward == false ? O.awayS : 0)
             let score = gap + q.d * O.sPerM + vehM * O.vehSPerM + away
             if let b = best, b.score <= score { continue }
-            best = Near(match: matchAt(c, score: score, km: q.km), score: score, d: q.d, gap: gap, distM: vehM, turn: turn, toward: toward)
+            best = Near(
+                match: matchAt(c, score: score, km: q.km),
+                score: score,
+                d: q.d,
+                gap: gap,
+                distM: vehM,
+                turn: turn,
+                toward: toward
+            )
         }
         return best
     }
@@ -456,7 +505,8 @@ nonisolated extension RideDetect {
         if motion(win, now: now) != nil { return .vehicle }
         guard let z = win.last, z.accuracy <= O.headingAcc, now - z.time <= O.maxAgeMs else { return .still }
         guard let a = win.first(where: { $0.time >= z.time - O.paceMs && $0.accuracy <= O.headingAcc }),
-              z.time - a.time >= 10_000, LiveGeo.distM(a.coordinate, z.coordinate) > a.accuracy + z.accuracy else { return .still }
+              z.time - a.time >= 10_000,
+              LiveGeo.distM(a.coordinate, z.coordinate) > a.accuracy + z.accuracy else { return .still }
         let v = LiveGeo.distM(a.coordinate, z.coordinate) / ((z.time - a.time) / 1000)
         return v > O.walkMax ? .vehicle : v >= O.walkMin ? .walk : .still
     }
@@ -464,7 +514,9 @@ nonisolated extension RideDetect {
     /// Which of the trips around you you are on, when you say you are on one: moving with it (`match`: the surest), or else how
     /// near you its vehicle is and whether it goes your way (`nearby`: by GPS, else towards `dest`). Those moving with you first,
     /// then the rest, each best first; sure when the first moves with you and beats every other by `rivalS`.
-    static func rank(_ fixes: [LiveFix], _ cands: [RideCandidate], now: Double, dest: CLLocationCoordinate2D? = nil) -> RideRanking {
+    static func rank(_ fixes: [LiveFix], _ cands: [RideCandidate], now: Double,
+                     dest: CLLocationCoordinate2D? = nil) -> RideRanking
+    {
         let all = fixes.filter { $0.time <= now + 5000 }.sorted { $0.time < $1.time }
         let win = recentFixes(all, now: now), moving = motion(win, now: now) != nil
         var out: [RideRanked] = []
@@ -474,15 +526,37 @@ nonisolated extension RideDetect {
             let m = moving ? match(win, cand, now: now) : nil
             let n = nearby(all, cand, now: now, dest: dest)
             if let m {
-                out.append(RideRanked(cand: cand, match: m, score: m.score, track: true, distM: n?.distM, turn: n?.turn, toward: n?.toward))
+                out.append(RideRanked(
+                    cand: cand,
+                    match: m,
+                    score: m.score,
+                    track: true,
+                    distM: n?.distM,
+                    turn: n?.turn,
+                    toward: n?.toward
+                ))
                 continue
             }
             // (moving, and not along this one: the newest fix alone still counts, but after every one that moves with you)
-            if let n { out.append(RideRanked(cand: cand, match: n.match, score: n.score, track: false, distM: n.distM, turn: n.turn, toward: n.toward)) }
+            if let n { out.append(RideRanked(
+                cand: cand,
+                match: n.match,
+                score: n.score,
+                track: false,
+                distM: n.distM,
+                turn: n.turn,
+                toward: n.toward
+            )) }
         }
         out.sort { a, b in a.track != b.track ? a.track : a.score < b.score }
         // sure: it moves with you, and nothing else (moving with you, or only near you) comes within 40 s of it
-        let sure = out.first.map { first in first.track && out.dropFirst().allSatisfy { $0.score - first.score >= O.rivalS } } ?? false
-        return RideRanking(ranked: Array(out.prefix(max(O.offer, 1))), sure: sure, moving: moving, pace: moving ? .vehicle : pace(win, now: now))
+        let sure = out.first
+            .map { first in first.track && out.dropFirst().allSatisfy { $0.score - first.score >= O.rivalS } } ?? false
+        return RideRanking(
+            ranked: Array(out.prefix(max(O.offer, 1))),
+            sure: sure,
+            moving: moving,
+            pace: moving ? .vehicle : pace(win, now: now)
+        )
     }
 }

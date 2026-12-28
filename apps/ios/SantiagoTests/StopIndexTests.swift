@@ -6,16 +6,26 @@ import Testing
 struct StopIndexTests {
     private static let index: StopIndex? = {
         let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
-        return (try? Data(contentsOf: URL(fileURLWithPath: dir + "/Stops/platforms.bin"))).flatMap(PlatformStore.unpack).map(StopIndex.init)
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../Santiago/Resources/Data").path
+        return (try? Data(contentsOf: URL(fileURLWithPath: dir + "/Stops/platforms.bin"))).flatMap(PlatformStore.unpack)
+            .map(StopIndex.init)
     }()
 
     private func box(_ lat: Double, _ lon: Double, zoom: Double) -> GeoBox {
         let w = 402 * 360 / (512 * pow(2, zoom))
-        return GeoBox(center: .init(latitude: lat, longitude: lon), latitudeDelta: w * 2 * cos(lat * .pi / 180), longitudeDelta: w)
+        return GeoBox(
+            center: .init(latitude: lat, longitude: lon),
+            latitudeDelta: w * 2 * cos(lat * .pi / 180),
+            longitudeDelta: w
+        )
     }
 
-    private func names(_ i: StopIndex, _ list: [StopIndex.Entry]) -> [String] { list.map { i.pack.name(at: Int($0.stop)) } }
+    private func names(_ i: StopIndex,
+                       _ list: [StopIndex.Entry]) -> [String]
+    {
+        list.map { i.pack.name(at: Int($0.stop)) }
+    }
 
     @Test func onlyLargeStationsFromFar() throws {
         let i = try #require(Self.index)
@@ -42,11 +52,18 @@ struct StopIndexTests {
     @Test func everyEdgeInViewHasItsStop() throws {
         let i = try #require(Self.index)
         var far = 0
-        for (lat, lon) in [(47.3770, 8.5405), (47.3785, 8.5385), (46.9488, 7.4391), (47.5475, 7.5896), (46.2101, 6.1424)] {
+        for (lat, lon) in [
+            (47.3770, 8.5405),
+            (47.3785, 8.5385),
+            (46.9488, 7.4391),
+            (47.5475, 7.5896),
+            (46.2101, 6.1424)
+        ] {
             for zoom in [16.995, 17.5, 18.5] {
                 let b = box(lat, lon, zoom: zoom), shown = i.select(in: b, zoom: zoom), chosen = Set(shown.map(\.stop))
                 for e in i.entries {
-                    guard i.pack.stop(at: Int(e.stop)).edges.contains(where: { b.contains($0.coordinate) }) else { continue }
+                    guard i.pack.stop(at: Int(e.stop)).edges.contains(where: { b.contains($0.coordinate) })
+                    else { continue }
                     #expect(chosen.contains(e.stop), "\(i.pack.name(at: Int(e.stop))) at \(zoom)")
                     if !b.contains(e.coordinate) { far += 1 }
                 }
@@ -56,8 +73,19 @@ struct StopIndexTests {
     }
 
     /// The middle of a tilted map goes down onto the land once that is known better, and the zoom with it: the stops stay, with their names and edges.
-    @Test(arguments: [(StopIndex.signZoom, 520.0), (StopIndex.signZoom, 480), (StopIndex.edgeZoom, 490), (14, 460), (13, 420), (12, 300)]) func stopsStayAsTheMapComesToLieOnTheLand(zoom: Double, height: Double) throws {
-        let i = try #require(Self.index), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), b = box(46.9488, 7.4391, zoom: zoom)
+    @Test(arguments: [
+        (StopIndex.signZoom, 520.0),
+        (StopIndex.signZoom, 480),
+        (StopIndex.edgeZoom, 490),
+        (14, 460),
+        (13, 420),
+        (12, 300)
+    ]) func stopsStayAsTheMapComesToLieOnTheLand(zoom: Double, height: Double) throws {
+        let i = try #require(Self.index), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), b = box(
+            46.9488,
+            7.4391,
+            zoom: zoom
+        )
         var a = WorldAnchor()
         let c = MapCamera(middle: bern, zoom: zoom, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
         _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 500 }
@@ -66,7 +94,11 @@ struct StopIndexTests {
         let first = StopIndex.Detail(zoom: zoom), then = StopIndex.Detail(zoom: now, after: first)
         #expect(abs(now - zoom) > 0.01, "\(now)")
         #expect(first.signs == (zoom > 15) && then == first, "\(now)")
-        #expect(i.select(in: b, zoom: now, detail: then).map(\.stop) == i.select(in: b, zoom: zoom, detail: first).map(\.stop), "\(now)")
+        #expect(
+            i.select(in: b, zoom: now, detail: then).map(\.stop) == i.select(in: b, zoom: zoom, detail: first)
+                .map(\.stop),
+            "\(now)"
+        )
     }
 
     @Test func namesGoOnceTheMapIsFurtherAway() {
@@ -102,7 +134,8 @@ struct StopIndexTests {
     @Test func edgesGoBeforeTheirStop() throws {
         let i = try #require(Self.index), hb = try #require(i.entries.first { $0.minZoom == 9 })
         #expect(StopIndex.Detail.from(hb, isAlone: true) < 9 && StopIndex.Detail.from(hb, isAlone: false) > 16.8)
-        #expect(StopIndex.Detail(zoom: StopIndex.Detail.from(hb, isAlone: false), after: StopIndex.Detail(zoom: 17)).edges)
+        #expect(StopIndex.Detail(zoom: StopIndex.Detail.from(hb, isAlone: false), after: StopIndex.Detail(zoom: 17))
+            .edges)
     }
 
     @Test func theMoreImportantGoesFirst() {

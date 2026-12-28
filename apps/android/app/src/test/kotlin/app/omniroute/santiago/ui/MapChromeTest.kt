@@ -91,13 +91,14 @@ class MapChromeTest {
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
 
-    private val bern: Place = Place.newBuilder()
-        .setName("Bern")
-        .setId("st:Parentch:1:sloid:7000")
-        .setPos(coord(46.9487, 7.4392))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .build()
+    private val bern: Place =
+        Place.newBuilder()
+            .setName("Bern")
+            .setId("st:Parentch:1:sloid:7000")
+            .setPos(coord(46.9487, 7.4392))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     @Before
     fun setup() {
@@ -161,15 +162,22 @@ class MapChromeTest {
         // Corner menu slot order & overlay naming
         assertEquals(
             listOf(
-                CornerMenuSlot.Nearby, CornerMenuSlot.Saved,
-                CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views,
+                CornerMenuSlot.Nearby,
+                CornerMenuSlot.Saved,
+                CornerMenuSlot.Addons,
+                CornerMenuSlot.Settings,
+                CornerMenuSlot.Views,
             ),
             cornerMenuSlots(eventsEnabled = false, placesEnabled = false),
         )
         assertEquals(
             listOf(
-                CornerMenuSlot.Nearby, CornerMenuSlot.Saved, CornerMenuSlot.Events,
-                CornerMenuSlot.Addons, CornerMenuSlot.Settings, CornerMenuSlot.Views,
+                CornerMenuSlot.Nearby,
+                CornerMenuSlot.Saved,
+                CornerMenuSlot.Events,
+                CornerMenuSlot.Addons,
+                CornerMenuSlot.Settings,
+                CornerMenuSlot.Views,
             ),
             cornerMenuSlots(eventsEnabled = true, placesEnabled = false),
         )
@@ -185,10 +193,19 @@ class MapChromeTest {
         assertFalse(shouldShowNorthButton(45.0, 45.0, followingLocked = true))
 
         // Adaptive MapButtons & MapCornerMenu layout rules
-        assertEquals(62.dp, effectiveControlsHeight(room = 1, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
-        assertEquals(124.dp, effectiveControlsHeight(room = 2, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
+        assertEquals(
+            62.dp,
+            effectiveControlsHeight(room = 1, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified),
+        )
+        assertEquals(
+            124.dp,
+            effectiveControlsHeight(room = 2, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified),
+        )
         assertEquals(180.dp, effectiveControlsHeight(room = 4, boundedMaxHeight = 800.dp, availableHeight = 180.dp))
-        assertEquals(800.dp, effectiveControlsHeight(room = 4, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified))
+        assertEquals(
+            800.dp,
+            effectiveControlsHeight(room = 4, boundedMaxHeight = 800.dp, availableHeight = Dp.Unspecified),
+        )
 
         assertEquals(
             CollapsedControlsLayout.Vertical,
@@ -247,19 +264,25 @@ class MapChromeTest {
         )
 
         // Progress bar layout produces segments covering width
-        val journey = Journey.newBuilder()
-            .setId("j1")
-            .setDep(1_000)
-            .setArr(2_200)
-            .addLegs(
-                Leg.newBuilder().setRide(
-                    RideLeg.newBuilder()
-                        .setLine(Line.newBuilder().setName("10").setCategory("B").setMode(Mode.MODE_BUS))
-                        .setFrom(StopCall.newBuilder().setDep(1_200).setQuay(Quay.newBuilder().setStationName("A")))
-                        .setTo(StopCall.newBuilder().setArr(2_000).setQuay(Quay.newBuilder().setStationName("B"))),
-                ),
-            )
-            .build()
+        val journey =
+            Journey.newBuilder()
+                .setId("j1")
+                .setDep(1_000)
+                .setArr(2_200)
+                .addLegs(
+                    Leg.newBuilder()
+                        .setRide(
+                            RideLeg.newBuilder()
+                                .setLine(Line.newBuilder().setName("10").setCategory("B").setMode(Mode.MODE_BUS))
+                                .setFrom(
+                                    StopCall.newBuilder().setDep(1_200).setQuay(Quay.newBuilder().setStationName("A")),
+                                )
+                                .setTo(
+                                    StopCall.newBuilder().setArr(2_000).setQuay(Quay.newBuilder().setStationName("B")),
+                                ),
+                        ),
+                )
+                .build()
         val (segs, _) = layoutProgressBar(FollowState(journey, 0, null, null), widthPx = 220f, density = 1f)
         assertEquals(3, segs.size) // walk -> ride 10 -> walk
         assertFalse(segs[0].isRide)
@@ -380,10 +403,15 @@ class MapChromeTest {
 
         // Exact 3 web tabs: Satellite, Maps, Settings
         ui.onNodeWithContentDescription("Satellite").assertIsDisplayed()
-        ui.onNodeWithContentDescription("Maps").assertIsDisplayed().assert(hasClickAction())
-            .assert(SemanticsMatcher.expectValue(
-                androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button,
-            ))
+        ui.onNodeWithContentDescription("Maps")
+            .assertIsDisplayed()
+            .assert(hasClickAction())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.Role,
+                    androidx.compose.ui.semantics.Role.Button,
+                ),
+            )
         ui.onNodeWithContentDescription("Settings").assertIsDisplayed()
 
         // Tap Maps while on normal map opens Map layers popover
@@ -596,14 +624,16 @@ class MapChromeTest {
                 ui.onNodeWithText("Events and places").fetchSemanticsNode().config,
         )
         assertTrue(
-            SemanticsProperties.HideFromAccessibility in
-                ui.onNodeWithText("Views").fetchSemanticsNode().config,
+            SemanticsProperties.HideFromAccessibility in ui.onNodeWithText("Views").fetchSemanticsNode().config,
         )
-        val unhiddenButtons = ui.onAllNodes(
-            hasClickAction() and SemanticsMatcher("visible to accessibility") {
-                SemanticsProperties.HideFromAccessibility !in it.config
-            },
-        ).fetchSemanticsNodes()
+        val unhiddenButtons =
+            ui.onAllNodes(
+                    hasClickAction() and
+                        SemanticsMatcher("visible to accessibility") {
+                            SemanticsProperties.HideFromAccessibility !in it.config
+                        },
+                )
+                .fetchSemanticsNodes()
         assertEquals(7, unhiddenButtons.size) // More + Nearby + Saved + Events and places + Add-ons + Settings + Views
 
         val viewsFab = ui.onNodeWithContentDescription("Views")
@@ -662,18 +692,21 @@ class MapChromeTest {
         ui.onNodeWithContentDescription("More").performClick()
         val viewsBefore = ui.onNodeWithContentDescription("Views").fetchSemanticsNode().boundsInRoot
         assertNull(
-            ui.onNodeWithContentDescription("Saved").fetchSemanticsNode().config
+            ui.onNodeWithContentDescription("Saved")
+                .fetchSemanticsNode()
+                .config
                 .getOrNull(SemanticsProperties.StateDescription),
         )
 
         ui.runOnIdle {
             repeat(9) { i ->
-                val stop = Place.newBuilder()
-                    .setName("Favourite $i")
-                    .setId("st:fav:$i")
-                    .setPos(coord(46.90 + i * 0.01, 7.40 + i * 0.01))
-                    .setKind(PlaceKind.PLACE_KIND_STATION)
-                    .build()
+                val stop =
+                    Place.newBuilder()
+                        .setName("Favourite $i")
+                        .setId("st:fav:$i")
+                        .setPos(coord(46.90 + i * 0.01, 7.40 + i * 0.01))
+                        .setKind(PlaceKind.PLACE_KIND_STATION)
+                        .build()
                 assertTrue(model.library.savePlace(stop, "fav"))
             }
         }
@@ -681,7 +714,9 @@ class MapChromeTest {
 
         assertEquals(
             "Saved places: 9",
-            ui.onNodeWithContentDescription("Saved").fetchSemanticsNode().config
+            ui.onNodeWithContentDescription("Saved")
+                .fetchSemanticsNode()
+                .config
                 .getOrNull(SemanticsProperties.StateDescription),
         )
         val viewsAfter = ui.onNodeWithContentDescription("Views").fetchSemanticsNode().boundsInRoot
@@ -731,11 +766,12 @@ class MapChromeTest {
     @Test
     fun dayAndNightGlassChromePalettesClearContrastAcrossDarkBusyAndBrightMaps() {
         fun glassSurface(mapHex: Int, kind: GlassKind, light: Boolean): Color {
-            val linear = floatArrayOf(
-                GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
-                GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
-                GlassOptics.toLinear((mapHex and 0xFF) / 255f),
-            )
+            val linear =
+                floatArrayOf(
+                    GlassOptics.toLinear(((mapHex shr 16) and 0xFF) / 255f),
+                    GlassOptics.toLinear(((mapHex shr 8) and 0xFF) / 255f),
+                    GlassOptics.toLinear((mapHex and 0xFF) / 255f),
+                )
             val out = FloatArray(3)
             GlassOptics.interiorSrgb(linear, GlassMaterial.of(kind, GlassStyle.LIVE.copy(light = light)), out)
             return Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
@@ -763,17 +799,33 @@ class MapChromeTest {
         assertEquals(Color(0xFFF2F3F5), darkDefault.pinFromStroke)
         assertEquals(Color(0xFFF2F3F5), darkDefault.pinFromDot)
 
-        val mapTiles = intArrayOf(
-            0x000000, 0x141820, 0x0B3B17, 0x0B2D5C, 0x4A0D12,
-            0x7F7F7F, 0xFFE9A6, 0xD8EDC9, 0xF2EFE9, 0xFFFFFF,
-        )
+        val mapTiles =
+            intArrayOf(
+                0x000000,
+                0x141820,
+                0x0B3B17,
+                0x0B2D5C,
+                0x4A0D12,
+                0x7F7F7F,
+                0xFFE9A6,
+                0xD8EDC9,
+                0xF2EFE9,
+                0xFFFFFF,
+            )
         val lightSwitch = liquidGlassSwitchColors(lightGlass, light = true)
         val darkSwitch = liquidGlassSwitchColors(darkDefault, light = false)
 
         for (kind in listOf(GlassKind.BAR, GlassKind.CARD)) {
             for (tile in mapTiles) {
                 val lBg = glassSurface(tile, kind, light = true)
-                for (ink in listOf(lightGlass.barText, lightGlass.icon, lightGlass.barSecondary, lightGlass.accentInk, lightGlass.alert)) {
+                for (ink in
+                    listOf(
+                        lightGlass.barText,
+                        lightGlass.icon,
+                        lightGlass.barSecondary,
+                        lightGlass.accentInk,
+                        lightGlass.alert,
+                    )) {
                     assertTrue(
                         "light $kind tile=#%06X ink=$ink cr=${chromeContrastRatio(ink, lBg)}".format(tile),
                         chromeContrastRatio(ink, lBg) >= 4.5f,
@@ -785,7 +837,15 @@ class MapChromeTest {
                     assertTrue(chromeContrastRatio(ink, lRowBg) >= 4.5f)
                     assertTrue(chromeContrastRatio(ink, lPressedBg) >= 4.5f)
                 }
-                for (ctrl in listOf(lightGlass.you, lightGlass.northRed, lightGlass.clearBg, lightGlass.navy, lightGlass.pinToFill, lightGlass.pinFromStroke)) {
+                for (ctrl in
+                    listOf(
+                        lightGlass.you,
+                        lightGlass.northRed,
+                        lightGlass.clearBg,
+                        lightGlass.navy,
+                        lightGlass.pinToFill,
+                        lightGlass.pinFromStroke,
+                    )) {
                     assertTrue(
                         "light $kind tile=#%06X ctrl=$ctrl cr=${chromeContrastRatio(ctrl, lBg)}".format(tile),
                         chromeContrastRatio(ctrl, lBg) >= 3.0f,
@@ -809,13 +869,22 @@ class MapChromeTest {
                 assertTrue(chromeContrastRatio(lightSwitch.onTrack, lBg) >= 3.0f)
 
                 val dBg = glassSurface(tile, kind, light = false)
-                for (ink in listOf(darkDefault.barText, darkDefault.icon, darkDefault.barSecondary, darkDefault.accentInk)) {
+                for (ink in
+                    listOf(darkDefault.barText, darkDefault.icon, darkDefault.barSecondary, darkDefault.accentInk)) {
                     assertTrue(
                         "dark $kind tile=#%06X ink=$ink cr=${chromeContrastRatio(ink, dBg)}".format(tile),
                         chromeContrastRatio(ink, dBg) >= 4.5f,
                     )
                 }
-                for (ctrl in listOf(darkDefault.alert, darkDefault.clearBg, darkDefault.you, darkDefault.northRed, darkDefault.pinToFill, darkDefault.pinFromStroke)) {
+                for (ctrl in
+                    listOf(
+                        darkDefault.alert,
+                        darkDefault.clearBg,
+                        darkDefault.you,
+                        darkDefault.northRed,
+                        darkDefault.pinToFill,
+                        darkDefault.pinFromStroke,
+                    )) {
                     assertTrue(
                         "dark $kind tile=#%06X ctrl=$ctrl cr=${chromeContrastRatio(ctrl, dBg)}".format(tile),
                         chromeContrastRatio(ctrl, dBg) >= 3.0f,
@@ -965,7 +1034,8 @@ class MapChromeTest {
         popoverRow("Toilets").performScrollTo().assertIsSelected()
         sheetRow("Toilets").assertIsOn()
 
-        // Rapid sequence inside MapTopicsPopover updates shared state & Places sheet immediately without closing popover.
+        // Rapid sequence inside MapTopicsPopover updates shared state & Places sheet immediately without closing
+        // popover.
         popoverRow("Toilets").performClick()
         popoverRow("Toilets").performClick()
         popoverRow("Toilets").performClick()
@@ -1015,22 +1085,32 @@ class MapChromeTest {
         ui.waitForIdle()
 
         ui.onNodeWithContentDescription("More").performClick()
-        val expected = listOf(
-            "Nearby departures" to "Nearby departures",
-            "Saved" to "Saved",
-            "Events and places" to "Show events and places",
-            "Add-ons" to "Add-ons",
-            "Settings" to "Settings",
-            "Views" to "Views",
-        )
+        val expected =
+            listOf(
+                "Nearby departures" to "Nearby departures",
+                "Saved" to "Saved",
+                "Events and places" to "Show events and places",
+                "Add-ons" to "Add-ons",
+                "Settings" to "Settings",
+                "Views" to "Views",
+            )
         var prevTop = Float.NEGATIVE_INFINITY
         for ((label, fabDesc) in expected) {
             val pill = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
             val fab = ui.onNodeWithContentDescription(fabDesc).assertIsDisplayed().fetchSemanticsNode()
-            assertTrue("$label pill must stay within 360dp viewport (${pill.boundsInRoot})", pill.boundsInRoot.left >= -0.5f && pill.boundsInRoot.right <= 360.5f)
-            assertTrue("$fabDesc FAB must stay within 360dp viewport (${fab.boundsInRoot})", fab.boundsInRoot.left >= -0.5f && fab.boundsInRoot.right <= 360.5f)
+            assertTrue(
+                "$label pill must stay within 360dp viewport (${pill.boundsInRoot})",
+                pill.boundsInRoot.left >= -0.5f && pill.boundsInRoot.right <= 360.5f,
+            )
+            assertTrue(
+                "$fabDesc FAB must stay within 360dp viewport (${fab.boundsInRoot})",
+                fab.boundsInRoot.left >= -0.5f && fab.boundsInRoot.right <= 360.5f,
+            )
             assertTrue("$label pill must not overlap its FAB", pill.boundsInRoot.right <= fab.boundsInRoot.left + 1f)
-            assertTrue("$label pill must stay hidden from TalkBack", SemanticsProperties.HideFromAccessibility in pill.config)
+            assertTrue(
+                "$label pill must stay hidden from TalkBack",
+                SemanticsProperties.HideFromAccessibility in pill.config,
+            )
             assertTrue("$fabDesc must follow previous menu slot vertically", fab.boundsInRoot.top > prevTop)
             prevTop = fab.boundsInRoot.top
         }
@@ -1062,18 +1142,22 @@ class MapChromeTest {
         assertTrue("More FAB must stay within 320dp viewport ($more)", more.left >= -0.5f && more.right <= 320.5f)
 
         ui.onNodeWithContentDescription("More").performClick()
-        val orderedLabels = listOf(
-            "Nearby departures",
-            "Saved",
-            "Events and places",
-            "Add-ons",
-            "Settings",
-            "Views",
-        )
+        val orderedLabels =
+            listOf(
+                "Nearby departures",
+                "Saved",
+                "Events and places",
+                "Add-ons",
+                "Settings",
+                "Views",
+            )
         var prevTop = Float.NEGATIVE_INFINITY
         for (label in orderedLabels) {
             val bounds = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("$label must stay within 320dp viewport ($bounds)", bounds.left >= -0.5f && bounds.right <= 320.5f)
+            assertTrue(
+                "$label must stay within 320dp viewport ($bounds)",
+                bounds.left >= -0.5f && bounds.right <= 320.5f,
+            )
             assertTrue("$label touch target must be >= 48dp ($bounds)", bounds.height >= 47.5f)
             assertTrue("$label must preserve menu order ($bounds vs prevTop=$prevTop)", bounds.top > prevTop)
             prevTop = bounds.top
@@ -1088,8 +1172,12 @@ class MapChromeTest {
         ui.onNodeWithContentDescription("More").performClick()
         ui.onNodeWithText("Views").performScrollTo().performClick()
         for (choice in listOf("Normal", "Satellite", "3D terrain")) {
-            val bounds = ui.onNodeWithText(choice).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            assertTrue("$choice must stay within 320dp viewport ($bounds)", bounds.left >= -0.5f && bounds.right <= 320.5f)
+            val bounds =
+                ui.onNodeWithText(choice).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$choice must stay within 320dp viewport ($bounds)",
+                bounds.left >= -0.5f && bounds.right <= 320.5f,
+            )
         }
         ui.onNodeWithText("Satellite").performScrollTo().performClick()
         ui.runOnIdle { assertTrue(model.satellite) }
@@ -1101,11 +1189,12 @@ class MapChromeTest {
         for (height in listOf(412.dp, 640.dp, 780.dp, 892.dp, 1024.dp)) {
             for (glass in listOf(false, true)) {
                 for (cue in listOf(false, true)) {
-                    val listHeight = topicsPopoverMaxListHeight(
-                        screenHeight = height,
-                        liquidGlass = glass,
-                        reserveScrollCue = cue,
-                    )
+                    val listHeight =
+                        topicsPopoverMaxListHeight(
+                            screenHeight = height,
+                            liquidGlass = glass,
+                            reserveScrollCue = cue,
+                        )
                     assertEquals(
                         "List height $listHeight for screen=$height glass=$glass cue=$cue must be a whole multiple of ${TOPIC_ROW_MIN_HEIGHT}",
                         0f,
@@ -1159,14 +1248,22 @@ class MapChromeTest {
         }
         ui.waitForIdle()
 
-        val popoverBounds = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val popoverBounds =
+            ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val listBounds = ui.onNodeWithTag(TOPICS_LIST_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val cueNode = ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val cueNode =
+            ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
         val cueBounds = cueNode.boundsInRoot
 
         assertEquals("Expected exact 7 whole 50dp rows in scrollable list", 350f, listBounds.height, 1.5f)
-        assertTrue("Scroll cue must sit below list (${cueBounds.top} >= ${listBounds.bottom})", cueBounds.top >= listBounds.bottom - 1f)
-        assertTrue("Scroll cue must stay inside popover (${cueBounds.bottom} <= ${popoverBounds.bottom})", cueBounds.bottom <= popoverBounds.bottom + 1f)
+        assertTrue(
+            "Scroll cue must sit below list (${cueBounds.top} >= ${listBounds.bottom})",
+            cueBounds.top >= listBounds.bottom - 1f,
+        )
+        assertTrue(
+            "Scroll cue must stay inside popover (${cueBounds.bottom} <= ${popoverBounds.bottom})",
+            cueBounds.bottom <= popoverBounds.bottom + 1f,
+        )
         assertFalse("Decorative scroll cue must not expose a click action", SemanticsActions.OnClick in cueNode.config)
 
         val seventhRowBounds = ui.onNodeWithText("Drinking water").assertIsDisplayed().fetchSemanticsNode().boundsInRoot

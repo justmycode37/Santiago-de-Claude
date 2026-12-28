@@ -12,9 +12,11 @@ nonisolated enum MapButtons: CaseIterable {
     ///   - room: how high the map is seen there, in points; nil: nothing is in the way
     ///   - hasLevels: the map is at a station with several levels
     static func shown(room: CGFloat?, isTurned: Bool, hasLevels: Bool = false) -> [MapButtons] {
-        var all: [MapButtons] = (isTurned ? [.locate, .layers, .compass] : [.locate, .layers]) + (hasLevels ? [.levels] : [])
+        var all: [MapButtons] = (isTurned ? [.locate, .layers, .compass] : [.locate, .layers]) +
+            (hasLevels ? [.levels] : [])
         guard let room else { return all }
-        for least in [MapButtons.layers, .compass, .levels, .locate] where CGFloat(all.count) * (size + gap) - gap > room { all.removeAll { $0 == least } }
+        for least in [MapButtons.layers, .compass, .levels, .locate]
+            where CGFloat(all.count) * (size + gap) - gap > room { all.removeAll { $0 == least } }
         return all
     }
 }

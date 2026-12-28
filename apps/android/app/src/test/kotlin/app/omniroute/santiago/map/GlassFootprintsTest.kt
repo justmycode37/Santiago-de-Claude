@@ -6,6 +6,13 @@ import app.omniroute.santiago.terrain.BuildingCellData
 import app.omniroute.santiago.terrain.BuildingDataset
 import app.omniroute.santiago.terrain.CellBuildings
 import app.omniroute.santiago.terrain.WorldFrame
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,13 +27,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.GZIPInputStream
 
 class GlassFootprintsTest {
     private val bernLon = 7.4391
@@ -35,36 +35,46 @@ class GlassFootprintsTest {
     private val worldFrame = WorldFrame(46.8, 8.23)
     private val bernOrigin = CityOrigin(bernLon, bernLat)
 
-    private val sb3Dataset = BuildingDataset(
-        name = "sb3_0",
-        base = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/r/sb3_0/",
-        region = doubleArrayOf(0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662),
-        level = 11,
-    )
+    private val sb3Dataset =
+        BuildingDataset(
+            name = "sb3_0",
+            base = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/r/sb3_0/",
+            region = doubleArrayOf(0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662),
+            level = 11,
+        )
 
-    private fun wx(x: Double, origin: CityOrigin = bernOrigin) =
-        worldFrame.x(origin.longitude) + x * origin.stretch
+    private fun wx(x: Double, origin: CityOrigin = bernOrigin) = worldFrame.x(origin.longitude) + x * origin.stretch
 
-    private fun wy(y: Double, origin: CityOrigin = bernOrigin) =
-        worldFrame.y(origin.latitude) + y * origin.stretch
+    private fun wy(y: Double, origin: CityOrigin = bernOrigin) = worldFrame.y(origin.latitude) + y * origin.stretch
 
-    private fun rect(x0: Double, y0: Double, x1: Double, y1: Double, z: Double): List<StationPoint> = listOf(
-        StationPoint(x0, y0, z),
-        StationPoint(x1, y0, z),
-        StationPoint(x1, y1, z),
-        StationPoint(x0, y1, z),
-    )
+    private fun rect(x0: Double, y0: Double, x1: Double, y1: Double, z: Double): List<StationPoint> =
+        listOf(
+            StationPoint(x0, y0, z),
+            StationPoint(x1, y0, z),
+            StationPoint(x1, y1, z),
+            StationPoint(x0, y1, z),
+        )
 
     private fun box(
-        x0: Double, y0: Double, x1: Double, y1: Double,
-        foot: Double, roof: Double, base: Int,
+        x0: Double,
+        y0: Double,
+        x1: Double,
+        y1: Double,
+        foot: Double,
+        roof: Double,
+        base: Int,
     ): Pair<List<DoubleArray>, IntArray> {
-        val pts = listOf(
-            doubleArrayOf(x0, y0, foot), doubleArrayOf(x1, y0, foot),
-            doubleArrayOf(x1, y1, foot), doubleArrayOf(x0, y1, foot),
-            doubleArrayOf(x0, y0, roof), doubleArrayOf(x1, y0, roof),
-            doubleArrayOf(x1, y1, roof), doubleArrayOf(x0, y1, roof),
-        )
+        val pts =
+            listOf(
+                doubleArrayOf(x0, y0, foot),
+                doubleArrayOf(x1, y0, foot),
+                doubleArrayOf(x1, y1, foot),
+                doubleArrayOf(x0, y1, foot),
+                doubleArrayOf(x0, y0, roof),
+                doubleArrayOf(x1, y0, roof),
+                doubleArrayOf(x1, y1, roof),
+                doubleArrayOf(x0, y1, roof),
+            )
         val t = ArrayList<Int>(36)
         for (s in 0 until 4) {
             val a = s
@@ -108,7 +118,8 @@ class GlassFootprintsTest {
         return null
     }
 
-    @Test fun floorPlatesUseActualMercatorXyzAndKeepCourtyardHolesAndUndergroundClear() {
+    @Test
+    fun floorPlatesUseActualMercatorXyzAndKeepCourtyardHolesAndUndergroundClear() {
         val builder = StationMeshBuilder("bern-synthetic", bernFrame)
         // Underground passageway slab extending south under city blocks: must never hide surface buildings.
         builder.plate(-5.5, listOf(rect(-80.0, -100.0, 80.0, -40.0, -5.5)))
@@ -130,18 +141,20 @@ class GlassFootprintsTest {
         val (p1, t1) = box(-10.0, 50.0, 10.0, 70.0, 540.0, 555.0, p0.size)
         // Piece 2: opaque city block standing above the z = -5.5 underground slab -> kept.
         val (p2, t2) = box(-30.0, -90.0, 30.0, -55.0, 540.0, 560.0, p0.size + p1.size)
-        // Piece 3: neighbor just 3 m east of the 50 m terrace edge (a sec(46.95°) ≈ 1.465x bug would swallow x=53..70) -> kept.
+        // Piece 3: neighbor just 3 m east of the 50 m terrace edge (a sec(46.95°) ≈ 1.465x bug would swallow x=53..70)
+        // -> kept.
         val (p3, t3) = box(53.0, 30.0, 70.0, 90.0, 540.0, 556.0, p0.size + p1.size + p2.size)
 
         val allPts = p0 + p1 + p2 + p3
-        val pieceOf = IntArray(allPts.size) { i ->
-            when {
-                i < p0.size -> 0
-                i < p0.size + p1.size -> 1
-                i < p0.size + p1.size + p2.size -> 2
-                else -> 3
+        val pieceOf =
+            IntArray(allPts.size) { i ->
+                when {
+                    i < p0.size -> 0
+                    i < p0.size + p1.size -> 1
+                    i < p0.size + p1.size + p2.size -> 2
+                    else -> 3
+                }
             }
-        }
         val cell = buildCell(allPts, t0 + t1 + t2 + t3, pieceOf)
         val mesh = DetailedMesher.build("bern-cell", bernLon, bernLat, cell, worldFrame, footprints)
         assertNotNull(mesh)
@@ -154,77 +167,104 @@ class GlassFootprintsTest {
         assertEquals(90.0, mesh.maxY, 0.03)
 
         // Verify actual vertex xyz z-elevation and index bounds are checked even if FloorPlate.z claims > 0.
-        val bogusVertices = floatArrayOf(
-            0f, 0f, -4f,
-            20f, 0f, -4f,
-            20f, 20f, -4f,
-            0f, 20f, -4f,
-        )
-        val bogus = StationMesh(
-            key = "bogus",
-            frame = bernFrame,
-            vertices = bogusVertices,
-            triangles = IntArray(0),
-            shades = IntArray(0),
-            outlines = IntArray(0),
-            creases = IntArray(0),
-            plates = listOf(
-                FloorPlate(8.0, listOf(intArrayOf(0, 1, 2, 3))),
-                FloorPlate(8.0, listOf(intArrayOf(0, 1, 99))),
-            ),
-            links = IntArray(0),
-            walls = IntArray(0),
-            roofSamples = emptyList(),
-            credits = emptyList(),
-            profile = null,
-        )
+        val bogusVertices =
+            floatArrayOf(
+                0f,
+                0f,
+                -4f,
+                20f,
+                0f,
+                -4f,
+                20f,
+                20f,
+                -4f,
+                0f,
+                20f,
+                -4f,
+            )
+        val bogus =
+            StationMesh(
+                key = "bogus",
+                frame = bernFrame,
+                vertices = bogusVertices,
+                triangles = IntArray(0),
+                shades = IntArray(0),
+                outlines = IntArray(0),
+                creases = IntArray(0),
+                plates =
+                    listOf(
+                        FloorPlate(8.0, listOf(intArrayOf(0, 1, 2, 3))),
+                        FloorPlate(8.0, listOf(intArrayOf(0, 1, 99))),
+                    ),
+                links = IntArray(0),
+                walls = IntArray(0),
+                roofSamples = emptyList(),
+                credits = emptyList(),
+                profile = null,
+            )
         assertTrue(GlassFootprints.of(listOf(bogus)).isEmpty)
     }
 
-    @Test fun syntheticSharedRoofHidesAllStationWingsAndSplitsWeldedPartyWallNeighbor() {
+    @Test
+    fun syntheticSharedRoofHidesAllStationWingsAndSplitsWeldedPartyWallNeighbor() {
         // Part A: One StationMesh exterior roof covering multiple wings (flat L-roof + sloped gable wing),
         // disconnected rooftop penthouse & vertical curtain-wall pieces, plus a 0 m wall-adjacent city block.
         val builder = StationMeshBuilder("multi-wing", bernFrame)
-        val lPts = listOf(
-            StationPoint(-60.0, 0.0, 14.0),
-            StationPoint(60.0, 0.0, 14.0),
-            StationPoint(60.0, 90.0, 14.0),
-            StationPoint(30.0, 90.0, 14.0),
-            StationPoint(30.0, 30.0, 14.0),
-            StationPoint(-60.0, 30.0, 14.0),
-        )
-        val lTris = intArrayOf(
-            0, 1, 4,
-            0, 4, 5,
-            4, 1, 2,
-            4, 2, 3,
-        )
+        val lPts =
+            listOf(
+                StationPoint(-60.0, 0.0, 14.0),
+                StationPoint(60.0, 0.0, 14.0),
+                StationPoint(60.0, 90.0, 14.0),
+                StationPoint(30.0, 90.0, 14.0),
+                StationPoint(30.0, 30.0, 14.0),
+                StationPoint(-60.0, 30.0, 14.0),
+            )
+        val lTris =
+            intArrayOf(
+                0,
+                1,
+                4,
+                0,
+                4,
+                5,
+                4,
+                1,
+                2,
+                4,
+                2,
+                3,
+            )
         builder.exterior(lPts, lTris)
 
         // Sloped gable roof wing over [-60..-30] × [30..70], eave z = 10 -> ridge z = 22 (~50° pitch).
-        val gablePts = listOf(
-            StationPoint(-60.0, 30.0, 10.0),
-            StationPoint(-45.0, 30.0, 22.0),
-            StationPoint(-30.0, 30.0, 10.0),
-            StationPoint(-60.0, 70.0, 10.0),
-            StationPoint(-45.0, 70.0, 22.0),
-            StationPoint(-30.0, 70.0, 10.0),
-        )
+        val gablePts =
+            listOf(
+                StationPoint(-60.0, 30.0, 10.0),
+                StationPoint(-45.0, 30.0, 22.0),
+                StationPoint(-30.0, 30.0, 10.0),
+                StationPoint(-60.0, 70.0, 10.0),
+                StationPoint(-45.0, 70.0, 22.0),
+                StationPoint(-30.0, 70.0, 10.0),
+            )
         builder.exterior(gablePts, intArrayOf(0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4))
         val footprints = GlassFootprints.of(listOf(builder.finish(emptyList())!!))
 
         val (w0, t0) = box(-55.0, 4.0, -10.0, 26.0, 500.0, 514.0, 0)
         var base = w0.size
-        val (w1, t1) = box(34.0, 35.0, 56.0, 85.0, 500.0, 520.0, base); base += w1.size
-        val (w2, t2) = box(-56.0, 34.0, -34.0, 66.0, 500.0, 516.0, base); base += w2.size
-        val (pent, tPent) = box(38.0, 50.0, 52.0, 70.0, 520.0, 527.0, base); base += pent.size
+        val (w1, t1) = box(34.0, 35.0, 56.0, 85.0, 500.0, 520.0, base)
+        base += w1.size
+        val (w2, t2) = box(-56.0, 34.0, -34.0, 66.0, 500.0, 516.0, base)
+        base += w2.size
+        val (pent, tPent) = box(38.0, 50.0, 52.0, 70.0, 520.0, 527.0, base)
+        base += pent.size
         // Disconnected vertical curtain-wall piece inside the hall (roofArea == 0).
-        val wallPts = listOf(
-            doubleArrayOf(0.0, 6.0, 500.0),
-            doubleArrayOf(0.0, 24.0, 500.0),
-            doubleArrayOf(0.0, 24.0, 514.0),
-            doubleArrayOf(0.0, 6.0, 514.0),
-        )
+        val wallPts =
+            listOf(
+                doubleArrayOf(0.0, 6.0, 500.0),
+                doubleArrayOf(0.0, 24.0, 500.0),
+                doubleArrayOf(0.0, 24.0, 514.0),
+                doubleArrayOf(0.0, 6.0, 514.0),
+            )
         val tWall = intArrayOf(base, base + 1, base + 2, base, base + 2, base + 3)
         base += wallPts.size
         // Adjacent city building touching the exact y = 0.0 station wall with 0 m gap.
@@ -238,7 +278,8 @@ class GlassFootprintsTest {
             repeat(sizes[p]) { pieceOf[cursor++] = p }
         }
         val multiCell = buildCell(allPts, t0 + t1 + t2 + tPent + tWall + tAdj, pieceOf)
-        val multiMesh = DetailedMesher.build("shared-station-roof", bernLon, bernLat, multiCell, worldFrame, footprints)!!
+        val multiMesh =
+            DetailedMesher.build("shared-station-roof", bernLon, bernLat, multiCell, worldFrame, footprints)!!
         assertEquals(5, multiMesh.hiddenPieces)
         assertEquals(10, multiMesh.triangles)
         assertEquals(-24.0, multiMesh.minY, 0.03)
@@ -266,14 +307,23 @@ class GlassFootprintsTest {
         assertEquals(10, splitMesh.triangles) // 8 neighbor walls (including 0..14 m party wall at x=0) + 2 roof tris
 
         // Removing glass restores the full welded block (both wings: 20 non-floor triangles, 24 m top).
-        val restored = DetailedMesher.build("welded-shared-roof", bernLon, bernLat, weldedCell, worldFrame, GlassFootprints.EMPTY)!!
+        val restored =
+            DetailedMesher.build(
+                "welded-shared-roof",
+                bernLon,
+                bernLat,
+                weldedCell,
+                worldFrame,
+                GlassFootprints.EMPTY,
+            )!!
         assertEquals(0, restored.hiddenPieces)
         assertEquals(20, restored.triangles)
         assertEquals(-24.0, restored.minX, 0.03)
         assertEquals(24.0, restored.top, 0.03)
     }
 
-    @Test fun removedGlassRestoresHiddenBuildingsCancelsObsoleteJobsAndBoundsMemory() {
+    @Test
+    fun removedGlassRestoresHiddenBuildingsCancelsObsoleteJobsAndBoundsMemory() {
         val stationBuilder = StationMeshBuilder("toggle-station", bernFrame)
         stationBuilder.exterior(rect(-40.0, -40.0, 40.0, 40.0, 16.0), intArrayOf(0, 1, 2, 0, 2, 3))
         val glassFp = GlassFootprints.of(listOf(stationBuilder.finish(emptyList())!!))
@@ -306,16 +356,17 @@ class GlassFootprintsTest {
         val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val buildCounts = HashMap<String, Int>()
         val renders = AtomicInteger()
-        val cache = CityMeshCache(
-            frame = worldFrame,
-            buildScope = syncScope,
-            requestRender = { renders.incrementAndGet() },
-            onOutOfMemory = {},
-            buildMesh = { key, lon, lat, b, f, fp, check ->
-                buildCounts[key] = (buildCounts[key] ?: 0) + 1
-                DetailedMesher.build(key, lon, lat, b, f, fp, check)
-            },
-        )
+        val cache =
+            CityMeshCache(
+                frame = worldFrame,
+                buildScope = syncScope,
+                requestRender = { renders.incrementAndGet() },
+                onOutOfMemory = {},
+                buildMesh = { key, lon, lat, b, f, fp, check ->
+                    buildCounts[key] = (buildCounts[key] ?: 0) + 1
+                    DetailedMesher.build(key, lon, lat, b, f, fp, check)
+                },
+            )
         val cells = listOf(dataFull, dataSplit, dataFar)
         val snapOn = GlassSnapshot(1, glassFp)
         cache.update(cells, snapOn, low = false, frameNo = 1L)
@@ -327,10 +378,14 @@ class GlassFootprintsTest {
         assertEquals(10, farMeshInitial.triangles)
         assertEquals(1, buildCounts[cellFar.key])
 
-        // Remove glass (switching 3D stations off): restores hidden buildings from cached CellBuildings without re-decoding,
+        // Remove glass (switching 3D stations off): restores hidden buildings from cached CellBuildings without
+        // re-decoding,
         // and leaves distant cells untouched.
         val snapOff = GlassSnapshot(2, GlassFootprints.EMPTY)
-        assertTrue("Replacing split mesh should signal orphan cleanup", cache.update(cells, snapOff, low = false, frameNo = 2L))
+        assertTrue(
+            "Replacing split mesh should signal orphan cleanup",
+            cache.update(cells, snapOff, low = false, frameNo = 2L),
+        )
         assertNotNull("100%-glassed cell must restore when glass is removed", cache[cell1.key])
         assertFalse(cache.isHiddenOnly(cell1.key))
         assertEquals(10, cache[cell1.key]!!.triangles)
@@ -355,13 +410,16 @@ class GlassFootprintsTest {
             val d = BuildingCellData(c, buildCell(farPts, farTris, origin = oc))
             cache.update(listOf(d), snapOff, low = true, frameNo = 10L + i) { evicted.add(it) }
         }
-        assertTrue("Expected cache <= ${CityMeshCache.MAX_CELLS_LOW}, got ${cache.cachedCount}",
-            cache.cachedCount <= CityMeshCache.MAX_CELLS_LOW)
+        assertTrue(
+            "Expected cache <= ${CityMeshCache.MAX_CELLS_LOW}, got ${cache.cachedCount}",
+            cache.cachedCount <= CityMeshCache.MAX_CELLS_LOW,
+        )
         assertTrue(evicted.isNotEmpty())
         cache.release()
         syncScope.cancel()
 
-        // 2. Concurrent worker cancellation: obsolete job cancelled immediately when glass is removed, panned away, or 3D turned off.
+        // 2. Concurrent worker cancellation: obsolete job cancelled immediately when glass is removed, panned away, or
+        // 3D turned off.
         val executor = Executors.newSingleThreadExecutor()
         val workerScope = CoroutineScope(SupervisorJob() + executor.asCoroutineDispatcher())
         try {
@@ -371,25 +429,26 @@ class GlassFootprintsTest {
             val firstCancelled = AtomicBoolean(false)
             val restoredDone = CountDownLatch(1)
 
-            val asyncCache = CityMeshCache(
-                frame = worldFrame,
-                buildScope = workerScope,
-                requestRender = { restoredDone.countDown() },
-                onOutOfMemory = {},
-                buildMesh = { key, lon, lat, b, f, fp, check ->
-                    if (blockFirst.compareAndSet(true, false)) {
-                        firstStarted.countDown()
-                        unblockFirst.await(3, TimeUnit.SECONDS)
-                        try {
-                            check()
-                        } catch (e: CancellationException) {
-                            firstCancelled.set(true)
-                            throw e
+            val asyncCache =
+                CityMeshCache(
+                    frame = worldFrame,
+                    buildScope = workerScope,
+                    requestRender = { restoredDone.countDown() },
+                    onOutOfMemory = {},
+                    buildMesh = { key, lon, lat, b, f, fp, check ->
+                        if (blockFirst.compareAndSet(true, false)) {
+                            firstStarted.countDown()
+                            unblockFirst.await(3, TimeUnit.SECONDS)
+                            try {
+                                check()
+                            } catch (e: CancellationException) {
+                                firstCancelled.set(true)
+                                throw e
+                            }
                         }
-                    }
-                    DetailedMesher.build(key, lon, lat, b, f, fp, check)
-                },
-            )
+                        DetailedMesher.build(key, lon, lat, b, f, fp, check)
+                    },
+                )
 
             // Start job 1 with glass ON, then remove glass while job 1 is in-flight.
             asyncCache.update(listOf(dataFull), GlassSnapshot(1, glassFp), low = false, frameNo = 1L)
@@ -410,27 +469,38 @@ class GlassFootprintsTest {
             val resumeDone = CountDownLatch(1)
             val phase = AtomicInteger(0)
 
-            val toggleCache = CityMeshCache(
-                frame = worldFrame,
-                buildScope = workerScope,
-                requestRender = { if (phase.get() == 2) resumeDone.countDown() },
-                onOutOfMemory = {},
-                buildMesh = { key, lon, lat, b, f, fp, check ->
-                    when (phase.get()) {
-                        0 -> {
-                            panStarted.countDown()
-                            panUnblock.await(3, TimeUnit.SECONDS)
-                            try { check() } catch (e: CancellationException) { panCancelled.set(true); throw e }
+            val toggleCache =
+                CityMeshCache(
+                    frame = worldFrame,
+                    buildScope = workerScope,
+                    requestRender = { if (phase.get() == 2) resumeDone.countDown() },
+                    onOutOfMemory = {},
+                    buildMesh = { key, lon, lat, b, f, fp, check ->
+                        when (phase.get()) {
+                            0 -> {
+                                panStarted.countDown()
+                                panUnblock.await(3, TimeUnit.SECONDS)
+                                try {
+                                    check()
+                                } catch (e: CancellationException) {
+                                    panCancelled.set(true)
+                                    throw e
+                                }
+                            }
+                            1 -> {
+                                idleStarted.countDown()
+                                idleUnblock.await(3, TimeUnit.SECONDS)
+                                try {
+                                    check()
+                                } catch (e: CancellationException) {
+                                    idleCancelled.set(true)
+                                    throw e
+                                }
+                            }
                         }
-                        1 -> {
-                            idleStarted.countDown()
-                            idleUnblock.await(3, TimeUnit.SECONDS)
-                            try { check() } catch (e: CancellationException) { idleCancelled.set(true); throw e }
-                        }
-                    }
-                    DetailedMesher.build(key, lon, lat, b, f, fp, check)
-                },
-            )
+                        DetailedMesher.build(key, lon, lat, b, f, fp, check)
+                    },
+                )
 
             toggleCache.update(listOf(dataSplit), snapOff, low = false, frameNo = 1L)
             assertTrue(panStarted.await(3, TimeUnit.SECONDS))
@@ -460,20 +530,25 @@ class GlassFootprintsTest {
         }
     }
 
-    @Test fun realBernAndZurichAssetsHideStationBuildingsAndKeepAdjacentCityBlocks() {
-        val dir = listOf("build/santiagoAssets/public", "apps/android/app/build/santiagoAssets/public", "apps/web/dist")
-            .mapNotNull(::repoFile)
-            .firstOrNull { File(it, "stations3d/exterior/index.json").isFile }
+    @Test
+    fun realBernAndZurichAssetsHideStationBuildingsAndKeepAdjacentCityBlocks() {
+        val dir =
+            listOf("build/santiagoAssets/public", "apps/android/app/build/santiagoAssets/public", "apps/web/dist")
+                .mapNotNull(::repoFile)
+                .firstOrNull { File(it, "stations3d/exterior/index.json").isFile }
         assumeTrue("Station assets not generated locally", dir != null)
         val root = dir!!
         val entries = root.listFiles()!!
         val pack = entries.single { it.name.startsWith("platforms-") && it.extension == "bin" }
         val platforms = GZIPInputStream(pack.inputStream()).use { Platforms.decode(it.readBytes()) }
-        val assets = StationAssets(
-            platforms,
-            File(root, "stations3d").list()!!.first { it.startsWith("layouts-") },
-            "station-ghosts",
-        ) { name -> File(root, name).readText() }
+        val assets =
+            StationAssets(
+                platforms,
+                File(root, "stations3d").list()!!.first { it.startsWith("layouts-") },
+                "station-ghosts",
+            ) { name ->
+                File(root, name).readText()
+            }
 
         val bern = assets.load("bern")!!
         val bernFp = GlassFootprints.of(listOf(bern))
@@ -482,7 +557,8 @@ class GlassFootprintsTest {
         fun bernAt(east: Double, north: Double) =
             bernFp.containsLonLat(bern.frame.longitude(east), bern.frame.latitude(north))
 
-        // Inside Bern glass station (main hall, Bollwerk tower, Grosse Schanze / University, PostAuto canopies, Welle7).
+        // Inside Bern glass station (main hall, Bollwerk tower, Grosse Schanze / University, PostAuto canopies,
+        // Welle7).
         assertTrue("Bern main hall", bernAt(65.0, 10.0))
         assertTrue("Bern Bollwerk wing", bernAt(80.0, 88.0))
         assertTrue("Bern west hall building", bernAt(-139.6, -25.0))
@@ -502,7 +578,11 @@ class GlassFootprintsTest {
             val oLat = (cell.south + cell.north) * 0.5
             val unmasked = DetailedMesher.build(cell.key, oLon, oLat, decoded, worldFrame, GlassFootprints.EMPTY)!!
             val masked = DetailedMesher.build(cell.key, oLon, oLat, decoded, worldFrame, bernFp)!!
-            assertEquals("Adjacent Bubenbergplatz/Burgerspital blocks must not be falsely cleared", 0, masked.hiddenPieces)
+            assertEquals(
+                "Adjacent Bubenbergplatz/Burgerspital blocks must not be falsely cleared",
+                0,
+                masked.hiddenPieces,
+            )
             assertEquals(unmasked.triangles, masked.triangles)
         }
 
@@ -516,8 +596,10 @@ class GlassFootprintsTest {
             val oLat = (cell.south + cell.north) * 0.5
             val unmasked = DetailedMesher.build(cell.key, oLon, oLat, decoded, worldFrame, GlassFootprints.EMPTY)!!
             val masked = DetailedMesher.build(cell.key, oLon, oLat, decoded, worldFrame, zurichFp)
-            assertTrue("Zürich HB main hall must be suppressed under glass",
-                masked == null || masked.triangles < unmasked.triangles / 4)
+            assertTrue(
+                "Zürich HB main hall must be suppressed under glass",
+                masked == null || masked.triangles < unmasked.triangles / 4,
+            )
             val restored = DetailedMesher.build(cell.key, oLon, oLat, decoded, worldFrame, GlassFootprints.EMPTY)!!
             assertEquals(unmasked.triangles, restored.triangles)
         }

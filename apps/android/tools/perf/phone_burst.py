@@ -9,6 +9,7 @@ prints a short summary, and writes a single .zip file to send back.
 Usage:
   python phone_burst.py [--serial SERIAL] [--out PATH.zip]
 """
+
 import argparse
 import datetime as dt
 import json
@@ -338,9 +339,7 @@ def parse_perfetto_query(qout: str) -> set[str]:
     return avail
 
 
-def probe_perfetto_profile(
-    adb: str, serial: str, skipped: list[str]
-) -> dict[str, Any]:
+def probe_perfetto_profile(adb: str, serial: str, skipped: list[str]) -> dict[str, Any]:
     """Query perfetto data sources and do a 500ms trial trace to fall back gracefully if a source is denied."""
     rc, qout, qerr = run_adb(adb, serial, "shell", "perfetto", "--query", timeout=20.0)
     if rc != 0 or not qout.strip():
@@ -361,9 +360,7 @@ def probe_perfetto_profile(
     ]
     probe_remote = "/data/misc/perfetto-traces/santiago-probe.pftrace"
     for prof in profiles:
-        cfg = build_perfetto_config(
-            500, avail, prof["power"], prof["cpu_freq"], prof["sched"]
-        )
+        cfg = build_perfetto_config(500, avail, prof["power"], prof["cpu_freq"], prof["sched"])
         rc2, out2, err2 = run_adb(
             adb,
             serial,
@@ -434,6 +431,7 @@ def run_burst(
     stop_refresh = threading.Event()
     refresh_thread: Optional[threading.Thread] = None
     if sample_refresh:
+
         def _refresh_loop() -> None:
             while not stop_refresh.is_set():
                 t_s = time.monotonic()
@@ -474,8 +472,7 @@ def run_burst(
                     skipped.append(f"{name} trace pull failed: {err_p.strip()[:100]}")
             else:
                 skipped.append(
-                    f"{name} perfetto failed (rc={p_perf.returncode}): "
-                    f"{perr.decode('utf-8', 'replace').strip()[:120]}"
+                    f"{name} perfetto failed (rc={p_perf.returncode}): {perr.decode('utf-8', 'replace').strip()[:120]}"
                 )
         except subprocess.TimeoutExpired:
             p_perf.kill()
@@ -493,7 +490,7 @@ def run_burst(
     if sample_refresh:
         raw_log = []
         for idx, s in enumerate(refresh_samples, 1):
-            raw_log.append(f"--- sample {idx} ts={s['ts']} hz={s['hz']} ---\n{s.get('raw','')}\n")
+            raw_log.append(f"--- sample {idx} ts={s['ts']} hz={s['hz']} ---\n{s.get('raw', '')}\n")
             for v in s.get("sf_votes", []):
                 if v not in sf_votes:
                     sf_votes.append(v)
@@ -518,7 +515,9 @@ def main() -> None:
     ap.add_argument("--serial", help="ADB device serial (optional if only one device is connected)")
     ap.add_argument("--out", help="Output .zip path (default: santiago-phone-burst-<timestamp>.zip)")
     ap.add_argument("--duration-scale", type=float, default=1.0, help="Scale burst durations (e.g. 0.5 for quick test)")
-    ap.add_argument("--skip-gestures", action="store_true", help="Skip adb shell input gestures (collect passive telemetry only)")
+    ap.add_argument(
+        "--skip-gestures", action="store_true", help="Skip adb shell input gestures (collect passive telemetry only)"
+    )
     args = ap.parse_args()
 
     adb = shutil.which("adb")
@@ -542,7 +541,9 @@ def main() -> None:
     try:
         # 1. Device & app metadata
         model = (safe_shell(adb, serial, "model", ["getprop", "ro.product.model"], skipped) or "unknown").strip()
-        rel = (safe_shell(adb, serial, "android-release", ["getprop", "ro.build.version.release"], skipped) or "?").strip()
+        rel = (
+            safe_shell(adb, serial, "android-release", ["getprop", "ro.build.version.release"], skipped) or "?"
+        ).strip()
         sdk = (safe_shell(adb, serial, "android-sdk", ["getprop", "ro.build.version.sdk"], skipped) or "?").strip()
         wm = safe_shell(adb, serial, "wm-size", ["wm", "size"], skipped)
         w, h = parse_wm_size(wm)
@@ -557,7 +558,9 @@ def main() -> None:
 
         if not args.skip_gestures:
             # Bring Santiago to foreground cleanly without clearing state
-            run_adb(adb, serial, "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1", timeout=15.0)
+            run_adb(
+                adb, serial, "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1", timeout=15.0
+            )
             time.sleep(2.5)
 
         perf_prof = probe_perfetto_profile(adb, serial, skipped)
@@ -566,7 +569,9 @@ def main() -> None:
         disp_before = safe_shell(adb, serial, "display-before", ["dumpsys", "display"], skipped)
         therm_before = safe_shell(adb, serial, "thermal-before", ["dumpsys", "thermalservice"], skipped)
         batt_before = safe_shell(adb, serial, "battery-before", ["dumpsys", "battery"], skipped)
-        bstat_before = safe_shell(adb, serial, "batterystats-before", ["dumpsys", "batterystats", PKG], skipped, timeout=45.0)
+        bstat_before = safe_shell(
+            adb, serial, "batterystats-before", ["dumpsys", "batterystats", PKG], skipped, timeout=45.0
+        )
         cpu_before = safe_shell(adb, serial, "cpuinfo-before", ["dumpsys", "cpuinfo"], skipped)
         run_adb(adb, serial, "shell", "dumpsys", "netstats", "--poll", timeout=15.0)
         net_before_raw = safe_shell(adb, serial, "netstats-before", ["dumpsys", "netstats", "detail"], skipped)
@@ -623,17 +628,61 @@ def main() -> None:
 
         # 3. Bursts (~1 min total capture time, well under 5 min end-to-end)
         bursts = [
-            run_burst("rest", int(15000 * scale), None, adb, serial, perf_prof, work_dir, skipped, args.skip_gestures, sample_refresh=True),
-            run_burst("map-pan", int(11000 * scale), g_map_pan, adb, serial, perf_prof, work_dir, skipped, args.skip_gestures, sample_refresh=True),
-            run_burst("search-open-back", int(12000 * scale), g_search, adb, serial, perf_prof, work_dir, skipped, args.skip_gestures),
-            run_burst("bar-settings", int(11000 * scale), g_bar_settings, adb, serial, perf_prof, work_dir, skipped, args.skip_gestures),
+            run_burst(
+                "rest",
+                int(15000 * scale),
+                None,
+                adb,
+                serial,
+                perf_prof,
+                work_dir,
+                skipped,
+                args.skip_gestures,
+                sample_refresh=True,
+            ),
+            run_burst(
+                "map-pan",
+                int(11000 * scale),
+                g_map_pan,
+                adb,
+                serial,
+                perf_prof,
+                work_dir,
+                skipped,
+                args.skip_gestures,
+                sample_refresh=True,
+            ),
+            run_burst(
+                "search-open-back",
+                int(12000 * scale),
+                g_search,
+                adb,
+                serial,
+                perf_prof,
+                work_dir,
+                skipped,
+                args.skip_gestures,
+            ),
+            run_burst(
+                "bar-settings",
+                int(11000 * scale),
+                g_bar_settings,
+                adb,
+                serial,
+                perf_prof,
+                work_dir,
+                skipped,
+                args.skip_gestures,
+            ),
         ]
 
         # 4. After snapshots
         disp_after = safe_shell(adb, serial, "display-after", ["dumpsys", "display"], skipped)
         therm_after = safe_shell(adb, serial, "thermal-after", ["dumpsys", "thermalservice"], skipped)
         batt_after = safe_shell(adb, serial, "battery-after", ["dumpsys", "battery"], skipped)
-        bstat_after = safe_shell(adb, serial, "batterystats-after", ["dumpsys", "batterystats", PKG], skipped, timeout=45.0)
+        bstat_after = safe_shell(
+            adb, serial, "batterystats-after", ["dumpsys", "batterystats", PKG], skipped, timeout=45.0
+        )
         cpu_after = safe_shell(adb, serial, "cpuinfo-after", ["dumpsys", "cpuinfo"], skipped)
         run_adb(adb, serial, "shell", "dumpsys", "netstats", "--poll", timeout=15.0)
         net_after_raw = safe_shell(adb, serial, "netstats-after", ["dumpsys", "netstats", "detail"], skipped)
@@ -706,7 +755,7 @@ def main() -> None:
             fr = str(fr_n) if fr_n is not None else "-"
             jk = f"{g['janky_frames']} ({g['janky_pct']:.1f}%)" if "janky_frames" in g else "-"
             pcts = (
-                f"{g.get('p50_ms','-')}/{g.get('p95_ms','-')}/{g.get('p99_ms','-')}"
+                f"{g.get('p50_ms', '-')}/{g.get('p95_ms', '-')}/{g.get('p99_ms', '-')}"
                 if fr_n and "p50_ms" in g
                 else "-"
             )
@@ -719,7 +768,7 @@ def main() -> None:
                 med = b.get("refresh_hz_median")
                 vals = b.get("refresh_hz_samples") or []
                 refresh_lines.append(f"  {b['name']:10s}: median={med} Hz  samples={vals}")
-                for v in (b.get("sf_votes") or []):
+                for v in b.get("sf_votes") or []:
                     refresh_lines.append(f"    SF vote: {v}")
         if refresh_lines:
             summary_lines += ["", "Active display refresh rate (~1 Hz samples):"] + refresh_lines

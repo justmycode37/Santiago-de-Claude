@@ -19,11 +19,17 @@ const table = JSON.parse(colors.slice(start, end).replace(/,(\s*})/g, '$1'));
 writeFileSync(join(out, 'journey-line-colors.json'), JSON.stringify(table));
 
 const shelter = readFileSync(join(root, 'data/stops/shelter.js'), 'utf8');
-const data = JSON.parse(shelter.slice(shelter.indexOf('{', shelter.indexOf('SHELTER_DATA')), shelter.lastIndexOf('}') + 1));
+const data = JSON.parse(
+  shelter.slice(shelter.indexOf('{', shelter.indexOf('SHELTER_DATA')), shelter.lastIndexOf('}') + 1),
+);
 writeFileSync(join(out, 'journey-shelter.json'), JSON.stringify(data));
 
 const index = readFileSync(join(root, 'data/stations3d', 'index.js'), 'utf8');
-const models = JSON.parse(index.slice(index.indexOf('{', index.indexOf('STATION3D_INDEX')), index.lastIndexOf('}') + 1));
+const models = JSON.parse(
+  index.slice(index.indexOf('{', index.indexOf('STATION3D_INDEX')), index.lastIndexOf('}') + 1),
+);
 writeFileSync(join(out, 'journey-station3d.json'), JSON.stringify(models));
 
-console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators, ${data.s.split(',').length + data.s.split(';').length - 1} boarding points (${data.date})`);
+console.log(
+  `${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators, ${data.s.split(',').length + data.s.split(';').length - 1} boarding points (${data.date})`,
+);
