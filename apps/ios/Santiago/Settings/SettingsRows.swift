@@ -137,6 +137,7 @@ struct SettingToggle: View {
 /// The walking speed as the web page's slider: five stops from Slow to Fast.
 struct SpeedSlider: View {
     @Binding var kmh: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var index: Int { PaceDecision.stopIndex(kmh) }
     private let stops = Settings.speedPresets
@@ -163,17 +164,29 @@ struct SpeedSlider: View {
             }
             .animation(.snappy(duration: 0.2), value: index)
             .accessibilityHidden(true)
-            Slider(value: stop, in: 0 ... Double(stops.count - 1), step: 1) {
-                Text("Walking speed")
-            } minimumValueLabel: {
-                Text("Slow").font(.caption).foregroundStyle(.secondary)
-            } maximumValueLabel: {
-                Text("Fast").font(.caption).foregroundStyle(.secondary)
-            } tick: { SliderTick($0) }
-                .tint(Palette.accent)
-                .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
+            // (with very large text its ends stand under it: beside it they would leave no way to go, and break)
+            let isLarge = typeSize.isAccessibilitySize
+            VStack(spacing: 4) {
+                Slider(value: stop, in: 0 ... Double(stops.count - 1), step: 1) {
+                    Text("Walking speed")
+                } minimumValueLabel: {
+                    if !isLarge { end("Slow") }
+                } maximumValueLabel: {
+                    if !isLarge { end("Fast") }
+                } tick: { SliderTick($0) }
+                    .tint(Palette.accent)
+                    .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
+                if isLarge {
+                    HStack(spacing: 12) { end("Slow"); Spacer(minLength: 0); end("Fast") }
+                        .lineLimit(1).minimumScaleFactor(0.6).accessibilityHidden(true)
+                }
+            }
         }
         .padding(.vertical, 6)
+    }
+
+    private func end(_ word: LocalizedStringKey) -> some View {
+        Text(word).font(.caption).foregroundStyle(.secondary)
     }
 }
 

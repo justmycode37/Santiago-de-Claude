@@ -301,6 +301,22 @@ final class ShellHostTests: XCTestCase {
         await eventually("they are asked for again") { asked.lists > before }
     }
 
+    /// With very large text the walking speed's slider has the width of its row: the words at its ends stand under it.
+    func testTheSpeedSliderHasItsWay() async throws {
+        func slider(in v: UIView) -> UISlider? {
+            v as? UISlider ?? v.subviews.lazy.compactMap { slider(in: $0) }.first
+        }
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: SpeedSlider(kmh: .constant(4.5)).frame(width: 300)
+            .environment(\.dynamicTypeSize, .accessibility5))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually("the slider is there") { slider(in: window).map { $0.bounds.width > 0 } ?? false }
+        XCTAssertGreaterThan(try XCTUnwrap(slider(in: window)).bounds.width, 270)
+    }
+
     /// So much more of a list there is than is seen, with a bar over it and one under it (`TripListKeeper.over`).
     func testHowMuchMoreOfAListThereIs() async throws {
         final class Heard { var over: CGFloat? }
