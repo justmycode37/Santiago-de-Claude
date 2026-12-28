@@ -1,0 +1,22 @@
+[Unit]
+Description=Check the running trip engine and its live data
+RequiresMountsFor=/var/lib/kante
+
+[Service]
+Type=oneshot
+User=kante
+Slice=kante.slice
+WorkingDirectory=/var/lib/kante
+ExecStart=/usr/local/lib/kante/watch.sh probe
+StandardOutput=truncate:/run/kante-probe
+TimeoutStartSec=12
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=/var/lib/kante/secrets
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
