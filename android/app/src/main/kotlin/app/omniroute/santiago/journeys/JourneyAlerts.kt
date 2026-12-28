@@ -94,7 +94,7 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, tr
             AlertKind.ALERT_KIND_CANCELLED -> ride?.cancelled == true ||
                 !alert.hasLeg() && legsList.any { it.hasRide() && it.ride.cancelled }
             AlertKind.ALERT_KIND_TIGHT_CHANGE -> changes.any {
-                !it.missingPath && (it.spare in 0 until maxOf(120, transferMarginS) ||
+                !it.missingPath && (!it.missed && it.spare < maxOf(120, transferMarginS) ||
                     it.officialSeconds != null && it.gap < it.officialSeconds)
             }
             AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.any { it.missed }

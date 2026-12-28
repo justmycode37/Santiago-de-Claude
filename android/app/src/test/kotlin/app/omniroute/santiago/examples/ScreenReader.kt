@@ -66,7 +66,7 @@ internal class Reader(seen: List<Seen>) {
     fun chain(): List<String> = buildList {
         while (next?.said == true && !platform.matches(next!!.text) && !delay.matches(next!!.text)) {
             val it = take().text
-            add(if (it.startsWith("Walk ")) "walk " + it.removePrefix("Walk ").removeSuffix(" min") else badge(it))
+            add(if (it.startsWith("Walk ")) "walk " + it.removePrefix("Walk ").removeSuffix(" min") else if (it.startsWith("Via ")) "via " + it.removePrefix("Via ") else badge(it))
         }
     }
 }
@@ -147,7 +147,7 @@ private fun Reader.step(first: Boolean, before: Map<String, Any?>?): Map<String,
 /** A time and a name, and then a walk or nothing: no platform, no train. */
 private fun Reader.isPlace(): Boolean = peek(2).let { it == null || length.matches(it.text) || it.text.startsWith("Total walking: ") }
 
-private val spare = Regex(""".* to spare.*|Missed change — .*|Change may be missed.*|Missed|Longer than your maximum walk.*""")
+private val spare = Regex(""".* to spare.*|Tight connection|Missed change — .*|Change may be missed.*|Missed|Longer than your maximum walk.*""")
 /** What only this app says beside a walk or a ride. */
 private val own = listOf(Regex("""Walking directions \(\d+\)"""), Regex("Then stops at .+"), Regex("Leaves towards the [a-z-]+"),
     Regex("Sectors? [A-Z](?:–?[A-Z])*"), Regex("""Level [−-]?\d+"""), Regex("(?:On .+, )?(?:[Nn]orth|[Ee]ast|[Ss]outh|[Ww]est)(?:-east|-west)? side of .+"),
@@ -252,5 +252,6 @@ private fun Reader.stop(): Map<String, Any?> = shape {
     word("Get off at")
     put("stop", any("the name of a stop"))
     written(Regex("Cancelled|No longer stops at .*"))?.let { put("off", it) }
+    put("via", written(Regex("Via( · Stay .+)?")))
     platform()
 }

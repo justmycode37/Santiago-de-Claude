@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.engineSeconds
+import app.omniroute.santiago.journeys.isAsPlanned
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.StopCall
 import kotlin.math.max
@@ -176,7 +178,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             step is RideStep && m.canAlight(step),
         legEndMs = legEnd,
         nextDepMs = nextDep,
-        arrivalMs = m.end?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true },
+        arrivalMs = m.end?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true }?.let { shownArrivalMs(m, it) },
         walk = guidance,
         liveAtMs = x.liveAt,
         liveStale = x.offline || (x.liveAt != null && now - x.liveAt > 75_000),
@@ -187,6 +189,9 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     )
 }
 
+/** To the nearest minute where one walks at the end, as the trip itself says it ([shownArr]). */
+private fun shownArrivalMs(m: TripModel, end: Long) = if (m.steps.size > 1 && m.steps.last() is FootStep) (end + 30_000) / 60_000 * 60_000 else end
+
 /** A change the live times leave no time for: the walk ends after the next ride leaves. */
 internal fun tooTight(m: TripModel, s: FootStep): Boolean {
     if (s.walk.directionsUnavailable) return false
@@ -194,7 +199,9 @@ internal fun tooTight(m: TripModel, s: FootStep): Boolean {
     val dep = r.t0 ?: return false
     val prev = m.steps.subList(0, s.index).lastOrNull { it is RideStep } ?: return false
     val inAt = prev.t1 ?: return false
-    return inAt + s.walkMs > dep
+    if (inAt + s.walkMs <= dep) return false
+    // (some seconds short only by our own walk is tight, not lost; from where the traveller is, too little is too little)
+    return s.etaMs != null || !isAsPlanned((prev as RideStep).leg.to, r.leg.from, ((dep - inAt) / 1000).toInt(), s.walk.engineSeconds)
 }
 
 internal fun stopName(c: kante.v1.StopCall): String = c.quay.stationName

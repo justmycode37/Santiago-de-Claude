@@ -107,7 +107,7 @@ internal class StationTransfers(
             // Kante can omit a zero-metre change. Live platform moves can
             // turn that gap into a real walk, even at the same map position.
             if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
-                val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
+                val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).setEngineS(-1).build()
                 val added = replace(missing, leg.ride.to, next.from, options) ?: continue
                 if (added.keepEnginePath) continue // No walk to retain here.
                 changes[out.size] = added

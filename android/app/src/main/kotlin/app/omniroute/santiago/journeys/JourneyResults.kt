@@ -159,7 +159,7 @@ fun JourneyResults(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (walk != null && rides.isNotEmpty()) {
-                        val fastestPt = remember(rides) { rides.minOf { shownSeconds(it.dep, it.arr) } }
+                        val fastestPt = remember(rides) { rides.minOf { shownSeconds(it.dep, it.shownArr) } }
                         ResultsTabBar(
                             active = tab,
                             ptSecs = fastestPt,
@@ -233,6 +233,7 @@ fun JourneyResults(
                     val chosenStatus = when {
                         chosen.cancelled -> tr("Cancelled")
                         chosen.missed -> tr("Missed")
+                        chosen.leftOut != null -> tr("No longer stops at") + " " + chosen.leftOut?.second
                         else -> ""
                     }
                     Row(
@@ -244,7 +245,7 @@ fun JourneyResults(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = swissTime(chosen.dep) + " – " + swissTime(chosen.arr),
+                            text = swissTime(chosen.dep) + " – " + swissTime(chosen.shownArr),
                             color = if (chosen.cancelled) kj.ink3 else kj.ink,
                             fontSize = 15.sp,
                             lineHeight = 19.sp,
@@ -254,7 +255,7 @@ fun JourneyResults(
                             maxLines = 1,
                         )
                         Text(
-                            text = "· " + shownDuration(chosen.dep, chosen.arr),
+                            text = "· " + shownDuration(chosen.dep, chosen.shownArr),
                             color = kj.ink2,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
@@ -956,7 +957,7 @@ private fun JourneyOption(
             ) {
                 PartChain(parts, Modifier.weight(1f), longWalkLegs = longWalkLegs, fadeWidth = 16.dp)
                 Text(
-                    text = shownDuration(journey.dep, journey.arr),
+                    text = shownDuration(journey.dep, journey.shownArr),
                     color = if (cancelled) kj.ink3 else kj.ink2,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
@@ -994,14 +995,14 @@ private fun JourneyOption(
                     cancelled = cancelled,
                     ringSurface = cardColor,
                 )
-                val nights = swissDate(journey.arr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+                val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
                 Row(
                     modifier = Modifier.widthIn(min = timeW),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Text(
-                        text = swissTime(journey.arr),
+                        text = swissTime(journey.shownArr),
                         color = timeColor,
                         fontSize = 18.sp,
                         lineHeight = 22.sp,
@@ -1106,7 +1107,7 @@ private fun JourneyOption(
             }
 
             // Line 4 (.jrow-alert): a stop left out, long walk, engine alert (never truncate severe disruptions), step-free access notice
-            if (leftOut != null && !cancelled) KjNoticeBanner(tr("No longer stops at") + " " + leftOut, severe = true)
+            if (leftOut != null && !cancelled) KjNoticeBanner(tr("No longer stops at") + " " + leftOut.second, severe = true)
             if (journey.longWalk) {
                 Notice(tr("Longer than your maximum walk"), maxLines = if (largeOrRtl) 3 else 2)
             }

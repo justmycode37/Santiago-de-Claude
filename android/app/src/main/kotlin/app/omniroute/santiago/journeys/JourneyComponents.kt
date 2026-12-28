@@ -755,6 +755,18 @@ internal fun PartChain(
                         large = false,
                         showIcon = showChainModeIcon(part.first.line, label),
                     )
+                    part.via?.let { via ->
+                        Icon(KIcons.Right, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink3)
+                        val spoken = tr("Via") + " " + via.name
+                        Text(
+                            text = spoken,
+                            color = kj.ink2,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+                        )
+                    }
                 }
                 is Part.Foot -> ChainWalkChip(part.walk.durationS, over = part.index in longWalkLegs)
             }

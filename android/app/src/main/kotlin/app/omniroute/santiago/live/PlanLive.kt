@@ -92,7 +92,7 @@ internal class PlanLive(
         suspend fun fresh(journey: Journey): Journey {
             val rides = applyTrips(journey, updates)
             if (rides === journey) return journey
-            return refine(rides.retimeWalks(options, updates.keys), options)
+            return refine(rides.retimeWalks(journey, options, updates.keys), options)
         }
         val selected = fresh(active)
         var changed: PlanResponse.Builder? = null
@@ -109,11 +109,12 @@ internal class PlanLive(
     }
 }
 
-/** Keep the access walk at its planned time. Time changes and the last
- * walk from the new arrival. The station router then rechecks the geometry
+/** The walk to the first ride moves with its departure, by as much as it moved since [old]: one sets out later for a late
+ * train (never for a cancelled one). Time changes and the last walk from the new arrival. The station router then rechecks the geometry
  * against the updated platforms, including a possible inserted transfer. */
-internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): Journey {
+internal fun Journey.retimeWalks(old: Journey, options: PlanOptions, refreshed: Set<String>): Journey {
     val out = toBuilder()
+    var begin = dep
     var end = arr
     for ((i, leg) in legsList.withIndex()) {
         if (!leg.hasWalk()) continue
@@ -121,7 +122,11 @@ internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): 
         val before = legsList.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to?.arrival
         val after = legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from?.departure
         if (before == null && after == null) continue
-        val start = before ?: walk.dep
+        val moved = if (before != null || after == null) 0 else {
+            val by = after - (old.legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from?.departure ?: after)
+            if (getLegs(i + 1).ride.cancelled) minOf(0, by) else by
+        }
+        val start = before ?: (walk.dep + moved)
         val finish = start + walk.durationS
         if (start <= 0 || finish < start) continue
         val timed = walk.toBuilder().setDep(start).setArr(finish)
@@ -130,9 +135,10 @@ internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): 
             timed.slackS = after - finish - margin
         }
         out.setLegs(i, leg.toBuilder().setWalk(timed))
+        if (i == 0) begin = start
         if (i == legsCount - 1) end = finish
     }
-    if (end >= dep) out.setArr(end).setDurationS(end - dep)
+    if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
     val changes = transfers(out.build().parts())
     val allRidesUpdated = legsList.filter { it.hasRide() }.all { it.ride.key in refreshed }
     out.clearAlerts()

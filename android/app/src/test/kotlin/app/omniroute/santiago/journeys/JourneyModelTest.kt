@@ -93,10 +93,33 @@ class JourneyModelTest {
             .setRide(RideLeg.newBuilder().setFrom(from).setTo(to).setStayOnBoard(stay).setOnboard(aboard)).build()
         fun trip(vararg legs: Leg) = Journey.newBuilder().addAllLegs(legs.toList()).build()
 
-        assertEquals("Thun", trip(ride(stop("Bern"), stop("Thun", out = true))).leftOut)
-        assertEquals("Bern", trip(ride(stop("Bern", out = true), stop("Thun"))).leftOut)
-        assertEquals("on it already", null, trip(ride(stop("Bern", out = true), stop("Thun"), aboard = true)).leftOut)
-        assertEquals("where one stays on board", null, trip(ride(stop("Bern"), stop("Spiez", out = true)), ride(stop("Spiez", out = true), stop("Brig"), stay = true)).leftOut)
+        assertEquals("Thun", trip(ride(stop("Bern"), stop("Thun", out = true))).leftOut?.second)
+        assertEquals("Bern", trip(ride(stop("Bern", out = true), stop("Thun"))).leftOut?.second)
+        assertEquals("on it already", null, trip(ride(stop("Bern", out = true), stop("Thun"), aboard = true)).leftOut?.second)
+        assertEquals("where one stays on board", null, trip(ride(stop("Bern"), stop("Spiez", out = true)), ride(stop("Spiez", out = true), stop("Brig"), stay = true)).leftOut?.second)
+    }
+
+    @Test fun nobodyIsToSetOutWhereTheTrainNoLongerStops() {
+        val out = trip("out", ride("a", 60, 600) { setTo(to.toBuilder().setSkipped(true)) })
+        assertEquals(JourneyCannotStartReason.LEFT_OUT, journeyCannotStartReason(out, transfers(out.parts()), T.toLong()))
+        val other = trip("other", ride("b", 120, 700))
+        assertEquals("another one is offered instead", other, findViableAlternative(offer(out, other), out, T.toLong()))
+        assertNull("and never such a one", findViableAlternative(offer(out, other), other, T.toLong()))
+    }
+
+    @Test fun whereTheTripWasAskedToGoThrough() {
+        fun at(station: String, vararg legs: Leg) = trip("via", *legs).toBuilder()
+            .addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).setStayS(600)).build().parts().filterIsInstance<Part.Ride>()
+        fun StopCall.Builder.station(id: String) = setQuay(quay.toBuilder().setStationId(id))
+        val first = ride("a", 60, 600) { setTo(to.toBuilder().station("st:1")).addIntermediate(testCall("Between", 2, dep = 200, arr = 190).toBuilder().station("st:2")) }
+        val second = ride("b", 1500, 1900)
+        val change = at("st:1", first, second)
+        assertEquals(Stopover("To", 600), change[0].via)
+        assertEquals("the stay is no time to spare", 300, transfers(change).single().spare)
+        val passing = at("st:2", first, second)
+        assertEquals("Between", passing[0].via!!.passing!!.quay.stationName)
+        assertEquals("one stays on it", 900, transfers(passing).single().spare)
+        assertTrue(at("st:9", first, second).all { it.via == null })
     }
 
     @Test fun transferSubtractsEachWalkAndUsesTheOfficialTimeWhereAvailable() {

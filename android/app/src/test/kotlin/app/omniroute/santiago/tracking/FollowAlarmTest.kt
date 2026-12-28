@@ -202,7 +202,8 @@ class FollowAlarmTest {
         assertEquals(FollowText.clock(start + 300_000), FollowText.chip(walking, start - 3600_000) { it })
         assertEquals("now", FollowText.chip(walking, start + 295_000) { it })
         assertEquals("3 min", FollowText.chip(state(720_000), start + 720_000) { it })
-        assertEquals("1 min", FollowText.chip(state(930_000), start + 930_000) { it })
+        // To the minute the arrival is shown at, not to its seconds
+        assertEquals("2 min", FollowText.chip(state(930_000), start + 930_000) { it })
         assertNull(FollowText.chip(state(1000_000), start + 1000_000) { it })
         assertNull(FollowText.chip(walking.copy(offRoute = true), start) { it })
         assertNull(FollowText.chip(walking.copy(missedLeg = 1), start) { it })

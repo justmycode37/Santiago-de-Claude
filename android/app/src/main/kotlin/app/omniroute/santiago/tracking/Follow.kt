@@ -1083,7 +1083,7 @@ object Follow {
             val prefs = Follow.prefs
             if (s.arrived && !p.arrived) {
                 Haptics.play(app, Buzz.ARRIVED)
-                if (FollowPolicy.mayAlert(prefs)) FollowNotifications.alert(app, tr("Arrived"), s.to)
+                if (FollowPolicy.mayAlert(prefs)) FollowNotifications.alert(app, tr("Arrived"), shownName(s.to, tr))
                 return
             }
             if (s.legIndex > p.legIndex) Haptics.play(app, Buzz.LEG)

@@ -95,6 +95,29 @@ class StationTransfersTest {
         assertSame(result, stations.refine(result, plain))
     }
 
+    /** docs/journeys.md, "Tight or missed": the measured walk takes 50 s. */
+    @Test fun someSecondsTooShortOnlyByTheMeasuredWalkIsTight() = runBlocking {
+        fun Journey.change() = transfers(parts()).single()
+        fun Journey.kinds() = alertsList.map { it.kind }
+        val tight = stations.refine(change(gap = 40, seconds = 35), plain)
+        assertEquals(-10, tight.change().spare)
+        assertFalse(tight.change().missed)
+        assertEquals(listOf(AlertKind.ALERT_KIND_TIGHT_CHANGE), tight.kinds())
+        assertSame("known the next time as well", tight, stations.refine(tight, plain))
+        // A minute less than the engine's own walk
+        val late = stations.refine(change(gap = 40, seconds = 100), plain)
+        assertTrue(late.change().missed)
+        assertEquals(listOf(AlertKind.ALERT_KIND_MISSED_CONNECTION), late.kinds())
+        // Another platform than planned
+        val moved = change(gap = 40, seconds = 35).toBuilder().apply {
+            setLegs(2, getLegs(2).toBuilder().apply { rideBuilder.fromBuilder.setPlannedLabel("2") })
+        }.build()
+        assertTrue(stations.refine(moved, plain).change().missed)
+        // The engine has no walk here at all
+        val none = change(gap = 40)
+        assertTrue(stations.refine(none.toBuilder().removeLegs(1).build(), plain).change().missed)
+    }
+
     @Test fun stepFreeRetimesTheLiftAndSeparatesActualFromRequestedMargin() = runBlocking {
         val result = stations.refine(change(gap = 142), stepFree)
         val w = result.getLegs(1).walk
@@ -139,22 +162,22 @@ class StationTransfersTest {
     }
 
     @Test fun delayedArrivalChangesUnmodelledMarginsAndKeepsEngineDirections() = runBlocking {
-        val old = change().toBuilder().setLegs(0, ride("first", 0, 596) {
+        val old = change().toBuilder().setLegs(0, ride("first", 0, 620) {
             setTo(to.toBuilder().setQuay(quay("3")))
         }).build()
         val router = StationTransfers(emptyMap()) { fail("no asset should be opened"); null }
         val result = router.refine(old, stepFree)
         val w = result.getLegs(1).walk
         assertEquals(old.getLegs(1).walk.stepsList, w.stepsList)
-        assertEquals(T + 596, w.dep)
-        assertEquals(T + 608, w.arr)
-        assertEquals(-68, w.slackS)
+        assertEquals(T + 620, w.dep)
+        assertEquals(T + 632, w.arr)
+        assertEquals(-92, w.slackS)
         assertTrue(result.missed)
         assertSame(result, router.refine(result, stepFree))
     }
 
     @Test fun preferCatchableJourneyAfterLongerLiftWalk() = runBlocking {
-        val missed = change(gap = 75)
+        val missed = change(gap = 75, seconds = 140)
         val other = trip("other", ride("direct", 30, 1420))
         val input = offer(missed, other).toBuilder().setEarlier("back").setLater("next").build()
         val rows = stations.refine(input, stepFree)
@@ -180,7 +203,7 @@ class StationTransfersTest {
     }
 
     @Test fun actualTimeChangesWithLivePlatformAndDeparture() = runBlocking {
-        val first = stations.refine(change(gap = 35), plain)
+        val first = stations.refine(change(gap = 35, seconds = 100), plain)
         assertTrue(first.missed)
         val different = first.toBuilder().setLegs(2, departure(quay("A", bus), 500)).build()
         val result = stations.refine(different, plain)
@@ -289,7 +312,7 @@ class StationTransfersTest {
     @Test fun changingSectorsOnTheSamePlatformCanStillRequireAWalk() = runBlocking {
         val start = quay("1", sector = "A")
         val end = quay("1", sector = "C")
-        val result = stations.refine(change(start, end, gap = 30), plain)
+        val result = stations.refine(change(start, end, gap = 30, seconds = 100), plain)
         val w = result.getLegs(1).walk
         assertEquals(80, w.distanceM)
         assertTrue(result.missed)

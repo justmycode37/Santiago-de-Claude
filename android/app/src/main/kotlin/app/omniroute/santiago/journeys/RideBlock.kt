@@ -205,18 +205,14 @@ private fun TlRideRow(
 }
 
 @Composable
-private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean, muted: Boolean = false) {
+private fun StopTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean, muted: Boolean = false) {
     val kj = kjColors()
-    val scheduled = when {
-        boarding && call.hasAimedDep() -> call.aimedDep
-        !boarding && call.hasAimedArr() -> call.aimedArr
-        boarding -> call.departure ?: call.arrival
-        else -> call.arrival ?: call.departure
-    }
+    // When it really comes: the delay beside it is in it already
+    val time = if (boarding) call.departure ?: call.arrival else call.arrival ?: call.departure
     val delay = call.delay(boarding)
     val skipped = call.skipped
     Text(
-        text = swissTime(scheduled),
+        text = swissTime(time),
         color = when {
             skipped -> kj.ink3
             muted -> kj.ink2
@@ -241,6 +237,20 @@ private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean
 private fun SkippedNotice(part: Part.Ride, call: StopCall) {
     if (!call.skipped) return
     Notice(if (part.cancelled) tr("Cancelled") else tr("No longer stops at") + " " + call.quay.stationName, severe = true)
+}
+
+@Composable
+private fun ViaText(text: String) {
+    Text(text, color = kjColors().ink2, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun stayText(via: Stopover): String = if (via.stayS > 0) " · " + phrase("Stay {1}", duration(via.stayS)) else ""
+
+/** Beside the stop to get off at that the trip was asked to go through. */
+@Composable
+private fun ViaNotice(part: Part.Ride) {
+    part.via?.takeIf { it.passing == null }?.let { ViaText(tr("Via") + stayText(it)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -273,7 +283,7 @@ private fun BoardStopRow(
                     maxLines = 1,
                 )
             } else {
-                ScheduledTimeColumn(call, boarding = true, bold = true)
+                StopTimeColumn(call, boarding = true, bold = true)
             }
         },
     ) {
@@ -371,7 +381,7 @@ private fun AlightStopRow(
         kind = RideRailKind.LAST,
         cueOffset = cueHeight,
         click = action,
-        timeContent = { ScheduledTimeColumn(call, boarding = false, bold = true) },
+        timeContent = { StopTimeColumn(call, boarding = false, bold = true) },
     ) {
         if (wrapPlatform) {
             Column(Modifier.fillMaxWidth()) {
@@ -397,6 +407,7 @@ private fun AlightStopRow(
                             textDecoration = nameDecoration,
                         )
                         SkippedNotice(part, call)
+                        ViaNotice(part)
                     }
                     PlatformBadge(
                         call = call,
@@ -425,6 +436,7 @@ private fun AlightStopRow(
                     textDecoration = nameDecoration,
                 )
                 SkippedNotice(part, call)
+                ViaNotice(part)
             }
             if (call.quay.label.isNotBlank()) {
                 PlatformBadge(
@@ -971,7 +983,11 @@ internal fun Part.Ride.sections(): List<Part.Ride> = buildList {
     var start = 0
     for (n in 1..legs.size) {
         if (n == legs.size || legs[n].changesLineFrom(legs[n - 1])) {
-            add(Part.Ride(index + start, legs.subList(start, n)))
+            val section = Part.Ride(index + start, legs.subList(start, n))
+            add(section.copy(via = via?.takeIf { v ->
+                if (v.passing == null) n == legs.size
+                else (section.intermediate() + section.to).any { it.quay.stationId == v.passing.quay.stationId }
+            }))
             start = n
         }
     }
@@ -1000,6 +1016,7 @@ internal fun RideBlock(
                 actions = actions,
                 stepFree = stepFree,
                 follow = i == 0 && !part.cancelled,
+                split = part.split?.takeIf { !part.cancelled && !part.from.skipped && !part.to.skipped },
                 showAlternatives = part.legs.size == 1,
                 fromLadder = i == 0 && beforeLadder != null,
                 beforeLadder = if (i == 0) beforeLadder else null,
@@ -1023,6 +1040,7 @@ private fun RideSection(
     actions: JourneyActions,
     stepFree: Boolean,
     follow: Boolean,
+    split: TrainSplit?,
     showAlternatives: Boolean,
     fromLadder: Boolean,
     beforeLadder: List<ChangeStop>?,
@@ -1046,8 +1064,9 @@ private fun RideSection(
     val paint = lineColors(part.first.line, part.first.headsign).stroke(kj.dark)
     val live = part.from.delay(true) != null || part.to.delay(false) != null
     val onboard = part.first.onboard
-    val start = previous?.arrival ?: beforeLadder?.lastOrNull()?.board?.departure ?: part.from.departure
+    val start = beforeLadder?.lastOrNull()?.board?.departure ?: part.from.departure ?: previous?.arrival
     val end = afterLadder?.firstOrNull()?.alight?.arrival ?: part.to.arrival
+    // (from one time to the other as they stand there)
     val length = if (start != null && end != null) duration(maxOf(0, end - start)) else ""
     val stopCount = stops.size + if (beforeLadder == null && afterLadder == null) 1 else 0
     val stopLabel = if (stops.isEmpty()) {
@@ -1079,7 +1098,7 @@ private fun RideSection(
             previousStroke = previousPaint ?: paint,
             kind = RideRailKind.TURN,
             click = open?.let { { it(part.from.quay) } },
-            timeContent = { ScheduledTimeColumn(previous, boarding = false, bold = true) },
+            timeContent = { StopTimeColumn(previous, boarding = false, bold = true) },
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1092,7 +1111,7 @@ private fun RideSection(
                 val name = part.from.quay.stationName
                 if (!part.from.skipped && name.isNotBlank()) {
                     val atLine = buildAnnotatedString {
-                        append(tr("at"))
+                        append(tr(if (split?.next === part.first) "Train splits at" else "at"))
                         append(' ')
                         withStyle(SpanStyle(color = kj.ink, fontWeight = FontWeight.SemiBold)) {
                             append(name)
@@ -1122,6 +1141,15 @@ private fun RideSection(
                 BoardingStrip(part, actions)
             }
             RideLine(part.first, actions, follow = follow)
+            if (previous == null && split != null) {
+                Notice(phrase(if (onboard) "Stay in the section for {1}. Train splits at {2}." else "Board the section for {1}. Train splits at {2}.",
+                    split.destination, split.at))
+            }
+            // (where one gets off there, the stop itself says it, unless a ladder is drawn in its place)
+            part.via?.let { via ->
+                if (via.passing != null) ViaText(tr("Via") + " " + via.name + " · " + swissTime(via.passing.arrival ?: via.passing.departure))
+                else if (afterLadder != null) ViaText(tr("Via") + " " + via.name + stayText(via))
+            }
             if (part.from.hasOccupancy() && !strip) {
                 OccupancySummary(part.from.occupancy)
             }

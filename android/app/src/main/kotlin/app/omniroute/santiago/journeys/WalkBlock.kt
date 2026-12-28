@@ -331,11 +331,13 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
     val estimate = change.walks.any { it.walk.approximate }
     val short = transferMarginS > 0 && slack in 0 until transferMarginS
     val level = when {
-        slack < 0 -> SpareLevel.MISSED
+        change.missed -> SpareLevel.MISSED
         slack < 120 || short -> SpareLevel.TIGHT
         else -> SpareLevel.OK
     }
     val primary = when {
+        // (it still fits the engine's own walk: only ours takes some seconds longer)
+        slack < 0 && !change.missed -> tr("Tight connection")
         slack < 0 && estimate -> phrase("Change may be missed — about {1} min short", maxOf(1, (-slack / 60.0).roundToInt()))
         slack < 0 -> phrase("Missed change — {1} too late", exactDuration(-slack))
         estimate && slack < 60 -> tr("Less than a minute to spare")

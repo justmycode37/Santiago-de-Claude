@@ -1,8 +1,10 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.AlertKind
 import kante.v1.Journey
+import kante.v1.Mode
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Walk
@@ -61,6 +63,9 @@ internal val StopCall.departure: Int? get() = when {
     else -> null
 }
 
+/** When one is there, as it is shown: where one walks at the end, to the nearest minute, so that ride and walk add up (11:32 and 3 min is 11:35). */
+internal val Journey.shownArr: Int get() = if (legsCount > 1 && getLegs(legsCount - 1).hasWalk()) Math.floorDiv(arr + 30, 60) * 60 else arr
+
 /** The time difference rounded to minutes, only if there is actually a forecast to compare. */
 internal fun StopCall.delay(boarding: Boolean): Int? {
     if (!live || skipped) return null
@@ -72,10 +77,12 @@ internal fun StopCall.delay(boarding: Boolean): Int? {
     return (delta / 60.0).roundToInt()
 }
 
-/** The stop to get on or off at that a train of this trip, which does run, leaves out by now. */
-internal val Journey.leftOut: String? get() = parts().filterIsInstance<Part.Ride>().filter { !it.cancelled }
+/** The train of this trip that does run but leaves out by now where one gets on or off, and that stop. */
+internal val Journey.leftOut: Pair<Part.Ride, String>? get() = parts().filterIsInstance<Part.Ride>().filter { !it.cancelled }
     // (not where one stays on board, nor where one got on before)
-    .firstNotNullOfOrNull { ride -> ride.from.takeIf { it.skipped && !ride.first.onboard } ?: ride.to.takeIf { it.skipped } }?.quay?.stationName
+    .firstNotNullOfOrNull { ride ->
+        (ride.from.takeIf { it.skipped && !ride.first.onboard } ?: ride.to.takeIf { it.skipped })?.let { ride to it.quay.stationName }
+    }
 
 internal val Journey.cancelled: Boolean get() = legsList.any { it.hasRide() && it.ride.cancelled } ||
     alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
@@ -84,18 +91,22 @@ internal val Journey.missed: Boolean get() =
 internal val Journey.longWalk: Boolean get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
 internal val Journey.unknownWalk: Boolean get() = legsList.any { it.hasWalk() && it.walk.directionsUnavailable }
 
+/** A place the trip was asked to go through, and how long to stay there. [passing]: the vehicle stops there and one stays on it. */
+internal data class Stopover(val name: String, val stayS: Int, val passing: StopCall? = null)
+
 /** Groups through trains the same way as engine-journey.ts. Indices always point into the
  * original Journey.legs, including after a through train or a transfer of zero metres. */
 internal sealed interface Part {
     val index: Int
     data class Foot(override val index: Int, val walk: Walk) : Part
-    data class Ride(override val index: Int, val legs: List<RideLeg>) : Part {
+    /** [via]: where this ride goes, or on the way. */
+    data class Ride(override val index: Int, val legs: List<RideLeg>, val via: Stopover? = null) : Part {
         val first get() = legs.first()
         val from: StopCall get() = first.from
         val to: StopCall get() = legs.last().to
         val cancelled get() = legs.any { it.cancelled }
 
-        /** One stop at the join, with its arrival on one service and departure on the next. */
+        /** One stop at the join (of a cancelled train all its stops: it leaves each of them out), with its arrival on one service and departure on the next. */
         fun intermediate(): List<StopCall> = buildList {
             legs.forEachIndexed { i, leg ->
                 if (i > 0) {
@@ -103,15 +114,15 @@ internal sealed interface Part {
                     val stop = leg.from.toBuilder().clearArr().clearAimedArr()
                     if (end.hasArr()) stop.setArr(end.arr)
                     if (end.hasAimedArr()) stop.setAimedArr(end.aimedArr)
-                    if (!stop.skipped) add(stop.build())
+                    if (!stop.skipped || cancelled) add(stop.build())
                 }
-                for (stop in leg.intermediateList) if (!stop.skipped) add(stop)
+                for (stop in leg.intermediateList) if (!stop.skipped || cancelled) add(stop)
             }
         }
     }
 }
 
-internal fun Journey.parts(): List<Part> = buildList {
+internal fun Journey.parts(): List<Part> = withVias(buildList {
     var i = 0
     while (i < legsCount) {
         val index = i
@@ -129,16 +140,74 @@ internal fun Journey.parts(): List<Part> = buildList {
                 add(Part.Foot(index, w))
         }
     }
+})
+
+/** Notes on the rides where the trip goes through what it was asked to, one after the other. */
+private fun Journey.withVias(parts: List<Part>): List<Part> {
+    if (viaCount == 0) return parts
+    val out = parts.toMutableList()
+    var from = 0
+    for (v in viaList) {
+        val station = v.station.ifEmpty { v.place.id }
+        fun StopCall.isThere() = station.startsWith("st:") && !skipped && quay.stationId == station
+        for (i in from..out.lastIndex) {
+            val ride = out[i] as? Part.Ride ?: continue
+            val walks = out.drop(i + 1).takeWhile { it is Part.Foot }
+            val next = out.getOrNull(i + 1 + walks.size) as? Part.Ride
+            val isAtEnd = ride.to.isThere() || next?.from?.isThere() == true ||
+                walks.any { (it as Part.Foot).walk.kind == WalkKind.WALK_KIND_TO_VIA }
+            val passing = if (isAtEnd) null else ride.intermediate().find { it.isThere() } ?: continue
+            val stop = passing ?: ride.to.takeIf { it.isThere() } ?: next?.from?.takeIf { it.isThere() }
+            out[i] = ride.copy(via = Stopover(stop?.quay?.stationName ?: v.place.name, v.stayS, passing))
+            from = i + 1
+            break
+        }
+    }
+    return out
 }
 
-/** The gap includes the walk. Spare time is what remains at the next platform. */
+/** A train that is split on the way: the part to be in goes to [destination]. */
+internal data class TrainSplit(val next: RideLeg, val at: String, val destination: String)
+
+/** As in src/train-split.ts: a headsign names all the places the coupled parts go to, with "|" between them. */
+internal val Part.Ride.split: TrainSplit? get() {
+    fun key(name: String) = name.trim().replace(Regex("""\s+\((I|D|F|A)\)$"""), "").replace(Regex("""\s+"""), " ").lowercase(Locale.ROOT)
+    for ((before, next) in legs.zipWithNext()) {
+        val at = next.from.quay
+        if (before.line.mode != Mode.MODE_RAIL || next.line.mode != Mode.MODE_RAIL ||
+            at.stationId.isEmpty() || at.stationId != before.to.quay.stationId || at.stationName.isEmpty()) continue
+        val ends = before.headsign.split('|').map(::key)
+        if (ends.size > 1 && "" !in ends && ends.distinct().size == ends.size && key(next.headsign) in ends)
+            return TrainSplit(next, at.stationName, next.headsign.trim())
+    }
+    return null
+}
+
+/** By how much shorter than the engine's own walk the time for a change must be to be too short for it: some seconds of delay are no reason. */
+private const val SHORT_OF_WALK_S = 60
+
+/**
+ * A change still fits the engine's own walk ([engineS]; null: it has none for it): both platforms are the planned ones, and the time between
+ * the rides as they now run is not a minute shorter than that walk. With too little time by our own walk it is then tight, not missed
+ * ("Tight or missed" in docs/journeys.md).
+ */
+internal fun isAsPlanned(before: StopCall, after: StopCall, gap: Int, engineS: Int?): Boolean {
+    fun moved(call: StopCall) = isPlatformChanged(call.quay.label, call.plannedLabel)
+    return engineS != null && gap > 0 && engineS - gap < SHORT_OF_WALK_S && !moved(before) && !moved(after)
+}
+
+/** How long the engine says this walk takes; null: it has no such walk. */
+internal val Walk.engineSeconds: Int? get() = if (hasEngineS()) engineS.takeIf { it >= 0 } else durationS
+
+/** The gap includes the walk, not a stay at a via. Spare time is what remains at the next platform. */
 internal data class Transfer(
     val before: Part.Ride, val after: Part.Ride, val gap: Int, val spare: Int,
     val walks: List<Part.Foot>,
 ) {
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    val missed = gap < 0 || !missingPath && spare < 0
+    val missed = gap < 0 || !missingPath && spare < 0 && !isAsPlanned(before.to, after.from, gap,
+        walks.map { it.walk.engineSeconds }.let { all -> if (all.isEmpty() || null in all) null else all.sumOf { it!! } })
     val key get() = walks.firstOrNull()?.index ?: after.index
 }
 
@@ -153,7 +222,7 @@ internal fun transfers(parts: List<Part>): List<Transfer> = buildList {
                 val arr = last?.to?.arrival
                 val dep = part.from.departure
                 if (last != null && arr != null && dep != null) {
-                    val gap = dep - arr
+                    val gap = dep - arr - (last.via?.takeIf { it.passing == null }?.stayS ?: 0)
                     add(Transfer(last, part, gap, gap - walks.sumOf { it.walk.durationS }, walks.toList()))
                 }
                 previous = part

@@ -138,6 +138,7 @@ import app.omniroute.santiago.R
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.tracking.FollowState
@@ -1275,8 +1276,8 @@ internal fun JourneyProgressPill(
 
     val journey = follow.journey
     val depSec = journey.dep
-    val liveArrSec = ((follow.arrivalMs ?: (journey.arr * 1000L)) / 1000L).toInt()
-    val lateMinutes = pillLateMinutes(journey.arr, liveArrSec)
+    val liveArrSec = ((follow.arrivalMs ?: (journey.shownArr * 1000L)) / 1000L).toInt()
+    val lateMinutes = pillLateMinutes(journey.shownArr, liveArrSec)
     val isLate = lateMinutes > 0
 
     // The map draws glass under the pill from the frame its entry has really ended, however long that took.
