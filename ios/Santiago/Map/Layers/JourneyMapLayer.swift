@@ -14,9 +14,9 @@ final class JourneyMapLayer: MapLayer {
     private var isFollowed = false
     /// The rides' tunnels, by their line's id, and the journey they are of.
     private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", looks = 0, journeyID = ""
-    /// How long a ride's line is waited for until it is known which tracks it goes on.
+    /// How long a ride's line is waited for at most until it is known which tracks it goes on. The survey is read in a tenth of a second; an unoptimised build takes some four.
     private var patience: Task<Void, Never>?
-    private static let waits = Duration.seconds(1.2)
+    private static let waits = Duration.seconds(6)
     /// Where the traveller is on the lines in each frame.
     private let lead = JourneyLead()
     /// The world in 3D draws the journey.
