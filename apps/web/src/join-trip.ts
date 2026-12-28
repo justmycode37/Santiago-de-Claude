@@ -25,6 +25,7 @@ import {
 } from './kante-api.ts';
 import { distM } from './geo.ts';
 import { nowMs } from './now.ts';
+import { hear, held } from './said.ts';
 
 export interface Meeting {
   /** Where and when both are on the same vehicle (ms), and until when. */
@@ -259,6 +260,8 @@ export async function joinPlans(
     });
     return j;
   });
+  const said = list.length ? await get(() => KANTE.refresh(list.map(held))) : null;
+  list.forEach((j, n) => hear(j, said?.said[n]));
   const best = list[0];
   // Going alone is only worth showing when every way together costs time.
   if (solo && (!best || meetings.get(best)!.extraS >= 300)) list.push(journeyOf(solo));

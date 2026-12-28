@@ -26,10 +26,6 @@ function aboard(s: JourneyRide) {
 }
 /** Your stop on it that is left out now: where you get on (not once you are on board), else where you get off. */
 export const skippedStop = (s: JourneyRide, said = saidOf(s)): 'from' | 'to' | null =>
-  !aboard(s) && (said?.board?.leftOut ?? s.from.skipped)
-    ? 'from'
-    : (said?.alight?.leftOut ?? s.to.skipped)
-      ? 'to'
-      : null;
+  !aboard(s) && said?.board?.leftOut ? 'from' : said?.alight?.leftOut ? 'to' : null;
 /** By what was heard last, however long ago (`isOff`), without a signal too. */
 export const rideTrouble = (s: JourneyRide): RideTrouble | null => (isOff(s) ? 'cancelled' : skippedStop(s));

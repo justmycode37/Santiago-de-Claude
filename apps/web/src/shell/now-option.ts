@@ -26,14 +26,13 @@ export function optionOf(j: Journey): NowOption | null {
   const o = { leave: startOf(steps, j) / 1000, arrive: endOf(steps, j) / 1000, late: 0, changes: 0 };
   if (!first) return o;
   const label = first.from.quay?.label ?? '',
-    said = saidOf(first)?.board,
-    was = said ? said.movedFrom : first.from.plannedLabel,
+    was = saidOf(first)?.board?.movedFrom,
     { category, number, operator, to } = first.line;
   return {
     ...o,
     line: { category, number, operator, to: to ?? '' },
     ...(label && { quay: { label, ...(was && was !== label && { planned: was }) } }),
-    late: Math.max(0, saidLate(first) ?? lateMin(first.from, 'dep')),
+    late: Math.max(0, saidLate(first)),
     changes: rides.length - 1,
   };
 }

@@ -24,14 +24,13 @@ logic named here.
    change how tight it is. It must also do so for a trip that is already open, with the newest live data: today `GetTrip` answers for one train, and each app puts the
    trains together again. The words and their translations stay in the apps.
    In the engine since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it too"). The
-   website reads it since the same day (`said.ts`); Android and the iPhone app do not yet. The same rules stay in an app, for trips without `said`:
+   website reads it (`said.ts`) and has no such rules of its own any more: of a trip nothing is said of, such as for the second after one has taken another train, it says
+   nothing either. It asks every trip it puts together itself (`join-trip.ts`) of the engine too. Android and the iPhone app do not read it yet. What an app still works out:
 
    | What stays | For what | Until |
    | --- | --- | --- |
-   | Website: `isOff`, `skippedStop`, `isAsPlanned`, `lateMin` and the walks in `applyLiveTimes` | a server without "refresh" or `said` | every server in use sends them |
-   | The same | trips put together in the website: what another person's trip becomes when one joins it (`join-trip.ts`) | the engine answers those too |
-   | The same | another vehicle than planned, for the seconds until the engine has answered (`rideOn`) | stays, but it can be less |
-   | Website: the time left at a change (`spareOf`) | ways the phone has measured itself, which the engine does not know | step 4 |
+   | Website: the time left at a change (`spareOf`, `spareLevel`) | ways the phone has measured itself, or where one is: the engine does not know them. Whether the change stands as planned is the engine's word | step 4 |
+   | Website: `lateMin` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
 2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:
    either the engine on the phone works it out, or it is only sent what the question needs.
