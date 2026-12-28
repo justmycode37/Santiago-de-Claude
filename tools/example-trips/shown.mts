@@ -76,7 +76,7 @@ type Ride = { type: string; legs: { tripId: string; serviceDate: string }[]; liv
 type Conn = { id: string; t0: number; parts: Ride[]; viaLeftOut?: boolean };
 type Options = { list: Conn[]; walk: Conn | null; best: Conn };
 const J = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney as { plans(from: LngLat, dest: object, query: object | null, want: undefined, via: object | null): Promise<Options | null>;
-  applyTrip(ride: Ride, n: number, trip: Trip): void };
+  applyTrip(ride: Ride, n: number, trip: Trip): void; requay(steps: object[], moved: () => void): void };
 const { fromSwiss, swissParts } = await import('../../src/swiss-time.ts');
 const S: { journey: Record<string, unknown>; tracking: { track: object | null; geoVersion: number } } = await loadMod('state.ts');
 const JS: { buildSteps(c: Conn, title: string): object[]; applyLiveTimes(steps: object[]): void; dayLabel(ms: number): string } = await loadMod('journey-steps.ts');
@@ -165,7 +165,7 @@ function ladderStep(li: FEl) {
   const head = text(li.querySelector('.lad-head')), badge = text(li.querySelector('.lad-head .badge')), m = /^Change to (.*)$/.exec(head);
   if (!m?.[1].startsWith(badge)) throw new Error(`a change says "${head}"`);
   return some({ change: `to ${badge}`, to: m[1].slice(badge.length).replace(/^\s*→?\s*/, ''), at: stops.map((r) => (r.classList.contains('fold') ? text(r)
-    : [text(r.querySelector('.tl-time')), text(r.querySelector('.lad-name') ?? r.querySelector('.lad-only')), text(r.querySelector('.tl-via')), text(r.querySelector('.lad-meta')).replace('Planned ', '')].filter(Boolean).join(' · '))),
+    : [text(r.querySelector('.tl-time')), text(r.querySelector('.lad-name') ?? r.querySelector('.lad-only')), text(r.querySelector('.tl-via')), text(r.querySelector('.lad-meta')).replace('Planned ', 'Planned · ')].filter(Boolean).join(' · '))),
   spare: spareOf(li), notes: notesOf(li), tail: text(rows.find((r) => r.classList.contains('tail'))) });
 }
 function rideStep(li: FEl) {
@@ -177,9 +177,7 @@ function rideStep(li: FEl) {
       `${text(then[n].querySelector('.badge'))} to ${text(then[n].querySelector('.ride-head'))}`, text(sums[n + 1])].filter(Boolean).join(' · ')), notes: notesOf(li) });
 }
 const placeStep = (li: FEl) => some({ place: text(li.querySelector('.tl-name strong')), time: text(li.querySelector('.tl-time')), note: text(li.querySelector('.tl-name small')) });
-function opened(x: Example, c: Conn, options: Options) {
-  const steps = JS.buildSteps(c, x.to.name);
-  JS.applyLiveTimes(steps);
+function opened(x: Example, c: Conn, steps: object[], options: Options) {
   Object.assign(S.journey, { conn: c, steps, step: 0, overview: true, list: false, from: x.from.name, dest: { title: x.to.name, lngLat: lngLat(x.to), kanteId: x.to.id }, via: viaOf(x.via), options });
   S.tracking.track = null;
   S.tracking.geoVersion++;
@@ -200,12 +198,19 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     return structuredClone(s.answers[n]);
   });
   if (!o) return { trips: 'none' };
+  const which = x.open ?? (o.best === o.walk ? 'walk' : o.list.indexOf(o.best) + 1), c = which === 'walk' ? o.walk : o.list[(which as number) - 1];
+  if (!c) throw new Error(`there is no trip ${which} to open`);
+  const steps = JS.buildSteps(c, x.to.name);
+  JS.applyLiveTimes(steps);
   if (x.later) {
     clock = seconds(x.later.now) * 1000;
     for (const c of [...o.list, ...(o.walk ? [o.walk] : [])]) for (const r of c.parts) if (r.type === 'ride') r.legs.forEach((leg, n) => {
       const t = s.news.find((k) => k.tripId === leg.tripId && k.serviceDate === leg.serviceDate);
       if (t) (Object.assign(r.live[n], { trip: t, at: clock, fails: 0 }), J.applyTrip(r, n, t)); // (as src/app/live-engine.ts does with an answer)
     });
+    // (it is open by then: showLive() there)
+    J.requay(steps, nothing);
+    JS.applyLiveTimes(steps);
   }
   Object.assign(S.journey, { conn: null, steps: [], list: true, options: o, dest: { title: x.to.name, lngLat: lngLat(x.to), kanteId: x.to.id }, from: x.from.name, via: viaOf(x.via) });
   let last = 'Today';
@@ -216,9 +221,7 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     SC.renderSheet();
     onFoot = cardOf(journeyEl.querySelector('.walkcard')!);
   }
-  const which = x.open ?? (o.best === o.walk ? 'walk' : o.list.indexOf(o.best) + 1), c = which === 'walk' ? o.walk : o.list[(which as number) - 1];
-  if (!c) throw new Error(`there is no trip ${which} to open`);
-  return { trips, ...(onFoot && { onFoot }), first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1, opened: { trip: which, ...opened(x, c, o) } };
+  return { trips, ...(onFoot && { onFoot }), first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1, opened: { trip: which, ...opened(x, c, steps, o) } };
 }
 /** What one app shows otherwise in every example: `shows` null, it leaves it out; "*", it has something of its own there, which stands in the example's "own";
  *  else its words for the other apps' (null: left out of a list). */

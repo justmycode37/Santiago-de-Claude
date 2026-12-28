@@ -24,6 +24,8 @@ import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.storage.Preferences
+import app.omniroute.santiago.transfers.StationTransfers
+import app.omniroute.santiago.transfers.StreetRequests
 import app.omniroute.santiago.ui.SantiagoTheme
 import com.google.protobuf.MessageLite
 import java.io.File
@@ -113,9 +115,10 @@ class ExampleTripsTest {
         var now = x.now
         x.json.optJSONObject("later")?.let { later ->
             now = ExampleTrip.seconds(later.getString("now"))
-            // (as its half-minute refresh does; the walks through a station's 3D model are left out)
+            // (as its half-minute refresh does, before a new way is known: no station's 3D model, and nobody answers for the street)
             val news = runBlocking {
-                PlanLive({ q -> x.news.find { it.tripId == q.id && it.serviceDate == q.date } ?: throw IOException("nothing new") }, { j, _ -> j })
+                PlanLive({ q -> x.news.find { it.tripId == q.id && it.serviceDate == q.date } ?: throw IOException("nothing new") }, 
+                    { j, options -> StationTransfers(emptyMap(), StreetRequests(true) { throw IOException("offline") }) { null }.refine(j, options) })
                     .update(plan, best, asked.options, now * 1000L, alternatives = true, force = true)
             }
             plan = news.plan!!

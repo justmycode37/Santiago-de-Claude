@@ -138,12 +138,20 @@ internal fun Reader.opened(): Map<String, Any?> = shape {
 
 private fun Reader.step(first: Boolean, before: Map<String, Any?>?): Map<String, Any?> = when {
     next!!.text == "Change to" -> ladder()
+    next!!.text == unknownWay -> shape {
+        put("walk", take().text)
+        val notes = mutableListOf<String>()
+        while (next != null && !clock.matches(next!!.text)) notes += take().text
+        put("notes", notes)
+    }
     before?.containsKey("at") == true -> ride(boards = false)
     length.matches(next!!.text) -> walk()
     clock.matches(next!!.text) && (first || before?.containsKey("walk") == true) && isPlace() -> shape { put("time", take().text); put("place", take().text) }
     clock.matches(next!!.text) -> ride(boards = true)
     else -> fail("a step of the way is expected")
 }
+/** Said in place of a walk to a platform that has moved, for as long as no new way is known. */
+private const val unknownWay = "Walking directions unavailable"
 /** A time and a name, and then a walk or nothing: no platform, no train. */
 private fun Reader.isPlace(): Boolean = peek(2).let { it == null || length.matches(it.text) || it.text.startsWith("Total walking: ") }
 
