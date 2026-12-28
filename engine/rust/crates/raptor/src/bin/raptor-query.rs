@@ -664,8 +664,17 @@ mod bench {
         report(name, &mut ms, n);
     }
 
+    fn monday(tt: &Timetable) -> Result<Date> {
+        let day = tt.start_date + (7 - time::weekday(tt.start_date) as Date) % 7;
+        if day + 7 > tt.end_date() {
+            bail!("the benchmark needs two Mondays in the timetable");
+        }
+        println!("benchmark date {}", time::fmt_date(day));
+        Ok(day)
+    }
+
     pub fn bounds_check(cx: &Ctx, pairs: usize) -> Result<()> {
-        let (tt, date, mut rng) = (cx.tt(), time::parse_date("2026-11-23").unwrap(), Rng(0x2545F4914F6CDD1D));
+        let (tt, date, mut rng) = (cx.tt(), monday(cx.tt())?, Rng(0x2545F4914F6CDD1D));
         let sampler = Sampler::new(tt);
         let set: Vec<_> = (0..pairs)
             .map(|i| {
@@ -722,7 +731,7 @@ mod bench {
     }
 
     pub fn run(cx: &Ctx, pairs: usize) -> Result<()> {
-        let (tt, date, mut rng) = (cx.tt(), time::parse_date("2026-11-23").unwrap(), Rng(0x9E3779B97F4A7C15));
+        let (tt, date, mut rng) = (cx.tt(), monday(cx.tt())?, Rng(0x9E3779B97F4A7C15));
         println!(
             "first plan(): {:.1?}",
             timed(|| cx.rt.plan(&Query::new(date, 8 * 3600, &[(0, 0)], &[(1, 0)], &cx.fp))).1
@@ -774,7 +783,7 @@ mod bench {
                 );
             }
         };
-        println!("\n{pairs} random station pairs, 2026-11-23");
+        println!("\n{pairs} random station pairs");
         for (name, set, win, near) in [
             ("uniform, earliest", &uniform, 0, 0),
             ("uniform, 2 h", &uniform, 7200, 0),
