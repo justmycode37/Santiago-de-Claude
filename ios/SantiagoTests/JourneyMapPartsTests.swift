@@ -93,12 +93,11 @@ struct JourneyMapPartsTests {
         return parts
     }
 
-    @Test func aWalkBelowGroundIsItsOwnPieceBetweenPortals() {
+    @Test func aWalkBelowGroundIsItsOwnPiece() {
         let p = walk { w in
             w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f }
         }
         #expect(p.lines.map(\.kind) == [.walk, .under, .walk])
-        #expect(p.portals.count == 2)
     }
 
     @Test func theGuessedEndsAreDrawnAsGuesses() {
@@ -114,7 +113,6 @@ struct JourneyMapPartsTests {
             w.covered = [roof]
         }
         #expect(p.lines.map(\.kind) == [.walk, .walk, .covered, .walk])
-        #expect(p.portals.isEmpty)
     }
 
     // MARK: - Followed

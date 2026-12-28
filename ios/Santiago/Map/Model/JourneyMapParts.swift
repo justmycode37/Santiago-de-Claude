@@ -98,8 +98,6 @@ nonisolated struct JourneyMapParts: Sendable {
     var stops: [Stop] = []
     var signs: [Sign] = []
     var levels: [Level] = []
-    /// Where a walk goes below ground or comes up.
-    var portals: [(step: Int, coordinate: CLLocationCoordinate2D)] = []
     /// The door the last walk ends at.
     var door: CLLocationCoordinate2D?
     /// Where the journey starts, when it starts on foot, and where it ends.
@@ -299,7 +297,6 @@ nonisolated struct JourneyMapParts: Sendable {
                 let under = min(level(j), level(j + 1)) < 0 || roofs[j] == .underpass, covered = roofs[j] != nil && !under
                 if j > a, under != wasUnder || covered != wasCovered {
                     close(j, &self)
-                    if under != wasUnder { portals.append((i, path[j])) }
                     k = j
                 }
                 (wasUnder, wasCovered) = (under, covered)

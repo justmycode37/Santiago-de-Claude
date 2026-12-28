@@ -131,13 +131,10 @@ final class JourneyMapLayer: MapLayer {
         // (behind another page the map would not come to rest, and in the background nothing is drawn)
         let p = tracking.mapProgress, isAway = app.map.isAway, isBehind = app.map.isBehind // (all read each time, or their news would not come)
         guard isFollowed, !isAway, !isBehind, let surface else { return false }
-        let was = parts?.lines ?? [], new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
+        let new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
         guard new.lines else { return new.marks }
         drawLines()
-        // (a tunnel's portals fade once they are passed)
-        return new.marks || zip(was, parts?.lines ?? []).contains { a, b in
-            (tunnels[a.id] ?? []).contains { t in [t.lowerBound, t.upperBound].contains { ($0 <= a.passed) != ($0 <= b.passed) } }
-        }
+        return new.marks
     }
 
     /// Its trains go over the points to their platforms, and the line with them: looked up away from the main thread, once for each way.
@@ -296,29 +293,6 @@ final class JourneyMapLayer: MapLayer {
                 m.spoken = "\(s.noun) \(s.label)"
                 stand(&m, on: app.map.levels.scene.flatMap { $0.level(of: s.mode, platform: s.label, at: s.coordinate) })
                 out.append(m)
-            }
-        }
-        if z >= 14 {
-            for (n, p) in parts.portals.enumerated() where box.contains(p.coordinate) {
-                var m = MapMarker(id: "portal\(n)", coordinate: p.coordinate, icon: .portal)
-                m.band = .journey
-                m.order = 0.6
-                m.alpha = strength(p.step)
-                stand(&m, numbered: 0)
-                out.append(m)
-            }
-            // (a ride's only in the world in 3D, where its line goes into the mountain there)
-            for l in is3D && view.pitch > WorldFrame.flat ? parts.lines : [] {
-                for t in tunnels[l.id] ?? [] {
-                    for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
-                        guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }
-                        var m = MapMarker(id: "portal\(l.id).\(t.lowerBound).\(n)", coordinate: at, icon: .portal)
-                        m.band = .journey
-                        m.order = 0.6
-                        m.alpha = strength(l.step, s <= l.passed)
-                        out.append(m)
-                    }
-                }
             }
         }
         if z >= 15.5 {
