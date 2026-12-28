@@ -46,10 +46,10 @@ declare global {
   interface StopImagesIndex {
     v: number; date: string; tile: number; tiles: Record<string, number>; packs: string[];
     model: { repo: string; rev: string; file: string; sha256: string; input: number; mean: number[]; std: number[]; desc: string };
-    pca?: { k: number; n: number; mean: string; w: string; scale: string } | null;
     photos: Partial<Record<StopImagesProvenance, number>>; stops: number; stops_with_lines: number; bytes: number;
   }
   var STOP_IMAGES_INDEX: StopImagesIndex | undefined;
+  var STOP_IMAGES_PCA: { k: number; n: number; mean: string; w: string; scale: string } | undefined;
   interface OrtTensor { data: Float32Array }
   interface OrtSession { run(feeds: Record<string, OrtTensor>): Promise<Record<string, OrtTensor>>; release(): Promise<void> }
   interface OrtGlobal {

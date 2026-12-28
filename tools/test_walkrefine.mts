@@ -247,9 +247,14 @@ await testAsync('1-3: cancelled walk, moved station walk & same-point platform c
   let ch = 0;
   J.requay([w, ride, { type: 'arrive' }], () => ch++);
   eq(ch, 0);
+  const line = (ride.path = ride.stops); // (straight from stop to stop)
   ride.s.stops[0].quay = qEdge(B, '2', false);
   J.requay([w, ride, { type: 'arrive' }], () => ch++);
   assert(ch === 1 && ride.depAt.edge.ref === '2' && w.lines[0][1] === B, 'requay same-point ref');
+  assert(ride.path === line, 'requay same point: the same line');
+  ride.s.stops[0].quay = qEdge(A, '2', false);
+  J.requay([w, ride, { type: 'arrive' }], nothing);
+  assert(ride.path === ride.stops && ride.path !== line && ride.path[0][0] === A[0] && ride.path.length === 2, 'requay: a new line, still straight');
 });
 
 test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS', () => {
@@ -471,9 +476,9 @@ await testAsync('20-25: OSRM foot fallback, walks-abroad, late answer drop, lift
   await answer(1, 420);
   assert(nAsk() === 2 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 re-asked');
   const lift: FakeWalkStep = { ...step('lift', 0, 1, 'Take the lift up to level 2'), durS: 150, distM: 0, level: 0, toLevel: 2 }; // 22
-  const ch22 = chg(await show(xfer(22, 150, quayAt('q8', B, '8', 2), { distanceM: 0, lifts: 1, geometry: [B, B], levels: [0, 2], steps: [lift] }), A));
+  const ch22 = chg(await show(xfer(21.5, 150, quayAt('q8', B, '8', 2), { distanceM: 0, lifts: 1, geometry: [B, B], levels: [0, 2], steps: [lift] }), A));
   assert(ch22.walkS === 150 && ch22.walkMin === 3 && hasDir(ch22, 'Take the lift up to level 2') && sp(ch22).level === 'missed', '22 lift');
-  eq(sp(ch22).s, -30);
+  eq(sp(ch22).s, -60);
   const ch22b = chg(await show(xfer(22, 0, Q7, { distanceM: 0, geometry: [B, B], levels: [0, 0], steps: [] }), A));
   assert(!ch22b.lines!.length && ch22b.walkMin === 0 && sp(ch22b).text === '2 min to spare', '22 zero');
   const P23 = east(B, 150), s23 = await show(egress(P23, 120, {}, T(30) + 40), P23); // 23: arrival rounding
@@ -637,10 +642,12 @@ await testAsync('35: the walk to the first ride follows its live departure (earl
   const off = leaving(8, 10);
   (off[1].kind.value as { cancelled: boolean }).cancelled = true;
   const gone = (await show(off, B))[0];
-  await poll(18);
+  await poll(18, true);
   is(gone, 8, 10, 'planned cancelled, late');
-  await poll(9);
+  await poll(9, true);
   is(gone, 7, 9, 'planned cancelled, early');
+  await poll(18);
+  is(gone, 16, 18, 'planned cancelled, and it runs since, late');
   const tight = (await show(leaving(8.5, 10, 60), B))[0];
   await poll(9);
   is(tight, 7.5, 8.5, 'still there 30 s before an early train');
@@ -671,6 +678,50 @@ await testAsync('36: a journey opened from its row takes the time of its walk, n
   R.rowTimesInto(conn, S.journey.steps);
   eq([S.journey.steps[0].t0, S.journey.steps[0].t1], [Tms(12), Tms(22)], 'opened');
   S.journey.options = null;
+});
+
+await testAsync('37: endJourney() forgets the time picked; endJourney(true), another destination to come, keeps it', async () => {
+  const at9 = { mode: 'arr', date: '2026-12-27', time: '09:00' };
+  for (const [keep, want] of [[true, at9], [undefined, { mode: 'dep', date: '', time: '' }]] as const) {
+    app();
+    Object.assign(S.journey, { dest: { lngLat: B, title: 'Kunsthaus' }, query: { ...at9 } });
+    await withGlobals({ window: { innerHeight: 800 } }, async () => R.endJourney(keep));
+    eq([S.journey.dest, S.journey.query], [null, want], String(keep));
+  }
+});
+
+await testAsync('38: a delay that built up while the phone was locked is asked for, and a ride known to be over no more', async () => {
+  const S1 = east(A, 100), q1 = qSt('q1', S1, '1'), real = Date.now, online = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  const calls = (late: number): [StopCall, StopCall] => [create(StopCallSchema, { seq: 0, quay: q1, dep: T(-30), aimedDep: T(-30), live: true }),
+    create(StopCallSchema, { seq: 1, quay: Q7, arr: T(-10 + late), aimedArr: T(-10), live: true })];
+  let asked = 0, late = 0, down = false;
+  const poll = async (min: number) => {
+    Date.now = () => Tms(min);
+    asked = 0;
+    await LE.livePoll();
+    await settle();
+    return asked;
+  };
+  try {
+    Date.now = () => Tms(-20);
+    await show([rideLeg('t2', ...calls(0))], B);
+    page.trips = new Proxy({}, { get: () => (asked++, down ? undefined : create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) })) });
+    eq([await poll(-20), LE.liveStale(Tms(-20))], [1, null], 'riding, on time');
+    [late, down] = [15, true];
+    eq([await poll(-5), LE.liveStale(Tms(-5))], [1, 'Live times unavailable'], 'unlocked 5 min after the planned arrival, no answer: said');
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+    eq(LE.liveStale(Tms(-5)), 'Offline · check times at the stop', 'offline: said');
+    Object.defineProperty(globalThis, 'navigator', online);
+    down = false;
+    eq([await poll(-5), JS.journeyEnd(), LE.liveStale(Tms(-5))], [1, Tms(5), null], 'an answer: 15 min late');
+    eq([await poll(6), await poll(7.5), await poll(8)], [1, 1, 0], 'there: asked once more after two minutes, then no more');
+    await show([rideLeg('t2', ...calls(0))], B, false);
+    late = 0;
+    eq([await poll(-5), await poll(-5), LE.liveStale(Tms(-5))], [1, 0, null], 'really over: asked once');
+  } finally {
+    Date.now = real;
+    Object.defineProperty(globalThis, 'navigator', online);
+  }
 });
 
 finish('walkrefine');

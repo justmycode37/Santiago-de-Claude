@@ -20,7 +20,7 @@ final class BridgePart: WorldPart, WorldDecks {
         func choose(without: Set<UInt32>) { drawn = BridgeMesh.shown(runs, swaps, without: without) }
     }
     private struct Draw {
-        var it: Standing, shown: Float, isNear: Bool, isVeiled: Bool, isLaid: Bool
+        var it: Standing, shown: Float, isNear: Bool, isVeiled: Bool, isLaid: Bool, isCut: Bool
         /// Calls `body` with what is drawn of it in a pass, as places in its indices: once, and once more for each bridge a landmark may stand for.
         func parts(_ pass: WorldPass, _ body: (Range<Int>) -> Void) {
             for run in it.drawn {
@@ -165,9 +165,10 @@ final class BridgePart: WorldPart, WorldDecks {
             }
             guard s.shown > 0, !s.drawn.isEmpty else { continue }
             let at = SIMD2(s.frame.x - frame.anchor.x, frame.anchor.y - s.frame.y) / frame.anchor.metre, k = s.frame.metre / frame.anchor.metre
-            guard frame.sees(low: SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high: SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))) else { continue }
+            let low = SIMD3(at.x + s.low.x * k, at.y + s.low.y * k, frame.up(s.low.z)), high = SIMD3(at.x + s.high.x * k, at.y + s.high.y * k, frame.up(s.high.z))
+            guard frame.sees(low: low, high: high) else { continue }
             // (one that goes lies where it lay last)
-            let d = Draw(it: s, shown: Float(s.shown), isNear: s.away < Self.near, isVeiled: s.away < Self.veil, isLaid: s.away < Self.laid)
+            let d = Draw(it: s, shown: Float(s.shown), isNear: s.away < Self.near, isVeiled: s.away < Self.veil, isLaid: s.away < Self.laid, isCut: world.isCut(low, high))
             draws.append(d)
             for pass in [WorldPass.solid, .decal, .glass] { d.parts(pass) { (world.triangles, world.calls) = (world.triangles + $0.count / 3, world.calls + 1) } }
         }
@@ -265,7 +266,7 @@ final class BridgePart: WorldPart, WorldDecks {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass != .moving, let solid, let fading, let laid, let veil else { return }
         var isSet = false
-        for d in draws where pass == .decal || pass == .glass || (d.shown < 1) == (pass == .fading) {
+        for d in draws where pass == .decal || pass == .glass || (d.shown < 1 || d.isCut) == (pass == .fading) {
             guard let slice = d.it.slice else { continue }
             var isPlaced = false
             d.parts(pass) { part in

@@ -34,7 +34,7 @@ nonisolated struct TunnelFile: Sendable {
         var isArch: Bool
         /// One sees the other end.
         var isThrough: Bool
-        /// A bridge ends right at it.
+        /// A bridge ends right at it, or the land falls away there as under one.
         var meetsBridge: Bool
         /// The maps have its mouth further out, by up to 220 m, where the land is open.
         var isFurtherIn: Bool

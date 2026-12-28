@@ -46,11 +46,17 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `app-settings` | `settings-store.ts` | The settings (JSON; `walkChanges: true` marks the current meaning of the change minutes) |
 | `event-preferences` | `settings-store.ts` | Event tags from before the settings had them; read once, when no settings are kept |
 | `theme` | `theme.ts` | `light` or `dark` picked in Settings; none: the system's. Reset removes it |
+| `look` | `src/inline/look.ts` | `old` after `?look=old`, `13` after `?look=13`; without it the default of `src/shell/look.ts` ([look-13.md](look-13.md)) |
+| `look-vehicles` | `src/shell/look-settings.ts` | `on` if the new look switched the live vehicles on (they go off again with the old look), `own` if there were saved settings, which it leaves alone |
+| `look-sidebar` | `src/shell/frame.ts` | `folded` while the new look's sidebar is folded away on a wide window |
+| `look-flat` | `src/app/map13-camera.ts` | Set while "Look across in 3D" is off in the new look (`flagKey`) |
+| `look-map-hint` | `src/shell/map-hint.ts` | Set once the new look has shown how the map is moved (`flagKey`) |
 | `timeMode` | `src/app/trip-ends.ts` | `arr` when the time sheet was last used for an arrival. Reset removes it |
 | `app-language` | `translate.ts` | The app's language |
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
 | `onboarding` | `onboarding.ts` | Tour completion and migration of add-on defaults for returning users |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
+| `map-picture` | `src/app/map-picture.ts` | A picture of the map where the app opens (some 130 kB on a phone, at most 500 kB) and where it belongs, shown at the next start until the map is drawn ([map-performance.md](map-performance.md)) |
 | `mapView` | `src/app/overlays.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
 | `followFlat` | `app/follow-cam.ts` | `1`: following you on a flat map |
@@ -59,6 +65,10 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `search-history-v1` | `search-history.ts` | The search history (`storedList`) |
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `saved-journeys-v1` | `saved-places.ts` | Journeys you saved (`storedList`) |
+| `now-pins-v1` | `src/shell/now-targets.ts` | The new look's page Now: the pinned cards, the last one first (`storedList`) |
+| `now-journey-pins-v1` | `src/shell/now-saved.ts` | The pinned cards of saved journeys, by the journey's id (`storedList`) |
+| `now-answers-v1` | `src/shell/now-cards.ts` | The last connections of its cards and the place they go to, for when there is no network: at most 12 hours old, and gone with the search history |
+| `now-enough-places` | `src/shell/now.ts` | `1`: do not ask for the missing Home or Work any more |
 | `journey-copy` | `src/app/journey-actions.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `src/main.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
 | `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |

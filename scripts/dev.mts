@@ -8,14 +8,14 @@ import { DIST, ROOT, SRC, STATIC_DIRS, build, buildScripts, copyStatic } from '.
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.map': 'application/json', '.json': 'application/json', '.geojson': 'application/geo+json', '.md': 'text/markdown; charset=utf-8',
-  '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp4': 'video/mp4',
+  '.webp': 'image/webp', '.avif': 'image/avif', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp4': 'video/mp4',
   '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.onnx': 'application/octet-stream',
 };
 const time = () => new Date().toTimeString().slice(0, 8);
-function attempt(what: string, run: () => void): void {
+async function attempt(what: string, run: () => Promise<void> | void): Promise<void> {
   const started = Date.now();
   try {
-    run();
+    await run();
     console.log(`${time()}  ${what} (${Date.now() - started} ms)`);
   } catch (e) {
     console.error(`${time()}  ${what} failed: ${e instanceof Error ? e.message : e}`);
@@ -40,7 +40,7 @@ export const serve = (dir: string) => (req: http.IncomingMessage, res: http.Serv
 };
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? process.env.PORT ?? 8000), host = process.argv[3] ?? process.env.HOST ?? '127.0.0.1';
-  attempt('built dist/', () => build({ clean: true }));
+  await attempt('built dist/', () => build({ clean: true }));
   let scripts = false, files = false, timer: NodeJS.Timeout | undefined;
   const changed = (isFiles: boolean) => {
     files ||= isFiles;
@@ -49,9 +49,9 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     timer = setTimeout(() => {
       const what = [files && 'files', (scripts || files) && 'scripts'].filter(Boolean).join(' and '), copy = files;
       scripts = files = false;
-      attempt(`rebuilt ${what}`, () => {
+      void attempt(`rebuilt ${what}`, async () => {
         if (copy) copyStatic(false);
-        buildScripts();
+        await buildScripts();
       });
     }, 60);
   };

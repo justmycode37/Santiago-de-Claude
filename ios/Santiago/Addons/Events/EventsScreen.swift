@@ -219,11 +219,11 @@ struct EventRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if !typeSize.isAccessibilitySize { SearchIconView(icon: SearchIcon(symbol: event.cat.symbol)) }
+            SearchIconView(icon: SearchIcon(symbol: event.cat.symbol))
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
+                Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Text(line: item.place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                PartsText(item.place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             if event.imageURL != nil, !typeSize.isAccessibilitySize {
                 Spacer(minLength: 0)
@@ -235,8 +235,7 @@ struct EventRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var when: Text {
-        let next = Text(line: item.when)
-        return item.more > 0 ? Text("\(next) · \(Text("+\(item.more) dates").foregroundStyle(.secondary))") : next
+    private var when: PartsText {
+        PartsText(item.when, last: item.more > 0 ? Text(verbatim: String(localized: "+\(item.more) dates").replacing(" ", with: "\u{A0}")).foregroundStyle(.secondary) : nil)
     }
 }

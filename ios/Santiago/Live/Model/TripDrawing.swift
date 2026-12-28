@@ -15,14 +15,21 @@ nonisolated extension TripFollower {
     }
 
     /// The walks whose line has moved since the journey was planned.
-    func mapWays(planned: JourneyTimeline) -> [Int: [CLLocationCoordinate2D]] {
-        var out: [Int: [CLLocationCoordinate2D]] = [:]
+    func mapWays(planned: JourneyTimeline) -> [Int: JourneyMapParts.Moved] {
+        var out: [Int: JourneyMapParts.Moved] = [:]
         for (i, st) in trip.steps.enumerated() where st.isFoot && planned.steps.indices.contains(i) {
             let line = layout.steps[i].line.points, was = planned.steps[i].lines.flatMap { $0 }
             guard line.count > 1, let part = trip.part(ofStep: i) else { continue }
-            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = line }
+            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(line: line, behind: layout.steps[i].walkedPoints, walk: mapWalk(i, part)) }
         }
         return out
+    }
+    /// Walk `i` as the engine or the station's model has it now, with its levels and stairs: its own from where they left the way, else the journey's.
+    private func mapWalk(_ i: Int, _ part: Int) -> Kante_V1_Walk? {
+        let st = trip.steps[i], line = st.lines.flatMap { $0 }
+        guard let w = st.reroute != nil ? st.walks.last : trip.journey.parts[part].walk else { return nil }
+        let own = Polyline.decode(w.geometry)
+        return own.count == line.count && zip(own, line).allSatisfy { $0.isSame(as: $1) } ? w : nil
     }
     /// The walks that start where the traveller was, not at a ride.
     var mapFromTraveller: Set<Int> { Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:))) }

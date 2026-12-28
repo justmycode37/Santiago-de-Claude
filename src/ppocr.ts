@@ -22,7 +22,7 @@ export type OcrLimits = typeof PPOCR_LIMITS;
 export const PPOCR_CACHE = 'ar-models-v1';
 const clamp = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
 const keys = (t: number, u = Math.abs(t)) => (u <= 1 ? 1.25 * u ** 3 - 2.25 * u ** 2 + 1 : u < 2 ? -0.75 * u ** 3 + 3.75 * u ** 2 - 6 * u + 3 : 0);
-const mkSession = (rt: OcrRuntime, bytes: ArrayBuffer) => rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+export const mkSession = (rt: OcrRuntime, bytes: ArrayBuffer) => rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
 export function resizeRegion(img: OcrImage, x: number, y: number, w: number, h: number, outW: number, outH: number): OcrImage {
   const out = new Uint8ClampedArray(outW * outH * 4), sx = w / outW, sy = h / outH, { width: W, height: H, data: d } = img, acc = [0, 0, 0, 0];
   const cubic = sx < 1 && sy < 1, kx = Math.max(1, Math.ceil(sx - 1e-9)), ky = Math.max(1, Math.ceil(sy - 1e-9)), wx = new Float64Array(4), wy = new Float64Array(4);
@@ -169,10 +169,9 @@ export function yoloxDecode(raw: ArrayLike<number>, r: number, width: number, he
   }) && kept.push(f) === max) break;
   return kept;
 }
-export async function loadYolox(rt: OcrRuntime, bytes: ArrayBuffer, which: YoloxModel = 'nano'): Promise<OcrSession> {
+export async function checkYolox(bytes: ArrayBuffer, which: YoloxModel): Promise<void> {
   const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
   if (sum !== YOLOX_MODELS[which].sha256) throw new Error(`yolox_${which}.onnx: SHA-256 ${sum}, expected ${YOLOX_MODELS[which].sha256}`);
-  return mkSession(rt, bytes);
 }
 const runYolox = async (rt: OcrRuntime, s: OcrSession, { data, r }: { data: Float32Array; r: number }, w: number, h: number, min: number) =>
   yoloxDecode((await runNet(rt, s, data, [1, 3, YOLOX_SIDE, YOLOX_SIDE])).data as Float32Array, r, w, h, min);
