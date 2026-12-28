@@ -31,6 +31,7 @@ logic named here.
    | What stays | For what | Until |
    | --- | --- | --- |
    | The time left at a change: website `spareOf` and `spareLevel`, Android `Transfer` and `StationPath.timed` | ways the phone has measured itself, or where one is: the engine does not know them, and for its own walks what it says is shown. Whether the change stands as planned is the engine's word | step 4 |
+   | Android `Journey.cancelled` and `leftOut` | read off the rides as the engine's trips have them, not worked out: the screens name the ride and the stop too | stays |
    | Website `lateMin`, Android `lateMinutes` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
 2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:

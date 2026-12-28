@@ -83,7 +83,7 @@ export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
 /** The engine holds the change to `next` for one that can be made as planned: with too little time for the walk as we measure it, it is tight, not missed.
  *  `laterS`: so much later than it is said to one gets there, as the phone has seen; then the engine's own walk has to fit still.
- *  Nothing said yet: missed is then only one that leaves before the other is there (`waitS`). */
+ *  Nothing said yet: missed is then only one that leaves before the other is there (`waitS`, a stay on the way in it). */
 export const isAsPlanned = (next: JourneyRide, waitS: number, laterS = 0): boolean => {
   const c = saidChange(next);
   return !c ? waitS >= 0 : c.spareS != null && c.missedOverS == null && (laterS <= 0 || laterS <= c.spareS);

@@ -21,6 +21,7 @@ import kante.v1.JourneySaid
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
 import kante.v1.RefreshResponse
+import kante.v1.RideLeg
 import kante.v1.WalkKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,10 +29,18 @@ import kotlinx.coroutines.withContext
 /** A request may be of so many legs. */
 private const val MAX_LEGS = 100
 
-/** On, or in half an hour, with a ride still to come: the others say what they said. */
-internal fun Journey.isOpen(now: Long): Boolean =
-    now in dep.toLong() - 1800..arr.toLong() + 1800 &&
-        legsList.any { it.hasRide() && (it.ride.to.arrival ?: it.ride.to.departure ?: arr) >= now - 120 }
+/** It was there already when it was heard of last ([seen], as the engine has it): nothing new is expected of it. */
+internal fun RideLeg.isOver(seen: Map<String, Long>): Boolean {
+    val at = seen[key] ?: return false
+    return (to.arrival ?: return false) + 120 <= at
+}
+
+/**
+ * On, or in half an hour, with a ride that is not over: the others say what they said. By the times known last, which
+ * may be old ones: a train can have become late since.
+ */
+internal fun Journey.isOpen(now: Long, seen: Map<String, Long>): Boolean =
+    now in dep.toLong() - 1800..arr.toLong() + 1800 && legsList.any { it.hasRide() && !it.ride.isOver(seen) }
 
 /** [answered]: with live data. Null: nothing was to be asked. */
 internal data class LiveResult(val plan: PlanResponse?, val selected: Journey, val answered: Boolean?)
@@ -47,8 +56,8 @@ internal class Refreshed(
 )
 
 /**
- * Asks the engine for [journeys] as they are now, all at once. [seen] is brought up to date: a ride one is there with
- * already, and the engine has nothing more of, is over (if it has live data at all).
+ * Asks the engine for [journeys] as they are now, with as few questions as may be. [seen] is brought up to date: a ride
+ * one is there with already, and the engine has nothing more of, is over (if it has live data at all).
  */
 internal suspend fun askRefresh(
     journeys: List<Journey>,
@@ -56,19 +65,30 @@ internal suspend fun askRefresh(
     nowMs: Long,
     ask: suspend (List<HeldJourney>) -> RefreshResponse,
 ): Refreshed {
-    val answer = ask(journeys.map { it.asHeld(seen) })
-    val trips = answer.tripsList.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, nowMs) }
+    val questions = mutableListOf<MutableList<Journey>>()
+    var legs = 0
+    for (journey in journeys) {
+        legs += journey.legsCount
+        if (questions.isEmpty() || legs > MAX_LEGS) {
+            questions += mutableListOf<Journey>()
+            legs = journey.legsCount
+        }
+        questions.last() += journey
+    }
+    val answers = questions.map { some -> ask(some.map { it.asHeld(seen) }) }
+    val realtime = answers.all { it.realtime }
+    val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, nowMs) }
     val now = nowMs / 1000
     for (leg in journeys.flatMap { it.legsList }) {
         if (!leg.hasRide()) continue
         val arrival = leg.ride.to.arrival ?: continue
-        if (leg.ride.key in trips || answer.realtime && arrival < now) seen[leg.ride.key] = now
+        if (leg.ride.key in trips || realtime && arrival < now) seen[leg.ride.key] = now
     }
     val said =
-        journeys.indices.mapNotNull { i ->
-            answer.saidList.getOrNull(i)?.takeIf { it.leave != 0 }?.let { journeys[i].rideKey() to it }
+        questions.zip(answers).flatMap { (some, answer) ->
+            some.zip(answer.saidList).filter { it.second.leave != 0 }.map { (journey, it) -> journey.rideKey() to it }
         }
-    return Refreshed(trips, said.toMap(), answer.realtime)
+    return Refreshed(trips, said.toMap(), realtime)
 }
 
 /**
@@ -104,14 +124,7 @@ internal class PlanLive(
     ): LiveResult =
         withContext(Dispatchers.Default) {
             val others = if (alternatives) plan?.journeysList.orEmpty().filterNot { it.sameAs(active) } else emptyList()
-            var legs = 0
-            val open =
-                (listOf(active) + others)
-                    .filter { it.isOpen(nowMs / 1000) }
-                    .takeWhile {
-                        legs += it.legsCount
-                        legs <= MAX_LEGS
-                    }
+            val open = (listOf(active) + others).filter { it.isOpen(nowMs / 1000, seen) }
             if (open.isEmpty()) return@withContext LiveResult(plan, active, null)
             val answer = refreshed(open, nowMs, force) ?: return@withContext LiveResult(plan, active, false)
             suspend fun fresh(journey: Journey): Journey {
@@ -172,8 +185,10 @@ private fun Journey.retimeChanges(options: PlanOptions, refreshed: Set<String>):
         val walk = leg.walk
         val before = legsList.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to?.arrival
         val after = legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from?.departure
-        if (before == null && after == null) continue
-        val start = before ?: walk.dep
+        val free = if (i == legsCount - 1 && said.hasFreeAt()) said.freeAt else null
+        if (before == null && after == null && free == null) continue
+        // (the walk at the end begins when the engine says: after a stay on the way)
+        val start = free ?: before ?: walk.dep
         val finish = start + walk.durationS
         if (start <= 0 || finish < start) continue
         val timed = walk.toBuilder().setDep(start).setArr(finish)

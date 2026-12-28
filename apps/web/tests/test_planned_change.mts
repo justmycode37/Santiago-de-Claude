@@ -310,6 +310,17 @@ await testAsync(
     j.unsay();
     got = j.says();
     eq([got.step, got.broken].join(), 'missed,true');
+    // (with a stay on the way too: 780 s between the trains, 600 to stay)
+    for (const [late, step] of [
+      [300, 'tight'],
+      [ROOM_S + 601, 'missed'],
+    ] as const) {
+      const stay = await journey(ROOM_S + 600, ENGINE_S, 600);
+      S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
+      stay.news(late, 0, true);
+      stay.unsay();
+      eq(stay.says().step, step, `${late} s late`);
+    }
   },
 );
 await testAsync('by the engine’s own walk it is what the engine says', async () => {

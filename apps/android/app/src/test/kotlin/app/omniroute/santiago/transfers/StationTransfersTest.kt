@@ -1,6 +1,7 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.asHeld
 import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.confirmedStepFree
 import app.omniroute.santiago.journeys.hasStairs
@@ -126,6 +127,11 @@ class StationTransfersTest {
         assertEquals(0, w.coveredCount)
         assertEquals(0, w.closedM)
         assertSame(result, stations.refine(result, plain))
+        // Asked of the engine again, it is asked with its own walk: the measured one never leaves the phone.
+        assertFalse(input.hasHeld())
+        val asked = result.asHeld(emptyMap()).getLegs(1).walk
+        assertNotEquals(asked.durationS, result.getLegs(1).walk.durationS)
+        assertEquals(input.getLegs(1).walk.let { it.durationS to it.distanceM }, asked.durationS to asked.distanceM)
     }
 
     /** docs/journeys.md, "Tight or missed": the measured walk takes 50 s. */

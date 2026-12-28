@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.saying
@@ -14,6 +15,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.live.askRefresh
+import app.omniroute.santiago.live.isOver
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -932,7 +934,7 @@ object Follow {
             val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now, p.match.lastSeq) ?: return
             offerJob = scope.launch {
                 try {
-                    val plan = refineTransfers(app, kante().plan(req), snapshot.options)
+                    val plan = refineTransfers(app, kante().plan(req).held(), snapshot.options)
                     val j = OnboardJourney.pick(plan, trip, p.match.lastSeq)
                     if (closed || routing !== snapshot || tracker.arrivedForGood) return@launch
                     val at = timetableNow()
@@ -1016,11 +1018,7 @@ object Follow {
 
         /** The whole trip with one question, while a ride is still to come (within the next 90 min) or under way. */
         private suspend fun refresh(now: Long): Boolean {
-            if (
-                model.rides.none { r ->
-                    (r.t1 ?: Long.MAX_VALUE) + 2 * 60_000 >= now && (r.t0 ?: 0) - 90 * 60_000 <= now
-                }
-            ) {
+            if (model.rides.none { r -> !r.leg.isOver(seen) && (r.t0 ?: 0) - 90 * 60_000 <= now }) {
                 recompute()
                 return true
             }

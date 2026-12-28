@@ -37,9 +37,9 @@ internal fun Journey.saying(said: JourneySaid): Journey =
 /** Every journey with what the engine is asked with while it is open, as it came. */
 internal fun PlanResponse.held(): PlanResponse =
     if (journeysList.all { it.hasHeld() }) this
-    else toBuilder().clearJourneys().addAllJourneys(journeysList.map { it.withHeld() }).build()
+    else toBuilder().clearJourneys().addAllJourneys(journeysList.map { it.held() }).build()
 
-private fun Journey.withHeld(): Journey = if (hasHeld()) this else toBuilder().setHeld(toHeld()).build()
+internal fun Journey.held(): Journey = if (hasHeld()) this else toBuilder().setHeld(toHeld()).build()
 
 private fun Journey.toHeld(): HeldJourney {
     val held = HeldJourney.newBuilder()
@@ -91,11 +91,9 @@ internal fun Journey.asHeld(seen: Map<String, Long>): HeldJourney {
                 .setFromSeq(now.from.seq)
                 .setToSeq(now.to.seq)
                 .setCancelled(now.cancelled)
-        seen[now.key]?.let { at ->
-            ride.setLastAt(at.toInt())
-            now.from.departure?.let(ride::setLastDep)
-            now.to.arrival?.let(ride::setLastArr)
-        }
+        now.from.departure?.let(ride::setLastDep)
+        now.to.arrival?.let(ride::setLastArr)
+        seen[now.key]?.let { ride.setLastAt(it.toInt()) }
         out.addLegs(HeldLeg.newBuilder().setRide(ride))
     }
     if (hasSaid()) out.setSaid(said)

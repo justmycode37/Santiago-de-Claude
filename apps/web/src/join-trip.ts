@@ -14,6 +14,7 @@ import {
   type PlanBody,
 } from './engine-journey.ts';
 import {
+  ChangeLevel,
   WalkKind,
   coord,
   ll,
@@ -227,6 +228,11 @@ export function rankWays<T extends Found>(all: T[]): { way: T; offered: boolean 
     return { way, offered };
   });
 }
+/** It can be made, as the engine says now. */
+const runs = ({ said }: Journey) =>
+  !said ||
+  (!said.changes.some((c) => c.level === ChangeLevel.MISSED) &&
+    !said.rides.some((r) => r.cancelled || r.board?.leftOut || r.alight?.leftOut));
 /** None of their trains can be caught, nor the way alone that arrives with them: the journeys from now. Throws when the engine did not answer for the way alone either. */
 export async function joinPlans(
   from: LngLat,
@@ -243,23 +249,8 @@ export async function joinPlans(
     solo = (alone?.journeys || [])
       .filter((j) => rideLegs(j).length && j.dep >= now)
       .reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
-  const list = rankWays(all).map(({ way, offered }) => {
-    const j = journeyOf(way.api),
-      at = secs(way.meet) * 1000;
-    meetings.set(j, {
-      stop: way.meet.quay?.stationName || '',
-      at,
-      until: at + way.togetherS * 1000,
-      tripId: way.tripId,
-      seq: way.meet.seq,
-      mine: { t0: j.t0, t1: j.t1 },
-      theirs: { t0: friend.t0 },
-      togetherS: way.togetherS,
-      extraS: solo ? Math.max(0, solo.dep - way.dep) : 0,
-      offered,
-    });
-    return j;
-  });
+  const ranked = rankWays(all),
+    list = ranked.map(({ way }) => journeyOf(way.api));
   // (one question may be of 100 legs)
   const asks: Journey[][] = [];
   for (const j of list) {
@@ -277,9 +268,31 @@ export async function joinPlans(
       });
     }),
   );
-  const best = list[0];
+  ranked.forEach(({ way, offered }, n) => {
+    const j = list[n],
+      together = j.parts.filter((s) => s.type === 'ride'),
+      ride = together.find((s) => s.legs.some((l) => l.tripId === way.tripId))!,
+      k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === way.tripId)].get(way.meet.seq),
+      met = k == null ? way.meet : ride.stops[k],
+      end = together.at(-1)!.to,
+      at = secs(met) * 1000,
+      until = (end.arr ?? end.dep!) * 1000;
+    meetings.set(j, {
+      stop: way.meet.quay?.stationName || '',
+      at,
+      until,
+      tripId: way.tripId,
+      seq: way.meet.seq,
+      mine: { t0: j.t0, t1: j.t1 },
+      theirs: { t0: friend.t0 },
+      togetherS: (until - at) / 1000,
+      extraS: solo ? Math.max(0, solo.dep - way.dep) : 0,
+      offered,
+    });
+  });
+  const best = list.find(runs) ?? list[0];
   // Going alone is only worth showing when every way together costs time.
   if (solo && (!best || meetings.get(best)!.extraS >= 300)) list.push(journeyOf(solo));
   if (!list.length) return KanteJourney.plans(from, dest);
-  return { list, walk: null, best: list[0], earlier: false, later: false, request: { body } };
+  return { list, walk: null, best: best ?? list[0], earlier: false, later: false, request: { body } };
 }

@@ -780,7 +780,7 @@ export function spareOf(st: JourneyChangeStep) {
     return spareFrom(said.s, !!st.walkEst, said.level !== 'missed', said.level);
   // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
   const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!));
-  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.next, wait, later));
+  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.next, wait + stayS, later));
 }
 export const viaOnward = (
   steps: readonly JourneyStep[],

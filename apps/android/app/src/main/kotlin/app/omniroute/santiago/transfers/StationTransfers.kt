@@ -3,6 +3,7 @@ package app.omniroute.santiago.transfers
 import android.content.Context
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.saidChanges
 import app.omniroute.santiago.journeys.stands
 import app.omniroute.santiago.kante.KanteClient
@@ -130,7 +131,8 @@ internal class StationTransfers(
                 out.add(Leg.newBuilder().setWalk(added.walk).build())
             }
         }
-        return journey.retimed(out, indices, changes, options)
+        // (what the engine is asked with is kept first: our own walks are not to be in it)
+        return if (changes.isEmpty()) journey else journey.held().retimed(out, indices, changes, options)
     }
 
     private suspend fun replace(

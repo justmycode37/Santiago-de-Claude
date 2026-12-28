@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kante.v1.AlertKind
+import kante.v1.ChangeLevel
 import kante.v1.Journey
 import kante.v1.Mode
 import kante.v1.RideLeg
@@ -111,13 +112,13 @@ internal val Journey.cancelled: Boolean
         legsList.any { it.hasRide() && it.ride.cancelled } ||
             alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
 /**
- * By the times themselves. The engine says so of a change that is a second too short; its word counts only for a change
- * whose way is not known.
+ * A change by the times themselves, with the engine's word on whether it stands; its alert counts only for one whose
+ * way is not known. Of the first ride, from a place one walks to before it, the engine says it alone.
  */
 internal val Journey.missed: Boolean
     get() {
         val changes = transfers(parts())
-        if (changes.any { it.missed }) return true
+        if (said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || changes.any { it.missed }) return true
         val unknown = changes.filter { it.missingPath }
         return alertsList.any { alert ->
             alert.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION &&
@@ -284,17 +285,18 @@ internal data class Transfer(
 ) {
     /**
      * With [room] between the rides there is too little time for the walks, which take [walkS], and it is not only by
-     * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still.
+     * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still. While
+     * nothing is said, only a ride that leaves before the other is there is missed.
      */
     fun isMissedWith(room: Int, walkS: Int): Boolean {
-        val change = after.change
-        val asPlanned = change.stands && (change == null || gap - room <= maxOf(0, change.spareS))
+        val change = after.change ?: return room + stayS < 0
+        val asPlanned = change.stands && gap - room <= maxOf(0, change.spareS)
         return room < 0 || walkS > room && !asPlanned
     }
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    val missed = gap < 0 || !missingPath && isMissedWith(gap, gap - spare)
+    val missed = isMissedWith(gap, if (missingPath) 0 else gap - spare)
     val key
         get() = walks.firstOrNull()?.index ?: after.index
 }
