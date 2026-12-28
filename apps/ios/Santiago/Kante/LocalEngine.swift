@@ -7,12 +7,10 @@ actor LocalEngine {
     enum Answer: Equatable, Sendable {
         /// `isLive`: with the server's live data, not by the timetable alone.
         case done(Data, isLive: Bool), refused(Int, String)
-        /// Something is missing that cannot be had now.
+        /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
         case none
         /// Only the server can answer this.
         case servers
-        /// There is no live data: only by the timetable (`alone`).
-        case noLive
     }
     /// `asleep`: nobody asked for a while; it has given its memory back, and opens with the next question.
     enum State: Int, Sendable { case closed, open, asleep }
@@ -51,8 +49,7 @@ actor LocalEngine {
 
     private var session: (any EngineSession)?
     private var isGoing = false, waking: Task<Void, Never>?
-    private var waiting: [UInt64: (answer: CheckedContinuation<Answer, Never>, began: @Sendable () -> Void)] = [:],
-                ids: UInt64 = 0
+    private var waiting: [UInt64: CheckedContinuation<Answer, Never>] = [:], ids: UInt64 = 0
     private var coming: [String: Task<EngineFile, Never>] = [:]
 
     init(_ parts: Parts) {
@@ -81,19 +78,13 @@ actor LocalEngine {
     }
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
-    /// - Parameter began: told when it is this question's turn
-    func ask(
-        _ method: String,
-        _ request: Data,
-        alone: Bool,
-        began: @escaping @Sendable () -> Void = {}
-    ) async -> Answer {
+    func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
         ids += 1
         let id = ids
         return await withTaskCancellationHandler {
             await withCheckedContinuation { answer in
                 guard session != nil, !Task.isCancelled else { return answer.resume(returning: .none) }
-                waiting[id] = (answer, began)
+                waiting[id] = answer
                 tell { $0.ask(id, method, request, alone: alone, $1) }
             }
         } onCancel: { Task { await self.cancel(id) } }
@@ -104,7 +95,7 @@ actor LocalEngine {
         tell { $0.cancel(id, $1) }
     }
     private func give(_ id: UInt64, _ answer: Answer) {
-        waiting.removeValue(forKey: id)?.answer.resume(returning: answer)
+        waiting.removeValue(forKey: id)?.resume(returning: answer)
     }
 
     /// Tells the session what happened, and does what follows from it.
@@ -134,7 +125,6 @@ actor LocalEngine {
             case .drop(let path): place(path).map { try? FileManager.default.removeItem(at: $0) }
             case .note(let what): Self.keep(what, at: noted)
             case .room: session.room(memory: parts.hasRoom(), storage: parts.hasStorage())
-            case .began(let id): waiting[id]?.began()
             case .said(let id, let answer): give(id, answer)
             case .state(let state): now(state)
             case .tidy(let release):

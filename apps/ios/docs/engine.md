@@ -27,11 +27,10 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
 
 ## Who answers
 
-- A trip, a walk, an area, departures, a ride and an address are asked of the app first. After 0.9 s (an address 0.3 s, the others 0.5 s) the server is asked
-  as well, and the first answer counts. After three answers in a row for which the app was too slow, it rests for five minutes.
-- A place search and a trip through several places go to the server; the app answers them when there is none.
-- What the app cannot say, or a ride it does not know, goes to the server.
-- A search that the server has not answered after 0.7 s is asked of the app as well.
+As [everywhere](../../../engine/client/README.md#who-answers): the app and the server are asked at the same time, and the first good answer counts.
+
+- A place search and a trip through several places go to the server; the app answers them when there is none, and a search also when the server has not
+  answered after 0.7 s: somebody is typing.
 - When the server does not answer, the app does for 30 s without asking it, or until the phone is online again. Without live data that is by the timetable, and
   the app says so; a ride whose delay is known keeps it (`liveTrip`).
 - Vehicles on the map, formations and the coach marks of a platform are the server's alone.
@@ -54,7 +53,7 @@ The whole app on an iPhone 16 Pro Max, measured with the scene `engine-bench` (t
 | | Whole app |
 | --- | --- |
 | without the engine | 452 to 474 MB, of it the map's graphics 260 to 289 MB |
-| after each of the ten trips | 766 to 829 MB (before `kante_open` and `kante_rest`: 724 to 904 MB in two runs) |
+| after each of the ten trips | 766 to 829 MB (before it unpacked into files and gave back memory: 724 to 904 MB in two runs) |
 | at most | 833 MB |
 | in a pause | 663 MB |
 | engine closed | 470 MB |

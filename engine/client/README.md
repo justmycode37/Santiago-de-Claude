@@ -73,7 +73,7 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
   worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
 - A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
-- `Engine::in_folder` (`kante_open` in C) keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
+- `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
   the app's own. A browser has nothing of the kind.
 
 ```sh

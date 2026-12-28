@@ -32,7 +32,7 @@ nonisolated enum EngineTask {
     case more
     case get(UInt64, path: String, etag: String, pauseS: Double)
     case drop(String), note(Data), room
-    case began(UInt64), said(UInt64, LocalEngine.Answer)
+    case said(UInt64, LocalEngine.Answer)
     case state(LocalEngine.State)
     case tidy(String), log(String)
     /// After a mistake in it: it does nothing any more.
@@ -108,12 +108,10 @@ nonisolated enum EngineTask {
             case KANTE_DROP: return .drop(text)
             case KANTE_NOTE: return .note(data)
             case KANTE_ROOM: return .room
-            case KANTE_BEGAN: return .began(t.id)
             case KANTE_SAID: return .said(t.id, .done(data, isLive: t.code == 1))
             case KANTE_SAID_NO: return .said(t.id, .refused(Int(t.code), text))
             case KANTE_NOT_NOW: return .said(t.id, .none)
             case KANTE_SERVERS: return .said(t.id, .servers)
-            case KANTE_NO_LIVE: return .said(t.id, .noLive)
             case KANTE_STATE: return .state(LocalEngine.State(rawValue: Int(t.code)) ?? .closed)
             case KANTE_TIDY: return .tidy(text)
             case KANTE_LOG: return .log(text)

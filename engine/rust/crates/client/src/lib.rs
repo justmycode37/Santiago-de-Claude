@@ -285,11 +285,6 @@ impl Engine {
         Ok(())
     }
 
-    /// What live data has to be of to go with this timetable.
-    pub fn trips(&self) -> u64 {
-        self.trips
-    }
-
     /// The server's live data, and what its clock says (this device's own may be wrong). Nothing: the timetable alone.
     pub fn live(&mut self, data: Option<&[u8]>, now: Option<i64>) -> Result<()> {
         let o: Overlay = data.map(|d| file::read_one(d, 0)).transpose()?.unwrap_or_default();
@@ -563,62 +558,6 @@ mod web {
     use super::session::{Core, Do, Fault, Rules, Said, Session, Source, State};
     use super::*;
     use wasm_bindgen::prelude::*;
-
-    fn js(e: anyhow::Error) -> JsError {
-        JsError::new(&format!("{e:#}"))
-    }
-
-    #[wasm_bindgen]
-    pub struct Kante(Engine);
-
-    /// One of `done`, `wants` or `code` with `message`.
-    #[wasm_bindgen(getter_with_clone)]
-    pub struct Reply {
-        pub done: Option<Vec<u8>>,
-        pub wants: Option<Vec<String>>,
-        pub code: Option<String>,
-        pub message: Option<String>,
-    }
-
-    #[wasm_bindgen]
-    impl Kante {
-        #[wasm_bindgen(constructor)]
-        pub fn new(base: &[u8]) -> Result<Kante, JsError> {
-            Engine::new(base).map(Kante).map_err(js)
-        }
-        pub fn add(&mut self, name: &str, data: Option<Vec<u8>>) -> Result<(), JsError> {
-            self.0.add(name, data.as_deref()).map_err(js)
-        }
-        pub fn format() -> u32 {
-            FORMAT
-        }
-        pub fn trips(&self) -> String {
-            format!("{:016x}", self.0.trips())
-        }
-        pub fn feed(&self) -> String {
-            self.0.app.tt.feed_version.clone()
-        }
-        pub fn live(&mut self, data: Option<Vec<u8>>, now: Option<f64>) -> Result<(), JsError> {
-            self.0.live(data.as_deref(), now.map(|t| t as i64)).map_err(js)
-        }
-        #[wasm_bindgen(js_name = giveUp)]
-        pub fn give_up(&mut self) {
-            self.0.give_up();
-        }
-        pub fn rest(&mut self) {
-            self.0.rest();
-        }
-        pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
-            let none = Reply { done: None, wants: None, code: None, message: None };
-            Ok(match self.0.ask(method, request).map_err(js)? {
-                Answer::Done(m) => Reply { done: Some(m), ..none },
-                Answer::Wants(w) => Reply { wants: Some(w), ..none },
-                Answer::Refused(s) => Reply { code: Some(format!("{:?}", s.code)), message: Some(s.message), ..none },
-            })
-        }
-    }
-
-    // With all that goes on round it (session.rs).
 
     // (what panics here ends the whole worker)
     fn failed(e: anyhow::Error) -> Fault {
