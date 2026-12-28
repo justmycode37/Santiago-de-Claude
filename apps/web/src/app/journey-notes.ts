@@ -91,8 +91,9 @@ export const isAsPlanned = (
   next: Pick<JourneyRide, 'from'>,
   roomS: number,
   walkS: number | null,
+  seen = false, // the phone knows better when one is there: then the engine's word is not asked for
 ): boolean => {
-  const said = saidChange(next);
+  const said = seen ? undefined : saidChange(next);
   if (said?.spareS != null) return said.missedOverS == null;
   return walkS != null && roomS > 0 && walkS - roomS < SHORT_OF_WALK_S && !isMoved(prev.to) && !isMoved(next.from);
 };

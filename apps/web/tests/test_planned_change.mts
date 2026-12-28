@@ -4,7 +4,13 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_planned_change.mts
 import { create } from '@bufbuild/protobuf';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
-import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
+import {
+  ChangeLevel,
+  JourneySaidSchema,
+  LegSchema,
+  PlanResponseSchema,
+  RideLegSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 import { SRC_URL, assert, eq, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
 import { FEl, setupTranslateDom } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
@@ -382,6 +388,17 @@ await testAsync('a stay on the way: as planned it is tight, too late there it is
   eq([j.says().s, j.says().step].join(), '-11,tight', 'the stay before the walk');
   const riding = j.says({}, { seen: (T + 240) * 1000 });
   eq([riding.s, riding.step, riding.broken].join(), '-251,missed,true', 'the train not there yet');
+  // The engine says that it stands: that holds by the train's times, not when the train is seen to be late.
+  const { hear } = await loadMod('said.ts', SRC_URL);
+  hear(
+    S.journey.conn,
+    create(JourneySaidSchema, {
+      ...{ leave: T, rides: [{}, {}] },
+      changes: [{ level: ChangeLevel.TIGHT, spareS: 0, stayS: 600 }],
+    }),
+  );
+  eq(j.says().step, 'tight', 'as the engine says');
+  eq(j.says({}, { seen: (T + 240) * 1000 }).step, 'missed', 'but not when the phone has seen the train late');
   const short = await journey();
   S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
   eq([short.says().s, short.says().step].join(), '-611,missed', 'the timetable has no time for the stay');

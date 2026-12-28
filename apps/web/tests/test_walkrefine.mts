@@ -1458,14 +1458,16 @@ await testAsync(
 
     // A train the engine has nothing more of: over, once one is there; before that its times are not known any more.
     const real = Date.now,
-      none = async () => create(RefreshResponseSchema, { said: [said(13, 5)] });
+      none = async (realtime = true) => create(RefreshResponseSchema, { said: [said(13, 5)], realtime });
     try {
       Date.now = () => Tms(34);
       await poll(none);
       eq([ride.live[0].fails, SAID.saidLate(ride)], [1, 5], 'on the way');
       Date.now = () => Tms(38);
+      await poll(() => none(false));
+      eq(ride.live[0].fails, 2, 'there by its times, but there is no live data at all');
       await poll(none);
-      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [1, Tms(38), null], 'there');
+      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [2, Tms(38), null], 'there');
       const asked = page.held.length;
       await poll(none);
       eq(page.held.length, asked, 'and asked for no more');
@@ -1473,8 +1475,34 @@ await testAsync(
       Date.now = real;
     }
 
-    ride = await open([]);
+    // On another vehicle, and asked for again before the first answer is there: only the newest answer counts, and only as a whole.
+    ride = await open(['refresh']);
+    const [first, second] = [defer<RefreshResponse>(), defer<RefreshResponse>()],
+      count = page.held.length;
+    const one = poll(() => first.p),
+      again = poll(() => first.p);
+    await settle();
+    eq(page.held.length - count, 1, 'not asked twice for the same');
+    ride.live[0] = { at: Tms(0), fails: 0 };
     SAID.unsay(ride);
+    const two = poll(() => second.p);
+    second.res(news(5));
+    await two;
+    first.res(news(9));
+    await Promise.all([one, again]);
+    eq([page.held.length - count, SAID.saidLate(ride), ride.live[0].trip.calls[0].dep], [2, 5, T(15)], 'the newest');
+    await poll(async () => news(6));
+    eq(SAID.saidLate(ride), 6, 'and it goes on being asked for');
+
+    // Out of the train later than its times say, as the phone has seen it: the walk begins then.
+    await poll(async () => news(0, said(8)));
+    const last = S.journey.steps.at(-2),
+      out = S.journey.steps.find((x: FakeStep) => x.type === 'ride');
+    out.seen = Tms(37);
+    JS.applyLiveTimes(S.journey.steps);
+    eq((last.t0 - Tms(0)) / 60000, 37, 'seen getting out at :37');
+
+    ride = await open([]);
     eq(
       await poll(async () => news(9)),
       [13, 35],
