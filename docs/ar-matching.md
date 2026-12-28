@@ -78,7 +78,7 @@ Two displays read as one never gave the number of one with the name of the other
 - **"Get on" needs more than the display.** Android also asks that the list of departures is complete and fresh, and that every departure with this display stops here and where one gets off.
   `departures` in the answer names all of them, so this can be checked.
 - **How the answer moves from picture to picture**: two pictures that contradict each other, when a new text takes back an old "get on"
-  (`credibleContradiction` on the website), and how long a picture counts.
+  (`contradicts` in the website's `artrack.ts`), and how long a picture counts.
 
 The next step, following a vehicle, will take these over.
 
@@ -102,7 +102,8 @@ What is counted ("stop", "edge", a departure) is its place in the list the app g
 `shows` is `nothing` (too little text), `outOfService`, `wanted`, `other` (surely not the wanted one: one or up to three displays, or `endsBefore` alone),
 `unlisted` (a number and a name that do not leave here) or `unclear`.
 
-A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`).
+A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`). On the website, through
+WebAssembly, on a desktop: a sign 0.1 ms (at most 27), a display 0.1 ms (at most 15); making the country's 27,000 stops ready 100 ms, once.
 
 **In the apps' tests**, which run on a computer without the engine's library, the same code answers through a pipe: `cargo build -p kante-rules --example door` makes a program that
 takes a question as a line and gives the answer as a line. An app that is built without the library, or runs on a phone with 32 bits, has no matching: its camera then names nothing.
