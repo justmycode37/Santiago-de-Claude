@@ -37,6 +37,8 @@ struct TourScreen: View {
             sideBySide
         }
         // (VoiceOver goes from the top down: the message and the way out come before the page)
+        .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { place.top = $0 }
+        .environment(place)
         .overlay(alignment: .top) { head.accessibilityElement(children: .contain).accessibilitySortPriority(1) }
         .accessibilityElement(children: .contain)
         .opacity(isIn ? 1 : 0)
@@ -65,6 +67,7 @@ struct TourScreen: View {
                         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
                         .containerRelativeFrame(.horizontal)
                         .environment(\.isTourPageOn, isIn && p == now)
+                        .environment(\.tourPage, p)
                         .accessibilityHidden(p != now)
                         .id(p)
                 }
@@ -309,6 +312,8 @@ struct TourScreen: View {
 extension EnvironmentValues {
     /// The page of the tour is the one on show.
     @Entry var isTourPageOn = false
+    /// The page of the tour this stands on.
+    @Entry var tourPage: TourPage?
 }
 
 /// How far the pages are swiped. (Read by the few views that go along with it, not by the pages.)
@@ -316,6 +321,9 @@ extension EnvironmentValues {
 final class TourPlace {
     /// In pages from the first.
     var now = 0.0
+    /// How high the title and its note are on each page, and what the clock takes over them.
+    var words: [TourPage: Double] = [:]
+    var top = 0.0
 }
 
 /// How far one is: a dot for each page, the one on show longer. With VoiceOver it is swiped up and down.
@@ -346,12 +354,15 @@ private struct TourDots: View {
 /// it along, and further down there is more of it: they stand over the roofs there, no longer in the sky.
 private struct TourVeil: View, Animatable {
     var drop: Double
+    /// Where the words end, without the message.
+    let words: Double
+    let isDark: Bool
     var animatableData: Double { get { drop } set { drop = newValue } }
 
     var body: some View {
         GeometryReader { g in
             LinearGradient(
-                stops: TourReel.veil(drop: drop, height: g.size.height).map { .init(
+                stops: TourReel.veil(drop: drop, height: g.size.height, words: words, isDark: isDark).map { .init(
                     color: Palette.sheet.opacity($0.share),
                     location: $0.at
                 ) },
@@ -380,12 +391,23 @@ private struct TourGround: View {
             ) : 0) }
     }
 
+    /// Where they end on the pages with the film; between two of them it goes along with the finger.
+    private func words(share: Double) -> Double {
+        let all = pages.enumerated().reduce(0) { sum, p in
+            sum +
+                (TourReel
+                    .ground(of: p.element) == nil ? max(0, 1 - abs(place.now - Double(p.offset))) *
+                    (place.words[p.element] ?? 0) : 0)
+        }
+        return place.top + all / share
+    }
+
     var body: some View {
         let sharp = share(nil), before = share(.walensee), after = share(.stmoritz)
         ZStack {
             Palette.sheet
             if let film { TourFilmView(film: film) }
-            if sharp > 0 { TourVeil(drop: drop).opacity(sharp) }
+            if sharp > 0 { TourVeil(drop: drop, words: words(share: sharp), isDark: scheme == .dark).opacity(sharp) }
             if before > 0 { blurred(.walensee).opacity(before) }
             if after > 0 { blurred(.stmoritz).opacity(after) }
         }

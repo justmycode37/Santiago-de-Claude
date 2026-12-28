@@ -53,6 +53,41 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(TourReel.veil(drop: 0, height: 874).map(\.share), [0.78, 0.6, 0.28, 0, 0, 0.55])
     }
 
+    /// Where the words reach down over roofs, bridges and trains there is as much behind them as the brightest and the darkest frame of the film ask for (4.5 : 1 for the note, on the smallest
+    /// and on the largest iPhone); under them it fades, with no edge, and the middle of the picture stays bare.
+    func testTheLastOfTheWordsCanBeReadOverTheFilm() {
+        for (height, top) in [(667.0, 20.0), (874, 62), (956, 62)] {
+            for (isDark, needed) in [(false, 0.42), (true, 0.66)] {
+                for (words, drop) in [(170.0, 0.0), (242, 0), (300, 0), (170, 84), (242, 84)] {
+                    let end = top + words + drop, name = "\(height), \(isDark), \(words), \(drop)"
+                    let veil = TourReel.veil(drop: drop, height: height, words: top + words, isDark: isDark)
+                    XCTAssertEqual(veil.map(\.at), veil.map(\.at).sorted(), name)
+                    func share(_ y: Double) -> Double {
+                        let i = veil.lastIndex { $0.at * height <= y } ?? 0, (a, b) = (
+                            veil[i],
+                            veil[min(i + 1, veil.count - 1)]
+                        )
+                        return b.at > a.at ? a.share + (b.share - a.share) * (y / height - a.at) / (b.at - a.at) : b
+                            .share
+                    }
+                    if end > height *
+                        0.31
+                    { for y in stride(from: height * 0.29, through: end, by: 4) { XCTAssertGreaterThanOrEqual(
+                        share(y),
+                        needed,
+                        "\(name), \(y)"
+                    ) } }
+                    for y in stride(from: 0, to: height * 0.7, by: 2) { XCTAssertLessThan(
+                        abs(share(y + 2) - share(y)),
+                        0.02,
+                        "an edge: \(name), \(y)"
+                    ) }
+                    if end < height * 0.5 { XCTAssertEqual(share(height * 0.7), 0, accuracy: 0.001, name) }
+                }
+            }
+        }
+    }
+
     /// Each place of the first page is seen for a while, and not only on its way into the next one.
     func testThePlacesOfTheFirstPageHaveTheirTime() {
         XCTAssertGreaterThanOrEqual(TourReel.scenes.count, 3)
