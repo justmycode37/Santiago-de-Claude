@@ -609,7 +609,7 @@ internal fun nameFit(name: String, text: String): Int {
     }
 }
 
-private fun Place.rankRow(here: Coord? = null): JSONObject =
+private fun Place.rankRow(here: Coord? = null, distanceOnly: Boolean = false): JSONObject =
     JSONObject().apply {
         put("title", name)
         put("id", id)
@@ -621,31 +621,41 @@ private fun Place.rankRow(here: Coord? = null): JSONObject =
         if (kind == PlaceKind.PLACE_KIND_ADDRESS) put("kind", "address")
         if (isToiletPlace(this@rankRow)) put("kind", "toilet")
         if (hasDistM()) put("distance", distM)
-        if (hasProminence()) put("prominence", prominence)
         put("place", isPlaceDestination(this@rankRow))
-        put("unnamed", category.isNotEmpty() && (name == category || name.startsWith("$category (")))
+        if (!distanceOnly) {
+            if (hasProminence()) put("prominence", prominence)
+            put("unnamed", category.isNotEmpty() && (name == category || name.startsWith("$category (")))
+        }
     }
 
 private fun <T> JSONObject.rows(key: String, source: List<T>): List<T> =
     getJSONArray(key).run { List(length()) { source[getInt(it)] } }
 
-internal fun rankResults(text: String, places: List<Place>, here: Coord?, nearestFirst: Boolean = false): List<Place> {
+internal fun rankResults(text: String, places: List<Place>, here: Coord?): List<Place> =
+    ordered(places, parseQuery(text), here)
+
+internal fun bestFirst(places: List<Place>, distanceOnly: Boolean = false): List<Place> =
+    ordered(places, null, null, distanceOnly)
+
+private fun ordered(
+    places: List<Place>,
+    intent: QueryIntent?,
+    here: Coord?,
+    distanceOnly: Boolean = false,
+): List<Place> {
     if (places.size < 2 || !Rules.isThere) return places
     val list = onceEach(distinctPlaces(places))
-    val intent = parseQuery(text)
     val question =
-        JSONObject()
+        JSONObject().put("category", intent == null).put("hits", JSONArray(list.map { it.rankRow(here, distanceOnly) }))
+    if (intent != null)
+        question
             .put("text", intent.platformOf ?: intent.text)
-            .put("category", nearestFirst)
             .put("exact_station", true)
             .put("stops", intent.stop)
             .put("house", intent.houseNumber)
-            .put("hits", JSONArray(list.map { it.rankRow(here) }))
     val order = Rules.ask("ranking", question) as? JSONObject
     return order?.rows("hits", list) ?: places
 }
-
-internal fun bestFirst(places: List<Place>): List<Place> = rankResults("", places, null, nearestFirst = true)
 
 // ---------- Filling the box (↖) ----------
 

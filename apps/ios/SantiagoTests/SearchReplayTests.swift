@@ -255,7 +255,8 @@ final class SearchReplayTests: XCTestCase {
         let context = SearchContext(
             gps: nil,
             center: at,
-            view: .init(west: at.lon - dLon, south: at.lat - dLat, east: at.lon + dLon, north: at.lat + dLat)
+            view: .init(west: at.lon - dLon, south: at.lat - dLat, east: at.lon + dLon, north: at.lat + dLat),
+            byHand: true
         )
         let session = SearchSession(env: .init(
             places: PlaceSearch(engine: engine, web: web, memory: AnswerMemory(), pictures: WikidataMemory()),

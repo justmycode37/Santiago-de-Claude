@@ -310,30 +310,39 @@ class SearchParityTest {
                                     .build()
                             }
                         } else {
-                            listOf(
+                            (1..24).map { n ->
                                 Place.newBuilder()
-                                    .setId("st:1")
-                                    .setName("Migros Limmatplatz")
-                                    .setKind(PlaceKind.PLACE_KIND_STATION)
-                                    .setPos(coord(47.38, 8.53))
-                                    .build(),
-                                Place.newBuilder()
-                                    .setId("poi:m1")
-                                    .setName("Migros")
-                                    .setCategory("Supermarket")
-                                    .setIcon("grocery")
+                                    .setId("poi:far$n")
+                                    .setName("Migros $n")
+                                    .setProminence(100)
                                     .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setPos(coord(47.377, 8.541))
-                                    .build(),
-                                Place.newBuilder()
-                                    .setId("poi:m2")
-                                    .setName("Migros City")
-                                    .setCategory("Supermarket")
-                                    .setIcon("grocery")
-                                    .setKind(PlaceKind.PLACE_KIND_POI)
-                                    .setPos(coord(47.375, 8.538))
-                                    .build(),
-                            )
+                                    .setPos(coord(47.4 + n * 0.001, 8.52))
+                                    .build()
+                            } +
+                                listOf(
+                                    Place.newBuilder()
+                                        .setId("st:1")
+                                        .setName("Migros Limmatplatz")
+                                        .setKind(PlaceKind.PLACE_KIND_STATION)
+                                        .setPos(coord(47.38, 8.53))
+                                        .build(),
+                                    Place.newBuilder()
+                                        .setId("poi:m1")
+                                        .setName("Migros")
+                                        .setCategory("Supermarket")
+                                        .setIcon("grocery")
+                                        .setKind(PlaceKind.PLACE_KIND_POI)
+                                        .setPos(coord(47.377, 8.541))
+                                        .build(),
+                                    Place.newBuilder()
+                                        .setId("poi:m2")
+                                        .setName("Migros City")
+                                        .setCategory("Supermarket")
+                                        .setIcon("grocery")
+                                        .setKind(PlaceKind.PLACE_KIND_POI)
+                                        .setPos(coord(47.375, 8.538))
+                                        .build(),
+                                )
                         }
 
                     val payload = SearchResponse.newBuilder().addAllResults(items).build().toByteArray()
@@ -386,7 +395,8 @@ class SearchParityTest {
         assertFalse(capturedRequests.last().hasNear())
         assertFalse(capturedRequests.last().hasWithin())
         assertEquals("Migros", capturedRequests.last().q)
-        assertEquals(listOf("Migros", "Migros City"), mapListResult.items.map { it.name })
+        assertEquals(24, mapListResult.items.size)
+        assertEquals(listOf("Migros", "Migros City"), mapListResult.items.take(2).map { it.name })
     }
 
     @Test

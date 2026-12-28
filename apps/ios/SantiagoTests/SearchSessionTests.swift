@@ -20,7 +20,7 @@ final class SearchSessionTests: XCTestCase {
         return SearchSession(field: field, env: .init(
             places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) },
+            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start, byHand: true) },
             isOnline: { self.online }
         ))
     }
@@ -174,7 +174,7 @@ final class SearchSessionTests: XCTestCase {
         let s = SearchSession(env: .init(
             places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: here, center: here, view: area) }
+            context: { [here] in SearchContext(gps: here, center: here, view: area, byHand: true) }
         ))
         var isBack = false
         s.type("kramgasse")

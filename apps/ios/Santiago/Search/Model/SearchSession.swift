@@ -14,12 +14,13 @@ nonisolated struct SearchContext: Sendable {
     /// The trip's start, once one is picked.
     var start: LatLon?
 
-    init(gps: LatLon? = nil, center: LatLon, view: SearchArea, start: LatLon? = nil) {
+    init(gps: LatLon? = nil, center: LatLon, view: SearchArea, start: LatLon? = nil, byHand: Bool = false) {
         (self.gps, self.center, self.view, self.start) = (gps, center, view, start)
+        self.byHand = byHand
     }
 
-    var hasTripTarget = false
-    var publicMap: Bool { gps == nil && start == nil && !hasTripTarget }
+    private let byHand: Bool
+    var publicMap: Bool { byHand && gps == nil && start == nil }
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {

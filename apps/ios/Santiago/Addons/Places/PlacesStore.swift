@@ -67,7 +67,8 @@ final class PlacesStore {
     ///   - zoom: the map's zoom
     ///   - hidden: the groups switched off (`Settings.mapHidden`)
     ///   - enabled: whether the Places add-on is on
-    func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool) {
+    ///   - publicMap: only a view chosen by hand may request new tiles
+    func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool, publicMap: Bool) {
         viewTask?.cancel()
         let groups = Set(MapGroup.placeGroups.filter { !hidden.contains($0.rawValue) })
         guard enabled, let region, !groups.isEmpty,
@@ -83,6 +84,11 @@ final class PlacesStore {
         )
         let around = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta,
                             longitudeDelta: region.span.longitudeDelta, margin: 0.25)
+        guard publicMap else {
+            self.zoom = zoom
+            shown = PlaceLayout.select(loaded(in: around).flatMap { $0 }, in: view, groups: groups, zoom: zoom)
+            return
+        }
         viewTask = Task { [weak self] in
             guard let self else { return }
             let keys = await self.loadBox(around)

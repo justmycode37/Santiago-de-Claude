@@ -55,9 +55,9 @@ final class SearchStore {
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
-    /// A pin of the trip that was moved (MovedPin.swift), until journeys go there; its name is still being looked up.
+    /// The moved pin stays on the map until journeys go there (MovedPin.swift).
     var moved: MovedPin?
-    @ObservationIgnored var isNamingMoved = false
+    @ObservationIgnored var isPlacingMoved = false
     @ObservationIgnored var moveTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
@@ -216,15 +216,17 @@ final class SearchStore {
     var context: SearchContext {
         guard let app else { return .bern }
         let start = app.from.map { LatLon($0.coordinate) }, gps = app.location.location.map { LatLon($0.coordinate) }
-        var context: SearchContext
         if let r = app.map.region {
-            context = SearchContext(gps: gps, center: LatLon(r.center), view: SearchArea(r), start: start)
-        } else {
-            let c = SearchContext(around: LatLon(app.here))
-            context = SearchContext(gps: gps, center: c.center, view: c.view, start: start)
+            return SearchContext(
+                gps: gps,
+                center: LatLon(r.center),
+                view: SearchArea(r),
+                start: start,
+                byHand: app.publicPlaceMap
+            )
         }
-        context.hasTripTarget = app.to != nil || app.journeys.via != nil
-        return context
+        let c = SearchContext(around: LatLon(app.here))
+        return SearchContext(gps: gps, center: c.center, view: c.view, start: start)
     }
 
     // MARK: Typing
@@ -684,5 +686,11 @@ extension SearchArea {
             east: r.center.longitude + r.span.longitudeDelta / 2,
             north: r.center.latitude + r.span.latitudeDelta / 2
         )
+    }
+}
+
+extension AppModel {
+    var publicPlaceMap: Bool {
+        map.wasPanned && location.location == nil && from == nil && to == nil && journeys.via == nil && !showsJourney
     }
 }
