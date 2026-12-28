@@ -38,14 +38,6 @@
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
   },
-  "ios-train-has-left": {
-    "what": "At the top of an open trip whose train has left, the iPhone app says \"Left 6 min ago\" and still the platform it left from, the website where the train is now.",
-    "right": "The website: one may be on it."
-  },
-  "ios-leaves-at": {
-    "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
-    "right": "Either; one wording for all would be better."
-  },
   "ios-own": {
     "what": "The iPhone app also says the sectors of a platform in the list (\"Platform 13 D–F\"), and the day above an opened trip that is not today (\"Tomorrow\").",
     "right": "The iPhone app: worth having in the others.",

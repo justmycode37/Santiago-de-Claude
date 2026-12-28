@@ -82,8 +82,14 @@ nonisolated struct JourneyStep: Sendable {
 
 /// The time to spare before a departure, and how it is said.
 nonisolated struct Spare: Sendable, Equatable {
+    enum Level: Sendable {
+        case ok, tight, missed
+        init(_ l: Kante_V1_ChangeLevel) {
+            self = l == .missed ? .missed : l == .tight ? .tight : .ok
+        }
+    }
     var seconds: Double
-    var level: ChangeSpare.Level
+    var level: Level
     /// Less than the extra change time of Settings (minutes).
     var short: Bool
     var extraMin: Int
@@ -91,10 +97,12 @@ nonisolated struct Spare: Sendable, Equatable {
     var text: String
     var easy: Bool { level == .ok && !short && !estimated }
 
-    /// - Parameter isAsPlanned: the change still fits the engine's own walk (`JourneyRide.isAsPlanned`)
-    init(_ s: Double, estimated: Bool, extraMin: Int, isAsPlanned: Bool = false) {
+    /// - Parameters:
+    ///   - isAsPlanned: the engine says that it can be made: with too little time by our own walk it is tight, not missed
+    ///   - level: as the engine says it, where the walk is its own; nil: by the seconds
+    init(_ s: Double, estimated: Bool, extraMin: Int, isAsPlanned: Bool = false, level: Level? = nil) {
         seconds = s
-        level = .init(s, isAsPlanned: isAsPlanned)
+        self.level = level ?? (s < 0 && !isAsPlanned ? .missed : s < 120 ? .tight : .ok)
         self.extraMin = extraMin
         short = extraMin > 0 && s < Double(extraMin * 60)
         self.estimated = estimated
@@ -351,6 +359,7 @@ nonisolated struct JourneyTimeline: Sendable {
                   }) else { return false }
         rides[n] = new
         journey.api.legs[k].ride = new.legs[0]
+        journey.unsay(leg: new.leg)
         apply(trip, ride: n, leg: 0, at: at)
         return true
     }
@@ -365,6 +374,16 @@ nonisolated struct JourneyTimeline: Sendable {
         guard rides.indices.contains(ride), rides[ride].live.indices.contains(n) else { return }
         rides[ride].live[n].fails += 1
         sync(ride)
+    }
+    /// Their trip is over, and there is nothing more to hear of it.
+    mutating func noteOver(ride: Int, leg n: Int, at: Date) {
+        rides[ride].live[n].at = at
+        sync(ride)
+    }
+    /// What the engine says of the journey now.
+    mutating func hear(_ said: Kante_V1_JourneySaid) {
+        journey.hear(said)
+        for (n, r) in journey.rides.enumerated() { rides[n].said = r.said }
     }
     /// A walk of the plan is another one (a station's own way, `takeStationWay`).
     mutating func setWalk(_ w: Kante_V1_Walk, part p: Int) {
@@ -415,13 +434,15 @@ nonisolated struct JourneyTimeline: Sendable {
                         (st.t0, st.t1) = (t1 - st.footS, t1)
                     }
                 } else if st.isFinal || st.via == .to, let n = st.from {
-                    st.t0 = off(n)
+                    // (there later than the ride's times say, as the phone has seen it: that counts)
+                    let isSeen = i > 0 && steps[i - 1].ride == n && there != rides[n].to.live(arrival: true),
+                        said = journey.api.said
+                    st.t0 = st.isFinal && !isSeen && rides[n].said != nil && said.hasFreeAt ? Double(said.freeAt) :
+                        off(n)
                     st.t1 = st.t0.map { st.isFinal ? minute($0 + st.footS) : $0 + st.footS }
                 } else if !st.isFinal, st.via == nil, let n = st.next, let t0 = st.t0, let t1 = st.t1 {
-                    // moves with its ride's departure since the plan (a delay known then was planned for); never later for a cancelled ride
-                    let ride = rides[n], leg = ride.legs[0]
-                    let moved = ride.from.hasDep && leg.from.hasDep ? Double(ride.from.dep) - Double(leg.from.dep) : 0
-                    let shift = ride.live[0].trip?.cancelled ?? leg.cancelled ? min(0, moved) : moved,
+                    // moves as the engine says when to leave now (a delay known at the plan was planned for)
+                    let shift = rides[n].said == nil ? 0 : Double(journey.api.said.leave) - Double(journey.api.dep),
                         by = shift - st.liveShift
                     (st.t0, st.t1, st.liveShift) = (t0 + by, t1 + by, shift)
                 }
@@ -472,19 +493,23 @@ nonisolated struct JourneyTimeline: Sendable {
             end = after ? endAt(i, place: place, now: now) : nil
         let there = end.map { walkedTo(st, off: arr, end: min($0, st.got?.at ?? .infinity)) }
         let s: Double, isByTimes = st.reroute == nil && (!after || (end == st.t1 && there == end))
-        let room = dep - arr - stay
-        if isByTimes { s = room - st.footS }
+        let said = journey.saidChange(to: st.next!), laterS = arr - live
+        // (the walk is the engine's own: so is all there is to say)
+        if let said, said.hasSpareS, isByTimes, laterS == 0, st.walkS == journey.engineWalkS(before: st.next!) {
+            return Spare(Double(said.spareS), estimated: st.estimated, extraMin: extraMin,
+                         isAsPlanned: said.level != .missed, level: .init(said.level))
+        }
+        if isByTimes { s = dep - arr - stay - st.footS }
         else if after, let there, let end { s = dep - max(there + stay - stayBefore(st), end) }
         else if let r = st.reroute { s = dep - r.eta - max(0, arr + stay - now) } else { return nil }
         // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
         let isLate = end.flatMap { e in st.t1.map { e > $0 } } ?? false,
             isSeen = st.reroute != nil || (!isByTimes && (st.got != nil || isLate))
-        return Spare(s, estimated: st.estimated, extraMin: extraMin,
-                     isAsPlanned: !isSeen && rides[st.from!].isAsPlanned(
-                         to: rides[st.next!],
-                         roomS: room,
-                         walkS: journey.engineWalkS(before: st.next!)
-                     ))
+        // The engine holds it for one that can be made as planned; who gets there later than it is said to, as the phone has seen, has to fit that still. Nothing
+        // said yet: missed is then only one that leaves before the other is there.
+        let isAsPlanned = said.map { $0.hasSpareS && !$0.hasMissedOverS && laterS <= max(0, Double($0.spareS)) } ??
+            (dep >= arr)
+        return Spare(s, estimated: st.estimated, extraMin: extraMin, isAsPlanned: !isSeen && isAsPlanned)
     }
 
     // MARK: The vias

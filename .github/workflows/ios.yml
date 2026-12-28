@@ -4,10 +4,10 @@ name: iOS
 on:
   push:
     branches: [native-ios-dev]
-    paths: ["apps/ios/**", "shared/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", ".github/workflows/ios.yml"]
   pull_request:
     branches: [native-ios-dev, main]
-    paths: ["apps/ios/**", "shared/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", ".github/workflows/ios.yml"]
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
@@ -35,6 +35,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2 # (the camera's tests ask the shared rules, engine/rust/crates/rules)
+        with:
+          workspaces: engine/rust
       - name: The logic, without a simulator
         run: |
           set +e
@@ -65,6 +68,11 @@ jobs:
         with:
           path: dd/SourcePackages
           key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/rust
+      - name: The engine's library
+        run: apps/ios/scripts/build-engine.sh aarch64-apple-ios-sim # (without it the camera names nothing, and its tests fail)
       - name: Build
         run: |
           set -o pipefail

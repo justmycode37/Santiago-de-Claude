@@ -40,7 +40,7 @@ nonisolated struct LastConnection: Sendable {
 
     /// The last of `list` whose first ride leaves within `span`, goes, and takes at most an hour longer than the quickest.
     static func sensible(_ list: [Journey], in span: Range<Date>) -> Journey? {
-        let going = list.filter { !$0.cancelled && !$0.missedConnection }
+        let going = list.filter(\.canBeMade)
         guard let quickest = going.map(takes).min() else { return nil }
         return going.filter { span.contains(rides($0)) && takes($0) <= quickest + longerS }
             .max { $0.dep != $1.dep ? $0.dep < $1.dep : $0.transfers > $1.transfers }

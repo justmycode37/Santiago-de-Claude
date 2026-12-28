@@ -1,51 +1,42 @@
-// What the website makes of the example fares (shared/example-fares), which the shared calculation (engine/rust/crates/fares) and the two other apps answer the
-// same way. What to do when it fails: shared/example-fares/README.md.
+// The website asks the shared rules (engine/rust/crates/fares) about the example fares (shared/example-fares) with what it keeps itself, and says the answer
+// in its words.
 //   node --experimental-test-module-mocks apps/web/tests/test_example_fares.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { mock } from 'node:test';
-import type { SavedPricingTrip, PricingProfile } from '../src/pricing-history.ts';
-import { ROOT, SRC_URL, deepEq, finish, group, loadMod, stubExports as stub, test, withMocks } from './test-util.mts';
+import type { FareAdvice, FareRide, FareWay, ShownFare } from '../src/fare-rules.ts';
+import type { PricingProfile, SavedPricingTrip, TicketFare } from '../src/pricing-history.ts';
+import {
+  ROOT,
+  SRC_URL,
+  deepEq,
+  eq,
+  finish,
+  group,
+  loadMod,
+  stubExports as stub,
+  test,
+  testAsync,
+  withMocks,
+  withRules,
+} from './test-util.mts';
 
-/** `FareOffer` of the website (its module needs the DOM's types). */
-interface Offer {
-  id: string;
-  label: string;
-  cost: number;
-  detail: string;
-  url: string;
-}
-type Kind = 'tickets' | 'buy-half-fare' | 'one-month-ga' | 'annual-ga' | 'monthly-ga';
-interface Count {
-  offer: string;
-  count: number;
-}
-type Way = { kind: Kind; cost: number; url: string } & Partial<{
-  counts: Count[];
-  estimated: boolean;
-  card: number;
-  price: number;
-  months: number;
-  senior: boolean;
-}>;
 interface Example {
   name: string;
   about: string;
   now: string;
-  profile: PricingProfile;
+  profile: PricingProfile & { hasGA?: boolean };
   trips: SavedPricingTrip[];
   from: string;
   to: string;
-  is: Record<string, unknown> & { ranked: Way[]; repeatedRoute: { url: string } | null };
-  differs?: { apps: string[]; known: string; is: object }[];
+  quote: TicketFare;
+  last: (TicketFare & { date: string }) | null;
+  travelcard: 'none' | 'half-fare' | 'ga' | null;
+  is: object & { ranked: FareWay[] };
 }
-const FOLDER = path.join(ROOT, 'shared/example-fares'),
-  json = (file: string) => JSON.parse(fs.readFileSync(path.join(FOLDER, file), 'utf8')),
-  examples: Record<'advice' | 'lastPaid' | 'shown', Example[]> = json('examples.json');
-/** What the website has to answer: what everybody must, but for its known differences. Of an advice only those are written down. */
-const differs = (x: Example) => (x.differs ?? []).filter((d) => d.apps.includes('web')).map((d) => d.is),
-  mustBe = (x: Example): Example['is'] => Object.assign({}, x.is, ...differs(x));
-
+const examples: Record<'advice' | 'lastPaid' | 'shown', Example[]> = JSON.parse(
+  fs.readFileSync(path.join(ROOT, 'shared/example-fares/examples.json'), 'utf8'),
+);
 const kept = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: {
@@ -54,92 +45,153 @@ Object.assign(globalThis, {
     removeItem: (k: string) => void kept.delete(k),
   },
 });
-const { PRICING_HISTORY, keepTripsWhen } = await loadMod('pricing-history.ts', SRC_URL);
-let recommendFromHistory!: (trips: SavedPricingTrip[], profile: PricingProfile, now: Date) => unknown;
-// (what draws the screens is not needed)
+const { PRICING_HISTORY, keepTripsWhen } = await loadMod('pricing-history.ts', SRC_URL),
+  { connectionIn, fareAdvice, fareShown, quoteIn } = await loadMod('fare-rules.ts', SRC_URL),
+  { loadRules } = await loadMod('rules.ts', SRC_URL);
+let offerOf!: (way: FareWay) => { label: string; detail: string }, fareWords!: (fare: ShownFare) => Said[];
+type Said = { cls: string | null; text: string };
+/** An element as its class and its text. */
+const h = (_tag: string, cls: string | null, ...kids: (Said | string)[]): Said => ({
+  cls,
+  text: kids.map((k) => (typeof k === 'string' ? k : k.text)).join(''),
+});
 await withMocks(
   [
-    ['app/sheet.ts', stub(['h', 'kBtn']), SRC_URL],
-    ['app/journey-actions.ts', stub(['ticketAmount', 'ticketMoney']), SRC_URL],
+    ['app/sheet.ts', { ...stub(['kBtn']), h }, SRC_URL],
+    ['app/journey-actions.ts', stub(['ticketAmount']), SRC_URL],
     ['settings.ts', stub(['SETTINGS']), SRC_URL],
     ['extensions/host.ts', stub(['attrs', 'navRow', 'section', 'switchRow']), SRC_URL],
   ],
   async () => {
-    ({ recommendFromHistory } = await loadMod('extensions/fares/index.ts', SRC_URL));
+    ({ fareWords } = await loadMod('app/fare-words.ts', SRC_URL));
+    ({ offerOf } = await loadMod('extensions/fares/index.ts', SRC_URL));
   },
 );
-keepTripsWhen(() => true);
-
-const TICKETS: Record<string, string> = {
-  tickets: 'route tickets',
-  'day-pass': 'Half Fare Day Pass',
-  'saver-day-pass': 'Saver Day Pass',
-  'friends-day-pass': 'Friends Day Pass for Youth (CHF 80 per group, shared equally)',
-};
-/** A way to pay in the website's words. */
-function inWords(w: Way): Offer {
-  const ga = w.senior ? 'GA Travelcard for Seniors' : 'GA Travelcard',
-    of = (offer: string) => w.counts!.some((c) => c.offer === offer),
-    only = w.counts?.length === 1 ? w.counts[0].offer : '',
-    tickets = () =>
-      `${w.counts!.map((c) => `${c.count} × ${TICKETS[c.offer]}`).join(', ')}.` +
-      (w.card ? ` Includes CHF ${w.card} for the annual Half Fare Travelcard.` : '') +
-      (of('saver-day-pass') ? ' Saver Day Pass prices assume the quoted fare is available each time.' : '') +
-      (w.estimated ? ' Missing discounted fares are estimated at 50% of the full fare.' : '');
-  const [label, detail] = {
-    tickets: () => [
-      only === 'tickets'
-        ? 'Point-to-point tickets'
-        : (TICKETS[only]?.replace(/ \(.*/, '') ?? 'A mix of tickets and day passes'),
-      tickets(),
-    ],
-    'buy-half-fare': () => ['Half Fare Travelcard + tickets', tickets()],
-    'one-month-ga': () => [
-      '1-month GA Travelcard',
-      `CHF ${w.price} per month of travel, purchased separately for each month.`,
-    ],
-    'annual-ga': () => [
-      `${ga}, annual payment`,
-      `Full year paid upfront, including the ${w.months === 1 ? 'one month' : `${w.months} months`} of travel compared here.`,
-    ],
-    'monthly-ga': () => [
-      `${ga}, monthly payment`,
-      `CHF ${w.price} per month for ${w.months} months. Six-month minimum term. Check SBB’s cancellation deadline.`,
-    ],
-  }[w.kind]();
-  return { id: w.kind, label, cost: w.cost, detail, url: w.url };
+const keep = (trips: object[]) => (kept.clear(), kept.set('pricing-trip-history-v1', JSON.stringify(trips)));
+function at<T>(now: string, ask: () => T): T {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+  try {
+    return ask();
+  } finally {
+    mock.timers.reset();
+  }
 }
 
-group('The files');
-test('the known differences are all told of, and all there', () => {
-  const used = Object.values(examples).flatMap((all) => all.flatMap((x) => (x.differs ?? []).map((d) => d.known)));
-  deepEq([...new Set(used)].sort(), Object.keys(json('known-differences.json')).sort());
+group('Before the rules are loaded');
+test('nothing is said, and nothing fails', () => {
+  keepTripsWhen(() => true);
+  eq(fareAdvice([], {}), null);
+  eq(fareShown({ fare: 74 }, 'Bern', 'Thun'), null);
+  eq(PRICING_HISTORY.routeFare('Bern', 'Thun'), null);
 });
+withRules();
+await loadRules();
 
 group('What to buy');
-for (const x of examples.advice)
+// (the website knows no GA)
+for (const x of examples.advice.filter((e) => !e.profile.hasGA))
   test(`${x.name}: ${x.about}`, () => {
-    const { ranked, repeatedRoute, savings: _, spending: __, ...must } = mustBe(x);
-    kept.clear();
+    keep(x.trips);
     PRICING_HISTORY.setProfile(x.profile);
-    deepEq(recommendFromHistory(x.trips, PRICING_HISTORY.profile(), new Date(x.now)), {
-      ...must,
-      ranked: ranked.map(inWords),
-      // (the address of SBB's page about it stands in the screen)
-      repeatedRoute: repeatedRoute && (({ url: _, ...route }) => route)(repeatedRoute),
-    });
+    const { spending: _, ...is } = x.is as FareAdvice & { spending: unknown };
+    deepEq(fareAdvice(PRICING_HISTORY.list(), PRICING_HISTORY.profile(), Date.parse(x.now)), is);
   });
 
 group('What the last trip cost');
 for (const x of examples.lastPaid)
   test(`${x.name}: ${x.about}`, () => {
-    kept.clear();
-    kept.set('pricing-trip-history-v1', JSON.stringify(x.trips));
-    mock.timers.enable({ apis: ['Date'], now: Date.parse(x.now) });
-    try {
-      deepEq(PRICING_HISTORY.routeFare(x.from, x.to), [x.is, ...differs(x)].at(-1));
-    } finally {
-      mock.timers.reset();
-    }
+    keep(x.trips);
+    deepEq(
+      at(x.now, () => PRICING_HISTORY.routeFare(x.from, x.to)),
+      x.is,
+    );
   });
+test('nothing where no trips are kept', () => {
+  const x = examples.lastPaid.find((e) => e.is)!;
+  keep(x.trips);
+  keepTripsWhen(() => false);
+  eq(
+    at(x.now, () => PRICING_HISTORY.routeFare(x.from, x.to)),
+    null,
+  );
+  keepTripsWhen(() => true);
+});
+
+group('Which price a journey shows');
+// (the website knows no GA)
+for (const x of examples.shown.filter((e) => e.travelcard !== 'ga'))
+  test(`${x.name}: ${x.about}`, () => {
+    keep(x.last ? [{ ...x.last, id: '1', from: 'Bern', to: 'Thun', departure: `${x.last.date}T12:00:00.000Z` }] : []);
+    if (x.travelcard) PRICING_HISTORY.setHalfFare(x.travelcard === 'half-fare');
+    deepEq(
+      at('2026-12-28T12:00:00Z', () => fareShown(x.quote, 'Bern', 'Thun')),
+      x.is,
+    );
+  });
+
+group('In words');
+const says = (fare: ShownFare) =>
+  fareWords(fare)
+    .map((s) => s.text)
+    .join('');
+test('the price beside the ticket', () => {
+  eq(says({ as: 'live', rate: 'full', amount: 74 }), 'CHF 74, Full fare · 2nd class');
+  eq(says({ as: 'live', rate: 'half-fare', amount: 12.4 }), 'CHF 12.40, Half Fare · 2nd class');
+  eq(says({ as: 'both', full: 74, half: 37 }), 'CHF 74, 2nd class · CHF 37 Half Fare');
+  eq(says({ as: 'saved', rate: 'half-fare', amount: 35, date: '2026-12-20' }), 'CHF 35, Half Fare · Saved price');
+  eq(says({ as: 'ga' }), 'GA');
+});
+test('the ways to pay', () => {
+  const url = '',
+    cost = 1,
+    way = { url, cost, estimated: false },
+    of = (offer: string, count: number) => ({ offer, count }),
+    words = (w: object) => (({ label, detail }) => `${label}: ${detail}`)(offerOf(w as FareWay));
+  eq(words({ ...way, kind: 'tickets', counts: [of('tickets', 5)] }), 'Point-to-point tickets: 5 × route tickets.');
+  eq(
+    words({ ...way, kind: 'tickets', counts: [of('friends-day-pass', 2)] }),
+    'Friends Day Pass for Youth: 2 × Friends Day Pass for Youth (CHF 80 per group, shared equally).',
+  );
+  eq(
+    words({ ...way, kind: 'tickets', counts: [of('saver-day-pass', 2), of('tickets', 1)], estimated: true }),
+    'A mix of tickets and day passes: 2 × Saver Day Pass, 1 × route tickets. Saver Day Pass prices assume the quoted fare is available each time.' +
+      ' Missing discounted fares are estimated at 50% of the full fare.',
+  );
+  eq(
+    words({ ...way, kind: 'buy-half-fare', card: 195, counts: [of('day-pass', 2)] }),
+    'Half Fare Travelcard + tickets: 2 × Half Fare Day Pass. Includes CHF 195 for the annual Half Fare Travelcard.',
+  );
+  eq(
+    words({ ...way, kind: 'one-month-ga', price: 465 }),
+    '1-month GA Travelcard: CHF 465 per month of travel, purchased separately for each month.',
+  );
+  eq(
+    words({ ...way, kind: 'annual-ga', senior: true, months: 7 }),
+    'GA Travelcard for Seniors, annual payment: Full year paid upfront, including the 7 months of travel compared here.',
+  );
+  eq(
+    words({ ...way, kind: 'monthly-ga', senior: false, price: 365, months: 6 }),
+    'GA Travelcard, monthly payment: CHF 365 per month for 6 months. Six-month minimum term. Check SBB’s cancellation deadline.',
+  );
+});
+
+group("transport.opendata.ch's answers");
+await testAsync('the connection that is this journey, and its fare', async () => {
+  const end = (id: string, key: string, time: string) => ({ station: { id }, [key]: time });
+  const connection = {
+    sections: [
+      {
+        journey: { category: 'IC' },
+        departure: end('8507000', 'departure', '2026-12-28T12:02:00+0100'),
+        arrival: end('8503000', 'arrival', '2026-12-28T12:58:00+0100'),
+      },
+    ],
+  };
+  const ride: FareRide = { from: '8507000', to: '8503000', dep: 1798455720, arr: 1798459080, category: 'IC' };
+  const list = JSON.stringify({ connections: [connection] });
+  deepEq(JSON.parse(await connectionIn(list, [ride])), connection);
+  eq(await connectionIn(list, [{ ...ride, category: 'IR' }]), null);
+  deepEq(await quoteIn('{"currency":"CHF","fares":{"2nd":{"full":56,"halfFare":28}}}'), { fare: 56, halfFare: 28 });
+  eq(await quoteIn('<html>'), null);
+});
 finish();

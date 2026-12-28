@@ -187,7 +187,7 @@ nonisolated struct StopImagesIndex: Sendable {
             var c = try d.unkeyedContainer()
             let edge = try c.decodeIfPresent(Int.self), ls = try c.decode(String.self),
                 dests = try c.decode(String.self)
-            lines = StopLines(edge: edge, lines: Set(ls.split(separator: " ").map { SignText.norm(String($0)) }),
+            lines = StopLines(edge: edge, lines: Set(ls.split(separator: " ").map(String.init)),
                               destinations: dests.isEmpty ? [] : dests.split(separator: "|").map(String.init))
         }
     }

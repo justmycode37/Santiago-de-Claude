@@ -23,7 +23,9 @@ apps/ios/scripts/build-engine.sh
 ```
 
 makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://rustup.rs), about two minutes the first time). Do it again after a change to
-`engine/rust`. **Without it the app is built all the same, and asks the server everything.**
+`engine/rust`. **Without it the app is built all the same, but asks the server everything and shows no
+prices**: the [rules the apps share](../../../engine/rust/crates/rules/README.md) (`Santiago/Kante/Rules.swift`) are in it, need none of its files, and there is no second copy of
+them. With a library from before `kante_rules` the app is not linked: build it again. `mac-tests.sh` builds it first; `dev.sh` and Xcode take what is there.
 
 ## Who answers
 

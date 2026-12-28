@@ -3,6 +3,8 @@
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
 # feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# What the camera read is matched by the shared rules in Rust (engine/rust/crates/rules): cargo builds them as a small program that these tests ask through a pipe
+# (SantiagoTests/RulesDoor.swift). Without cargo (rustup.rs) the camera's tests fail and say so.
 # The rules of the translations (check-strings.mjs) are checked first.
 # Usage: apps/ios/scripts/test-logic.sh [--asan] [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
@@ -13,6 +15,12 @@ fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
 strings=0
 node "$here/scripts/check-strings.mjs" || strings=$?
+rust="$(cd "$here/../../engine/rust" && pwd)"
+command -v cargo >/dev/null || [ ! -f "$HOME/.cargo/env" ] || . "$HOME/.cargo/env"
+if command -v cargo >/dev/null; then
+  (cd "$rust" && cargo build --quiet --locked -p kante-rules --example door) || exit
+  export SANTIAGO_RULES_DOOR="${CARGO_TARGET_DIR:-$rust/target}/debug/examples/door"
+fi
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
 rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
