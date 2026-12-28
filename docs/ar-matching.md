@@ -8,9 +8,9 @@ The website, the iPhone and Android all use it and have no matching of their own
 
 ## How good it is
 
-The same text and the same truth for all three. The iPhone's rules are a copy of the website's.
+The same text and the same truth, with what each app did itself before December 2026 (the iPhone's rules were a copy of the website's).
 
-| | Website and iPhone | Android | Shared |
+| | Website and iPhone, before | Android, before | Shared |
 | --- | --- | --- | --- |
 | 162 photos of signs: the right stop | 106 | 118 | 118 |
 | ... a wrong stop | 0 | 0 | 0 |

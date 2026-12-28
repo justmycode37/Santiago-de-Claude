@@ -145,8 +145,9 @@ export interface StopVisionEvidence {
   ocr?: number;
   ocrAt?: number;
   ocrWhat?: string;
-  /** Enough to say that it is this stop. */
-  ocrUnique?: boolean;
+  /** The sign names it and no other, and whether that is enough to say so. */
+  ocrNamed?: boolean;
+  ocrSure?: boolean;
   edgeOcr?: number;
   edgeOcrAt?: number;
   edgeOcrWeak?: boolean;
@@ -585,7 +586,7 @@ function score() {
     [c.geo, c.score] = [
       s,
       s +
-        (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72 ? ((ev.ocrUnique ? 6 : 1.5) * (ev.ocr! - 0.6)) / 0.4 : 0) +
+        (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72 ? ((ev.ocrNamed ? 6 : 1.5) * (ev.ocr! - 0.6)) / 0.4 : 0) +
         (ev.lines && fresh(ev.linesAt, 12000) ? Math.min(1, 0.4 * ev.lines) : 0) +
         (ev.vis != null && ev.visRel != null ? Math.max(-0.5, Math.min(1.5, ev.visRel * 12)) : 0),
     ];
@@ -772,10 +773,11 @@ async function useText(
   for (const h of hits) {
     const c = known[h.stop],
       ev = evOf(c.uic),
-      isIt = h === sign.stop && sign.sure;
+      ocrNamed = h === sign.stop,
+      ocrSure = ocrNamed && sign.sure;
     // (the same name read again, less clearly, takes nothing back)
-    if (h === sign.stop && !isIt && ev.ocrUnique && fresh(ev.ocrAt, 12000)) continue;
-    setEv(c.uic, { ocr: h.score, ocrAt: now, ocrWhat: shortName(c.st.name), ocrUnique: isIt });
+    if (ocrNamed && !ocrSure && ev.ocrSure && fresh(ev.ocrAt, 12000)) continue;
+    setEv(c.uic, { ocr: h.score, ocrAt: now, ocrWhat: shortName(c.st.name), ocrNamed, ocrSure });
   }
   if (!pos && hits.length) {
     const read = [...new Set(hits.map((h) => known[h.stop]))].slice(0, 8),
@@ -1178,7 +1180,7 @@ function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
 }
 function recognised(c: StopVisionCandidate) {
   const ev = evOf(c.uic);
-  return fresh(ev.ocrAt, 12000) && ev.ocrUnique
+  return fresh(ev.ocrAt, 12000) && ev.ocrSure
     ? 'sign'
     : ev.visStreak! >= VIS_FRAMES && Date.now() - ev.visAt! < 6000 && c.geoTop && c.ahead !== false && position()
       ? 'photo'
