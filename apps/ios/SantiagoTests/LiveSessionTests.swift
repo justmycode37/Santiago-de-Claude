@@ -983,7 +983,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.isTracking)
     }
 
-    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, and no more once it should be over.
+    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, once more when it should be over (it may be late), and then no more.
     func testARideTheEngineKnowsNothingOfIsNotAskedForForEver() async throws {
         defer { EngineClock.ahead = 0 }
         _ = try await followed(late: 0)
@@ -993,7 +993,7 @@ final class LiveSessionTests: XCTestCase {
         await goOn()
         await until("it is asked for") { await rides.asked.count == 1 }
         await turns()
-        for (minutes, count) in [(31.0, 2), (40, 2), (45, 2)] {
+        for (minutes, count) in [(31.0, 2), (40, 3), (45, 3), (50, 3)] {
             tracking.setHidden(true)
             EngineClock.ahead = minutes * 60
             tracking.setHidden(false) // (back in front it asks at once)
