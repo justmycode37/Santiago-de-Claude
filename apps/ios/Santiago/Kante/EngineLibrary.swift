@@ -19,7 +19,7 @@ nonisolated protocol EngineSession: AnyObject {
     func next(_ now: Int64) -> EngineTask
 }
 
-/// What came of a file asked of the server: its status (0: no answer), the server's clock then (unix s, 0: not said), and when it came (nil: just now).
+/// What came of a file asked of the server: its status (0: no answer), the server's clock then (unix s, 0: not said), and when it began to come (nil: just now).
 nonisolated struct EngineFile: Sendable {
     var code: Int, data: Data, etag = "", date: Int64 = 0
     var came: Int64?
@@ -175,8 +175,8 @@ extension LocalEngine {
                 server: server,
                 folder: folder,
                 session: { EngineLibrary(folder: folder, noted: $0, $1) },
-                get: { r in
-                    let (data, response) = try await session.data(for: r, upTo: 64 << 20)
+                get: { r, began in
+                    let (data, response) = try await session.data(for: r, upTo: 64 << 20, began: began)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },

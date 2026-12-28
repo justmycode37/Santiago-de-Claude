@@ -23,7 +23,8 @@ actor LocalEngine {
         var folder: URL
         /// With what was noted at another start, and the time.
         var session: @Sendable (Data?, Int64) -> any EngineSession
-        var get: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+        /// Asks the server, and tells when its answer begins to come.
+        var get: @Sendable (URLRequest, @Sendable () -> Void) async throws -> (Data, HTTPURLResponse)
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
         /// There is memory for it now.
         var hasRoom: @Sendable () -> Bool = { true }
@@ -201,14 +202,15 @@ actor LocalEngine {
     /// (away from the engine's own thread: a long question may keep that busy, and what came is not newer for it)
     @concurrent private nonisolated static func asked(_ r: URLRequest, _ parts: Parts) async -> EngineFile {
         do {
-            let (data, said) = try await parts.get(r)
+            let came = Mutex(parts.now)
+            let (data, said) = try await parts.get(r) { came.withLock { $0 = parts.now } }
             let date = said.value(forHTTPHeaderField: "Date").flatMap { try? Date($0, strategy: httpDate) }
             return EngineFile(
                 code: said.statusCode,
                 data: data,
                 etag: said.value(forHTTPHeaderField: "ETag") ?? "",
                 date: date.map { Int64($0.timeIntervalSince1970) } ?? 0,
-                came: parts.now
+                came: came.withLock { $0 }
             )
         } catch {
             // (not which file: that tells where one is)

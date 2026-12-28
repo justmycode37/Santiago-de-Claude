@@ -125,7 +125,7 @@ nonisolated final class EngineSides: Sendable {
                 throw refusal
             case .here(.success(let other)):
                 isAtWork = false
-                if case .noLive = other { isSpare = true }
+                if case .noLive = other { isSpare = !isLiveOnly }
                 if case .servers = other { isOnlyServers = true }
                 if !isAsked { askServer() }
             case .late:

@@ -80,7 +80,7 @@ struct LocalEngineTests {
     private nonisolated final class World: Sendable {
         static let release = "00000000000000aa"
         struct State {
-            var isOff = false, hasLive = true, etag = "", slowMs = 0, workS = 0.0, t = 1000.0
+            var isOff = false, hasLive = true, etag = "", slowMs = 0, workS = 0.0, t = 1000.0, restS = 0.0
             var wants: [String] = [], replies: [String: LocalEngine.Answer] = [:]
             /// What it says before anything else.
             var says: [EngineTask] = []
@@ -103,7 +103,13 @@ struct LocalEngineTests {
                     self.change { $0.noted = noted }
                     return Session(self)
                 },
-                get: { try await self.answer($0) },
+                get: { r, began in
+                    let a = try await self.answer(r)
+                    began()
+                    // (the rest of it takes a while)
+                    self.change { $0.t += $0.restS }
+                    return a
+                },
                 clock: { self.now.t },
                 hasStorage: { false }
             ))
@@ -172,6 +178,11 @@ struct LocalEngineTests {
         #expect(w.now.etags.contains("a"))
         let live = w.now.got["live/profiles"]
         #expect(live?.etag == "b" && live?.date == 1_798_419_600 && live?.came == 1_000_000)
+        // (when it began to come, however long the rest of it took)
+        w.change { ($0.wants, $0.restS) = (["live/now"], 4) }
+        _ = await e.ask("Plan", Data(), alone: false)
+        #expect(w.now.got["live/now"]?.came == 1_000_000 && w.now.t == 1004)
+        w.change { ($0.wants, $0.restS) = (["ground/1", "live/profiles"], 0) }
         // Another start: only what changes with the day is asked for again.
         w.change { $0.loaded = [] }
         #expect(await w.opened().ask("Plan", Data(), alone: false) == Self.done("Plan ground/1,live/profiles live"))
@@ -404,6 +415,18 @@ struct LocalEngineTests {
             there: server.answer
         )
         #expect(Self.text(live.0) == "server" && !live.isTimetable)
+        // Nothing else can answer then: it is waited for as long as without the engine.
+        server.ms.withLock { $0 = 4000 }
+        let late = try await sides.answer(
+            "GetTrip",
+            Data(),
+            isServers: false,
+            isLiveOnly: true,
+            read: { $0 },
+            there: server.answer
+        )
+        #expect(Self.text(late.0) == "server")
+        server.ms.withLock { $0 = 0 }
         // Nobody can: what the server's silence was is told.
         w.change { $0.replies = ["Plan": .servers] }
         server.isOff.withLock { $0 = true }

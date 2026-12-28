@@ -77,7 +77,7 @@
             print("BENCH in a pause: \(memory)")
             // Nobody asks for a minute: it sleeps, and the next question wakes it.
             while engine.state == .open, ContinuousClock.now - start < .seconds(300) {
-                try? await Task.sleep(for: .milliseconds(200))
+                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
             }
             print("BENCH asleep (\(engine.state)): \(memory)")
             if let data = try? EngineTime.at(AppClock.shared.simS, trip(trips[0])).serializedData() {
