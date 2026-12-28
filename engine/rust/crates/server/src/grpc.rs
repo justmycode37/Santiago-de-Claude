@@ -42,6 +42,7 @@ pub fn features(app: &App) -> Vec<&'static str> {
         "via",
         "via_place",
         "choose",
+        "said",
     ];
     let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
     let has = |name: &str| sources.iter().any(|s| s == name);
@@ -957,6 +958,8 @@ mod tests {
                 ],
             )
         );
+        let c = &r.journeys[0].said.as_ref().unwrap().changes[0];
+        assert!(c.level() == pb::ChangeLevel::Ok && c.missed_over_s.is_some() && c.spare_s.is_some_and(|s| s >= 0));
 
         let r = s
             .plan(Request::new(pb::PlanRequest {
@@ -972,6 +975,8 @@ mod tests {
             .into_inner();
         assert_eq!(r.journeys[0].arr, time::to_unix(today, 650 * 60) as u32);
         assert!(r.journeys[0].alerts.iter().any(|a| a.kind == pb::AlertKind::TightChange as i32));
+        let said = |r: &pb::PlanResponse| r.journeys[0].said.clone().unwrap().changes;
+        assert_eq!(said(&r)[0].level(), pb::ChangeLevel::Tight);
 
         let hut2 = pb::Via {
             place: Some(pb::PlaceRef {
@@ -1162,6 +1167,9 @@ mod tests {
                 })
                 .unwrap();
             assert_eq!(w.slack_s, Some(600 - w.duration_s - want_extra - 60));
+            // (what a journey says to be spare leaves the margin asked for in it)
+            let c = &r.journeys[0].said.as_ref().unwrap().changes[0];
+            assert_eq!((c.spare_s, c.missed_over_s), (w.slack_s.map(|s| s + 60), Some(600 - want_extra)));
         }
 
         // Stay at first walked-to via station is not walk slack; consecutive near via places refused.

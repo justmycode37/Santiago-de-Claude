@@ -292,6 +292,16 @@ therefore "Tight connection" while it still fits the engine's, and missed as soo
 step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`apps/web/tests/test_planned_change.mts`). The walk
 on from a via keeps its own rule: too late for its ride, it is missed.
 
+**The engine says it too.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
+leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
+tight it is. By the same rules as here, checked with every [example trip](../shared/example-trips/README.md) by `engine/rust/crates/answer/tests/example_trips.rs`. Facts and times
+only: the words are the apps'. The apps do not read it yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
+
+- Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
+  it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).
+- What only the phone knows comes on top: that one is on board (then a cancelled ride or a left-out stop to get on is no news), a walk from where one is (rule 3: a
+  change is missed when the walk gets there after the ride leaves), and the *Extra change time*.
+
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
 and they never make another journey look needless (`quickest()` and `beats()` in `choose.rs`); a journey

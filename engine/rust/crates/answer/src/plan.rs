@@ -2,7 +2,7 @@
 
 use crate::moment::{Instant, Moment};
 use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
-use crate::{pb, wire};
+use crate::{pb, said, wire};
 use kante_core::{
     time::{self, Date, Secs},
     *,
@@ -569,6 +569,7 @@ impl App {
         let (mut legs, mut changes, mut alerts) =
             (Vec::with_capacity(j.legs.len()), Vec::<(usize, StopIdx, StopIdx, i64)>::new(), Vec::new());
         let (mut place_at, mut via_stays): (Option<i64>, Vec<(usize, i64)>) = (None, Vec::new());
+        let mut stays: Vec<(usize, i64)> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| key = (key ^ v).wrapping_mul(1099511628211);
 
@@ -638,6 +639,7 @@ impl App {
                     };
                     let m = if legs.iter().any(|l| matches!(l, BuiltLeg::Ride(_))) { margin } else { 0 };
                     let later = if s == NONE { 0 } else { (next - arr - m).max(0) as i64 };
+                    stays.push((legs.len(), v.stay + later));
                     if s != NONE && v.station == Some(self.stop_station(s)) && arr - dep <= 0 {
                         if matches!(legs.last(), Some(BuiltLeg::Walk(w)) if w.walk.kind() == pb::WalkKind::ToVia) {
                             via_stays.push((legs.len() - 1, v.stay + (next - arr) as i64));
@@ -836,7 +838,8 @@ impl App {
                     BuiltLeg::Walk(w) => pb::leg::Kind::Walk(w.walk),
                 }),
             })
-            .collect();
+            .collect::<Vec<pb::Leg>>();
+        stays.extend(changes.iter().map(|c| (c.0, c.3)));
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -845,6 +848,7 @@ impl App {
             transfers: j.transfers.into(),
             walk_s: wire::secs(walk_s),
             walk_m,
+            said: Some(said::say(&legs, wire::ts(dep), wire::ts(arr), &stays)),
             legs,
             alerts,
             outside: None,
@@ -965,6 +969,7 @@ impl App {
             transfers: 0,
             walk_s: dur,
             walk_m: dist,
+            said: Some(pb::JourneySaid { leave: dep, arrive: arr, ..Default::default() }),
             alerts: unsure_alert(&w, Some(0), profile).into_iter().collect(),
             legs: vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(w.walk)) }],
             outside: None,
