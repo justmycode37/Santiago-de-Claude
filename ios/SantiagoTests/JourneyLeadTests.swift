@@ -94,4 +94,47 @@ import Testing
         _ = lead.at(4)
         #expect(abs(try #require(lead.at(5)).km - 20) < 0.01)
     }
+
+    /// Through the Lötschberg line's spiral at Mitholz and up the hairpins of two mountain roads, where the way comes by the same place again, tens of metres higher: the fixes some metres beside it, and the journey as much as 400 m off.
+    @Test func inASpiralItStaysOnTheTimeRoundTheyAreOn() throws {
+        let f = try #require(RideHeightsTests.world).fixture
+        var close = 0, wrongByTheNearest = 0
+        for (name, long) in [("RE1 Frutigen", 12.9), ("RE1 Goppenstein", 11.3), ("604 Silvaplana", 5.7), ("624 Naters", 4.3)] {
+            let ways = try #require(f.rides.first { $0.name.hasPrefix(name) }).ways.map { EncodedPath(f.ways[$0].path).line }
+            let points = try #require(ways.first { abs($0.lengthKm - long) < 0.15 }).points, line = LiveLine(points), lead = JourneyLead()
+            var dot: CLLocationCoordinate2D?, worst = 0.0, had = 0.0
+            lead.dot = { dot }
+            lead.show([JourneyMapParts.Line(id: "1", kind: .ride, step: 0, coordinates: points, measure: .init(points))])
+            for (n, km) in stride(from: 0.5, to: line.lengthKm - 0.5, by: 0.02).enumerated() {
+                let p = try #require(line.point(atKm: km)), a = Double(n) * 2.4
+                dot = LiveGeo.offset(p, east: 14 * cos(a), north: 14 * sin(a))
+                if n % 10 == 0 { had = km + 0.4 * sin(Double(n) / 50); lead.go(to: Progress(step: 0, km: had), now: Double(n)) }
+                worst = max(worst, abs(try #require(lead.at(Double(n))).km - km))
+                #expect(abs(try #require(lead.spot(dot!, now: Double(n), within: 60)).km - km) < 0.1)
+                // (how it is for whoever takes the nearest within 3 km of where the journey has them)
+                let other = stride(from: max(0, had - 3), to: min(line.lengthKm, had + 3), by: 0.005).filter { abs($0 - km) > 0.3 }.compactMap { k in line.point(atKm: k).map { LiveGeo.distM($0, dot!) } }.min() ?? 99
+                if other < 60 { close += 1 }
+                if other < LiveGeo.distM(p, dot!) - 1 { wrongByTheNearest += 1 }
+            }
+            #expect(worst < 0.1, "\(name): \(worst) km off")
+        }
+        #expect(close > 20 && wrongByTheNearest > 0, "\(close) places near another time round, \(wrongByTheNearest) nearer to that")
+    }
+
+    /// Hours without a fix, then one: as far on as the journey says, not where the last one was.
+    @Test func afterALongTimeWithoutADotItIsWhereTheJourneyHasThem() throws {
+        // (out and back on the same rails)
+        let c = [Self.at(0), Self.at(2000), Self.at(0, 1)], lead = JourneyLead(), dot = Dot()
+        lead.dot = { dot.at }
+        lead.show([JourneyMapParts.Line(id: "1", kind: .ride, step: 0, coordinates: c, measure: .init(c))])
+        dot.at = Self.at(1000)
+        lead.go(to: Progress(step: 0, km: 1), now: 0)
+        #expect(abs(try #require(lead.at(2)).km - 1) < 0.01)
+        dot.at = nil
+        lead.go(to: Progress(step: 0, km: 3.1), now: 100)
+        _ = lead.at(102)
+        dot.at = Self.at(1000)
+        _ = lead.at(103)
+        #expect(abs(try #require(lead.at(105)).km - 3) < 0.01)
+    }
 }
