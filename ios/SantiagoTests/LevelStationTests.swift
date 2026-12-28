@@ -91,7 +91,7 @@ struct LevelStationTests {
         #expect(down.parts.map(\.strength) == [1, LevelStretches.other, 1] && down.parts[0].span == 0...0.25)
         #expect(up.heights[0].isNaN && up.heights[2] == 395 && up.heights[4] == 390)
         // each piece of what is behind and before the traveller, with nothing drawn twice
-        #expect(up.pieces(0...0.6).map(\.trim) == [0...0.5, 0.5...0.6] && up.pieces(0.6...1).map(\.trim) == [0.6...1])
+        #expect(up.pieces(0...0.6).map(\.trim) == [0...0.5] && up.pieces(0.6...1).isEmpty)
         #expect(LevelStretches.whole.pieces(nil).map(\.trim) == [nil] && LevelStretches.whole.pieces(0.2...1).map(\.trim) == [0.2...1])
     }
 

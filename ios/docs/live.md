@@ -26,6 +26,21 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
+### Inside a station
+
+While they walk at a station with a model and the app is in front, `TrackingStore.lookInside` looks three times a second where they are on the station's walking graph
+(`StationProgress`; no network, about 1 ms a look). It asks the indoor filter for all its guesses, not for their mean:
+
+- **On the way**: as long as a quarter of the guesses lie by the way that is shown, they are on it; they move along it by at most 4 m/s, so nothing jumps. The way is not worked out again.
+- **On stairs, ramps and in lifts** the height the phone has gone (`CMAltimeter`) says which and how far up, better than steps do. The filter is told (`IndoorSession.climbs`), or it goes on beside somebody else's stairs.
+- **The level** changes at two fifths of the height between two floors, with stairs near. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken.
+- **Off the way** (1.2 s, by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
+  the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
+- **Near the end** (12 m) nothing is worked out again.
+
+Whoever walks past stairs is seen to have done so only some ten metres later: no better is their place known. Without motion or the barometer a fix alone does it, on the street only and at 12 m or better.
+`StationProgressTests` walks through Thun, Bern, Olten and Zürich so, by other stairs, by lift, too far and back, on made-up readings of the sensors. In a real station it is still to be tried.
+
 Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
 (`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
 asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
@@ -225,7 +240,7 @@ steep starts (8 % and more over 30 m).
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
-- The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
+- Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
 
 ## Looking at it
 

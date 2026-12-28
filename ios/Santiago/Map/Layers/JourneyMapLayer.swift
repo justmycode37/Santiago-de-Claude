@@ -210,7 +210,7 @@ final class JourneyMapLayer: MapLayer {
         surface?.setShapes(shapes)
     }
 
-    /// Where a line goes on the level that is shown, and where on another. A walk is faint there; a train is on one level only, and not to be seen from the others.
+    /// Where a line goes on the level that is shown, and where on another. Test the whole station: a platform above solid ground lies outside the narrow cut of the underpass.
     private func stretches(of l: JourneyMapParts.Line, in parts: JourneyMapParts) -> LevelStretches {
         let levels = app.map.levels
         guard let scene = levels.scene, levels.level != nil else { stretches = [:]; return .whole }
@@ -226,7 +226,7 @@ final class JourneyMapLayer: MapLayer {
             under = 0.6
         }
         let on = LevelStretches(l.coordinates, levels: at, share: { l.measure.share(at: $0) }, other: l.kind == .ride ? 0 : LevelStretches.other,
-                                isIn: levels.covers, isOn: levels.isOn, height: { scene.height(ofLevel: $0) - under })
+                                isIn: l.kind == .ride ? levels.covers : scene.holds, isOn: levels.isOn, height: { scene.height(ofLevel: $0) - under })
         stretches[l.id] = (l.coordinates.count, on)
         return on
     }

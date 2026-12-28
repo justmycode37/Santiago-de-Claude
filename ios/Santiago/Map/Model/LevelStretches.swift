@@ -15,7 +15,7 @@ nonisolated struct LevelStretches: Sendable {
     static let whole = LevelStretches(parts: [Part(span: 0...1, strength: 1)], heights: [])
 
     /// How strongly a walk is seen on the other levels.
-    static let other = 0.22
+    static let other = 0.0
 
     /// - Parameters:
     ///   - levels: the level of each point

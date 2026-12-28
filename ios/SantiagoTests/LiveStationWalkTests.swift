@@ -78,4 +78,50 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertFalse(m.f.isSameWalk(0, as: before))
         XCTAssertTrue(before.isSameWalk(0, as: before))
     }
+
+    /// Where they are on the station's way moves them along it, and nothing is drawn anew; by another way they go on from where they are, with its steps, metres and time. Behind them stays
+    /// where they really went (StationProgress.swift).
+    func testInTheStationTheWayBeginsAtThem() async throws {
+        var m = traveller()
+        m.fix(south(290), Double(Fx.at(0)))
+        let found = try await find(m.f)
+        XCTAssertEqual(m.f.took([found], prefs: prefs, watch: &m.watch, now: m.now), [0])
+        let planned = m.f.trip, from = m.f.trip.steps[0].stationFromKm, version = m.f.version, now = m.now
+        XCTAssertGreaterThan(from, 0.2, "the street comes first")
+        m.f.stationAlong(6, step: 0, now: now)
+        XCTAssertEqual(try XCTUnwrap(m.f.track?.kmIn), from + 0.006, accuracy: 1e-6)
+        XCTAssertEqual(m.f.version, version, "the same way")
+        // (a fix far beside it takes them nowhere meanwhile)
+        XCTAssertTrue(m.f.isStationMatched(0, now: now + 2))
+        XCTAssertFalse(m.f.isStationMatched(0, now: now + 4))
+        XCTAssertFalse(m.f.isStationMatched(1, now: now))
+
+        // (as far as the way's second point they kept to it)
+        let old = found.way.inside.coordinates, kept = OutsideModel.distanceM(old[0], old[1]), own = OutsideModel.distanceM(old[1], south(20))
+        let walk = StationWalk(coordinates: [south(20), south(8), bern], levels: [-1, -1, 0], length: 20, seconds: 41, directions: [
+            .init(kind: .walk, text: "Walk 12 m", coordinates: [south(20), south(8)]),
+            .init(kind: .stairsUp, text: "Take the stairs up", coordinates: [south(8), bern], connector: "stairs", from: -1, to: 0),
+        ], floors: [.init(at: south(8), from: -1, to: 0, connector: "stairs")], startsAtPlatform: false, endsAtPlatform: true)
+        m.f.stationWay(.init(walk: walk, past: .init(coordinates: [old[1], south(20)], levels: [0, -1]), joined: kept), step: 0, now: now)
+        m.watch.took(0, in: m.f.trip)
+        let st = m.f.trip.steps[0], t = try XCTUnwrap(m.f.track)
+        XCTAssertGreaterThan(m.f.version, version)
+        XCTAssertTrue(st.isStations)
+        XCTAssertEqual(try XCTUnwrap(st.reroute?.eta), now + 41, accuracy: 0.5)
+        XCTAssertEqual(st.stationFromKm, 0)
+        XCTAssertLessThan(OutsideModel.distanceM(try XCTUnwrap(st.lines.first?.first), south(20)), 0.2, "it begins at them")
+        XCTAssertEqual(st.walks.first?.steps.map(\.text).filter { $0.contains("stairs") }, ["Take the stairs up"])
+        // behind them: the street, the old way as far as they kept to it, and then their own, with its levels
+        let behind = try XCTUnwrap(m.f.walked[0]), km = behind.reduce(0) { $0 + $1.lengthKm }
+        XCTAssertEqual(behind.last?.levels, [0, -1])
+        XCTAssertEqual(km, from + (kept + own) / 1000, accuracy: 0.002)
+        XCTAssertEqual(try XCTUnwrap(st.walkS), (km * 1000 / 1.3) + 41, accuracy: 3, "all of it, as after any other way")
+        XCTAssertEqual(t.kmIn, km, accuracy: 1e-6, "they stand where the new way begins")
+        XCTAssertEqual(m.f.mapWays(planned: planned).values.first.map { Array($0.pastLevels.suffix(2)) }, [0, -1])
+        // and on along that one
+        m.f.stationAlong(10, step: 0, now: now + 8)
+        XCTAssertEqual(try XCTUnwrap(m.f.track?.kmIn), km + 0.010, accuracy: 1e-6)
+        XCTAssertLessThan(try XCTUnwrap(m.f.trip.steps[0].reroute?.eta), now + 41, "they were quicker")
+        XCTAssertEqual(m.watch.due(m.f.trip), [], "there is nothing to ask the engine")
+    }
 }

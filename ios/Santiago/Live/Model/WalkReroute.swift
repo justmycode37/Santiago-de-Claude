@@ -214,6 +214,7 @@ nonisolated extension TripFollower {
             noteThere(s.i, leftM: leftM, at: fixAt / 1000)
             if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
         }
+        if isStationMatched(s.i, now: now) { return true }
         let line = st.lines.flatMap { $0 }, done = walkedKm(s.i), near = LiveGeo.project(p, onto: line, LiveGeo.cumKm(line)) ?? (0, .infinity, 0)
         var eligible = WalkReroute.Eligible.no
         if !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, fixAge(now: now) <= 20_000, let end = line.last, st.routed, st.parts?.approximate == false,
@@ -273,6 +274,7 @@ nonisolated extension TripFollower {
         walked[i] = behind
         if !w.to.hasQuay, let old = st.walks.last?.to, old.hasQuay { w.to = old }
         (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = ([line], [w], parts, true)
+        (trip.steps[i].isStations, trip.steps[i].notice, trip.steps[i].stationExit, trip.steps[i].stationFromKm) = (false, nil, nil, 0)
         relaid()
         let kmIn = walkedKm(i) + near.km
         track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
@@ -283,7 +285,7 @@ nonisolated extension TripFollower {
     }
 
     /// The walk's line up to `km`: what is behind the traveller.
-    private func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
+    func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
         var out = walked[i] ?? [], left = km - walkedKm(i)
         for p in TripLayout.pieces(trip.steps[i]) where left > 0 {
             let len = p.lengthKm

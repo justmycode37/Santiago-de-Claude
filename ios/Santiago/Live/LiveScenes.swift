@@ -177,7 +177,9 @@ enum LiveScenes {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
-            if let now = tracking?.trip, now.steps.count == t.steps.count { layout = TripLayout(now) }
+            // Once routed from the simulated fix, keep that fix. Taking the same share of each
+            // shorter walk would move the simulated traveller even though the scene is paused.
+            if let now = tracking?.trip, now.steps.count == t.steps.count, now.steps[step].reroute == nil { layout = TripLayout(now) }
             fix(app, at(end))
         }
     }

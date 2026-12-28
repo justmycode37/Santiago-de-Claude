@@ -586,6 +586,10 @@ nonisolated enum StationRouter {
                 else if var e = fromXY(en.xy, en.level, keepDist: false) { e.entrance = i; e.closedEntrance = isClosed; out.append(e) }
             }
             return openFirst(out) { $0.closedEntrance }
+        case .matched(let e, let t):
+            guard (0..<P.E).contains(e), P.ok[e], !closed[e], (0...1).contains(t) else { return [] }
+            let a = P.nodes[P.EA[e]], b = P.nodes[P.EB[e]]
+            return [End(edge: e, s: t, point: XYL(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.level + t * (b.level - a.level)))]
         case .position(let xy, let level):
             fallback = (xy, level)
         }
