@@ -48,7 +48,7 @@ nonisolated enum TourReel {
         let end = height > 0 ? min(0.7, (words + max(0, drop)) / height) : 0, needed = isDark ? 0.68 : 0.44
         // (words that end in the sky, over 0.27 of the height, ask for no more)
         let share = needed * min(1, max(0, (end - 0.27) / 0.04))
-        var stops = [(at: 0.0, share: 0.78), (0.16 + down, max(between(0.6, 0.76), share)), (0.27 + down, max(between(0.28, 0.68), share))]
+        var stops: [(at: Double, share: Double)] = [(0, 0.78), (0.16 + down, max(between(0.6, 0.76), share)), (0.27 + down, max(between(0.28, 0.68), share))]
         let bare = between(0.38, 0.43) + down
         if end > 0.27 + down { stops.append((end, max(share, stops[2].share * (bare - end) / (bare - 0.27 - down)))) }
         let clear = max(bare, share > 0 ? end + 0.16 : 0)
