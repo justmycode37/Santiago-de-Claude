@@ -331,9 +331,13 @@ impl Engine {
             self.app.router.remember(true);
         }
         let answer = loop {
+            // (also what was there already)
+            self.note_used();
             if self.is_too_much() {
                 self.tiles.retain(|t| t.asked != self.question);
                 self.stale = true;
+                self.join()?;
+                self.drop_question();
                 return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
             }
             self.join()?;
@@ -384,7 +388,7 @@ impl Engine {
         kante_core::pool::trim(std::time::Duration::ZERO);
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
-        if self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
+        if self.ways > WAYS_KEPT || self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
             self.note_used();
             self.question += 1;
             self.stale = true;
@@ -610,5 +614,135 @@ mod web {
                 Answer::Refused(s) => Reply { code: Some(format!("{:?}", s.code)), message: Some(s.message), ..none },
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ground::{Edge, House, HouseDoor, Node};
+    use kante_core::{slope::EdgeSlope, BBox, DoorAttach, EdgeKind, Footpaths, LatLon, WalkEdge};
+
+    /// Ways from 0 to 1 and 1 to 2 … of the whole map's nodes `from..=to`, each with a point between its ends and a house beside it.
+    fn square(from: u32, to: u32) -> Square {
+        with_stops(from, to, vec![(from, from)])
+    }
+    fn with_stops(from: u32, to: u32, stops: Vec<(u32, u32)>) -> Square {
+        let at = |n: u32| LatLon { lat: 470_000_000 + n as i32 * 1000, lon: 75_000_000 };
+        let (n, step) = (to - from + 1, |i: u32| if i == 0 { from } else { 1 });
+        let edge = |a: u32| Edge {
+            id: step(a),
+            edge: WalkEdge {
+                a,
+                b: a + 1,
+                geom_off: 0,
+                name: a,
+                flags: 0,
+                len_dm: 111,
+                kind: EdgeKind::Footway,
+                level_a: Default::default(),
+                level_b: Default::default(),
+                steps: 0,
+            },
+            way: 1000 + from + a,
+            attr: 0,
+            kerb: 0,
+            mark: 0,
+            hours: ((from + a) % 2 == 1).then(|| format!("Mo {}", from + a)),
+            slope: ((from + a) % 2 == 0).then(|| EdgeSlope { up_dm: (from + a) as u16 + 1, ..Default::default() }),
+            long_dm: None,
+            ends: true,
+            steps: vec![LatLon { lat: 500, lon: (from + a) as i32 }],
+        };
+        let house = |i: u32| House {
+            id: step(i),
+            origin: at(from + i),
+            ring: vec![[0, 0], [1, 0], [(from + i) as i16, 1]],
+            doors: (0..=(from + i) % 2)
+                .map(|d| HouseDoor {
+                    at: LatLon { lat: 1, lon: d as i32 },
+                    flags: 0,
+                    addr: format!("Weg {}", from + i),
+                    attach: vec![DoorAttach::new(from + i, 0.5, 2., false, None)],
+                })
+                .collect(),
+        };
+        Tile {
+            nodes: (0..n).map(|i| Node { id: step(i), pos: at(from + i), flags: 0, attr: 0, turns: 0 }).collect(),
+            edges: (0..n - 1).map(edge).collect(),
+            names: (0..n - 1).map(|a| format!("Weg {}", from + a)).collect(),
+            stops,
+            houses: (0..n - 1).map(house).collect(),
+            ..Default::default()
+        }
+        .unpack()
+        .unwrap()
+    }
+
+    /// What is there in ids of the whole map, for networks that are put together differently to be compared.
+    fn all_of(j: &ground::Joined) -> Vec<String> {
+        let (g, d) = (j.walk.graph(), &j.doors.doors);
+        let ways = g.edges.iter().enumerate().map(|(i, e)| {
+            let i = i as u32;
+            let id = j.ids.edge(i).unwrap();
+            let hours = g.attrs.edge_hours.iter().find(|h| h[0] == i).map(|h| &g.attrs.hours[h[1] as usize]);
+            let ends = (g.nodes[e.a as usize], g.nodes[e.b as usize]);
+            format!("{id} {} {ends:?} {:?} {hours:?} {:?}", g.edge_name(i), g.edge_geom(i), g.slopes.get(i as usize))
+        });
+        let doors = (0..d.doors.len() as u32).map(|n| {
+            let at: Vec<_> = d.attach_of(n).iter().map(|a| j.ids.edge(a.edge)).collect();
+            format!("{:?} {} {:?} {at:?}", j.ids.door(n), d.addr_of(n), d.doors[n as usize].pos)
+        });
+        let rings = (0..d.buildings.len() as u32).map(|b| format!("{:?}", d.ring_slice(b)));
+        let stops = j.stops.iter().map(|&(s, e)| format!("{s} at {:?}", j.ids.edge(e)));
+        ways.chain(doors).chain(rings).chain(stops).collect()
+    }
+
+    fn engine() -> Engine {
+        let map = base::Map {
+            cells: Vec::new(),
+            lifts: Default::default(),
+            walk_bbox: BBox::empty(),
+            walks_abroad: false,
+            trips: 1,
+            near: None,
+            text: None,
+        };
+        let links = kante_answer::state::StopLinks { links: Default::default(), side_strings: Default::default() };
+        let paths = Footpaths { off: vec![0].into(), ..Default::default() };
+        Engine::of(1, base::Base { map, tt: Default::default(), links, paths, shapes: Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn squares_that_overlap_are_one_map() {
+        let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
+        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
+        let whole = of(&[&square(0, 9)]);
+        assert_eq!(whole.iter().filter(|l| l.contains("Mo ")).count(), 4);
+        let (a, b, c) = (square(0, 5), square(3, 7), square(6, 9));
+        for squares in [[&a, &b, &c], [&c, &a, &b]] {
+            let these = of(&squares);
+            assert_eq!(these[..these.len() - 3], whole[..whole.len() - 1]);
+            assert_eq!(these[these.len() - 3..], ["0 at Some(0)", "3 at Some(3)", "6 at Some(6)"]);
+        }
+    }
+
+    #[test]
+    fn too_much_of_the_map_is_for_the_server_and_does_not_stay() {
+        let mut e = engine();
+        e.ways_at_most = 12;
+        let bare = |from, to| with_stops(from, to, Vec::new());
+        let loaded = |x: i32, tile: Square, asked| Loaded { cell: (x, 0, 1), tile, asked };
+        // In the middle of a question, with one square of the question before.
+        (e.question, e.was) = (5, Some(Default::default()));
+        e.tiles = vec![loaded(1, bare(0, 9), 5), loaded(2, bare(20, 25), 5), loaded(3, bare(30, 32), 4)];
+        let Answer::Wants(w) = e.ask("Prepare", &[]).unwrap() else { panic!("not for the server") };
+        assert_eq!((w, e.ways, e.tiles.len()), (vec!["server".to_owned()], 2, 1));
+        // The next one is asked as ever, and a pause lets go of what is large.
+        assert!(e.was.is_none() && !e.is_too_much());
+        e.tiles = vec![loaded(1, bare(0, WAYS_KEPT as u32 + 1), 5)];
+        (e.ways, e.stale) = (WAYS_KEPT + 1, false);
+        e.rest();
+        assert_eq!((e.ways, e.tiles.len()), (0, 0));
     }
 }

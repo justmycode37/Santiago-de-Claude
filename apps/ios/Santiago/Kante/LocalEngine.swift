@@ -9,8 +9,10 @@ actor LocalEngine {
     enum Answer: Equatable, Sendable {
         /// `isLive`: with the server's live data, not by the timetable alone.
         case done(Data, isLive: Bool), refused(Int, String)
-        /// Only the server can answer this, or something is missing that cannot be had now.
+        /// Something is missing that cannot be had now.
         case none
+        /// Only the server can answer this.
+        case servers
         /// There is no live data: only by the timetable (`alone`).
         case noLive
     }
@@ -88,21 +90,23 @@ actor LocalEngine {
     }
     /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     func memoryIsShort() async {
+        guard core != nil else { return }
         let isAgain = parts.clock() - shortAt < Self.shortS
         shortAt = parts.clock()
         if isAgain { return await isInFront(false) }
         preparing?.cancel()
         working?.cancel()
-        await rest()
+        await inTurn { self.rest() }
     }
-    private func rest() async {
-        await inTurn { if case .broken = self.core?.rest() { self.broke() } }
+    private func rest() {
+        if case .broken = core?.rest() { broke() }
     }
     private func restSoon() {
         resting?.cancel()
         resting = Task {
             guard (try? await Task.sleep(for: .seconds(parts.restS))) != nil else { return }
-            await rest()
+            // (a question may have come while it waited for its turn)
+            await inTurn { if !Task.isCancelled { self.rest() } }
         }
     }
 
@@ -141,7 +145,7 @@ actor LocalEngine {
             return await inTurn { self.close() }
         }
         if next == release, core != nil { return }
-        guard parts.hasRoom() || core != nil else { return }
+        guard core != nil || parts.hasRoom() else { return }
         // What it unpacked another time is enough; if that is no good after all, once more with the file.
         var isDone = false
         for isKept in [true, false] where !isDone {
@@ -150,11 +154,13 @@ actor LocalEngine {
             guard isKept || base != nil else { return }
             await inTurn {
                 guard self.isWanted else { return isDone = true }
+                // (it may have become less while the file came)
+                guard self.parts.hasRoom() else { return isDone = true }
                 // (never two of them in memory)
                 self.close()
                 do {
                     self.core = try self.parts.open(self.folder(next), next.release, base)
-                    guard self.core != nil else { return }
+                    guard self.core != nil else { return self.unkeep(next) }
                     (self.release, self.times, isDone) = (next, self.times + 1, true)
                     self.ready.withLock { $0 = true }
                 } catch {
@@ -188,6 +194,7 @@ actor LocalEngine {
     func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
         preparing?.cancel()
         resting?.cancel()
+        defer { restSoon() }
         if parts.clock() - checkedAt > Self.checkS { open() }
         guard isReady else { return .none }
         guard await freshLive() || alone else { return .noLive }
@@ -198,7 +205,9 @@ actor LocalEngine {
     func prepare(_ request: Data) {
         preparing?.cancel()
         guard isReady else { return }
+        resting?.cancel()
         preparing = Task {
+            defer { if !Task.isCancelled { restSoon() } }
             _ = await freshLive()
             await inTurn { if !Task.isCancelled { _ = await self.answer("Prepare", request) } }
         }
@@ -207,10 +216,7 @@ actor LocalEngine {
     private func answer(_ method: String, _ request: Data) async -> Answer {
         let work = Task { await workOut(method, request) }
         working = work
-        defer {
-            working = nil
-            restSoon()
-        }
+        defer { working = nil }
         return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
     private func workOut(_ method: String, _ request: Data) async -> Answer {
@@ -227,6 +233,7 @@ actor LocalEngine {
                     return .none
                 }
             case .broken: broke(); return .none
+            case .wants: core.giveUp(); return .servers
             default: core.giveUp(); return .none
             }
         }
@@ -351,7 +358,7 @@ actor LocalEngine {
     }
     private func unkeep(_ r: Release) {
         for f in (try? FileManager.default.contentsOfDirectory(at: folder(r), includingPropertiesForKeys: nil)) ?? []
-            where f.pathExtension == "kept" { try? FileManager.default.removeItem(at: f) }
+            where ["kept", "sum"].contains(f.pathExtension) { try? FileManager.default.removeItem(at: f) }
     }
     private func drop(_ name: String, of r: Release) {
         try? FileManager.default.removeItem(at: place(name, of: r))
