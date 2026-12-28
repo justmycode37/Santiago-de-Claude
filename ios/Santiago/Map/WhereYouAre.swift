@@ -37,12 +37,20 @@ final class WhereYouAre: MapLayer {
         dot.order = 1
         dot.spoken = String(localized: "My location")
         dot.height = carried?.sea
-        var list = [dot]
+        // (on a tilted map it stands on this: on the bridge, the platform or the street)
+        var foot = MapMarker(id: "foot", coordinate: here.at, icon: .youFoot)
+        foot.band = .user
+        foot.rotation = 0
+        (foot.liesFlat, foot.isFoot) = (true, true)
+        foot.height = carried?.sea
+        var list = [foot, dot]
         if let facing = map.facing {
             var cone = MapMarker(id: "cone", coordinate: here.at, icon: .youFace)
             cone.band = .user
             cone.rotation = facing
             cone.height = carried?.sea
+            cone.order = 0.5
+            cone.liesFlat = true
             list.append(cone)
         }
         surface.setMarkers(list, moving: carried == nil ? Self.seconds(from: last, to: here.at) : 0)
@@ -57,6 +65,18 @@ extension MapIcon {
         let c = CGPoint(x: r.midX, y: r.midY)
         MapDraw.shadow(g, blur: 4, y: 1, alpha: 0.3) { MapDraw.disc(g, c, 11, .white) }
         MapDraw.disc(g, c, 8, theme.accent)
+    }
+
+    /// What it stands on: a soft shadow and a ring round it, flat on the ground.
+    static let youFoot = MapIcon(key: "|foot", size: CGSize(width: 46, height: 46)) { g, r, theme in
+        let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor.black
+        let colors = [ink.withAlphaComponent(theme.dark ? 0.55 : 0.32).cgColor, ink.withAlphaComponent(0).cgColor] as CFArray
+        if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.35, 1]) {
+            g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: 17, options: [])
+        }
+        g.setStrokeColor(theme.accent.withAlphaComponent(0.7).cgColor)
+        g.setLineWidth(2)
+        g.strokeEllipse(in: CGRect(x: c.x - 20, y: c.y - 20, width: 40, height: 40))
     }
 
     /// (points up, to the north; the map turns it)

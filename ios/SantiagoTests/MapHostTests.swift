@@ -1976,4 +1976,19 @@ struct MapHostTests {
         model.setCamera(center: Self.hb, duration: 0)
         #expect(model.follow == .none)
     }
+
+    /// The journey's lines: without one nothing is made for them; with one MapLibre's own line stands until ours can be drawn, and never neither.
+    @Test func aJourneysLineIsThereFromTheFirstFrame() async throws {
+        #expect(await until { layer.surface != nil && host.view.map.style != nil })
+        #expect(host.flowing == nil)
+        let way = [Self.hb, Self.c(8.55, 47.38)]
+        layer.surface.setShapes([MapShape(id: "ride", geometry: .line(way), stroke: .red, flows: true)])
+        let flowing = try #require(host.flowing), placed = try #require(layer.surface.shapes["ride"])
+        #expect(flowing.lines.count == 1 && (flowing.isThere || !placed.layers.isEmpty) && layer.surface.isPlain == !flowing.isThere)
+        // (the world covers the flat map: nobody sees the change, and it need not be drawn first)
+        host.showsFlat = false
+        #expect(await until { flowing.isThere || flowing.isBroken })
+        #expect(flowing.isBroken || placed.layers.isEmpty && !layer.surface.isPlain)
+        #expect(host.view.map.style?.layer(withIdentifier: FlatLines.identifier) != nil || flowing.isBroken)
+    }
 }

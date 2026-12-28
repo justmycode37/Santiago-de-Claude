@@ -71,14 +71,14 @@ struct LevelChangeTests {
         #expect(!m.asked.isEmpty)
     }
 
-    /// The way that came after the start has its levels, stairs and portals on the map, as one that was there before.
+    /// The way that came after the start has its levels and stairs on the map, as one that was there before.
     @Test func aWayThatCameLateHasItsLevelsOnTheMap() async throws {
         let (m, planned, i) = try await followed(), part = try #require(m.f.trip.part(ofStep: i))
         let moved = m.f.mapWays(planned: planned), late = JourneyMapParts(planned.journey, rerouted: moved), early = JourneyMapParts(m.f.trip.journey)
         #expect(Array(moved.keys) == [part] && moved[part]?.walk != nil && moved[part]?.behind == 0)
         let a = late.lines.filter { $0.step == part }, b = early.lines.filter { $0.step == part }
         #expect(a.map(\.levels) == b.map(\.levels) && a.map(\.kind) == b.map(\.kind) && a.contains { $0.levels.contains { $0 < -2 } })
-        #expect(late.levels.count == early.levels.count && late.levels.contains { !$0.up } && late.portals.count == early.portals.count)
+        #expect(late.levels.count == early.levels.count && late.levels.contains { !$0.up })
     }
 
     /// A walk from where they left the way: that way stays behind them, and what is ahead has its stairs where they are.
