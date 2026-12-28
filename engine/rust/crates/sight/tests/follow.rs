@@ -218,3 +218,45 @@ fn a_crop_reads_one_box_and_schedules_the_other() {
     assert_eq!(v["tracks"][1]["reason"], "no_read");
     assert_eq!(ask(d, "target", target)["index"], 1);
 }
+
+/// A clear line number and a weaker matching destination make two pictures. Refreshing or
+/// reordering the very same board must not lose the second vote or keep the old row index.
+#[test]
+fn a_weaker_agreeing_picture_survives_board_refresh() {
+    let d = &mut Door::default();
+    let ride = json!({"line":"10","destination":"Rüti"});
+    let nine = json!({"line":"9","destination":"Wabern, Tram-Endstation"});
+    let other = json!({"line":"7","destination":"Ostring"});
+    let rows = json!([ride, nine, other]);
+    let board = |at: f64, departures: Value| json!({"at":at,"departures":departures,"wanted":0});
+    ask(d, "departures", board(0.0, rows.clone()));
+    let frame = |at: f64, score: f64| json!({"at":at,"dets":[{"box":[0,0.1,0.5,0.1],"score":score}]});
+    let read = |at: f64, score: f64, name: &str| json!({"at":at,"capturedAt":at,"remember":true,"texts":[[name,score,0.05,0.1,0.1,0.02]]});
+    ask(d, "frame", frame(0.0, 0.7));
+    let first = ask(d, "words", read(0.0, 0.7, "9 Wabern"));
+    assert_eq!(first["tracks"][0]["frames"], 1);
+    ask(d, "frame", frame(0.5, 0.3));
+    let vote = ask(d, "words", read(0.5, 0.3, "Wabern"));
+    assert_eq!(vote["tracks"][0]["until"], 20.5);
+    let refreshed = ask(d, "departures", board(0.6, rows));
+    let reordered = ask(d, "departures", board(0.7, json!([ride, other, nine])));
+    for (v, row) in [(&vote, 1), (&refreshed, 1), (&reordered, 2)] {
+        let t = &v["tracks"][0];
+        assert_eq!(t["frames"], 2, "{vote} -> {refreshed} -> {reordered}");
+        assert_eq!(t["answer"]["shows"], "other");
+        assert_eq!(t["answer"]["sure"], first["tracks"][0]["answer"]["sure"]);
+        assert_eq!(t["answer"]["departures"], json!([[row]]));
+        assert_eq!(t["until"], vote["tracks"][0]["until"]);
+    }
+    let removed = ask(d, "departures", board(0.8, json!([ride, other])));
+    assert_eq!(removed["tracks"][0]["reason"], "no_read");
+    let restored = ask(d, "departures", board(0.9, json!([ride, other, nine])));
+    assert_eq!(restored["tracks"][0]["reason"], "no_read");
+    ask(d, "frame", frame(1.0, 0.7));
+    assert_eq!(ask(d, "words", read(1.0, 0.7, "9 Wabern"))["tracks"][0]["frames"], 1);
+    // Outside the two-second vote, one weak read cannot revive the old picture.
+    ask(d, "frame", frame(2.0, 0.7));
+    ask(d, "frame", frame(3.1, 0.3));
+    let late = ask(d, "words", read(3.1, 0.3, "Wabern"));
+    assert_eq!(late["tracks"][0]["reason"], "insufficient_temporal_evidence");
+}
