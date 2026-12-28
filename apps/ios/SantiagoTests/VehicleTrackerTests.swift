@@ -471,14 +471,18 @@ final class VehicleTrackerTests: XCTestCase {
                 det: ["A": L],
                 expect: ["A": .none]
             ),
-            S(0.3, "7 Kursaal", det: ["A": L], words: (0.3, ["A": ("7", "Bern Kursaal")]), expect: ["A": .none]),
+            // (no departure ends there by the timetable: the shared rules know it for a stop of the ride itself, and name it)
+            S(0.3, "7 Kursaal", det: ["A": L], words: (0.3, ["A": ("7", "Bern Kursaal")]),
+              expect: ["A": .text(.neutral, "Display: 7 → Bern, Kursaal")]),
             S(
                 0.6,
                 "7 Detrina: names nothing",
                 det: ["A": L],
                 words: (0.6, ["A": ("7", "Detrina")]),
-                expect: ["A": .none]
+                expect: ["A": .neutral]
             ),
+            S(0.9, "7 Kursaal again", det: ["A": L], words: (0.9, ["A": ("7", "Bern Kursaal")]),
+              expect: ["A": .text(.red, "Not yours: 7 → Bern, Kursaal")]),
         ], ride: ride7)
     }
 
@@ -644,6 +648,19 @@ final class VehicleTrackerTests: XCTestCase {
             t += 0.5
         }
         suite("Memory", steps)
+    }
+
+    /// A display nothing here has takes the green back, an advert does not.
+    func testAnUnlistedDisplayRevokesAnAdvertDoesNot() {
+        suite("Unlisted", [
+            S(0, "board", board: board(), det: ["A": L], expect: ["A": .none]),
+            S(0.3, "reads", det: ["A": L], words: (0.3, ["A": ruti]), expect: ["A": .green]),
+            S(0.8, "advert", det: ["A": L], words: (0.8, ["A": ("", "Lindenhofgruppe")]), expect: ["A": .green]),
+            S(1.3, "advert", det: ["A": L], words: (1.3, ["A": ("", "Lindenhofgruppe")]), expect: ["A": .green]),
+            S(1.8, "6 Worb Dorf", det: ["A": L], words: (1.8, ["A": ("6", "Worb Dorf")]), expect: ["A": .none]),
+            S(2.3, "again", det: ["A": L], words: (2.3, ["A": ("6", "Worb Dorf")]), expect: ["A": .none]),
+            S(4.4, "forgotten", det: ["A": L], expect: ["A": .none]),
+        ])
     }
 
     func testRiderOfTheSevenSeesNotYoursForWabern() {

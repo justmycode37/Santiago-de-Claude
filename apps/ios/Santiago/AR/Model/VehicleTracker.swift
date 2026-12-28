@@ -416,7 +416,7 @@ nonisolated final class VehicleSession {
             else { groups[groups.count - 1].append(w) }
         }
         guard groups.count >= 2 else { return false }
-        let numbers = seen.texts.filter { $0.text.wholeMatch(of: #/\s*[A-Za-z]{0,2}\s?[0-9]{1,3}[A-Za-z]?\s*/#) != nil }
+        let numbers = seen.texts.filter(\.isLineNumber)
         return groups.filter { g in
             let x0 = g.map(\.box.x).min()! - box.w * 0.1, x1 = g.map(\.box.maxX).max()! + box.w * 0.1
             let own = g + numbers.filter { r in r.box.x >= x0 && r.box.maxX <= x1 && !g.contains(r) }
@@ -444,7 +444,7 @@ nonisolated final class VehicleSession {
     /// Does reading r speak against what the track remembers?
     private func contradicts(_ memory: Memory, _ r: DisplayReading, _ said: VehicleDecision?) -> Bool {
         if let said { return !said.agrees(with: memory.decision) }
-        return r.ambiguous || matcher.shows(r)?.shows == .unlisted
+        return r.ambiguous || matcher.isUnlisted(r)
     }
 
     /// The displays of what is due here.

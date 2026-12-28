@@ -83,11 +83,10 @@ final class DisplayMatcherTests: XCTestCase {
         let m = matcher(ruti, board)
         let closed = m.decide(frames(m, "", "Ausser Betrieb", 1), lastSeen: 0, now: 0)
         XCTAssertEqual(closed.key, "out_of_service")
-        XCTAssertEqual(m.decide(frames(m, "6", "Worb Dorf", 1), lastSeen: 0, now: 0).state, .unknown)
-        let two = m.decide(frames(m, "6", "Worb Dorf", 2), lastSeen: 0.5, now: 0.5)
-        XCTAssertEqual(two.state, .wrong)
-        XCTAssertNil(two.other)
-        XCTAssertNil(two.key)
+        let six = frames(m, "6", "Worb Dorf", 2), advert = frames(m, "", "BAUHAUS", 2)
+        XCTAssertEqual(m.decide(six, lastSeen: 0.5, now: 0.5).state, .unknown, "it has no name to say")
+        XCTAssertTrue(six.allSatisfy(m.isUnlisted))
+        XCTAssertFalse(advert.contains(where: m.isUnlisted), "no line's number beside it")
     }
 
     /// With nothing else on the board, no other departure could prove a misreading wrong.

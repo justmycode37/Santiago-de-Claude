@@ -114,6 +114,19 @@ nonisolated final class DisplayMatcher {
         }
     }
 
+    /// A display that nothing leaving here has: a line's number with a name beside it. It takes back what was remembered of a vehicle, but names nothing itself.
+    /// Other text that fits nothing is nearly always an advert or badly read (on the filmed trams, twice or more in 24 of 146 passes of the right one).
+    func isUnlisted(_ r: DisplayReading) -> Bool {
+        guard shows(r)?.shows == .unlisted else { return false }
+        let texts = r.seen.texts.filter { $0.score >= 0.7 }
+        return texts.contains { $0.text.contains(#/^\s*[A-Za-z]{0,2}\s?[0-9]{1,3}[A-Za-z]?\s+\p{L}{3}/#) }
+            || texts.filter(\.isLineNumber).contains { n in texts.contains { t in
+                let h = max(t.box.h, n.box.h), gap = max(t.box.x - n.box.maxX, n.box.x - t.box.maxX)
+                return t.text.contains(#/\p{L}{3}/#) && abs(t.box.midY - n.box.midY) <= h * 0.3 && gap >= 0 && gap <= h * 2
+                    && (0.5 ... 1.8).contains(t.box.h / n.box.h)
+            } }
+    }
+
     /// One name for the displays it can be, the likeliest in view first; one destination when they all go there.
     private func other(_ s: Sight.Shown) -> OtherDisplay? {
         if s.departures.isEmpty {
@@ -185,10 +198,6 @@ nonisolated final class DisplayMatcher {
                 let isDoubted = said.contains { $0.claim.key != top[0].claim.key && $0.sure >= top[0].sure * 0.5 }
                 return isDoubted ? split : answer(top[0].claim)
             }
-        }
-        let unlisted = readings.filter { shows($0)?.shows == .unlisted }.count
-        if unlisted >= 2 {
-            return VehicleDecision(.wrong, "wrong_line_destination_or_short_working", frames: unlisted)
         }
         return VehicleDecision(.unknown, "display_unreadable")
     }

@@ -43,6 +43,9 @@ nonisolated struct SeenText: Hashable, Sendable {
     var box: TextBox
     var score: Double
 
+    /// "9", "S7", "10E": nothing but what can be a line's number.
+    var isLineNumber: Bool { text.wholeMatch(of: #/\s*[A-Za-z]{0,2}\s?[0-9]{1,3}[A-Za-z]?\s*/#) != nil }
+
     /// All that was read, line by line from the top left.
     static func inReadingOrder(_ found: [SeenText]) -> String {
         stableSorted(found) { a, b in

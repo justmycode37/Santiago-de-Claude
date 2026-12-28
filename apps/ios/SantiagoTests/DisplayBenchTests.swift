@@ -92,7 +92,7 @@ final class DisplayBenchTests: XCTestCase {
             reader.expect(truth, board: brd, before: [])
             let own = reader.displays[0] ?? "", names = reader.displays.dropFirst().map { $0 ?? "" }
             func part(_ name: String, _ i: Int) -> Substring {
-                name.split(separator: "|", omittingEmptySubsequences: false)[i]
+                name.isEmpty ? "-" : name.split(separator: "|", omittingEmptySubsequences: false)[i]
             }
             if label.line != "-" {
                 n.positives += 1
