@@ -40,7 +40,7 @@ class JourneyModelTest {
 
     @Test
     fun tightTimesNeverRoundUpAndHalfLevelsSurvive() {
-        assertEquals("< 1 min", duration(22))
+        assertEquals("1 min", duration(22))
         assertEquals("1 h 05 min", duration(3900))
         assertEquals("2 h", duration(7200))
         assertEquals("55 s", exactDuration(55))

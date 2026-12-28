@@ -26,7 +26,7 @@ internal fun swissDate(epoch: Int) = Instant.ofEpochSecond(epoch.toLong()).atZon
 
 // Keep transfers precise when seconds matter, but don't show 1 min 35 s as 2 min to spare.
 internal fun duration(seconds: Int): String {
-    if (seconds in 1..59) return "< 1 min"
+    if (seconds in 1..59) return "1 min"
     val minutes = (seconds.coerceAtLeast(0) / 60.0).roundToInt()
     val hours = minutes / 60
     val remain = minutes % 60

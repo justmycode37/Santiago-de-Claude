@@ -21,6 +21,15 @@ internal fun Journey.saidChanges(): List<SaidChange> = if (hasSaid()) said.chang
 internal val SaidChange.stands: Boolean?
     get() = if (hasSpareS()) !hasMissedOverS() else null
 
+/**
+ * How late its first ride leaves (below 0: early), where it is worth a word in a list or at the top: less than two
+ * minutes are not, and are 0. Null: no live time is known.
+ */
+internal fun Journey.startDelay(): Int? {
+    val late = legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true) ?: return null
+    return (if (hasSaid()) said.lateMin else late).takeIf { it !in 0..1 } ?: 0
+}
+
 /** [said] of it now. */
 internal fun Journey.saying(said: JourneySaid): Journey =
     if (hasSaid() && this.said == said) this else toBuilder().setSaid(said).build()
