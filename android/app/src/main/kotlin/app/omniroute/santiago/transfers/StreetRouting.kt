@@ -52,7 +52,8 @@ internal suspend fun StreetRequests.connect(
         query.limitS = room.coerceAtLeast(0).toFloat()
     }
     val street = get(query.build()) ?: return null
-    if (!street.suitable(options)) return null
+    // The engine's only way there may lead a few metres through what is closed at this hour. The whole walk then says so.
+    if (!street.suitable(options) || approach != null && street.closedM > 0) return null
     val points = decodePath(street.geometry)
     if (!street.complete(points)) return null
     if (incoming != false && !street.from.matches(from, points.first(), before)) return null
@@ -92,7 +93,7 @@ private fun WalkPoint.matches(ref: PlaceRef, end: Coord, call: StopCall?): Boole
 
 private fun Walk.suitable(options: PlanOptions): Boolean {
     if (durationS <= 0 || distanceM <= 0 || approximate || hasApproxStart() || hasApproxEnd() ||
-        unmappedLevelChanges > 0 || closedM > 0) return false
+        unmappedLevelChanges > 0) return false
     val stepFree = options.wheelchair || options.stairs == Stairs.STAIRS_NEVER
     if (stepFree && (!this.stepFree || stairsUp > 0 || stairsDown > 0 || noStepFreeDoor ||
             stepsList.any { it.kind == WalkStepKind.WALK_STEP_KIND_STAIRS_UP ||
