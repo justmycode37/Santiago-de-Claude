@@ -33,14 +33,23 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 
 - **On the way**: as long as a quarter of the guesses lie by the way that is shown, they are on it; they move along it by at most 4 m/s, so nothing jumps. The way is not worked out again.
 - **On stairs, ramps and in lifts** the height the phone has gone (`CMAltimeter`) says which and how far up, better than steps do. The filter is told (`IndoorSession.climbs`), or it goes on beside somebody else's stairs.
-- **The level** changes at two fifths of the height to the next floor the stairs lead to (one they only pass is none), and back only for who turns round and is seven tenths of the way up again. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken.
+- **The level** changes at two fifths of the height to the next floor the stairs lead to (one they only pass is none), and back only for who turns round and is seven tenths of the way up again. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken, on a ramp only next to that floor (a gentle one rises hardly faster than the air pressure wavers).
+- **Standing** nobody goes up or down but in a lift or on an escalator: whatever the air pressure does while no step is taken (a train runs in, a door opens) counts only where one is within 14 m and the height then stays
+  at a floor it goes to. A change no walker makes (1.4 m/s; near a lift 2.5 m/s) is none. After a gap in the pressure they are on the level they were on, not on the plan's.
 - **Off the way** (1.2 s, by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
   the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
 - **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again.
-- **Near the end** (12 m) nothing is worked out again.
+- **Near the end** (12 m) nothing is worked out again, and on the platform the way ends at nothing at all: who is there waits, walks up and down and gets on somewhere else. They are taken to stay on it until they take
+  stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
+- **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
+- Widgets and the kept trip hear of a new way at most every 10 s.
 
-Whoever walks past stairs is seen to have done so only some ten metres later: no better is their place known. Without motion or the barometer a fix alone does it, on the street only and at 12 m or better.
-`StationProgressTests` walks through Thun, Bern, Olten and Zürich so, by other stairs, by lift, too far and back, on made-up readings of the sensors. In a real station it is still to be tried.
+Whoever walks past stairs is seen to have done so only some ten metres later: no better is their place known. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
+still takes them down and up the way's own stairs. A GPS that is steadily tens of metres off can have the way begin on the next platform, until the first stairs put it right.
+
+`StationProgressTests` walks through Thun, Bern, Olten and Zürich so, on made-up readings of the sensors: by other stairs, by lift, too far and back, ten minutes up and down the platform, out by another exit, with the
+pressure swinging while they stand, a barometer that falls silent, GPS 20 to 60 m off, no barometer, no steps (`WALK_SEEDS=4` walks each four times, `WALK_ONLY="thun lift|GPS"` some of them). `LiveStationWalkTests`: the
+train that takes them from the platform is seen. In a real station it is still to be tried.
 
 Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
 (`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is

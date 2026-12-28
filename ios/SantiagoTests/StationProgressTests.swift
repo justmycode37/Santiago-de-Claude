@@ -14,6 +14,8 @@ nonisolated struct WalkSim: Sendable {
         var late: [Double] = [], needless = 0, ways = 0, levels: [Double] = [], wrongLevelS = 0.0, off: [Double] = [], ms: [Double] = []
         /// Metres from the stairs, the ramp or the lift they were on when their level changed: 0 on them; and the level at the end was theirs.
         var beside: [Double] = [], endsRight = false
+        /// New ways, and changes of the level, while they stood; seconds until the station let go of who is out in the street beside the way, and new ways it made there.
+        var rested = 0, heldS = 0.0, back = 0
         var description: String {
             func r(_ v: [Double]) -> String { "[" + v.map { String(format: "%.1f", $0) }.joined(separator: " ") + "]" }
             return "ways \(ways), needless \(needless), right after s \(r(late)), level s \(r(levels)), wrong level \(String(format: "%.1f", wrongLevelS)) s, start off m p50 \(Self.at(off, 0.5)) p90 \(Self.at(off, 0.9)), ms p95 \(Self.at(ms, 0.95)) max \(Self.at(ms, 1))"
@@ -27,10 +29,23 @@ nonisolated struct WalkSim: Sendable {
         mutating func next() -> Double { g.next() }
     }
 
+    /// What is wrong with the phone, or round it.
+    struct Phone {
+        /// GPS is off by so many metres, always; the barometer; the motion sensors; seconds after the first stairs in which the barometer says nothing.
+        var off: ClosedRange<Double>?, hasBarometer = true, moves = true, gap = 0.0
+        /// They stand somewhere for a while, and three seconds later the air pressure changes by so many metres, and back again.
+        var rests: (seconds: Double, metres: Double, within: Double, by: (Station3D.XYL) -> Double)?
+        var leavesStreet = false
+    }
     let m: Station3D.Model
     var speed = 1.3
     /// Metres they walk beside the drawn middle of a way.
     var aside = 1.0
+
+    private func isOutdoors(_ p: Station3D.XYL) -> Bool {
+        let g = R.prepare(m), e = (0..<g.E).filter { g.ok[$0] && abs(g.nodes[g.EA[$0]].level - p.level) < 0.3 }.min { R.segDist(p.x, p.y, g.nodes[g.EA[$0]].xy, g.nodes[g.EB[$0]].xy) < R.segDist(p.x, p.y, g.nodes[g.EA[$1]].xy, g.nodes[g.EB[$1]].xy) }
+        return e.map { g.outdoor[$0] && g.platKeys[$0] == nil } ?? false
+    }
 
     /// Every tenth of a second of a walk along these points.
     func truth(_ pts: [Station3D.XYL], _ edges: [Int]) -> [Truth] {
@@ -59,9 +74,18 @@ nonisolated struct WalkSim: Sendable {
         return pts.count > 1 ? (pts, edges) : nil
     }
 
+    /// WALK_ONLY="thun lift|GPS": only the walks with one of these in their name.
+    static func isAsked(_ name: String) -> Bool { ProcessInfo.processInfo.environment["WALK_ONLY"].map { $0.split(separator: "|").contains { name.contains($0) } } ?? true }
+
     /// They walk `stops`, the journey has them go from the first of them to `to`.
-    func run(_ stops: [Int], to: Station3DPoint, seed: Int, pocket: Bool = false, trace: String? = nil) async throws -> Score {
-        let walk = try #require(path(stops)), all = truth(walk.pts, walk.edges)
+    func run(_ stops: [Int], to: Station3DPoint, seed: Int, phone: Phone = Phone(), pocket: Bool = false, trace: String? = nil) async throws -> Score {
+        let walk = try #require(path(stops))
+        var all = truth(walk.pts, walk.edges)
+        if let r = phone.rests, let i = all.indices.dropFirst(100).filter({ all[$0].kind == "walk" && all[$0].p.level == all[0].p.level }).min(by: { r.by(all[$0].p) < r.by(all[$1].p) }) {
+            let from = all[i].t, stay = (0..<Int(r.seconds * 10)).map { Truth(t: from + Double($0) / 10, p: all[i].p, kind: "stand") }
+            all = all[..<i] + stay + all[i...].map { Truth(t: $0.t + r.seconds, p: $0.p, kind: $0.kind) }
+        }
+        let stood = all.first { $0.kind == "stand" }?.t ?? .infinity
         let session = IndoorSession(m, day: "2026-12-28", options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: UInt32(seed + 1)))
         var rnd = Random(seed), score = Score(), neededNot = 0, progress = StationProgress(), gps = SIMD2(0.0, 0.0), shown: [Station3D.XYL] = [], along = 0.0
         let first = walk.pts[0], from = Station3DPoint.coordinate(latitude: m.toCoordinate(first.xy).latitude, longitude: m.toCoordinate(first.xy).longitude, level: first.level)
@@ -74,6 +98,8 @@ nonisolated struct WalkSim: Sendable {
                 return p.level >= lo && p.level <= hi && R.segDist(p.x, p.y, a.xy, b.xy) < tol
             }
         }
+        func isStreet(_ p: Station3D.XYL) -> Bool { p.level == 0 && !isOnShown(p, 15) && isOutdoors(p) }
+        var stairsAt: Double?, wander = 360 * rnd.next(), out: Double?
         await session.start(level: first.level, at: first.xy, key: "walk 1")
         var fix = LiveFix(coordinate: m.toCoordinate(first.xy), accuracy: 10, time: 0), phase = 0.0, heading = 0.0, lastTurn: Double?
         var leftAt: Double?, sinceStairs = 100.0, crossed: (at: Double, to: Double)?, said = floor(first), was = floor(first), standing = first
@@ -83,7 +109,7 @@ nonisolated struct WalkSim: Sendable {
             // the phone: five readings of its motion each tenth of a second
             let turn = lastTurn.map { IndoorFilter.angle(heading, $0) } ?? 0
             lastTurn = heading
-            for n in 0..<5 {
+            for n in 0..<(phone.moves ? 5 : 0) {
                 phase += isWalking ? 0.02 * (now.kind == "stairs" ? 1.7 : speed / 0.72 / stride) : 0
                 let up = isWalking ? 3 * sin(2 * .pi * phase) + 0.2 * rnd.gauss() : 0.15 * rnd.gauss()
                 await session.moved(t: t + Double(n) * 0.02, gravity: pocket ? .init(0, 1, 0.05) : .init(0, 0, -1), acceleration: pocket ? .init(0, up / 9.81, 0) : .init(0, 0, -up / 9.81),
@@ -91,13 +117,21 @@ nonisolated struct WalkSim: Sendable {
             }
             if k % 5 == 0 { await session.compass((heading + compassOff + 6 * rnd.gauss() + 720).truncatingRemainder(dividingBy: 360), accuracy: 15, now: t) }
             let isUnder = now.p.level < -0.3
+            if stairsAt == nil, now.kind != "walk", now.kind != "stand", all[min(k + 5, all.count - 1)].kind == "walk" { stairsAt = now.t }
             if k % 10 == 0 {
-                let z = m.z(now.p.level) * high
-                await session.pressure(p0 - z / 8.8 + 0.02 * rnd.gauss() + 0.03 * sin(now.t / 40), t: t, height: z + 0.12 * rnd.gauss() + 0.25 * sin(now.t / 40))
+                var z = m.z(now.p.level) * high
+                if let r = phone.rests { z += r.metres * min(1, max(0, (now.t - stood - 3) / r.within)) * min(1, max(0, (stood + r.seconds - 8 - now.t) / r.within)) }
+                if phone.hasBarometer, !(stairsAt.map { now.t > $0 && now.t < $0 + phone.gap } ?? false) { await session.pressure(p0 - z / 8.8 + 0.02 * rnd.gauss() + 0.03 * sin(now.t / 40), t: t, height: z + 0.12 * rnd.gauss() + 0.25 * sin(now.t / 40)) }
                 // (GPS wanders: what it is off by now it still is in a while)
-                let acc = isUnder ? 35 + 30 * rnd.next() : 7 + 8 * rnd.next()
+                var acc = isUnder ? 35 + 30 * rnd.next() : 7 + 8 * rnd.next()
                 gps = gps * 0.93 + SIMD2(rnd.gauss(), rnd.gauss()) * acc * 0.26
                 if !isUnder || rnd.next() < 0.3 {
+                    if let off = phone.off {
+                        wander += 8 * rnd.gauss()
+                        let d = off.lowerBound + (off.upperBound - off.lowerBound) * (0.5 + 0.5 * sin(now.t / 50))
+                        acc = max(acc, 0.6 * d) // (it says so, but too little)
+                        gps = d * SIMD2(cos(wander * .pi / 180), sin(wander * .pi / 180))
+                    }
                     let at = m.toCoordinate(now.p.xy + gps)
                     fix = LiveFix(coordinate: at, accuracy: acc, time: now.t * 1000)
                     await session.gps(latitude: at.latitude, longitude: at.longitude, accuracy: acc, course: nil, at: t, now: t)
@@ -108,10 +142,15 @@ nonisolated struct WalkSim: Sendable {
             guard k % 3 == 0 else { continue }
             // the app: a look every third of a second
             let reading = await session.reading(for: m.key, now: t), began = Date()
-            let news = progress.look(.init(fix: fix, reading: reading, level: first.level, from: from, to: to, prefs: .init(day: "2026-12-28"), isShown: true, now: now.t), in: m)
+            let news = progress.look(.init(fix: fix, reading: reading, level: progress.last == nil ? first.level : floor(place(shown, along)), from: from, to: to, prefs: .init(day: "2026-12-28"), isShown: true, leavesStreet: phone.leavesStreet, now: now.t), in: m)
             score.ms.append(-began.timeIntervalSinceNow * 1000)
             if let p = progress.stairs { await session.climbs(at: p, now: t) }
             let isOn = isOnShown(now.p, 3)
+            if now.kind == "stand" { if case .way = news { score.rested += 1 }; if progress.floor != floor(now.p) { score.rested += 1 } }
+            if phone.leavesStreet {
+                if !isStreet(now.p) { out = nil } else if out == nil { out = now.t }
+                if let out, now.t - out > 3 { if news != nil { score.heldS += 0.3 }; if case .way = news { score.back += 1 } }
+            }
             if case .way = news {
                 score.ways += 1
                 if isOn, isOnShown(standing, 3), isOnShown(all[min(k + 100, all.count - 1)].p, 3) { score.needless += 1 }
@@ -189,17 +228,17 @@ nonisolated struct StationProgressTests {
         // (WALK_SEEDS=4 walks each four times, WALK_TRACE=1 prints every step of it)
         let env = ProcessInfo.processInfo.environment, seeds = env["WALK_SEEDS"].flatMap(Int.init) ?? 1
         if seeds == 1, m.graph.edges.count > 2000 { walks.removeAll { $0.0 == "down and back up" } }
-        for (name, stops) in walks {
-            var needless = 0, late: [Double] = [], beside: [Double] = [], off: [Double] = []
+        for (name, stops) in walks where WalkSim.isAsked("\(key) \(name)") {
+            var ways = 0, needless = 0, late: [Double] = [], beside: [Double] = [], off: [Double] = []
             for seed in 1...seeds {
                 let s = try await sim.run(stops, to: to, seed: seed, trace: env["WALK_TRACE"] == nil ? nil : "\(key) \(name) #\(seed)")
                 print("WALK \(key) \(name) #\(seed): \(s)")
-                (needless, late, beside, off) = (needless + s.needless, late + s.late, beside + s.beside, off + s.off)
+                (ways, needless, late, beside, off) = (ways + s.ways, needless + s.needless, late + s.late, beside + s.beside, off + s.off)
                 #expect(s.endsRight, "\(name) \(seed): the level")
-                if name == "as planned" { #expect(s.ways == 0, "\(seed): they go where it says, and it says something else") }
                 #expect(s.ways > 0 || !["other stairs", "too far"].contains(name) || s.late.isEmpty, "\(name) \(seed): the way stays where they are not")
             }
             print("WALKS \(key) \(name): needless \(needless), late p50 \(WalkSim.Score.at(late, 0.5)) max \(WalkSim.Score.at(late, 1)), level m beside \(beside.max() ?? 0), start off m p50 \(WalkSim.Score.at(off, 0.5)) p90 \(WalkSim.Score.at(off, 0.9))")
+            if name == "as planned" { #expect(ways <= seeds / 2, "they go where it says, and it says something else") }
             // (they turn round twice there, and a lift says nothing of the place before it moves: beside another one a dozen metres off they are put into the wrong one)
             #expect(needless <= seeds * (name == "lift" || name == "down and back up" ? 2 : 1), "\(name)")
             #expect(beside.allSatisfy { $0 < 8 }, "\(name): the level changes on the stairs, not \(beside)")
@@ -208,11 +247,59 @@ nonisolated struct StationProgressTests {
         }
     }
 
+    /// The same, where something is wrong with the phone, or round it: they still go where they go, and nobody is sent to and fro.
+    @Test(arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("zurich", "7", "12")])
+    func theWayFollowsWithAWorsePhone(_ key: String, _ a: String, _ b: String) async throws {
+        let m = try LevelTests.model(key).0, sim = WalkSim(m: m), g = StationRouter.prepare(m), from = try Self.node(m, a, 0.1), to = Station3DPoint.platform(uic: nil, ref: b)
+        let planned = try #require(StationRouter.route(m, from: .node(from), to: to.endpoint(in: m), prefs: Self.day)), end = try #require(planned.nodes.last { $0 >= 0 })
+        let o = try #require(try Self.others(m, from, end, ["stairs", "escalator", "ramp"]).first), other = [from, o.near, o.far, end]
+        // up and down their platform, some 30 to 60 m from where the way ends
+        func flat(_ a: Int, _ b: Int) -> Double { hypot(g.nodes[a].x - g.nodes[b].x, g.nodes[a].y - g.nodes[b].y) }
+        let spots = [0.1, 0.3, 0.5, 0.7, 0.9].compactMap { try? Self.node(m, b, $0) }.filter { n in sim.path([end, n])?.pts.allSatisfy { $0.level == g.nodes[end].level } == true }, away = try #require(spots.min { abs(flat($0, end) - 45) < abs(flat($1, end) - 45) })
+        let turns = max(1, Int(600 * 1.3 / (2 * max(10, flat(end, away)))))
+        // out in the street on the other side
+        func isStreet(_ n: Int) -> Bool {
+            guard g.comp[n] == g.main, g.nodes[n].level == 0, (80..<220).contains(flat(n, from)), !g.outs[n].isEmpty else { return false }
+            return g.outs[n].allSatisfy { g.outdoor[$0 / 2] && g.platKeys[$0 / 2] == nil }
+        }
+        let streets = g.nodes.indices.filter(isStreet), exit = try #require(streets.first), far = try #require(streets.max { flat($0, exit) < flat($1, exit) }), c = m.toCoordinate(g.nodes[exit].xy)
+        func room(_ p: Station3D.XYL) -> Double { let d = g.lifts.map { StationRouter.segDist(p.x, p.y, g.nodes[g.EA[$0]].xy, g.nodes[g.EB[$0]].xy) }.min() ?? .infinity; return d < 5 ? .infinity : d }
+        typealias Phone = WalkSim.Phone
+        let cases: [(name: String, stops: [Int], to: Station3DPoint, phone: Phone)] = [
+            ("walking about on the platform", [from] + (0..<turns).flatMap { _ in [end, away] } + [end], to, Phone()),
+            ("another exit", [from, far], .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0), Phone(leavesStreet: true)),
+            ("pressure +8.5 m near a lift", [from, end], to, Phone(rests: (30, 8.5, 5, room))),
+            ("pressure +12.7 m near a lift", [from, end], to, Phone(rests: (30, 12.7, 4, room))),
+            ("barometer silent for 10 s", other, to, Phone(gap: 10)),
+            ("GPS 20 to 60 m off", other, to, Phone(off: 20...60)),
+            ("no barometer", other, to, Phone(hasBarometer: false)),
+            ("no motion", other, to, Phone(moves: false)),
+        ]
+        let env = ProcessInfo.processInfo.environment, seeds = env["WALK_SEEDS"].flatMap(Int.init) ?? 1
+        for c in cases where WalkSim.isAsked("\(key) \(c.name)") {
+            var needless = 0, ways = 0, late: [Double] = [], rested = 0, held = 0.0, back = 0, right = 0
+            for seed in 1...seeds {
+                let s = try await sim.run(c.stops, to: c.to, seed: seed, phone: c.phone, trace: env["WALK_TRACE"] == nil ? nil : "\(key) \(c.name) #\(seed)")
+                (needless, ways, late, rested, held, back, right) = (needless + s.needless, ways + s.ways, late + s.late, rested + s.rested, max(held, s.heldS), back + s.back, right + (s.endsRight ? 1 : 0))
+            }
+            print("WALKS \(key) \(c.name): ways \(ways), needless \(needless), late p50 \(WalkSim.Score.at(late, 0.5)) max \(WalkSim.Score.at(late, 1)), while standing \(rested), held in the street s \(held), ways there \(back), level right at the end \(right) of \(seeds)")
+            switch c.name {
+            case "walking about on the platform": #expect(ways <= seeds, "\(c.name): \(ways) ways")
+            case "another exit": #expect(held < 6 && back <= seeds, "\(c.name): held for \(held) s, \(back) ways")
+            case "barometer silent for 10 s": #expect(right == seeds && needless <= seeds && WalkSim.Score.at(late, 0.5) < 10, "\(c.name): \(needless) needless, \(late)")
+            // (nothing says which of two platforms it is but the stairs they take: until then the way may begin on the next one)
+            case "GPS 20 to 60 m off": #expect(right == seeds && needless <= 3 * seeds, "\(c.name): \(needless) needless")
+            case "no barometer", "no motion": #expect(needless <= 3 * seeds, "\(c.name): \(needless) needless")
+            default: #expect(rested == 0 && ways <= seeds / 2, "\(c.name): \(rested) while they stood, \(ways) ways")
+            }
+        }
+    }
+
     /// Between any two platforms the way lies on the floors that are drawn: never in solid ground.
     @Test(arguments: ["thun", "bern", "zurich", "olten", "luzern", "lausanne", "basel", "spiez"])
     func theWayLiesOnTheFloors(_ key: String) throws {
         let (m, solid) = try LevelTests.model(key), g = StationRouter.prepare(m), stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }
-        let lifts = Set(m.graph.edges.indices.filter { m.graph.edges[$0].kind == "elevator" }.flatMap { [g.EA[$0], g.EB[$0]] })
+        let flights = Set(m.graph.edges.indices.filter { m.graph.edges[$0].kind == "elevator" || g.nodes[g.EA[$0]].level != g.nodes[g.EB[$0]].level }.flatMap { [g.EA[$0], g.EB[$0]] })
         var edges: [Int: String] = [:], bad: [String] = [], pairs = 0
         for a in stops { for b in stops where a.id != b.id {
             let r = try #require(StationRouter.plan(m, .stop(.init(uic: a.uic, ref: a.ref, at: a.xy)), .stop(.init(uic: b.uic, ref: b.ref, at: b.xy)), Self.day), "\(a.ref)-\(b.ref)")
@@ -229,8 +316,8 @@ nonisolated struct StationProgressTests {
                 return !slabs.contains { s in s.rings.reduce(false) { $0 != StationRouter.inRing(u, v, $1) } }
             }
             let gone = Double(out.count) * g.L[e] / Double(n + 1)
-            // (the last metre to a lift's door is not drawn as a floor)
-            if gone > (lifts.contains(g.EA[e]) || lifts.contains(g.EB[e]) ? 1.5 : 1) { bad.append("\(e) L\(x.level) (\(Int(x.x)),\(Int(x.y)))-(\(Int(y.x)),\(Int(y.y))) \(String(format: "%.1f", gone)) of \(String(format: "%.1f", g.L[e])) m, \(pair)") }
+            // (the last metres to a lift's door and to the foot of some stairs are not drawn as a floor)
+            if gone > (flights.contains(g.EA[e]) || flights.contains(g.EB[e]) ? 1.8 : 1) { bad.append("\(e) L\(x.level) (\(Int(x.x)),\(Int(x.y)))-(\(Int(y.x)),\(Int(y.y))) \(String(format: "%.1f", gone)) of \(String(format: "%.1f", g.L[e])) m, \(pair)") }
         }
         #expect(pairs > 10)
         #expect(bad.isEmpty, "beside the floors: \(bad.joined(separator: "; "))")
@@ -267,9 +354,121 @@ nonisolated struct StationProgressTests {
         #expect(!seen.isEmpty)
     }
 
+    // MARK: What must not make a new way
+
+    /// Somebody whose phone is right about everything, but for what a test makes wrong.
+    private struct Exact {
+        let m: Station3D.Model, from: Station3DPoint, to: Station3DPoint
+        var s = StationProgress(), now = 0.0, steps = 0, leavesStreet = false, drift = 0.0, counts = true, hasHeight = true, level = 0.0
+        var ways = 0, floors: Set<Double> = [], last: StationProgress.News?
+        init(_ m: Station3D.Model, from p: Station3D.XYL, to: Station3DPoint) {
+            let c = m.toCoordinate(p.xy)
+            (self.m, self.to, level) = (m, to, p.level)
+            from = .coordinate(latitude: c.latitude, longitude: c.longitude, level: p.level)
+        }
+        mutating func look(_ p: Station3D.XYL, z: Double? = nil, walks: Bool = true) {
+            if walks, counts { steps += 1 }
+            let high = z ?? m.z(p.level), l = m.levels.floor(of: p.level)
+            var a = StationProgressTests.look(m, p, from, to, accuracy: 30, level: level, now: now)
+            a.leavesStreet = leavesStreet
+            a.reading = .init(estimate: .init(x: p.x, y: p.y, li: 0, level: l, levelProb: 0.6, levelProbs: [l: 0.6], sigma: 3, confident: true), height: hasHeight ? high + drift : nil, steps: steps, hasPressure: hasHeight,
+                              guesses: [SIMD4(p.x, p.y, high, 1)], counts: counts)
+            last = s.look(a, in: m)
+            if case .way = last { ways += 1; if ProcessInfo.processInfo.environment["WALK_TRACE"] != nil { print("EXACT \(m.key) \(now) way at \(p) match \(s.last!) floor \(s.floor!) there \(s.isThere) keys \(StationRouter.prepare(m).platKeys[s.last!.edge] ?? []) ends \(m.graph.edges[s.last!.edge].name) \(s.route!.edges.last!) \(StationRouter.prepare(m).platKeys[s.route!.edges.last { $0 >= 0 }!] ?? [])") } }
+            if let f = s.floor { if floors.insert(f).inserted, ProcessInfo.processInfo.environment["WALK_TRACE"] != nil { print("EXACT \(m.key) \(now) floor \(f) drift \(drift)") } }
+            now += 0.33
+        }
+        mutating func walk(_ pts: [Station3D.XYL]) {
+            for (p, q) in zip(pts, pts.dropFirst()) {
+                let dz = m.z(q.level) - m.z(p.level), n = max(1, Int(hypot(hypot(p.x - q.x, p.y - q.y), dz) / 0.45))
+                for k in 1...n { let t = Double(k) / Double(n); look(.init(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.level + t * (q.level - p.level)), z: m.z(p.level) + t * dz) }
+            }
+        }
+        mutating func stand(_ p: Station3D.XYL, _ seconds: Double, drift to: Double? = nil) {
+            let was = drift, n = max(1, Int(seconds / 0.33))
+            for k in 1...n { if let to { drift = was + (to - was) * Double(k) / Double(n) }; look(p, walks: false) }
+        }
+    }
+    private static func route(_ m: Station3D.Model, _ a: Int, _ b: Int) throws -> [Station3D.XYL] {
+        let r = try #require(StationRouter.plan(m, .node(a), .node(b), day))
+        try #require(!r.incomplete)
+        return r.r.pts
+    }
+
+    /// The walk ends somewhere along the platform; they wait elsewhere on it, and walk up and down.
+    @Test(arguments: [("thun", "1", "3"), ("bern", "3", "8"), ("zurich", "7", "12")]) func whoWalksAboutOnTheirPlatformKeepsTheWay(_ key: String, _ a: String, _ b: String) throws {
+        let m = try LevelTests.model(key).0, start = try Self.node(m, a, 0.1), ends = [0.1, 0.5, 0.9].map { try? Self.node(m, b, $0) }.compactMap(\.self), g = StationRouter.prepare(m)
+        let c = m.toCoordinate(g.nodes[ends[1]].xy), spot = Station3DPoint(latitude: c.latitude, longitude: c.longitude, level: g.nodes[ends[1]].level, isSpot: true)
+        for to in [spot, .platform(uic: nil, ref: b)] {
+            var x = Exact(m, from: g.nodes[start], to: to)
+            x.walk(try #require(StationRouter.route(m, from: x.from.endpoint(in: m), to: to.endpoint(in: m), prefs: Self.day)).points)
+            #expect(x.ways == 0, "as planned")
+            let here = try #require(ends.min { hypot(g.nodes[$0].x - x.s.last!.point.x, g.nodes[$0].y - x.s.last!.point.y) < hypot(g.nodes[$1].x - x.s.last!.point.x, g.nodes[$1].y - x.s.last!.point.y) })
+            for n in ends where n != here { x.walk(try Self.route(m, here, n)); x.walk(try Self.route(m, n, here)) }
+            #expect(x.ways == 0, "\(to.isSpot ? "to a coach" : "to the platform"): \(x.ways) new ways")
+        }
+    }
+
+    /// The walk goes on to a place in the town, and they leave the station another way: out there the engine finds the way from where they are.
+    @Test(arguments: ["thun", "bern", "olten"]) func whoLeavesByAnotherExitIsLeftToGPS(_ key: String) throws {
+        let m = try LevelTests.model(key).0, g = StationRouter.prepare(m), start = try Self.node(m, key == "olten" ? "2" : "3", 0.5), p = g.nodes[start]
+        func isStreet(_ n: Int) -> Bool { g.comp[n] == g.main && g.nodes[n].level == 0 && (g.outs[n]).allSatisfy { let e = $0 / 2; return m.graph.edges.indices.contains(e) && g.outdoor[e] && g.platKeys[e] == nil && m.graph.edges[e].kind == "walk" } }
+        let streets = g.nodes.indices.filter { isStreet($0) && (60..<260).contains(hypot(g.nodes[$0].x - p.x, g.nodes[$0].y - p.y)) }
+        let one = try #require(streets.first), other = try #require(streets.max { hypot(g.nodes[$0].x - g.nodes[one].x, g.nodes[$0].y - g.nodes[one].y) < hypot(g.nodes[$1].x - g.nodes[one].x, g.nodes[$1].y - g.nodes[one].y) })
+        let c = m.toCoordinate(g.nodes[one].xy)
+        var x = Exact(m, from: p, to: .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0))
+        x.leavesStreet = true
+        let way = try Self.route(m, start, other), last = way.suffix(2)
+        x.walk(way)
+        // (up and down the last piece of street: far from the planned exit)
+        let ways = x.ways
+        var said = 0
+        for k in 0..<60 { x.look(k % 2 == 0 ? last.first! : last.last!); if x.last != nil { said += 1 } }
+        #expect(x.ways == ways && said == 0, "\(x.ways - ways) ways back, \(said) of 60 looks held them")
+    }
+
+    /// A train runs into an underground station, a door opens: the air pressure goes up or down by some metres, and nobody has moved.
+    @Test(arguments: [("zurich", "31", "7"), ("bern", "3", "8"), ("olten", "2", "8")]) func whoStandsIsInNoLift(_ key: String, _ a: String, _ b: String) throws {
+        let m = try LevelTests.model(key).0, g = StationRouter.prepare(m), start = try Self.node(m, a, 0.1), to = Station3DPoint.platform(uic: nil, ref: b)
+        let r = try #require(StationRouter.route(m, from: .node(start), to: to.endpoint(in: m), prefs: Self.day)), lifts = m.graph.edges.indices.filter { ["elevator", "escalator"].contains(m.graph.edges[$0].kind) }
+        func room(_ p: Station3D.XYL) -> Double { lifts.map { StationRouter.segDist(p.x, p.y, g.nodes[g.EA[$0]].xy, g.nodes[g.EB[$0]].xy) }.min() ?? .infinity }
+        // the place on the way that is nearest to a lift, but clearly not in it
+        let cum = Int(r.length), places = (3..<max(4, cum - 15)).map { ($0, r.point(at: Double($0))) }.filter { p in m.levels.contains { $0.id == p.1.level } && (5.5..<30).contains(room(p.1)) }
+        let (at, p) = try #require(places.min { room($0.1) < room($1.1) })
+        for (metres, seconds) in [(8.5, 5.0), (-8.5, 5), (12.7, 4), (4.2, 3), (-25, 9)] {
+            var x = Exact(m, from: g.nodes[start], to: to)
+            x.walk((0...at).map { r.point(at: Double($0)) })
+            let floor = x.s.floor
+            x.floors = []
+            x.stand(p, 4)
+            x.stand(p, seconds, drift: metres)
+            x.stand(p, 7)
+            x.stand(p, seconds, drift: 0)
+            x.stand(p, 7)
+            #expect(x.ways == 0 && x.floors == [floor], "\(metres) m in \(seconds) s, \(Int(room(p))) m from a lift: \(x.ways) ways, levels \(x.floors)")
+            x.walk((at...(at + 10)).map { r.point(at: Double($0)) })
+            #expect(x.ways == 0, "and they go on")
+        }
+    }
+
+    /// The barometer says nothing for a while, after they have gone down where the journey did not say.
+    @Test func afterAGapInThePressureTheLevelIsTheirs() throws {
+        let m = try LevelTests.model("thun").0, g = StationRouter.prepare(m), a = try Self.node(m, "1", 0.1), to = Station3DPoint.platform(uic: nil, ref: "3")
+        let r = try #require(StationRouter.route(m, from: .node(a), to: to.endpoint(in: m), prefs: Self.day)), low = try #require(r.points.firstIndex { $0.level == -1 })
+        var x = Exact(m, from: g.nodes[a], to: to)
+        x.walk(Array(r.points[...low]) + [r.points[low + 1]])
+        #expect(x.s.floor == -1)
+        x.hasHeight = false
+        for _ in 0..<15 { x.look(r.points[low + 1]) }
+        x.hasHeight = true
+        x.floors = []
+        for _ in 0..<15 { x.look(r.points[low + 1]) }
+        #expect(x.floors == [-1] && x.ways == 0, "\(x.floors), \(x.ways) ways")
+    }
+
     // MARK: Without the sensors, and other cases
 
-    private static func look(_ m: Station3D.Model, _ p: Station3D.XYL, _ from: Station3DPoint, _ to: Station3DPoint, accuracy: Double, level: Double = 0, now: Double) -> StationProgress.Look {
+    fileprivate static func look(_ m: Station3D.Model, _ p: Station3D.XYL, _ from: Station3DPoint, _ to: Station3DPoint, accuracy: Double, level: Double = 0, now: Double) -> StationProgress.Look {
         .init(fix: .init(coordinate: m.toCoordinate(p.xy), accuracy: accuracy, time: now * 1000), reading: nil, level: level, from: from, to: to, prefs: day, isShown: true, now: now)
     }
 

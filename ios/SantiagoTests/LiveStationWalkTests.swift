@@ -124,4 +124,24 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(m.f.trip.steps[0].reroute?.eta), now + 41, "they were quicker")
         XCTAssertEqual(m.watch.due(m.f.trip), [], "there is nothing to ask the engine")
     }
+
+    /// On their platform the station goes on saying where they stand, three times a second, while the train takes them away: that is seen as soon as without it.
+    func testTheTrainThatTakesThemFromThePlatformIsSeen() throws {
+        typealias T = Town
+        let t0 = T.noon, dep = t0 + 300, q = T.stop(1, "q", "Bern", T.at(300, 0), at: dep), r = T.stop(2, "r", "Olten", T.at(9300, 0), at: dep + 600)
+        func after(station: Bool, isThere: Bool) -> Double? {
+            var m = Traveller([T.walk(.access, [T.at(0, 0), T.at(300, 0)], dep: t0, seconds: 230, to: q), T.ride("ic", q, r, category: "IC", mode: .rail)], to: "Olten")
+            for k in 0...27 { m.fix(10 * Double(k), 0, t0 + 8 * Double(k)) }
+            for s in stride(from: 217.0, to: 400, by: 1) {
+                let gone = max(0, t0 + s - dep)
+                m.fix(270 + 0.4 * gone * gone, 6, t0 + s) // (the phone tells no speed)
+                if let t = m.f.track, t.i == 1, t.kmIn > 0.05 { return gone }
+                if station, m.f.track?.i == 0 { for k in 0..<3 { m.f.stationAlong(270, step: 0, now: t0 + s + 0.33 * Double(k), isThere: isThere) } }
+            }
+            return nil
+        }
+        let alone = try XCTUnwrap(after(station: false, isThere: false)), with = try XCTUnwrap(after(station: true, isThere: true), "it never is")
+        XCTAssertLessThanOrEqual(with, alone + 1)
+        XCTAssertNil(after(station: true, isThere: false), "on the way through the station it is the station that knows")
+    }
 }

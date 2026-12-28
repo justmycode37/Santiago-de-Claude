@@ -74,7 +74,8 @@ actor IndoorSession {
 
     func reading(for key: String, now: Double) -> StationProgress.Reading? {
         guard key == model.key, live, !away, isPlaced, let e = filter.last else { return nil }
-        return .init(estimate: e, height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil }, steps: steps, hasPressure: filter.knowsHeight, guesses: filter.guesses)
+        return .init(estimate: e, height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil }, steps: steps, hasPressure: filter.knowsHeight, guesses: filter.guesses,
+                     counts: movedAt.map { now - $0 < 3 } ?? false, heightAt: altitude?.at)
     }
 
     func pressure(_ hPa: Double, t: Double, height: Double? = nil) {

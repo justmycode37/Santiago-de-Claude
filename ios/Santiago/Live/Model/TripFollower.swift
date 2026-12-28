@@ -112,8 +112,8 @@ nonisolated struct TripFollower: Sendable {
     private var rodeTo: (fixAt: Double, i: Int, kmIn: Double)?
 
     var reroute = WalkReroute()
-    /// The walk the station has put them on, and when (StationProgress.swift).
-    var stationMatch: (step: Int, at: Double)?
+    /// The walk the station has put them on, when, and whether they are on the platform it goes to (StationProgress.swift).
+    var stationMatch: (step: Int, at: Double, isThere: Bool)?
 
     init(_ trip: JourneyTimeline, options: Options = Options(), destination: CLLocationCoordinate2D? = nil, startsElsewhere: Bool = false) {
         self.trip = trip
@@ -233,7 +233,8 @@ nonisolated struct TripFollower: Sendable {
         let tolAcc = min(max(accuracy, rawAcc), 150), arrival = onArrivalPlatform(s, here, within: max(25, tolAcc) + 20, now: now)
         if let on = arrival?.snap { s = on }
         // (inside a station its own graph knows better: a fix there lies as well on the way back a level below)
-        if let prev, isStationMatched(prev.i, now: now) { s = prev.snap }
+        // (but from the platform the ride takes them away: only GPS sees that)
+        if let prev, isStationMatched(prev.i, now: now), !(stationMatch!.isThere && s.i > prev.i && steps[s.i].kind == .ride && s.kmIn > T.atStopKm) { s = prev.snap }
         let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
         let platform = s.d > 30 ? toPlatform(s, here) : .infinity, isBoarding = platform <= tol || arrival?.isSame == true, onPlatform = isBoarding || arrival != nil
