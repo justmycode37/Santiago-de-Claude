@@ -1,0 +1,1056 @@
+/* The page Explore of the new look (docs/explore.md), loaded by src/explore/index.ts. Its colours are the frame's variables; on a photo everything is white on the photo's own dark. */
+:root[data-look] {
+  --ex-side: 20px;
+  --ex-start: var(--ex-side);
+  --ex-strip: calc(var(--l-foot) + var(--l-tabs) + 60px);
+  --ex-cover: max(300px, calc(100dvh - var(--ex-strip) - 44px));
+  --ex-soft: clamp(84px, calc(var(--ex-cover) * 0.17), 124px);
+  --ex-glass: rgba(20, 28, 36, 0.42);
+  --ex-glass-line: rgba(255, 255, 255, 0.2);
+}
+:root[data-look] .look-explore [hidden] {
+  display: none;
+}
+:root[data-look] .ex-page {
+  padding-bottom: calc(var(--ex-strip) + 24px);
+}
+:root[data-look] .ex-page h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+
+/* A photo (its focus comes to lie as the iPhone's PhotoCrop puts it), and the shade that white words need on it: the photo multiplied by a deep colour of its own */
+:root[data-look] :is(.ex-card, .ex-tile, .ex-hero) {
+  container-type: size;
+  isolation: isolate;
+}
+:root[data-look] .ex-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  container-type: size;
+  background: linear-gradient(var(--plain), var(--plain-foot));
+}
+:root[data-look] .ex-photo picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.7s ease-in-out;
+}
+:root[data-look] .ex-photo picture.there {
+  opacity: 1;
+}
+:root[data-look] .ex-photo img {
+  --w: max(100cqw, 100cqh * var(--ratio, 1));
+  --h: max(100cqh, 100cqw / var(--ratio, 1));
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  -webkit-user-drag: none;
+  user-select: none;
+  object-position: min(0px, max(100cqw - var(--w), 50cqw - var(--w) * var(--x, 0.5)))
+    min(0px, max(100cqh - var(--h), 100cqh * var(--to, 0.5) - var(--h) * var(--y, 0.5)));
+}
+:root[data-look] .ex-words {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  justify-items: start;
+  color: #ffffff;
+  text-align: start;
+}
+:root[data-look] :is(.ex-words, .ex-tile-name)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+:root[data-look] .ex-words::before {
+  inset: -28cqh 0 0;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--shade) 100%, #ffffff) calc(var(--high) + 0cqh),
+    color-mix(in srgb, var(--shade) 98.4%, #ffffff) calc(var(--high) + 3.5cqh),
+    color-mix(in srgb, var(--shade) 89.6%, #ffffff) calc(var(--high) + 7cqh),
+    color-mix(in srgb, var(--shade) 72.5%, #ffffff) calc(var(--high) + 10.5cqh),
+    color-mix(in srgb, var(--shade) 50%, #ffffff) calc(var(--high) + 14cqh),
+    color-mix(in srgb, var(--shade) 27.5%, #ffffff) calc(var(--high) + 17.5cqh),
+    color-mix(in srgb, var(--shade) 10.4%, #ffffff) calc(var(--high) + 21cqh),
+    color-mix(in srgb, var(--shade) 1.6%, #ffffff) calc(var(--high) + 24.5cqh),
+    color-mix(in srgb, var(--shade) 0%, #ffffff) calc(var(--high) + 28cqh)
+  );
+}
+:root[data-look] .ex-tile-name::before {
+  inset: 0 0 -45cqh;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--shade) 100%, #ffffff) calc(var(--high) + 0cqh),
+    color-mix(in srgb, var(--shade) 98.4%, #ffffff) calc(var(--high) + 5.6cqh),
+    color-mix(in srgb, var(--shade) 89.6%, #ffffff) calc(var(--high) + 11.2cqh),
+    color-mix(in srgb, var(--shade) 72.5%, #ffffff) calc(var(--high) + 16.9cqh),
+    color-mix(in srgb, var(--shade) 50%, #ffffff) calc(var(--high) + 22.5cqh),
+    color-mix(in srgb, var(--shade) 27.5%, #ffffff) calc(var(--high) + 28.1cqh),
+    color-mix(in srgb, var(--shade) 10.4%, #ffffff) calc(var(--high) + 33.8cqh),
+    color-mix(in srgb, var(--shade) 1.6%, #ffffff) calc(var(--high) + 39.4cqh),
+    color-mix(in srgb, var(--shade) 0%, #ffffff) calc(var(--high) + 45cqh)
+  );
+}
+
+/* Without a photo: a light from above on the kind's colour, and its symbol, large and quiet */
+:root[data-look] .ex-photo[data-kind]:not([data-kind=""]) {
+  background:
+    radial-gradient(
+      130% 110% at 88% -6%,
+      color-mix(in srgb, var(--plain) 74%, #ffe9c9),
+      var(--plain) 52%,
+      transparent 100%
+    ),
+    linear-gradient(var(--plain), var(--plain-foot));
+}
+:root[data-look] .ex-symbol {
+  position: absolute;
+  top: -4%;
+  right: -5%;
+  height: 68%;
+  width: auto;
+  aspect-ratio: 1;
+  color: #ffffff;
+  opacity: 0.3;
+  -webkit-mask-image: linear-gradient(#000 35%, transparent 96%);
+  mask-image: linear-gradient(#000 35%, transparent 96%);
+}
+
+/* The words of a card */
+:root[data-look] .ex-kicker {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+:root[data-look] .ex-name {
+  font-size: calc(var(--name, 1.75rem) * var(--fit, 1));
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+:root[data-look][data-big-text] .ex-name {
+  font-size: min(calc(var(--name, 1.75rem) * var(--fit, 1)), 10.5vw);
+} /* (large letters: a long name still fits a phone's width) */
+:root[data-look] .ex-name.one {
+  white-space: nowrap;
+  overflow: visible;
+}
+:root[data-look] .ex-line {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+:root[data-look] .ex-note {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+:root[data-look] .look-page .ex-example {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: inherit;
+}
+:root[data-look] .ex-promise {
+  margin-top: 8px;
+  padding: 12px 18px;
+  border-radius: var(--corner-24);
+  corner-shape: var(--corner);
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 100%;
+  display: flex;
+  gap: 10px;
+  background: var(--ex-glass);
+  box-shadow: inset 0 0 0 0.5px var(--ex-glass-line);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+:root[data-look] .ex-promise b {
+  font-weight: 600;
+}
+:root[data-look] .ex-card {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  color: #ffffff !important;
+}
+:root[data-look] .ex-card .ex-words {
+  padding: 18px;
+}
+:root[data-look] .ex-card.asked {
+  cursor: default;
+}
+:root[data-look] .ex-card.asked .ex-words > :not(.ex-promise) {
+  color: transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.22);
+}
+:root[data-look] .ex-card.asked .ex-promise {
+  color: transparent;
+}
+:root[data-look] .ex-card:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: -6px;
+}
+
+/* The cover */
+:root[data-look] .ex-cover {
+  position: relative;
+  height: var(--ex-cover);
+  --name: calc(46rem / 16);
+  background: var(--l-tile);
+}
+:root[data-look] .ex-row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+:root[data-look] .ex-row::-webkit-scrollbar {
+  display: none;
+}
+:root[data-look] .ex-card.large {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+:root[data-look] .ex-card.large .ex-words {
+  padding: 0 var(--ex-side) calc(var(--ex-soft) + 24px) var(--ex-start);
+}
+:root[data-look] .ex-card.large.empty .ex-words {
+  padding-bottom: calc(var(--ex-soft) + 14px);
+  gap: 8px;
+}
+:root[data-look] .ex-card.large:is(.empty, :only-child) .ex-words {
+  padding-bottom: calc(var(--ex-soft) + 14px);
+}
+:root[data-look] .ex-card.large .ex-kicker {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+:root[data-look] .ex-card.large .ex-line,
+:root[data-look] .ex-card.empty p {
+  font-size: 1.25rem;
+  line-height: 1.5625rem;
+}
+:root[data-look] .ex-card.empty p:empty {
+  display: none;
+}
+/* (dark at the very top only where the phone's own clock stands on it) */
+:root[data-look] :is(.ex-card.large, .ex-hero) .ex-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(env(safe-area-inset-top, 0px) * 2);
+  background: linear-gradient(rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0.16) 50%, transparent);
+}
+/* (as the iPhone's PhotoFinish: the blur begins higher up than the haze; `--haze`: the hue of the photo's own foot, set by poster.ts) */
+@property --haze {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+:root[data-look] :is(.ex-cover, .ex-hero) {
+  isolation: isolate;
+}
+:root[data-look] .ex-soft {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--ex-soft) * 1.4);
+  pointer-events: none;
+  transition: --haze 0.5s;
+}
+:root[data-look][data-theme="dark"] .ex-soft {
+  --haze: var(--l-page) !important;
+}
+:root[data-look] .ex-soft i {
+  position: absolute;
+  inset: 0;
+}
+:root[data-look] .ex-soft i:nth-child(1) {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  -webkit-mask-image: linear-gradient(transparent 4%, #000 24%);
+  mask-image: linear-gradient(transparent 4%, #000 24%);
+}
+:root[data-look] .ex-soft i:nth-child(2) {
+  -webkit-backdrop-filter: blur(11px);
+  backdrop-filter: blur(11px);
+  -webkit-mask-image: linear-gradient(transparent 20%, #000 46%);
+  mask-image: linear-gradient(transparent 20%, #000 46%);
+}
+:root[data-look] .ex-soft i:nth-child(3) {
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+  -webkit-mask-image: linear-gradient(transparent 42%, #000 80%);
+  mask-image: linear-gradient(transparent 42%, #000 80%);
+}
+:root[data-look] .ex-soft :is(.light, .haze) {
+  top: auto;
+  height: var(--ex-soft);
+}
+:root[data-look] .ex-soft .light {
+  mix-blend-mode: color-dodge;
+  background: linear-gradient(
+    rgb(1 1 1) 0%,
+    rgb(8 8 8) 8.3%,
+    rgb(22 22 22) 16.7%,
+    rgb(39 39 39) 25%,
+    rgb(57 57 57) 33.3%,
+    rgb(76 76 76) 41.7%,
+    rgb(94 94 94) 50%,
+    rgb(109 109 109) 58.3%,
+    rgb(123 123 123) 66.7%,
+    rgb(133 133 133) 75%,
+    rgb(141 141 141) 83.3%,
+    rgb(146 146 146) 91.7%,
+    rgb(148 148 148) 100%
+  );
+}
+:root[data-look][data-theme="dark"] .ex-soft .light {
+  display: none;
+}
+:root[data-look] .ex-soft .haze {
+  background: linear-gradient(
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 0%, var(--haze)) 0.1%, transparent) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 0%, var(--haze)) 3.1%, transparent) 8.3%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 0.1%, var(--haze)) 9.5%, transparent) 16.7%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 4.3%, var(--haze)) 18.6%, transparent) 25%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 13.3%, var(--haze)) 29.6%, transparent) 33.3%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 25.9%, var(--haze)) 41.9%, transparent) 41.7%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 40.7%, var(--haze)) 54.6%, transparent) 50%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 56.2%, var(--haze)) 67%, transparent) 58.3%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 71.3%, var(--haze)) 78.5%, transparent) 66.7%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 84.4%, var(--haze)) 88.2%, transparent) 75%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 94.2%, var(--haze)) 95.4%, transparent) 83.3%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 99.5%, var(--haze)) 99.4%, transparent) 91.7%,
+    color-mix(in srgb, color-mix(in srgb, var(--l-page) 100%, var(--haze)) 100%, transparent) 100%
+  );
+}
+:root[data-look] .ex-dots {
+  position: absolute;
+  inset: auto 0 calc(var(--ex-soft) + 4px);
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  pointer-events: none;
+}
+:root[data-look] .ex-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+:root[data-look] .ex-dots i.on {
+  opacity: 1;
+}
+:root[data-look] .ex-arrow {
+  display: none;
+}
+
+/* (white pages under the menu's button: the page's own glass) */
+:root[data-look][data-under="page"][data-page="explore"]:not([data-busy]):not([data-size="desktop"]):not(#x)
+  .look-menu-btn {
+  color: var(--l-ink);
+  background: var(--l-glass);
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
+:root[data-look][data-page="explore"] .look-menu-btn {
+  transition:
+    background 0.25s,
+    color 0.25s,
+    box-shadow 0.25s;
+}
+
+/* The tiles: the first one comes up into the cover's soft end */
+:root[data-look] .ex-tiles {
+  position: relative;
+  margin-top: -28px;
+  padding: 0 var(--ex-side) 0 var(--ex-start);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+:root[data-look] .ex-notes.some + .ex-tiles {
+  margin-top: 16px;
+}
+:root[data-look] .ex-tile {
+  position: relative;
+  height: 210px;
+  overflow: hidden;
+  border-radius: var(--corner-26);
+  corner-shape: var(--corner);
+  color: #ffffff !important;
+}
+:root[data-look] .ex-tile:first-child {
+  height: 236px;
+}
+:root[data-look] .ex-tile:is(:first-child, :last-child) {
+  grid-column: 1 / -1;
+}
+:root[data-look] .ex-tile-name {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 16px;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+:root[data-look] .ex-notes {
+  padding: 0 var(--ex-side) 0 var(--ex-start);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--l-small);
+  display: grid;
+  gap: 8px;
+}
+:root[data-look] .ex-notes.some {
+  padding-top: 16px;
+}
+:root[data-look] .ex-locate {
+  min-height: 44px;
+  margin-top: -8px !important;
+  justify-self: start;
+  color: var(--l-accent) !important;
+  font-size: 0.9375rem !important;
+  font-weight: 500 !important;
+}
+
+/* The shelves */
+:root[data-look] .ex-shelf {
+  margin-top: 44px;
+}
+:root[data-look] .ex-shelf h2 {
+  padding: 0 var(--ex-side) 14px var(--ex-start);
+}
+:root[data-look] .ex-shelf-row {
+  display: flex;
+  gap: 12px;
+  overflow: auto hidden;
+  padding: 0 var(--ex-side) 0 var(--ex-start);
+  scroll-padding: 0 var(--ex-side);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+:root[data-look] .ex-shelf-row::-webkit-scrollbar {
+  display: none;
+}
+:root[data-look] .ex-shelf .ex-card {
+  flex: none;
+  width: min(300px, calc(100vw - 72px));
+  height: 400px;
+  border-radius: var(--corner-30);
+  corner-shape: var(--corner);
+  scroll-snap-align: start;
+}
+:root[data-look] .ex-shelf.more .ex-card {
+  height: 280px;
+}
+
+/* Where it is from */
+:root[data-look] .ex-foot {
+  padding: 28px var(--ex-side) 0 var(--ex-start);
+  display: grid;
+  gap: 4px;
+  font-size: 0.6875rem;
+  line-height: 0.875rem;
+  color: var(--l-small);
+}
+:root[data-look] .ex-credits-btn {
+  min-height: 44px;
+  min-width: 44px;
+  justify-self: start;
+  text-decoration: underline !important;
+  font-size: 0.6875rem !important;
+}
+
+/* A list, a suggestion, the credits: over the page, with a way back where the menu's button was */
+:root[data-look]:has(.ex-over:not([hidden]))[data-page="explore"]:not([data-busy]):not([data-size="desktop"])
+  .look-menu-btn {
+  visibility: hidden;
+}
+:root[data-look] .ex-bar {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+}
+:root[data-look] .ex-bar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(var(--ex-side) * -1) -14px calc(var(--ex-start) * -1);
+  background: linear-gradient(var(--l-page) 62%, var(--l-page-0));
+}
+:root[data-look] .ex-bar h1 {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  padding: 0 56px;
+  text-align: center;
+}
+:root[data-look] .ex-back {
+  position: absolute;
+  left: var(--l-side);
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  z-index: 4;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #ffffff !important;
+  background: var(--ex-glass) !important;
+  box-shadow: inset 0 0 0 0.5px var(--ex-glass-line);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+:root[data-look] .ex-back.dark {
+  left: calc(var(--l-side) - var(--ex-side));
+  color: var(--l-ink) !important;
+  background: var(--l-glass) !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
+:root[data-look] :is(.ex-list-page, .ex-credits) {
+  padding: 0 var(--ex-side) calc(var(--ex-strip) + 24px) var(--ex-start);
+}
+:root[data-look] .ex-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  margin-top: 14px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: var(--l-quiet);
+  color: var(--l-small);
+}
+:root[data-look] .ex-search:focus-within {
+  outline: 3px solid var(--l-accent);
+  outline-offset: 1px;
+}
+:root[data-look] .ex-search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  background: none;
+  outline: none !important;
+  font: inherit;
+  color: var(--l-ink);
+  -webkit-appearance: none;
+  appearance: none;
+}
+:root[data-look] .ex-search input::placeholder {
+  color: var(--l-small);
+  opacity: 1;
+}
+:root[data-look] .ex-chip {
+  min-height: 36px;
+  padding: 0 14px !important;
+  margin: 12px 0 0 !important;
+  border-radius: 18px;
+  background: var(--l-quiet) !important;
+  font-size: 0.9375rem !important;
+  font-weight: 500 !important;
+  position: relative;
+}
+:root[data-look] .ex-chip::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+:root[data-look] .ex-chip[aria-pressed="true"] {
+  background: var(--l-accent) !important;
+  color: var(--l-on-accent) !important;
+}
+:root[data-look] .ex-banner {
+  z-index: 0;
+  position: relative;
+  inset: auto;
+  aspect-ratio: 16 / 9;
+  margin-top: 12px;
+  border-radius: var(--corner-26);
+  corner-shape: var(--corner);
+}
+:root[data-look] .ex-list-page h2 {
+  margin: 16px 0 4px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: var(--l-small);
+}
+:root[data-look] .ex-none {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--l-small);
+}
+:root[data-look] .ex-end {
+  height: 1px;
+}
+:root[data-look] .ex-list {
+  display: grid;
+}
+:root[data-look] .ex-pic-row {
+  width: 100%;
+  height: 200px;
+  margin: 6px 0 !important;
+  border-radius: var(--corner-26);
+  corner-shape: var(--corner);
+  --name: calc(20rem / 16);
+}
+:root[data-look] .ex-pic-row .ex-words {
+  padding: 16px;
+  gap: 2px;
+}
+:root[data-look] .ex-pic-row .ex-name {
+  letter-spacing: -0.3px;
+  line-height: 1.5625rem;
+}
+:root[data-look] .ex-pic-row .ex-line {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+:root[data-look] .ex-line-row {
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 0 !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 0.5px solid var(--l-line) !important;
+}
+:root[data-look] .ex-line-row > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+:root[data-look] .ex-line-row strong {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+:root[data-look] .ex-line-row .far {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] .ex-list-page .ex-foot {
+  padding-inline: 0;
+}
+:root[data-look] .ex-list-page .ex-foot p:first-child:not(:nth-last-child(2)) {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  padding-bottom: 4px;
+}
+
+/* A suggestion */
+:root[data-look] .ex-idea {
+  padding-bottom: calc(var(--l-foot) + 100px);
+}
+:root[data-look] .ex-hero {
+  position: relative;
+  height: min(60dvh, 560px);
+  min-height: 320px;
+  --name: calc(40rem / 16);
+  --ex-soft: 92px;
+}
+:root[data-look] .ex-hero .ex-words {
+  padding: 0 var(--ex-side) calc(var(--ex-soft) + 20px) var(--ex-start);
+}
+:root[data-look] .ex-hero .ex-kicker {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+:root[data-look] .ex-hero .ex-line {
+  font-size: 1.0625rem;
+}
+:root[data-look] .ex-about {
+  position: relative;
+  margin-top: -20px;
+  padding: 0 var(--ex-side) 0 var(--ex-start);
+  display: grid;
+  justify-items: start;
+}
+:root[data-look] .ex-credit {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--l-small);
+  text-decoration: none;
+  white-space: pre-wrap;
+}
+:root[data-look] .ex-when {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 26px;
+}
+:root[data-look] .ex-when h2 {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-look] .ex-when p {
+  color: var(--l-small);
+  line-height: 1.375rem;
+}
+:root[data-look] .ex-more-row {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: var(--corner-22);
+  corner-shape: var(--corner);
+  background: var(--l-quiet) !important;
+}
+:root[data-look] .ex-more-row span {
+  flex: 1;
+}
+:root[data-look] .ex-more-row .look-icon:last-child {
+  color: var(--l-small);
+}
+:root[data-look] .ex-by {
+  margin-top: 26px !important;
+  font-size: 0.6875rem;
+  line-height: 0.875rem;
+  color: var(--l-small);
+}
+:root[data-look] .ex-actions {
+  position: fixed;
+  z-index: 21;
+  inset: auto 0 0;
+  padding: 12px var(--ex-side) calc(env(safe-area-inset-bottom, 0px) + 20px);
+  display: flex;
+  gap: 10px;
+  background: linear-gradient(var(--l-page-0), color-mix(in srgb, var(--l-page) 82%, transparent) 50%, var(--l-page));
+}
+:root[data-look] .ex-actions button {
+  flex: 1;
+  min-height: 50px;
+  padding: 0 18px !important;
+  border-radius: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600 !important;
+  text-align: center;
+}
+:root[data-look] .ex-actions button {
+  min-width: 0;
+}
+:root[data-look][data-big-text] .ex-actions {
+  flex-wrap: wrap;
+}
+:root[data-look][data-big-text] .ex-actions button {
+  flex: 1 1 auto;
+}
+:root[data-look] .ex-go {
+  background: var(--l-accent) !important;
+  color: var(--l-on-accent) !important;
+}
+:root[data-look] .ex-second {
+  background: var(--l-glass) !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--l-glass-line),
+    var(--l-glass-shadow);
+}
+:root[data-look]:has(.ex-over.is-idea:not([hidden]))[data-page="explore"]:not([data-busy]):not([data-size="desktop"])
+  :is(.look-strip, .look-tabs, .look-edge.foot) {
+  visibility: hidden;
+}
+
+/* Whose the photos are */
+:root[data-look] .ex-credits > p {
+  margin: 14px 0;
+  color: var(--l-small);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+:root[data-look] .ex-credits ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-look] .ex-credits li {
+  display: grid;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--l-line);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--l-small);
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+:root[data-look] .ex-credits li a {
+  color: inherit;
+  min-height: 24px;
+}
+:root[data-look] .ex-credits li a:first-child {
+  color: var(--l-ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+}
+
+/* The photo goes slower than its words as one swipes, and grows a little under the mouse */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view(inline)) {
+    :root[data-look] .ex-row .ex-photo {
+      animation: ex-slower linear both;
+      animation-timeline: view(inline);
+    }
+    @keyframes ex-slower {
+      from {
+        transform: translateX(-35%);
+      }
+      to {
+        transform: translateX(35%);
+      }
+    }
+  }
+  @media (hover: hover) {
+    :root[data-look] :is(.ex-tile, .ex-pic-row, .ex-shelf .ex-card) .ex-photo {
+      transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    :root[data-look] :is(.ex-tile, .ex-pic-row, .ex-shelf .ex-card):hover .ex-photo {
+      transform: scale(1.025);
+    }
+  }
+}
+:root[data-look]
+  :is(.ex-tile, .ex-pic-row, .ex-shelf .ex-card, .ex-more-row, .ex-chip, .ex-back, .ex-actions button):active {
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look] .ex-photo picture {
+    transition-duration: 0.25s;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look] {
+    --ex-glass: rgb(38, 46, 54);
+  }
+  :root[data-look] .ex-soft i:not(.light, .haze) {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  :root[data-look] .ex-card.large .ex-line {
+    display: none;
+  }
+  :root[data-look] .ex-cover {
+    --name: calc(34rem / 16);
+  }
+}
+
+@media (min-width: 700px) {
+  /* (a photo beside as many rows as it is high, so that nothing stands alone) */
+  :root[data-look] .ex-list {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 20px;
+    grid-auto-flow: row dense;
+    grid-auto-rows: minmax(56px, auto);
+  }
+  :root[data-look] .ex-pic-row {
+    grid-row: span 4;
+    height: calc(100% - 12px);
+    min-height: 200px;
+  }
+  :root[data-look] .ex-cover .ex-words {
+    max-width: 660px;
+  }
+  :root[data-look] :is(.ex-cover, .ex-hero) .ex-words::before {
+    right: -45vw;
+    -webkit-mask-image: linear-gradient(to right, #000 45%, transparent);
+    mask-image: linear-gradient(to right, #000 45%, transparent);
+  }
+}
+@media (min-width: 1000px) {
+  /* (up to where the frame's sidebar has it so dark under it that white is the better ink, a row's middle being what counts, and the shade its words need there: above that of the photo's own words) */
+  :root[data-look] .look-explore .look-cover {
+    position: absolute;
+    inset: 0 0 calc(var(--ex-soft) * 0.615 - 83px);
+    z-index: -3;
+    height: auto;
+    min-height: 0;
+    pointer-events: none;
+  }
+  :root[data-look] .look-explore .look-cover::after {
+    content: none;
+  }
+  :root[data-look][data-sidebar="open"] :is(.ex-cover, .ex-hero) .ex-photo::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    height: auto;
+    mix-blend-mode: multiply;
+    background: linear-gradient(
+      to right,
+      var(--beside, #ffffff) 150px,
+      color-mix(in srgb, var(--beside, #ffffff) 72%, #ffffff) 215px,
+      color-mix(in srgb, var(--beside, #ffffff) 28%, #ffffff) 275px,
+      #ffffff 340px
+    );
+    -webkit-mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh));
+    mask-image: linear-gradient(to top, transparent var(--high, 0px), #000 calc(var(--high, 0px) + 28cqh));
+  }
+  /* (the photos go to the window's left edge, under the sidebar; everything else begins beside it) */
+  :root[data-look],
+  :root[data-look][data-theme] {
+    --ex-side: 40px;
+    --ex-start: var(--content-left);
+    --ex-cover: calc(100dvh - 130px);
+    --ex-soft: 124px;
+    --ex-beside: calc(var(--l-column) - 2 * var(--l-row-h) - 8px);
+  }
+  :root[data-look] .look-page.look-explore {
+    left: 0;
+  }
+  :root[data-look] .ex-page {
+    padding-bottom: 48px;
+  }
+  :root[data-look] .ex-cover {
+    --name: calc(64rem / 16);
+  }
+  :root[data-look] .ex-dots {
+    inset-inline: var(--ex-start) auto;
+    bottom: calc(var(--ex-soft) - 6px);
+  }
+  :root[data-look] .ex-card.large .ex-words,
+  :root[data-look] .ex-hero .ex-words {
+    max-width: calc(var(--ex-start) + 620px);
+  }
+  :root[data-look] .ex-arrow:not([hidden]) {
+    position: absolute;
+    bottom: calc(var(--ex-soft) + 14px);
+    right: var(--ex-side);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #ffffff !important;
+    background: var(--ex-glass) !important;
+    box-shadow: inset 0 0 0 0.5px var(--ex-glass-line);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4);
+    backdrop-filter: blur(14px) saturate(1.4);
+  }
+  :root[data-look] .ex-arrow.back {
+    right: calc(var(--ex-side) + 58px);
+  }
+  :root[data-look] .ex-tiles {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  :root[data-look] .ex-tile.ex-tile {
+    height: 236px;
+    grid-column: auto;
+  }
+  :root[data-look] .ex-shelf-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    overflow: visible;
+  }
+  :root[data-look] .ex-shelf-row:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  :root[data-look] .ex-shelf .ex-card {
+    width: auto;
+  }
+  :root[data-look] .ex-list {
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: minmax(64px, auto);
+  }
+  :root[data-look] :is(.ex-list-page, .ex-credits, .ex-idea) {
+    padding-bottom: 48px;
+  }
+  /* (in the frame's row: right of the search strip) */
+  :root[data-look] .ex-bar {
+    justify-content: start;
+    padding: var(--l-row) 0 0 calc(var(--ex-beside) + var(--l-row-h) + 14px);
+    min-height: var(--l-row-h);
+    box-sizing: content-box;
+  }
+  :root[data-look] .ex-bar h1 {
+    font-size: 2.125rem;
+    line-height: 2.5625rem;
+    font-weight: 700;
+    letter-spacing: -0.6px;
+    padding: 0;
+  }
+  :root[data-look] .ex-back {
+    left: calc(var(--ex-start) + var(--ex-beside));
+    top: var(--l-row);
+    width: var(--l-row-h);
+    height: var(--l-row-h);
+  }
+  :root[data-look] .ex-back.dark {
+    left: var(--ex-beside);
+  }
+  :root[data-look] .ex-search {
+    max-width: 520px;
+  }
+  :root[data-look] .ex-banner {
+    aspect-ratio: 4 / 1;
+  }
+  :root[data-look] .ex-hero {
+    height: min(100dvh - 280px, 680px);
+    --name: calc(64rem / 16);
+  }
+  :root[data-look] .ex-about {
+    max-width: calc(var(--ex-start) + 720px);
+  }
+  :root[data-look] .ex-actions {
+    position: static;
+    background: none;
+    padding: 16px 0 0;
+  }
+  :root[data-look] .ex-actions button {
+    flex: none;
+    min-width: 200px;
+  }
+}

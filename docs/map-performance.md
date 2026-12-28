@@ -59,17 +59,17 @@ drawn* counts the walks through the stations too, which now come last. So on the
 
 What was changed:
 
-- **A picture of the map** (`src/app/map-picture.ts`, `src/inline/map-picture.ts`): kept at the first map drawn, some 130 kB on a phone (at
+- **A picture of the map** (`apps/web/src/app/map-picture.ts`, `apps/web/src/inline/map-picture.ts`): kept at the first map drawn, some 130 kB on a phone (at
   most 500 kB; none where tiles failed to load) in `localStorage`, and shown at the next start as soon as the page is read, where the map will be. It follows the map until that is drawn,
   then goes. Only where the app opens as it did (same window width, theme and view, flat, within a third of the screen).
 - **The graphics check of `start-guard.ts`** waits for a failed start where a picture is kept: that phone has drawn a map.
-- **The journey's line drawn at once** (`src/app/quick-line.ts`): on a canvas over the map as the answer arrives, before the list, until
+- **The journey's line drawn at once** (`apps/web/src/app/quick-line.ts`): on a canvas over the map as the answer arrives, before the list, until
   MapLibre has drawn its own.
-- **The camera goes to the journey as it is asked for** (`fitEnds()`, `src/app/pill.ts`), not to the destination first, and cuts
+- **The camera goes to the journey as it is asked for** (`fitEnds()`, `apps/web/src/app/pill.ts`), not to the destination first, and cuts
   instead of flying where more than three zooms lie between: the tiles of the view come while the engine plans, and none of the zooms between.
-- **Terrain only at rest** (`src/app/terrain.ts`): a flat map that zooms asks for none.
+- **Terrain only at rest** (`apps/web/src/app/terrain.ts`): a flat map that zooms asks for none.
 - **The walks through stations after the line** (`lineDrawn()`).
-- **Up to three tile workers, and tiles not cut** (`src/app/map.ts`).
+- **Up to three tile workers, and tiles not cut** (`apps/web/src/app/map.ts`).
 
 ## Before, 23 December 2026 (commit 5101ac2b4)
 
@@ -105,7 +105,7 @@ Each cause was removed in a build of its own and measured (4G, first visit, norm
 **Opening the map is the processor's work, not the network's.** With everything cached it downloads 99% less and is 3%
 faster on 4G. About 2.5 s are the page's own scripts starting. Most of the rest is one worker cutting two city tiles:
 
-- MapLibre starts one worker, except in Safari, and `src/app/map.ts` asks for three only there.
+- MapLibre starts one worker, except in Safari, and `apps/web/src/app/map.ts` asks for three only there.
 - The tiles end at zoom 14 and the map opens at 15. MapLibre's default (`zoomLevelsToOverscale: 4`) cuts each into zoom 15
   tiles, and reads the whole tile again for each.
 
@@ -118,11 +118,11 @@ faster on 4G. About 2.5 s are the page's own scripts starting. Most of the rest 
 
 **A route waits for five things one after another.** The engine's answer is there after 0.5 s, the line after 2.9:
 
-1. `routeStationWalk()` (`src/app/routing.ts`) works out the indoor walks of the listed journeys on the main thread as soon
+1. `routeStationWalk()` (`apps/web/src/app/routing.ts`) works out the indoor walks of the listed journeys on the main thread as soon
    as the answer is there: 1.0 s of the 2.5 s that follow, in which the main thread never rests.
 2. The `transit` state that hides labels and buildings under a route makes MapLibre read all tiles in view again, though the
    camera is about to leave them.
-3. `warmDem()` (`src/app/terrain.ts`) makes the relief visible 1.5 s after the first map is drawn, at strength 0 while the map is flat. So
+3. `warmDem()` (`apps/web/src/app/terrain.ts`) makes the relief visible 1.5 s after the first map is drawn, at strength 0 while the map is flat. So
    the camera's flight fetches 3D terrain nobody sees, at every zoom it passes: 3.3 of a first route's 4.2 MB. The more
    frames a phone draws, the more zooms it asks for.
 4. The base map's tiles for the new view queue behind these in the same worker.

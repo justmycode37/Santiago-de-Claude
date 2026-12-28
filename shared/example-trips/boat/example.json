@@ -1,0 +1,134 @@
+{
+  "about": "A boat, and trains with a bus as the other way.",
+  "now": "2027-01-12 10:00",
+  "from": {
+    "name": "Luzern",
+    "at": [47.0501765, 8.31018],
+    "id": "st:Parentch:1:sloid:5000"
+  },
+  "to": {
+    "name": "Vitznau",
+    "at": [47.00936, 8.482387],
+    "id": "st:Parentch:1:sloid:8464"
+  },
+  "leave": "2027-01-12 10:00",
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 8 min",
+        "leaves": "10:08",
+        "arrives": "11:09",
+        "lasts": "1 h 01 min",
+        "changes": "Direct",
+        "chain": [
+          "BAT 3600"
+        ],
+        "boards": "10:12",
+        "platform": "Pier 1"
+      },
+      {
+        "says": "Leave in 34 min",
+        "leaves": "10:34",
+        "arrives": "11:35",
+        "lasts": "1 h 01 min",
+        "changes": "1 change",
+        "chain": [
+          "walk 4",
+          "IR 32",
+          "508"
+        ],
+        "boards": "10:39",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "11:08",
+        "arrives": "12:09",
+        "lasts": "1 h 01 min",
+        "changes": "Direct",
+        "chain": [
+          "BAT 3600"
+        ],
+        "boards": "11:12",
+        "platform": "Pier 1"
+      },
+      {
+        "leaves": "11:35",
+        "arrives": "12:35",
+        "lasts": "1 h",
+        "changes": "1 change",
+        "chain": [
+          "IR 32",
+          "508"
+        ],
+        "boards": "11:39",
+        "platform": "Platform 3"
+      },
+      {
+        "leaves": "11:56",
+        "arrives": "12:54",
+        "lasts": "58 min",
+        "changes": "Direct",
+        "chain": [
+          "BAT 3600"
+        ],
+        "boards": "12:00",
+        "platform": "Pier 1"
+      },
+      {
+        "leaves": "12:03",
+        "arrives": "13:09",
+        "lasts": "1 h 06 min",
+        "changes": "1 change",
+        "chain": [
+          "S3",
+          "508"
+        ],
+        "boards": "12:06",
+        "platform": "Platform 11"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "10:08",
+      "arrives": "11:09",
+      "lasts": "1 h 01 min",
+      "changes": "Direct",
+      "says": "Leave in 8 min",
+      "platform": "Pier 1",
+      "steps": [
+        {
+          "place": "Luzern",
+          "time": "10:08"
+        },
+        {
+          "walk": "to Pier 1",
+          "lasts": "3 min",
+          "far": "160 m"
+        },
+        {
+          "ride": "BAT 3600",
+          "to": "Flüelen (See)",
+          "board": {
+            "time": "10:12",
+            "stop": "Luzern Bahnhofquai",
+            "platform": "Pier 1"
+          },
+          "stops": "4 stops · 57 min",
+          "leave": {
+            "time": "11:09",
+            "stop": "Vitznau"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.1.gap": "6 min",
+      "trips.3.gap": "6 min",
+      "trips.5.gap": "11 min"
+    }
+  }
+}

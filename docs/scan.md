@@ -2,7 +2,7 @@
 
 Scan opens the rear camera (or takes a photo); in the app it is reached through the **AR** button of a journey
 ([ar.md](ar.md)), no longer from the ••• menu. Code: `stopvision.ts`, loaded on first use; the photo
-database `stop-images/` is built by `tools/build_stop_images.py`. Its `pca.js` (the projection of the photo
+database `data/stop-images/` is built by `tools/build_stop_images.py`. Its `pca.js` (the projection of the photo
 fingerprints) loads only with the photo model, so the AR camera never asks for it.
 
 ## What it tells you
@@ -33,19 +33,19 @@ Reference photos help decide **which stop** (as a tie-breaker; alone they pick t
 you about two times in three). They are **not** used to decide which edge or side of the road: 84 % of the
 street-level photos look along the road, like a dashcam, so both sides of a stop look alike in them, and only about
 21 % of edges (Bern and Zürich) have a photo looking across the road at their own kerb. Edges come from the sign,
-the compass, the edge positions in `platforms.js`, the per-edge timetable and `Due`.
+the compass, the edge positions in `data/stops/platforms.js`, the per-edge timetable and `Due`.
 
 ### The photo shown with a result
 
 The sheet shows the closest reference photo as a 56 × 42 px picture with its credit and licence; the credit links
 to the photo's own page (Commons, Panoramax, Mapillary). Commons photos load from upload.wikimedia.org's
 thumbnails. Every other photo (Panoramax, from four instances) is a copy the site publishes itself,
-`stop-images/thumbs/<hash>.webp`: 112 × 84 px WebP (2× the shown size, cut to 4:3 as shown), about 2 kB, named by
+`data/stop-images/thumbs/<hash>.webp`: 112 × 84 px WebP (2× the shown size, cut to 4:3 as shown), about 2 kB, named by
 its content. `tools/build_stop_images.py --thumbs` makes them when `tools/build_stop_images.py` writes the tiles (or alone:
 `--thumbs`), only for photos under a licence that allows a copy with credit (all are CC BY-SA 4.0 today); the tile's
 ref is then `t:<hash>:<the photo's ref>`. December 2026: 2,064 copies for 2,080 refs, 3.8 MB in all. Nothing is
 loaded ahead: the page asks for one picture when it shows a result (`loading="lazy"`), and the service worker keeps
-the last 300 it was asked for (`THUMBS` in `src/sw/sw.ts`). SBB's station photos (data.sbb.ch) are no longer a
+the last 300 it was asked for (`THUMBS` in `apps/web/src/sw/sw.ts`). SBB's station photos (data.sbb.ch) are no longer a
 source: their 20 stations all have 8-9 Commons photos.
 
 ## How the sign is read
@@ -57,7 +57,7 @@ source: their 20 stations all have 8-9 Commons photos.
 - The models run in a worker (`ppocr-reader.ts` starts `ppocr-worker.ts`, a classic worker with single-threaded
   WebAssembly, as the photo model's): the page only shrinks the picture to 1920 px and hands its pixels over, so the
   camera view keeps moving while a picture is read. The page fetches the models (Cache Storage, SHA-256 checked) and
-  hands their bytes to the worker. Scan's own reader (`scan-bench.html`, no AR camera) ends with its worker when Scan
+  hands their bytes to the worker. Scan's own reader (`apps/web/scan-bench.html`, no AR camera) ends with its worker when Scan
   closes; with the AR camera's reader, Scan's readings still waiting are skipped. Without a worker the models open
   on the page, with the same results.
 - `layoutOf()` turns PP-OCR's lines into words: each line split at its spaces, a word's box the share of the line
@@ -83,7 +83,7 @@ from 106 with PP-OCR, 77 with Tesseract.js (which Scan used before), each of de/
 either; about the same time per photo on a desktop (Node, one thread). None of the 10 platform letters was taken
 from a sign (bare letters, see above). Not measured: speed on phones, and live video.
 
-The page's thread during sign readings (`scan-bench.html`, built site, headless Chromium on a desktop, three bench
+The page's thread during sign readings (`apps/web/scan-bench.html`, built site, headless Chromium on a desktop, three bench
 photos, three readings each): on the page, each reading was one task as long as the reading itself (0.6–1.0 s; 2.6–4.2 s
 with the CPU slowed 4×, about a phone's), the three of a photo one task of 1.8–3.0 s; in the worker, no task over
 50 ms, and the same text read. Same 106 stops on `tools/scan-ocr-bench/`.
@@ -95,7 +95,7 @@ with the CPU slowed 4×, about a phone's), the three of a photo one task of 1.8�
 | Sign layout | `layoutOf()`, `locateName()`, `signRegion()` in `stopvision.ts` | PP-OCR lines → words with picture-pixel boxes; where a name is written; the sign plate around it |
 | Highlight overlay | `drawHighlight()` | Outline + dim + label for any box in picture pixels on a `object-fit: cover` video or image |
 | Side of the road | `sideOf()`, `standing()` | Which of two facing edges you are at, from GPS + accuracy (abstains when unclear) |
-| Edge names | `edgeName()`, `towards()` | "Bay A (towards …)" / "the stop towards …" from platforms.js + GTFS lines |
+| Edge names | `edgeName()`, `towards()` | "Bay A (towards …)" / "the stop towards …" from data/stops/platforms.js + GTFS lines |
 | Next boarding point | `route` hook in `index.html` | The next ride of the journey under way: stop, edge index (also for Kante journeys), line, time, whether the edge is confirmed |
 | Live boarding check | `checkRoute()` + `due` hook | Ties a ride to an edge with Kante `Due` (quay label or departure bearing) |
 | Sign/GPS conflict | in `useText()` | A big, distinctive stop name far from the GPS fix |
