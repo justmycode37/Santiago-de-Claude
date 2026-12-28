@@ -396,6 +396,7 @@ final class TrackingStore {
     func tick() {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
+        camera.noted()
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
         let t = EngineClock.instant

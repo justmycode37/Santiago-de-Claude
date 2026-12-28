@@ -401,6 +401,7 @@ nonisolated struct TripFollower: Sendable {
     func here(now: Double) -> FollowCam.Here? {
         guard let p = shownPosition(now: now), (taken?.accuracy ?? accuracy) < T.usableAcc else { return nil }
         var here = FollowCam.Here(position: p)
+        (here.fixAt, here.speed) = (taken?.time, taken?.speed)
         let clock = timeProgress(now: now)
         guard hasPosition(now: now) else {
             // (a phone that lies still tells no new place, nor one underground; whether they ride says the clock: `track` is forgotten by now)
@@ -417,7 +418,10 @@ nonisolated struct TripFollower: Sendable {
             return here
         }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)
-        if h.onRide { here.span = span(t.i) } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(layout.steps[t.i].line, fromKm: t.kmIn) }
+        if h.onRide {
+            (here.span, here.mode) = (span(t.i), trip.rides[trip.steps[t.i].ride!].mode)
+            if h.bearing != nil { here.bearing = FollowCam.lineBearing(layout.steps[t.i].line, atKm: t.kmIn, ahead: FollowCam.ahead(speed: here.speed)) ?? h.bearing }
+        } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(layout.steps[t.i].line, fromKm: t.kmIn) }
         return here
     }
 

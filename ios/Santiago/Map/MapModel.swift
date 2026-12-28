@@ -315,6 +315,19 @@ final class MapModel {
         run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
     }
 
+    /// The same for a camera that glides by itself: in every frame it says all of how the map lies, and what it follows stands lower on the screen than the middle, as it looks ahead.
+    /// - Parameters:
+    ///   - at: how far down the free part that stands, 0…1
+    ///   - chosen: fingers have left the map otherwise, or a button wants it so
+    func goAlong(at: Double, by follower: AnyObject, chosen: @escaping (_ zoom: Double, _ pitch: Double, _ byHand: Bool) -> Void, with steer: @escaping () -> MapSteer?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(at: at, chosen: chosen, steer) } }
+    }
+
+    /// Without a window the map is put where that has it by now.
+    func goesAlong(by follower: AnyObject) { if hasCamera(follower) { host?.sitAlong() } }
+
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
     /// The map goes along with something: the traveller's dot, a trip, a vehicle.

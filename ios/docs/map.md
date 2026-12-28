@@ -84,11 +84,18 @@ A camera that follows something has the map for itself, until anything else move
 app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = false }   // a pinch keeps following, nearer
 app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
 app.map.goAlong(by: self) { [weak self] in self?.placeNow }                            // or: asked in every frame, it stays in the middle
+app.map.goAlong(at: 0.7, by: self, chosen: { … }) { [weak self] in self?.steer() }      // or: in every frame it says itself how the map lies
 app.map.releaseCamera(self)                                                            // when it stops by itself
 ```
 
 `goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
 out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. In 3D it goes up and down with it, and the tilt stays ([map-3d.md](map-3d.md), "Along with something"). While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
+
+**A followed trip** (`FollowCamera`) steers the whole camera in every frame: `MapSteer` says place, heading, zoom and tilt, and is the one place that says *what is followed* (their fixes, or `FollowCamera.vehicle`, what carries them as it is drawn in that
+very frame). They stand 0.7 down the free part, as the camera looks ahead. In between the fixes, one a second and neither even nor exact, `FollowGlide` (pure, tested) goes on: the place at the pace they have (`FixGlide`), over 2 s to what a new fix says
+otherwise, longer after a tunnel; the heading from a clear change until it is right again, all through a curve, by where the line goes in 4 s; zoom and tilt not at all, unless another one is wanted for 1.2 s. The traveller's dot rolls by the same
+rule (`MapHost.Glide.rolls`), or one would tremble against the other. Until version 16 each fix sent the map on another move of 0.9 s: it stopped and went once a second. `FollowGlideTests` replays a ride of 150 s frame by frame, with poor fixes, a stop, a tunnel and a curve, and limits pace and
+acceleration of each value; the old way breaks them fifty times over. The scene `tracking-film` rides on for a film (`dev.sh shot tracking-film out.mp4 --film 40`).
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.
