@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.currentTranslator
 import app.omniroute.santiago.ui.tr
@@ -235,6 +236,13 @@ private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean
     }
 }
 
+/** The stop to get on or off at has no train: it is cancelled, or runs and leaves this stop out. */
+@Composable
+private fun SkippedNotice(part: Part.Ride, call: StopCall) {
+    if (!call.skipped) return
+    Notice(if (part.cancelled) tr("Cancelled") else tr("No longer stops at") + " " + call.quay.stationName, severe = true)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoardStopRow(
@@ -284,7 +292,7 @@ private fun BoardStopRow(
                         fontWeight = FontWeight.Bold,
                         textDecoration = nameDecoration,
                     )
-                    if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                    SkippedNotice(part, call)
                 }
                 PlatformBadge(
                     call = call,
@@ -327,7 +335,7 @@ private fun BoardStopRow(
                         fontWeight = FontWeight.Bold,
                         textDecoration = nameDecoration,
                     )
-                    if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                    SkippedNotice(part, call)
                 }
             }
             if (!onboard && call.quay.label.isNotBlank()) {
@@ -346,10 +354,11 @@ private fun BoardStopRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlightStopRow(
-    call: StopCall,
+    part: Part.Ride,
     stroke: Color,
     actions: JourneyActions,
 ) {
+    val call = part.to
     val kj = kjColors()
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val cueHeight = (16f * fontScale).dp
@@ -387,7 +396,7 @@ private fun AlightStopRow(
                             fontWeight = FontWeight.Bold,
                             textDecoration = nameDecoration,
                         )
-                        if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                        SkippedNotice(part, call)
                     }
                     PlatformBadge(
                         call = call,
@@ -415,7 +424,7 @@ private fun AlightStopRow(
                     fontWeight = FontWeight.Bold,
                     textDecoration = nameDecoration,
                 )
-                if (call.skipped) Notice(tr("Cancelled"), severe = true)
+                SkippedNotice(part, call)
             }
             if (call.quay.label.isNotBlank()) {
                 PlatformBadge(
@@ -433,7 +442,7 @@ private fun AlightStopRow(
 @Composable
 private fun IntermediateStopRow(call: StopCall, stroke: Color, actions: JourneyActions) {
     val kj = kjColors()
-    val changed = call.plannedLabel.isNotEmpty() && call.quay.label != call.plannedLabel
+    val changed = isPlatformChanged(call.quay.label, call.plannedLabel)
     val action = if (call.hasQuay()) actions.onStation?.let { open -> { open(call.quay) } } else null
     val skipped = call.skipped
     val decoration = if (skipped) TextDecoration.LineThrough else TextDecoration.None
@@ -502,7 +511,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
         else -> null
     } else null
     val direction = remember(leg) { leg.boardingDirection() }
-    val changed = call.plannedLabel.isNotBlank() && call.plannedLabel != quay.label && quay.label.isNotBlank()
+    val changed = isPlatformChanged(quay.label, call.plannedLabel)
     val unknownPlat = quay.precision == QuayPrecision.QUAY_PRECISION_STATION && quay.label.isBlank()
     val hasTags = sectorText.isNotEmpty() || levelText.isNotEmpty() || accessTag != null
     val hasContent = sideText.isNotEmpty() || hasTags || direction != null || changed || unknownPlat
@@ -999,7 +1008,7 @@ internal fun RideBlock(
         }
         if (afterLadder == null) {
             val last = part.legs.last()
-            AlightStopRow(part.to, lineColors(last.line, last.headsign).stroke(dark), actions)
+            AlightStopRow(part, lineColors(last.line, last.headsign).stroke(dark), actions)
         }
     }
 }

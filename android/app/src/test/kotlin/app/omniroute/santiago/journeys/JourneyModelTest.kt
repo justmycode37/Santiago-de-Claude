@@ -4,6 +4,11 @@ import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.ChangeStop
 import kante.v1.Compass
+import kante.v1.Journey
+import kante.v1.Leg
+import kante.v1.Quay
+import kante.v1.RideLeg
+import kante.v1.StopCall
 import kante.v1.JourneyAlert
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
@@ -80,6 +85,18 @@ class JourneyModelTest {
         assertEquals(200, change.spare)
         val lift = walk(1000, 0) { addSteps(WalkStep.getDefaultInstance()) }
         assertEquals(listOf(0, 2, 3), trip("lift", first, next, lift, last).parts().map { it.index })
+    }
+
+    @Test fun onlyAStopOneStillGetsOnOrOffAtMakesATripImpossible() {
+        fun stop(name: String, out: Boolean = false) = StopCall.newBuilder().setSkipped(out).setQuay(Quay.newBuilder().setStationName(name)).build()
+        fun ride(from: StopCall, to: StopCall, stay: Boolean = false, aboard: Boolean = false) = Leg.newBuilder()
+            .setRide(RideLeg.newBuilder().setFrom(from).setTo(to).setStayOnBoard(stay).setOnboard(aboard)).build()
+        fun trip(vararg legs: Leg) = Journey.newBuilder().addAllLegs(legs.toList()).build()
+
+        assertEquals("Thun", trip(ride(stop("Bern"), stop("Thun", out = true))).leftOut)
+        assertEquals("Bern", trip(ride(stop("Bern", out = true), stop("Thun"))).leftOut)
+        assertEquals("on it already", null, trip(ride(stop("Bern", out = true), stop("Thun"), aboard = true)).leftOut)
+        assertEquals("where one stays on board", null, trip(ride(stop("Bern"), stop("Spiez", out = true)), ride(stop("Spiez", out = true), stop("Brig"), stay = true)).leftOut)
     }
 
     @Test fun transferSubtractsEachWalkAndUsesTheOfficialTimeWhereAvailable() {

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.tr
@@ -247,7 +248,7 @@ internal fun PlatformBadge(
         else -> if (long) "Platform" else "Pl."
     }
     val noun = tr(nounKey)
-    val changed = call.plannedLabel.isNotBlank() && call.plannedLabel != quay.label
+    val changed = isPlatformChanged(quay.label, call.plannedLabel)
     val spoken = platformName(quay, compact = false) +
         if (changed) phrase(", changed from {1}", call.plannedLabel) else ""
     val textColor = if (changed) kj.warn else kj.ink

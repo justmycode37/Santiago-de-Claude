@@ -5,7 +5,8 @@ import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './overlays.ts';
-import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
+import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike } from './journey-steps.ts';
+import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform } from './line-ui.ts';
 import { h, kBadge, kBtn, kSeen, nameSpan } from './sheet.ts';
 import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -34,7 +35,7 @@ type Laid = { pts: LngLat[] | null; cum: number[]; tunnel: Uint8Array | null; co
 type LiveVehicleProps = { label: string; icon: string; pill: string; iconD: string; pillD: string; extra: boolean; live: boolean };
 declare const __LINES_WORKER__: string | undefined;
 const VEH_MIN_ZOOM = 14, BODY_MIN_ZOOM = 15, VEH_DIM_MS = 45000;
-const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]), COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const NOSES = { train: { len: 2.6, tipW: 0.7, tipTop: 0.45 }, tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 }, bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 } };
 let layout = new VehicleLayout<LiveVehicle>();
@@ -574,14 +575,7 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
 popupLayer(vehPopup, 'vehicle-popup');
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
-export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
-export const platformWord = (j: LineLike) => nounOf(modeOf(j.category)), platformOf = (stop: StopCall) => ((stop.quay?.label || '') + (stop.quay?.sectors || '')) || '–';
-export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1), levelShort = (l: number) => (l < 0 ? `−${-l}` : String(l));
-export function splitPlatform(p: string | null | undefined): { num: string; sectors: string } {
-  const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || ''), s = m ? m[2].toUpperCase().replace(/\s*-\s*/, '–') : '';
-  return m ? { num: m[1], sectors: !s.includes('–') && s.length > 1 ? `${s[0]}–${s[s.length - 1]}` : s } : { num: p || '', sectors: '' };
-}
+export { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform };
 export function start() {
   if (look13) when3dWanted(() => void load(import.meta.url, () => import('./model-layer.ts')).then((layer) => {
     solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
