@@ -124,6 +124,8 @@ final class MapModel {
     var isDrawnBehind = false
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
+    /// The app goes on in the background too, for a trip that is followed or a day that is measured, whatever is in front and whoever has the camera.
+    @ObservationIgnored var goesOnUnseen: () -> Bool = { false }
     var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen (at once when it is), or the task is cancelled.
@@ -314,6 +316,19 @@ final class MapModel {
         viewChosen = true
         run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
     }
+
+    /// The same for a camera that glides by itself: in every frame it says all of how the map lies, and what it follows stands lower on the screen than the middle, as it looks ahead.
+    /// - Parameters:
+    ///   - at: how far down the free part that stands, 0…1
+    ///   - chosen: fingers have left the map otherwise, or a button wants it so
+    func goAlong(at: Double, by follower: AnyObject, chosen: @escaping (_ zoom: Double, _ pitch: Double, _ byHand: Bool) -> Void, with steer: @escaping () -> MapSteer?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(at: at, chosen: chosen, steer) } }
+    }
+
+    /// Who follows has looked where that is by now: a camera that rested goes on. (Without a window the map is put there.)
+    func goesAlong(by follower: AnyObject) { if hasCamera(follower) { host?.looksAgain() } }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 

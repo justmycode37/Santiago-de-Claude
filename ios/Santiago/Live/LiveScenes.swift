@@ -26,6 +26,8 @@ enum LiveScenes {
         // at the start of a steep walk down the Kirchgasse in Zurich (`--loc 47.370266,8.545182`)
         "tracking-hill": { app, trip in await follow(app, trip.isEmpty ? "47.370266,8.545182>47.3698132,8.5446036" : trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0) } } },
         "tracking-wait": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 1) } } },
+        // (rides on: for a film of the map going with them, and what the app keeps in the background)
+        "tracking-film": { app, trip in await follow(app, trip.isEmpty ? "long" : trip, rolls: true) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         "tracking-ride": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         "tracking-alight": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.97) } } },
         "tracking-change": { app, trip in await follow(app, trip.isEmpty ? "Bern>Winterthur, Technikum" : trip) { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, 0.3) } } },
@@ -156,14 +158,14 @@ enum LiveScenes {
 
     /// Travels to a share of a step, the last two and a half minutes of it fix by fix, and stays there. `isLate`: they are
     /// there only now, whatever has left meanwhile.
-    private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
+    private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, rolls: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
         await start(app, trip)
         guard let t = tracking?.trip, let (step, share) = place(t), let t0 = t.steps[step].t0 ?? t.steps[..<step].compactMap(\.t1).last else { return }
         let t1 = t.steps[step].t1 ?? t0
         var layout = TripLayout(t), end = t0 + (t1 - t0) * share
         if isLate { end = tracking!.now }
         func at(_ time: Double) -> (p: CLLocationCoordinate2D, bearing: Double)? {
-            if isLate || time >= end { return spot(layout, step, share) }
+            if isLate || (!rolls && time >= end) { return spot(layout, step, share) }
             guard let i = t.steps.indices.last(where: { ($0 <= step) && (t.steps[$0].t0 ?? .infinity) <= time }), let a = t.steps[i].t0 else { return spot(layout, 0, 0) }
             let b = t.steps[i].t1 ?? a
             return spot(layout, i, b > a ? min(1, (time - a) / (b - a)) : 1)
@@ -174,11 +176,12 @@ enum LiveScenes {
             EngineClock.ahead = end + s - clock
             fix(app, at(end + s))
         }
+        let began = Date()
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
             if let now = tracking?.trip, now.steps.count == t.steps.count { layout = TripLayout(now) }
-            fix(app, at(end))
+            fix(app, at(end + (rolls ? Date().timeIntervalSince(began) : 0)))
         }
     }
 
