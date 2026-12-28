@@ -77,7 +77,9 @@ class RetryWhenBackOnlineTest {
 
     private fun settle() = repeat(3) { shadowOf(Looper.getMainLooper()).idle(); ui.waitForIdle() }
 
-    private fun networkIs(back: Boolean) = ui.runOnUiThread {
+    private fun networkIs(back: Boolean) = ui.runOnUiThread { networkIsNow(back) }
+
+    private fun networkIsNow(back: Boolean) {
         val one = ShadowNetwork.newInstance(7)
         (network.networkCallbacks - others).forEach { if (back) it.onAvailable(one) else it.onLost(one) }
     }
@@ -101,6 +103,21 @@ class RetryWhenBackOnlineTest {
         settle()
         networkIs(back = true)
         settle()
+        hold = null
+        gate.countDown()
+        val one = asked.size
+        until { asked.size > one }
+        failed()
+    }
+
+    @Test fun evenOneThatIsBackInTheSameMoment() {
+        val gate = CountDownLatch(1)
+        hold = gate
+        ui.runOnUiThread {
+            model.route()
+            networkIsNow(back = true)
+        }
+        until { asked.isNotEmpty() }
         hold = null
         gate.countDown()
         val one = asked.size

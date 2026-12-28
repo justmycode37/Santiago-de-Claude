@@ -6,10 +6,7 @@ import android.net.Network
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -63,31 +60,19 @@ internal fun networkAvailability(context: Context): Flow<Boolean> = callbackFlow
     }
 }.distinctUntilChanged()
 
-/**
- * What [failed] without a network is asked for again once there is one: also if it came back while the app was away,
- * between the question ([asking]) and its failure, or under another page (not [inSight]). Once for each return.
- */
+/** Tells [returned] each time a network is there again, also one that came back while the app was away. */
 @Composable
-internal fun RetryWhenBackOnline(asking: Boolean, failed: Boolean, inSight: Boolean, retry: () -> Unit) {
-    var returns by remember { mutableIntStateOf(0) }
-    var seen by remember { mutableIntStateOf(0) }
+internal fun WatchNetworkReturns(returned: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val again by rememberUpdatedState(retry)
+    val tell by rememberUpdatedState(returned)
     LaunchedEffect(lifecycle) {
         var gone = false
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             networkAvailability(context).collect { online ->
-                if (online && gone) returns++
+                if (online && gone) tell()
                 gone = !online
             }
-        }
-    }
-    LaunchedEffect(asking) { if (asking) seen = returns }
-    LaunchedEffect(failed, inSight, returns) {
-        if (failed && inSight && returns > seen) {
-            seen = returns
-            again()
         }
     }
 }
