@@ -17,6 +17,10 @@ export const loadChromium = async () =>
     : createRequire(
         (process.env.PW || process.env.PLAYWRIGHT_DIR || `${os.homedir()}/perf-bench`).replace(/\/?$/, '/'),
       )('playwright-core').chromium;
+/** The server's address, as the page has it. */
+export const ENGINE = new URL(
+  JSON.parse(fs.readFileSync(new URL('../../shared/server.json', import.meta.url), 'utf8')).engine,
+);
 export const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const sum = (a) => a.reduce((s, x) => s + x, 0);
