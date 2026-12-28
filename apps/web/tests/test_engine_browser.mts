@@ -191,6 +191,21 @@ await testAsync('without the server a refusal by the browser is what counts', as
   eq(await code(client.departures(AT)), 'NotFound');
   deepEq(took(), ['Departures', 'Departures alone']);
 });
+await testAsync(
+  'a server that is asked too much is not away: the browser answers, and it is asked again the next time',
+  async () => {
+    const { st, client, took, local } = both((m) => (m.alone ? { ...done(m), live: false } : {}));
+    st.server = 'up';
+    st.status = Code.ResourceExhausted;
+    for (let i = 0; i < 2; i++) {
+      eq(await code(client.departures(AT)), 'answered');
+      deepEq([took(), local.alone()], [['Departures', 'Departures,Departures alone'], true]);
+    }
+    st.status = 0;
+    eq(await code(client.departures(AT)), 'answered');
+    deepEq([took()[0], local.alone()], ['Departures', false]);
+  },
+);
 await testAsync('a server that is late gets the timetable beside it, and is still waited for', () =>
   stillTime(async (pass) => {
     let hasIt = true;

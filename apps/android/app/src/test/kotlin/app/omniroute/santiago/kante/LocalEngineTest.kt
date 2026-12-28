@@ -578,6 +578,23 @@ class LocalEngineTest {
     }
 
     @Test
+    fun aServerThatIsAskedTooMuchIsNotAway() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        val server = Server()
+        w.isOff = true
+        server.isOff = true
+        server.code = 8
+        for (times in 1..2) {
+            assertEquals("Plan ", server.answered(sides, "Plan"))
+            assertEquals(times, server.asked.get())
+        }
+        server.isOff = false
+        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertFalse(sides.isAlone)
+    }
+
+    @Test
     fun aRideWithKnownDelaysIsNotAnsweredByTheTimetable() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }

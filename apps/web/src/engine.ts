@@ -271,7 +271,9 @@ function retrying(): () => void {
   };
 }
 const finishErr = (e: unknown, quiet: boolean, giveBack: () => void) =>
-  (e as KanteError).reason === 'down' && !quiet ? setDown(Date.now()) : giveBack();
+  (e as KanteError).reason === 'down' && (e as KanteError).code !== CODE.ResourceExhausted && !quiet
+    ? setDown(Date.now())
+    : giveBack();
 function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack: () => void): KanteError {
   got.failure === 'offline' && mark ? setDown(Date.now()) : giveBack();
   if (got.failure === 'gone' && !updateChecked && typeof g.scriptFailed === 'function') {

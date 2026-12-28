@@ -69,7 +69,7 @@ impl Found {
     }
 }
 
-/// The rides, short, for `Offer` (`ridesHash()` in apps/web/src/choose-here.ts writes the same).
+/// The rides, short, for `Offer`.
 fn rides_hash(rides: &str) -> String {
     if rides.is_empty() {
         return String::new();

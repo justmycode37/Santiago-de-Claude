@@ -122,6 +122,8 @@ const LIVE_ONLY = createContextKey(false),
 /** No answer, rather than one that says no: also when it has too much to do. */
 const gone = (e: unknown) =>
   ![Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange].includes(ConnectError.from(e).code);
+/** The server is there, but has been asked too much: this question the browser answers, the next one it is asked again. */
+const isBusy = (e: unknown) => ConnectError.from(e).code === Code.ResourceExhausted;
 /** So long the browser is asked first when the server was away or late. */
 const DOWN_MS = 30e3;
 /** Where it could not be opened, it is tried again with a question after this; and when it broke twice within `BREAKS_MS`. */
@@ -249,7 +251,7 @@ function withLocal(
           return a;
         } catch (e) {
           if (signal?.aborted || !(late.signal.aborted || gone(e))) throw e;
-          downAt = performance.now();
+          if (!isBusy(e)) downAt = performance.now();
           if (!ready || !meta) throw e;
           metaKept = true;
           return answer(toBinary(MetaSchema, without(meta)));
@@ -287,7 +289,7 @@ function withLocal(
               },
               (e) => {
                 failure = e;
-                if (gone(e) && !enough.signal.aborted) downAt = performance.now();
+                if (gone(e) && !isBusy(e) && !enough.signal.aborted) downAt = performance.now();
                 look();
               },
             );
@@ -323,7 +325,7 @@ function withLocal(
             if (!failure && !isLate) return;
             // The server is away or late: the browser answers by the timetable, beside it.
             if (ready && !hasSaidAll) {
-              if (!isServers) downAt = performance.now();
+              if (!isServers && !isBusy(failure)) downAt = performance.now();
               void askBrowser(true);
             } else if (failure) no(refusal ?? failure);
           };

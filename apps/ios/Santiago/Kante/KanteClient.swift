@@ -393,7 +393,8 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     private func classify(_ error: Error) -> Error {
         if let k = error as? KanteError {
-            if k.reason == .refused { mark(true) } else if k.reason == .down { mark(false) }
+            if k.reason == .refused || k.code == KanteError.resourceExhausted { mark(true) }
+            else if k.reason == .down { mark(false) }
             return k
         }
         if error is CancellationError { return error }
@@ -480,7 +481,7 @@ nonisolated struct KanteError: Error, Sendable {
     static let invalidArgument = 3, notFound = 5, resourceExhausted = 8, failedPrecondition = 9, outOfRange = 11
 
     static func status(_ code: Int, message: String?) -> KanteError {
-        // RESOURCE_EXHAUSTED (busy) and the codes that mean a failure of the engine count as down.
+        // RESOURCE_EXHAUSTED (asked too much) and the codes that mean a failure of the engine are no answer.
         let refused: Set<Int> = [invalidArgument, notFound, failedPrecondition, outOfRange]
         return KanteError(reason: refused.contains(code) ? .refused : .down, code: code, message: message)
     }

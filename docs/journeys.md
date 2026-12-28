@@ -10,7 +10,7 @@ search, events and places go on working.
 
 The one place that knows where the engine is and whether it is up.
 
-- **Address.** `APP_CONFIG.kanteUrl` in `config.js` (`''` switches the engine off), else the hosted engine.
+- **Address.** `APP_CONFIG.kanteUrl` in `config.js` (`''` switches the engine off), else our server (`shared/server.json`).
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.

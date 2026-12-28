@@ -128,7 +128,8 @@ class PlanLiveTest {
         val held = mutableListOf<HeldJourney>()
         val half =
             PlanLive({ some ->
-                if (isOffline && some.none { it.getLegs(0).ride.tripId == first.getLegs(0).ride.tripId }) throw IOException("offline")
+                if (isOffline && some.none { it.getLegs(0).ride.tripId == first.getLegs(0).ride.tripId })
+                    throw IOException("offline")
                 held += some
                 answers(listOf(answer(train, late = 260)), *some.map { says(60) }.toTypedArray())
             }) { j, _ ->

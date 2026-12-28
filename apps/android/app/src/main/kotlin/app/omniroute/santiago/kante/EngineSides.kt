@@ -127,7 +127,7 @@ internal class EngineSides(
                             }
                             is Event.NotThere -> {
                                 failure = event.why
-                                if (!event.why.saysNo) isAway()
+                                if (!event.why.saysNo && !event.why.isBusy) isAway()
                             }
                             Event.Late -> isLate = true
                         }
@@ -141,7 +141,7 @@ internal class EngineSides(
                         if (why == null && !isLate) continue
                         // The server is away or late: the app answers by the timetable, beside it.
                         if (local.isReady && !hasSaidAll) {
-                            if (!isServers) isAway()
+                            if (!isServers && why?.isBusy != true) isAway()
                             askApp(alone = true)
                         } else if (why != null) {
                             throw refusal ?: why
@@ -192,6 +192,12 @@ internal class EngineSides(
 
     private val IOException.saysNo
         get() = (this as? KanteException)?.refused == true
+
+    /**
+     * The server is there, but has been asked too much: this question the app answers, the next one it is asked again.
+     */
+    private val IOException.isBusy
+        get() = (this as? KanteException)?.code == 8
 
     private fun isThere() = synchronized(this) { downAt = Long.MIN_VALUE / 2 }
 

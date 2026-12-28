@@ -101,7 +101,7 @@ nonisolated final class EngineSides: Sendable {
             case .notThere(let why):
                 // (that nobody waits any more has ended this already)
                 failure = why is CancellationError ? KanteError(reason: .down) : why
-                if !Self.saysNo(why) { isAway() }
+                if !Self.saysNo(why), !Self.isBusy(why) { isAway() }
             case .late: isLate = true
             }
             if !isAsked, isLate || !isAtWork {
@@ -113,7 +113,7 @@ nonisolated final class EngineSides: Sendable {
             guard failure != nil || isLate else { continue }
             // The server is away or late: the app answers by the timetable, beside it.
             if local.isReady, !hasSaidAll {
-                if !isServers { isAway() }
+                if !isServers, !(failure.map(Self.isBusy) ?? false) { isAway() }
                 askApp(isAlone: true)
             } else if let failure { throw refusal ?? failure }
         }
@@ -150,6 +150,10 @@ nonisolated final class EngineSides: Sendable {
 
     private static func saysNo(_ e: any Error) -> Bool {
         (e as? KanteError).map { $0.reason != .down } ?? false
+    }
+    /// The server is there, but has been asked too much: this question the app answers, the next one it is asked again.
+    private static func isBusy(_ e: any Error) -> Bool {
+        (e as? KanteError)?.code == KanteError.resourceExhausted
     }
     private func isThere() {
         state.withLock { $0.downAt = -.infinity }

@@ -356,6 +356,20 @@ struct LocalEngineTests {
         }
     }
 
+    @Test func aServerThatIsAskedTooMuchIsNotAway() async throws {
+        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
+        w.change { $0.isOff = true }
+        server.isOff.withLock { $0 = true }
+        server.code.withLock { $0 = KanteError.resourceExhausted }
+        for times in 1 ... 2 {
+            #expect(try await Self.says(sides, "Plan", server) == "Plan ")
+            #expect(server.times == times)
+        }
+        server.isOff.withLock { $0 = false }
+        #expect(try await Self.says(sides, "Search", isServers: true, server) == "server")
+        #expect(!sides.isAlone)
+    }
+
     @Test func aServerThatOnlyHangsIsNotWaitedForLong() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         w.change { $0.hasLive = false }
