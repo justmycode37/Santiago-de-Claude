@@ -903,32 +903,40 @@ constructor(
 
     // Keep the provenance of the two ski-day endpoints through selection, reversal and task restoration.
     private data class SkiEnds(val from: Place?, val to: Place?, val publicTrip: Boolean)
+
     private var skiDay: SkiEnds? = null
     private val skiDayAccess: Boolean?
         get() = skiDay?.let {
             when {
                 origin == it.from && destination == it.to || origin == it.to && destination == it.from -> it.publicTrip
-                !it.publicTrip && (origin == it.from || origin == it.to || destination == it.from || destination == it.to) -> false
+                !it.publicTrip &&
+                    (origin == it.from || origin == it.to || destination == it.from || destination == it.to) -> false
                 else -> null
             }
         }
 
     private fun publicEnd(place: Place?): Boolean =
-        place != null && (place.id.startsWith("st:") || place.id.startsWith("pl:") ||
-            place.id.startsWith("sports:") && ":point:" !in place.id) &&
+        place != null &&
+            (place.id.startsWith("st:") ||
+                place.id.startsWith("pl:") ||
+                place.id.startsWith("sports:") && ":point:" !in place.id) &&
             library.places.none { samePlace(it.place, place) }
 
     private val publicEnds: Boolean
         get() = skiDayAccess ?: (publicEnd(origin) && publicEnd(destination) && sharedVia == null)
 
     val publicSportsTrip: Boolean
-        get() = publicEnds && lastRequest?.let {
-            it.viaCount == 0 && it.from == origin?.asOriginRef() && it.to == destination?.asRef()
-        } == true
+        get() =
+            publicEnds &&
+                lastRequest?.let {
+                    it.viaCount == 0 && it.from == origin?.asOriginRef() && it.to == destination?.asRef()
+                } == true
 
     private val localSports: Boolean
-        get() = skiDayAccess == false ||
-            (origin?.id?.startsWith("sports:") == true || destination?.id?.startsWith("sports:") == true) && !publicEnds
+        get() =
+            skiDayAccess == false ||
+                (origin?.id?.startsWith("sports:") == true || destination?.id?.startsWith("sports:") == true) &&
+                    !publicEnds
 
     fun sportDirections(place: Place) {
         val sport = panel as? Panel.Addon ?: return
@@ -1864,13 +1872,14 @@ constructor(
         loading = true
         planJob = viewModelScope.launch {
             try {
-                val next = client.sportsPlan(
-                    request.toBuilder().setPage(cursor).build(),
-                    publicTrip = !cacheOnly,
-                    lessOutside = settings.prefs.lessOutside,
-                    shown = current.choice,
-                    context = getApplication(),
-                )
+                val next =
+                    client.sportsPlan(
+                        request.toBuilder().setPage(cursor).build(),
+                        publicTrip = !cacheOnly,
+                        lessOutside = settings.prefs.lessOutside,
+                        shown = current.choice,
+                        context = getApplication(),
+                    )
                 ensureActive()
                 val earlier = cursor == current.earlier
                 var merged = mergeJourneyPage(current, next, earlier, active)

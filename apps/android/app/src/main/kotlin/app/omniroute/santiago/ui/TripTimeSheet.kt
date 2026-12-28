@@ -190,7 +190,8 @@ private fun LastConnectionAction(model: Planner, day: LocalDate, enabled: Boolea
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 focus.clearFocus()
-                val from = origin ?: model.fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
+                val from =
+                    origin ?: model.fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
                 val evening = Evening.of(day, home = false)
                 if (from == null || evening == null) model.tell("Connections could not be loaded")
                 else pending = NowQuery(from, to, prefs.options(), prefs.lessOutside, evening)

@@ -20,26 +20,38 @@ import org.junit.rules.TemporaryFolder
 class SportsPlanningTest {
     @get:Rule val folder = TemporaryFolder()
     private val sent = mutableListOf<PlanRequest>()
-    private val http = OkHttpClient.Builder().addInterceptor { chain ->
-        val buffer = Buffer()
-        chain.request().body!!.writeTo(buffer)
-        buffer.skip(5)
-        sent += PlanRequest.parseFrom(buffer.readByteArray())
-        throw IOException("synthetic transport")
-    }.build()
+    private val http =
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val buffer = Buffer()
+                chain.request().body!!.writeTo(buffer)
+                buffer.skip(5)
+                sent += PlanRequest.parseFrom(buffer.readByteArray())
+                throw IOException("synthetic transport")
+            }
+            .build()
     private val station = Place.newBuilder().setName("Private alias").setId("st:1").setPos(coord(47.1, 8.2)).build()
     private val draft = SkiDayDraft(LocalDate.now().plusDays(2), LocalTime.NOON, station)
-    private val area = parseArea(Sport.SKI,
-        """{"b":[7,46,8,47],"lifts":[{"n":"Base","c":[[7.1,46.1],[7.1,46.2]]}]}""")!!
+    private val area =
+        parseArea(
+            Sport.SKI,
+            """{"b":[7,46,8,47],"lifts":[{"n":"Base","c":[[7.1,46.1],[7.1,46.2]]}]}""",
+        )!!
 
-    @After fun finish() {
+    @After
+    fun finish() {
         Rules.forTests = null
     }
 
     private suspend fun compare(client: KanteClient, start: SkiDayDraft): DayComparison {
         Rules.forTests = { """{"is":[{"lift":0}]}""" }
-        return compareValleys(null, SkiDayHost(client, PlanOptions.getDefaultInstance(), true, station) {},
-            area, SkiValleys(JSONArray(), JSONArray()), start)
+        return compareValleys(
+            null,
+            SkiDayHost(client, PlanOptions.getDefaultInstance(), true, station) {},
+            area,
+            SkiValleys(JSONArray(), JSONArray()),
+            start,
+        )
     }
 
     @Test
@@ -114,18 +126,30 @@ class SportsPlanningTest {
     private class RecordingSession(val answer: LocalEngine.Answer) : EngineSession {
         val queries = mutableListOf<PlanRequest>()
         private val tasks = ArrayDeque<EngineTask>()
-        override fun front(on: Boolean, now: Long) { tasks += EngineTask.Is(LocalEngine.State.Open) }
+
+        override fun front(on: Boolean, now: Long) {
+            tasks += EngineTask.Is(LocalEngine.State.Open)
+        }
+
         override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
             if (method == "CachedPlan" && alone) queries += PlanRequest.parseFrom(request)
             tasks += EngineTask.Said(id, answer)
         }
+
         override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
+
         override fun again(online: Boolean, now: Long) {}
+
         override fun memoryIsShort(now: Long) {}
+
         override fun prepare(request: ByteArray, wakes: Boolean, now: Long) = error("prepare")
+
         override fun cancel(id: Long, now: Long) {}
+
         override fun room(memory: Boolean, storage: Boolean) {}
+
         override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
+
         override fun free() {}
     }
 }

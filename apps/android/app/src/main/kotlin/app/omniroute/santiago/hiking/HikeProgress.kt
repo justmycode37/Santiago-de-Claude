@@ -50,8 +50,7 @@ internal fun readProgress(answer: JSONObject, now: Long): HikeProgress? {
     if (answer.optBoolean("waiting")) return HikeProgress("Waiting for GPS…")
     if (!answer.has("off")) return null
     val off = "Off the trail".takeIf { answer.getBoolean("off") }
-    val p = answer.optJSONObject("progress")
-        ?: return HikeProgress(off ?: "Walk on a little to see how far is left.")
+    val p = answer.optJSONObject("progress") ?: return HikeProgress(off ?: "Walk on a little to see how far is left.")
     val fraction = p.getDouble("fraction").toFloat()
     val reverse = p.getBoolean("reverse")
     if (p.getBoolean("arrived")) {
@@ -65,8 +64,14 @@ internal fun readProgress(answer: JSONObject, now: Long): HikeProgress? {
         if (Instant.ofEpochSecond(eta.toLong()).atZone(swissZone).toLocalDate() == day) swissTime(eta) else "–"
     }
     return HikeProgress(
-        off, fraction, reverse, p.getDouble("gone"), p.getDouble("left"),
-        climb?.let { ClimbStats(it.getInt("up"), it.getInt("down")) }, minutes, arrival,
+        off,
+        fraction,
+        reverse,
+        p.getDouble("gone"),
+        p.getDouble("left"),
+        climb?.let { ClimbStats(it.getInt("up"), it.getInt("down")) },
+        minutes,
+        arrival,
     )
 }
 
@@ -99,15 +104,16 @@ internal fun hikeProgress(
 ): HikeProgress? {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Build geometry on the worker once, including when the profile arrives after the first fix.
-    val line by remember(index) {
-        lazy {
-            val points = JSONArray()
-            index.points.forEachIndexed { i, p ->
-                points.put(JSONArray().put(p.lon).put(p.lat).put(index.kmAt(i)))
+    val line by
+        remember(index) {
+            lazy {
+                val points = JSONArray()
+                index.points.forEachIndexed { i, p ->
+                    points.put(JSONArray().put(p.lon).put(p.lat).put(index.kmAt(i)))
+                }
+                points
             }
-            points
         }
-    }
     val profile by remember(index, heights) { lazy { hikeProfile(index, heights) } }
     var state by remember(index) { mutableStateOf<JSONObject?>(null) }
     var shown by remember(index) { mutableStateOf<HikeProgress?>(null) }
@@ -116,15 +122,20 @@ internal fun hikeProgress(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             withContext(Dispatchers.Default) {
                 if (!Rules.isThere) return@withContext
-                val query = JSONObject().put("line", line).put("gap", gap).put("speed", speed)
-                    .put("heights", profile)
+                val query = JSONObject().put("line", line).put("gap", gap).put("speed", speed).put("heights", profile)
                 fix?.let {
-                    query.put("fix", JSONObject().put("ll", JSONArray().put(it.point.lon).put(it.point.lat))
-                        .put("acc", it.accuracy.toDouble()).put("t", it.elapsed))
+                    query.put(
+                        "fix",
+                        JSONObject()
+                            .put("ll", JSONArray().put(it.point.lon).put(it.point.lat))
+                            .put("acc", it.accuracy.toDouble())
+                            .put("t", it.elapsed),
+                    )
                 }
                 while (true) {
-                    val answer = Rules.ask("hike", query.put("state", state).put("now", EngineClock.elapsedMs()))
-                        as? JSONObject ?: return@withContext
+                    val answer =
+                        Rules.ask("hike", query.put("state", state).put("now", EngineClock.elapsedMs())) as? JSONObject
+                            ?: return@withContext
                     val progress = readProgress(answer, EngineClock.nowMs())
                     withContext(Dispatchers.Main.immediate) {
                         state = answer.optJSONObject("state")
@@ -147,16 +158,17 @@ internal fun ProgressSummary(progress: HikeProgress) {
         if (progress.left != null) {
             val label = tr(if (progress.reverse) "{1} km from the end" else "{1} km from the start")
             val gone = label.replace("{1}", String.format(Locale.getDefault(), "%.1f", progress.gone))
-            val duration = progress.minutes?.let {
-                val minutes = ((it / 5).roundToInt() * 5).coerceAtLeast(5)
-                val h = minutes / 60
-                val m = minutes % 60
-                when {
-                    h == 0 -> tr("{1} min to go").replace("{1}", m.toString())
-                    m == 0 -> tr("{1} h to go").replace("{1}", h.toString())
-                    else -> tr("{1} h {2} min to go").replace("{1}", h.toString()).replace("{2}", m.toString())
+            val duration =
+                progress.minutes?.let {
+                    val minutes = ((it / 5).roundToInt() * 5).coerceAtLeast(5)
+                    val h = minutes / 60
+                    val m = minutes % 60
+                    when {
+                        h == 0 -> tr("{1} min to go").replace("{1}", m.toString())
+                        m == 0 -> tr("{1} h to go").replace("{1}", h.toString())
+                        else -> tr("{1} h {2} min to go").replace("{1}", h.toString()).replace("{2}", m.toString())
+                    }
                 }
-            }
             Text(listOfNotNull(gone, duration).joinToString(" · "), color = palette.ink2)
         }
     }

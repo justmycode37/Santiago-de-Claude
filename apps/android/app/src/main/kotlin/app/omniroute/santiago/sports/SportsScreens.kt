@@ -202,11 +202,12 @@ internal fun AreasScreen(
             extra = skiAreaMatches(context, c.areas, query)
         }
     }
-    val ranked = remember(c.areas, query, centerLon, centerLat, view, extra) {
-        val matches = rankAreas(c.areas, query, centerLon, centerLat, view)
-        val others = extra.map { RankedArea(it, it.distanceM(centerLon, centerLat), view?.intersects(it) == true) }
-        (matches + others).distinctBy { it.info.id }
-    }
+    val ranked =
+        remember(c.areas, query, centerLon, centerLat, view, extra) {
+            val matches = rankAreas(c.areas, query, centerLon, centerLat, view)
+            val others = extra.map { RankedArea(it, it.distanceM(centerLon, centerLat), view?.intersects(it) == true) }
+            (matches + others).distinctBy { it.info.id }
+        }
     Column(modifier) {
         SportsHeaderBar(
             title = tr(if (bike) "Mountain biking" else "Ski areas"),

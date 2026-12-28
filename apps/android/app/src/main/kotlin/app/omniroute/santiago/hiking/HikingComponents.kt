@@ -694,26 +694,30 @@ internal fun HikeStatsRow(
 ) {
     val placeholder = if (heightsStatus == HeightsStatus.LOADING) "…" else "–"
     val remaining = progress?.left != null
-    val climb = if (remaining) progress?.climb else stats.climb
+    val climb = if (remaining) progress.climb else stats.climb
     val distValue = String.format(Locale.getDefault(), "%.1f km", progress?.left ?: stats.distanceKm)
     val upValue = climb?.let { "${it.up} m" } ?: placeholder
     val downValue = climb?.let { "${it.down} m" } ?: placeholder
-    val timeValue = when {
-        remaining -> progress?.arrival ?: placeholder
-        heightsStatus == HeightsStatus.LOADING -> "…"
-        else -> formatDuration(stats.walkingMinutes)
-    }
+    val timeValue =
+        when {
+            remaining -> progress.arrival ?: placeholder
+            heightsStatus == HeightsStatus.LOADING -> "…"
+            else -> formatDuration(stats.walkingMinutes)
+        }
 
     val loadingWord = tr("Loading…")
     val unavailableWord = tr("Not available")
     val distanceLabel = tr(if (remaining) "Still to go" else "Distance")
     val upLabel = tr(if (remaining) "Still up" else "Up")
     val downLabel = tr(if (remaining) "Still down" else "Down")
-    val timeLabel = tr(when {
-        !remaining -> "Walking time"
-        progress?.reverse == true -> "At the start"
-        else -> "Arrival"
-    })
+    val timeLabel =
+        tr(
+            when {
+                !remaining -> "Walking time"
+                progress.reverse -> "At the start"
+                else -> "Arrival"
+            },
+        )
     val spokenOf = { label: String, value: String ->
         spokenStatLine(label, value, loadingWord, unavailableWord)
     }

@@ -45,7 +45,13 @@ class SheetMemoryTest {
     fun anInferredResortStaysOffLiftRadarOnSelectionAndReturn() {
         val store = SportsStore(null).apply { setLiftStatus(true) }
         val reads = java.util.concurrent.atomic.AtomicInteger()
-        val radar = LiftRadar(JsonFetcher { reads.incrementAndGet(); null })
+        val radar =
+            LiftRadar(
+                JsonFetcher {
+                    reads.incrementAndGet()
+                    null
+                },
+            )
         fun sheet() = SportsController(Sport.SKI, repo, store, scope, radar)
         val c = sheet()
         until("index") { c.indexState == Load.READY }

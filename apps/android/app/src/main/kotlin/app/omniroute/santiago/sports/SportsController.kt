@@ -103,8 +103,10 @@ internal class SportsController(
     // LiftRadar requests name the resort. Don't reveal an area inferred from a private connection.
     var privateArea by mutableStateOf(false)
         private set
+
     private var liftStatusEnabled by mutableStateOf(sport == Sport.SKI && store.liftStatus())
-    val liftStatusOn get() = liftStatusEnabled && !privateArea
+    val liftStatusOn
+        get() = liftStatusEnabled && !privateArea
 
     var status by mutableStateOf<LiftStatus?>(null)
         private set

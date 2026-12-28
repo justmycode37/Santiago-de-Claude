@@ -1964,9 +1964,12 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         modifier = content,
                         language = model.settings.language,
                         initialHikeId = panel.hikeId,
-                        fix = model.fix?.takeIf { it.current }?.let {
-                            app.omniroute.santiago.hiking.HikeFix(it.point, it.accuracy, it.elapsed)
-                        },
+                        fix =
+                            model.fix
+                                ?.takeIf { it.current }
+                                ?.let {
+                                    app.omniroute.santiago.hiking.HikeFix(it.point, it.accuracy, it.elapsed)
+                                },
                         walkKmh = model.settings.prefs.walkKmh,
                         onEndpoints = { start, end ->
                             model.hikePins = if (start != null && end != null) HikePins(start, end) else null

@@ -22,11 +22,16 @@ internal suspend fun KanteClient.sportsAlternative(
     from: PlaceRef,
     to: PlaceRef,
     timeS: Int?,
-) = sportsPlan(
-    PlanRequest.newBuilder().setFrom(from).setTo(to).setOptions(original.options)
-        .apply { timeS?.let { setTime(it) } }.build(),
-    publicTrip,
-)
+) =
+    sportsPlan(
+        PlanRequest.newBuilder()
+            .setFrom(from)
+            .setTo(to)
+            .setOptions(original.options)
+            .apply { timeS?.let { setTime(it) } }
+            .build(),
+        publicTrip,
+    )
 
 /** A valley or top chosen from a private point is private too, even after replacing that endpoint. */
 internal suspend fun KanteClient.sportsPlan(
@@ -44,9 +49,11 @@ internal suspend fun KanteClient.sportsPlan(
 
     return withContext(Dispatchers.Default) {
         val query = if (lessOutside == null) request else choosing(request, lessOutside, shown = shown)
-        val answer = withTimeoutOrNull(8_000) {
-            sides?.local?.takeIf { it.isReady }?.ask("CachedPlan", query.toByteArray(), alone = true)
-        } as? LocalEngine.Answer.Done ?: throw IOException("No cached journey")
+        val answer =
+            withTimeoutOrNull(8_000) {
+                sides?.local?.takeIf { it.isReady }?.ask("CachedPlan", query.toByteArray(), alone = true)
+            }
+                as? LocalEngine.Answer.Done ?: throw IOException("No cached journey")
         val result = PlanResponse.parseFrom(answer.data).held()
         // This overload uses bundled station models without a PlanWalk client.
         if (context == null) result else refineTransfers(context, result, request.options)

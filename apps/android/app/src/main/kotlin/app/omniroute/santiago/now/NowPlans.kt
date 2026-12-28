@@ -43,7 +43,8 @@ internal data class Evening(
     companion object {
         fun of(day: LocalDate, home: Boolean): Evening? {
             val hours = askNow("hours", JSONObject()) ?: return null
-            fun LocalDate.at(key: String) = atTime(LocalTime.parse(hours.getString(key))).atZone(swissZone).toEpochSecond()
+            fun LocalDate.at(key: String) =
+                atTime(LocalTime.parse(hours.getString(key))).atZone(swissZone).toEpochSecond()
             val tomorrow = day.plusDays(1)
             val start = day.at("end")
             val end = tomorrow.at("end")

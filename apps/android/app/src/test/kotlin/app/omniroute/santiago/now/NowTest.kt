@@ -30,7 +30,12 @@ class NowTest {
                 .setFrom(StopCall.newBuilder().setDep(dep).setSeq(1))
                 .setTo(StopCall.newBuilder().setArr(dep + 150).setSeq(2))
                 .setCancelled(cancelled)
-        return Journey.newBuilder().setId(id).setDep(dep).setArr(dep + 150).addLegs(Leg.newBuilder().setRide(leg)).build()
+        return Journey.newBuilder()
+            .setId(id)
+            .setDep(dep)
+            .setArr(dep + 150)
+            .addLegs(Leg.newBuilder().setRide(leg))
+            .build()
     }
 
     @Test
@@ -97,24 +102,26 @@ class NowTest {
         val now = dep - 60
         assertNull(picker.loadCached(null, now))
         var calls = 0
-        val answer = picker.load(now) { method, bytes, alone ->
-            calls++
-            assertEquals("CachedPlan", method)
-            assertTrue(alone)
-            val request = PlanRequest.parseFrom(bytes)
-            assertTrue(request.arriveBy)
-            assertEquals(night.arriveBy, request.time)
-            assertFalse(request.from.hasName())
-            assertFalse(request.to.hasName())
-            LocalEngine.Answer.Done(plan.toByteArray(), false)
-        }
+        val answer =
+            picker.load(now) { method, bytes, alone ->
+                calls++
+                assertEquals("CachedPlan", method)
+                assertTrue(alone)
+                val request = PlanRequest.parseFrom(bytes)
+                assertTrue(request.arriveBy)
+                assertEquals(night.arriveBy, request.time)
+                assertFalse(request.from.hasName())
+                assertFalse(request.to.hasName())
+                LocalEngine.Answer.Done(plan.toByteArray(), false)
+            }
         assertEquals("night", answer?.read(now)?.selected?.journey?.id)
         val automatic = picker.copy(evening = Evening.of(day, home = true))
         assertNull(NowAnswer(automatic, plan, false, 0).read(now)?.selected)
-        val miss = picker.load(now) { _, _, _ ->
-            calls++
-            LocalEngine.Answer.Servers
-        }
+        val miss =
+            picker.load(now) { _, _, _ ->
+                calls++
+                LocalEngine.Answer.Servers
+            }
         assertNull(miss)
         assertEquals(2, calls)
         val none = picker.load(now) { _, _, _ -> LocalEngine.Answer.Refused(5, "no way") }

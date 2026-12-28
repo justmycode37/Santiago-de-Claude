@@ -114,9 +114,11 @@ fun SportsConnections(
     LaunchedEffect(Same(result), request, sport, publicTrip) {
         offer = null
         if (sport == null || origin == null || dest == null) return@LaunchedEffect
-        offer = runCatching {
-            work(context, client, request, result, sport == Sport.BIKE, origin, dest, direct, askedMs, publicTrip)
-        }.getOrNull()
+        offer =
+            runCatching {
+                work(context, client, request, result, sport == Sport.BIKE, origin, dest, direct, askedMs, publicTrip)
+            }
+                .getOrNull()
     }
     // the rows name the first journey you can still get: once a minute (nothing fetched), only while visible
     val lifecycle = LocalLifecycleOwner.current.lifecycle

@@ -9,11 +9,12 @@ import org.junit.Test
 class HikeProgressTest {
     @Test
     fun gpxKeepsTheDistanceOfEachHeightRatherThanItsSampleNumber() {
-        val points = listOf(
-            HikePoint(7.0, 46.0, 500.0),
-            HikePoint(7.0, 46.001, 520.0),
-            HikePoint(7.0, 46.01, 560.0),
-        )
+        val points =
+            listOf(
+                HikePoint(7.0, 46.0, 500.0),
+                HikePoint(7.0, 46.001, 520.0),
+                HikePoint(7.0, 46.01, 560.0),
+            )
         val index = TrailDistanceIndex(points)
         val profile = hikeProfile(index, ownHeights(points))
         assertEquals(index.totalKm / 10, profile.getJSONArray(1).getDouble(0), 0.00001)
@@ -24,10 +25,11 @@ class HikeProgressTest {
 
     @Test
     fun reverseArrivalRoundsUpAndNeverShowsTomorrowAsToday() {
-        val answer = JSONObject(
-            """{"off":false,"progress":{"reverse":true,"fraction":0.2,"gone":8,"left":2,
+        val answer =
+            JSONObject(
+                """{"off":false,"progress":{"reverse":true,"fraction":0.2,"gone":8,"left":2,
                 "arrived":false,"climb":{"up":10,"down":80,"minutes":31}}}""",
-        )
+            )
         val day = Instant.parse("2026-01-10T10:00:00Z").toEpochMilli()
         val late = Instant.parse("2026-01-10T22:50:00Z").toEpochMilli()
         assertEquals("11:35", readProgress(answer, day)?.arrival)

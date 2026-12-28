@@ -78,8 +78,11 @@ private fun ask(key: String, body: JSONObject) = Rules.ask("ski-day", JSONObject
 
 internal fun usualDay(origin: Place?, now: ZonedDateTime = skiNow()): SkiDayDraft? {
     val usual = ask("usual", JSONObject().put("hour", now.hour)) as? JSONObject ?: return null
-    return SkiDayDraft(now.toLocalDate().plusDays(usual.getLong("days")), LocalTime.of(usual.getInt("hour"), 0),
-        origin?.takeIf { it.hasPos() })
+    return SkiDayDraft(
+        now.toLocalDate().plusDays(usual.getLong("days")),
+        LocalTime.of(usual.getInt("hour"), 0),
+        origin?.takeIf { it.hasPos() },
+    )
 }
 
 private fun JSONArray.indicesList() = List(length()) { getInt(it) }
@@ -89,14 +92,32 @@ internal suspend fun skiAreaMatches(context: Context, areas: List<AreaInfo>, tex
     withContext(Dispatchers.Default) {
         if (!Rules.isThere) return@withContext emptyList()
         val stops = if (text.length >= 3) findStops(context, text, limit = 150) else emptyList()
-        val body = JSONObject().put("text", SportsText.fold(text))
-            .put("areas", JSONArray(areas.map { a ->
-                JSONArray().put(a.id).put(SportsText.fold(a.name))
-                    .put(JSONArray().put(a.west).put(a.south).put(a.east).put(a.north))
-            }))
-            .put("stops", JSONArray(stops.filter { it.hasPos() }.map {
-                JSONArray().put(SportsText.fold(it.name)).put(JSONArray().put(it.pos.lon).put(it.pos.lat))
-            }))
+        val body =
+            JSONObject()
+                .put("text", SportsText.fold(text))
+                .put(
+                    "areas",
+                    JSONArray(
+                        areas.map { a ->
+                            JSONArray()
+                                .put(a.id)
+                                .put(SportsText.fold(a.name))
+                                .put(JSONArray().put(a.west).put(a.south).put(a.east).put(a.north))
+                        },
+                    ),
+                )
+                .put(
+                    "stops",
+                    JSONArray(
+                        stops
+                            .filter { it.hasPos() }
+                            .map {
+                                JSONArray()
+                                    .put(SportsText.fold(it.name))
+                                    .put(JSONArray().put(it.pos.lon).put(it.pos.lat))
+                            },
+                    ),
+                )
         val ids = ask("areas", body) as? JSONArray ?: return@withContext emptyList()
         val byId = areas.associateBy { it.id }
         List(ids.length()) { byId.getValue(ids.getString(it)) }
@@ -104,26 +125,43 @@ internal suspend fun skiAreaMatches(context: Context, areas: List<AreaInfo>, tex
 
 internal class SkiValleys(val metadata: JSONArray, val reach: JSONArray)
 
-internal suspend fun measureValleys(context: Context, area: Area): SkiValleys? = withContext(Dispatchers.Default) {
-    val lifts = JSONArray()
-    for (lift in area.lifts) {
-        ensureActive()
-        val line = lift.line
-        val at = coord(line.firstLat, line.firstLon)
-        val stop = nearestStops(context, at, 12).firstOrNull { s ->
-            s.hasPos() && s.modesList.any { it == Mode.MODE_RAIL || it == Mode.MODE_BUS ||
-                it == Mode.MODE_TRAM || it == Mode.MODE_BOAT }
+internal suspend fun measureValleys(context: Context, area: Area): SkiValleys? =
+    withContext(Dispatchers.Default) {
+        val lifts = JSONArray()
+        for (lift in area.lifts) {
+            ensureActive()
+            val line = lift.line
+            val at = coord(line.firstLat, line.firstLon)
+            val stop =
+                nearestStops(context, at, 12).firstOrNull { s ->
+                    s.hasPos() &&
+                        s.modesList.any {
+                            it == Mode.MODE_RAIL || it == Mode.MODE_BUS || it == Mode.MODE_TRAM || it == Mode.MODE_BOAT
+                        }
+                }
+            lifts.put(
+                JSONObject()
+                    .put("name", lift.name)
+                    .put("kind", lift.kind)
+                    .put("joined", lift.joined)
+                    .put("at", JSONArray().put(at.lon).put(at.lat))
+                    .put("length", line.lengthM())
+                    .put("stop", stop?.let { distM(at.lon, at.lat, it.pos.lon, it.pos.lat) })
+                    .put("train", stop?.modesList?.contains(Mode.MODE_RAIL) == true),
+            )
         }
-        lifts.put(JSONObject().put("name", lift.name).put("kind", lift.kind).put("joined", lift.joined)
-            .put("at", JSONArray().put(at.lon).put(at.lat)).put("length", line.lengthM())
-            .put("stop", stop?.let { distM(at.lon, at.lat, it.pos.lon, it.pos.lat) })
-            .put("train", stop?.modesList?.contains(Mode.MODE_RAIL) == true))
+        val feet = ask("feet", JSONObject().put("lifts", lifts)) as? JSONObject ?: return@withContext null
+        val reach =
+            SkiRouter.reach(
+                area,
+                feet.getJSONArray("feet").indicesList(),
+                feet.getJSONArray("retired").indicesList().toSet(),
+            )
+        SkiValleys(
+            lifts,
+            JSONArray(reach.map { JSONObject().put("lift", it.lift).put("km", it.km).put("down", it.down) }),
+        )
     }
-    val feet = ask("feet", JSONObject().put("lifts", lifts)) as? JSONObject ?: return@withContext null
-    val reach = SkiRouter.reach(area, feet.getJSONArray("feet").indicesList(),
-        feet.getJSONArray("retired").indicesList().toSet())
-    SkiValleys(lifts, JSONArray(reach.map { JSONObject().put("lift", it.lift).put("km", it.km).put("down", it.down) }))
-}
 
 internal class DayPlan(
     val from: Place,
@@ -132,21 +170,34 @@ internal class DayPlan(
     val result: PlanResponse,
     val publicTrip: Boolean,
 ) {
-    val trips = result.journeysList.filter { j ->
-        j.legsList.any { it.hasRide() } && !j.cancelled && !j.missed && j.leftOut == null
-    }
+    val trips =
+        result.journeysList.filter { j ->
+            j.legsList.any { it.hasRide() } && !j.cancelled && !j.missed && j.leftOut == null
+        }
     val walk = result.walkOnly.takeIf { result.hasWalkOnly() && it.durationS > 0 }
-    fun times() = JSONArray(trips.map { j ->
-        JSONObject().put("dep", j.dep).put("arr", j.arr).put("changes", j.transfers)
-            .put("ride", j.legsList.first { it.hasRide() }.ride.from.departure ?: j.dep)
-    })
+
+    fun times() =
+        JSONArray(
+            trips.map { j ->
+                JSONObject()
+                    .put("dep", j.dep)
+                    .put("arr", j.arr)
+                    .put("changes", j.transfers)
+                    .put("ride", j.legsList.first { it.hasRide() }.ride.from.departure ?: j.dep)
+            },
+        )
 
     fun open(j: Journey) = SkiDayJourney(from, to, request, result, j, publicTrip)
 }
 
 private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean) =
-    PlanRequest.newBuilder().setFrom(from.asOriginRef()).setTo(to.asRef()).setOptions(options)
-        .setTime(time).setArriveBy(arrive).build()
+    PlanRequest.newBuilder()
+        .setFrom(from.asOriginRef())
+        .setTo(to.asRef())
+        .setOptions(options)
+        .setTime(time)
+        .setArriveBy(arrive)
+        .build()
 
 internal class DayComparison(
     val plans: Map<Int, DayPlan>,
@@ -167,32 +218,46 @@ internal suspend fun compareValleys(
 ): DayComparison = coroutineScope {
     val from = requireNotNull(draft.from)
     val p = from.pos
-    val choices = ask("valleys", JSONObject().put("lifts", valleys.metadata).put("reach", valleys.reach)
-        .put("start", JSONArray().put(p.lon).put(p.lat))) as JSONArray
+    val choices =
+        ask(
+            "valleys",
+            JSONObject()
+                .put("lifts", valleys.metadata)
+                .put("reach", valleys.reach)
+                .put("start", JSONArray().put(p.lon).put(p.lat)),
+        )
+            as JSONArray
     val now = EngineClock.nowS()
-    val deadline = if (draft.soonest) draft.day.plusDays(1).atHour(0)
+    val deadline =
+        if (draft.soonest) draft.day.plusDays(1).atHour(0)
         else draft.day.atTime(draft.time).atZone(ZURICH).toEpochSecond().toInt()
     val gate = Semaphore(2)
-    val answers = List(choices.length()) { i ->
-        val candidate = choices.getJSONObject(i)
-        async {
-            gate.withPermit {
-                if (deadline <= now) return@withPermit null
-                val id = candidate.getInt("lift")
-                val lift = area.lifts[id]
-                val to = coordinatePlace(coord(lift.line.firstLat, lift.line.firstLon),
-                    lift.name.ifBlank { SportsText.liftKind(lift.kind) })
-                val request = host.request(from, to, if (draft.soonest) now else deadline, !draft.soonest)
-                try {
-                    val result = host.client.sportsPlan(request, draft.publicTrip, host.lessOutside, context = context)
-                    id to DayPlan(from, to, request, result, draft.publicTrip)
-                } catch (_: IOException) {
-                    ensureActive()
-                    null
+    val answers =
+        List(choices.length()) { i ->
+                val candidate = choices.getJSONObject(i)
+                async {
+                    gate.withPermit {
+                        if (deadline <= now) return@withPermit null
+                        val id = candidate.getInt("lift")
+                        val lift = area.lifts[id]
+                        val to =
+                            coordinatePlace(
+                                coord(lift.line.firstLat, lift.line.firstLon),
+                                lift.name.ifBlank { SportsText.liftKind(lift.kind) },
+                            )
+                        val request = host.request(from, to, if (draft.soonest) now else deadline, !draft.soonest)
+                        try {
+                            val result =
+                                host.client.sportsPlan(request, draft.publicTrip, host.lessOutside, context = context)
+                            id to DayPlan(from, to, request, result, draft.publicTrip)
+                        } catch (_: IOException) {
+                            ensureActive()
+                            null
+                        }
+                    }
                 }
             }
-        }
-    }.awaitAll()
+            .awaitAll()
     val plans = answers.filterNotNull().toMap()
     val offers = JSONArray()
     for (i in 0 until choices.length()) {
@@ -200,9 +265,14 @@ internal suspend fun compareValleys(
         val plan = plans[v.getInt("lift")] ?: continue
         offers.put(v.put("trips", plan.times()).put("walk", plan.walk?.durationS))
     }
-    val body = JSONObject().put("lifts", valleys.metadata).put("offers", offers)
-        .put("from", maxOf(now, draft.day.atHour(3))).put("by", deadline)
-        .put("longest", (host.options.maxWalkMin * 60).toInt()).put("soonest", draft.soonest)
+    val body =
+        JSONObject()
+            .put("lifts", valleys.metadata)
+            .put("offers", offers)
+            .put("from", maxOf(now, draft.day.atHour(3)))
+            .put("by", deadline)
+            .put("longest", (host.options.maxWalkMin * 60).toInt())
+            .put("soonest", draft.soonest)
     DayComparison(plans, body, deadline > now && plans.size < choices.length(), choices.length() == 0)
 }
 
@@ -223,7 +293,8 @@ internal fun LiftStatus.today(day: LocalDate, now: ZonedDateTime): List<Boolean?
         at?.takeIf { day == now.toLocalDate() && it.toLocalDate() == day && !it.isAfter(now) }
             ?.let { it.hour * 60 + it.minute }
     }
-    val states = ask("reports", JSONObject().put("open", JSONArray(open)).put("minutes", JSONArray(minutes))) as JSONArray
+    val states =
+        ask("reports", JSONObject().put("open", JSONArray(open)).put("minutes", JSONArray(minutes))) as JSONArray
     return List(states.length()) { if (states.isNull(it)) null else states.getBoolean(it) }
 }
 
@@ -236,8 +307,15 @@ internal fun DayComparison.rank(open: List<Boolean?>): List<DayChoice> {
         val plan = plans.getValue(lift)
         val walk = v.isNull("index")
         val j = if (walk) requireNotNull(plan.walk) else plan.trips[v.getInt("index")]
-        DayChoice(lift, v.getDouble("km"), plan.open(j), v.getInt("dep"),
-            if (walk) v.getInt("arr") else j.shownArr, walk, v.getBoolean("shut"))
+        DayChoice(
+            lift,
+            v.getDouble("km"),
+            plan.open(j),
+            v.getInt("dep"),
+            if (walk) v.getInt("arr") else j.shownArr,
+            walk,
+            v.getBoolean("shut"),
+        )
     }
 }
 
@@ -249,10 +327,14 @@ internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate
     val next = day.plusDays(1)
     val request = host.request(from, to, next.atHour(5), true)
     val publicTrip = choice.trip.publicTrip
-    suspend fun load(prior: PlanResponse?) = host.client.sportsPlan(
-        if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
-        publicTrip, host.lessOutside, prior?.choice, context,
-    )
+    suspend fun load(prior: PlanResponse?) =
+        host.client.sportsPlan(
+            if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
+            publicTrip,
+            host.lessOutside,
+            prior?.choice,
+            context,
+        )
     var result = load(null)
     val query = JSONObject().put("from", day.atHour(4)).put("until", next.atHour(4)).put("after", choice.arrive)
     var page = 0

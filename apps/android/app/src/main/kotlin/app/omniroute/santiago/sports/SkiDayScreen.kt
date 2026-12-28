@@ -63,9 +63,10 @@ internal fun SkiDayScreen(
 
     // Selecting another result or asking about lifts doesn't repeat the journey queries.
     val query = draft.copy(selected = null, checkLifts = false)
-    var comparison by remember(valleys, query, host.options, host.lessOutside, retry) {
-        mutableStateOf<DayComparison?>(null)
-    }
+    var comparison by
+        remember(valleys, query, host.options, host.lessOutside, retry) {
+            mutableStateOf<DayComparison?>(null)
+        }
     LaunchedEffect(valleys, query, host.options, host.lessOutside, retry) {
         val measured = valleys ?: return@LaunchedEffect
         if (query.from == null || measured.reach.length() == 0) return@LaunchedEffect
@@ -110,7 +111,8 @@ internal fun SkiDayScreen(
             DayTime(draft) { c.skiDay = it }
             HorizontalDivider(color = palette.hair)
             when {
-                valleys?.reach?.length() == 0 || comparison?.noValley == true -> Text(tr("No valley station is known here."))
+                valleys?.reach?.length() == 0 || comparison?.noValley == true ->
+                    Text(tr("No valley station is known here."))
                 comparison == null -> Text(tr("Comparing the valley stations…"))
                 chosen == null -> {
                     if (comparison?.partial == true) {
@@ -128,8 +130,10 @@ internal fun SkiDayScreen(
                     }
                 }
                 else -> {
-                    Text(tr(if (chosen == choices.first()) "Best station to go to" else "Go to"),
-                        color = palette.barSecondary)
+                    Text(
+                        tr(if (chosen == choices.first()) "Best station to go to" else "Go to"),
+                        color = palette.barSecondary,
+                    )
                     StationSummary(chosen, reports)
                     SportsActionPill(
                         label = tr("Show the journey"),
@@ -138,7 +142,8 @@ internal fun SkiDayScreen(
                         primary = true,
                     )
                     HomeRow(host, draft.day, chosen)
-                    if (comparison?.partial == true) Text(tr("Not every station could be compared."), color = palette.warn)
+                    if (comparison?.partial == true)
+                        Text(tr("Not every station could be compared."), color = palette.warn)
                 }
             }
             HorizontalDivider(color = palette.hair)
@@ -177,14 +182,15 @@ private fun DayStart(nearby: Coord?, choose: (Place) -> Unit) {
     val near = remember(nearby != null) { nearby }
     var stops by remember(query, near) { mutableStateOf<List<Place>?>(null) }
     LaunchedEffect(query, near) {
-        stops = when {
-            query.isNotBlank() -> {
-                delay(180)
-                findStops(context, query.trim(), near)
+        stops =
+            when {
+                query.isNotBlank() -> {
+                    delay(180)
+                    findStops(context, query.trim(), near)
+                }
+                near != null -> nearestStops(context, near)
+                else -> emptyList()
             }
-            near != null -> nearestStops(context, near)
-            else -> emptyList()
-        }
     }
     Text(tr("Enter where you start from."))
     SearchField(value = query, onChange = { query = it }, placeholder = tr("Where from?"))
@@ -203,18 +209,38 @@ private fun DayTime(draft: SkiDayDraft, update: (SkiDayDraft) -> Unit) {
     val day = draft.day
     val time = draft.time
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = {
-            dialog = DatePickerDialog(context, { _, y, m, d ->
-                update(draft.copy(day = LocalDate.of(y, m + 1, d), selected = null, soonest = false))
-            }, day.year, day.monthValue - 1, day.dayOfMonth).also { it.show() }
-        }) {
+        TextButton(
+            onClick = {
+                dialog =
+                    DatePickerDialog(
+                            context,
+                            { _, y, m, d ->
+                                update(draft.copy(day = LocalDate.of(y, m + 1, d), selected = null, soonest = false))
+                            },
+                            day.year,
+                            day.monthValue - 1,
+                            day.dayOfMonth,
+                        )
+                        .also { it.show() }
+            },
+        ) {
             Text(tr("Day") + " · " + day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
         }
-        TextButton(onClick = {
-            dialog = TimePickerDialog(context, { _, h, m ->
-                update(draft.copy(time = LocalTime.of(h, m), selected = null, soonest = false))
-            }, time.hour, time.minute, true).also { it.show() }
-        }) {
+        TextButton(
+            onClick = {
+                dialog =
+                    TimePickerDialog(
+                            context,
+                            { _, h, m ->
+                                update(draft.copy(time = LocalTime.of(h, m), selected = null, soonest = false))
+                            },
+                            time.hour,
+                            time.minute,
+                            true,
+                        )
+                        .also { it.show() }
+            },
+        ) {
             Text(if (draft.soonest) tr("Plan from now") else tr("At the lift by") + " · " + time)
         }
     }
@@ -223,20 +249,29 @@ private fun DayTime(draft: SkiDayDraft, update: (SkiDayDraft) -> Unit) {
 @Composable
 private fun StationSummary(choice: DayChoice, reports: LiftStatus?) {
     val changes = choice.trip.journey.transfers
-    val template = when {
-        choice.walk -> "Leave {1} · at the lift {2} · on foot"
-        changes == 0 -> "Leave {1} · at the lift {2} · direct"
-        changes == 1 -> "Leave {1} · at the lift {2} · {3} change"
-        else -> "Leave {1} · at the lift {2} · {3} changes"
-    }
-    Text(choice.trip.to.name + " · " + SportsText.distance(choice.km * 1000) + " " + tr("of runs"),
-        fontWeight = FontWeight.SemiBold)
-    Text(tr(template).replace("{1}", swissTime(choice.leave)).replace("{2}", swissTime(choice.arrive))
-        .replace("{3}", changes.toString()))
+    val template =
+        when {
+            choice.walk -> "Leave {1} · at the lift {2} · on foot"
+            changes == 0 -> "Leave {1} · at the lift {2} · direct"
+            changes == 1 -> "Leave {1} · at the lift {2} · {3} change"
+            else -> "Leave {1} · at the lift {2} · {3} changes"
+        }
+    Text(
+        choice.trip.to.name + " · " + SportsText.distance(choice.km * 1000) + " " + tr("of runs"),
+        fontWeight = FontWeight.SemiBold,
+    )
+    Text(
+        tr(template)
+            .replace("{1}", swissTime(choice.leave))
+            .replace("{2}", swissTime(choice.arrive))
+            .replace("{3}", changes.toString()),
+    )
     if (choice.shut) {
         val time = parseInstant(reports?.reports?.getOrNull(choice.lift))
-        Text(tr("Closed as of {1}.").replace("{1}", swissTime(time?.let { (it / 1000).toInt() })),
-            color = rememberSportsPalette().warn)
+        Text(
+            tr("Closed as of {1}.").replace("{1}", swissTime(time?.let { (it / 1000).toInt() })),
+            color = rememberSportsPalette().warn,
+        )
     }
 }
 
@@ -256,11 +291,15 @@ private fun HomeRow(host: SkiDayHost, day: LocalDate, choice: DayChoice) {
     }
     val last = home?.last
     when {
-        failed -> TextButton(onClick = { retry++ }) { Text(tr("Could not be looked up right now.") + " · " + tr("Try again")) }
+        failed ->
+            TextButton(onClick = { retry++ }) {
+                Text(tr("Could not be looked up right now.") + " · " + tr("Try again"))
+            }
         home == null -> Text(tr("Last way home") + " · " + tr("Looking it up…"))
-        last != null -> TextButton(onClick = { host.open(last) }) {
-            Text(tr("Last way home: leave {1}").replace("{1}", swissTime(last.journey.dep)))
-        }
+        last != null ->
+            TextButton(onClick = { host.open(last) }) {
+                Text(tr("Last way home: leave {1}").replace("{1}", swissTime(last.journey.dep)))
+            }
         home?.walk == true -> Text(tr("You can walk home."))
         else -> Text(tr("Last way home") + " · " + tr("None found that evening."))
     }
@@ -270,14 +309,20 @@ private fun HomeRow(host: SkiDayHost, day: LocalDate, choice: DayChoice) {
 private fun LiftReports(area: Area, open: List<Boolean?>, reports: LiftStatus?) {
     var expanded by remember(area) { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) {
-        Text(tr("{1} of {2} lifts open today").replace("{1}", open.count { it == true }.toString())
-            .replace("{2}", open.count { it != null }.toString()))
+        Text(
+            tr("{1} of {2} lifts open today")
+                .replace("{1}", open.count { it == true }.toString())
+                .replace("{2}", open.count { it != null }.toString()),
+        )
     }
     if (expanded) {
         for (state in listOf(true, false)) {
-            val names = open.indices.filter { open[it] == state }.map { i ->
-                area.lifts[i].let { it.name.ifBlank { tr(SportsText.liftKind(it.kind)) } }
-            }
+            val names =
+                open.indices
+                    .filter { open[it] == state }
+                    .map { i ->
+                        area.lifts[i].let { it.name.ifBlank { tr(SportsText.liftKind(it.kind)) } }
+                    }
             if (names.isNotEmpty()) Text(tr(if (state) "Open:" else "Closed:") + " " + names.joinToString(", "))
         }
     }
