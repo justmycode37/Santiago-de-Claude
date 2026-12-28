@@ -110,7 +110,9 @@ import Testing
                 dot = LiveGeo.offset(p, east: 14 * cos(a), north: 14 * sin(a))
                 if n % 10 == 0 { had = km + 0.4 * sin(Double(n) / 50); lead.go(to: Progress(step: 0, km: had), now: Double(n)) }
                 worst = max(worst, abs(try #require(lead.at(Double(n))).km - km))
-                #expect(abs(try #require(lead.spot(dot!, now: Double(n), within: 60)).km - km) < 0.1)
+                // (at the very bend of a hairpin both its sides are within what the fix is off, up to some 110 m of way apart: either is where the dot is. Another time round is more than 300 m)
+                let spot = try #require(lead.spot(dot!, now: Double(n), within: 60)), off = abs(spot.km - km)
+                #expect(off < 0.03 || off < 0.15 && spot.metres < 14, "\(name): \(off) km off, \(spot.metres) m beside")
                 // (how it is for whoever takes the nearest within 3 km of where the journey has them)
                 let other = stride(from: max(0, had - 3), to: min(line.lengthKm, had + 3), by: 0.005).filter { abs($0 - km) > 0.3 }.compactMap { k in line.point(atKm: k).map { LiveGeo.distM($0, dot!) } }.min() ?? 99
                 if other < 60 { close += 1 }
