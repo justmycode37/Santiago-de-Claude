@@ -1146,6 +1146,15 @@ final class LiveSessionTests: XCTestCase {
     /// Another platform, and the way there; then no network, and the app is opened again twice: platform, way and alarm are as they were, and the
     /// station is asked for the way to the new platform.
     func testAMovedPlatformStaysAfterTheAppWasEnded() async throws {
+        // (where the walk begins: from the simulator's own place, inside the station, the way would be another one)
+        let street = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
+        app.location.pretend(CLLocation(
+            coordinate: street,
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: AppClock.now
+        ))
         var said = try await startToBern(models: Rides(), ways: { _ in [:] })
         said.calls[1].arr += 600
         for i in 0 ... 1 { said.calls[i].live = true }
@@ -1160,7 +1169,7 @@ final class LiveSessionTests: XCTestCase {
         await until("it is kept so") { KeptTrip(defaults)?.plan?.timeline(to: "Zug")?.steps[0].walkS == 333 }
         for _ in 1 ... 2 {
             var platforms: [String?] = []
-            openAgain { self.restart(
+            openAgain(here: street) { self.restart(
                 ways: { asks in platforms += asks.map(\.to.ref); return [:] },
                 online: { false },
                 isDown: true
