@@ -137,7 +137,7 @@ the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `d
 
 ## Mixed capacity on loopback
 
-With a local Kante server on `127.0.0.1`, run one rate at a time from the repository root. Keep the seed and
+With a separate Kante server on `127.0.0.1` without live feeds, run one rate at a time from the repository root. Keep the seed and
 duration fixed as you raise the rate (up to 1,000 requests/s for 60 seconds, in multiples of 20 total requests).
 
 ```bash
@@ -150,3 +150,10 @@ usable plan. After five seconds of the same mix, the script measures 10% Plan, 4
 JSON reports setup and warm-up separately. Each measured p95 includes errors and starts at the scheduled time.
 Dispatch lag includes waiting for a worker. Deadlines include gRPC deadlines, socket timeouts and any request
 taking at least five seconds, including those already expired before dispatch. Error and deadline counts can overlap.
+
+Start at 20 requests/s for 60 seconds, one request per address every five seconds on average. Aim for fewer
+than 1% errors and a p95 below two seconds for Plan and half a second for the other methods. Increase the rate
+only if the driver keeps up. Compare `sent` with `count` and check dispatch lag before attributing delays to the server.
+For each successful Plan the driver subtracts the engine's reported planning time from the elapsed time after
+dispatch. The p95 of that difference (`outside_plan_p95_ms`) includes queueing, transport and any parallel
+work that outlasted the main plan. Record the feed, server build, CPU allocation and plan slots with each run.

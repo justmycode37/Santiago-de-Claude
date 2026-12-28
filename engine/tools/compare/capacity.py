@@ -81,6 +81,8 @@ def hold(journey):
 
 
 def fixtures(meta, rng):
+    if meta.realtime.enabled:
+        sys.exit('Use a separate local engine without live feeds')
     # Preserve the Thursday sample, moving by whole weeks for newer timetables.
     original = date(2026, 12, 10)
     start, end = date.fromisoformat(meta.valid_from), date.fromisoformat(meta.valid_to)
@@ -125,18 +127,25 @@ def fixtures(meta, rng):
                 break
         if len(requests[method]) < 16:
             sys.exit(f'Too few valid {method} fixtures on {day} ({setup})')
-    return requests, {'day': str(day), 'calls': setup, 'usable': {k: len(v) for k, v in requests.items()}}
+    return requests, {
+        'feed': meta.feed_version,
+        'day': str(day),
+        'calls': setup,
+        'usable': {k: len(v) for k, v in requests.items()},
+    }
 
 
 def measure(method, request, index, due):
     lag = perf_counter() - due
-    error = None
+    error = plan_ms = None
     try:
         if lag >= DEADLINE:
             raise KanteError('EXPIRED_BEFORE_SEND')
         result = ask(method, request, index)
-        if method == 'Plan' and not result.journeys:
-            raise KanteError('EMPTY_PLAN')
+        if method == 'Plan':
+            if not result.journeys:
+                raise KanteError('EMPTY_PLAN')
+            plan_ms = result.took_ms
         if method == 'Departures' and not result.departures:
             raise KanteError('EMPTY_BOARD')
         if method == 'Refresh':
@@ -154,21 +163,27 @@ def measure(method, request, index, due):
         error = e.code
     except DecodeError:
         error = 'DECODE_ERROR'
-    return perf_counter() - due, lag, error
+    return perf_counter() - due, lag, error, plan_ms
 
 
 def summary(rows):
     def p95(values):
-        return round(1000 * sorted(values)[ceil(0.95 * len(rows)) - 1], 2)
+        ordered = sorted(values)
+        return round(ordered[ceil(0.95 * len(ordered)) - 1], 2)
 
-    errors = Counter(code for _, _, code in rows if code)
+    errors = Counter(code for _, _, code, _ in rows if code)
+    plans = [ms for _, _, _, ms in rows if ms is not None]
+    # Pair by request. Subtracting two percentiles would compare different plans.
+    outside = [(t - lag) * 1000 - ms for t, lag, _, ms in rows if ms is not None]
     return {
         'count': len(rows),
-        'p95_ms': p95(t for t, _, _ in rows),
-        'dispatch_p95_ms': p95(lag for _, lag, _ in rows),
+        'sent': len(rows) - errors['EXPIRED_BEFORE_SEND'],
+        'p95_ms': p95(t * 1000 for t, _, _, _ in rows),
+        'dispatch_p95_ms': p95(lag * 1000 for _, lag, _, _ in rows),
+        **({'plan_took_p95_ms': p95(plans), 'outside_plan_p95_ms': p95(outside)} if plans else {}),
         'errors': sum(errors.values()),
         'codes': errors,
-        'deadlines': sum(t >= DEADLINE or code in ('TimeoutError', 'DEADLINE_EXCEEDED') for t, _, code in rows),
+        'deadlines': sum(t >= DEADLINE or code in ('TimeoutError', 'DEADLINE_EXCEEDED') for t, _, code, _ in rows),
     }
 
 
