@@ -63,4 +63,32 @@ node apps/android/tools/engine-answers.mjs https://my-engine.example:8480 100
 asks both the same and says where the answers differ, how long they took and how much memory. `adb shell setprop log.tag.Engine DEBUG` and a new start
 of the app: `adb logcat -s Engine` then says who answered what.
 
-RESULTS
+### Measured
+
+28 December 2026, **only on a simulated phone** (Android 16, x86_64, 4 GB, on a PC), with our own server. How fast a real phone is, and what it does to
+its battery and memory, is not known; the library for `arm64-v8a` has been built but never run.
+
+Three runs of random questions, on that day with its live data and on days after it: **263 of 264 answers are the same**. The other one arrives 13 s
+later, as the app's live data may be 25 s older. 13 trips were left to the server as too large, 9 questions not compared because the live data changed in
+between.
+
+| Median (90 % below) | App | Server |
+|---|---|---|
+| Trip | 360 to 560 ms (690 to 1220) | 70 to 110 ms (210 to 640) |
+| Way on foot | 43 to 99 ms (110 to 250) | 46 to 49 ms |
+| Departures | 3 to 13 ms (10 to 23) | 46 to 51 ms |
+| Address of a place | 7 to 69 ms (28 to 160) | 45 to 46 ms |
+| What is within reach | 71 to 79 ms (82 to 205) | 46 to 50 ms |
+
+| Memory of the app (without a map on the screen) | |
+|---|---|
+| Before | 252 to 255 MB |
+| Open | 42 to 53 MB more |
+| While it works out a question | 480 to 484 MB, 90 % below 528 MB, at most 583 MB |
+| 5 s after the last question | 382 to 425 MB |
+| Closed | 264 to 272 MB |
+
+It opens in 0.5 s the first time after it was installed or updated, then in 0.1 s.
+
+Without a connection it plans where it has the parts of the map already. A trip to a new place, or an earlier one on another line, needs a file that is not
+there, and the app says that the planner cannot be reached.
