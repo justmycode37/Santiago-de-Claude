@@ -50,11 +50,13 @@ const now = new Set(list().filter((f) => !f.startsWith('archive/')));
 const lost = [...goal].filter((f) => !now.has(f)), extra = [...now].filter((f) => !goal.has(f));
 if (lost.length || extra.length) throw new Error(`the moves are not the table's: ${[...lost, ...extra].slice(0, 5)}`);
 say(`${steps.length} moves, ${plan.filter(([f, t]) => t && t !== f).length} files in a new place`);
-const attributes = fs.readFileSync(at('.gitattributes'), 'utf8');
-commit('New folder layout, 1 of 4: the moves alone', `Every file in its new place, nothing inside any of them changed, so that git follows the history across the move (git log --follow, git blame).\nMade by layout/move.mjs from ${start.slice(0, 9)}; this commit alone does not build: the paths follow in the next one.`);
+// (what git has to do with a file's line ends goes with the file: without it the moved files would count as changed on Windows)
+const rw = rewriter(old), attributes = fs.readFileSync(at('.gitattributes'), 'utf8');
+fs.writeFileSync(at('.gitattributes'), rw.text('.gitattributes', attributes));
+commit('New folder layout, 1 of 4: the moves alone', `Every file in its new place, nothing inside any of them changed (but the paths in .gitattributes, which says what git does with their line ends), so that git follows the history across the move (git log --follow, git blame).\nMade by layout/move.mjs from ${start.slice(0, 9)}; this commit alone does not build: the paths follow in the next one.`);
 
 // ---- 2. the paths ----
-const rw = rewriter(old), changed = new Set(), notes = [];
+const changed = new Set(), notes = [];
 const TEXT = /\.(mts|cts|ts|js|mjs|json|py|sh|md|yml|yaml|html|css|swift|kt|kts|java|gradle|properties|rs|toml|proto|xml|ps1|service|timer|webmanifest|pro|txt|metal|h|cpp|sql)$|(^|\/)(\.gitignore|\.gitattributes|CMakeLists\.txt)$/;
 /** Changes a file's text, with the line ends it has. */
 const edit = (t, change) => {
@@ -63,7 +65,7 @@ const edit = (t, change) => {
   const crlf = raw.includes('\r\n'), was = crlf ? raw.replaceAll('\r\n', '\n') : raw, is = change(was);
   if (is !== was) { fs.writeFileSync(at(t), crlf ? is.replaceAll('\n', '\r\n') : is); changed.add(t); }
 };
-for (const [f, t] of plan) if (t && TEXT.test(f) && !isGenerated(t)) edit(t, (s) => rw.text(f, s, (a, b) => notes.push(`${t}\t${a}\t${b}`)));
+for (const [f, t] of plan) if (t && t !== '.gitattributes' && TEXT.test(f) && !isGenerated(t)) edit(t, (s) => rw.text(f, s, (a, b) => notes.push(`${t}\t${a}\t${b}`)));
 if (practice) { // (for keep.mjs: what the rules alone make)
   git('add', '-A');
   git('update-ref', 'refs/layout/rules', git('commit-tree', git('write-tree').trim(), '-m', 'rules').trim());

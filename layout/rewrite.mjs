@@ -87,6 +87,8 @@ export function rewriter(files, archiveUrl = ARCHIVE) {
       }
       return all_;
     });
+    // npm ci --prefix android, working-directory: android, cd ios
+    body = body.replace(/((?:--prefix|working-directory:|\bcd) )(android-web|android|ios|kante\/proto|kante)(?=[\s`;&)]|$)/gm, (all_, head, d) => { const now = where(d + '/').replace(/\/$/, ''); note(d, now); return head + now; });
     return body.replace(TOKEN, (whole, dots, rest, at) => {
       const tail = /[.\-,]+$/.exec(rest)?.[0] ?? '', h = rest.slice(0, rest.length - tail.length), before = body.slice(Math.max(0, at - 60), at);
       if (!h || h === '.') return whole;
