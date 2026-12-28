@@ -8,6 +8,10 @@ import XCTest
 /// with the photos (`node tools/scan-ocr-bench/bench.mts --fetch`), on the Mac:
 ///   SIGN_PHOTOS=tools/cache/scan-ocr-bench/images apps/ios/scripts/test-logic.sh -c release -Xswiftc -enable-testing --filter SignBenchTests
 final class SignBenchTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private struct Bench: Decodable { let photos: [Photo] }
     private struct Photo: Decodable { let id: String, uic: String, gps: [Double], region: String, sign: String }
 
@@ -37,10 +41,11 @@ final class SignBenchTests: XCTestCase {
             func isRight(_ u: Int) -> Bool {
                 guard let s = pack.stop(uic: u) else { return false }
                 func key(_ n: String) -> String {
-                    SignText.norm(n).replacing(" ", with: "")
+                    n.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                        .filter { $0.isLetter || $0.isNumber }
                 }
                 return u == uic ||
-                    ((key(SignText.shortName(s.name)) == key(SignText.shortName(truth.name)) || key(s.name) ==
+                    ((key(StopName.short(s.name)) == key(StopName.short(truth.name)) || key(s.name) ==
                             key(truth.name))
                         && s.edges.contains { a in truth.edges.contains { GuidanceMath.distance(
                             a.coordinate,

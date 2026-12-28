@@ -5,6 +5,10 @@ import XCTest
 /// Scripted replays through VehicleSession, the cases of the web app's tools/test_artrack.mts: after every event, what
 /// each vehicle on screen must show (nothing, its display text, green or red), and no green or red anywhere else.
 final class VehicleTrackerTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let sd = "2026-11-24"
 
     private static func entry(
