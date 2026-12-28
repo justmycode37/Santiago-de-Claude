@@ -3,7 +3,7 @@
 //! At most a few hundred points per slab here. Fail on a stuck ring instead of filling holes.
 pub type Point = [f64; 2];
 
-fn turn([x, y]: Point, [u, v]: Point, [a, b]: Point) -> f64 {
+pub(super) fn turn([x, y]: Point, [u, v]: Point, [a, b]: Point) -> f64 {
     (u - x) * (b - v) - (v - y) * (a - u)
 }
 
@@ -16,7 +16,7 @@ fn neighbours(r: &[Point], i: usize) -> [Point; 3] {
 }
 
 // Join at the visible corner immediately to the left of the hole.
-fn bridge(r: &[Point], h: Point) -> usize {
+pub(super) fn bridge(r: &[Point], h: Point) -> usize {
     let [x, y] = h;
     let mut left = f64::NEG_INFINITY;
     let mut hit = None;
@@ -57,7 +57,7 @@ fn bridge(r: &[Point], h: Point) -> usize {
     best
 }
 
-fn ear(r: &[Point], i: usize) -> bool {
+pub(super) fn ear(r: &[Point], i: usize, skip_twins: bool) -> bool {
     let [a, b, c] = neighbours(r, i);
     if turn(a, b, c) <= 0. {
         return false;
@@ -69,6 +69,9 @@ fn ear(r: &[Point], i: usize) -> bool {
     for offset in 2..r.len() - 1 {
         let j = (i + offset) % r.len();
         let [x, y] = r[j];
+        if skip_twins && [a, b, c].contains(&r[j]) {
+            continue;
+        }
         if x >= min_x && x <= max_x && y >= min_y && y <= max_y && inside(r[j], a, b, c) {
             let [u, v, w] = neighbours(r, j);
             if turn(u, v, w) <= 0. {
@@ -103,7 +106,7 @@ pub fn caps(rings: &[Vec<Point>]) -> Vec<[Point; 3]> {
     let mut faces = Vec::with_capacity(r.len() - 2);
     while r.len() > 2 {
         let end = i;
-        while !ear(&r, i) {
+        while !ear(&r, i, false) {
             i = (i + 1) % r.len();
             assert_ne!(i, end, "could not triangulate Bern polygon");
         }
