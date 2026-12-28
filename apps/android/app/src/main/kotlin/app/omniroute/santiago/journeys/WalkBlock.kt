@@ -361,12 +361,7 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
     val slack = change.spare
     val estimate = change.walks.any { it.walk.approximate }
     val short = transferMarginS > 0 && slack in 0 until transferMarginS
-    val level =
-        when {
-            change.missed -> SpareLevel.MISSED
-            slack < 120 || short -> SpareLevel.TIGHT
-            else -> SpareLevel.OK
-        }
+    val level = change.level(transferMarginS)
     val primary =
         when {
             // (it still fits the engine's own walk: only ours takes some seconds longer)
@@ -578,8 +573,8 @@ internal fun WalkBlock(
         // Where to, and how much time there is by the way it was; not how to go there.
         TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
             Text(text = title, color = kj.ink, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-            if (change != null && change.gap < 0) {
-                KjSpareChip(tr("Missed"), SpareLevel.MISSED)
+            if (change?.missed == true) {
+                KjSpareChip(tr("Missed connection"), SpareLevel.MISSED)
             } else if (change != null) {
                 val spare = rememberTransferSpare(change, transferMarginS)
                 KjSpareChip(spare.primary, spare.level, secondary = spare.secondary)
@@ -962,8 +957,8 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         } else if (subMeta.isNotBlank()) {
             Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
         }
-        if (change.gap < 0 && change.missingPath) {
-            KjSpareChip(tr("Missed"), SpareLevel.MISSED)
+        if (change.missed && change.missingPath) {
+            KjSpareChip(tr("Missed connection"), SpareLevel.MISSED)
         }
         if (spareUi != null && !spareUi.easy) {
             KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)

@@ -25,10 +25,10 @@ internal val SaidChange?.stands: Boolean
 
 /**
  * How late its first ride leaves (below 0: early), where the engine holds it worth a word in a list or at the top, else
- * 0. Null: no live time is known.
+ * 0. Null: no live time is known, or nothing is said yet.
  */
 internal fun Journey.startDelay(): Int? =
-    legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.let { said.lateMin }
+    if (hasSaid()) legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.let { said.lateMin } else null
 
 /** [said] of it now. */
 internal fun Journey.saying(said: JourneySaid): Journey =

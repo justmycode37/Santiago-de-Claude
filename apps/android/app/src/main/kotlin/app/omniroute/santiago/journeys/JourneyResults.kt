@@ -925,13 +925,8 @@ private fun JourneyOption(
 
     val changeLevel =
         when {
-            journey.missed || changes.any { it.missed } -> SpareLevel.MISSED
-            // (the engine also tells, as information, of a change that is only shorter than the official time)
-            changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } ||
-                journey.alertsList.any {
-                    it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE &&
-                        it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE
-                } -> SpareLevel.TIGHT
+            journey.missed -> SpareLevel.MISSED
+            changes.any { it.level(transferMarginS) == SpareLevel.TIGHT } -> SpareLevel.TIGHT
             else -> SpareLevel.OK
         }
     // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it

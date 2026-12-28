@@ -46,8 +46,8 @@ internal fun Journey.isOpen(now: Long, seen: Map<String, Long>): Boolean =
 internal data class LiveResult(val plan: PlanResponse?, val selected: Journey, val answered: Boolean?)
 
 /**
- * What the engine answered of open journeys: their trips, what each says now ([Journey.rideKey]) and, in seconds, when
- * each trip was heard of last.
+ * What the engine answered of open journeys: their trips, what each says now ([Journey.rideKey]) and whether with live
+ * data.
  */
 internal class Refreshed(
     val trips: Map<String, LiveTrip>,
@@ -82,7 +82,8 @@ internal suspend fun askRefresh(
     for (leg in journeys.flatMap { it.legsList }) {
         if (!leg.hasRide()) continue
         val arrival = leg.ride.to.arrival ?: continue
-        if (leg.ride.key in trips || realtime && arrival < now) seen[leg.ride.key] = now
+        // (without live data an arrival by the timetable says nothing of when it is over)
+        if (realtime && (leg.ride.key in trips || arrival < now)) seen[leg.ride.key] = now
     }
     val said =
         questions.zip(answers).flatMap { (some, answer) ->
@@ -108,7 +109,7 @@ internal class PlanLive(
             if (!force && nowMs - at in 0L until 23_000L && journeys.all { it.rideKey() in answer.said }) return answer
         }
         return try {
-            askRefresh(journeys, seen, nowMs, ask).also { last = it to nowMs }
+            askRefresh(journeys, seen, nowMs, ask).also { if (it.realtime) last = it to nowMs }
         } catch (_: IOException) {
             null
         }
@@ -154,8 +155,9 @@ internal class PlanLive(
  */
 internal fun Journey.withFirstWalkMoved(): Journey {
     val walk = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk ?: return this
-    if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0 || !said.hasBeThere()) return this
-    val arrival = said.beThere
+    if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0 || said.leave == 0) return this
+    // (of some steps along the platform it says no more than when to set out)
+    val arrival = if (said.hasBeThere()) said.beThere else said.leave + walk.durationS
     val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival)
     val departure = legsList.getOrNull(1)?.takeIf { it.hasRide() }?.ride?.from?.departure
     if (walk.hasSlackS() && departure != null) moved.slackS = departure - arrival
@@ -201,19 +203,15 @@ private fun Journey.retimeChanges(options: PlanOptions, refreshed: Set<String>):
         if (i == legsCount - 1) end = finish
     }
     if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
-    val changes = transfers(out.build().parts())
     val allRidesUpdated = legsList.filter { it.hasRide() }.all { it.ride.key in refreshed }
     out.clearAlerts()
     for (alert in alertsList) {
         val ride = if (alert.hasLeg()) legsList.getOrNull(alert.leg)?.takeIf { it.hasRide() }?.ride else null
         val obsolete =
             when (alert.kind) {
-                AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.isNotEmpty() && changes.none { it.missed }
-                AlertKind.ALERT_KIND_TIGHT_CHANGE ->
-                    changes.isNotEmpty() &&
-                        changes.none {
-                            it.spare < maxOf(120, options.transferMarginS) || (it.officialSeconds ?: 0) > it.gap
-                        }
+                // The change itself states these.
+                AlertKind.ALERT_KIND_MISSED_CONNECTION,
+                AlertKind.ALERT_KIND_TIGHT_CHANGE -> true
                 AlertKind.ALERT_KIND_CANCELLED ->
                     if (ride == null) allRidesUpdated && legsList.none { it.hasRide() && it.ride.cancelled }
                     else ride.key in refreshed && !ride.cancelled

@@ -7,7 +7,6 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.saying
@@ -934,7 +933,7 @@ object Follow {
             val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now, p.match.lastSeq) ?: return
             offerJob = scope.launch {
                 try {
-                    val plan = refineTransfers(app, kante().plan(req).held(), snapshot.options)
+                    val plan = refineTransfers(app, kante().plan(req), snapshot.options)
                     val j = OnboardJourney.pick(plan, trip, p.match.lastSeq)
                     if (closed || routing !== snapshot || tracker.arrivedForGood) return@launch
                     val at = timetableNow()

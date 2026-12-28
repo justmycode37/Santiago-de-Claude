@@ -1,6 +1,7 @@
 package app.omniroute.santiago.kante
 
 import app.omniroute.santiago.BuildConfig
+import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.network.SharedHttp
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
@@ -116,8 +117,9 @@ internal constructor(
     suspend fun reverse(request: ReverseRequest): Place = unary("Reverse", request, Place.parser(), 3_000)
 
     /** (through several places it takes the server many searches) */
+    /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
     suspend fun plan(request: PlanRequest): PlanResponse =
-        unary("Plan", request, PlanResponse.parser(), if (request.viaCount > 1) 30_000 else 15_000)
+        unary("Plan", request, PlanResponse.parser(), if (request.viaCount > 1) 30_000 else 15_000).held()
 
     suspend fun planWalk(request: WalkRequest): Walk = unary("PlanWalk", request, Walk.parser())
 

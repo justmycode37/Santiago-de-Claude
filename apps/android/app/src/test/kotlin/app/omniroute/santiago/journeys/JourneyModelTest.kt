@@ -3,10 +3,12 @@ package app.omniroute.santiago.journeys
 import java.time.Instant
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
+import kante.v1.ChangeLevel
 import kante.v1.ChangeStop
 import kante.v1.Compass
 import kante.v1.Journey
 import kante.v1.JourneyAlert
+import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
@@ -16,6 +18,7 @@ import kante.v1.Quay
 import kante.v1.QuayAccess
 import kante.v1.QuaySide
 import kante.v1.RideLeg
+import kante.v1.SaidChange
 import kante.v1.SideOf
 import kante.v1.StopCall
 import kante.v1.Via
@@ -174,8 +177,8 @@ class JourneyModelTest {
                 .changesSaid(stand = room >= 140)
         assertFalse(warned(140).missed)
         assertTrue(warned(100).missed)
-        // Of another change the way is not known: the warning is not about that one.
-        fun two(leg: Int) =
+        // Of the last change the way is not known: there it is the engine's word alone.
+        fun two(last: ChangeLevel) =
             trip(
                     "two",
                     ride("a", 0, 600),
@@ -185,11 +188,18 @@ class JourneyModelTest {
                     ride("c", 1500, 1900),
                 )
                 .toBuilder()
-                .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(leg))
+                .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1))
+                .setSaid(
+                    JourneySaid.newBuilder()
+                        .addChanges(SaidChange.newBuilder().setSpareS(0))
+                        .addChanges(SaidChange.newBuilder().setLevel(last)),
+                )
                 .build()
-        assertTrue(transfers(two(1).parts()).last().missingPath)
-        assertFalse(two(1).missed)
-        assertTrue(two(3).missed)
+        fun last(level: ChangeLevel) = transfers(two(level).parts()).last()
+        assertTrue(last(ChangeLevel.CHANGE_LEVEL_OK).missingPath)
+        assertFalse(two(ChangeLevel.CHANGE_LEVEL_OK).missed)
+        assertEquals(SpareLevel.TIGHT, last(ChangeLevel.CHANGE_LEVEL_TIGHT).level())
+        assertTrue(two(ChangeLevel.CHANGE_LEVEL_MISSED).missed)
     }
 
     @Test
@@ -212,6 +222,45 @@ class JourneyModelTest {
         assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER, true).spare)
         assertFalse(late(WalkKind.WALK_KIND_TRANSFER, true).missed)
         assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA, false).missed)
+    }
+
+    /** 60 s are left. By way of a place one stays at, the engine holds that for enough; else not. */
+    @Test
+    fun aChangeIsTightFromWhereTheEngineSays() {
+        fun change(tightOverS: Int, marginS: Int) =
+            transfers(
+                    trip("tight", ride("a", 0, 600), walk(600, 100), ride("b", 760, 1200))
+                        .toBuilder()
+                        .setSaid(
+                            JourneySaid.newBuilder()
+                                .addChanges(SaidChange.newBuilder().setSpareS(60).setTightOverS(tightOverS)),
+                        )
+                        .build()
+                        .parts(),
+                )
+                .single()
+                .level(marginS)
+        assertEquals(SpareLevel.TIGHT, change(40, 0))
+        assertEquals(SpareLevel.OK, change(160, 0))
+        assertEquals("less than one wants for each change", SpareLevel.TIGHT, change(160, 61))
+    }
+
+    @Test
+    fun arrivalAndDelayAreTheEngines() {
+        val steps = trip("steps", ride("a", 0, 610), walk(610, 20))
+        fun said(free: Int?) =
+            steps
+                .toBuilder()
+                .setSaid(
+                    JourneySaid.newBuilder().setArrive(T + 610).apply { if (free != null) setFreeAt(T + free) },
+                )
+                .build()
+        assertEquals("some steps are no walk", T + 610, said(null).shownArr)
+        assertEquals(Math.floorDiv(T + 660, 60) * 60, said(610).shownArr)
+        val live = ride("a", 60, 600) { setFrom(from.toBuilder().setAimedDep(T + 60).setLive(true)) }
+        val known = trip("late", live)
+        assertEquals("on time", 0, known.startDelay())
+        assertNull("nothing said yet", known.toBuilder().clearSaid().build().startDelay())
     }
 
     @Test

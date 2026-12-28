@@ -181,6 +181,36 @@ class PlanLiveTest {
         assertTrue("gone before one is there", unknown.copy(stayS = 600).isMissedWith(-601, 0))
     }
 
+    /** The timetable's arrival is past, but the train may be late: it is asked for again. */
+    @Test
+    fun withoutLiveDataNoTrainIsOver() = runBlocking {
+        var realtime = false
+        val asked = mutableListOf<HeldJourney>()
+        val reader =
+            PlanLive({
+                asked += it
+                answers(listOf(answer(train)), says(60), realtime = realtime)
+            }) { j, _ ->
+                j
+            }
+        suspend fun ask(at: Int) = reader.update(offer(other), other, opts, (T + at) * 1000L, false).answered
+        assertEquals(false, ask(730))
+        realtime = true
+        assertEquals("no live data a second ago is no reason to wait", true, ask(731))
+        assertEquals(0, asked.last().getLegs(0).ride.lastAt)
+        assertNull("now it is over", ask(800))
+        assertEquals(2, asked.size)
+    }
+
+    /** Some steps along the platform: the engine says when to set out, and no more. */
+    @Test
+    fun aFewStepsToALateTrainStartLaterToo() = runBlocking {
+        val steps = trip("steps", walk(40, 20, WalkKind.WALK_KIND_ACCESS), train)
+        val said = says(300).toBuilder().clearBeThere().build()
+        val reader = PlanLive({ answers(listOf(answer(train, late = 260)), said) }) { j, _ -> j }
+        assertEquals(T + 300, reader.update(offer(steps), steps, opts, now, false).selected.dep)
+    }
+
     /** One walks to a place on the way first, and is there too late for the first train. */
     @Test
     fun theFirstTrainIsMissedByTheEnginesWord() {

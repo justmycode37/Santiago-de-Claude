@@ -117,9 +117,8 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, tr
                     ride?.cancelled == true || !alert.hasLeg() && legsList.any { it.hasRide() && it.ride.cancelled }
                 AlertKind.ALERT_KIND_TIGHT_CHANGE ->
                     changes.any {
-                        !it.missingPath &&
-                            (!it.missed && it.spare < maxOf(120, transferMarginS) ||
-                                it.officialSeconds != null && it.gap < it.officialSeconds)
+                        it.level(transferMarginS) == SpareLevel.TIGHT ||
+                            !it.missingPath && it.officialSeconds != null && it.gap < it.officialSeconds
                     }
                 AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.any { it.missed }
                 AlertKind.ALERT_KIND_LONG_WALK -> onWalk

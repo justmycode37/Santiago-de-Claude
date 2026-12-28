@@ -78,10 +78,15 @@ internal val StopCall.departure: Int?
 
 /**
  * When one is there, as it is shown: where one walks at the end, to the nearest minute, so that ride and walk add up
- * (11:32 and 3 min is 11:35).
+ * (11:32 and 3 min is 11:35). Some steps along the platform are no walk: then it is what the engine says.
  */
 internal val Journey.shownArr: Int
-    get() = if (legsCount > 1 && getLegs(legsCount - 1).hasWalk()) Math.floorDiv(arr + 30, 60) * 60 else arr
+    get() =
+        when {
+            legsCount < 2 || !getLegs(legsCount - 1).hasWalk() -> arr
+            hasSaid() && said.arrive > 0 && !said.hasFreeAt() -> said.arrive
+            else -> Math.floorDiv(arr + 30, 60) * 60
+        }
 
 /** The time difference rounded to minutes, only if there is actually a forecast to compare. */
 internal fun StopCall.delay(boarding: Boolean): Int? {
@@ -111,23 +116,10 @@ internal val Journey.cancelled: Boolean
     get() =
         legsList.any { it.hasRide() && it.ride.cancelled } ||
             alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
-/**
- * A change by the times themselves, with the engine's word on whether it stands; its alert counts only for one whose
- * way is not known. Of the first ride, from a place one walks to before it, the engine says it alone.
- */
+
+/** One of its changes, or the first ride where one walks to a place to stay at before it. */
 internal val Journey.missed: Boolean
-    get() {
-        val changes = transfers(parts())
-        if (said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || changes.any { it.missed }) return true
-        val unknown = changes.filter { it.missingPath }
-        return alertsList.any { alert ->
-            alert.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION &&
-                (changes.isEmpty() ||
-                    unknown.any { t ->
-                        !alert.hasLeg() || alert.leg == t.after.index || t.walks.any { it.index == alert.leg }
-                    })
-        }
-    }
+    get() = said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || transfers(parts()).any { it.missed }
 internal val Journey.longWalk: Boolean
     get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
 internal val Journey.unknownWalk: Boolean
@@ -296,7 +288,23 @@ internal data class Transfer(
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    val missed = isMissedWith(gap, if (missingPath) 0 else gap - spare)
+    /** Where the way is not known, by the engine's word alone. */
+    val missed =
+        if (missingPath) gap < 0 && isMissedWith(gap, 0) || after.change?.level == ChangeLevel.CHANGE_LEVEL_MISSED
+        else isMissedWith(gap, gap - spare)
+
+    /** [marginS]: the time one wants for each change beside the walk. */
+    fun level(marginS: Int = 0): SpareLevel {
+        val change = after.change
+        val tight =
+            when {
+                missingPath -> change?.level == ChangeLevel.CHANGE_LEVEL_TIGHT
+                change?.hasTightOverS() == true -> gap - spare > change.tightOverS || spare < marginS
+                else -> spare < maxOf(120, marginS)
+            }
+        return if (missed) SpareLevel.MISSED else if (tight) SpareLevel.TIGHT else SpareLevel.OK
+    }
+
     val key
         get() = walks.firstOrNull()?.index ?: after.index
 }

@@ -977,8 +977,7 @@ internal fun RouteBar(
             val ringFill =
                 when {
                     transfer?.missed == true -> kj.alarmBg
-                    transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) ->
-                        kj.warnBg
+                    transfer?.level(transferMarginS) == SpareLevel.TIGHT -> kj.warnBg
                     else -> ringSurface ?: kj.card
                 }
             val ringStroke =

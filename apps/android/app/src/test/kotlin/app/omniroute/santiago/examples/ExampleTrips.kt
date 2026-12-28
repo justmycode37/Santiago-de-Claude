@@ -12,6 +12,7 @@ import kante.v1.RefreshResponse
 import kante.v1.Trip
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 
 /**
  * The example trips every app must show alike (shared/example-trips/README.md), as tools/example-trips/shown.mts reads
@@ -30,16 +31,12 @@ internal class ExampleTrip(folder: File) {
     /** The stored answer for some of these trips, with the news. */
     fun answered(asked: List<HeldJourney>): RefreshResponse {
         fun rides(of: List<Triple<String, Int, Int>>) = of.joinToString { "${it.first} ${it.second} ${it.third}" }
-        val all =
-            answers
-                .flatMap { it.journeysList }
-                .map { j ->
-                    rides(
-                        j.legsList
-                            .filter { it.hasRide() }
-                            .map { Triple(it.ride.tripId, it.ride.from.seq, it.ride.to.seq) },
-                    )
-                }
+        val stored = answers.flatMap { it.journeysList }
+        val all = stored.map { j ->
+            rides(
+                j.legsList.filter { it.hasRide() }.map { Triple(it.ride.tripId, it.ride.from.seq, it.ride.to.seq) },
+            )
+        }
         val answer = RefreshResponse.newBuilder().addAllTrips(news).setRealtime(true)
         for (j in asked) {
             val i =
@@ -50,6 +47,11 @@ internal class ExampleTrip(folder: File) {
                             .map { Triple(it.ride.tripId, it.ride.fromSeq, it.ride.toSeq) },
                     ),
                 )
+            // (what is measured here stays here: each walk is asked with as it came)
+            assertEquals(
+                stored[i].legsList.map { Triple(it.walk.dep, it.walk.durationS, it.walk.distanceM) },
+                j.legsList.map { Triple(it.walk.dep, it.walk.durationS, it.walk.distanceM) },
+            )
             answer.addSaid(fresh.single().getSaid(i))
         }
         return answer.build()
