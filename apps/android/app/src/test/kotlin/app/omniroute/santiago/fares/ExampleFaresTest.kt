@@ -1,101 +1,208 @@
 package app.omniroute.santiago.fares
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import app.omniroute.santiago.community.repoRoot
+import app.omniroute.santiago.kante.Rules
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * What Android makes of the example fares, which the shared calculation (engine/rust/crates/fares) and the two other
- * apps answer the same way. What to do when it fails: shared/example-fares/README.md.
+ * The example fares (shared/example-fares/README.md): that the app asks the shared rules exactly what each says, and
+ * shows their answer in its words. That the answer is right is tested where it is worked out
+ * (engine/rust/crates/fares).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [35])
+@Config(sdk = [35])
 class ExampleFaresTest {
+    @get:Rule val rules = FakeRules()
+    @get:Rule val ui = createEmptyComposeRule()
+
     private val examples = JSONObject(File(checkNotNull(repoRoot()), "shared/example-fares/examples.json").readText())
 
     @Test
     fun whatToBuy() =
-        each("advice") { x, must ->
-            val trips =
-                x.getJSONArray("trips").objects().map { t ->
-                    SavedPricingTrip(
-                        id = t.getString("id"),
-                        from = t.getString("from"),
-                        to = t.getString("to"),
-                        date = t.getString("date"),
-                        departure = t.text("departure"),
-                        fare = t.number("fare"),
-                        halfFare = t.number("halfFare"),
-                    )
-                }
-            val profile = FareHistoryStore.decodeProfile(x.getJSONObject("profile"))
-            val route = must!!.optJSONObject("repeatedRoute")
+        each("advice", "advise") { x, must ->
+            val got = recommendFromHistory(trips(x), profile(x), now(x))!!
+            assertAsked(
+                "advise",
+                JSONObject().put("trips", x["trips"]).put("profile", x["profile"]).put("now", now(x)),
+            )
+            val ranked = must!!.getJSONArray("ranked").objects()
             assertEquals(
-                FareRecommendation(
-                    ranked = must.getJSONArray("ranked").objects().map(::inWords),
-                    dayCount = must.getInt("dayCount"),
-                    tripCount = must.getInt("tripCount"),
-                    repeatedRoute =
-                        route?.let {
-                            RepeatedFareRoute(it.getString("from"), it.getString("to"), it.getInt("dayCount"))
-                        },
-                    missingCount = must.getInt("missingCount"),
-                    monthlySpend = must.getDouble("monthlySpend"),
-                ),
-                recommendFromHistory(trips, profile, now(x)),
+                ranked.map { listOf(it["kind"], it.getDouble("cost"), it["url"]) },
+                got.ranked.map { listOf(it.id.wireId, it.cost, it.url) },
+            )
+            assertEquals(must.getInt("dayCount"), got.dayCount)
+            assertEquals(must.getInt("tripCount"), got.tripCount)
+            assertEquals(must.getInt("missingCount"), got.missingCount)
+            assertEquals(must.getDouble("monthlySpend"), got.monthlySpend, 0.0)
+            assertEquals(must.getDouble("savings"), got.savings, 0.0)
+            assertEquals(
+                must.optJSONObject("repeatedRoute")?.let {
+                    RepeatedFareRoute(
+                        it.getString("from"),
+                        it.getString("to"),
+                        it.getInt("dayCount"),
+                        it.getString("url"),
+                    )
+                },
+                got.repeatedRoute,
             )
         }
 
     @Test
+    fun theWaysToPayInWords() {
+        fun words(name: String): List<String> {
+            val x = examples.getJSONArray("advice").objects().single { it.getString("name") == name }
+            rules.answers["advise"] = x["is"]
+            return recommendFromHistory(trips(x), profile(x), now(x))!!.ranked.map { "${it.label}: ${it.detail}" }
+        }
+        assertEquals(
+            listOf(
+                "Half Fare Travelcard + tickets: 14 × Half Fare Day Pass. Includes CHF 195 for the annual Half Fare Travelcard.",
+                "GA Travelcard, monthly payment: CHF 365 per month for 7 months. Six-month minimum term. Check SBB’s cancellation deadline.",
+                "Point-to-point tickets: 14 × route tickets.",
+                "1-month GA Travelcard: CHF 465 per month of travel, purchased separately for each month.",
+                "GA Travelcard, annual payment: Full year paid upfront, including the 7 months of travel compared here.",
+            ),
+            words("seven-months"),
+        )
+        assertEquals(
+            "GA Travelcard for Seniors, annual payment: Full year paid upfront, including the one month of travel compared here.",
+            words("age-64-senior").last(),
+        )
+        assertEquals(
+            "Friends Day Pass for Youth: 2 × Friends Day Pass for Youth (CHF 80 per group, shared equally).",
+            words("friends-of-three").first(),
+        )
+        assertEquals(
+            listOf(
+                "Saver Day Pass: 2 × Saver Day Pass. Saver Day Pass prices assume the quoted fare is available each time.",
+                "Half Fare Travelcard + tickets: 1 × Saver Day Pass, 1 × route tickets. Includes CHF 195 for the annual Half Fare Travelcard. Saver Day Pass prices assume the quoted fare is available each time.",
+            ),
+            words("saver-day-pass").take(2),
+        )
+        assertEquals(
+            "A mix of tickets and day passes: 1 × route tickets, 1 × Half Fare Day Pass.",
+            words("has-half-fare").first(),
+        )
+        assertEquals("Half Fare Day Pass: 5 × Half Fare Day Pass.", words("home-after-midnight").first())
+        assertEquals(
+            "Point-to-point tickets: 1 × route tickets. Missing discounted fares are estimated at 50% of the full fare.",
+            words("reduced-fare-guessed").single(),
+        )
+    }
+
+    @Test
     fun whatTheLastTripCost() =
-        each("lastPaid") { x, must ->
-            val kept = InMemoryFareStore().apply { putString(TRIPS_STORAGE_KEY, x.getJSONArray("trips").toString()) }
-            assertEquals(paid(must), FareHistoryStore(kept).routeFare(x.getString("from"), x.getString("to"), now(x)))
+        each("lastPaid", "last-paid") { x, must ->
+            assertEquals(paid(must), lastPaid(trips(x), x.getString("from"), x.getString("to"), now(x)))
+            assertAsked(
+                "last-paid",
+                JSONObject().put("trips", x["trips"]).put("from", x["from"]).put("to", x["to"]).put("now", now(x)),
+            )
         }
 
     @Test
-    fun whichPriceAJourneyShows() =
-        each("shown") { x, must ->
+    fun whichPriceAJourneyShows() {
+        val shown = mutableMapOf<String, ShownFare?>()
+        each("shown", "shown") { x, _ ->
             val quote = x.getJSONObject("quote").let { TicketFare(it.number("fare"), it.number("halfFare")) }
-            val shown =
-                tripFareSummary(
-                    quote,
-                    paid(x.optJSONObject("last")),
-                    x.text("travelcard") == "half-fare",
-                    hasTicket = true,
-                )
-            assertEquals(must?.getDouble("amount"), shown.amount)
-            if (must != null) {
-                assertEquals(must.getString("as") == "live", shown.live)
-                assertEquals(must.getString("rate") == "half-fare", shown.rate == "Half Fare")
-                assertEquals(must.text("date"), shown.savedDate)
-            }
+            val card = Travelcard.entries.find { it.wireId == x.text("travelcard") }
+            shown[x.getString("name")] = shownFare(quote, paid(x.optJSONObject("last")), card)
+            assertAsked(
+                "shown",
+                JSONObject().put("quote", x["quote"]).put("last", x["last"]).put("card", x["travelcard"]),
+            )
         }
+        val words = mutableMapOf<String, String?>()
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        screen.get().setContent {
+            for ((name, fare) in shown) words[name] = fare?.let { "${fareText(it)}|${fareRateText(it)}" }
+        }
+        ui.waitForIdle()
+        screen.pause().stop().destroy()
+        assertEquals(
+            mapOf(
+                "full-fare" to "CHF 74|Full fare · 2nd class",
+                "half-fare" to "CHF 37|Half Fare · 2nd class",
+                "not-said" to "CHF 74|2nd class · CHF 37 with Half Fare",
+                "ga" to "GA|",
+                "ga-nothing-known" to null,
+                "saved" to "CHF 35|Half Fare · Saved price",
+                "saved-not-said" to "CHF 70|Full fare · Saved price",
+                "own-fare-missing-saved" to "CHF 35|Half Fare · Saved price",
+                "own-fare-missing" to "CHF 74|Full fare · 2nd class",
+                "nothing" to null,
+                "ga-saved" to "GA|",
+                "free" to "CHF 0|Full fare · 2nd class",
+            ),
+            words,
+        )
+    }
 
-    /** Every example, with what Android has to answer: what everybody must, but for its known differences. */
-    private fun each(of: String, check: (JSONObject, JSONObject?) -> Unit) {
+    @Test
+    fun withoutTheLibraryThereIsNoPriceAndNoSuggestion() {
+        Rules.forTests = null
+        assertNull(recommendFromHistory(emptyList(), PricingProfile()))
+        assertNull(lastPaid(emptyList(), "Bern", "Thun", 0))
+        assertNull(shownFare(TicketFare(74.0, 37.0), null, null))
+        assertNull(fareConnection("{}", emptyList()))
+        assertNull(fareQuote("{}"))
+    }
+
+    /** Every example [of] a list, with its right answer behind the door as that of the question [what]. */
+    private fun each(of: String, what: String, check: (JSONObject, JSONObject?) -> Unit) {
         val wrong =
             examples.getJSONArray(of).objects().mapNotNull { x ->
-                var must = x.optJSONObject("is")
-                for (d in x.optJSONArray("differs")?.objects().orEmpty()) {
-                    if ("android" !in d.getJSONArray("apps").toString()) continue
-                    val its = d.optJSONObject("is")
-                    // (of an advice only what is different is written down)
-                    val whole = if (of == "advice") JSONObject(must.toString()) else JSONObject()
-                    for (key in its?.keys() ?: emptyList<String>().iterator()) whole.put(key, its!!.get(key))
-                    must = whole.takeIf { its != null }
-                }
-                runCatching { check(x, must) }.exceptionOrNull()?.let { "${x.getString("name")}: ${it.message}" }
+                rules.answers[what] = x["is"]
+                val failed = runCatching { check(x, x.optJSONObject("is")) }.exceptionOrNull()
+                failed?.let { "${x.getString("name")}: $it" }
             }
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
+
+    private fun assertAsked(what: String, question: JSONObject) {
+        val (name, sent) = rules.asked.last()
+        assertEquals(what, name)
+        assertEquals(plain(question), plain(sent))
+    }
+
+    /** As the rules read it: 56 is 56.0, and null the same as not there. */
+    private fun plain(value: Any?): Any? =
+        when (value) {
+            is JSONObject -> value.keys().asSequence().filterNot(value::isNull).associateWith { plain(value.get(it)) }
+            is JSONArray -> List(value.length()) { plain(value.get(it)) }
+            is Number -> value.toDouble()
+            else -> value
+        }
+
+    private fun trips(x: JSONObject) =
+        x.getJSONArray("trips").objects().map { t ->
+            SavedPricingTrip(
+                id = t.getString("id"),
+                from = t.getString("from"),
+                to = t.getString("to"),
+                date = t.getString("date"),
+                departure = t.text("departure"),
+                fare = t.number("fare"),
+                halfFare = t.number("halfFare"),
+            )
+        }
+
+    private fun profile(x: JSONObject) = FareHistoryStore.decodeProfile(x.getJSONObject("profile"))
 
     private fun now(x: JSONObject): Long = parseIsoInstantMillis(x.getString("now"))!!
 
@@ -103,57 +210,9 @@ class ExampleFaresTest {
         RouteSavedFare(it.number("fare"), it.number("halfFare"), it.getString("date"))
     }
 
-    /** A way to pay in the app's words. */
-    private fun inWords(w: JSONObject): FareOffer {
-        val counts = w.optJSONArray("counts")?.objects().orEmpty().map { it.getString("offer") to it.getInt("count") }
-        val card = w.optInt("card")
-        val price = w.optInt("price")
-        val months = w.optInt("months")
-        val ga = if (w.optBoolean("senior")) "GA Travelcard for Seniors" else "GA Travelcard"
-        val tickets =
-            counts.joinToString(", ", postfix = ".") { (offer, n) -> "$n × ${TICKETS[offer]}" } +
-                (if (card > 0) " Includes CHF $card for the annual Half Fare Travelcard." else "") +
-                (if (counts.any { it.first == "saver-day-pass" }) {
-                    " Saver Day Pass prices assume the quoted fare is available each time."
-                } else "") +
-                (if (w.optBoolean("estimated")) {
-                    " Missing discounted fares are estimated at 50% of the full fare."
-                } else "")
-        val kind = FareOfferId.entries.single { it.wireId == w.getString("kind") }
-        val (label, detail) =
-            when (kind) {
-                FareOfferId.TICKETS ->
-                    when (val only = counts.singleOrNull()?.first) {
-                        null -> "A mix of tickets and day passes"
-                        "tickets" -> "Point-to-point tickets"
-                        else -> TICKETS.getValue(only).substringBefore(" (")
-                    } to tickets
-                FareOfferId.BUY_HALF_FARE -> "Half Fare Travelcard + tickets" to tickets
-                FareOfferId.ONE_MONTH_GA ->
-                    "1-month GA Travelcard" to "CHF $price per month of travel, purchased separately for each month."
-                FareOfferId.ANNUAL_GA ->
-                    "$ga, annual payment" to
-                        "Full year paid upfront, including the ${if (months == 1) "one month" else "$months months"} of travel compared here."
-                FareOfferId.MONTHLY_GA ->
-                    "$ga, monthly payment" to
-                        "CHF $price per month for $months months. Six-month minimum term. Check SBB’s cancellation deadline."
-            }
-        return FareOffer(kind, label, w.getDouble("cost"), detail, w.getString("url"))
-    }
-
     private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
     private fun JSONObject.number(key: String): Double? = if (isNull(key)) null else getDouble(key)
 
     private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
-
-    private companion object {
-        val TICKETS =
-            mapOf(
-                "tickets" to "route tickets",
-                "day-pass" to "Half Fare Day Pass",
-                "saver-day-pass" to "Saver Day Pass",
-                "friends-day-pass" to "Friends Day Pass for Youth (CHF 80 per group, shared equally)",
-            )
-    }
 }

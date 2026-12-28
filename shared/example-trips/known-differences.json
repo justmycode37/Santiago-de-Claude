@@ -38,14 +38,6 @@
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
   },
-  "ios-train-has-left": {
-    "what": "At the top of an open trip whose train has left, the iPhone app says \"Left 6 min ago\" and still the platform it left from, the website where the train is now.",
-    "right": "The website: one may be on it."
-  },
-  "ios-leaves-at": {
-    "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
-    "right": "Either; one wording for all would be better."
-  },
   "ios-late-as-shown": {
     "what": "A train planned for 08:12 that leaves at 08:20:30 is shown at 08:20. The iPhone app says \"+8\" beside it, as the two times are shown; the others round the 8.5 minutes to \"+9\".",
     "right": "The iPhone app: the planned time and the minutes make the time that is shown."

@@ -135,9 +135,17 @@ import UniformTypeIdentifiers
     /// - Parameter side: metres of a field
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
     /// - Parameter pictures: MB for the ground's pictures
-    private func world(photos: Gate? = nil, pictures: Int = 24, side: Double = side) async throws -> WorldPicture? {
+    /// - Parameter parts: what is in it instead of the land
+    private func world(
+        photos: Gate? = nil,
+        pictures: Int = 24,
+        side: Double = side,
+        parts: [any WorldPart]? = nil
+    ) async throws -> WorldPicture? {
         let feed = try Self.feed(photos: photos),
-            p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: pictures << 20)) }),
+            p = try #require(await WorldPicture(feed: feed) { r in
+                for part in parts ?? [LandPart(pictures: pictures << 20)] { r.add(part) }
+            }),
             gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
@@ -268,7 +276,7 @@ import UniformTypeIdentifiers
             .rest(p.camera(46.948, 7.449, 16, 55, 80), within: Self.long) {
                 gate.letOne(); return !shows && r.context.ground?.pictures == .all
             })
-        // (how often it came and went while the first photos came in is not looked at here: #732)
+        #expect(told == [true], "hidden once while the first photos come in: \(told)")
         told = []
         var bare: [Int] = [], frames = 0
         let there = p.camera(46.99, 7.46, 16, 55, 80)
@@ -285,6 +293,50 @@ import UniformTypeIdentifiers
         }
         #expect(isDone && told == [false, true] && r.blend == 1, "\(told)")
         #expect(bare.allSatisfy { $0 < 12 }, "bare in \(bare.count) of \(frames), the last \(bare.last ?? 0)")
+        r.context.feed.rest()
+    }
+
+    /// Something of which a place can be missing.
+    @MainActor private final class Lacking: WorldPart {
+        var isBare = false
+        func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+            false
+        }
+        func encode(
+            _ pass: WorldPass,
+            _ encoder: any MTLRenderCommandEncoder,
+            _ frame: WorldFrame,
+            _ world: WorldContext
+        ) {}
+    }
+
+    /// The flat map is hidden, and then other pages of the ground are wanted than are there: its picture lies on the land still, so it does not come back. Far away it does.
+    @Test(.enabled(
+        if: MTLCreateSystemDefaultDevice() != nil,
+        "there is no graphics chip"
+    )) func theFlatMapStaysAwayWhileItsPictureIsThere() async throws {
+        let ground = GridPart(Self.bern), part = Lacking()
+        ground.pictures = .few
+        guard let p = try await world(parts: [ground, part]) else { return }
+        let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
+        var told: [Bool] = []
+        r.covering = { told.append($0) }
+        func draw(_ camera: MapCamera) async {
+            await p.draw(camera)
+            // (it is told after the frame)
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+        #expect(await p.rest(camera, within: Self.long) { r.blend == 1 && r.context.sight.counts == 1 })
+        #expect(told.isEmpty)
+        for _ in 0 ..< 3 {
+            (ground.pictures, part.isBare) = (.most, false)
+            for _ in 0 ..< 3 { await draw(camera) }
+            (ground.pictures, part.isBare) = (.few, true)
+            for _ in 0 ..< 3 { await draw(camera) }
+        }
+        #expect(told == [true] && r.context.sight.counts == 1, "\(told)")
+        await draw(p.camera(46.99, 7.46, 16, 55, 80))
+        #expect(told == [true, false], "\(told)")
         r.context.feed.rest()
     }
 

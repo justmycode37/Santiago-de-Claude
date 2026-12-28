@@ -33,8 +33,6 @@ internal data class ViewBox(val left: Float, val top: Float, val right: Float, v
         return if (shared <= 0f) 0f else shared / (area + b.area - shared)
     }
 
-    fun union(b: ViewBox) = ViewBox(min(left, b.left), min(top, b.top), max(right, b.right), max(bottom, b.bottom))
-
     fun region(x0: Float, y0: Float, x1: Float, y1: Float) =
         ViewBox(
             (left + x0 * width).coerceIn(0f, 1f),

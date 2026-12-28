@@ -73,36 +73,24 @@ class JourneyFareTest {
     }
 
     @Test
-    fun coreRowShowsTheQuoteAtTheRiderRateOnlyWithATicket() {
-        assertEquals(56.0, coreFareAmount(quote, hasHalfFare = false, hasTicket = true)!!, 0.0)
-        assertEquals(28.0, coreFareAmount(quote, hasHalfFare = true, hasTicket = true)!!, 0.0)
-        assertNull(coreFareAmount(quote, hasHalfFare = false, hasTicket = false))
-        assertNull(coreFareAmount(null, hasHalfFare = false, hasTicket = true))
-        assertNull(coreFareAmount(TicketFare(fare = 56.0, halfFare = null), hasHalfFare = true, hasTicket = true))
+    fun theFormSaysWhatItsFieldDoesNotHold() {
+        val saved = ShownFare.Saved(FareField.FULL, 50.0, "2026-12-01")
+        assertEquals("Saved on {1}. Enter the price for this trip.", fareNote(saved, FareField.FULL))
+        assertEquals("Enter the price you paid, if known.", fareNote(null, FareField.FULL))
+        assertNull(fareNote(ShownFare.Live(FareField.HALF, 28.0), FareField.HALF))
+        assertNull(fareNote(ShownFare.Both(56.0, 28.0), FareField.FULL))
+        // only the fare at the other rate is known: the field is empty
+        assertEquals(
+            "Enter the price you paid, if known.",
+            fareNote(ShownFare.Live(FareField.FULL, 56.0), FareField.HALF),
+        )
     }
 
     @Test
-    fun tripRowPrefersTheLivePriceThenTheRouteSavedPrice() {
-        val previous = RouteSavedFare(fare = 50.0, halfFare = 25.0, date = "2026-12-01")
-        val live = tripFareSummary(quote, previous, hasHalfFare = true, hasTicket = true)
-        assertEquals(28.0, live.amount!!, 0.0)
-        assertTrue(live.live)
-        assertEquals("2nd class", live.caption)
-        assertEquals("Half Fare", live.rate)
-        assertNull(live.detail)
-
-        val savedOnly = tripFareSummary(null, previous, hasHalfFare = false, hasTicket = true)
-        assertEquals(50.0, savedOnly.amount!!, 0.0)
-        assertFalse(savedOnly.live)
-        assertEquals("Saved price", savedOnly.caption)
-        assertEquals("Saved on {1}. Enter the price for this trip.", savedOnly.detail)
-        assertEquals("2026-12-01", savedOnly.savedDate)
-
-        val none = tripFareSummary(null, null, hasHalfFare = false, hasTicket = true)
-        assertNull(none.amount)
-        assertEquals("Check fare on SBB", none.fallback)
-        assertEquals("Enter the price you paid, if known.", none.detail)
-        assertEquals("Trip fares", tripFareSummary(null, null, hasHalfFare = false, hasTicket = false).fallback)
+    fun amountsAreWrittenWithoutEmptyRappen() {
+        assertEquals("CHF 28", formatCompactChf(28.0))
+        assertEquals("CHF 28.50", formatCompactChf(28.5))
+        assertEquals("CHF 1,200.00", formatChf(1200.0))
     }
 
     // ---- confirming ----

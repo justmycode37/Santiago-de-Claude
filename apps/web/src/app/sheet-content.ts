@@ -1002,6 +1002,7 @@ function joinRow(m: Meeting): Kid[] {
       'join-line',
       sp('join-at', bold(nameSpan(m.stop)), ' ', fmtTime(m.at)),
       sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null),
+      m.checked ? null : sp(null, 'Live times unavailable'),
     ),
   ];
 }

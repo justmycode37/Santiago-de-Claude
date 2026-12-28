@@ -93,7 +93,7 @@ pub enum Shows {
     NotWanted(Vec<Vec<usize>>),
     /// The wanted line, but it ends at this stop on the way (its place among those given), before one gets off.
     EndsBefore(usize),
-    /// Text that fits nothing that leaves here.
+    /// A number and a name that fit nothing that leaves here.
     Unlisted,
     /// Text that could be something, without it being clear what.
     Unclear,
@@ -219,6 +219,19 @@ impl Board {
         let places = departures.iter().flat_map(|d| words(&d.destination)).filter(|w| ALONE.contains(&w.as_str()));
         let alone = shown.first().is_some_and(|one| shown.iter().all(|s| same_display(s, one)));
         Self { shown, has_wanted, alone, places: places.collect(), before: before.iter().map(|s| forms(s)).collect() }
+    }
+
+    /// For each of the `len` departures given a name for its display: the same for all that look alike on it, and as good for
+    /// another board. None where the line or the destination is not known.
+    pub fn displays(&self, len: usize) -> Vec<Option<String>> {
+        let mut out = vec![None; len];
+        for (i, s) in self.shown.iter().enumerate() {
+            let first = self.shown[..i].iter().find(|o| same_display(o, s)).unwrap_or(s);
+            for &d in &s.departures {
+                out[d] = Some(format!("{}|{}", first.line, first.forms[0].text));
+            }
+        }
+        out
     }
 
     fn wanted(&self) -> Option<&Shown> {
@@ -639,7 +652,9 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     let mut fits: Vec<Fit> = board.shown.iter().map(|s| Fit::new(s, &runs, &routes, &by_group)).collect();
     let length = |f: &Fit| f.run.map_or(0, |r| r.text.len());
     fits.sort_by(|a, b| b.total().total_cmp(&a.total()).then(length(b).cmp(&length(a))));
-    let Some(best) = fits.first() else { return Reading::new(Shows::Unlisted, 0.0) };
+    let Some(best) = fits.first() else {
+        return Reading::new(if routes.is_empty() { Shows::Unclear } else { Shows::Unlisted }, 0.0);
+    };
     let is_best = |f: &&Fit| same_display(f.shown, best.shown);
     let others = fits.iter().filter(|f| !is_best(f) && !best.says_more(f));
     let margin = best.total() - others.map(|f| f.against).reduce(f64::max).unwrap_or(0.0);
@@ -675,7 +690,8 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     }
     let shows = match letters {
         0..=3 => Shows::Nothing,
-        _ if best.destination < NOT_IT => Shows::Unlisted,
+        // (letters without a number are as often a misreading)
+        _ if best.destination < NOT_IT && !routes.is_empty() => Shows::Unlisted,
         _ => Shows::Unclear,
     };
     Reading::new(shows, 0.0)

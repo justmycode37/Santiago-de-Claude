@@ -1347,6 +1347,7 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The page is closed before the price has come: it is there when the page is opened again.
     func testAFareComesAlsoAfterAQuickLook() async throws {
+        try XCTSkipUnless(Rules.isThere)
         let gate = Gate()
         store = pricedStore {
             await gate.wait()
@@ -1365,6 +1366,7 @@ final class JourneyStoreTests: XCTestCase {
 
     /// A journey opened in a tunnel: the price comes once the network is back, also where the first call only fails by then.
     func testAFareComesOnceTheNetworkIsBack() async throws {
+        try XCTSkipUnless(Rules.isThere)
         let gate = Gate(), answers = engine!
         store = pricedStore {
             if answers.isOnline { return }

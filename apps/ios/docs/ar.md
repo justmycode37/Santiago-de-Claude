@@ -9,8 +9,9 @@ map (Scan).
 | `ARScreen`, `ScanCard` | The screens: the picture, the marks on it, glass at the top and bottom, the page when the camera is not allowed |
 | `ARGuidanceStore` | The state: phases, who reads which picture, what is shown |
 | `Camera/` | `ARCameraView` (ARKit), `PlainCameraView` (where ARKit does not run), `ModelEyes` (the three readers, each an actor) |
-| `Model/VehicleTracker`, `VehicleDecision`, `DisplayMatcher`, `DisplayText` | `apps/web/src/artrack.ts`, `apps/web/src/arcore.ts` |
-| `Model/ScanSession`, `ScanSheet`, `SignText`, `StopImages`, `QuayEdges` | `apps/web/src/stopvision.ts`, `apps/web/src/signloc.ts`, `apps/web/src/engine-departures.ts` |
+| `Model/VehicleTracker`, `VehicleDecision` | `apps/web/src/artrack.ts` |
+| `Model/ScanSession`, `ScanSheet`, `StopImages`, `QuayEdges` | `apps/web/src/stopvision.ts`, `apps/web/src/engine-departures.ts` |
+| `Model/Sight`, `SeenText` | The questions to the shared matching in Rust, [which stop a sign names and which departure a display shows](../../../docs/ar-matching.md). Without the engine's library the camera names nothing |
 | `Model/ARGuidanceContext`, `JourneyContext`, `TripPhase` | The journey as the camera needs it, and where on it the traveller is |
 
 ## Two modes
@@ -51,7 +52,7 @@ the bar and the card stay with the app. When the phone is turned, the outlines g
 
 VoiceOver passes the marks over: what matters of them is announced, and the card says it.
 
-None of it runs on the main actor, nor does matching what was read (`VehicleWatch`; up to 12 ms for one picture on a Mac, optimised). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
+None of it runs on the main actor, nor does matching what was read (`VehicleWatch`, `SignMatcher`). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
 models are let go two minutes after the camera closes.
 
 What leaves the phone: no picture, no text read and no position. The engine is asked for the departures of the stop Scan shows, what is due at
@@ -105,8 +106,8 @@ Developer mode adds a line with sizes and times and, in debug builds, **Save las
 
 - `scripts/test-logic.sh` runs the rules on the Mac. `VehicleReplayTests` goes through every scenario of `apps/web/tests/test_ar.mts` and compares each
   label with the web's (`scripts/ar-replay-fixture.mjs` records them); `ScanSessionTests` does so for the 162 signs
-  (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench and all 162 signs with the
-  optimiser on (a debug build skips the first and reads every fifth of the second); `SignBenchTests` reads the photos with Vision.
+  (`scripts/scan-fixture.mjs`). `DisplayBenchTests`
+  replays the display bench. All of them ask the shared matching itself, which the script builds with cargo; `SignBenchTests` reads the photos with Vision.
 - Scenes: `ar-scan`, `ar-conflict`, `ar-find-vehicle`, `ar-not-yours`, `ar-onboard`, `ar-last-walk`, `ar-denied`. A still picture plays the
   camera and goes through the same readers: those of the sign bench, once fetched, or `ar-scan:/path/to/a.jpg`. `-- -ar.up right` (`left`, `bottom`)
   holds the phone that way.

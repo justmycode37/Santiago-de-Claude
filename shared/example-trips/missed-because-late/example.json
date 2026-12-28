@@ -177,14 +177,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "ios",
-      "at": "opened.says",
-      "shows": "Not enough time to change at Bern · IR 66 leaves at 08:53",
-      "known": "ios-leaves-at"
-    }
-  ],
   "own": {
     "android": {
       "trips.1.gap": "12 min",
