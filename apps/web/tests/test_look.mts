@@ -61,8 +61,8 @@ test('src/inline/look.ts: with ?look=old the page is the one before: no attribut
   deepEq(open('', memStorage(), 'light', { lookLost: '' }), none, 'a copy without the look\'s files (apps/web/src/sw/sw.ts)');
 });
 test("the browser's bars have the page's own colour from the first moment, light and dark", () => {
-  const css = read('apps/web/styles/shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);
-  deepEq([open('', null).bar[0], open('', null, 'dark').bar[0]], pages);
+  const css = read('apps/web/styles/shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1].toUpperCase());
+  deepEq([open('', null).bar[0], open('', null, 'dark').bar[0]].map((c) => c.toUpperCase()), pages);
 });
 test('the live vehicles: on for who is new, as they were for who has settings, and back with the old look', () => {
   deepEq(vehiclesFor(true, null, false, false), { keep: 'on', show: true }, 'new');
@@ -131,7 +131,7 @@ test('shell.css: each rule needs the switch, and the colours are in the first bl
     for (const p of [...parts, one]) assert(p.trim().startsWith(':root[data-look]'), p.trim());
   }
   const rest = css.slice(css.indexOf('--navy:'));
-  deepEq([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))].filter((c) => !['#FFFFFF', '#000'].includes(c)), [], 'white on photos and masks apart, no colour below the blocks');
+  deepEq([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))].map((c) => c.toUpperCase()).filter((c) => !['#FFFFFF', '#000'].includes(c)), [], 'white on photos and masks apart, no colour below the blocks');
 });
 
 group('The first picture, before the app runs');
@@ -171,7 +171,7 @@ test('sizes, pages and the room they leave of the map', () => {
   deepEq(spaceOf('folded', 'map'), { sheet: 508, side: 48, foot: 0 });
   deepEq(spaceOf('narrow', 'map'), { sheet: 508, side: 124, foot: 0 });
   deepEq([1000, 1083, 1084, 1440].map(foldsAtFirst), [true, true, false, false]);
-  const css = read('apps/web/styles/shell.css');
+  const css = read('apps/web/styles/shell.css').replace(/\s+/g, ' ');
   for (const side of ['open', 'folded', 'narrow'] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft(side)}px; }`), side);
   deepEq(spaceOf(null, 'map'), { sheet: 444, side: 48, foot: 160 });
 });

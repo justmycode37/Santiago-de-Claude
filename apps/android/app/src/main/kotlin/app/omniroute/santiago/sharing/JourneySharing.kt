@@ -13,6 +13,7 @@ import kante.v1.PlaceKind
 import kante.v1.PlanOptions
 import kante.v1.RideLeg
 import kante.v1.ShareEnd
+import app.omniroute.santiago.journeys.shownArr
 import kante.v1.SharedJourney
 import kante.v1.Stairs
 import kante.v1.StopCall
@@ -206,7 +207,7 @@ internal fun bookmarkFor(share: SharedJourney, journey: Journey, senderTiming: B
         }
         saved.description = share.description.replaceFirst(Regex("^\\S+"), formatSwissHm(Integer.toUnsignedLong(departure)))
     }
-    return JourneyBookmark(saved.build(), departure, journey.arr)
+    return JourneyBookmark(saved.build(), departure, journey.shownArr)
 }
 
 /**

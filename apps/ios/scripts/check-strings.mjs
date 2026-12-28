@@ -88,7 +88,7 @@ if (!process.argv[2]) {
   for (const { file: f, code: swift } of sources) {
     const code = swift.replace(/^[ \t]*\/\/.*$/gm, "");
     // (only what is put together on the spot; a dot alone is no line, and VoiceOver reads without an order on the screen)
-    for (const m of code.matchAll(/(?<!\baccessibility\w*\()\bText\(verbatim: /g)) {
+    for (const m of code.matchAll(/(?<!\baccessibility\w*\()\bText\(\s*verbatim: /g)) {
       const s = argument(code, m.index + m[0].length);
       if (/· |→ /.test(s) && !/^\w+\.line\(/.test(s) && !/^"(?:\\u\{A0\}| )?· "$/.test(s)) found.add(`order: Text(verbatim: ${s}) (${f}:${code.slice(0, m.index).split("\n").length})`);
     }

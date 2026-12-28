@@ -121,6 +121,12 @@ Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
+Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}
+{1} leaves {2} || {1} fährt um {2} || {1} part à {2} || {1} parte alle {2}
+{1} no longer stops at {2} || {1} hält nicht mehr in {2} || {1} ne s’arrête plus à {2} || {1} non ferma più a {2}
+Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {1}. Zugteilung in {2}. || Montez dans la partie du train pour {1}. Le train se sépare à {2}. || Salire sulla sezione del treno per {1}. Il treno si divide a {2}.
+Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
+Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
 Platform changed || Abfahrtsort geändert || Changement de voie ou de quai || Binario o corsia cambiati
 Recenter || Zentrieren || Recentrer || Ricentra

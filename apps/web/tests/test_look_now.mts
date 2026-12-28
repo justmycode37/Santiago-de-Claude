@@ -322,7 +322,7 @@ test('now.css: every rule only with the switch, and its colours are the frame\'s
   const rules = [...css.matchAll(/([^{};]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((s) => !/^(from|to|@)/.test(s));
   assert(rules.length > 40, String(rules.length));
   for (const r of rules) for (const part of r.split(/,(?![^(]*\))/)) assert(part.trim().startsWith(':root[data-look]'), part);
-  deepEq([...new Set(css.match(/#[0-9a-f]{3,8}\b/gi)!.filter((c) => c !== '#000'))].sort(), ['#D70015', '#FFFFFF'], 'the bin\'s red and what stands on it are the same in light and dark');
+  deepEq([...new Set(css.match(/#[0-9a-f]{3,8}\b/gi)!.map((c) => c.toUpperCase()).filter((c) => c !== '#000'))].sort(), ['#D70015', '#FFFFFF'], 'the bin\'s red and what stands on it are the same in light and dark');
 });
 test('its words are in all three languages', () => {
   const words = ['Pin', 'Unpin', 'Pinned', 'Set off', 'not', '{1} change', '{1} changes', 'As of {1}', 'No internet · as of {1}', 'Not updated · as of {1}', 'No internet connection', 'No location found', 'Your location is only approximate',

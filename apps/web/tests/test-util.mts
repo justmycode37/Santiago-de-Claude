@@ -256,8 +256,10 @@ export interface ANode {
   nodeType: number; textContent: string | null; childNodes?: ANode[]; tagName?: string; hidden?: boolean;
   getAttribute?(name: string): string | null; matches?(sel: string): boolean;
 }
+/** A source file as one line, the same however it is broken into lines: for a test that looks for a piece of code. */
+export const flat = (src: string) => src.replace(/\s+/g, ' ').replace(/([([]) /g, '$1').replace(/,? ([)\]])/g, '$1').replace(/, }/g, ' }');
 let namesSelCache: string | null = null;
-const namesSel = () => namesSelCache ??= /^const NAMES = ((?:'[^']*'(?:\s*\+\s*)?)+);/m
+const namesSel = () => namesSelCache ??= /^const NAMES =\s+((?:'[^']*'(?:\s*\+\s*)?)+);/m
   .exec(fs.readFileSync(new URL('../src/translate.ts', import.meta.url), 'utf8'))![1]
   .split(/'\s*\+\s*'/).join('').replace(/'/g, '');
 const isANodeEl = (n: ANode): n is ANode & { childNodes: ANode[]; getAttribute(name: string): string | null } => n.nodeType === 1;

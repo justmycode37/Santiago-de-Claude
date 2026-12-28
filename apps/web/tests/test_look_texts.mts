@@ -46,7 +46,7 @@ const contrast = (ink: number[], ground: string) => {
   const [a, b] = [light(g), light(f)].sort((x, y) => y - x);
   return (a + 0.05) / (b + 0.05);
 };
-const small = [...shell.matchAll(/--l-small: rgba\(([\d.,]+)\)/g)].map((m) => m[1].split(',').map(Number));
+const small = [...shell.matchAll(/--l-small: rgba\(([\d., ]+)\)/g)].map((m) => m[1].split(',').map(Number));
 ok('the second text in both appearances', small.length === 2, small);
 [['#FFFFFF', '#F6F6F6', '#EBEBEB'], ['#151515', '#212121', '#383838']].forEach((grounds, i) => grounds.forEach((g) => ok(`4.5:1 on ${g}`, contrast(small[i], g) >= 4.5, contrast(small[i], g))));
 for (const f of ['shell', 'now', 'search13', 'explore', 'trip', 'map13']) {

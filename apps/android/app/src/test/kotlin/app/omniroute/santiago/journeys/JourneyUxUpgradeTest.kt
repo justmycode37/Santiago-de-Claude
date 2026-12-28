@@ -424,7 +424,7 @@ class JourneyUxUpgradeTest {
             }
         }
         ui.waitForIdle()
-        ui.onNodeWithText("A ride on this journey is cancelled.").assertIsDisplayed()
+        ui.onAllNodesWithText("Cancelled").onFirst().assertIsDisplayed()
         ui.onNodeWithText("Next available connection").assertIsDisplayed()
         ui.onNodeWithText("Start").assertDoesNotExist()
         ui.onAllNodesWithText("Replan").onFirst().assertIsDisplayed().performClick()
@@ -453,8 +453,7 @@ class JourneyUxUpgradeTest {
             }
         }
         ui.waitForIdle()
-        ui.onNodeWithText("Missed").assertIsDisplayed()
-        ui.onNodeWithText("Not enough time to change.").assertIsDisplayed()
+        assertFullTextNotTruncated("Not enough time to change at Olten · IC 5 leaves " + swissTime(now + 2520))
         ui.onNodeWithText("Start").assertDoesNotExist()
         ui.onAllNodesWithText("Replan").onFirst().performClick()
         assertEquals(2, replanned)

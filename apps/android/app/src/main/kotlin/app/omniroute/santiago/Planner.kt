@@ -16,8 +16,10 @@ import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
@@ -223,6 +225,12 @@ internal class Planner @JvmOverloads constructor(
     var plannedTo by mutableStateOf<Place?>(null)
     /** The stop in between of a shared journey, with the destination it was opened with: gone with another one. */
     private var sharedVia: Pair<Place, SharedJourney>? = null
+    private fun viaRecord(via: Via, trip: Journey): SharedJourney {
+        val end = ShareEnd.newBuilder().setPos(via.place.pos)
+            .setTitle(via.place.name.ifBlank { trip.parts().firstNotNullOfOrNull { (it as? Part.Ride)?.via?.name?.ifBlank { null } } ?: "Dropped pin" })
+        if (via.place.id.isNotEmpty()) end.setKanteId(via.place.id)
+        return SharedJourney.newBuilder().setVia(end).setViaStayS(via.stayS).build()
+    }
     private fun viaTo(to: Place) = sharedVia?.takeIf { it.first === to }?.second
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
@@ -495,6 +503,13 @@ internal class Planner @JvmOverloads constructor(
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
                 senderTiming = state.senderTiming
+                // (the trip through a place that someone shared: to share, save or plan it again as it is)
+                val via = lastRequest?.viaList?.firstOrNull()
+                val end = destination?.takeIf { it == plannedTo } ?: plannedTo
+                if (via != null && via.place.hasPos() && end != null) {
+                    plannedTo = end
+                    sharedVia = end to viaRecord(via, selection)
+                }
                 travelOptions = lastRequest?.options ?: settings.prefs.options()
                 plannedPreferences = if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
                     else routingPreferences()
@@ -523,6 +538,8 @@ internal class Planner @JvmOverloads constructor(
             if (saved.sheetFraction in .1f..1f) sheetFraction = saved.sheetFraction
         }
         sheetFraction = state.sheetFraction.takeIf { it in .1f..1f } ?: .5f
+        // (Android ended the app during a ride: the map would stay where one was then)
+        if (panel == Panel.FollowRide) moveAlong()
         if (stack.none { isRouteFitPanel(it) } && plan == null && active == null && !loading) {
             inRouteSession = false
         }
@@ -553,6 +570,17 @@ internal class Planner @JvmOverloads constructor(
             }
             stack.add(next)
         }
+    }
+
+    /** The live guidance, with the map moving along. */
+    fun openGuidance() {
+        push(Panel.FollowRide)
+        moveAlong()
+    }
+
+    private fun moveAlong() {
+        lockPosition = true
+        faceForward = true
     }
 
     fun back(): Boolean = pop()
@@ -608,10 +636,7 @@ internal class Planner @JvmOverloads constructor(
             if (panel == Panel.Results || panel == Panel.Details) moveRouteFit()
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
-        if (panel == Panel.FollowRide && old == Panel.Results) {
-            lockPosition = true
-            faceForward = true
-        }
+        if (panel == Panel.FollowRide && old == Panel.Results) moveAlong()
         if ((old == Panel.Results || old is Panel.TripInfo) &&
             panel == null &&
             active == null &&
@@ -1403,7 +1428,7 @@ internal class Planner @JvmOverloads constructor(
             if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())
             setTo(to.asRef())
             setOptions(options)
-            if (ride == null) viaTo(to)?.let { addVia(Via.newBuilder().setPlace(shareVia(it).asRef()).setStayS(it.viaStayS)) }
+            if (ride == null) viaTo(to)?.let { addVia(Via.newBuilder().setPlace(shareVia(it).asRef().toBuilder().setName(shareVia(it).name)).setStayS(it.viaStayS)) }
             this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
         }.build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.

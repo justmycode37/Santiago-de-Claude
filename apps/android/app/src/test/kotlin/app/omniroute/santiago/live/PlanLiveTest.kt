@@ -71,6 +71,33 @@ class PlanLiveTest {
         assertEquals(4, hits.get())
     }
 
+    @Test fun theWalkToTheFirstTrainMovesWithItBothWays() = runBlocking {
+        var late = 0
+        var cancelled = false
+        val reader = PlanLive({ if (it.id == "a") answer(train, late, cancelled = cancelled) else answer(bus) }) { j, _ -> j }
+        val start = trip("one", walk(-60, 60, WalkKind.WALK_KIND_ACCESS), train, transfer, bus, end)
+        var shown = start
+        suspend fun after(seconds: Int): Journey {
+            late = seconds
+            shown = reader.update(offer(shown), shown, opts, now, false, force = true).selected
+            return shown
+        }
+        assertEquals(T - 60 + 180, after(180).dep)
+        assertEquals(T + 120, shown.getLegs(0).walk.dep)
+        assertEquals(shown.arr - shown.dep, shown.durationS)
+        assertEquals("a delay can shrink again", T, after(60).dep)
+        cancelled = true
+        assertEquals("nobody sets out later for a train that does not run", T - 60, after(400).dep)
+        cancelled = false
+        assertEquals("and it is found again where it was", T - 60 + 400, after(400).dep)
+        // Cancelled at the very first look
+        cancelled = true
+        shown = start
+        assertEquals(T - 60, after(600).dep)
+        cancelled = false
+        assertEquals(T - 60 + 600, after(600).dep)
+    }
+
     @Test fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {
         var failing = false
         var cancelled = true

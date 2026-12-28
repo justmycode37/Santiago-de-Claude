@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.cancelled
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.swissTime
@@ -193,7 +194,8 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String {
     }
     val item = departureFor(action.trip, action.journey)
     if (item.fireMs <= System.currentTimeMillis()) return "This trip leaves in less than a minute"
-    if (action.journey.cancelled || action.journey.missed || action.journey.boardingCancelled()) return "This connection is no longer available"
+    if (action.journey.cancelled || action.journey.missed || action.journey.leftOut != null || action.journey.boardingCancelled())
+        return "This connection is no longer available"
     val time = swissTime(((item.leaveMs - LEAD_MS) / 1000).toInt())
     return when (setBell(item, keptDeparture())) {
         Delivery.EXACT -> "Reminder set for $time"

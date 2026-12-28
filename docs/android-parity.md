@@ -12,7 +12,7 @@ The most useful first. "Classic" means that the website inside the Android app h
 | --- | --- | --- | --- |
 | Start page "Now": when to leave for home, work and saved trips | yes | yes | Classic |
 | Last way home, and "Last connection" when choosing a time | yes | yes | Classic |
-| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one |
+| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one, but "Replan" on the way goes straight to the end |
 | Join a friend's shared trip from where you are | yes | yes | Classic |
 | Explore: ideas for today, tomorrow and the weekend | yes | yes | Classic |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |

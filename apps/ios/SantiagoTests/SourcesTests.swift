@@ -163,14 +163,17 @@ struct SourcesTests {
         var out: [(String, Int, String)] = []
         for (i, line) in s.lines.enumerated() {
             guard line.contains("String"), line.contains("{"), !line.trimmingCharacters(in: .whitespaces).hasPrefix("//"),
-                  let m = line.firstMatch(of: #/\b(?:var|func) (\w+)\b.*(?:: |-> )String\??\s*\{/#) else { continue }
+                  let m = line.firstMatch(of: #/(?:\b(?:var|func) (\w+)\b.*(?:: |-> )|^ *\).* -> )String\??\s*\{/#) else { continue }
+            // (a function whose parameters have lines of their own: its name is where the bracket was opened)
+            let opened = m.1 == nil ? s.lines[..<i].last { $0.prefix { $0 == " " } == line.prefix { $0 == " " } } : nil
+            guard let name = m.1 ?? opened?.firstMatch(of: #/\bfunc (\w+)/#)?.1 else { continue }
             var body = [String(line[m.range.upperBound...])]
             if line.count(where: { $0 == "{" }) > line.count(where: { $0 == "}" }) {
                 let indent = line.prefix { $0 == " " }.count
                 body += s.lines[(i + 1)...].prefix { $0.allSatisfy { $0 == " " } || $0.prefix { $0 == " " }.count > indent }
             }
             for l in body where l.contains("\"") {
-                for (before, words) in strings(l) where isEnglish(words) && !isLookedUp(before) { out.append((String(m.1), i + 1, words)) }
+                for (before, words) in strings(l) where isEnglish(words) && !isLookedUp(before) { out.append((String(name), i + 1, words)) }
             }
         }
         return out

@@ -36,7 +36,8 @@ private object StepWords {
     private val youAreAtRe = Regex("""^You are at (.+)$""")
     private val sameRe = Regex("""^(.+) is (across the same platform|at the same stop)$""")
     private val labelSectorRe = Regex("""^(.+), ($SECTOR)$""")
-    private val stopRe = Regex("""^(Platform|Pier|Bay) (.+)$""")
+    // (a name, not a sentence that starts with the word: "Platform changed. Check …")
+    private val stopRe = Regex("""^(Platform|Pier|Bay) ((?![a-z]{2,}).+)$""")
     private val worksDateRe = Regex("""^(\d{1,2}) ([A-Za-z]+)(?: (\d{4}))?$""")
     private val worksPeriodRe = Regex("""^(early|mid|late|end of) (\d{4})$""", RegexOption.IGNORE_CASE)
 

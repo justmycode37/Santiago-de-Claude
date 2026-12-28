@@ -8,7 +8,7 @@ import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
 import { TRIP } from '../src/shell/trip-seam.ts';
-import { ROOT, SRC_URL, WEB, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';
+import { ROOT, SRC_URL, WEB, anyProxy, assert, deepEq, eq, fakeEl, finish, flat, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const source = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8'); // (the web app's own: src/…)
 const all = (dir: string): string[] => fs.readdirSync(path.join(WEB, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
@@ -89,7 +89,7 @@ group('Signs');
 test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and only in the new look', () => {
   const css = read('apps/web/styles/trip.css'), line = read('apps/web/src/app/live-line.ts');
   eq(/\.trip-sign \{[^}]*white-space: nowrap/.test(css), true);
-  const looks = line.split('\n').filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
+  const looks = flat(line).split('; ').filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
   eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
 });
 
@@ -318,7 +318,7 @@ await testAsync('"no" to ending the followed journey is the last word: from Expl
     });
   });
   eq(planned, 0);
-  assert(/if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(read('apps/web/src/extensions/ski/day-sheet.ts')), 'ski day');
+  assert(/if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(flat(read('apps/web/src/extensions/ski/day-sheet.ts'))), 'ski day');
 });
 
 group('In the calendar');

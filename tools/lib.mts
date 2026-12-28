@@ -117,7 +117,7 @@ export function parseCsv<Row = Record<string, string>>(text: string, sep = ";"):
   return rows.filter((r) => r.length > 1).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])) as Row);
 }
 /** ATLAS CSV, split at every ";" and line break: its free text has unescaped quotes that parseCsv would lose. */
-export const readCsv = <Row = Record<string, string>,>(file: string): Row[] => {
+export const readCsv = <Row extends object = Record<string, string>>(file: string): Row[] => {
   const [head, ...lines] = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean), cols = head.split(";");
   return lines.map((l) => { const v = l.split(";"); return Object.fromEntries(cols.map((c, i) => [c, v[i] ?? ""])) as Row; });
 };

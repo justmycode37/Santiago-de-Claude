@@ -1,0 +1,2 @@
+# Commits that change only the form of the code: GitHub's blame looks past them. On your computer, once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs

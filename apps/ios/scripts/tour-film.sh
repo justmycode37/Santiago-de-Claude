@@ -34,7 +34,7 @@ echo "$left shots to make"
 [ -z "${ONLY:-}" ] || exit 0
 # (what the pages play, `TourReel.scenes` and `TourShot`: the first page's places, joined into a round, and the trip)
 reel="$here/Santiago/Onboarding/Model/TourReel.swift"
-places=$(grep 'static let scenes' "$reel" | grep -oE 'name: "[a-z]+"' | cut -d'"' -f2); trip="walk ride arrival"
+places=$(sed -n '/static let scenes/,/]/p' "$reel" | grep -oE 'name: "[a-z]+"' | cut -d'"' -f2); trip="walk ride arrival"
 colours="-color_primaries bt709 -color_trc iec61966-2-1 -colorspace bt709"
 # (somebody who measures on this Mac holds this lock: it waits as long as that)
 quiet() { until lockf -s -k -t 0 "${TMPDIR:-/tmp}/santiago-ios-locks/quiet-lock" true; do sleep 10; done; }
