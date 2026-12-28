@@ -455,7 +455,12 @@ class JourneySharingTest {
         val arrival = buildShare(privateStart, target, journey, arriveBy = true)
         assertEquals(journey.arr, bookmarkFor(arrival, journey)?.trip?.at)
         val explicit = buildShare(privateStart.toBuilder().setName("Dropped pin").build(), target, journey)
-        assertEquals(JourneyBookmark(explicit, journey.dep, journey.shownArr), bookmarkFor(explicit, journey))
+        val kept = requireNotNull(bookmarkFor(explicit, journey))
+        assertEquals("15:21 – 16:27 · IC 1\n15:33 Bern → 16:27 Zürich HB · IC 1", kept.trip.description)
+        assertEquals(
+            JourneyBookmark(explicit, journey.dep, journey.shownArr),
+            kept.copy(trip = kept.trip.copy(description = null)),
+        )
         assertEquals(journey.dep, explicit.at)
     }
 
