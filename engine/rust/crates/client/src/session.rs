@@ -402,7 +402,10 @@ impl<S: Source> Session<S> {
                         self.opening = Opening::Came(release, data);
                     } else {
                         self.opening = Opening::No;
-                        self.not_open(&format!("the timetable did not come ({status})"));
+                        // (not closed over the one of last time while there is a newer one)
+                        if self.wanted.is_none() {
+                            self.not_open(&format!("the timetable did not come ({status})"));
+                        }
                     }
                 }
                 _ => {}
@@ -687,7 +690,9 @@ impl<S: Source> Session<S> {
             self.out.push_back(Do::Tidy(release.clone()));
         }
         self.release = Some(release);
-        self.set(State::Open);
+        // (also in place of another one: what was got ready is gone)
+        self.state = State::Open;
+        self.out.push_back(Do::State(State::Open));
     }
 
     fn rest(&mut self) {

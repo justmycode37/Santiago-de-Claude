@@ -3,6 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { setTimeout as rest } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { runEngine } from '../../apps/web/src/local-engine.ts';
 
@@ -68,8 +69,13 @@ export async function open(files, wasm, live, now = 0) {
         waiting.set(++ids, ok);
         engine.say(() => session.ask(ids, method, request, !live, clock()));
       }),
-    /** So long nobody asks. */
-    pause: (ms) => ((skew += ms), engine.say(() => {})),
+    /** So long nobody asks. (Before and after it is given the time to do what there is to do.) */
+    pause: async (ms) => {
+      await rest(20);
+      skew += ms;
+      engine.say(() => {});
+      await rest(20);
+    },
     close: engine.close,
   };
 }

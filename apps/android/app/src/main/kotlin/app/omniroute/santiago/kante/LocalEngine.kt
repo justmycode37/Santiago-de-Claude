@@ -198,15 +198,18 @@ internal class LocalEngine(private val parts: Parts) {
     // ---------------------------------------------------------------- files
 
     private fun get(task: EngineTask.Get) {
+        val asks = session
         own.launch {
             val got =
                 try {
                     if (place(task.path) == null) parts.get(task.path, task.pauseMs, task.etag) else piece(task)
                 } catch (e: IOException) {
-                    parts.log("${task.path}: $e")
+                    // (not which file: that tells where one is)
+                    parts.log("A file did not come: ${e.javaClass.simpleName}")
                     EngineFile(0, ByteArray(0))
                 }
-            tell { got(task.id, got, got.cameMs ?: it, it) }
+            // (one that ended has no use for it, and a new one counts from the start)
+            if (session === asks) tell { got(task.id, got, got.cameMs ?: it, it) }
         }
     }
 

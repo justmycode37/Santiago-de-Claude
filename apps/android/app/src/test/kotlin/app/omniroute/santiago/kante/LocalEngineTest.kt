@@ -284,7 +284,7 @@ class LocalEngineTest {
         val w = world()
         val e = w.opened()
         w.wants = listOf("ground/1")
-        w.slowMs = 60_000
+        w.slowMs = 500
         val asked = async { e.said("Plan") }
         until { w.loaded.isNotEmpty() }
         e.hears(w, EngineTask.Ended)
@@ -296,6 +296,12 @@ class LocalEngineTest {
         e.isInFront(true)
         until { e.isReady }
         assertEquals("Plan  live", e.said("Plan"))
+        // What the one before had asked for is not for this one.
+        w.wants = listOf("near/2")
+        w.slowMs = 1_500
+        assertEquals("Plan near/2 live", e.said("Plan"))
+        assertEquals(listOf("near/2 200 file"), w.got.toList())
+        assertTrue(File(w.own, "$RELEASE/ground/1.bin").exists())
     }
 
     @Test
