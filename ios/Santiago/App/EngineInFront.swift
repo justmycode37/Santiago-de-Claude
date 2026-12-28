@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// The engine in the app is open while the app is in front, and gets ready for the trip that is likely to be asked for next: from here, or to the first
