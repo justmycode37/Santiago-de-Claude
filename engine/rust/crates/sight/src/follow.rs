@@ -93,6 +93,9 @@ impl Track {
         self.contested = Some(at);
         self.evidence = Evidence::default();
     }
+    fn contested_at(&self, captured: f64) -> bool {
+        self.contested.is_some_and(|at| captured <= at)
+    }
     // One small box on part of a known vehicle may be detector flicker.
     fn flicker(&self, other: &Track) -> bool {
         other.path.0.len() == 1
@@ -276,7 +279,7 @@ impl Tracker {
             let Some(v) = placed[i] else {
                 continue;
             };
-            if t.contested.is_some_and(|at| captured <= at) {
+            if t.contested_at(captured) {
                 continue;
             }
             if let Some(r) = region {
@@ -316,6 +319,10 @@ impl Tracker {
         let mut due = None;
         let mut best = (true, f64::INFINITY, 0.0);
         for (i, t) in self.tracks.iter().enumerate() {
+            // Android crops this picture. Road mode can capture a later one.
+            if !road && t.contested_at(now) {
+                continue;
+            }
             let known = t.evidence.known();
             let last = t.read.unwrap_or(f64::NEG_INFINITY);
             if now - last
