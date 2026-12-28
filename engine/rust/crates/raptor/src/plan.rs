@@ -1227,9 +1227,10 @@ impl<'a> Engine<'a> {
         self.follow::<N>(k, c);
     }
 
+    // Scheduled order holds within a service day, not across midnight.
     // Even a slower trip can be the only one that continues beyond the pattern.
     fn needs_alternatives(&self, h: &PatDays, p: PatternIdx) -> bool {
-        h.through || (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some()))
+        h.through || h.wraps() || (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some()))
     }
 
     /// A trip already boarded upstream is still a useful comparison at a
@@ -1299,7 +1300,7 @@ impl<'a> Engine<'a> {
                 }
                 let trip = col.trips[j];
                 if trip == first.trip && day == first.day {
-                    scheduled |= first.live.is_none();
+                    scheduled |= first.live.is_none() && first_end == last;
                     continue;
                 }
                 // Within this service day, later scheduled rides cannot
@@ -1326,12 +1327,14 @@ impl<'a> Engine<'a> {
                         !c.skipped(j)
                             && (j > end || reference.skipped(j) || c.arr(self.times, j) < reference.arr(self.times, j))
                     });
-                scheduled |= c.live.is_none();
+                // A later trip skipping a walkable pickup can reach stops beyond it.
+                let reaches = if improves || c.live.is_none() { ride_end(self, &c) } else { i };
+                scheduled |= c.live.is_none() && reaches == last;
                 (c.lay, c.blay, c.vstart) = (first.lay, first.lay, first.vstart);
                 if improves {
                     // A partial ride still bounds the stops it serves, even during a shared closure.
                     reference = c;
-                    end = ride_end(self, &c);
+                    end = reaches;
                     if end == last && complete(&c) {
                         limit = limit.min(c.arr(self.times, last));
                     }

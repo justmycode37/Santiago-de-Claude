@@ -807,7 +807,8 @@ fn departures(
         return Vec::new();
     }
     let (tt, days) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date));
-    let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { MAX_EARLY } else { 0 });
+    let max_delay = live.map_or(0, |l| l.max_delay().max(0));
+    let mut early = 0;
     let bounds = [0, 1, 2].map(|d| {
         live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len()))
     });
@@ -827,6 +828,9 @@ fn departures(
                 let col = days.column(tt, h, d, b.pos as usize);
                 let idx = col.first_at(lo.saturating_sub(shift));
                 if idx < col.trips.len() {
+                    if bd.any() {
+                        early = early.max(bd.early(b.pattern));
+                    }
                     heap.push(Reverse((col.at(idx) + shift, cursors.len() as u32)));
                     cursors.push(Cursor { col, shift, date: date + d as Date - 1, idx, pos: b.pos, stop: s });
                 }
