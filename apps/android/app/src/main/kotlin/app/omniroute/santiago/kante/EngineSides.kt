@@ -22,9 +22,9 @@ internal class Answered<T>(val value: T, val isTimetable: Boolean)
  */
 internal class EngineSides(
     val local: LocalEngine,
-    private val clockMs: () -> Long = EngineClock::elapsedMs,
     /** Who answered what, and how fast: to look at a phone. */
     private val log: ((String) -> Unit)? = null,
+    private val clockMs: () -> Long = EngineClock::elapsedMs,
 ) {
     private var downAt = Long.MIN_VALUE / 2
     private var slow = 0
@@ -174,6 +174,7 @@ internal class EngineSides(
         suspend fun run(): Answered<T> {
             // (the app has no live data, but can answer by the timetable)
             var isSpare = false
+            var isOnlyServers = false
             var failure: IOException? = null
             if (asksHere) askHere() else askServer()
             // (a search is not waited for as long as the server may take)
@@ -187,6 +188,7 @@ internal class EngineSides(
                         }
                         isAtWork = false
                         if (event.here is Here.NoLive) isSpare = true
+                        if (event.here is Here.Servers) isOnlyServers = true
                         if (!isAsked) askServer()
                     }
                     is Event.RefusedHere -> {
@@ -212,6 +214,8 @@ internal class EngineSides(
                 if ((why as? KanteException)?.refused == true) throw why
                 synchronized(this@EngineSides) { downAt = clockMs() }
                 scope.coroutineContext.cancelChildren()
+                // (asked again it would say the same)
+                if (isOnlyServers) throw why
                 val alone = here(method, request, read, alone = true, withinMs = 60_000)
                 if (alone is Here.Said) return alone.answer
                 throw why
@@ -254,6 +258,8 @@ internal class EngineSides(
         data object None : Here<Nothing>
 
         data object NoLive : Here<Nothing>
+
+        data object Servers : Here<Nothing>
     }
 
     private fun isThere() =
@@ -275,6 +281,7 @@ internal class EngineSides(
             null,
             LocalEngine.Answer.None -> Here.None
             LocalEngine.Answer.NoLive -> Here.NoLive
+            LocalEngine.Answer.Servers -> Here.Servers
             is LocalEngine.Answer.Refused ->
                 // (a ride or a stop that came with the server's newest live data, perhaps)
                 if (said.code == NOT_FOUND && !alone) Here.None else throw KanteException(said.code, said.said)

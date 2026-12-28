@@ -76,7 +76,7 @@ class LocalEngineTest {
         private suspend fun answer(path: String, etag: String?): EngineFile {
             if (isOff || liveOff && path == "live/now") throw IOException("no connection")
             loaded += path
-            if (slowMs > 0 && "ground" in path) delay(slowMs)
+            if (slowMs > 0 && ("ground" in path || "/base" in path)) delay(slowMs)
             if (profilesMs > 0 && path == "live/profiles") delay(profilesMs)
             fun say(code: Int, text: String = "") = EngineFile(code, text.toByteArray(), this.etag, 1_798_419_600)
             return when {
@@ -203,7 +203,7 @@ class LocalEngineTest {
                 "Reach" to EngineReply.Refused(3, "no"),
                 "GetTrip" to EngineReply.Failed("?"),
             )
-        assertEquals("none", e.said("Search"))
+        assertEquals("the server's", e.said("Search"))
         assertEquals("refused 3 no", e.said("Reach"))
         assertEquals("none", e.said("GetTrip"))
         assertTrue(e.isReady)
@@ -403,6 +403,17 @@ class LocalEngineTest {
         delay(30)
         assertFalse(e.isReady)
         assertEquals(listOf("client/release.json"), w.loaded.toList())
+        // Nor when it has gone while the timetable came.
+        w.slowMs = 200
+        w.hasRoom = true
+        w.t += 61_000
+        e.again()
+        until { w.times("client/release.json") == 2 && w.loaded.size == 3 }
+        w.hasRoom = false
+        delay(400)
+        assertFalse(e.isReady)
+        assertEquals(0, w.opened.get())
+        w.slowMs = 0
         w.hasRoom = true
         w.t += 61_000
         e.again()
@@ -670,7 +681,10 @@ class LocalEngineTest {
         // Nobody can: what the server's silence was is told.
         w.replies = mapOf("Plan" to EngineReply.Wants(listOf("server")))
         server.isOff = true
+        val asked = w.asked.size
         assertEquals(14, refusal { server.answered(sides, "Plan") }.code)
+        // (the app said at once that it is the server's: it is not asked again)
+        assertEquals(asked + 1, w.asked.size)
     }
 
     @Test
@@ -711,6 +725,7 @@ class LocalEngineTest {
                     String(answer.data).also { assertEquals(it.endsWith(" live"), answer.isLive) }
                 is LocalEngine.Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 LocalEngine.Answer.None -> "none"
+                LocalEngine.Answer.Servers -> "the server's"
                 LocalEngine.Answer.NoLive -> "no live data"
             }
     }

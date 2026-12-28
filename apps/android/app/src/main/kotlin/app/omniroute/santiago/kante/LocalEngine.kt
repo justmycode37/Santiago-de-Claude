@@ -67,8 +67,11 @@ internal class LocalEngine(private val parts: Parts) {
 
         data class Refused(val code: Int, val said: String) : Answer
 
-        /** Only the server can answer this, or something is missing that cannot be had now. */
+        /** Something is missing that cannot be had now. */
         data object None : Answer
+
+        /** Only the server can answer this. */
+        data object Servers : Answer
 
         /** There is no live data: only by the timetable (`alone`). */
         data object NoLive : Answer
@@ -151,21 +154,25 @@ internal class LocalEngine(private val parts: Parts) {
      */
     suspend fun memoryIsShort() =
         withContext(parts.worker) {
+            if (core == null) return@withContext
             val isAgain = parts.clockMs() - shortAt < SHORT_MS
             shortAt = parts.clockMs()
             if (isAgain) return@withContext isInFront(false)
             preparing?.cancel()
             working?.cancel()
-            rest()
+            turn.withLock { rest() }
         }
 
-    private suspend fun rest() = turn.withLock { if (core?.rest() == EngineReply.Broken) broke() }
+    private fun rest() {
+        if (core?.rest() == EngineReply.Broken) broke()
+    }
 
     private fun restSoon() {
         resting?.cancel()
         resting = own.launch {
             delay(parts.restMs)
-            rest()
+            // (called off when a question comes while it waits for its turn)
+            turn.withLock { rest() }
         }
     }
 
@@ -241,10 +248,19 @@ internal class LocalEngine(private val parts: Parts) {
     /** False: not with that. (True also when it is not wanted any more.) */
     private suspend fun opened(next: EngineRelease, base: ByteArray?): Boolean = turn.withLock {
         if (!isWanted) return@withLock true
+        // (it may have become less while the file came)
+        if (core == null && !parts.hasRoom()) {
+            parts.log("Not open: too little memory is free")
+            return@withLock true
+        }
         // (never two of them in memory)
         close()
         try {
-            core = parts.open(folder(next), next.release, base) ?: return@withLock false
+            core = parts.open(folder(next), next.release, base)
+            if (core == null) {
+                unkeep(next)
+                return@withLock false
+            }
         } catch (_: EngineFailure) {
             if (base != null) drop("base", next)
             unkeep(next)
@@ -280,11 +296,15 @@ internal class LocalEngine(private val parts: Parts) {
         if (parts.clockMs() - checkedAt > CHECK_MS) open()
         if (!isReady) return@inEngine Answer.None
         if (!freshLive() && !alone) return@inEngine Answer.NoLive
-        // (its turn may come when the live data has gone, or is too old)
-        turn.withLock {
-            began()
-            if (hasLive && parts.clockMs() - liveAt > LIVE_LAST_MS) noLiveInCore()
-            if (hasLive || alone) answer(method, request) else Answer.NoLive
+        try {
+            // (its turn may come when the live data has gone, or is too old)
+            turn.withLock {
+                began()
+                if (hasLive && parts.clockMs() - liveAt > LIVE_LAST_MS) noLiveInCore()
+                if (hasLive || alone) answer(method, request) else Answer.NoLive
+            }
+        } finally {
+            restSoon()
         }
     }
 
@@ -293,9 +313,11 @@ internal class LocalEngine(private val parts: Parts) {
         own.launch {
             preparing?.cancel()
             if (!isReady) return@launch
+            resting?.cancel()
             preparing = own.launch {
                 freshLive()
                 turn.withLock { answer("Prepare", request) }
+                restSoon()
             }
         }
     }
@@ -321,7 +343,6 @@ internal class LocalEngine(private val parts: Parts) {
             Answer.None
         } finally {
             working = null
-            restSoon()
         }
     }
 
@@ -344,7 +365,7 @@ internal class LocalEngine(private val parts: Parts) {
                     is EngineReply.Wants -> {
                         if ("server" in said.files) {
                             parts.log("$method: for the server")
-                            return Answer.None
+                            return Answer.Servers
                         }
                         load(said.files, release, core)
                     }
@@ -468,9 +489,9 @@ internal class LocalEngine(private val parts: Parts) {
 
     private fun place(name: String, of: EngineRelease) = File(folder(of), "$name.bin")
 
-    /** What the engine unpacks, in files of its own (`base.kept` and others). */
+    /** What the engine unpacks, in files of its own (`base.kept` and what they add up to). */
     private fun unkeep(of: EngineRelease) {
-        folder(of).listFiles()?.forEach { if (it.extension == "kept") it.delete() }
+        folder(of).listFiles()?.forEach { if (it.extension == "kept" || it.extension == "sum") it.delete() }
     }
 
     private fun drop(name: String, of: EngineRelease) {
