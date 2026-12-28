@@ -349,6 +349,16 @@ internal fun WaitShelterLine(wait: StopWait?) {
     }
 }
 
+/** Of a change whose way is not known: only what the engine says. */
+@Composable
+private fun UnknownWayChip(change: Transfer) {
+    when (val level = change.level()) {
+        SpareLevel.MISSED -> KjSpareChip(tr("Missed connection"), level)
+        SpareLevel.TIGHT -> KjSpareChip(tr("Tight connection"), level)
+        SpareLevel.OK -> {}
+    }
+}
+
 internal data class TransferSpareUi(
     val level: SpareLevel,
     val primary: String,
@@ -570,15 +580,14 @@ internal fun WalkBlock(
     val title = if (isTransfer) tr("Change to") + " " + target else phrase("Walk to {1}", target)
 
     if (walk.directionsUnavailable) {
-        // Where to, and how much time there is by the way it was; not how to go there.
+        // Where to, and how much time there is by the way it was, if the engine says too that it is enough; not how to
+        // go there.
         TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
             Text(text = title, color = kj.ink, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-            if (change?.missed == true) {
-                KjSpareChip(tr("Missed connection"), SpareLevel.MISSED)
-            } else if (change != null) {
+            if (change != null && change.level(transferMarginS) == SpareLevel.OK && change.spare >= 120) {
                 val spare = rememberTransferSpare(change, transferMarginS)
                 KjSpareChip(spare.primary, spare.level, secondary = spare.secondary)
-            }
+            } else if (change != null) UnknownWayChip(change)
             if (warnings.none { it.text == PLATFORM_CHANGED }) Notice(tr("Walking directions unavailable"))
             for (alert in warnings) {
                 Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
@@ -957,9 +966,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         } else if (subMeta.isNotBlank()) {
             Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
         }
-        if (change.missed && change.missingPath) {
-            KjSpareChip(tr("Missed connection"), SpareLevel.MISSED)
-        }
+        if (change.missingPath) UnknownWayChip(change)
         if (spareUi != null && !spareUi.easy) {
             KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
         }

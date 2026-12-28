@@ -77,18 +77,25 @@ internal val StopCall.departure: Int?
         }
 
 /**
+ * After its last ride there are only some steps: no walk, as the engine says and as long as we measured no other one.
+ */
+internal val Journey.endsWithSteps: Boolean
+    get() =
+        legsCount > 1 &&
+            getLegs(legsCount - 1).hasWalk() &&
+            said.arrive > 0 &&
+            !said.hasFreeAt() &&
+            (!hasHeld() || held.legsList.last().walk.durationS == legsList.last().walk.durationS)
+
+/**
  * When one is there, as it is shown: where one walks at the end, to the nearest minute, so that ride and walk add up
- * (11:32 and 3 min is 11:35). Some steps along the platform are no walk: then it is what the engine says, unless we
- * measured another walk.
+ * (11:32 and 3 min is 11:35).
  */
 internal val Journey.shownArr: Int
     get() =
         when {
             legsCount < 2 || !getLegs(legsCount - 1).hasWalk() -> arr
-            hasSaid() &&
-                said.arrive > 0 &&
-                !said.hasFreeAt() &&
-                (!hasHeld() || held.legsList.last().walk.durationS == legsList.last().walk.durationS) -> said.arrive
+            endsWithSteps -> said.arrive
             else -> Math.floorDiv(arr + 30, 60) * 60
         }
 

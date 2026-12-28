@@ -2,6 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
@@ -254,6 +255,27 @@ class DescribeTest {
         assertFalse(with(stay = 600, room = 700))
         assertTrue(with(stay = 600, room = 610, stands = false))
         assertFalse(with(stay = 0, room = 610))
+    }
+
+    /** On time is on time, though some steps along the platform end in the next minute. */
+    @Test
+    fun someStepsAtTheEndAreNoWalk() {
+        val steps = TestTrips.egress().toBuilder().setDep((T + 910).toInt()).setArr((T + 930).toInt()).setDurationS(20)
+        val ride = TestTrips.ride().let { it.toBuilder().setTo(it.to.toBuilder().setArr((T + 910).toInt())).build() }
+        val said = kante.v1.JourneySaid.newBuilder().setArrive((T + 910).toInt())
+        val j =
+            TestTrips.journey(ride)
+                .toBuilder()
+                .setLegs(2, kante.v1.Leg.newBuilder().setWalk(steps))
+                .setArr((T + 930).toInt())
+        fun arrival(said: kante.v1.JourneySaid.Builder) =
+            j.setSaid(said).build().let {
+                val state = describe(TestTrips.model(it), Tracker(), null, (T + 400) * 1000, Extras())
+                it.shownArr * 1000L to state.arrivalMs
+            }
+        assertEquals((T + 910) * 1000 to (T + 910) * 1000, arrival(said))
+        val rounded = Math.floorDiv(T + 960, 60) * 60 * 1000
+        assertEquals("a walk", rounded to rounded, arrival(said.setFreeAt((T + 910).toInt())))
     }
 
     @Test

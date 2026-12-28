@@ -983,7 +983,7 @@ internal fun RouteBar(
             val ringStroke =
                 when {
                     transfer?.missed == true -> kj.alarm
-                    transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) -> kj.warn
+                    transfer?.level(transferMarginS) == SpareLevel.TIGHT -> kj.warn
                     else -> kj.ink
                 }
             drawCircle(ringFill, changeRadius + changeStroke / 2f, at)
