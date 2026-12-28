@@ -1473,7 +1473,7 @@ fn check_bounds_same(rt: &Router, q: &Query, what: &str) -> usize {
     let off = rt.plan(q);
     rt.set_target_bounds(true);
     let rides = rt.ride_bounds(q.footpaths, q.egress, q.via);
-    let on = rt.plan(&Query { rides: Some(&rides), ..*q });
+    let on = rt.plan(&Query { rides: Some(&*rides), ..*q });
     assert_eq!(plan_key(q, &rt.plan(q)), plan_key(q, &on), "{what}: ride bounds change the result");
     assert_eq!(plan_key(q, &on), plan_key(q, &off), "{what}: bounds change the result\n{on:#?}\n{off:#?}");
     on.len()
@@ -1524,7 +1524,7 @@ fn bounds_do_not_change_results() {
                 known.sort_unstable_by(|a, b| b.cmp(a));
                 let better: Vec<_> = all.into_iter().filter(|j| !known.iter().any(|k| k.0 >= j.dep && k.1 <= j.arr && k.2 <= j.transfers)).collect();
                 let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
-                assert_eq!(plan_key(&q, &w.rt.plan(&Query { known: &known, rides: Some(&rides), ..q })), plan_key(&q, &better), "seed {seed} query {i}: known {known:?}");
+                assert_eq!(plan_key(&q, &w.rt.plan(&Query { known: &known, rides: Some(&*rides), ..q })), plan_key(&q, &better), "seed {seed} query {i}: known {known:?}");
             }
         }
     }
@@ -1573,7 +1573,7 @@ fn via_place_pruning_keeps_every_journey() {
                 (q.onboard, q.from) = (Some(ob), tt.arr(trip, 0) + rng.range(0, 30) * 60);
             }
             let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
-            let q = Query { rides: (rng.below(2) == 0).then_some(&rides), ..q };
+            let q = Query { rides: (rng.below(2) == 0).then_some(&*rides), ..q };
             VIA_PRUNES.set(None);
             let off = w.rt.plan(&q);
             VIA_PRUNES.set(Some(0));

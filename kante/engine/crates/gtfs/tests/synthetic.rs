@@ -146,7 +146,7 @@ fn write_atlas(dir: &Path) {
     assert_eq!((freq.len(), rep.frequency_templates, rep.frequency_trips_materialised, rep.frequency_unknown_trip), (16, 1, 16, 1));
     assert!(freq.iter().map(|&t| tt.dep(t, 0)).eq(want) && freq.iter().all(|&t| tt.arr(t, 1) - tt.dep(t, 0) == 240));
     assert!(freq.windows(2).all(|w| w[1] == w[0] + 1 && tt.trips[w[0] as usize].pattern == tt.trips[w[1] as usize].pattern));
-    assert_eq!((tt.trips[freq[0] as usize].headway_s, tt.trips[freq[15] as usize].headway_s, tt.trip_gtfs_id(freq[1])), (60, 900, "t6@08:05:00"));
+    assert_eq!((tt.trips[freq[0] as usize].headway_s, tt.trips[freq[15] as usize].headway_s, tt.trip_gtfs_id(freq[1])), (60, 900, "t6@08:05:00".into()));
     let bikes = |t: u32| (tt.trips[t as usize].flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT;
     assert_eq!(([t1, t2, t3, t5, t7, freq[0]].map(bikes), tt.trips[t1 as usize].flags, tt.trips[t1 as usize].headway_s, tt.trips[freq[0] as usize].flags & TRIP_FREQUENCY),
         ([0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION], 0, 0, TRIP_FREQUENCY));

@@ -1,0 +1,46 @@
+package app.omniroute.santiago.journeys
+
+import kante.v1.*
+
+internal const val T = 1_800_000_000
+
+internal fun testCall(
+    stop: String, seq: Int, dep: Int? = null, arr: Int? = null, quay: String = "10:0:1",
+): StopCall = StopCall.newBuilder().setQuay(Quay.newBuilder()
+    .setStationName(stop).setId("ch:1:sloid:$quay")).setSeq(seq).apply {
+    if (dep != null) setDep(T + dep).setAimedDep(T + dep)
+    if (arr != null) setArr(T + arr).setAimedArr(T + arr)
+}.build()
+
+internal fun testLine(
+    mode: Mode = Mode.MODE_TRAM, category: String = "T", name: String = "4", operator: String = "",
+): Line = Line.newBuilder().setMode(mode).setName(name).setCategory(category).setOperator(operator).build()
+
+internal fun ride(
+    id: String, dep: Int, arr: Int, quay: String = "10:0:1", vehicleAt: Int? = null,
+    customize: RideLeg.Builder.() -> Unit = {},
+): Leg = Leg.newBuilder().setRide(
+    RideLeg.newBuilder().setTripId(id).setServiceDate("20270115").setLine(testLine())
+        .setFrom(testCall("From", 1, dep = dep, arr = vehicleAt, quay = quay))
+        .setTo(testCall("To", 4, arr = arr)).apply(customize)
+).build()
+
+internal fun walk(
+    dep: Int, duration: Int, kind: WalkKind = WalkKind.WALK_KIND_TRANSFER,
+    customize: Walk.Builder.() -> Unit = {},
+): Leg = Leg.newBuilder().setWalk(Walk.newBuilder()
+    .setDep(T + dep).setArr(T + dep + duration).setDurationS(duration)
+    .setKind(kind).setDistanceM(duration).apply(customize)).build()
+
+internal fun trip(id: String, vararg legs: Leg, alert: AlertKind? = null): Journey {
+    val start = with(legs.first()) { if (hasWalk()) walk.dep else ride.from.dep }
+    val end = with(legs.last()) { if (hasWalk()) walk.arr else ride.to.arr }
+    val transfers = (legs.count { it.hasRide() && !it.ride.stayOnBoard } - 1).coerceAtLeast(0)
+    return Journey.newBuilder().setId(id).setDep(start).setArr(end).setDurationS(end - start)
+        .setWalkS(legs.sumOf { it.walk.durationS }).setTransfers(transfers).addAllLegs(legs.asList())
+        .apply { if (alert != null) addAlerts(JourneyAlert.newBuilder().setKind(alert)) }.build()
+}
+
+internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =
+    PlanResponse.newBuilder().addAllJourneys(trips.asList())
+        .apply { if (direct != null) setWalkOnly(direct) }.build()

@@ -1,0 +1,148 @@
+{
+  "about": "Two o’clock does not exist this night: 00:06 to 03:51 is 2 h 45 min.",
+  "now": "2027-03-27 23:00",
+  "from": {
+    "name": "Bern",
+    "at": [46.9488311, 7.4391285],
+    "id": "st:Parentch:1:sloid:7000"
+  },
+  "to": {
+    "name": "Genève",
+    "at": [46.2102116, 6.1424553],
+    "id": "st:Parentch:1:sloid:1008"
+  },
+  "leave": "2027-03-27 23:30",
+  "shows": {
+    "trips": [
+      {
+        "day": "Tomorrow",
+        "leaves": "00:06",
+        "arrives": "03:51",
+        "lasts": "2 h 45 min",
+        "changes": "1 change",
+        "chain": [
+          "IR 15",
+          "RE N9"
+        ],
+        "boards": "00:09",
+        "platform": "Platform 6"
+      },
+      {
+        "leaves": "04:12",
+        "arrives": "06:55",
+        "lasts": "2 h 43 min",
+        "changes": "2 changes",
+        "chain": [
+          "M10",
+          "IC 5",
+          "IR 90"
+        ],
+        "boards": "04:15",
+        "platform": "Bay E"
+      },
+      {
+        "leaves": "05:00",
+        "arrives": "07:05",
+        "lasts": "2 h 05 min",
+        "changes": "Direct",
+        "chain": [
+          "IR 15"
+        ],
+        "boards": "05:04",
+        "platform": "Platform 8"
+      },
+      {
+        "leaves": "05:31",
+        "arrives": "07:25",
+        "lasts": "1 h 54 min",
+        "changes": "Direct",
+        "chain": [
+          "IC 1"
+        ],
+        "boards": "05:34",
+        "platform": "Platform 5"
+      },
+      {
+        "leaves": "05:50",
+        "arrives": "07:55",
+        "lasts": "2 h 05 min",
+        "changes": "2 changes",
+        "chain": [
+          "IR 66",
+          "IC 51",
+          "IR 90"
+        ],
+        "boards": "05:53",
+        "platform": "Platform 6"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "00:06",
+      "arrives": "03:51",
+      "lasts": "2 h 45 min",
+      "changes": "1 change",
+      "platform": "Platform 6",
+      "steps": [
+        {
+          "place": "Bern",
+          "time": "00:06"
+        },
+        {
+          "walk": "to Platform 6",
+          "lasts": "2 min",
+          "far": "180 m"
+        },
+        {
+          "ride": "IR 15",
+          "to": "Lausanne",
+          "board": {
+            "time": "00:09",
+            "stop": "Bern",
+            "platform": "Platform 6"
+          },
+          "stops": "5 stops · 1 h 17 min",
+          "leave": {
+            "time": "01:26",
+            "stop": "Lausanne",
+            "platform": "Platform 1"
+          },
+          "timetableOnly": true
+        },
+        {
+          "change": "to Platform 8",
+          "lasts": "3 min",
+          "far": "200 m",
+          "spare": "31 min to spare"
+        },
+        {
+          "ride": "RE N9",
+          "to": "Genève",
+          "board": {
+            "time": "03:00",
+            "stop": "Lausanne",
+            "platform": "Platform 8"
+          },
+          "stops": "8 stops · 51 min",
+          "leave": {
+            "time": "03:51",
+            "stop": "Genève",
+            "platform": "Platform 4"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "own": {
+    "ios": {
+      "opened.day": "Tomorrow"
+    },
+    "android": {
+      "trips.0.gap": "34 min",
+      "trips.1.gap": "≥ 5 min",
+      "trips.4.gap": "≥ 5 min"
+    }
+  }
+}

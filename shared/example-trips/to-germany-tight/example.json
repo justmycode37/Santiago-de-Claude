@@ -1,0 +1,180 @@
+{
+  "about": "Across the border with a tight change.",
+  "now": "2027-01-12 10:00",
+  "from": {
+    "name": "Basel SBB",
+    "at": [47.5474126, 7.5895604],
+    "id": "st:Parentch:1:sloid:10"
+  },
+  "to": {
+    "name": "Freiburg(Breisgau) Hbf",
+    "at": [47.9976988, 7.8411695],
+    "id": "st:Parent8014350"
+  },
+  "leave": "2027-01-12 10:00",
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 31 min",
+        "leaves": "10:31",
+        "arrives": "11:44",
+        "lasts": "1 h 13 min",
+        "changes": "1 change",
+        "chain": [
+          "S6",
+          "RE 7"
+        ],
+        "boards": "10:35",
+        "platform": "Platform 2",
+        "flag": "Tight connection"
+      },
+      {
+        "leaves": "11:02",
+        "arrives": "12:18",
+        "lasts": "1 h 16 min",
+        "changes": "1 change",
+        "chain": [
+          "S6",
+          "RB 27"
+        ],
+        "boards": "11:06",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "11:40",
+        "arrives": "12:40",
+        "lasts": "1 h",
+        "changes": "1 change",
+        "chain": [
+          "2",
+          "walk 5",
+          "RE 7"
+        ],
+        "boards": "11:43",
+        "platform": "Bay F",
+        "flag": "Tight connection"
+      },
+      {
+        "leaves": "12:02",
+        "arrives": "13:18",
+        "lasts": "1 h 16 min",
+        "changes": "1 change",
+        "chain": [
+          "S6",
+          "RB 27"
+        ],
+        "boards": "12:06",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "12:28",
+        "arrives": "13:44",
+        "lasts": "1 h 16 min",
+        "changes": "Direct",
+        "chain": [
+          "RE 7"
+        ],
+        "boards": "12:32",
+        "platform": "Platform 3"
+      },
+      {
+        "leaves": "12:32",
+        "arrives": "13:44",
+        "lasts": "1 h 12 min",
+        "changes": "1 change",
+        "chain": [
+          "2",
+          "walk 4",
+          "RE 7"
+        ],
+        "boards": "12:35",
+        "platform": "Bay F",
+        "flag": "Tight connection"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "10:31",
+      "arrives": "11:44",
+      "lasts": "1 h 13 min",
+      "changes": "1 change",
+      "says": "Leave in 31 min",
+      "platform": "Platform 2",
+      "steps": [
+        {
+          "place": "Basel SBB",
+          "time": "10:31"
+        },
+        {
+          "walk": "to Platform 2",
+          "lasts": "3 min",
+          "far": "210 m"
+        },
+        {
+          "ride": "S6",
+          "to": "Zell (Wiesental)",
+          "board": {
+            "time": "10:35",
+            "stop": "Basel SBB",
+            "platform": "Platform 2"
+          },
+          "stops": "Non-stop · 6 min",
+          "leave": {
+            "time": "10:41",
+            "stop": "Basel Bad Bf"
+          },
+          "timetableOnly": true
+        },
+        {
+          "change": "to Platform 9",
+          "lasts": "3 min",
+          "far": "200 m",
+          "way": [
+            "up to level 1",
+            "32 steps up"
+          ],
+          "spare": "16 s to spare",
+          "notes": [
+            "Shorter than the official 4 min change time here"
+          ]
+        },
+        {
+          "ride": "RE 7",
+          "to": "Karlsruhe Hbf",
+          "board": {
+            "time": "10:44",
+            "stop": "Basel Bad Bf",
+            "platform": "Platform 9"
+          },
+          "stops": "15 stops · 1 h",
+          "leave": {
+            "time": "11:44",
+            "stop": "Freiburg(Breisgau) Hbf",
+            "platform": "Platform 1"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.3.way",
+      "shows": [
+        "32 steps up"
+      ],
+      "known": "android-level"
+    }
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "3 min",
+      "trips.1.gap": "6 min",
+      "trips.2.gap": "5 min",
+      "trips.3.gap": "6 min",
+      "trips.5.gap": "5 min"
+    }
+  }
+}

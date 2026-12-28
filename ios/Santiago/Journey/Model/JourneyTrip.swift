@@ -29,6 +29,13 @@ nonisolated struct JourneyEngine: Sendable {
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     var saveShare: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse
     var share: @Sendable (Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney
+    /// `trip` for a ride whose times are known already: it fails where only the timetable is there. nil: as `trip`.
+    var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
+
+    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { try await (newsOfTrip ?? trip)(r) }
+
+    /// It is known to choose the list of journeys itself.
+    var chooses: Bool { known()?.features.contains("choose") == true }
 }
 
 nonisolated struct JourneyTrip: Sendable {
@@ -79,7 +86,7 @@ nonisolated struct JourneyTrip: Sendable {
     }
 
     private func plan(_ engine: JourneyEngine, shelter: Shelter, via: JourneyVia?, byPlace: Bool, now: Date) async throws -> Outcome {
-        let planner = JourneyPlanner(plan: engine.plan, shelter: shelter)
+        let planner = JourneyPlanner(plan: engine.plan, shelter: shelter, chooses: engine.chooses)
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, at: q.date, arriveBy: q.arriveBy, options: options, via: via, viaByPlace: byPlace)
         }

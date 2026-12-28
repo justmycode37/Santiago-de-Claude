@@ -1,0 +1,76 @@
+# Santiago for Android
+
+The launcher opens a Kotlin and Jetpack Compose journey planner. The map uses MapLibre
+Native with OpenGL ES. The station and terrain viewers render their own geometry.
+The same APK includes the Classic web app. Use **Open web version** to switch to
+Classic, then use Android Back to return. See the [feature and upgrade guide](../docs/android-parity.md).
+
+## Install an update
+
+Use Android 8.0 or newer. Leave Santiago installed, open the new APK and choose
+**Update**. A local update must match the package `app.omniroute.santiago` and the
+signing certificate of the copy on the phone. Check it against your earlier APK with
+[Verify-Apk.ps1](tools/Verify-Apk.ps1). Keep the existing installation and its data
+if Android rejects the update. A build signed on another machine may need the
+original signing key.
+
+The first native launch reads earlier settings and saved items on the device.
+The Classic map keeps its own origin and synchronizes shared settings and libraries
+when you move between the two views.
+
+## Build
+
+Use JDK 17, Android SDK platform 37, the Android SDK build tools and Node 22.18 or later.
+The map's native layer host also needs the NDK and CMake at the versions pinned in
+`app/build.gradle`: `sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`.
+The Android Gradle project is in this directory. From the repository root, run the
+following in PowerShell.
+
+```powershell
+npm ci
+npm ci --prefix android
+node scripts/build.mts --release
+node android/tools/assets.mjs
+Set-Location android
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
+```
+
+Regenerate the assets after a clean, when web data changes or when adding UI text.
+On Windows the [local release script](tools/BUILD.md) builds the web assets, runs
+the tests, builds an optimized APK with the local signing key, checks the previous
+APK and writes a checksum and machine-readable metadata alongside the result.
+Keep developer keys and APKs out of Git.
+
+## Santiago Test
+
+A second app beside the normal one, with an engine of your own ([deploy/README.md](../deploy/README.md)). From `android/`:
+
+```powershell
+.\gradlew.bat :app:assembleOwn "-PsantiagoEngine=https://my-engine.example:8480"
+```
+
+The APK is in `app/build/outputs/apk/own/`. Its app id is `app.omniroute.santiago.test`, it is signed with the local debug key,
+and Classic asks the same engine. Only this build type reads the address. Links to shared journeys stay with the normal app,
+except the short links of its own engine.
+
+## Code and checks
+
+- `app/src/main/kotlin/app/omniroute/santiago/` contains the native screens, map,
+  location service and journey logic. `MainActivity` receives links and handles
+  permissions. `Planner` owns the navigation stack and planning requests.
+- `app/src/main/cpp/` is the small C++ host that lets Kotlin draw inside MapLibre's
+  frame (`rendering/MapLayerBridge.kt`). The tilted map's buildings and stations use it,
+  and so do the live vehicles and the position marker.
+- `protocol/` generates lite Java messages from the existing Kante schema.
+- `compat/` builds the pinned Capacitor bridge for `WebActivity`. Its local assets
+  share the station, image, language, event and map data shipped in the APK.
+- `app/src/test/` contains JVM and Robolectric tests. Adding `-PsantiagoScreens`
+  to the test command writes Compose captures under `app/build/reports/screens/`.
+  The GL surfaces, camera and platform location providers still need device checks.
+- [Performance and battery](../docs/android-performance.md) explains what may draw when, and how to
+  measure a change.
+- From the repository root run `node android/tools/audit-native-i18n.mjs --strict`,
+  `node android/tools/translation-keys.mjs --self-test` and
+  `node android/tools/test-classic-handoff.mjs` for the cross-platform checks.
+- [`.github/workflows/android.yml`](../.github/workflows/android.yml) runs all of this and builds the APK on every pull
+  request that changes this folder or what it reads of the website (`tools/web-source.mjs`, `tools/stations.mjs`).

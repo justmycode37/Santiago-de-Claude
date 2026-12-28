@@ -4,54 +4,13 @@ mod build;
 mod grpc;
 mod live;
 mod liveapi;
-mod plan;
+mod overlay;
 mod state;
 
 pub use build::{clip, manifest};
-pub use grpc::wire;
-pub use live::{identify, motion, occupancy, profiles};
+pub use kante_answer::{moment, pb, wire};
+pub use live::{occupancy, profiles};
 pub use liveapi::formation;
-
-/// The API's wire types and gRPC service, generated from `kante/proto/kante/v1/engine.proto`.
-pub mod pb {
-    #![allow(clippy::all, clippy::pedantic)]
-    tonic::include_proto!("kante.v1");
-}
-
-/// Checked request timestamps (within ~1 year of now).
-pub mod moment {
-    use kante_core::{hours::WalkTime, time::{self, Date, Secs}};
-    use serde::Deserialize;
-    use std::fmt;
-
-    const RANGE_S: u64 = 400 * 86_400;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-    #[serde(try_from = "i64")]
-    pub struct Moment(i64);
-
-    #[derive(Debug)]
-    pub struct OutOfRange;
-    impl fmt::Display for OutOfRange { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("time out of range") } }
-    impl std::error::Error for OutOfRange {}
-    impl From<OutOfRange> for String { fn from(e: OutOfRange) -> String { e.to_string() } }
-
-    pub fn now_unix() -> i64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-    }
-
-    impl TryFrom<i64> for Moment {
-        type Error = OutOfRange;
-        fn try_from(t: i64) -> Result<Moment, OutOfRange> { (t.abs_diff(now_unix()) <= RANGE_S).then_some(Moment(t)).ok_or(OutOfRange) }
-    }
-
-    impl Moment {
-        pub fn now() -> Moment { Moment(now_unix()) }
-        pub fn unix(self) -> i64 { self.0 }
-        pub fn service_time(self) -> (Date, Secs) { time::from_unix(self.0) }
-        pub fn walk_time(self) -> WalkTime { WalkTime::from_unix(self.0) }
-    }
-}
 
 use anyhow::{bail, Context, Result};
 pub use kante_core::util::Args;
@@ -72,6 +31,7 @@ const USAGE: &str = concat!(
     "  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n",
     "  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n",
     "  kante features [--data DIR]\n",
+    "  kante client --out DIR [--data DIR]\n",
     "  kante wikidata-wanted [--data DIR] [--pbf FILE]",
 );
 
@@ -85,6 +45,7 @@ fn main() -> Result<()> {
         "serve" => serve(&args),
         "probe" => probe::run(&args),
         "features" => features(&args),
+        "client" => client(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
             eprintln!("{USAGE}");
@@ -98,6 +59,18 @@ fn features(args: &Args) -> Result<()> {
     occupancy::load_now(&app);
     println!("features={}", grpc::features(&app).join(","));
     Ok(())
+}
+
+/// The files with which a browser answers by itself.
+fn client(args: &Args) -> Result<()> {
+    let (data, out) = (data_dir(args), PathBuf::from(args.get("out").context("--out DIR")?));
+    let app = state::App::load(&data)?;
+    let links = kante_core::io::load::<kante_core::LinkData>(&data.join("built/links.bin"), kante_core::LINKS_SCHEMA)?;
+    let index = kante_search::load(&data.join("built/search.bin"))?;
+    let mut stamp = kante_core::util::Fnv(0xcbf2_9ce4_8422_2325);
+    stamp.bytes(&std::fs::read(data.join("built/search.bin"))?);
+    if app.links.is_none() || app.search.is_none() || app.doors.is_none() || app.shapes.is_none() { bail!("not all of the data is there"); }
+    kante_client::pack::pack(&app, &links, Some(&index), stamp.0, &out)
 }
 
 fn wikidata_wanted(args: &Args) -> Result<()> {
@@ -144,7 +117,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = shares::routes(shares).merge(grpc_routes).merge(gone_json_api());
+        let mut router = shares::routes(shares).merge(overlay::routes(app.clone(), &data.join("client"))).merge(grpc_routes).merge(gone_json_api());
         let index = app_dir.join("index.html");
         if index.exists() {
             let missing = move |uri: axum::http::Uri| {
@@ -192,6 +165,8 @@ impl tower_http::compression::Predicate for Compressible {
     fn should_compress<B: axum::body::HttpBody>(&self, res: &axum::http::Response<B>) -> bool {
         let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
         if header("content-type").starts_with("application/grpc-web") { return header("x-accel-buffering") != "no"; }
+        // (the browser's files are gzip already)
+        if header("content-type") == overlay::PACKED { return false; }
         tower_http::compression::predicate::DefaultPredicate::new().should_compress(res)
     }
 }
@@ -284,7 +259,8 @@ mod probe {
 // ------------------------------------------------------------------ warm cache
 
 mod warm {
-    use crate::{moment::Moment, plan::{far_reach, longest_walk, profile_from}, state::{App, Endpoint}, wire};
+    use crate::state::App;
+    use kante_answer::{moment::Moment, plan::{far_reach, longest_walk, profile_from}, state::Endpoint, wire};
     use kante_core::{StationIdx, WalkProfile};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -428,9 +404,9 @@ mod tests {
     fn warm_settings_and_station_start() {
         use kante_core::{geo::LatLon, *};
         let opt = warm::app_options();
-        let (p, reach) = (plan::profile_from(&opt), plan::longest_walk(&opt));
+        let (p, reach) = (kante_answer::plan::profile_from(&opt), kante_answer::plan::longest_walk(&opt));
         assert!((p.speed_mps - 1.306).abs() < 1e-6 && p.escalators && !p.wheelchair && !p.is_step_free());
-        assert_eq!((reach, plan::far_reach(false, &p, reach, reach)), (1200, 2400));
+        assert_eq!((reach, kante_answer::plan::far_reach(false, &p, reach, reach)), (1200, 2400));
 
         let pos = LatLon::from_deg(46.949_076_5, 7.439_123_4);
         let tt = Timetable {
@@ -511,7 +487,7 @@ pub mod shares {
             && text_ok(&s.description, 4_000, true)
             && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
             && s.via.as_ref().is_none_or(end_ok)
-            && s.via_stay_s.is_none_or(|t| s.via.is_some() && t <= crate::plan::MAX_VIA_STAY_S)
+            && s.via_stay_s.is_none_or(|t| s.via.is_some() && t <= kante_answer::plan::MAX_VIA_STAY_S)
     }
     fn rides_ok(rides: &str) -> bool {
         rides.len() <= 2_000 && !rides.chars().any(char::is_control) && rides.split(' ').filter(|r| !r.is_empty()).all(|r| {
@@ -663,6 +639,77 @@ pub mod shares {
         let (status, id) = (if s.is_some() { StatusCode::OK } else { StatusCode::NOT_FOUND }, if valid_id(&id) { id } else { String::new() });
         let headers = [(header::CACHE_CONTROL, "public, max-age=3600"), (header::HeaderName::from_static("x-robots-tag"), "noindex"), (header::REFERRER_POLICY, "no-referrer")];
         (status, headers, Html(page_html(&shares.app, &id, s.as_ref()))).into_response()
+    }
+
+    // to and from the wire
+
+    use crate::pb;
+    use kante_answer::wire::{coord, mode, mode_word, ts, HILLS, STAIRS};
+
+    fn number(v: f32) -> serde_json::Value {
+        if v.fract() == 0.0 && v.abs() < 1e9 { (v as i64).into() } else { v.to_string().parse::<f64>().map_or(serde_json::Value::Null, Into::into) }
+    }
+
+    fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Value> {
+        let mut m = serde_json::Map::new();
+        let mut put = |k: &str, v: Option<serde_json::Value>| if let Some(v) = v { m.insert(k.to_string(), v); };
+        put("walkSpeed", o.walk_speed.map(number));
+        put("stairs", STAIRS.iter().find(|x| x.0 == o.stairs()).map(|x| x.1.into()));
+        put("escalators", o.escalators.map(Into::into));
+        put("wheelchair", o.wheelchair.map(Into::into));
+        put("hills", HILLS.iter().find(|x| x.0 == o.hills()).map(|x| x.1.into()));
+        put("flatterChanges", o.flatter_changes.map(Into::into));
+        put("transferMarginS", o.transfer_margin_s.map(Into::into));
+        put("maxWalkMin", o.max_walk_min.map(number));
+        let modes: Vec<&str> = o.modes().filter_map(mode_word).collect();
+        put("modes", (!modes.is_empty()).then(|| modes.into()));
+        put("maxTransfers", o.max_transfers.map(|n| (n.min(u8::MAX as u32) as u8).into()));
+        m
+    }
+
+    fn options_of(m: &serde_json::Map<String, serde_json::Value>) -> pb::PlanOptions {
+        let f = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);
+        let b = |k: &str| m.get(k).and_then(serde_json::Value::as_bool);
+        let s = |k: &str| m.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        let modes = m.get("modes").and_then(serde_json::Value::as_array).into_iter().flatten()
+            .filter_map(|v| v.as_str()).map(|x| mode(x) as i32).filter(|&x| x != 0).collect();
+        pb::PlanOptions {
+            walk_speed: f("walkSpeed").map(|v| v as f32),
+            stairs: STAIRS.iter().find(|x| x.1 == s("stairs")).map_or(pb::Stairs::Unspecified, |x| x.0) as i32,
+            escalators: b("escalators"), wheelchair: b("wheelchair"),
+            hills: HILLS.iter().find(|x| x.1 == s("hills")).map_or(pb::Hills::Unspecified, |x| x.0) as i32,
+            flatter_changes: b("flatterChanges"), transfer_margin_s: f("transferMarginS").map(|v| v as i32),
+            max_walk_min: f("maxWalkMin").map(|v| v as f32), modes, max_transfers: f("maxTransfers").map(|v| v.max(0.0) as u32),
+        }
+    }
+
+    impl From<Shared> for pb::SharedJourney {
+        fn from(s: Shared) -> Self {
+            let end = |e: End| Some(pb::ShareEnd { title: e.title, subtitle: e.subtitle, pos: Some(coord(e.lng_lat)), kante_id: e.kante_id });
+            let mode = match s.mode.as_str() { "dep" => pb::TimeMode::Depart, "arr" => pb::TimeMode::Arrive, _ => pb::TimeMode::Unspecified };
+            pb::SharedJourney {
+                from: end(s.from), to: end(s.to), mode: mode as i32, at: ts(s.at),
+                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_of), core: s.core,
+                via: s.via.and_then(end), via_stay_s: s.via_stay_s.unwrap_or(0),
+            }
+        }
+    }
+
+    impl TryFrom<pb::SharedJourney> for Shared {
+        type Error = String;
+        fn try_from(s: pb::SharedJourney) -> Result<Self, String> {
+            let end = |e: Option<pb::ShareEnd>, name: &str| -> Result<End, String> {
+                let e = e.ok_or_else(|| format!("{name} is required"))?;
+                let p = e.pos.ok_or_else(|| format!("{name}.pos is required"))?;
+                Ok(End { title: e.title, subtitle: e.subtitle, lng_lat: [p.lon(), p.lat()], kante_id: e.kante_id })
+            };
+            let mode = match s.mode() { pb::TimeMode::Depart => "dep", pb::TimeMode::Arrive => "arr", pb::TimeMode::Unspecified => "" };
+            Ok(Shared {
+                from: end(s.from, "from")?, to: end(s.to, "to")?, mode: mode.into(), at: i64::from(s.at),
+                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_json), core: s.core,
+                via: s.via.map(|v| end(Some(v), "via")).transpose()?, via_stay_s: (s.via_stay_s > 0).then_some(s.via_stay_s),
+            })
+        }
     }
 
     #[cfg(test)]

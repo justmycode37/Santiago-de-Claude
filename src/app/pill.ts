@@ -674,7 +674,7 @@ export async function startJourney(r: JourneyDest, replanned?: boolean, origin?:
         } else {
           const isWalk = found === again.walk;
           opts = own
-            ? { ...own, best: found, shared: found, walk: isWalk ? found : own.walk, list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep) }
+            ? KanteJourney.joined(own, again)
             : { ...again, list: isWalk ? [] : [found], walk: isWalk ? found : null, earlier: false, later: false };
         }
         break;

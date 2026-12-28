@@ -1,0 +1,42 @@
+# The engine in the app
+
+The team's engine (Kante) also runs in the app: the server's own answering code (`kante/engine/crates/answer`), compiled for the iPhone. It answers from
+those parts of the timetable and the map that a question needs. The web app does the same in the browser
+([`kante/client/README.md`](../../kante/client/README.md), which also says what the files are and how a server offers them).
+
+| | |
+|---|---|
+| `KanteEngine/` | The library as a Swift package: `include/kante_engine.h` is its interface (`kante/engine/crates/client/src/ffi.rs`) |
+| `Santiago/Kante/EngineLibrary.swift` | The library in Swift, and where its files are kept (`Caches/Kante`) |
+| `Santiago/Kante/LocalEngine.swift` | Loads what is missing, keeps it, fetches the live data; one question after the other |
+| `Santiago/Kante/EngineSides.swift` | Who answers: the app or the server |
+| `Santiago/App/EngineInFront.swift` | When it is open, what it gets ready for, the note that there is no server |
+
+## Building it
+
+```bash
+ios/scripts/build-engine.sh
+```
+
+makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://rustup.rs), about two minutes the first time). Do it again after a change to
+`kante/engine`. **Without it the app is built all the same, and asks the server everything.**
+
+## Who answers
+
+- A trip, a walk, an area, departures, a ride and an address are asked of the app first. After 0.9 s (an address 0.3 s, the others 0.5 s) the server is asked
+  as well, and the first answer counts. After three answers in a row for which the app was too slow, it rests for five minutes.
+- A place search and a trip through several places go to the server; the app answers them when there is none.
+- What the app cannot say, or a ride it does not know, goes to the server.
+- A search that the server has not answered after 0.7 s is asked of the app as well.
+- When the server does not answer, the app does for 30 s without asking it, or until the phone is online again. Without live data that is by the timetable, and
+  the app says so; a ride whose delay is known keeps it (`liveTrip`).
+- Vehicles on the map, formations and the coach marks of a platform are the server's alone.
+
+## Memory, data, battery
+
+- It is open while the app is in front: opened 3 s after the start, closed in the background and when the phone is short of memory.
+- When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
+- The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
+- It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
+
+`-santiago.engine server` as a launch argument switches it off. The tests of the app run without it; `LocalEngineTests` has a library and a server of its own.

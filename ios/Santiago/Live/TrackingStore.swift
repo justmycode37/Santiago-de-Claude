@@ -327,7 +327,7 @@ final class TrackingStore {
         if k.isUnderWay(now: now) { return k }
         guard var t = await Self.timeline(of: k) else { return nil }
         let engine = engine, at = now
-        let answers = await Self.all(t.toAsk(now: at, isFollowed: true)) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
+        let answers = await Self.all(t.toAsk(now: at, isFollowed: true)) { a in try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date }) }
         t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: at))
         guard t.end > now else { return nil }
         var k = k
@@ -607,7 +607,7 @@ final class TrackingStore {
         guard !asks.isEmpty else { askedAt = at; return }
         run("trips") { [weak self] isMine in
             let said = await Self.all(asks) { a -> (trip: Kante_V1_Trip?, isUnknown: Bool) in
-                do { return (try await engine.trip(.with { $0.id = a.trip; $0.date = a.date }), false) } catch { return (nil, (error as? KanteError)?.reason == .refused) }
+                do { return (try await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date }), false) } catch { return (nil, (error as? KanteError)?.reason == .refused) }
             }
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
@@ -909,7 +909,7 @@ final class TrackingStore {
             if wasReplanning { await self?.app.journeys.settled() }
             guard isMine() else { return }
             var p = o.proposal
-            if let fresh = try? await engine.trip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }), let self { (p.trip, p.at) = (fresh, now) }
+            if let fresh = try? await engine.liveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }), let self { (p.trip, p.at) = (fresh, now) }
             var offer: JourneyStore.OnboardOffer?, isDown = false
             do { offer = try await self?.planOn(p, next) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let self, let f = follower else { return }

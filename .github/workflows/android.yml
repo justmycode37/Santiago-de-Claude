@@ -1,0 +1,96 @@
+name: Android
+
+# The native app's checks (android/): its tests, its texts, and that it still builds. Also when the website changes
+# what the app takes from it (android/tools/).
+on:
+  pull_request:
+    paths:
+      - "android/**"
+      - "kante/proto/**"
+      - "scripts/build.mts"
+      - "scripts/models.mts"
+      - "src/i18n/**"
+      - "src/app-boot.ts"
+      - "src/app/platforms.ts"
+      - "src/app/trip-reminders.ts"
+      - "src/bridge-decks.ts"
+      - "src/extensions/events/**"
+      - "src/extensions/hiking/index.ts"
+      - "src/extensions/runtime.ts"
+      - "src/line-color-data.ts"
+      - "src/main.ts"
+      - "src/map-layers.ts"
+      - "src/places.ts"
+      - "src/platform-pack.ts"
+      - "src/settings-store.ts"
+      - "src/settings.ts"
+      - "src/shared-journey.ts"
+      - "src/translate.ts"
+      - "bern-events.js"
+      - "bridges/**"
+      - "community-programmes.js"
+      - "map-places/**"
+      - "models/**"
+      - "mtb/**"
+      - "platforms.js"
+      - "shared/**"
+      - "shelter.js"
+      - "ski/**"
+      - "stations3d/**"
+      - "stop-images/**"
+      - "swiss-workshops.js"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android tests
+            tasks: :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
+          - name: Android APK
+            tasks: :app:assembleRelease :app:processOwnResources :app:mergeOwnAssets -PsantiagoEngine=https://engine.example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci && npm ci --prefix android
+      - name: The website's files for the app
+        run: npm run assets --prefix android
+      - name: Texts and links
+        if: matrix.name == 'Android tests'
+        run: |
+          node android/tools/audit-native-i18n.mjs --strict
+          node android/tools/translation-keys.mjs --self-test
+          node android/tools/test-classic-handoff.mjs
+      - name: ${{ matrix.name }}
+        working-directory: android
+        run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
+      - name: What Classic asks
+        if: matrix.name == 'Android APK'
+        run: node android/tools/test-classic-config.mjs https://engine.example
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-test-results
+          path: android/app/build/test-results
+          retention-days: 5

@@ -14,6 +14,8 @@ The one place that knows where the engine is and whether it is up.
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
+- **In the browser.** Where the server has the files for it, the same engine runs in a worker and answers first
+  (`src/engine-rpc.ts`, [`kante/client/README.md`](../kante/client/README.md)); not with `?engine=server`.
 - **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
 - **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
   RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
@@ -61,6 +63,17 @@ The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and 
 when the engine offers it, the one to show first, and the engine's pages for "Earlier" and "Later"
 (`KanteJourney.more()`). It answers `null` when the engine finds no route and throws when the engine is off or down.
 
+**Which journeys are shown, in what order and which one first, the engine decides** (`kante/engine/crates/answer/src/choose.rs`), so that
+it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
+they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
+show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
+the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
+iPhone app and the native Android app do so.
+
+An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page (the native apps have their own older rules
+for that, in `JourneyPlanning.swift` and `JourneyPlanning.kt`); it goes once the live engine
+says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `shelter.js`.
+
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
@@ -69,7 +82,7 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
   planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
-  the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
+  the one that arrives first, where one change less is worth three minutes (`quickest()` in `choose.rs`).
   For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
   list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
   (`showChosen()` in `src/app/sheet-content.ts`).
@@ -197,7 +210,7 @@ left of a stay already begun; and all vias back when there is no way on (`replan
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
 
-## Other ways and other change stops: `kante/engine/crates/server/src/plan.rs`, `src/app/sheet-content.ts`
+## Other ways and other change stops: `kante/engine/crates/answer/src/plan.rs`, `src/app/sheet-content.ts`
 
 A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10
 and the walk all get you there within a few minutes of each other; the 70 and the 7 share the stretch from
@@ -250,7 +263,8 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 
 | The engine sends | Where it is said |
 | --- | --- |
-| a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
+| a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded, without platform and delay; the ride: "Cancelled" at its top |
+| a stop call's `skipped`, where one gets on or off | the row: "No longer stops at Thun", and no "Leave in …": nobody is to set out on a trip that cannot be made (nor on one with a missed change); the ride: the same (on Android at the stop itself) |
 | the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0, where it is worse than planned, see below) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
@@ -280,7 +294,7 @@ on from a via keeps its own rule: too late for its ride, it is missed.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),
-and they never make another journey look needless (`pick()` and `prune()` in `src/engine-journey.ts`); a journey
+and they never make another journey look needless (`quickest()` and `beats()` in `choose.rs`); a journey
 with a missed change is dropped while a sound one is left. A ride the trip's live data calls cancelled is marked
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.
@@ -357,8 +371,8 @@ later: `tools/test_app_journey.mts`).
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
-([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and the app does not offer a
-journey whose times would go back all the same (`runsForward()` in `src/engine-journey.ts`).
+([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and offers no
+journey whose times would go back all the same (`runs_forward()` in `kante/engine/crates/answer/src/plan.rs`).
 
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
 (`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,

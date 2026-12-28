@@ -16,7 +16,7 @@ declare global {
     'scan:text': CustomEvent<ScanTextDetail>;
     'indoorloc:pressure': CustomEvent<IndoorPressureDetail>;
   }
-  interface AppConfig { kanteUrl?: string; arCaptureUrl?: string; appUrl?: string }
+  interface AppConfig { kanteUrl?: string; kanteInBrowser?: boolean; arCaptureUrl?: string; appUrl?: string }
   var APP_CONFIG: AppConfig | undefined;
 
   interface EarlyGeo {

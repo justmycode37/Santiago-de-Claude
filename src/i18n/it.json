@@ -2995,6 +2995,7 @@
 "Later journeys could not be loaded.": "Impossibile caricare i viaggi successivi.",
 "Offline · check times at the stop": "Offline · verificare gli orari alla fermata",
 "Live times unavailable": "Orari in tempo reale non disponibili",
+"No connection to the server: times by the timetable, without delays": "Nessuna connessione al server: orari programmati, senza i ritardi",
 "The bike area could not be loaded. Check your connection.": "Impossibile caricare l’area bike. Controlli la connessione.",
 "Could not reach swisstopo. Check the connection and try again.": "Impossibile raggiungere swisstopo. Verificare la connessione e riprovare.",
 "The map for the demo could not be loaded.": "Impossibile caricare la mappa della demo.",
