@@ -1,5 +1,7 @@
 import Foundation
-import os
+#if os(iOS)
+    import os
+#endif
 
 /// The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the map that a question needs, with all
 /// that goes on round it (engine/rust/crates/client). It is told what happened, and says what is to be done (`next`). Used by one at a time
@@ -19,7 +21,8 @@ nonisolated protocol EngineSession: AnyObject {
 
 /// What came of a file asked of the server: its status (0: no answer), the server's clock then (unix s, 0: not said), and when it came (nil: just now).
 nonisolated struct EngineFile: Sendable {
-    var code: Int, data: Data, etag = "", date: Int64 = 0, came: Int64?
+    var code: Int, data: Data, etag = "", date: Int64 = 0
+    var came: Int64?
 }
 
 /// What the app is to do (KanteEngine/include/kante_engine.h).

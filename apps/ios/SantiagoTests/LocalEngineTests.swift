@@ -54,7 +54,7 @@ struct LocalEngineTests {
                 at = line.removeFirst()
                 return .began(at!.id)
             }
-            guard q.gets == 0 else { return .wait(till: -1) }
+            guard q.gets <= 0 else { return .wait(till: -1) }
             let w = world.now, isLive = w.hasLive && !w.isOff, missing = w.wants.filter { !has.contains($0) }
             world.change { $0.asked.append(q.method) }
             if w.workS > 0 { Thread.sleep(forTimeInterval: w.workS) }
@@ -209,27 +209,28 @@ struct LocalEngineTests {
     @Test func ofVeryManyFilesThoseNotUsedForLongGo() async throws {
         let w = World(), e = await w.opened(), own = World.release
         w.write("\(own)/ground/0.bin")
-        for n in 0 ... 4000 {
-            let at = w.file("\(own)/ground/\(n).bin").path
-            _ = FileManager.default.createFile(
-                atPath: at,
-                contents: nil,
-                attributes: [.modificationDate: Date(timeIntervalSinceNow: Double(-n - 2) * 86400)]
-            )
-        }
+        // (not on the thread of the other tests, which look at the clock)
+        await Task.detached {
+            for n in 0 ... 4000 {
+                _ = FileManager.default.createFile(
+                    atPath: w.file("\(own)/ground/\(n).bin").path,
+                    contents: nil,
+                    attributes: [.modificationDate: Date(timeIntervalSinceNow: Double(-n - 2) * 86400)]
+                )
+            }
+        }.value
         // (the oldest is used now)
         w.change { $0.wants = ["ground/4000"] }
         _ = await e.ask("Plan", Data(), alone: false)
         await Self.hears(e, w, .tidy(own))
-        await Self.until {
-            (try? FileManager.default.contentsOfDirectory(atPath: w.file("\(own)/ground").path))?.count == 3500
-        }
-        #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/0.bin") && !w.has("\(own)/ground/3999.bin"))
+        await Self.until { !w.has("\(own)/ground/3499.bin") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: w.file("\(own)/ground").path).count == 3500)
+        #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
     }
 
     @Test func whenItEndsNobodyWaitsForIt() async {
         let w = World(), e = await w.opened()
-        w.change { ($0.wants, $0.slowMs) = (["ground/1"], 60000) }
+        w.change { ($0.wants, $0.slowMs) = (["ground/1"], 500) }
         async let asked = e.ask("Plan", Data(), alone: false)
         await Self.until { !w.now.loaded.isEmpty }
         await Self.hears(e, w, .ended)
@@ -241,6 +242,10 @@ struct LocalEngineTests {
         await e.isInFront(true)
         await Self.until { e.isReady }
         #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan  live"))
+        // What the one before had asked for is not for this one.
+        w.change { ($0.wants, $0.slowMs) = (["near/2"], 1500) }
+        #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan near/2 live"))
+        #expect(Array(w.now.got.keys) == ["near/2"] && w.has("\(World.release)/ground/1.bin"))
     }
 
     @Test func itIsLookedAfterWhenItSaidSo() async {

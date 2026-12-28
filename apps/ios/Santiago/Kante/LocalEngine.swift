@@ -162,8 +162,10 @@ actor LocalEngine {
             timeoutInterval: pauseS
         )
         if !etag.isEmpty { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        Task {
+        Task { [weak asks = session] in
             let file = await fetched(path, r)
+            // (one that ended has no use for it, and a new one counts from the start)
+            guard let asks, session === asks else { return }
             tell { $0.got(id, file, $1) }
         }
     }
@@ -207,7 +209,8 @@ actor LocalEngine {
                 came: parts.now
             )
         } catch {
-            parts.log("\(r.url?.path() ?? ""): \(error.localizedDescription)")
+            // (not which file: that tells where one is)
+            parts.log("A file did not come: \((error as? URLError)?.code.rawValue ?? 0)")
             return EngineFile(code: 0, data: Data())
         }
     }
