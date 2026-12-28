@@ -372,6 +372,7 @@ struct TripSign: View {
             .fixedSize()
             .padding(.horizontal, size * 0.28)
             .frame(minWidth: size * 1.2, minHeight: size * 1.16)
+            .fixedSize() // (else its ground gets narrower than what stands on it, where there is little room)
             .background {
                 if isOutline { shape.strokeBorder(color, lineWidth: max(1.5, size * 0.07)) } else { shape.fill(color) }
             }

@@ -208,6 +208,30 @@ final class RowTests: XCTestCase {
         XCTAssertGreaterThan(two.height, one.height * 2.8, "two rows of lines, and the delay")
     }
 
+    /// The ground of a platform's sign is never narrower than what stands on it, and beside the minutes a long one gets smaller until both have room in the small widget.
+    func testALongPlatformIsNotCutInAWidget() {
+        for sign in ["2", "5E-H", "41/42", "12A-C"] {
+            let plate = TripSign(sign: sign, size: 18), whole = size(plate).width
+            XCTAssertEqual(size(plate, width: 20).width, whole, accuracy: 0.5, sign)
+            let row = ClockAndSign(sign: sign) {
+                Text(verbatim: "24 min").font(.system(size: 28)).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            XCTAssertLessThanOrEqual(size(row, width: 134).width, 134.5, sign)
+        }
+    }
+
+    /// The hints in a widget without times are read to their end in the small one, with the largest letters it takes.
+    func testAHintInASmallWidgetIsReadToItsEnd() {
+        for text in ["Öffnen Sie in Santiago die Abfahrten einer Haltestelle. Dann stehen sie hier.",
+                     "Speichern Sie in Santiago eine Verbindung. Dann steht sie hier."]
+        {
+            for letters in [15.0, 17, 21, 25] {
+                let hint = Text(verbatim: text).font(.system(size: letters * WidgetSays.least(letters)))
+                XCTAssertLessThan(size(hint, width: 122).height, 86, "\(letters) \(text)")
+            }
+        }
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in
