@@ -265,7 +265,9 @@ nonisolated struct OwnDetect: Sendable {
             (off, s, was) = (0, h.s, f)
             on.append((f, h))
         }
-        return on.count < 3 ? nil : (run, on.reversed())
+        guard on.count >= 3 else { return nil }
+        on.reverse()
+        return (run, on)
     }
 
     /// One more fix on its way.

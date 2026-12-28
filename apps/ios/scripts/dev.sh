@@ -71,7 +71,7 @@ built() {
 xcb() { # (says every minute that it waits: a silent one is taken for one that hangs)
   local ok
   while :; do
-    lockf -kst 60 "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1
+    lockf -kst 60 "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs "${SANTIAGO_BUILD_JOBS:-8}" "$@" 2>&1
     ok=$?
     [ $ok = 75 ] || return $ok # (lockf's word for a taken one)
     echo "waits for another build $(date +%T)"
