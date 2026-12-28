@@ -37,9 +37,14 @@ work() { # starts the one that works through the line, unless it is there
   nohup caffeinate -is lockf -kst 0 "$home/working" bash "$home/mac-tests.sh" --work >>"$home/work.log" 2>&1 </dev/null &
 }
 
+# Process $1 and all that it started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
+family() {
+  ps -axo pid=,ppid= | awk -v all="$1" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
+}
+
 # step <minutes> <name> command …: false when it failed, 9 when it was stopped (why: in $why)
 step() {
-  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS big ok
+  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS big own ok
   shift 2
   why=
   say "$name begins"
@@ -51,9 +56,8 @@ step() {
     sleep 10
     new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null)
     if [ "$new" != "$seen" ]; then seen=$new since=$SECONDS; fi
-    # (of this step's own programs, and of the app in the simulator, which is nobody's child)
-    big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(ps -axo pid=,pgid= | awk -v g=$pid '$2 == g { print $1 }' | tr '\n' ' ')" awk '
-      ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && (index(ENVIRON["own"], " " $1 " ") || $3 ~ /^Santiago/) { print $2, $3; exit }')
+    big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(family $pid) " awk '
+      ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && (index(ENVIRON["own"], " " $1 " ") || $3 ~ /^Santiago/) { print $2, $3, "(" $1 ")"; exit }')
     if [ $((SECONDS - since)) -ge 600 ]; then
       why="it wrote nothing for 10 minutes"
     elif [ -n "$big" ]; then
@@ -64,9 +68,12 @@ step() {
       why="it took more than $((most / 60)) minutes"
     elif [ "$branch" != main ] && [ "$(cat "$home/queue/$ticket" 2>/dev/null)" != "$sha" ]; then why="a newer commit of $branch is waiting"; fi
     if [ -n "$why" ]; then
-      kill -TERM -- -$pid 2>/dev/null
+      own=$(family $pid)
+      kill -TERM $own 2>/dev/null
       sleep 5
-      kill -KILL -- -$pid 2>/dev/null
+      kill -KILL -- $own -$pid 2>/dev/null
+      # (the app in the simulator is nobody's child, and too big it would stop the next step too)
+      pkill -KILL -f 'CoreSimulator/Devices/.*/Santiago.app/' 2>/dev/null
       break
     fi
   done
@@ -75,7 +82,7 @@ step() {
   cp "$logic/test.log" "$logs/$name-tests.log" 2>/dev/null
   [ -z "$why" ] || {
     say "$name was stopped after $(((SECONDS - start) / 60)) min: $why. The last it wrote:"
-    tail -n 3 "$(ls -t "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null | head -1)" | cut -c1-300 >>"$result"
+    tail -n 3 "$(ls -t "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null | head -1)" | cut -c1-300 | sed 's/^/  /' >>"$result"
     return 9
   }
   grep -aE '^(FAILED|SHAKY|PART .* STOPPED|NOT TESTED|error:|✘|THE BUILD FAILED)|error:|Test Case .*failed|Test run with|Executed [0-9]+ test|^[A-Za-z]+: [0-9]+ passed' "$logs/$name.log" | sed 's/^/  /' | head -80 >>"$result"
@@ -118,7 +125,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
 case "${1:-}" in
   --ask) # <branch> <commit>
     result="$home/results/$3"
-    if grep -q '^PASSED' "$result" 2>/dev/null || [ -n "$(with_commit "$3")" ]; then exit 0; fi
+    if tail -1 "$result" 2>/dev/null | grep -q '^PASSED' || [ -n "$(with_commit "$3")" ]; then exit 0; fi
     ticket=$(ticket_of "$2")
     rm -f "$result"
     echo "$3" >"$home/ticket" && mv "$home/ticket" "$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
@@ -131,13 +138,19 @@ case "${1:-}" in
   --fetch) # <commit>
     export GIT_TERMINAL_PROMPT=0
     cd "$home" || exit
-    [ -d code/.git ] || git clone -q --no-checkout --filter=blob:none "$repo" code || exit
-    cd code && rm -f .git/index.lock && git fetch -q origin main "$2" && git checkout -qf --detach "$2" && git clean -ffdxq
+    at() { git -C code fetch --progress origin main "$1" && git -C code checkout --progress -f --detach "$1" && git -C code clean -ffdxq; }
+    # (a copy that was left half finished is made anew)
+    [ -d code ] && at "$2" || {
+      rm -rf code code.new
+      git clone --progress --no-checkout --filter=blob:none "$repo" code.new && mv code.new code && at "$2"
+    }
     exit
     ;;
   --show) # <branch> <commit> <lines already shown>
     work
-    if [ -e "$home/results/$3" ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
+    n=$(cat "$home/results/$3" 2>/dev/null | wc -l)
+    # (shorter than what was shown: it was asked for and tested again meanwhile)
+    if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$home/results/$3"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
       ticket=$(with_commit "$3")
       if [ -n "$ticket" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of the branch took its place"; fi
     fi

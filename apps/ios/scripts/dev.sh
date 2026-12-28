@@ -39,8 +39,10 @@ device() { # the simulator of slot $1 ("A SE": the small one of slot A), made wh
 }
 summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
 in_slot() { # runs "$0 $@" with a free simulator in $SLOT
-  local s
+  local s n=0
   while :; do
+    n=$((n + 1))
+    [ $((n % 30)) != 0 ] || echo "waits for a simulator $(date +%T)"
     for s in A B; do
       if mkdir "$locks/sim-$s" 2>/dev/null; then
         echo $$ >"$locks/sim-$s/pid"
