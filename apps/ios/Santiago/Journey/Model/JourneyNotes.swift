@@ -6,31 +6,6 @@ import Foundation
 // Each fact is said once, where it matters, and nothing is said when there is nothing to say. Plain English in, no
 // UI: the tests check it with made-up engine answers.
 
-/// A change between two rides: the seconds to spare after the walk, and how it looks.
-nonisolated struct ChangeSpare: Sendable, Equatable {
-    enum Level: Sendable {
-        case ok, tight, missed
-        /// - Parameter isAsPlanned: it still fits the engine's own walk (`JourneyRide.isAsPlanned`): only ours takes longer
-        init(_ seconds: Double, isAsPlanned: Bool) {
-            self = seconds < 0 && !isAsPlanned ? .missed : seconds < 120 ? .tight : .ok
-        }
-    }
-    var seconds: Int
-    var level: Level
-    /// Less than the extra change time of Settings.
-    var short: Bool
-}
-
-nonisolated extension JourneyRide {
-    /// The change to `next` still fits the engine's own walk (`walkS`; nil: it has none for it): both platforms are the planned ones, and the time
-    /// between the trains as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. With too
-    /// little time by our own walk it is then tight, not missed (`isAsPlanned` in apps/web/src/app/journey-notes.ts).
-    func isAsPlanned(to next: JourneyRide, roomS: Double, walkS: Double?) -> Bool {
-        guard let walkS, roomS > 0, walkS - roomS < 60 else { return false }
-        return QuayText.changedFrom(to) == nil && QuayText.changedFrom(next.from) == nil
-    }
-}
-
 nonisolated extension Journey {
     /// The engine's own time for the walk before its ride `n`, also where a station's own way has its place; nil: it has none for it.
     func engineWalkS(before n: Int) -> Double? {
@@ -50,38 +25,6 @@ nonisolated extension Journey {
 nonisolated enum JourneyNotes {
     // MARK: Changes
 
-    /// Every change of the journey: the time between getting off and the next departure (live), less the walk.
-    /// `extraMin`: the extra change time of Settings (a change with less to spare than that is short).
-    static func changeSpares(_ j: Journey, extraMin: Int = 0) -> [ChangeSpare] {
-        var out: [ChangeSpare] = []
-        var prev: JourneyRide?
-        var walkS = 0, rides = 0
-        for part in j.parts {
-            switch part {
-            case .walk(let w):
-                // the via's stay is between the rides: no change of the two
-                if w.kind == .toVia || w.kind == .fromVia { prev = nil }
-                if prev != nil { walkS += Int(w.durationS) }
-            case .ride(let ride):
-                if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
-                    let s = Int(d) - Int(a) - walkS
-                    out.append(ChangeSpare(
-                        seconds: s,
-                        level: .init(Double(s), isAsPlanned: prev.isAsPlanned(
-                            to: ride,
-                            roomS: Double(d) - Double(a),
-                            walkS: j.engineWalkS(before: rides)
-                        )),
-                        short: extraMin > 0 && s < extraMin * 60
-                    ))
-                }
-                prev = ride
-                (walkS, rides) = (0, rides + 1)
-            }
-        }
-        return out
-    }
-
     /// "2 min to spare", "tight", "too late".
     static func spareText(_ s: Int) -> String {
         s < 0 ? String(localized: "too late") : s < 60 ? String(localized: "tight") :
@@ -94,14 +37,13 @@ nonisolated enum JourneyNotes {
     /// start or to the destination, not the first ride's changed platform, which the row's platform shows).
     struct RowNotes: Sendable {
         var cancelled: Bool
-        var flag: ChangeSpare.Level?
+        var flag: Spare.Level?
         var alert: Kante_V1_JourneyAlert?
     }
 
-    /// `shown`: the spares the open journey's steps say, where they are known.
-    static func rowNotes(_ j: Journey, extraMin: Int = 0, shown: [ChangeSpare]? = nil) -> RowNotes {
-        let spares = shown ?? changeSpares(j, extraMin: extraMin)
-        let flag: ChangeSpare.Level? = spares.contains { $0.level == .missed } ? .missed : spares
+    /// `spares`: what its steps say of its changes (`JourneyTimeline.rowSpares`).
+    static func rowNotes(_ j: Journey, spares: [Spare]) -> RowNotes {
+        let flag: Spare.Level? = spares.contains { $0.level == .missed } ? .missed : spares
             .contains { $0.level == .tight || $0.short } ? .tight : nil
         let said: Set<Kante_V1_AlertKind> = [.cancelled, .tightChange, .missedConnection, .longWalk]
         let first = j.api.legs.firstIndex { $0.rideLeg != nil }

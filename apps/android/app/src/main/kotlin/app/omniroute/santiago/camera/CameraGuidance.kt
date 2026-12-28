@@ -86,18 +86,18 @@ internal fun dueRequest(ride: RideLeg?, position: Coord?, station: String?, thro
 /** Identify only ever sees a published route and headsign. It never receives OCR text or a picture. */
 internal fun identifyRequest(name: Display, board: DepartureBoard, now: Long, fix: CameraFix?): IdentifyRequest? {
     if (!board.fresh(now) || fix?.accuracy == null || fix.accuracy > 80f) return null
-    val canonical = board.candidates.firstOrNull { it == name && board.listed(it) } ?: return null
-    return IdentifyRequest.newBuilder()
-        .setPos(fix.position)
-        .setLine(canonical.line)
-        .setHeadsign(canonical.destination)
-        .build()
+    if (!board.listed(name)) return null
+    return IdentifyRequest.newBuilder().setPos(fix.position).setLine(name.line).setHeadsign(name.destination).build()
 }
 
 internal fun IdentifyResponse.tripFor(name: Display): TripRequest? {
     if (result != IdentifyResult.IDENTIFY_RESULT_MATCH) return null
     val first = candidatesList.firstOrNull() ?: return null
-    if (first.tripId.isBlank() || first.serviceDate.isBlank() || !name.same(Display(first.line.name, first.headsign)))
+    if (
+        first.tripId.isBlank() ||
+            first.serviceDate.isBlank() ||
+            !name.looksLike(Display(first.line.name, first.headsign))
+    )
         return null
     return TripRequest.newBuilder().setId(first.tripId).setDate(first.serviceDate).build()
 }

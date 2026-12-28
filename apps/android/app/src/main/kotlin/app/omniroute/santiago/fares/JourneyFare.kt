@@ -170,70 +170,18 @@ internal object FareQuotes {
 internal fun fareQuoteEligible(extracted: ExtractedJourneyTrip): Boolean =
     extracted.sbbUrl != null && extracted.sections.isNotEmpty()
 
-internal enum class FareField {
-    FULL,
-    HALF,
+internal enum class FareField(val rate: String) {
+    FULL("Full fare"),
+    HALF("Half Fare"),
 }
 
 internal fun TicketFare.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
 
 internal fun SavedPricingTrip.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
 
-internal fun RouteSavedFare.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
-
-internal fun rateField(hasHalfFare: Boolean): FareField = if (hasHalfFare) FareField.HALF else FareField.FULL
-
-internal fun rateLabel(hasHalfFare: Boolean): String = if (hasHalfFare) "Half Fare" else "Full fare"
-
-/** Trip history off: the price core shows (the quote at the traveller's rate), null for no row. */
-internal fun coreFareAmount(quote: TicketFare?, hasHalfFare: Boolean, hasTicket: Boolean): Double? {
-    if (!hasTicket) return null
-    return quote?.amount(rateField(hasHalfFare))?.takeIf(::isValidFare)
-}
-
-/** What the trip form's row says (`showFare` in tripForm). */
-internal data class TripFareSummary(
-    /** The price shown; null: [fallback] instead. */
-    val amount: Double?,
-    /** "Half Fare" / "Full fare". */
-    val rate: String,
-    /** "2nd class" (live) or "Saved price" (the route's last saved price). */
-    val caption: String,
-    val live: Boolean,
-    /** Without a price: "Check fare on SBB" (there is a ticket link) or "Trip fares". */
-    val fallback: String,
-    /** Under the form's title; null while a live price shows (the fields hold it). */
-    val detail: String?,
-    /** The date [detail]'s "Saved on {1}" names. */
-    val savedDate: String?,
-)
-
-internal fun tripFareSummary(
-    quote: TicketFare?,
-    previous: RouteSavedFare?,
-    hasHalfFare: Boolean,
-    hasTicket: Boolean,
-): TripFareSummary {
-    val field = rateField(hasHalfFare)
-    val liveAmount = quote?.amount(field)
-    val live = isValidFare(liveAmount)
-    val amount = if (live) liveAmount else previous?.amount(field)
-    val known = isValidFare(amount)
-    return TripFareSummary(
-        amount = if (known) amount else null,
-        rate = rateLabel(hasHalfFare),
-        caption = if (live) "2nd class" else "Saved price",
-        live = live,
-        fallback = if (hasTicket) "Check fare on SBB" else "Trip fares",
-        detail =
-            when {
-                live -> null
-                known -> "Saved on {1}. Enter the price for this trip."
-                else -> "Enter the price you paid, if known."
-            },
-        savedDate = if (!live && known) previous?.date else null,
-    )
-}
+/** The fare this traveller pays; the full one for who has not said which travelcard they have. */
+internal fun rateField(card: Travelcard?): FareField =
+    if (card == Travelcard.HALF_FARE) FareField.HALF else FareField.FULL
 
 /** A field's text when the rider has not typed in it: the saved trip's fare, else the quote's. */
 internal fun shownFieldText(saved: SavedPricingTrip?, quote: TicketFare?, field: FareField): String =
@@ -257,7 +205,7 @@ internal fun needsQuoteBeforeConfirm(
 internal fun invalidFareText(text: String): Boolean {
     if (text.isBlank()) return false
     val value = parseEditableFare(text) ?: return true
-    return roundMoney(value) != value
+    return formatEditableFare(value).toDouble() != value
 }
 
 /** The fares a confirmation saves: what the rider typed (or cleared), else the quote's for an untouched empty field. */
@@ -349,21 +297,20 @@ fun JourneyFare(
         if (eligible && quote == null) quote = QuotedFare(FareQuotes.shared.quote(sections))
     }
     val revision by FareHistoryRevision.updates.collectAsState()
-    val hasHalfFare = remember(store, revision) { store.profile().hasHalfFare == true }
+    val card = remember(store, revision) { store.profile().card }
 
     if (!historyEnabled) {
-        val amount = coreFareAmount(quote?.fare, hasHalfFare, hasTicket) ?: return
+        val shown = remember(quote, card) { shownFare(quote?.fare, last = null, card) } ?: return
         val kj = kjColors()
-        val money = formatCompactChf(amount)
-        val rate = tr(rateLabel(hasHalfFare))
-        val second = tr("2nd class")
+        val money = fareText(shown)
+        val rate = fareRateText(shown)
         FlowRow(
             modifier =
                 modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp, vertical = 2.dp)
                     .heightIn(min = 24.dp)
-                    .clearAndSetSemantics { contentDescription = "$money, $rate · $second" },
+                    .clearAndSetSemantics { contentDescription = if (rate.isEmpty()) money else "$money, $rate" },
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -381,7 +328,7 @@ fun JourneyFare(
                 maxLines = 1,
             )
             Text(
-                text = "$rate · $second",
+                text = rate,
                 style = MaterialTheme.typography.bodySmall,
                 color = kj.ink2,
             )
@@ -396,7 +343,7 @@ fun JourneyFare(
         eligible = eligible,
         quote = quote,
         onQuote = { quote = it },
-        hasHalfFare = hasHalfFare,
+        card = card,
         revision = revision,
         historyEnabled = historyEnabled,
         onSuggestions = onSuggestions,
@@ -413,7 +360,7 @@ private fun TripFareForm(
     eligible: Boolean,
     quote: QuotedFare?,
     onQuote: (QuotedFare) -> Unit,
-    hasHalfFare: Boolean,
+    card: Travelcard?,
     revision: Long,
     historyEnabled: Boolean,
     onSuggestions: (() -> Unit)?,
@@ -428,7 +375,7 @@ private fun TripFareForm(
     val saved = remember(store, revision, id) { store.findConfirmed(id) }
     val previous =
         remember(store, revision, extracted.from, extracted.to) { store.routeFare(extracted.from, extracted.to) }
-    val summary = tripFareSummary(quote?.fare, previous, hasHalfFare, hasTicket)
+    val shown = remember(quote, previous, card) { shownFare(quote?.fare, previous, card) }
 
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
     var fullText by rememberSaveable(id) { mutableStateOf(shownFieldText(saved, quote?.fare, FareField.FULL)) }
@@ -444,11 +391,8 @@ private fun TripFareForm(
         if (!halfEdited) halfText = shownFieldText(saved, quote?.fare, FareField.HALF)
     }
 
-    val visible = rateField(hasHalfFare)
-    val money = summary.amount?.let(::formatCompactChf)
-    val rate = tr(summary.rate)
-    val caption = tr(summary.caption)
-    val fallback = tr(summary.fallback)
+    val visible = rateField(card)
+    val fallback = tr(if (hasTicket) "Check fare on SBB" else "Trip fares")
     val optionsLabel = tr("Fare options")
     val expandedState = tr(if (expanded) "Expanded" else "Collapsed")
 
@@ -492,9 +436,9 @@ private fun TripFareForm(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (money != null) {
+                if (shown != null) {
                     Text(
-                        text = money,
+                        text = fareText(shown),
                         style =
                             MaterialTheme.typography.titleSmall.copy(
                                 fontSize = 15.sp,
@@ -506,7 +450,7 @@ private fun TripFareForm(
                         maxLines = 1,
                     )
                     Text(
-                        text = "$rate · $caption",
+                        text = fareRateText(shown),
                         style = MaterialTheme.typography.bodySmall,
                         color = kj.ink2,
                     )
@@ -551,9 +495,9 @@ private fun TripFareForm(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    summary.detail?.let { detail ->
+                    fareNote(shown, visible)?.let { note ->
                         Text(
-                            text = tr(detail).replace("{1}", summary.savedDate.orEmpty()),
+                            text = tr(note).replace("{1}", (shown as? ShownFare.Saved)?.date.orEmpty()),
                             style = MaterialTheme.typography.bodySmall,
                             color = kj.ink2,
                         )

@@ -1,7 +1,7 @@
 # Scan sign-reading bench
 
-Real Swiss stop-sign photos with what their sign says, read by Scan's sign reader and judged by Scan's own matching
-(`apps/web/src/stopvision.ts`: `useText`, `locateName`, candidate scoring, the stops of `data/stops/platforms.js` and the timetable lines
+Real Swiss stop-sign photos with what their sign says, read by Scan's sign reader and judged by Scan with the shared matching
+(`apps/web/src/stopvision.ts`: `useText`, candidate scoring, the stops of `data/stops/platforms.js` and the timetable lines
 of `data/stop-images/` around the photo's place). It decided that Scan reads signs with PP-OCR (`apps/web/src/ppocr.ts`, the AR
 camera's display reader) instead of Tesseract.js. Not part of `npm test`.
 
@@ -33,7 +33,7 @@ Wikimedia only and never printed. Downloads are one at a time, a second apart.
   tesseract.js 6.0.1, on a Ryzen 7 9800X3D with the machine otherwise idle. PP-OCR's time includes its pixel work
   in JS; Tesseract's is its `recognize()` calls only.
 
-PP-OCR reads the whole picture once (`readRegion` with `SIGN_LIMITS`, then `layoutOf`, both from the app). Tesseract
+PP-OCR reads the whole picture once (`readRegion` with `SIGN_LIMITS`, then `readingOf`, both from the app). Tesseract
 is run as Scan ran it on a photo: four readings (page / sparse-text mode in turn, the upper part / the whole picture in
 turn, polarity guessed from the picture and flipped on the second), grey, contrast 1.35, at most 1400 px wide, in the
 language of the place.

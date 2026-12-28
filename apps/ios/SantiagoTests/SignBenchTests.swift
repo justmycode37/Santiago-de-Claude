@@ -14,6 +14,7 @@ final class SignBenchTests: XCTestCase {
     func testReadsStopSigns() async throws {
         guard let folder = ProcessInfo.processInfo.environment["SIGN_PHOTOS"]
         else { throw XCTSkip("SIGN_PHOTOS is not set") }
+        try RulesDoor.open()
         let bench: Bench = try RepoFiles.json("tools/scan-ocr-bench/manifest.json"),
             pack = try XCTUnwrap(ScanSessionTests.pack), context = CIContext()
         var right = 0, wrong: [String] = [], n = 0, took = 0.0
@@ -37,10 +38,11 @@ final class SignBenchTests: XCTestCase {
             func isRight(_ u: Int) -> Bool {
                 guard let s = pack.stop(uic: u) else { return false }
                 func key(_ n: String) -> String {
-                    SignText.norm(n).replacing(" ", with: "")
+                    n.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                        .filter { $0.isLetter || $0.isNumber }
                 }
                 return u == uic ||
-                    ((key(SignText.shortName(s.name)) == key(SignText.shortName(truth.name)) || key(s.name) ==
+                    ((key(StopName.short(s.name)) == key(StopName.short(truth.name)) || key(s.name) ==
                             key(truth.name))
                         && s.edges.contains { a in truth.edges.contains { GuidanceMath.distance(
                             a.coordinate,

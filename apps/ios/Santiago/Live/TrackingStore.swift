@@ -87,8 +87,6 @@ final class TrackingStore {
     @ObservationIgnored private var nextPoll: ContinuousClock.Instant?
     /// When the live times were asked for that have come, or have not, by now.
     @ObservationIgnored private var askedAt = -Double.infinity
-    /// What the engine knows nothing of: not asked for again once the ride should be over.
-    @ObservationIgnored private var unknown: Set<JourneyTimeline.LiveAsk> = []
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
@@ -266,7 +264,7 @@ final class TrackingStore {
         ids.insert(id)
         journeyID = id
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
-        (drawnVersion, nextPoll, tripAt, askedAt, unknown) = (nil, nil, 0, -.infinity, [])
+        (drawnVersion, nextPoll, tripAt, askedAt) = (nil, nil, 0, -.infinity)
         round += 1
         for name in ["trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         dropLateWays()
@@ -351,12 +349,10 @@ final class TrackingStore {
     private func heardOut(_ k: KeptTrip) async -> KeptTrip? {
         if k.isUnderWay(now: now) { return k }
         guard var t = await Self.timeline(of: k) else { return nil }
-        let engine = engine, at = now
-        let answers = await Self
-            .all(t.toAsk(now: at, isFollowed: true)) { a in
-                try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date })
-            }
-        t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: at))
+        let at = now
+        if let q = t.question(now: at, isFollowed: true) {
+            t.take(try? await engine.refresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
+        }
         guard t.end > now else { return nil }
         var k = k
         (k.end, k.plan) = (t.end, KeptJourney(t, withLive: true) ?? k.plan)
@@ -618,25 +614,16 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
         network.asked(at: EngineClock.instant)
-        let asks = f.trip.toAsk(now: now, isFollowed: true, except: unknown), engine = engine, at = now
-        guard !asks.isEmpty else { askedAt = at; return }
+        let engine = engine, at = now
+        guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
         run("trips") { [weak self] isMine in
-            let said = await Self.all(asks) { a -> (trip: Kante_V1_Trip?, isUnknown: Bool) in
-                do { return (try await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date }), false) } catch {
-                    return (
-                        nil,
-                        (error as? KanteError)?.reason == .refused
-                    )
-                }
-            }
+            let answer = try? await engine.refresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
-            unknown.formUnion(said.filter(\.1.isUnknown).map(\.0))
-            let answers = said.map { (ask: $0.0, trip: $0.1.trip) }
-            if answers.contains(where: { $0.trip != nil }) { network.answered() }
+            if answer != nil { network.answered() }
             // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
-            _ = follower!.took(answers, at: at, now: now)
+            _ = follower!.took(answer, to: q, at: at, now: now)
             update(isNews: true)
             walksAgain()
         }
@@ -775,6 +762,9 @@ final class TrackingStore {
         case .plan(let p): planOffer(p, own)
         case .ride(let n, let p, let plansOn):
             follower!.ride(n, with: p.trip, at: p.at, now: now)
+            // (what the trip says with this one)
+            tasks.cancel("trips")
+            poll()
             if !isHidden, let title = ride.taken?.title { app.journeys.say(title, nil) }
             relaid()
             walksAgain()

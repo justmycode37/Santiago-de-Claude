@@ -11,7 +11,7 @@ nonisolated enum RideTrouble: String, Codable, Sendable { case cancelled, from, 
 nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
     func skippedStop(aboard: Bool) -> RideTrouble? {
-        !aboard && from.skipped ? .from : to.skipped ? .to : nil
+        !aboard && said?.board.leftOut == true ? .from : said?.alight.leftOut == true ? .to : nil
     }
 
     /// By what was heard last, however long ago (`cancelled`), without a signal too.
@@ -52,38 +52,64 @@ nonisolated extension JourneyTimeline {
     }
 
     struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
-    typealias LiveAnswer = (ask: LiveAsk, trip: Kante_V1_Trip?)
+    /// The journey as it is asked for again, and of which rides news is waited for.
+    struct LiveQuestion: Sendable { var journey: Kante_V1_HeldJourney; var asks: [LiveAsk] }
+    /// What to ask the engine now; nil: nothing.
+    func question(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> LiveQuestion? {
+        let asks = toAsk(now: now, isEarly: isEarly, isFollowed: isFollowed)
+        return asks.isEmpty ? nil : LiveQuestion(journey: journey.asked(), asks: asks)
+    }
+    /// All of it, whenever it runs.
+    var wholeQuestion: LiveQuestion {
+        LiveQuestion(journey: journey.asked(), asks: rides.enumerated().flatMap { i, r in
+            r.legs.enumerated().map { LiveAsk(ride: i, leg: $0, trip: $1.tripID, date: $1.serviceDate) }
+        })
+    }
+    /// When leg `n` of a ride gets there: with a train change one sits through, each ends where the next begins.
+    private func legEnd(_ r: JourneyRide, _ n: Int) -> Double {
+        let to = r.legs[n].to
+        return (n == r.legs.count - 1 ? r.to : r.live[n].trip?.calls.first { $0.seq == to.seq } ?? to)
+            .live(arrival: true) ?? 0
+    }
     /// The trips to ask for again: of the rides that are not over for two minutes yet, and of those that should be over by what was heard last, but
     /// not two minutes after that. They may have become later since: the phone was locked, in a tunnel, or the app closed. For some hours: later no
     /// train is still on its way.
     /// - Parameters:
     ///   - isEarly: also long before the start
     ///   - isFollowed: they are on it: also more than half an hour after its end
-    ///   - unknown: of these the engine has said that it knows nothing
-    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false,
-               except unknown: Set<LiveAsk> = []) -> [LiveAsk]
-    {
+    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> [LiveAsk] {
         guard isLiveTime(now: now) || (isEarly && now < start) || (isFollowed && now >= end) else { return [] }
         return rides.enumerated().flatMap { i, r in
-            let there = r.to.live(arrival: true) ?? 0, isAhead = there > now - 120
-            guard isAhead || now - there < Self.stillS else { return [LiveAsk]() }
-            return r.legs.enumerated().map { LiveAsk(
-                ride: i,
-                leg: $0.offset,
-                trip: $0.element.tripID,
-                date: $0.element.serviceDate
-            ) }
-            .filter { isAhead || (r.live[$0.leg].at.timeIntervalSince1970 < there + 120 && !unknown.contains($0)) }
+            r.legs.enumerated().compactMap { n, leg in
+                let there = legEnd(r, n), known = min(now, r.live[n].at.timeIntervalSince1970)
+                guard there > known - 120, now - there < Self.stillS else { return nil }
+                return LiveAsk(ride: i, leg: n, trip: leg.tripID, date: leg.serviceDate)
+            }
         }
     }
     /// So long after it should be there a ride may still be under way, for all that is known.
     static let stillS = 6 * 3600.0
 
-    /// Puts what the engine has answered on it (nil: nothing came).
-    mutating func take(_ answers: [LiveAnswer], at: Date) {
-        for (a, trip) in answers {
-            if let trip { apply(trip, ride: a.ride, leg: a.leg, at: at) } else { noteFailure(ride: a.ride, leg: a.leg) }
+    /// Writes the engine's answer to `q` on it (nil: none came); `requay` and `applyLiveTimes` follow. With several journeys in one question `n` is this one's
+    /// place there. What was asked for a ride they are not on any more is not for the one in its place.
+    mutating func write(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
+        let isSame = journey.asked().trips == q.journey.trips
+        for a in q.asks where rides.indices.contains(a.ride) && rides[a.ride].legs.indices.contains(a.leg) {
+            let r = rides[a.ride], leg = r.legs[a.leg], was = r.live[a.leg].at
+            guard (leg.tripID, leg.serviceDate) == (a.trip, a.date) else { continue }
+            if let trip = answer?.trips.first(where: { $0.tripID == a.trip && $0.serviceDate == a.date }) {
+                // (without live data an arrival by the timetable says nothing of when it is over)
+                apply(trip, ride: a.ride, leg: a.leg, at: answer?.realtime == true ? at : was)
+            } else if answer?.realtime == true, legEnd(r, a.leg) < at.timeIntervalSince1970 {
+                // (there already, and the engine has nothing more of it)
+                noteOver(ride: a.ride, leg: a.leg, at: at)
+            } else { noteFailure(ride: a.ride, leg: a.leg) }
         }
+        if isSame, let said = answer?.said, said.indices.contains(n) { hear(said[n]) }
+    }
+    /// Puts what the engine has answered to `q` on it (nil: nothing came).
+    mutating func take(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
+        write(answer, to: q, n, at: at)
         _ = requay()
         applyLiveTimes(now: at.timeIntervalSince1970)
     }
@@ -306,9 +332,7 @@ nonisolated struct LiveNews: Sendable {
         for (i, r) in rides.enumerated() {
             let last = said[i], dep = r.from.live(arrival: false), late = r.from.lateMinutes(arrival: false),
                 platform = QuayText.label(r.from)
-            let states = r.legs.indices.map { r.live[$0].fresh(now: now)?.cancelled }
-            let off = r.legs.indices.contains { states[$0] ?? (r.live[$0].trip == nil && r.legs[$0].cancelled) },
-                unsure = !off && states.contains(nil), skip = r.skippedStop(aboard: aboard(i))
+            let off = r.cancelled, skip = r.skippedStop(aboard: aboard(i))
             // (your stop to get off, left out while you ride)
             let riding = skip == .to && last.skip != .to && (r.to.live(arrival: true) ?? 0) > t
             if (dep == nil || dep! < t - 60) && !riding { said[i] = Said(
@@ -329,7 +353,7 @@ nonisolated struct LiveNews: Sendable {
                             )
                         )
                 }
-            } else if let dep, !(unsure && last.cancelled) {
+            } else if let dep {
                 if let platform, let was = last.platform, platform != was { news.append(QuayText.Kind(r.line).nowLeaves(
                     name,
                     from: platform
@@ -343,7 +367,7 @@ nonisolated struct LiveNews: Sendable {
                 }
             }
             if let platform { said[i].platform = platform }
-            if !unsure { said[i].cancelled = off }
+            said[i].cancelled = off
             said[i].skip = skip
         }
         return news

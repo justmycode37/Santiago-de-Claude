@@ -1,0 +1,6 @@
+[package]
+name = "kante-text"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]

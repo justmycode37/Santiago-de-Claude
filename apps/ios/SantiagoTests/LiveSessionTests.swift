@@ -128,6 +128,11 @@ final class LiveSessionTests: XCTestCase {
                     for: Self.plans.last ?? .init()
                 ).serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
+            case "Refresh": Self.trip.flatMap { t in
+                    (try? Kante_V1_RefreshRequest(serializedBytes: sent)).flatMap {
+                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
+                    }
+                }
             case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
             }
@@ -983,7 +988,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.isTracking)
     }
 
-    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, and no more once it should be over.
+    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, once more when it should be over (it may be late), and then no more.
     func testARideTheEngineKnowsNothingOfIsNotAskedForForEver() async throws {
         defer { EngineClock.ahead = 0 }
         _ = try await followed(late: 0)
@@ -993,7 +998,7 @@ final class LiveSessionTests: XCTestCase {
         await goOn()
         await until("it is asked for") { await rides.asked.count == 1 }
         await turns()
-        for (minutes, count) in [(31.0, 2), (40, 2), (45, 2)] {
+        for (minutes, count) in [(31.0, 2), (40, 3), (45, 3), (50, 3)] {
             tracking.setHidden(true)
             EngineClock.ahead = minutes * 60
             tracking.setHidden(false) // (back in front it asks at once)
@@ -1080,7 +1085,7 @@ final class LiveSessionTests: XCTestCase {
         }
         // (kept as it is while the walk is still under way)
         var t = try XCTUnwrap(tracking.trip), k = try XCTUnwrap(KeptTrip(defaults))
-        t.take(t.toAsk(now: now).map { ($0, said) }, at: Date(timeIntervalSince1970: now))
+        t.hear([said], at: now)
         k.plan = KeptJourney(t, withLive: true)
         k.keep(defaults)
         await rides.tell(said)

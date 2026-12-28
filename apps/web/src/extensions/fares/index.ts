@@ -1,33 +1,12 @@
 import { h, kBtn } from '../../app/sheet.ts';
-import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
-import {
-  PRICING_HISTORY,
-  keepTripsWhen,
-  type PricingProfile,
-  type SavedPricingTrip,
-  type TicketFare,
-} from '../../pricing-history.ts';
+import { fareWords } from '../../app/fare-words.ts';
+import { ticketAmount } from '../../app/journey-actions.ts';
+import { fareAdvice, fareShown, type FareWay, type Ticket } from '../../fare-rules.ts';
+import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
-import { swissDate } from '../../swiss-time.ts';
+import { loadRules, rulesNow } from '../../rules.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
 import { attrs, navRow, section, switchRow, type ExtensionContext } from '../host.ts';
-const SBB = 'https://www.sbb.ch/en/',
-  OFF = `${SBB}offers/`;
-const OFFERS = {
-  tickets: `${SBB}tickets-offers/tickets.html`,
-  halfFare: `${OFF}half-fare-travelcard`,
-  regularDay: `${OFF}day-pass-for-the-half-fare-travelcard`,
-  saverDay: `${OFF}saver-day-pass`,
-  friends: `${OFF}friends-day-pass-youth`,
-  month: `${OFF}ga-1-month`,
-  ga: `${OFF}ga-travelcard`,
-  seniorGA: `${OFF}ga-travelcard-senior`,
-  commuter: `${OFF}point-to-point-modular-regional-travelcards`,
-};
-const GA_PRICES = {
-  old: { youth: [2780, 260], age25: [3495, 310], adult: [3995, 355], senior: [3040, 275] },
-  new: { youth: [2875, 265], age25: [3535, 315], adult: [4095, 365], senior: [3260, 295] },
-} as const;
 const MONEY = new Intl.NumberFormat('en-CH', { style: 'currency', currency: 'CHF' });
 const SAVE_MSG = {
   saved: 'Trip saved to your trip history',
@@ -35,28 +14,53 @@ const SAVE_MSG = {
   updated: 'Saved fares updated',
   unavailable: 'Could not save this trip on this device',
 };
-interface FareDay extends TicketFare {
-  estimatedHalfFare?: boolean;
-  groupSize?: number;
-  allUnder25?: boolean;
-}
-interface FareRequest extends PricingProfile {
-  days?: FareDay[];
-  date?: string;
-}
-export interface FareOffer {
-  id: 'tickets' | 'buy-half-fare' | 'one-month-ga' | 'annual-ga' | 'monthly-ga';
-  label: string;
-  cost: number;
-  detail: string;
-  url: string;
-}
-interface DailyFareOptions {
-  age: number;
-  covered: boolean;
-  halfFare: boolean;
-  saver: PricingProfile['saver'];
-  dayPassPrice: number;
+const TICKETS: Record<Ticket, string> = {
+  tickets: 'route tickets',
+  'day-pass': 'Half Fare Day Pass',
+  'saver-day-pass': 'Saver Day Pass',
+  'friends-day-pass': 'Friends Day Pass for Youth (CHF 80 per group, shared equally)',
+};
+const ONLY: Record<Ticket, string> = {
+  ...TICKETS,
+  tickets: 'Point-to-point tickets',
+  'friends-day-pass': 'Friends Day Pass for Youth',
+};
+/** A way to pay in words. */
+export function offerOf(way: FareWay): { label: string; detail: string } {
+  const ga = 'senior' in way && way.senior ? 'GA Travelcard for Seniors' : 'GA Travelcard';
+  switch (way.kind) {
+    case 'one-month-ga':
+      return {
+        label: '1-month GA Travelcard',
+        detail: `CHF ${way.price} per month of travel, purchased separately for each month.`,
+      };
+    case 'annual-ga':
+      return {
+        label: `${ga}, annual payment`,
+        detail: `Full year paid upfront, including the ${way.months === 1 ? 'one month' : plural(way.months, 'month')} of travel compared here.`,
+      };
+    case 'monthly-ga':
+      return {
+        label: `${ga}, monthly payment`,
+        detail: `CHF ${way.price} per month for ${way.months} months. Six-month minimum term. Check SBB’s cancellation deadline.`,
+      };
+  }
+  const { counts, estimated } = way,
+    buys = way.kind === 'buy-half-fare';
+  return {
+    label: buys
+      ? 'Half Fare Travelcard + tickets'
+      : counts.length === 1
+        ? ONLY[counts[0].offer]
+        : 'A mix of tickets and day passes',
+    detail:
+      `${counts.map((c) => `${c.count} × ${TICKETS[c.offer]}`).join(', ')}.` +
+      (buys ? ` Includes CHF ${way.card} for the annual Half Fare Travelcard.` : '') +
+      (counts.some((c) => c.offer === 'saver-day-pass')
+        ? ' Saver Day Pass prices assume the quoted fare is available each time.'
+        : '') +
+      (estimated ? ' Missing discounted fares are estimated at 50% of the full fare.' : ''),
+  };
 }
 export interface FareSuggestionsOptions {
   history: typeof PRICING_HISTORY;
@@ -65,175 +69,8 @@ export interface FareSuggestionsOptions {
   onClosed?: () => void;
 }
 type FareFields<K extends string> = HTMLFormControlsCollection & Record<K, HTMLInputElement>;
-const isFare = (v: number | null | undefined): v is number => Number.isFinite(v) && v! >= 0;
-const routeTicketFare = (t: TicketFare, half: boolean | undefined) =>
-  !half ? t.fare! : isFare(t.halfFare) ? t.halfFare : t.fare! / 2;
 const numeric = (input: HTMLInputElement) => (input.value === '' ? null : input.valueAsNumber);
-const round2 = (n: number) => Math.round(n * 100) / 100,
-  plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + 's'}`;
-const bestDailyFare = (day: FareDay, { age, covered, halfFare, saver, dayPassPrice }: DailyFareOptions) => {
-  const saverPrice = halfFare ? saver?.half : saver?.full;
-  return [
-    { cost: routeTicketFare(day, halfFare), label: 'route tickets', url: OFFERS.tickets },
-    ...(covered && halfFare && isFare(dayPassPrice)
-      ? [{ cost: dayPassPrice, label: 'Half Fare Day Pass', url: OFFERS.regularDay }]
-      : []),
-    ...(covered && isFare(saverPrice) && saverPrice > 0
-      ? [{ cost: saverPrice, label: 'Saver Day Pass', url: OFFERS.saverDay }]
-      : []),
-    ...(covered && age < 25 && day.allUnder25 === true && [2, 3, 4].includes(day.groupSize!)
-      ? [
-          {
-            cost: 80 / day.groupSize!,
-            label: 'Friends Day Pass for Youth (CHF 80 per group, shared equally)',
-            url: OFFERS.friends,
-          },
-        ]
-      : []),
-  ].reduce((best, c) => (c.cost < best.cost ? c : best));
-};
-function compareTickets(days: FareDay[], months: number, options: DailyFareOptions, cardCost = 0): FareOffer {
-  let total = 0,
-    estHalf = false;
-  const counts = new Map<string, number>(),
-    links = new Set<string>();
-  for (const day of days) {
-    const best = bestDailyFare(day, options);
-    total += best.cost;
-    counts.set(best.label, (counts.get(best.label) ?? 0) + 1);
-    links.add(best.url);
-    if (options.halfFare && best.url === OFFERS.tickets && (!isFare(day.halfFare) || day.estimatedHalfFare))
-      estHalf = true;
-  }
-  const only = counts.size === 1 ? [...counts.keys()][0] : null;
-  const label = only?.startsWith('Friends Day Pass')
-    ? 'Friends Day Pass for Youth'
-    : only === 'route tickets'
-      ? 'Point-to-point tickets'
-      : only || 'A mix of tickets and day passes';
-  return {
-    id: cardCost ? 'buy-half-fare' : 'tickets',
-    label: cardCost ? 'Half Fare Travelcard + tickets' : label,
-    cost: round2(total * months + cardCost),
-    detail:
-      `${Array.from(counts, ([l, c]) => `${c * months} × ${l}`).join(', ')}.` +
-      (cardCost ? ` Includes CHF ${cardCost} for the annual Half Fare Travelcard.` : '') +
-      (links.has(OFFERS.saverDay) ? ' Saver Day Pass prices assume the quoted fare is available each time.' : '') +
-      (estHalf ? ' Missing discounted fares are estimated at 50% of the full fare.' : ''),
-    url: cardCost ? OFFERS.halfFare : links.size === 1 ? [...links][0] : OFFERS.tickets,
-  };
-}
-function recommendFares({
-  days,
-  months = 1,
-  age,
-  hasHalfFare = false,
-  saver,
-  date,
-  covered = false,
-  seniorEligibility,
-}: FareRequest = {}): FareOffer[] {
-  if (!Array.isArray(days) || !Number.isInteger(months) || months < 1 || months > 12) return [];
-  const priced = days.filter((d) => d && (isFare(d.fare) || (hasHalfFare && isFare(d.halfFare))));
-  if (!priced.length) return [];
-  const knownAge = Number.isInteger(age) && age! >= 16 && age! <= 130,
-    newTariff = typeof date === 'string' && date >= '2026-12-13';
-  const options: DailyFareOptions = {
-    age: knownAge ? age! : Infinity,
-    covered,
-    halfFare: hasHalfFare,
-    saver,
-    dayPassPrice: newTariff ? 81 : 78,
-  };
-  const results = [compareTickets(priced, months, options)];
-  if (!hasHalfFare && knownAge)
-    results.push(
-      compareTickets(priced, months, { ...options, halfFare: true }, age! < 25 ? 120 : newTariff ? 195 : 190),
-    );
-  if (covered && knownAge) {
-    const monthPrice = age! < 25 ? (newTariff ? 310 : 295) : newTariff ? 465 : 440;
-    results.push({
-      id: 'one-month-ga',
-      label: '1-month GA Travelcard',
-      cost: monthPrice * months,
-      detail: `CHF ${monthPrice} per month of travel, purchased separately for each month.`,
-      url: OFFERS.month,
-    });
-    if (age !== 64 || typeof seniorEligibility === 'boolean') {
-      const senior = age! >= 65 || (age === 64 && seniorEligibility);
-      const [yearPrice, monthlyPrice] =
-        GA_PRICES[newTariff ? 'new' : 'old'][senior ? 'senior' : age! < 25 ? 'youth' : age === 25 ? 'age25' : 'adult'];
-      const gaName = senior ? 'GA Travelcard for Seniors' : 'GA Travelcard',
-        gaUrl = senior ? OFFERS.seniorGA : OFFERS.ga,
-        billed = Math.max(6, months);
-      results.push(
-        {
-          id: 'annual-ga',
-          label: `${gaName}, annual payment`,
-          cost: yearPrice,
-          url: gaUrl,
-          detail: `Full year paid upfront, including the ${months === 1 ? 'one month' : plural(months, 'month')} of travel compared here.`,
-        },
-        {
-          id: 'monthly-ga',
-          label: `${gaName}, monthly payment`,
-          cost: monthlyPrice * billed,
-          url: gaUrl,
-          detail: `CHF ${monthlyPrice} per month for ${billed} months. Six-month minimum term. Check SBB’s cancellation deadline.`,
-        },
-      );
-    }
-  }
-  return results.sort((a, b) => a.cost - b.cost);
-}
-export function recommendFromHistory(
-  trips: SavedPricingTrip[] | null | undefined,
-  profile: PricingProfile = {},
-  now = new Date(),
-) {
-  const today = swissDate(now.getTime()),
-    t0 = Date.parse(`${today}T00:00:00Z`);
-  const recentDates = new Set(
-    Array.from({ length: 30 }, (_, i) => new Date(t0 - i * 86400e3).toISOString().slice(0, 10)),
-  );
-  const byDate = new Map<string, SavedPricingTrip[]>(),
-    routeDays = new Map<string, Set<string>>(),
-    seen = new Set<string>();
-  let repeatedRoute: { from: string; to: string; dayCount: number } | null = null,
-    tripCount = 0;
-  for (const trip of trips ?? []) {
-    if (!trip || trip.confirmed === false || !recentDates.has(trip.date) || Date.parse(trip.departure!) > now.getTime())
-      continue;
-    if (typeof trip.id === 'string' && (seen.has(trip.id) || !seen.add(trip.id))) continue;
-    tripCount++;
-    (byDate.get(trip.date) ?? byDate.set(trip.date, []).get(trip.date)!).push(trip);
-    if (typeof trip.from !== 'string' || typeof trip.to !== 'string') continue;
-    const stops = [trip.from, trip.to].map((n) => n.trim().normalize().toLocaleLowerCase('de-CH')).sort();
-    if (!stops[0] || stops[0] === stops[1]) continue;
-    const key = JSON.stringify(stops),
-      dates = routeDays.get(key) ?? routeDays.set(key, new Set()).get(key)!;
-    dates.add(trip.date);
-    if (dates.size > (repeatedRoute?.dayCount ?? 1))
-      repeatedRoute = { from: trip.from, to: trip.to, dayCount: dates.size };
-  }
-  const days: FareDay[] = [...byDate.values()]
-    .filter((rs) => rs.every((t) => isFare(t.fare) || (profile.hasHalfFare && isFare(t.halfFare))))
-    .map((routes) => ({
-      fare: routes.every((t) => isFare(t.fare)) ? routes.reduce((s, t) => s + t.fare!, 0) : null,
-      halfFare: routes.reduce((s, t) => s + routeTicketFare(t, true), 0),
-      estimatedHalfFare: routes.some((t) => !isFare(t.halfFare)),
-      groupSize: profile.groupSize,
-      allUnder25: profile.allUnder25,
-    }));
-  return {
-    ranked: recommendFares({ ...profile, days, date: today }),
-    dayCount: days.length,
-    tripCount,
-    repeatedRoute,
-    missingCount: byDate.size - days.length,
-    monthlySpend: round2(days.reduce((s, d) => s + routeTicketFare(d, profile.hasHalfFare), 0)),
-  };
-}
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + 's'}`;
 const personal = <K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cls?: string) =>
   attrs(h(tag, cls ?? null, text), { translate: 'no' });
 const note = (text: string) => h('p', 'fare-note', text);
@@ -270,7 +107,7 @@ const extLink = (text: string, href: string, aria?: string) =>
     Object.assign(h('a', null, text), { href, target: '_blank', rel: 'noopener noreferrer' }),
     aria ? { 'aria-label': aria } : {},
   );
-const offerLink = (o: FareOffer) => extLink('View on SBB', o.url, `View ${o.label} on SBB`);
+const offerLink = (url: string, label: string) => extLink('View on SBB', url, `View ${label} on SBB`);
 let currentWindow: { dialog: HTMLDialogElement; cleanup: () => void } | undefined;
 export function openSuggestions({
   history,
@@ -319,10 +156,9 @@ export function openSuggestions({
     const profile = history.profile(),
       trips = history.list();
     fareStatus.textContent = profile.hasHalfFare ? 'Half Fare' : 'Full fare';
-    const { ranked, dayCount, tripCount, missingCount, monthlySpend, repeatedRoute } = recommendFromHistory(
-      trips,
-      profile,
-    );
+    const advice = fareAdvice(trips, profile);
+    if (!advice) return;
+    const { ranked, dayCount, tripCount, missingCount, monthlySpend, savings, repeatedRoute } = advice;
     const [best, ...alternatives] = ranked,
       altOpen = results.querySelector('details')?.open;
     const commuterNote = repeatedRoute
@@ -333,7 +169,7 @@ export function openSuggestions({
             'span',
             `${repeatedRoute.from} ↔ ${repeatedRoute.to} on ${repeatedRoute.dayCount} of the last 30 days. `,
           ),
-          extLink('Check monthly or yearly point-to-point and regional travelcard prices on SBB', OFFERS.commuter),
+          extLink('Check monthly or yearly point-to-point and regional travelcard prices on SBB', repeatedRoute.url),
         )
       : null;
     if (!best)
@@ -363,9 +199,8 @@ export function openSuggestions({
         ),
         commuterNote,
       );
-    const months = profile.months ?? 1,
-      period = plural(months, 'month'),
-      savings = round2(monthlySpend * months - best.cost);
+    const period = plural(profile.months ?? 1, 'month'),
+      { label, detail } = offerOf(best);
     const card = h(
       'div',
       'fare-card',
@@ -374,10 +209,10 @@ export function openSuggestions({
         'fare-eyebrow',
         alternatives.length ? 'Suggested for your second-class trips' : 'Your second-class ticket estimate',
       ),
-      h('h3', null, best.label),
+      h('h3', null, label),
       personal('p', `${MONEY.format(best.cost)} · ${period}`, 'fare-price'),
-      personal('p', best.detail),
-      offerLink(best),
+      personal('p', detail),
+      offerLink(best.url, label),
       savings > 0
         ? personal(
             'p',
@@ -388,7 +223,7 @@ export function openSuggestions({
     );
     const basis =
       `Last 30 days · ${dayCount} priced travel ${dayCount === 1 ? 'day' : 'days'}` +
-      (Number.isFinite(monthlySpend) ? ` · ${MONEY.format(monthlySpend)} in estimated route tickets.` : '') +
+      ` · ${MONEY.format(monthlySpend)} in estimated route tickets.` +
       (missingCount
         ? ` ${missingCount} ${missingCount === 1 ? 'travel day has missing fares' : 'travel days have missing fares'}.`
         : '');
@@ -412,14 +247,15 @@ export function openSuggestions({
             h(
               'ul',
               'fare-alternatives',
-              ...alternatives.map((o) =>
-                h(
-                  'li',
-                  null,
-                  h('div', 'fare-offer', h('strong', null, o.label), personal('span', MONEY.format(o.cost))),
-                  personal('p', o.detail, 'fare-note'),
-                  offerLink(o),
-                ),
+              ...alternatives.map((way) =>
+                (({ label, detail }) =>
+                  h(
+                    'li',
+                    null,
+                    h('div', 'fare-offer', h('strong', null, label), personal('span', MONEY.format(way.cost))),
+                    personal('p', detail, 'fare-note'),
+                    offerLink(way.url, label),
+                  ))(offerOf(way)),
               ),
             ),
           ),
@@ -598,6 +434,7 @@ export function openSuggestions({
   dialog.addEventListener('close', cleanup, { once: true });
   currentWindow = { dialog, cleanup };
   renderResults();
+  if (!rulesNow()) loadRules().then(renderResults, () => setKids(results, note('Could not be looked up right now.')));
   renderTrips();
   document.body.append(dialog);
   dialog.showModal();
@@ -623,7 +460,6 @@ function tripForm(
     detail = h('p', 'ticket-fare-context');
   function showFare() {
     const saved = PRICING_HISTORY.findConfirmed(trip),
-      prev = PRICING_HISTORY.routeFare(trip.from, trip.to),
       reduced = PRICING_HISTORY.profile().hasHalfFare === true;
     submit.textContent = saved ? 'Save fares' : 'Confirm trip';
     for (const [input, field] of [
@@ -634,36 +470,26 @@ function tripForm(
       if (!edited.has(input)) input.value = ticketAmount(v) ? v.toFixed(2) : '';
     }
     [fullField.hidden, fare.disabled, reducedField.hidden, halfFare.disabled] = [reduced, reduced, !reduced, !reduced];
-    const field = reduced ? 'halfFare' : 'fare',
-      live = ticketAmount(quote?.[field]),
-      amount = live ? quote?.[field] : prev?.[field],
-      known = ticketAmount(amount);
-    summary.replaceChildren(
-      ...(known
-        ? [
-            h('span', 'ticket-fare-price', ticketMoney(amount)),
-            h('span', 'sr-only', ', '),
-            h(
-              'span',
-              'ticket-fare-rate',
-              reduced ? 'Half Fare' : 'Full fare',
-              h('span', live ? 'ticket-fare-class' : null, ' · ' + (live ? '2nd class' : 'Saved price')),
-            ),
-          ]
-        : [hasTicket ? 'Check fare on SBB' : 'Trip fares']),
-    );
+    const shown = fareShown(quote, trip.from, trip.to),
+      live = !!shown && shown.as !== 'saved';
+    summary.replaceChildren(...(shown ? fareWords(shown) : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
     [summary.title, detail.hidden, detail.textContent] = [
       live ? 'Standard second-class fare' : '',
       live,
       live
         ? ''
-        : known
-          ? `Saved on ${prev?.date}. Enter the price for this trip.`
+        : shown?.as === 'saved'
+          ? `Saved on ${shown.date}. Enter the price for this trip.`
           : 'Enter the price you paid, if known.',
     ];
   }
   showFare();
   pendingQuote.then((r) => (quote = r) && summary.isConnected && showFare());
+  if (!rulesNow())
+    loadRules().then(
+      () => summary.isConnected && showFare(),
+      () => {},
+    );
   const status = attrs(h('p', 'ticket-fare-status'), { role: 'status' });
   const suggestions = kBtn('ticket-fare-suggestions', null, () => openModal(suggestions), 'Fare suggestions');
   const form = Object.assign(

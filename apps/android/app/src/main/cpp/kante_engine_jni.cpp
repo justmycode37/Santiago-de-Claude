@@ -53,6 +53,14 @@ private:
 
 KanteSession *engine(jlong handle) { return reinterpret_cast<KanteSession *>(handle); }
 
+// What a task brings, which is freed. (Null: out of memory, which is thrown.)
+jbyteArray taken(JNIEnv *env, const KanteTask &task) {
+    jbyteArray data = env->NewByteArray(static_cast<jsize>(task.len));
+    if (data != nullptr) env->SetByteArrayRegion(data, 0, static_cast<jsize>(task.len), reinterpret_cast<const jbyte *>(task.data));
+    kante_task_free(task);
+    return data;
+}
+
 } // namespace
 
 #define KANTE(type, name) extern "C" JNIEXPORT type JNICALL Java_app_omniroute_santiago_kante_KanteNative_##name
@@ -109,8 +117,10 @@ KANTE(jbyteArray, next)(JNIEnv *env, jobject, jlong handle, jlong now, jlongArra
     const KanteTask task = kante_session_next(engine(handle), now);
     const jlong what[4] = {task.kind, task.code, static_cast<jlong>(task.id), task.ms};
     env->SetLongArrayRegion(said, 0, 4, what);
-    jbyteArray data = env->NewByteArray(static_cast<jsize>(task.len)); // (null: out of memory, which is thrown)
-    if (data != nullptr) env->SetByteArrayRegion(data, 0, static_cast<jsize>(task.len), reinterpret_cast<const jbyte *>(task.data));
-    kante_task_free(task);
-    return data;
+    return taken(env, task);
+}
+
+KANTE(jbyteArray, rules)(JNIEnv *env, jobject, jbyteArray question) {
+    Bytes data(env, question);
+    return data.failed() ? nullptr : taken(env, kante_rules(data.data(), data.size()));
 }

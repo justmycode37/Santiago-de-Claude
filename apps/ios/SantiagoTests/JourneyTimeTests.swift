@@ -132,9 +132,6 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(QuayText.split("H").sectors, "")
         XCTAssertEqual(QuayText.level(-1), "−1")
         XCTAssertEqual(QuayText.level(2), "2")
-        let changed = Fx.call(1, "Bern", label: "8", dep: Fx.at(0), planned: "7")
-        XCTAssertEqual(QuayText.changedFrom(changed), "7")
-        XCTAssertNil(QuayText.changedFrom(c))
         var floor = Fx.call(1, "Bern", label: "4", dep: Fx.at(0))
         floor.quay.level = -1
         XCTAssertEqual(QuayText.detail(floor), "floor −1")

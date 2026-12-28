@@ -10,6 +10,8 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
     var at: Date
     /// The engine's record, and the walks that are others than its own (through a station, say), by part.
     private var record: Data
+    /// It as it was planned (`Journey.held`): the record has the vehicles they have taken since.
+    private var held: Data
     private var walks: [Int: Data]
     private var via: JourneyVia?
     private var extraMin: Int
@@ -19,8 +21,16 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
 
     /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
     init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false) {
-        guard let record = try? t.journey.api.serializedData() else { return nil }
-        (rides, self.at, self.record, via, extraMin) = (t.journey.ridesKey, at, record, t.via, t.extraMin)
+        guard let record = try? t.journey.api.serializedData(),
+              let held = try? t.journey.held.serializedData() else { return nil }
+        (rides, self.at, self.record, self.held, via, extraMin) = (
+            t.journey.ridesKey,
+            at,
+            record,
+            held,
+            t.via,
+            t.extraMin
+        )
         // (a walk that was for another platform than now, or from where they stood, is none to go on with: it is asked for again)
         let old = Set(!withLive ? [] : t.steps.indices.filter { i in
             t.steps[i].isFoot && (t.steps[i].parts == nil || (t.hasMovedPlatform(i) && t.steps[i].reroute != nil))
@@ -48,8 +58,11 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
 
     /// It as steps, by the plan and what was heard live, where that is kept.
     func timeline(to destination: String) -> JourneyTimeline? {
-        guard let api = try? Kante_V1_Journey(serializedBytes: record) else { return nil }
-        var t = JourneyTimeline(Journey(api), destination: destination, via: via, extraMin: extraMin)
+        guard let api = try? Kante_V1_Journey(serializedBytes: record),
+              let held = try? Kante_V1_HeldJourney(serializedBytes: held) else { return nil }
+        var j = Journey(api)
+        j.held = held
+        var t = JourneyTimeline(j, destination: destination, via: via, extraMin: extraMin)
         for h in heard ?? [] { if let trip = try? Kante_V1_Trip(serializedBytes: h.trip) { t.apply(
             trip,
             ride: h.ride,
@@ -122,8 +135,8 @@ nonisolated struct AwaitedJourney: Sendable {
     mutating func name(_ destination: String) {
         timeline.destination = destination
     }
-    mutating func take(_ answers: [JourneyTimeline.LiveAnswer], at: Date) {
-        timeline.take(answers, at: at)
+    mutating func take(_ answer: Kante_V1_RefreshResponse?, to q: JourneyTimeline.LiveQuestion, at: Date) {
+        timeline.take(answer, to: q, at: at)
     }
     /// The page has it by a new plan, or with newer walks or live times: its walks and planned times count, and what was heard live since is put on
     /// them again. (A journey with other rides is not the reminder's.)
@@ -140,11 +153,28 @@ nonisolated struct AwaitedJourney: Sendable {
             }
         }
         if isMissing {
+            // (and what the engine said by it, as much later than planned: the walks may be others)
+            if timeline.journey.api.hasSaid {
+                var said = timeline.journey.api.said
+                let by = Int(said.leave) - Int(timeline.journey.api.dep)
+                said.leave = UInt32(clamping: Int(new.journey.api.dep) + by)
+                said.clearFreeAt()
+                // (its rides are counted with the walks between them, of which the new plan may have more or fewer)
+                said.rides = said.rides.compactMap { r in
+                    var r = r
+                    guard let n = timeline.rides.firstIndex(where: { r.firstLeg == $0.leg }) else { return nil }
+                    let last = r.lastLeg - r.firstLeg
+                    r.firstLeg = UInt32(new.rides[n].leg)
+                    r.lastLeg = r.firstLeg + last
+                    return r
+                }
+                new.hear(said)
+            }
             _ = new.requay()
             new.applyLiveTimes()
         }
         // (the page may show the very plan that was kept)
-        isRebuilt = isRebuilt && t.journey.api == timeline.journey.api
+        isRebuilt = isRebuilt && t.journey.held == timeline.journey.held
         timeline = new
     }
 }

@@ -16,6 +16,7 @@ nonisolated enum EngineTime {
         case let r as Kante_V1_DeparturesRequest where !r.hasTime: return set(r) { $0.time = t }
         case let r as Kante_V1_TripRequest where !r.hasT: return set(r) { $0.t = t }
         case let r as Kante_V1_VehiclesRequest where !r.hasT: return set(r) { $0.t = t }
+        case let r as Kante_V1_RefreshRequest where !r.hasT: return set(r) { $0.t = t }
         case let r as Kante_V1_DueRequest where !r.hasT: return set(r) { $0.t = t }
         case let r as Kante_V1_PlanRequest where !r.hasTime && r.page.isEmpty: return set(r) { $0.time = t }
         case let r as Kante_V1_WalkRequest where !r.hasTime: return set(r) { $0.time = t }

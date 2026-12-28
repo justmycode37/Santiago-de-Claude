@@ -223,7 +223,7 @@ struct RoughStartNote: View {
     }
 }
 
-extension ChangeSpare.Level {
+extension Spare.Level {
     var color: Color? { self == .missed ? Palette.alert : self == .tight ? Palette.warn : nil }
 }
 

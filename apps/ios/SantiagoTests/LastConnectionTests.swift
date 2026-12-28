@@ -120,7 +120,7 @@ final class LastConnectionTests: XCTestCase {
             [[
                 s,
                 go("off", at("00:10"), 30, cancelled: true),
-                go("miss", at("00:15"), 30, alerts: [Fx.alert(.missedConnection, .severe)])
+                SaidStandIn.missed(go("miss", at("00:15"), 30))
             ]],
             "s",
             "cancelled, missed"

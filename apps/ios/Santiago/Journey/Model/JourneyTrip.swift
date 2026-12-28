@@ -38,6 +38,8 @@ nonisolated struct JourneyEngine: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
+    /// Journeys as they run now, and what each of them says.
+    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
     var saveShare: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse
     var share: @Sendable (Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney
     /// `trip` for a ride whose times are known already: it fails where only the timetable is there. nil: as `trip`.
@@ -90,7 +92,7 @@ nonisolated struct JourneyTrip: Sendable {
             return request
         }
         if let friend {
-            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip)
+            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip, refresh: engine.refresh)
             if let a = try await join.ways(
                 from: from.coordinate,
                 to: to,
