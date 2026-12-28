@@ -4,13 +4,12 @@
 //        [--trace] [--traceseed 1] [--kinds] [--export FILE] [--replay FILE] [--json FILE] [--check]
 import type { IndoorEstimateTracking, IndoorLandmark, IndoorLog, IndoorLogEvent, IndoorPrior, IndoorRandom } from '../apps/web/src/indoorloc.ts';
 import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult } from '../apps/web/src/station-route.ts';
-'use strict';
 const path = require('path') as typeof import('path'), fs = require('fs') as typeof import('fs'), ROOT = path.join(__dirname, '..');
 const I = require(path.join(ROOT, 'apps/web/src', 'indoorloc.ts')).INDOORLOC as typeof import('../apps/web/src/indoorloc.ts').INDOORLOC;
 const S = require(path.join(ROOT, 'apps/web/src', 'signloc.ts')).SIGNLOC as typeof import('../apps/web/src/signloc.ts').SIGNLOC;
 const SR = require(path.join(ROOT, 'apps/web/src', 'station-route.ts')).StationRoute as typeof import('../apps/web/src/station-route.ts').StationRoute;
 const args = process.argv.slice(2), flag = (k: string) => args.includes('--' + k);
-const arg = <D = undefined,>(k: string, d?: D): string | D => (args.indexOf('--' + k) >= 0 ? args[args.indexOf('--' + k) + 1] : (d as D));
+const arg = <D extends unknown = undefined>(k: string, d?: D): string | D => (args.indexOf('--' + k) >= 0 ? args[args.indexOf('--' + k) + 1] : (d as D));
 const KEY = arg('key', 'bern'), SEEDS = +arg('seeds', 8), ONLY = arg('only', null), VERBOSE = flag('verbose'), TRACE = flag('trace');
 Object.assign(globalThis, { window: globalThis });
 require(path.join(ROOT, 'data/stations3d', KEY + '.js'));

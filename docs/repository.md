@@ -19,7 +19,7 @@ One shared engine, and an app of its own for each platform around it.
 | `docs/` | Everything written about the apps; what concerns only one of them is in that app's folder |
 | `.github/` | GitHub's checks, and the publishing of the website |
 
-At the top are only the files that have to be there: `README.md`, `AGENTS.md`, `package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`.
+At the top are only the files that have to be there: `README.md`, `AGENTS.md`, `package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`, `.git-blame-ignore-revs`, and the formatters' `biome.json` and `ruff.toml`.
 
 In `data/`:
 
@@ -59,7 +59,7 @@ node ../layout-script/layout/carry.mjs .     # on your branch, with everything c
 
 It brings the last `next` before the move into your branch, moves your files too, and records the move as merged. After that `git merge origin/next` works as always.
 
-Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before.
+Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before. On Windows, stop Gradle first (`./gradlew --stop`): it holds its files.
 
 **The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. It too is in that commit:
 

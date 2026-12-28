@@ -11,7 +11,12 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-fixture-')), out = path
 const hf = path.join(root, 'node_modules/.cache/hf-models'), onnx = fs.readdirSync(hf, { recursive: true }).filter((f) => f.endsWith('.onnx'));
 for (const k of ['det', 'rec']) fs.symlinkSync(path.join(hf, onnx.find((f) => f.includes(`_${k}_`))), path.join(work, `${k}.onnx`));
 const tmp = path.join(root, 'tools/scan-ocr-bench', `_scan-fixture-${process.pid}.mts`);
-const swap = (s, a, b) => { if (!s.includes(a)) throw new Error(`tools/scan-ocr-bench/bench.mts has changed: ${a}`); return s.replace(a, b); };
+// (however its lines break)
+const swap = (s, a, b) => {
+  const found = new RegExp(a.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+  if (!found.test(s)) throw new Error(`tools/scan-ocr-bench/bench.mts has changed: ${a}`);
+  return s.replace(found, () => b);
+};
 let src = fs.readFileSync(path.join(root, 'tools/scan-ocr-bench/bench.mts'), 'utf8');
 src = swap(src, "path.join(CACHE, 'images', `${id}.jpg`)", `path.join(${JSON.stringify(photos)}, \`\${id}.jpg\`)`);
 src = swap(src, '  return [{ ...layoutOf(lines', '  globalThis.scanLines = lines;\n  return [{ ...layoutOf(lines');

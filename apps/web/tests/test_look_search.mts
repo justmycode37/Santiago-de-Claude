@@ -24,7 +24,7 @@ test('keyAct: / ? 1 2 3, the arrows and Escape; nothing with ⌘, Ctrl or Alt, w
   for (const key of ['0', '4', 'a', ' ', 'Enter', 'Tab']) eq(keyAct({ key }), null, key);
   for (const mod of ['metaKey', 'ctrlKey', 'altKey']) eq(keyAct({ key: '1', [mod]: true }), null, mod);
 });
-const { nextPick } = await cut<{ nextPick: (count: number, at: number, step: 1 | -1) => number }>('src/shell/search-page.ts', /^export const nextPick.*$/gm, '{ nextPick }');
+const { nextPick } = await cut<{ nextPick: (count: number, at: number, step: 1 | -1) => number }>('src/shell/search-page.ts', /^export const nextPick[\s\S]*?;$/gm, '{ nextPick }');
 test('nextPick: from the field into the list at either end, and out of it into the field again', () => {
   deepEq([nextPick(3, -1, 1), nextPick(3, 0, 1), nextPick(3, 2, 1)], [0, 1, -1]);
   deepEq([nextPick(3, -1, -1), nextPick(3, 1, -1), nextPick(3, 0, -1)], [2, 0, -1]);
@@ -61,7 +61,7 @@ test('focusAim: the heading once something is chosen, never the destination; els
   eq(focusAim({ row: true, field: null, chosen: false }), 'row', 'back from a journey');
 });
 test('a field with the focus: the ring is the whole row’s, inside its own height and the card’s corners', () => {
-  const css = read('apps/web/styles/search13.css');
+  const css = read('apps/web/styles/search13.css').replace(/\s+/g, ' ');
   assert(/\.look-end-go:focus-visible \{ outline: none; \}/.test(css), 'not round the words alone');
   const ring = css.match(/\.look-end:has\(\.look-end-go:focus-visible\)::after \{([^}]*)\}/)?.[1] ?? '';
   assert(/inset: [1-9]/.test(ring) && /border-radius: var\(--corner-/.test(ring) && /pointer-events: none/.test(ring), `the row's: ${ring}`);

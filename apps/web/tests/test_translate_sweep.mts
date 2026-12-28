@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { PositionState } from '../src/kante-api.ts';
 import { useBackend } from '../src/store.ts';
 import { LANGUAGE } from '../src/storage-names.ts';
-import { APP_URL, SRC_URL, check, fakeModule, fakePkg, finish, group, loadMod, memStorage, namesKept, nothing } from './test-util.mts';
+import { APP_URL, SRC_URL, check, fakeModule, fakePkg, finish, flat, group, loadMod, memStorage, namesKept, nothing } from './test-util.mts';
 
 type MutRec = { type: 'childList'; addedNodes: FNode[] } | { type: 'characterData'; target: FNode } | { type: 'attributes'; target: FEl; attributeName: string };
 type Handler = (e: object) => void;
@@ -367,7 +367,7 @@ if (isEntry(import.meta.url)) {
   TE.tripLabel();
   check(namesKept(tripBtn, body, 'Choose where the trip starts').said.includes('Choose where the trip starts'), 'with no place on show: "Choose where the trip starts"');
   group('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
-  const TYPED = '“Zqxsuche Feld”', VIA = 'Zqx Platz?', src = (f: string) => fs.readFileSync(new URL(f, SRC_URL), 'utf8');
+  const TYPED = '“Zqxsuche Feld”', VIA = 'Zqx Platz?', src = (f: string) => flat(fs.readFileSync(new URL(f, SRC_URL), 'utf8'));
   TO.showToast(['Nothing found in this part of the map for', { asIs: TYPED }]);
   await wait();
   check(toastEl.textContent.includes(TYPED) && toastEl.querySelectorAll('[translate="no"]').some((k) => k.textContent === TYPED),

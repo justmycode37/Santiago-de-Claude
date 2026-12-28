@@ -17,7 +17,7 @@ const COLOURS = {
 export function withColours(swift: string, css: string): string {
   const blocks = [/:root\[data-look\] \{([^}]*)\}/, /:root\[data-look\]\[data-theme="dark"\] \{([^}]*)\}/].map((r) => r.exec(css)?.[1] ?? '');
   return Object.entries(COLOURS).reduce((s, [name, token]) => {
-    const [light, dark] = blocks.map((b) => new RegExp(`--l-${token}: #([0-9A-F]{6});`).exec(b)?.[1]);
+    const [light, dark] = blocks.map((b) => new RegExp(`--l-${token}: #([0-9A-F]{6});`, 'i').exec(b)?.[1].toUpperCase());
     const line = new RegExp(`(static let ${name} = Color\\(light: 0x)[0-9A-F]{6}(, dark: 0x)[0-9A-F]{6}`);
     if (!light || !dark || !line.test(s)) throw new Error(`no colour "${name}" in Palette.swift, or no --l-${token}: #RRGGBB in apps/web/styles/shell.css`);
     return s.replace(line, `$1${light}$2${dark}`);

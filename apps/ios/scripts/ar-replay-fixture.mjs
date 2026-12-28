@@ -23,7 +23,9 @@ globalThis.recordArSession = (ride) => {
 };
 const src = fs.readFileSync(path.join(root, 'apps/web/tests/test_ar.mts'), 'utf8'), end = src.indexOf("test('readTarget");
 if (end < 0) throw new Error('apps/web/tests/test_ar.mts has changed: where do its scenarios end?');
-fs.writeFileSync(tmp, src.slice(0, end).replace(/import \{ createArSession, /, 'const createArSession = globalThis.recordArSession;\nimport { ')
+const own = src.slice(0, end).replace(/import \{\s*createArSession,\s*/, 'const createArSession = globalThis.recordArSession;\nimport { ');
+if (!own.includes('recordArSession')) throw new Error('apps/web/tests/test_ar.mts has changed: how does it get createArSession?');
+fs.writeFileSync(tmp, own
   + `\n{ const ses = createArSession(RIDE), dets = [LEFT, RIGHT, B(0.4, 0.1)].map((box) => ({ box, score: 0.9 }));
   ses.board({ at: 0, entries: BASE, complete: true });
   for (let i = 0; i < 40; i++) { const at = +(i * 0.3).toFixed(2); ses.detections(dets, at); if (i % 3 === 1) ses.words(displayOn(i % 2 ? LEFT : RIGHT, ...(i % 2 ? RUTI : WAB)), at, at); ses.readTarget(at); } }\n`);

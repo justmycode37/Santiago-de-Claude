@@ -7,7 +7,9 @@ from os.path import exists, join
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osm_pbf  # noqa: E402
-from tool_lib import ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, tile_xy, to_webp, write_js  # noqa: E402
+from tool_lib import (  # noqa: E402
+    ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, tile_xy, to_webp, write_js,
+)
 
 OUT, CACHE = join(ROOT, 'data/stop-images'), join(os.path.expanduser('~'), '.cache', 'stopvision')
 UA = 'santiago-de-claude-stop-images/1.0 (open-source transit app; https://github.com/justmycode37/Santiago-de-Claude)'

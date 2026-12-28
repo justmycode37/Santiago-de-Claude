@@ -269,7 +269,7 @@ class NativeOfflineDictionaryTest {
             obj.keys().asSequence().toSet()
         }
         // Plain `tr("literal")` calls only (no interpolation, no escapes) from every native source outside the i18n package.
-        val literal = Regex("""\btr\("([^"\\$]+)"\)""")
+        val literal = Regex("""\btr\(\s*"([^"\\$]+)",?\s*\)""")
         val sources = File(root, "apps/android/app/src/main/kotlin").walkTopDown()
             .filter { it.isFile && it.extension == "kt" && !it.path.replace('\\', '/').contains("/santiago/i18n/") }
         val keys = sources.flatMap { file -> literal.findAll(file.readText(Charsets.UTF_8)).map { it.groupValues[1] } }
