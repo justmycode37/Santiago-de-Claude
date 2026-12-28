@@ -32,12 +32,17 @@ actor LocalEngine {
         /// Where its files are kept.
         var folder: URL
         var format: Int
-        var open: @Sendable (Data) throws -> any EngineCore
+        /// With the folder of a release, its name and its file `base`; without that file nil when it is needed.
+        var open: @Sendable (URL, String, Data?) throws -> (any EngineCore)?
         var get: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
+        /// There is memory for it now.
+        var hasRoom: @Sendable () -> Bool = { true }
+        /// So long after the last question it gives back what it can.
+        var restS = 5.0
     }
 
-    static let liveS = 25.0, liveOldS = 60.0, noLiveS = 15.0, checkS = 30 * 60.0, againS = 60.0
+    static let liveS = 25.0, liveOldS = 60.0, noLiveS = 15.0, checkS = 30 * 60.0, againS = 60.0, shortS = 60.0
     static let atOnce = 24, rounds = 40, filesMost = 4000, filesSpare = 500
 
     private let queue = DispatchSerialQueue(label: "kante.engine", qos: .userInitiated)
@@ -55,7 +60,9 @@ actor LocalEngine {
     /// The server has files for it, or did not say.
     private var mayOpen = true
     private var refreshing: Task<Bool, Never>?
-    private var preparing: Task<Void, Never>?
+    private var preparing: Task<Void, Never>?, resting: Task<Void, Never>?
+    /// When iOS last said that memory is short.
+    private var shortAt = -Double.infinity
     private var coming: [String: Task<Data, any Error>] = [:]
     /// The question it is at.
     private var working: Task<Answer, Never>?
@@ -79,12 +86,28 @@ actor LocalEngine {
         working?.cancel()
         await inTurn { if !self.isWanted { self.close() } }
     }
-    /// The phone has too little memory: closed until the app comes to the front again.
+    /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     func memoryIsShort() async {
-        await isInFront(false)
+        let isAgain = parts.clock() - shortAt < Self.shortS
+        shortAt = parts.clock()
+        if isAgain { return await isInFront(false) }
+        preparing?.cancel()
+        working?.cancel()
+        await rest()
+    }
+    private func rest() async {
+        await inTurn { if case .broken = self.core?.rest() { self.broke() } }
+    }
+    private func restSoon() {
+        resting?.cancel()
+        resting = Task {
+            guard (try? await Task.sleep(for: .seconds(parts.restS))) != nil else { return }
+            await rest()
+        }
     }
 
     private func close() {
+        resting?.cancel()
         ready.withLock { $0 = false }
         (core, live) = (nil, (-.infinity, "", false))
     }
@@ -104,6 +127,8 @@ actor LocalEngine {
     /// It is not to be relied on any more: a new one.
     private func broke() {
         close()
+        // (nor is what it unpacked)
+        if let release { unkeep(release) }
         if isWanted { open() }
     }
 
@@ -116,16 +141,27 @@ actor LocalEngine {
             return await inTurn { self.close() }
         }
         if next == release, core != nil { return }
-        guard let base = try? await file("base", of: next, within: 180) else { return }
-        await inTurn {
-            guard self.isWanted else { return }
-            // (never two of them in memory)
-            self.close()
-            do {
-                self.core = try self.parts.open(base)
-                (self.release, self.times) = (next, self.times + 1)
-                self.ready.withLock { $0 = true }
-            } catch { self.drop("base", of: next) }
+        guard parts.hasRoom() || core != nil else { return }
+        // What it unpacked another time is enough; if that is no good after all, once more with the file.
+        var isDone = false
+        for isKept in [true, false] where !isDone {
+            if isKept, !FileManager.default.fileExists(atPath: kept(next).path(percentEncoded: false)) { continue }
+            let base = isKept ? nil : try? await file("base", of: next, within: 180)
+            guard isKept || base != nil else { return }
+            await inTurn {
+                guard self.isWanted else { return isDone = true }
+                // (never two of them in memory)
+                self.close()
+                do {
+                    self.core = try self.parts.open(self.folder(next), next.release, base)
+                    guard self.core != nil else { return }
+                    (self.release, self.times, isDone) = (next, self.times + 1, true)
+                    self.ready.withLock { $0 = true }
+                } catch {
+                    if base != nil { self.drop("base", of: next) }
+                    self.unkeep(next)
+                }
+            }
         }
         guard core != nil else { return }
         tellOpen.yield()
@@ -151,6 +187,7 @@ actor LocalEngine {
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
     func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
         preparing?.cancel()
+        resting?.cancel()
         if parts.clock() - checkedAt > Self.checkS { open() }
         guard isReady else { return .none }
         guard await freshLive() || alone else { return .noLive }
@@ -170,7 +207,10 @@ actor LocalEngine {
     private func answer(_ method: String, _ request: Data) async -> Answer {
         let work = Task { await workOut(method, request) }
         working = work
-        defer { working = nil }
+        defer {
+            working = nil
+            restSoon()
+        }
         return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
     private func workOut(_ method: String, _ request: Data) async -> Answer {
@@ -303,6 +343,15 @@ actor LocalEngine {
     }
     private func place(_ name: String, of r: Release) -> URL {
         folder(r).appending(path: "\(name).bin")
+    }
+    /// What the engine unpacks, in files of its own (`base.kept`, `few.kept`, `step-free.kept`): the timetable as everybody has it, so that iOS may
+    /// read on in them while the phone is locked.
+    private func kept(_ r: Release) -> URL {
+        folder(r).appending(path: "base.kept")
+    }
+    private func unkeep(_ r: Release) {
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder(r), includingPropertiesForKeys: nil)) ?? []
+            where f.pathExtension == "kept" { try? FileManager.default.removeItem(at: f) }
     }
     private func drop(_ name: String, of r: Release) {
         try? FileManager.default.removeItem(at: place(name, of: r))

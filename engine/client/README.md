@@ -49,8 +49,30 @@ The files are kept in Cache Storage (`docs/storage.md`) until the next release. 
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
 
 Measured on a desktop, for journeys between places all over the country: 0.25 s (90 %: 0.6 s) in two rounds of loading
-once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server; 165 MB of memory at the
-start, up to 360 MB after dozens of them.
+once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server.
+
+## Memory
+
+| Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
+| --- | --- | --- |
+| open | 164 MB | 43 MB, and 104 MB in a file that the system reads as it needs it |
+| in a pause | does not shrink | 115 to 190 MB |
+| at most | 390 to 430 MB | 360 to 430 MB |
+
+- `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
+  calls it 5 s after the last question.
+- A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
+  worker ends and another one takes its place, from the files that are kept; until it is ready the server answers.
+- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
+- `Engine::in_folder` (`kante_open` in C) keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
+  the app's own. A browser has nothing of the kind.
+
+```sh
+node engine/client/questions.mjs http://127.0.0.1:8080 /tmp/questions
+node engine/client/memory.mjs engine/data/client engine/client/program /tmp/questions
+cd engine/rust && cargo run --release -p kante-client --features mem,kante-raptor/compact --example memory -- \
+  ../data/client /tmp/questions                          # KEEP=folder REST=1 as on a phone, SIZES=1 what it is made of
+```
 
 ## Building and testing
 

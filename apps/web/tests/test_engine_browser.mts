@@ -33,6 +33,7 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
     asked: [] as string[],
     stopped: 0,
     alone: 0,
+    workers: 0,
     skew: 0,
     status: 0,
   };
@@ -65,7 +66,7 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
   const rpc = engineRpc(
     'http://engine',
     fetch,
-    () => worker,
+    () => (st.workers++, worker),
     'kante.wasm',
     () => st.alone++,
   );
@@ -295,6 +296,17 @@ await testAsync('when the browser gives up, what it was asked goes to the server
   await client.departures({ at: { case: 'station', value: 'st:1' } });
   deepEq(took(), ['Departures,Departures', 'Departures']);
   assert(!local.ready());
+});
+await testAsync('a worker whose memory has grown too much makes room for another one', async () => {
+  const { st, client, took, say, local } = both(done);
+  eq(st.workers, 1);
+  say({ type: 'anew' });
+  deepEq([st.workers, local.ready(), local.on()], [2, false, true]);
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['Departures', ''], 'the server until it is ready');
+  say({ type: 'ready', feed: 'x' });
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['', 'Departures']);
 });
 await testAsync('GetMeta without the server: the last one, less what only the server does', async () => {
   const { st, client, local } = both(done);

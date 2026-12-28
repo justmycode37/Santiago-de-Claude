@@ -20,6 +20,10 @@ typedef struct { int32_t kind, code; uint8_t *data; size_t len; } KanteReply;
 uint32_t kante_format(void);
 /// `base`: the file of that name. `out`: the engine, null when it failed.
 KanteReply kante_new(const uint8_t *base, size_t len, size_t threads, KanteHandle **out);
+/// The same with what is unpacked of `base` in files in `folder` (100 MB), read by the system where they lie: that takes no memory of the app and no
+/// time. `release`: its name. `base` null: with those of last time; KANTE_WANTS when there are none of this release.
+/// `ways`: a question that needs more ways of the map than this is for the server (100,000 take about 100 MB while it is worked out); 0: 300,000.
+KanteReply kante_open(const char *folder, const char *release, const uint8_t *base, size_t len, size_t threads, size_t ways, KanteHandle **out);
 void kante_free(KanteHandle *);
 /// Which timetable it is: live data of another one is refused.
 uint64_t kante_trips(const KanteHandle *);
@@ -31,4 +35,7 @@ KanteReply kante_add(KanteHandle *, const char *name, const uint8_t *data, size_
 KanteReply kante_live(KanteHandle *, const uint8_t *data, size_t len, int64_t now);
 /// A question that wanted files is not asked again.
 void kante_give_up(KanteHandle *);
+/// There is a pause: it gives back the memory that only makes the next question a little quicker (5 to 20 ms). Not between a question and its files: then
+/// it does nothing.
+KanteReply kante_rest(KanteHandle *);
 void kante_reply_free(KanteReply);

@@ -37,6 +37,8 @@ export type EngineAsk =
 export type EngineSaid =
   | { type: 'ready'; feed: string; meta?: Uint8Array }
   | { type: 'off'; why: string }
+  /** It has done: another one is to be started in its place. */
+  | { type: 'anew' }
   /** `noLive`: only by the timetable (`alone`), there is no live data. */
   | {
       type: 'answer';
@@ -129,24 +131,33 @@ function withLocal(
     next: Parameters<LocalSide['prepare']>[0] | undefined;
   const waiting = new Map<number, (a: EngineSaid & { type: 'answer' }) => void>();
   const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
-  const over = () => {
-    [ready, isOff] = [false, true];
+  const leave = () => {
+    ready = false;
     for (const [id, done] of [...waiting]) done(none(id));
+  };
+  const over = () => {
+    isOff = true;
+    leave();
     onOff();
   };
   const tell = (m: EngineAsk) => worker!.postMessage(m);
   const start = () => {
     if (started) return;
     started = true;
+    begin();
+  };
+  const begin = (isAgain = false) => {
     try {
       worker = open();
     } catch {
       worker = null;
     }
-    if (!worker) return;
+    // (that a second one cannot be had is as if the first had ended)
+    if (!worker) return void (isAgain && over());
     worker.onerror = over;
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'answer') waiting.get(m.id)?.(m);
+      else if (m.type === 'anew') leave(), begin(true);
       else if (m.type === 'off') over(), console.info('Engine in the browser: not used;', m.why);
       else {
         [ready, meta] = [true, meta ?? m.meta];

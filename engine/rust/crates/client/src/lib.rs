@@ -15,7 +15,7 @@ pub mod ground;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
-use ground::Tile;
+use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
@@ -24,10 +24,12 @@ pub const FORMAT: u32 = 2;
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
-/// A question that needs more of the map than this is for the server, before this device has no memory left.
-const WAYS_AT_MOST: usize = 400_000;
+/// A question that needs more of the map than this is for the server, before this device has no memory left. Every hundredth trip does,
+/// between two cities mostly.
+const WAYS_AT_MOST: usize = 300_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
+const SHAPES_AT_REST: usize = 4;
 
 pub enum Answer {
     /// The response message.
@@ -49,6 +51,8 @@ pub struct Engine {
     stale: bool,
     ways: usize,
     question: u64,
+    /// `WAYS_AT_MOST`, or fewer where there is less memory.
+    pub ways_at_most: usize,
     ids: ground::Ids,
     places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
@@ -57,22 +61,52 @@ pub struct Engine {
     occupancy: Option<u64>,
     profiles: (Option<u64>, Option<u64>),
     was: Option<BTreeSet<String>>,
+    /// Where it may keep what it has unpacked.
+    #[cfg(not(target_arch = "wasm32"))]
+    folder: Option<std::path::PathBuf>,
 }
 
 /// `asked`: the last question that needed it.
 struct Loaded {
     cell: Cell,
-    tile: Tile,
+    tile: Square,
     asked: u64,
 }
 
 impl Engine {
     /// `data`: the file `base`.
     pub fn new(data: &[u8]) -> Result<Engine> {
-        let (release, (map, tt, links, paths, shapes)) = file::read(data, 0, |r| {
-            let map: base::Map = file::get(r)?;
-            Ok((map, base::get_timetable(r)?, base::get_links(r)?, base::get_footpaths(r)?, base::get_shapes(r)?))
-        })?;
+        let (release, base) = base::read(data)?;
+        Self::of(release, base)
+    }
+    /// With the large arrays in files in `folder`, for the system to read as they are needed: they do not count as this app's memory.
+    /// `None`: they are not there yet, `data` is needed.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn in_folder(folder: &std::path::Path, release: u64, data: Option<&[u8]>) -> Result<Option<Engine>> {
+        let file = folder.join("base.kept");
+        let base = match (base::kept::read(&file, release), data) {
+            (Ok(b), _) => b,
+            (Err(_), None) => return Ok(None),
+            (Err(_), Some(data)) => {
+                let (own, b) = base::read(data)?;
+                ensure!(own == release, "a file of another release");
+                // (a full disk only means that all of it is in memory)
+                match base::kept::write(&file, release, &b) {
+                    Ok(()) => {
+                        drop(b);
+                        base::kept::read(&file, release)?
+                    }
+                    Err(_) => b,
+                }
+            }
+        };
+        let mut e = Self::of(release, base)?;
+        e.folder = Some(folder.to_owned());
+        kante_core::pool::released();
+        Ok(Some(e))
+    }
+    fn of(release: u64, base: base::Base) -> Result<Engine> {
+        let base::Base { map, tt, links, paths, shapes } = base;
         ensure!(
             links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
             "links or footpaths of another timetable"
@@ -103,12 +137,15 @@ impl Engine {
             stale: true,
             ways: 0,
             question: 0,
+            ways_at_most: WAYS_AT_MOST,
             ids: Default::default(),
             places,
             shapes: Vec::new(),
             occupancy: None,
             profiles: (None, None),
             was: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            folder: None,
         };
         e.join()?;
         Ok(e)
@@ -133,21 +170,20 @@ impl Engine {
             self.tiles
                 .iter()
                 .take_while(|t| {
-                    ways += t.tile.edges.len();
+                    ways += t.tile.ways();
                     t.asked == self.question || ways <= most
                 })
                 .count()
         };
         let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
         self.tiles.truncate(kept);
-        self.ways = self.tiles[..joined].iter().map(|t| t.tile.edges.len()).sum();
-        ensure!(self.ways <= WAYS_AT_MOST, "too much of the map");
+        self.ways = self.tiles[..joined].iter().map(|t| t.tile.ways()).sum();
         self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
         // (the old network makes room for the new one)
         let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
         self.app.doors = None;
         note("tiles");
-        let tiles: Vec<&Tile> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
+        let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() {
@@ -172,6 +208,14 @@ impl Engine {
         self.stale = false;
         note("joined");
         Ok(())
+    }
+
+    /// How much of the map this question needs, so far.
+    fn asks_for(&self) -> usize {
+        self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
+    }
+    fn is_too_much(&self) -> bool {
+        self.asks_for() > self.ways_at_most
     }
 
     /// Whether this square is here: then it will be in the network.
@@ -203,7 +247,8 @@ impl Engine {
                 match kind {
                     "ground" => {
                         let cell = *self.cells.get(name).context("no such square")?;
-                        if !self.recall(cell) {
+                        // (of what is too much no more is unpacked: `ask` says so)
+                        if !self.is_too_much() && !self.recall(cell) {
                             self.tiles.push(Loaded {
                                 cell,
                                 tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
@@ -220,6 +265,15 @@ impl Engine {
                     }
                     "footpaths" => {
                         let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let paths = match &self.folder {
+                            Some(f) => base::kept::footpaths(
+                                &f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })),
+                                self.release,
+                                paths,
+                            ),
+                            None => paths,
+                        };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
                     "near" | "search" => self.places.add(name, data, self.release)?,
@@ -260,13 +314,16 @@ impl Engine {
 
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+        let answer = self.go_on(method, request);
+        if answer.is_err() {
+            self.give_up();
+        }
+        answer
+    }
+    fn go_on(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
         if self.was.is_none() {
             self.places.trim();
-            if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
-                for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) {
-                    lazy.blocks[b] = None;
-                }
-            }
+            self.trim_shapes(SHAPES_KEPT);
             self.note_used();
             self.question += 1;
             // (what a large question needed does not stay)
@@ -274,6 +331,11 @@ impl Engine {
             self.app.router.remember(true);
         }
         let answer = loop {
+            if self.is_too_much() {
+                self.tiles.retain(|t| t.asked != self.question);
+                self.stale = true;
+                return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
+            }
             self.join()?;
             self.ground.take();
             if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
@@ -295,7 +357,6 @@ impl Engine {
             let had = self.was.get_or_insert_default();
             let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
             if more == 0 {
-                self.give_up();
                 bail!("{} did not help", wants.join(", "));
             }
             return Ok(Answer::Wants(wants));
@@ -313,6 +374,97 @@ impl Engine {
     /// A question is given up before its answer.
     pub fn give_up(&mut self) {
         self.drop_question();
+    }
+
+    /// Nobody has asked for a while: what only makes a next question quicker goes, but for what is round the last places.
+    pub fn rest(&mut self) {
+        if self.was.is_some() {
+            return;
+        }
+        kante_core::pool::trim(std::time::Duration::ZERO);
+        self.places.rest();
+        self.trim_shapes(SHAPES_AT_REST);
+        if self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
+            self.note_used();
+            self.question += 1;
+            self.stale = true;
+            // (if it fails, it is done with the next question, which then says so)
+            let _ = self.join();
+        }
+        kante_core::pool::released();
+    }
+    fn trim_shapes(&mut self, kept: usize) {
+        if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
+            for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
+                lazy.blocks[b] = None;
+            }
+        }
+    }
+    /// How many ways the network has.
+    #[cfg(feature = "mem")]
+    pub fn ways(&self) -> usize {
+        self.ways
+    }
+    /// What of the memory is for what, each of it let go of in turn (examples/memory.rs).
+    #[cfg(all(feature = "mem", not(target_arch = "wasm32")))]
+    pub fn parts(self) -> Vec<(&'static str, usize)> {
+        use kante_core::mem::heap;
+        let (mut out, mut left) = (Vec::new(), heap());
+        let mut was = |what: &'static str, out: &mut Vec<_>| {
+            let now = heap();
+            out.push((what, left.saturating_sub(now)));
+            left = now;
+        };
+        let Engine { app, ground, tiles, ids, places, cells, lifts, .. } = self;
+        kante_core::pool::trim(std::time::Duration::ZERO);
+        was("scratch between searches", &mut out);
+        drop(tiles);
+        was("squares of the map, unpacked", &mut out);
+        let App {
+            tt,
+            router,
+            walk,
+            links,
+            fp_normal,
+            fp_step_free,
+            fp_few,
+            search,
+            live,
+            profiles,
+            occupancy,
+            doors,
+            shapes,
+            reaches,
+            ground: g,
+            ..
+        } = app;
+        drop((walk, ids));
+        was("network of ways", &mut out);
+        drop(doors);
+        was("doors", &mut out);
+        drop(reaches);
+        was("walks round places", &mut out);
+        drop((search, places));
+        was("places", &mut out);
+        drop(shapes);
+        was("lines of rides", &mut out);
+        drop((fp_step_free, fp_few));
+        was("footpaths, step-free and few", &mut out);
+        drop(fp_normal);
+        was("footpaths", &mut out);
+        drop(links);
+        was("links", &mut out);
+        drop(live);
+        was("live data", &mut out);
+        drop((profiles, occupancy));
+        was("learned times and forecast", &mut out);
+        drop(router);
+        was("router: days and bounds", &mut out);
+        drop(tt);
+        was("timetable", &mut out);
+        drop((ground, g, cells, lifts));
+        was("the rest", &mut out);
+        out
     }
 }
 
@@ -446,6 +598,9 @@ mod web {
         #[wasm_bindgen(js_name = giveUp)]
         pub fn give_up(&mut self) {
             self.0.give_up();
+        }
+        pub fn rest(&mut self) {
+            self.0.rest();
         }
         pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
             let none = Reply { done: None, wants: None, code: None, message: None };

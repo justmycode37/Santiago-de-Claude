@@ -27,7 +27,11 @@ const KEPT = 'santiago-engine-',
   NO_LIVE_MS = 15e3,
   LIVE_WAIT_MS = 4000,
   FILE_WAIT_MS = 20e3,
-  CHECK_MS = 30 * 60e3;
+  CHECK_MS = 30 * 60e3,
+  REST_MS = 5e3,
+  /** The program's memory only ever grows: when it has grown beyond this and nothing is asked for so long, another worker takes over. */
+  ANEW_MS = 60e3,
+  ANEW_BYTES = 300e6;
 const MAX_FILES = 4000,
   SPARE_FILES = 500;
 const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
@@ -35,6 +39,7 @@ const asked = new Map<number, AbortController>();
 let server = '',
   wasm = '',
   loaded: Promise<Program> | undefined,
+  memory: WebAssembly.Memory | undefined,
   now: Open | null = null;
 let preparing: AbortController | null = null;
 let live: { at: number; etag: string; ok: boolean } = { at: 0, etag: '', ok: false },
@@ -169,7 +174,10 @@ async function start(): Promise<void> {
   try {
     const next = await newest();
     if (!next) return off('no files');
-    const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program));
+    const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then((made) => {
+      ({ memory } = made);
+      return program.Kante as Program;
+    }));
     if (next.format !== Kante.format()) return off('files for another version');
     if (next.release === now?.release) return;
     if (!/^[0-9a-f]{16}$/.test(next.release)) throw new Error('no such release');
@@ -209,6 +217,23 @@ async function start(): Promise<void> {
     off(String(e));
   }
 }
+let pause: ReturnType<typeof setTimeout> | undefined,
+  atWork = 0;
+async function busy(work: () => Promise<void>): Promise<void> {
+  clearTimeout(pause);
+  atWork++;
+  await work().finally(() => --atWork);
+  if (atWork) return;
+  clearTimeout(pause);
+  pause = setTimeout(() => {
+    void now?.engine.rest().catch(crashed);
+    if ((memory?.buffer.byteLength ?? 0) > ANEW_BYTES)
+      pause = setTimeout(() => {
+        say({ type: 'anew' });
+        self.close();
+      }, ANEW_MS - REST_MS);
+  }, REST_MS);
+}
 async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' }): Promise<void> {
   const stop = new AbortController(),
     t0 = performance.now();
@@ -244,6 +269,6 @@ self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
     reopen();
   } else if (m.type === 'meta') void note('meta', m.meta as BodyInit);
   else if (m.type === 'abort') asked.get(m.id)?.abort();
-  else if (m.type === 'prepare') void prepare(m.request);
-  else void answer(m);
+  else if (m.type === 'prepare') void busy(() => prepare(m.request));
+  else void busy(() => answer(m));
 };

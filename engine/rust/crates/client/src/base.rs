@@ -21,6 +21,26 @@ pub struct Map {
     pub text: Option<shards::Catalog>,
 }
 
+pub struct Base {
+    pub map: Map,
+    pub tt: Timetable,
+    pub links: kante_answer::state::StopLinks,
+    pub paths: Footpaths,
+    pub shapes: Shapes,
+}
+/// The file `base`, and of which release it is.
+pub fn read(data: &[u8]) -> Result<(u64, Base)> {
+    kante_answer::file::read(data, 0, |r| {
+        Ok(Base {
+            map: get(r)?,
+            tt: get_timetable(r)?,
+            links: get_links(r)?,
+            paths: get_footpaths(r)?,
+            shapes: get_shapes(r)?,
+        })
+    })
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
     let mut rest = tt.clone();
@@ -80,7 +100,8 @@ pub fn get_timetable(r: &mut In) -> Result<Timetable> {
     let (templates, literal) = get(r)?;
     let (keys, numbers) = (get_vec(r, |v| v as u16)?, get_vec(r, |v| v as u16)?);
     ensure!(keys.len() == n && numbers.len() == n, "ids cut short");
-    tt.ids = Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers }));
+    tt.ids =
+        Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys: keys.into(), numbers: numbers.into() }));
     let mut cursor = tt.stop_pattern_off.to_vec();
     tt.stop_patterns = vec![(0, 0); tt.pattern_stops.len()];
     for (p, pat) in tt.patterns.iter().enumerate() {
@@ -135,4 +156,62 @@ pub fn get_shapes(r: &mut In) -> Result<Shapes> {
     let (pattern_shape, shape_off, shape_hops) = (col()?, col()?, col()?);
     let (relation, hop_kind, hop_m) = get(r)?;
     Ok(Shapes { pattern_shape, shape_off, shape_hops, relation, hop_kind, hop_m, ..Default::default() })
+}
+
+/// The base unpacked in a file, on a phone: its large arrays are read where they lie, which takes none of the app's own memory and no time.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod kept {
+    use super::*;
+    use std::path::Path;
+
+    /// One more with every change to how any of it is laid out.
+    const LAYOUT: u32 = 1;
+    type Ids<'a> = (
+        &'a Vec<(String, String)>,
+        &'a std::collections::BTreeMap<u32, String>,
+        &'a flat::Arr<u16>,
+        &'a flat::Arr<u16>,
+    );
+
+    fn schema(release: u64) -> String {
+        format!("app-{}-{LAYOUT}-{release:016x}", crate::FORMAT)
+    }
+    pub fn write(path: &Path, release: u64, b: &Base) -> Result<()> {
+        let ids = b.tt.ids.as_ref().map(|i| (&i.templates, &i.literal, &i.keys, &i.numbers));
+        let ids: Option<Ids> = ids;
+        save(
+            path,
+            release,
+            &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)),
+        )
+    }
+    /// (half of one on a full disk would only take what is left of it)
+    fn save<T: Serialize>(path: &Path, release: u64, value: &T) -> Result<()> {
+        io::save(path, &schema(release), value).inspect_err(|_| {
+            let _ = std::fs::remove_file(path.with_extension("tmp"));
+        })
+    }
+    pub fn read(path: &Path, release: u64) -> Result<Base> {
+        type Kept = (
+            Map,
+            Timetable,
+            Option<(Vec<(String, String)>, std::collections::BTreeMap<u32, String>, flat::Arr<u16>, flat::Arr<u16>)>,
+            (flat::Arr<FlatStopLink>, flat::Strs),
+            Footpaths,
+            (Shapes, flat::Arr<f32>),
+        );
+        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept =
+            io::load(path, &schema(release))?;
+        shapes.hop_m = hop_m;
+        tt.ids = ids.map(|(templates, literal, keys, numbers)| {
+            std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
+        });
+        Ok(Base { map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
+    }
+    /// The same for the walks between stops that only some questions need.
+    pub fn footpaths(path: &Path, release: u64, f: Footpaths) -> Footpaths {
+        let of = schema(release);
+        let read = || io::load(path, &of);
+        read().or_else(|_| save(path, release, &f).and_then(|()| read())).unwrap_or(f)
+    }
 }

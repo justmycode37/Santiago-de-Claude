@@ -11,6 +11,7 @@ export interface Program {
     add(name: string, data?: Uint8Array): void;
     live(data?: Uint8Array, now?: number): void;
     giveUp(): void;
+    rest(): void;
     feed(): string;
     trips(): string;
     free(): void;
@@ -120,6 +121,8 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
     /** Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. */
     prepare: (request: Uint8Array, signal?: AbortSignal) =>
       inTurn(async () => void (!signal?.aborted && (await one('Prepare', request, signal)))),
+    /** Gives back the memory that only makes the next question a little quicker. */
+    rest: () => inTurn(() => kante.rest()),
     close: () => inTurn(() => kante.free()),
   };
 }
