@@ -115,7 +115,9 @@ internal constructor(
 
     suspend fun reverse(request: ReverseRequest): Place = unary("Reverse", request, Place.parser(), 3_000)
 
-    suspend fun plan(request: PlanRequest): PlanResponse = unary("Plan", request, PlanResponse.parser(), 15_000)
+    /** (through several places it takes the server many searches) */
+    suspend fun plan(request: PlanRequest): PlanResponse =
+        unary("Plan", request, PlanResponse.parser(), if (request.viaCount > 1) 30_000 else 15_000)
 
     suspend fun planWalk(request: WalkRequest): Walk = unary("PlanWalk", request, Walk.parser())
 
@@ -131,7 +133,7 @@ internal constructor(
      * more.
      */
     suspend fun liveTrip(request: TripRequest): Trip {
-        val said = said("GetTrip", request, Trip.parser(), 8_000)
+        val said = said("GetTrip", request, Trip.parser(), 8_000, isLiveOnly = true)
         if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
         return said.value
     }
@@ -169,6 +171,7 @@ internal constructor(
         request: MessageLite,
         parser: Parser<T>,
         timeoutMs: Long,
+        isLiveOnly: Boolean = false,
     ): Answered<T> {
         suspend fun there() =
             withTimeoutOrNull(timeoutMs) { call(method, request, parser, streaming = false).single() }
@@ -180,6 +183,7 @@ internal constructor(
             request.toByteArray(),
             isServers = method == "Search" || vias > 0,
             vias = vias,
+            isLiveOnly = isLiveOnly,
             read = parser::parseFrom,
             there = ::there,
         )

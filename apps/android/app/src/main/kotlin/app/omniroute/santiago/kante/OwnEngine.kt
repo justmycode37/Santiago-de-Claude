@@ -51,8 +51,8 @@ internal object EngineRoom {
 }
 
 /**
- * The engine in the app, one for the process, with the files of [ENGINE]. Null where it is not to run: in a build
- * without its library, on a phone with little memory or of 32 bits, and in the tests.
+ * The engine in the app, one for the process, with the files of [ENGINE]. Null where it is not to run: on a phone with
+ * little memory or of 32 bits, and in the tests. (In a build without its library it never opens.)
  */
 internal object OwnEngine {
     private const val TAG = "Engine"
@@ -82,12 +82,11 @@ internal object OwnEngine {
         val phone = app.getSystemService(ActivityManager::class.java) ?: return null
         val memory = ActivityManager.MemoryInfo().also(phone::getMemoryInfo)
         if (!Process.is64Bit() || !EngineRoom.isIn(phone.isLowRamDevice, memory.totalMem)) return null
-        val format = EngineLibrary.format ?: return null
         val url = server.toHttpUrl()
         return LocalEngine(
             LocalEngine.Parts(
                 folder = File(app.cacheDir, "Kante/${url.host}_${url.port}"),
-                format = format,
+                format = { EngineLibrary.format },
                 open = { folder, release, base ->
                     folder.mkdirs()
                     val start = EngineClock.elapsedMs()
@@ -129,7 +128,7 @@ private class EngineFiles(private val app: Context, private val server: String) 
     private fun savesData(): Boolean {
         val net = app.getSystemService(ConnectivityManager::class.java) ?: return false
         return net.isActiveNetworkMetered &&
-            net.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED
+            net.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     }
 
     suspend fun get(path: String, pauseMs: Int, etag: String?): EngineFile {

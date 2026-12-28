@@ -58,17 +58,19 @@ internal class EngineSides(
 
     /**
      * [isServers]: better on the server while it answers (it knows more words, and a trip through several places takes
-     * many searches). [read]: the answer out of the message the app has made. [there]: asks the server.
+     * many searches). [isLiveOnly]: by the timetable alone is no answer. [read]: the answer out of the message the app
+     * has made. [there]: asks the server.
      */
     suspend fun <T> answer(
         method: String,
         request: ByteArray,
         isServers: Boolean,
         vias: Int = 0,
+        isLiveOnly: Boolean = false,
         read: (ByteArray) -> T,
         there: suspend () -> T,
     ): Answered<T> {
-        if (log == null) return answered(method, request, isServers, vias, read, there)
+        if (log == null) return answered(method, request, isServers, vias, isLiveOnly, read, there)
         val start = clockMs()
         var by = "nobody"
         try {
@@ -78,6 +80,7 @@ internal class EngineSides(
                     request,
                     isServers,
                     vias,
+                    isLiveOnly,
                     read = { data -> read(data).also { by = "app" } },
                     there = { there().also { by = "server" } },
                 )
@@ -93,6 +96,7 @@ internal class EngineSides(
         request: ByteArray,
         isServers: Boolean,
         vias: Int,
+        isLiveOnly: Boolean,
         read: (ByteArray) -> T,
         there: suspend () -> T,
     ): Answered<T> {
@@ -104,13 +108,15 @@ internal class EngineSides(
         // (a trip through several places takes the server long, too)
         val serverMs = if (method == "Plan" && vias > 0) (if (vias == 1) 12_000L else 22_000L) else wait.serverMs
         if (isDown) {
-            val said = here(method, request, read, alone = true, withinMs = wait.hereMs + serverMs)
-            if (said is Here.Said) return said.answer
+            if (!isLiveOnly) {
+                val said = here(method, request, read, alone = true, withinMs = wait.hereMs + serverMs)
+                if (said is Here.Said) return said.answer
+            }
             return Answered(there().also { isThere() }, false)
         }
         return coroutineScope {
             try {
-                Race(this, method, request, isServers, wait.soonMs, serverMs, read, there).run()
+                Race(this, method, request, isServers, isLiveOnly, wait.soonMs, serverMs, read, there).run()
             } finally {
                 coroutineContext.cancelChildren()
             }
@@ -122,6 +128,7 @@ internal class EngineSides(
         private val method: String,
         private val request: ByteArray,
         private val isServers: Boolean,
+        private val isLiveOnly: Boolean,
         private val soonMs: Long,
         private val serverMs: Long,
         private val read: (ByteArray) -> T,
@@ -215,7 +222,7 @@ internal class EngineSides(
                 synchronized(this@EngineSides) { downAt = clockMs() }
                 scope.coroutineContext.cancelChildren()
                 // (asked again it would say the same)
-                if (isOnlyServers) throw why
+                if (isOnlyServers || isLiveOnly) throw why
                 val alone = here(method, request, read, alone = true, withinMs = 60_000)
                 if (alone is Here.Said) return alone.answer
                 throw why

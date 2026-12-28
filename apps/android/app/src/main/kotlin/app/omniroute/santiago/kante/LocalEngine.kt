@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -90,7 +91,8 @@ internal class LocalEngine(private val parts: Parts) {
     class Parts(
         /** Where its files are kept: of this server alone. */
         val folder: File,
-        val format: Int,
+        /** What files the library reads; null where there is none. Not asked before it is needed: that loads it. */
+        val format: () -> Int?,
         /** With the folder of a release, its name and its file `base`; without that file null when it is needed. */
         val open: (File, String, ByteArray?) -> EngineCore?,
         /** Asks the server for a file: its path, the longest pause in it (ms), the version there is. */
@@ -133,6 +135,7 @@ internal class LocalEngine(private val parts: Parts) {
     /** When memory was short last. */
     private var shortAt = NEVER
     private val coming = HashMap<String, Deferred<ByteArray>>()
+    private val news = AtomicInteger()
 
     /** The question it is at. */
     private var working: Job? = null
@@ -152,8 +155,8 @@ internal class LocalEngine(private val parts: Parts) {
         withContext(parts.worker) {
             isWanted = on
             if (on) {
-                // (a server that has nothing for it is not asked each time)
-                if (mayOpen || parts.clockMs() - checkedAt > CHECK_MS) open()
+                // (not asked each time what a server has that has nothing for it, nor while it is open)
+                if (mayOpen && core == null || parts.clockMs() - checkedAt > CHECK_MS) open()
                 return@withContext
             }
             preparing?.cancel()
@@ -229,9 +232,11 @@ internal class LocalEngine(private val parts: Parts) {
 
     private suspend fun start() {
         checkedAt = parts.clockMs()
-        mayOpen = true
+        val format = parts.format()
+        mayOpen = format != null
+        if (format == null) return
         val next = newest() ?: return parts.log("Not open: the server does not answer")
-        if (next.format != parts.format || !NAME.matches(next.release)) {
+        if (next.format != format || !NAME.matches(next.release)) {
             mayOpen = false
             parts.log(
                 "Not open: the server has ${if (next.format == 0) "no files" else "files of format ${next.format}"}",
@@ -311,7 +316,8 @@ internal class LocalEngine(private val parts: Parts) {
         try {
             if (parts.clockMs() - checkedAt > CHECK_MS) open()
             if (!isReady) return@inEngine Answer.None
-            if (!freshLive() && !alone) return@inEngine Answer.NoLive
+            // (without the server there is hardly any live data either: not waited for long)
+            if (alone) withTimeoutOrNull(ALONE_MS) { freshLive() } else if (!freshLive()) return@inEngine Answer.NoLive
             // (its turn may come when the app has left the screen, or the live data has gone or is too old)
             turn.withLock {
                 if (!isWanted) return@withLock Answer.None
@@ -458,7 +464,8 @@ internal class LocalEngine(private val parts: Parts) {
                         else -> {}
                     }
                 // One request that failed does not take away what is not old yet.
-                said == null && hasLive && parts.clockMs() - liveAt < LIVE_OLD_MS -> return@withLock true
+                (said == null || said.code >= 500) && hasLive && parts.clockMs() - liveAt < LIVE_OLD_MS ->
+                    return@withLock true
             }
             if (!noLiveInCore()) return@withLock false
             noLive(parts.clockMs())
@@ -542,15 +549,16 @@ internal class LocalEngine(private val parts: Parts) {
         val load =
             coming[at.path]
                 ?: own.async {
-                        val said = parts.get("client/${release.release}/$name.bin", 20_000, null)
-                        if (said.code != 200) throw EngineFailure("$name: ${said.code}")
-                        withContext(Dispatchers.IO) { keep(at, said.data) }
-                        said.data
+                        try {
+                            val said = parts.get("client/${release.release}/$name.bin", 20_000, null)
+                            if (said.code != 200) throw EngineFailure("$name: ${said.code}")
+                            withContext(Dispatchers.IO) { keep(at, said.data) }
+                            said.data
+                        } finally {
+                            coming.remove(at.path)
+                        }
                     }
-                    .also { load ->
-                        coming[at.path] = load
-                        load.invokeOnCompletion { own.launch { coming.remove(at.path, load) } }
-                    }
+                    .also { coming[at.path] = it }
         return withTimeoutOrNull(withinMs) { load.await() } ?: throw EngineFailure("$name: not waited for")
     }
 
@@ -567,7 +575,8 @@ internal class LocalEngine(private val parts: Parts) {
 
     /** Whole or not at all. (A full disk only means that it is loaded again.) */
     private fun keep(at: File, data: ByteArray) {
-        val new = File(at.path + ".new")
+        // (two may be at the same file)
+        val new = File("${at.path}.${news.incrementAndGet()}.new")
         try {
             at.parentFile?.mkdirs()
             new.writeBytes(data)
@@ -584,7 +593,14 @@ internal class LocalEngine(private val parts: Parts) {
     private fun tidy(now: EngineRelease) {
         parts.folder.parentFile?.listFiles()?.forEach { if (it.name != parts.folder.name) it.deleteRecursively() }
         val stays = setOf(now.release, "release.json", "meta")
-        parts.folder.listFiles()?.forEach { if (it.name !in stays) it.deleteRecursively() }
+        val old = System.currentTimeMillis() - DAY_MS
+        parts.folder.listFiles()?.forEach {
+            // (one that is being written)
+            val isNew = it.extension == "new" && it.lastModified() > old
+            if (it.name !in stays && !isNew) it.deleteRecursively()
+        }
+        // (what the app left half written when it ended)
+        folder(now).walk().filter { it.extension == "new" && it.lastModified() < old }.toList().forEach { it.delete() }
         val pieces = folder(now).walk().filter { it.isFile && it.extension == "bin" && it.name != "base.bin" }.toList()
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
@@ -602,6 +618,7 @@ internal class LocalEngine(private val parts: Parts) {
 
         /** The live data of a question that had to wait for others may be a little older than when it was asked. */
         const val LIVE_LAST_MS = 90_000L
+        const val ALONE_MS = 700L
         const val NO_LIVE_MS = 15_000L
         const val CHECK_MS = 30 * 60_000L
         const val AGAIN_MS = 60_000L

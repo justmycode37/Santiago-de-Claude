@@ -36,6 +36,8 @@ class LocalEngineTest {
         @Volatile var profilesMs = 0L
         @Volatile var workMs = 0L
         @Volatile var hasRoom = true
+        @Volatile var library: Int? = 2
+        @Volatile var isIll = false
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val loaded: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val opened = AtomicInteger()
@@ -53,7 +55,7 @@ class LocalEngineTest {
             LocalEngine(
                 LocalEngine.Parts(
                     folder = File(folder, "server"),
-                    format = 2,
+                    format = { library },
                     open = { at, _, base -> open(at, base) },
                     get = { path, _, etag -> answer(path, etag) },
                     clockMs = { t },
@@ -84,6 +86,7 @@ class LocalEngineTest {
                 path == "client/release.json" ->
                     if (hasFiles) say(200, """{"format":$format,"release":"$release","trips":"1","more":1}""")
                     else say(404)
+                path == "live/now" && isIll -> say(502)
                 path == "live/now" -> if (!hasLive) say(404) else if (etag == this.etag) say(304) else say(200, "now")
                 bad.any { it in path } -> say(200, "bad")
                 path.startsWith("client/$release/") || path.startsWith("live/") -> say(200, "file")
@@ -275,6 +278,31 @@ class LocalEngineTest {
         assertEquals("Plan  live", e.said("Plan"))
         w.t += 40_000
         assertEquals("no live data", e.said("Plan"))
+    }
+
+    @Test
+    fun aServerThatStartsAnewDoesNotTakeTheDelaysAway() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        e.said("Plan")
+        w.t += 30_000
+        w.isIll = true
+        assertEquals("Plan  live", e.said("Plan"))
+        until { w.times("live/now") == 2 }
+        delay(30)
+        assertEquals("Plan  live", e.said("Plan"))
+    }
+
+    @Test
+    fun withoutTheLibraryNothingIsAskedOfTheServer() = runBlocking {
+        val w = world()
+        w.library = null
+        val e = w.engine()
+        e.isInFront(true)
+        e.again(atOnce = true)
+        delay(50)
+        assertFalse(e.isReady)
+        assertTrue(w.loaded.isEmpty())
     }
 
     @Test
@@ -586,8 +614,12 @@ class LocalEngineTest {
             return text
         }
 
-        suspend fun asked(sides: EngineSides, method: String, isServers: Boolean = false) =
-            sides.answer(method, NONE, isServers, read = ::read, there = ::there)
+        suspend fun asked(
+            sides: EngineSides,
+            method: String,
+            isServers: Boolean = false,
+            isLiveOnly: Boolean = false,
+        ) = sides.answer(method, NONE, isServers, isLiveOnly = isLiveOnly, read = ::read, there = ::there)
 
         suspend fun answered(sides: EngineSides, method: String, isServers: Boolean = false) =
             asked(sides, method, isServers).value
@@ -750,6 +782,18 @@ class LocalEngineTest {
         assertEquals(14, refusal { server.answered(sides, "Plan") }.code)
         // (the app said at once that it is the server's: it is not asked again)
         assertEquals(asked + 1, w.asked.size)
+    }
+
+    @Test
+    fun aRideWithKnownDelaysIsNotAnsweredByTheTimetable() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        val server = Server()
+        w.isOff = true
+        server.isOff = true
+        // (the second time the server is known to be away)
+        repeat(2) { assertEquals(14, refusal { server.asked(sides, "GetTrip", isLiveOnly = true) }.code) }
+        assertFalse(sides.isAlone)
     }
 
     @Test

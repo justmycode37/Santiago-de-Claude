@@ -26,6 +26,10 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
     private val client = model.client
     private var last: Coord? = null
 
+    /** Which opening of the engine was seen last (the screen may be turned, or left for a moment). */
+    private var seen = 0
+    private var isOffline = false
+
     suspend fun run(activity: ComponentActivity) =
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
@@ -37,8 +41,11 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
             launch {
                 sides.local.opened.collectLatest { times ->
                     if (times == 0) return@collectLatest
-                    launch { client.localOpened() }
-                    last = null
+                    if (times != seen) {
+                        seen = times
+                        last = null
+                        launch { client.localOpened() }
+                    }
                     snapshotFlow { model.fix }.collect { if (it != null) isNear(it) }
                 }
             }
@@ -56,10 +63,9 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
     private fun options() = model.settings.prefs.options()
 
     private suspend fun wakeWhenOnline(context: Context) {
-        var gone = false
         networkAvailability(context).collect { online ->
-            if (online && gone) sides.wake()
-            gone = !online
+            if (online && isOffline) sides.wake()
+            isOffline = !online
         }
     }
 
