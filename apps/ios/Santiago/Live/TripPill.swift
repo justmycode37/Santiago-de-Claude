@@ -117,35 +117,47 @@ extension View {
     func floating(isLarge: Bool = true) -> some View {
         modifier(Floating(isLarge: isLarge))
     }
+
+    /// The same around a single symbol, 30 pt wide and high.
+    func floatingRound() -> some View {
+        modifier(Floating(isLarge: false, isRound: true))
+    }
 }
 
 private struct Floating: ViewModifier {
     let isLarge: Bool
+    var isRound = false
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlSize) private var around
 
     func body(content: Content) -> some View {
         // (the system's style has no place for an outline within its glass)
-        if contrast == .increased { content.buttonStyle(OutlinedGlass(height: isLarge ? 50 : 40)) } else {
-            content.buttonStyle(.feltGlass).buttonBorderShape(.capsule)
-                .controlSize(isLarge ? .large : .regular)
+        if contrast == .increased { content.buttonStyle(OutlinedGlass(
+            height: isLarge ? 50 : isRound ? 44 : 40,
+            side: isRound ? 7 : 14
+        )) } else {
+            content.buttonStyle(.feltGlass).buttonBorderShape(isRound ? .circle : .capsule)
+                .controlSize(isLarge ? .large : around)
         }
     }
 }
 
 private struct OutlinedGlass: PrimitiveButtonStyle {
     let height: CGFloat
+    /// Beside the words.
+    let side: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.felt().buttonStyle(Look(height: height))
+        configuration.felt().buttonStyle(Look(height: height, side: side))
     }
 
     private struct Look: ButtonStyle {
-        let height: CGFloat
+        let height: CGFloat, side: CGFloat
         @Environment(\.isEnabled) private var isEnabled
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
-                .padding(.horizontal, 14).padding(.vertical, 6)
+                .padding(.horizontal, side).padding(.vertical, 6)
                 .frame(minHeight: height)
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(Capsule())
