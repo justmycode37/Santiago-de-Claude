@@ -1331,6 +1331,11 @@ group('20-23: links & shared trips');
       `Now leaves Bern, Zytglogge at ${then} instead of ${text}`,
     ],
     [
+      'of another line by now',
+      { wanted: found.id, best: found.id, changes: [{ stop: 'Bern, Zytglogge', dep, depNow: dep, lineNow: '7' }] },
+      `The ${text} from Bern, Zytglogge is now line 7`,
+    ],
+    [
       'gone',
       { best: next.id, changes: [{ stop: 'Bern, Zytglogge', dep }] },
       `The ${text} from Bern, Zytglogge no longer runs.`,
@@ -1402,6 +1407,15 @@ group('20-23: links & shared trips');
     sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location',
     `22. shared from the first stop: ${sent[0].title}`,
   );
+  Object.assign(S.journey, {
+    steps: [],
+    conn: { ...S.journey.conn!, legs: [] },
+    query: { mode: 'arr', date: '2026-11-24', time: '10:00' },
+  });
+  await JA.shareJourney();
+  const setsOut = Math.floor((S.journey.conn as unknown as { dep: number }).dep / 60) * 60,
+    foot = linkIn(sent.pop()!.url);
+  check(foot.at === setsOut, `22. on foot: when one sets out, though it was asked to arrive by (${foot.at - setsOut})`);
 
   fresh(null);
   const query = { mode: 'arr', date: '2026-11-24', time: '10:00' },

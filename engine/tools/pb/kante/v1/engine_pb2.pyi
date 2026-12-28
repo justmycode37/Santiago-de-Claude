@@ -1694,14 +1694,16 @@ class Wanted(_message.Message):
     def __init__(self, rides: _Optional[str] = ...) -> None: ...
 
 class WantedChange(_message.Message):
-    __slots__ = ["dep", "dep_now", "stop"]
+    __slots__ = ["dep", "dep_now", "line_now", "stop"]
     DEP_FIELD_NUMBER: _ClassVar[int]
     DEP_NOW_FIELD_NUMBER: _ClassVar[int]
+    LINE_NOW_FIELD_NUMBER: _ClassVar[int]
     STOP_FIELD_NUMBER: _ClassVar[int]
     dep: int
     dep_now: int
+    line_now: str
     stop: str
-    def __init__(self, stop: _Optional[str] = ..., dep: _Optional[int] = ..., dep_now: _Optional[int] = ...) -> None: ...
+    def __init__(self, stop: _Optional[str] = ..., dep: _Optional[int] = ..., dep_now: _Optional[int] = ..., line_now: _Optional[str] = ...) -> None: ...
 
 class Mode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []

@@ -759,7 +759,6 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
           rides: 'st:a|1800000060|st:b|S1',
           via: v,
         };
-        const ask = await (await import(new URL('rules.ts', SRC_URL).href)).loadRules();
         layers.plan.open = layers.follow.open = true;
         layers.plan.reopen!({ d: pd });
         layers.follow.reopen!({ d: fd });
@@ -767,15 +766,13 @@ await testAsync('journey-nav: reload restore, follow expiry, openSaved races & v
         nav.viaDropped();
         const p = layers.plan.part as { d?: { via?: unknown }; h?: string },
           f = layers.follow.part as { d?: { via?: unknown }; h?: string };
-        const fh = ask('share', { read: { link: f?.h, now: 1800000000 } });
         assert(
           !!p &&
             !p.d?.via &&
             !p.h &&
             !!f &&
             !f.d?.via &&
-            !!fh &&
-            !fh.via.length &&
+            f.h === undefined && // (no link of where you are)
             !(nav.restoring() as { via?: unknown } | undefined)?.via,
           'viaDropped rewrites',
         );

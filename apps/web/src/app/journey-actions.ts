@@ -231,7 +231,7 @@ export function shownJourney(): SharedJourney | null {
       }
     : null;
 }
-/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
+/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. On foot all the way: when one sets out. */
 export function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(),
     first = rides[0],
@@ -250,7 +250,9 @@ export function journeyForAll(s: SharedJourney): SharedJourney {
   const when = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
   return {
     ...out,
-    at: when ? Math.floor(when / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
+    mode: first ? out.mode : 'dep',
+    at:
+      !first && journey.conn ? journey.conn.dep : when ? Math.floor(when / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
     description: journeyDescription().replace(
       /^\S+ – \S+/,
       `${fmtTime(off ? first.t0 : journeyStart())} – ${fmtTime(on ? last!.t1 : journeyEnd())}`,

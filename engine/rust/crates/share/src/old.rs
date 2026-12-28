@@ -27,7 +27,7 @@ fn end(title: &str, id: &str, lon: &str, lat: &str) -> Option<End> {
 
 pub fn read(link: &str) -> Option<Trip> {
     // (some messengers write "~" as "%7E")
-    let whole = link.replace("%7E", "~").replace("%7e", "~");
+    let whole = if link.contains('~') { link.into() } else { link.replace("%7E", "~").replace("%7e", "~") };
     let mut f: Vec<&str> = whole.split('~').collect();
     // Eleven, and five for each via; one more is the station of the start.
     let from_id = if f.len() >= 12 && f.len() % 5 == 2 { f.remove(7) } else { "" };

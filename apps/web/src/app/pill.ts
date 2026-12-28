@@ -853,10 +853,12 @@ export function updatePillTimes() {
   el.textContent = fmtTime(live);
   el.classList.toggle('late', TRIP.look ? arrivesLate(journey.steps) > 0 : live - journey.conn!.t1 >= 60000);
 }
-const changeText = ({ stop, dep, depNow }: WantedChange) =>
+const changeText = ({ stop, dep, depNow, lineNow }: WantedChange) =>
   depNow == null
     ? `The ${fmtTime(dep * 1000)} from ${stop} no longer runs.`
-    : `Now leaves ${stop} at ${fmtTime(depNow * 1000)} instead of ${fmtTime(dep * 1000)}`;
+    : lineNow != null
+      ? `The ${fmtTime(dep * 1000)} from ${stop} is now line ${lineNow}`
+      : `Now leaves ${stop} at ${fmtTime(depNow * 1000)} instead of ${fmtTime(dep * 1000)}`;
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing();
   if (journey.shared && journey.shared.rides !== ridesOf(conn)) journey.shared = null;

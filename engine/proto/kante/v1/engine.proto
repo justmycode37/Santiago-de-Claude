@@ -691,6 +691,8 @@ message WantedChange {
   uint32 dep = 2;
   // Not set: it does not run any more.
   optional uint32 dep_now = 3;
+  // It is of another line by now, at the same minute.
+  optional string line_now = 4;
 }
 // A journey, as far as choosing among it and those of the next page needs it.
 message Offer {
