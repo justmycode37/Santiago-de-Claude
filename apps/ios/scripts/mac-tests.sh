@@ -34,17 +34,17 @@ with_commit() { grep -lxF "$1" "$home/queue"/* 2>/dev/null | head -1 | xargs bas
 line() { ls "$home/queue" | sort -t+ -k1,1n | awk -F+ '$2 == "main" && NF == 2 { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }'; }
 work() { # starts the one that works through the line, unless it is there
   [ -n "$(ls "$home/queue")" ] || return 0
-  nohup caffeinate -is lockf -kst 0 "$home/working" bash "$home/mac-tests.sh" --work >>"$home/work.log" 2>&1 </dev/null &
+  nohup caffeinate -is lockf -kst 2 "$home/working" bash "$home/mac-tests.sh" --work >>"$home/work.log" 2>&1 </dev/null &
 }
 
-# Process $1 and all that it started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
-family() {
-  ps -axo pid=,ppid= | awk -v all="$1" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
+# Process $1 with the app in its simulator, which is nobody's child, and all that they started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
+own() {
+  ps -axo pid=,ppid= | awk -v all="$1 $(pgrep -f "Devices/$(cat "$dd/parts/simulator" 2>/dev/null || echo none)/.*/Santiago" | tr '\n' ' ')" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
 }
 
 # step <minutes> <name> command …: false when it failed, 9 when it was stopped (why: in $why)
 step() {
-  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS big own ok
+  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS big all ok
   shift 2
   why=
   say "$name begins"
@@ -56,8 +56,8 @@ step() {
     sleep 10
     new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null)
     if [ "$new" != "$seen" ]; then seen=$new since=$SECONDS; fi
-    big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(family $pid) " awk '
-      ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && (index(ENVIRON["own"], " " $1 " ") || $3 ~ /^Santiago/) { print $2, $3, "(" $1 ")"; exit }')
+    big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(own $pid) " awk '
+      ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && index(ENVIRON["own"], " " $1 " ") { print $2, $3, "(" $1 ")"; exit }')
     if [ $((SECONDS - since)) -ge 600 ]; then
       why="it wrote nothing for 10 minutes"
     elif [ -n "$big" ]; then
@@ -68,12 +68,10 @@ step() {
       why="it took more than $((most / 60)) minutes"
     elif [ "$branch" != main ] && [ "$(cat "$home/queue/$ticket" 2>/dev/null)" != "$sha" ]; then why="a newer commit of $branch is waiting"; fi
     if [ -n "$why" ]; then
-      own=$(family $pid)
-      kill -TERM $own 2>/dev/null
+      all=$(own $pid)
+      kill -TERM $all 2>/dev/null
       sleep 5
-      kill -KILL -- $own -$pid 2>/dev/null
-      # (the app in the simulator is nobody's child, and too big it would stop the next step too)
-      pkill -KILL -f 'CoreSimulator/Devices/.*/Santiago.app/' 2>/dev/null
+      kill -KILL -- $all $(own $pid) -$pid 2>/dev/null
       break
     fi
   done
@@ -125,7 +123,9 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
 case "${1:-}" in
   --ask) # <branch> <commit>
     result="$home/results/$3"
-    if tail -1 "$result" 2>/dev/null | grep -q '^PASSED' || [ -n "$(with_commit "$3")" ]; then exit 0; fi
+    if tail -1 "$result" 2>/dev/null | grep -q '^PASSED'; then exit 0; fi
+    if [ -s "$result" ] && ! tail -1 "$result" | grep -qE "$over"; then exit 0; fi # (it runs)
+    [ "$2" = main ] || [ -z "$(with_commit "$3")" ] || exit 0
     ticket=$(ticket_of "$2")
     rm -f "$result"
     echo "$3" >"$home/ticket" && mv "$home/ticket" "$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
@@ -138,19 +138,16 @@ case "${1:-}" in
   --fetch) # <commit>
     export GIT_TERMINAL_PROMPT=0
     cd "$home" || exit
-    at() { git -C code fetch --progress origin main "$1" && git -C code checkout --progress -f --detach "$1" && git -C code clean -ffdxq; }
-    # (a copy that was left half finished is made anew)
-    [ -d code ] && at "$2" || {
-      rm -rf code code.new
-      git clone --progress --no-checkout --filter=blob:none "$repo" code.new && mv code.new code && at "$2"
-    }
+    [ -d code/.git ] || { rm -rf code code.new && git clone --progress --no-checkout --filter=blob:none "$repo" code.new && mv code.new code; } || exit
+    rm -f code/.git/*.lock
+    git -C code fetch --progress origin main "$2" && git -C code checkout --progress -f --detach "$2" && git -C code clean -ffdxq
     exit
     ;;
   --show) # <branch> <commit> <lines already shown>
     work
     n=$(cat "$home/results/$3" 2>/dev/null | wc -l)
     # (shorter than what was shown: it was asked for and tested again meanwhile)
-    if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$home/results/$3"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
+    if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$home/results/$3" | grep -E "$over"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
       ticket=$(with_commit "$3")
       if [ -n "$ticket" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of the branch took its place"; fi
     fi
@@ -171,14 +168,14 @@ case "${1:-}" in
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" SANTIAGO_DERIVED="$home/derived"
     code=$home/code dd=$SANTIAGO_DERIVED
     logic="${TMPDIR:-/tmp}/santiago-logic-$(echo "$code/apps/ios" | shasum | cut -c1-8)"
+    # (only one works at a time: what has no end now was being tested when the Mac went down)
+    for r in "$home"/results/*; do
+      [ ! -s "$r" ] || tail -1 "$r" | grep -qE "$over" || echo "STOPPED: the Mac was switched off or restarted during the tests" >>"$r"
+    done
     while ticket=$(line | head -1) && [ -n "$ticket" ]; do
       sha=$(cat "$home/queue/$ticket") branch=$(echo "${ticket#*+}" | tr + /)
       result="$home/results/$sha" logs="$home/logs/$sha"
-      if [ ${#sha} != 40 ] || grep -qE "$over" "$result" 2>/dev/null; then
-        : # (the Mac went down between its end and this)
-      elif [ -s "$result" ]; then # (it was being tested when the Mac went down)
-        echo "STOPPED: the Mac was switched off or restarted during the tests" >>"$result"
-      else
+      if [ ${#sha} = 40 ] && [ ! -s "$result" ]; then
         rm -rf "$logs"
         mkdir -p "$logs"
         test_one

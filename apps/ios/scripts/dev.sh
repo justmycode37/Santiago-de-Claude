@@ -137,20 +137,23 @@ run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>
 # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
 results() { # results <result file> <how many there are at least> [file for the names of what failed]: what failed and how many passed
   # False when one failed, when some of them did not run, or when xcodebuild itself did not end well ($ended).
+  xcrun xcresulttool get test-results tests --path "$1" >"$1.json" 2>/dev/null
   xcrun xcresulttool get test-results summary --path "$1" 2>/dev/null | python3 -c '
 import json, sys
-try: d = json.load(sys.stdin)
-except ValueError: sys.exit("no result, see the log")
+def cases(n): return (n.get("nodeType") == "Test Case") + sum(map(cases, n.get("children", [])))
+try: d, ran = json.load(sys.stdin), sum(map(cases, json.load(open(sys.argv[1]))["testNodes"]))
+except ValueError: sys.exit("INCOMPLETE: no result, see the log")
 failed = d.get("testFailures", [])
 for f in failed: print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
-print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
-if len(sys.argv) > 3:
-    with open(sys.argv[3], "a") as names:
-        for n in dict.fromkeys("{}/{}".format(f.get("targetName", ""), f.get("testIdentifierString", "")) for f in failed): print(n, file=names)
-ran = d["passedTests"] + d["failedTests"] + d["skippedTests"] + d.get("expectedFailures", 0)
-if ran < int(sys.argv[1]): sys.exit("INCOMPLETE: %d of %s tests ran" % (ran, sys.argv[1]))
-if d["failedTests"] == 0 and sys.argv[2] != "0": sys.exit("INCOMPLETE: xcodebuild ended with " + sys.argv[2])
-sys.exit(d["failedTests"] > 0)' "$2" "${ended:-1}" ${3+"$3"} 2>&1
+print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues,", ran, "of", sys.argv[2])
+names = {(f.get("targetName"), f.get("testIdentifierString")) for f in failed}
+if len(sys.argv) > 4:
+    with open(sys.argv[4], "a") as out:
+        for n in sorted(n for n in names if all(n)): print("/".join(n), file=out)
+# (xcodebuild ends with 65 when a test failed; a parameterized test counts once, however many values it is given)
+if ran < int(sys.argv[2]) or not all(map(all, names)) or sys.argv[3] != ("65" if d["failedTests"] else "0"):
+    sys.exit("INCOMPLETE: %d of %s tests ran, xcodebuild ended with %s" % (ran, sys.argv[2], sys.argv[3]))
+sys.exit(d["failedTests"] > 0)' "$1.json" "$2" "${ended:-1}" ${3+"$3"} 2>&1
 }
 
 cmd="${1:-}"
@@ -264,6 +267,7 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     up "$id"
     tests=
     trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
+    echo "$id" >"$parts/simulator"
     run=(-project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id")
     limit 600 xcodebuild "${run[@]}" test-without-building -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
       -test-enumeration-output-path "$parts/all.json" >"$parts/all.log" 2>&1 || {
@@ -324,7 +328,7 @@ PY
       echo "once more, alone: $(wc -l <"$parts/again.tests" | tr -d ' ') $(date +%T)"
       part again || {
         bad=1
-        [ -s "$parts/again.failed" ] || cp "$parts/again.tests" "$parts/again.failed"
+        [ -s "$parts/again.failed" ] || sed 's/^-only-testing://' "$parts/again.tests" >"$parts/again.failed"
       }
       sed 's/^-only-testing://' "$parts/again.tests" | grep -vxFf "$parts/again.failed" | sed 's/^/SHAKY, passed the second time: /'
     fi
