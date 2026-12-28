@@ -299,6 +299,7 @@ In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each othe
 Two and a half hours of real answers round Bern, Zürich HB, Olten, Luzern, Basel SBB and Lausanne (28 Dec 2026, 997 trains, a picture a second): two lay in each other for 51 s in all, 21 of them a TGV that comes to Basel's platform
 while an S 3 still stands at it; coaches were left out for 411 s in all; no train was further apart than 0.7 m beyond its couplings.
 `VehicleBusyTests` plays nine minutes of each of the six stations at every test run; with `SANTIAGO_BUSY=<folder>` it plays longer recordings and tells what it finds.
+The rules were made on those six. At 14 stations they were not made on (28 Dec, 13:57–14:47, an answer a minute): in one another 1 s in all, no coach left out, none more than 0.17 m from its coupling.
 
 ### Where a train is
 
