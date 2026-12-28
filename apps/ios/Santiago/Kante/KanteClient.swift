@@ -20,7 +20,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     /// The engine's address; nil switches the engine off.
     var baseURL: URL?
-    /// The engine in the app, where there is one: it is asked first.
+    /// The engine in the app, where there is one, and the server beside it.
     let sides: EngineSides?
     private let session: URLSession
     private let lock = NSLock()
