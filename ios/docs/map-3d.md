@@ -64,14 +64,15 @@ The whole world has one look: every shape, height and place is true, and every e
   Its resolution can so be lowered under load without touching names and signs, which are drawn after it at full sharpness.
 - The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
-  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
+  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. Signs and vehicles are put by the new shift from that moment (`WorldRenderer.plane`), and not only from the next frame. A flight goes from the start's height to the end's in one curve, not over
   the land between; a camera that jumps has the end's height at once.
 - **Along with something the plane goes with that** (`WorldAnchor.follow`): with the height the followed vehicle is drawn at (`VehicleLayer.Scene.lead`: its ride's heights, so rails, deck or tunnel; the land where nothing
   else is known), in the same frame. It is with it on a steady climb, calm over bumps, and takes some 1.2 s over to a height that is another at once, as when finer land has come. In a tunnel whose heights are not
   known yet it stays where it is, not up on the mountain. (Up to version 9 it stood still from the moment fine land was there: up the Stoos funicular, 700 m, the car was out of the picture, and in the Gotthard the tilt fell to 15°. The scene `world-climb` shows both rides, `FollowClimbTests` measures them.)
-  A followed trip looks ahead of the traveller: the plane is as high as the land under *them* (`MapModel.setCamera(…, over:)`).
+  A followed trip looks ahead of the traveller: the plane is as high as what is under *them* (`MapHost.stand`): on a ride rails and bridges, in a station its level, else the land. That is asked place by place, and leaps at each end of a bridge: `GroundGlide` goes over it in 4 s,
+  9 m/s at most. In a tunnel the land there is the mountain, and where a line crosses a tunnel that is far below: of the two heights the one counts that goes on from where they were (`GroundGlide.nearer`). The same for vehicles from so far away that they are not drawn on their own heights.
 - **What follows keeps its tilt.** Where land would come in the camera's way (a wall behind it, the mountain over a tunnel) it goes back along its own line of sight until it is 40 m above it (`WorldAnchor.back`), looking
-  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that (with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
+  four seconds ahead, over 1.5 s, and comes back as near as it was chosen once there has been room for 2.5 s (`MapYield`: not in and out with each crest; with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
   the vehicle's height is known (`MapWorld.leap`). `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
 - Else the eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
@@ -164,6 +165,9 @@ two such falls in a row this build does not try again (`WorldAhead`); only a wor
   the map is opened the rest is asked for at once.
 - **It ends with the app out of sight.** Nothing is begun unless the app is in front, nor behind the tour of the first start. In the background the map is hidden, nothing is loaded and no frame asked for (a followed trip keeps the app going there, and iOS ends one whose
   graphics chip works, also with the map open: `WorldMap.asksForFrame` is the one door); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
+- **A followed trip in the pocket keeps no 3D.** It runs on there for an hour maybe, and iOS ends the biggest of such apps first. What was last in the picture stays for 20 s, for a short look at something else; then the whole world goes (`MapHost.leaves3D`), at once
+  where the system is short of memory. That goes for all that keeps the app going there (`MapModel.goesOnUnseen`: a trip, a day that is measured), whatever page is in front and whoever has the camera. On the way back the map is the flat one, tilted as before, until 3D is there again. `dev.sh shot <scene> out.png --memory` measures it. In the simulator, a followed ride over
+  the country in front 264 MB, a moment after 240, from then on 152 (before: 255 for as long as it was followed); in the middle of Zurich 418, 391 and 213.
 - **It gives way.** On a memory warning behind another page the map goes to sleep at once. Has nobody looked at it since the app was started, the world goes, and is not made ahead again in this start; the same when the app goes to the
   background. On the way back it is then made again for who used the map the last time, but only if it had not been done yet: not at each return. What goes ends what it has begun (`WorldRenderer.end`).
 - **Under the camera (AR), a station in 3D or a piste map** nothing is waited for: they need the phone, and the map sleeps after 2 s, whole or not (`MapModel.Away`).

@@ -286,13 +286,13 @@ final class WorldMap: MapWorld {
     var eye: (place: CLLocationCoordinate2D, height: Double)? {
         renderer.blend > 0 ? renderer.frame?.eyePlace : nil
     }
-    func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
+    func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame.map { (sea - renderer.plane($0)) * $0.rise } ?? 0 : 0 }
 
     /// (each who asks keeps a copy of its own: it remembers the portals)
     private var tunnels: TunnelHeights?
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
-        return stand(at: c, toward: toward, mode, under: under).map { f.up($0.sea) } ?? 0
+        return stand(at: c, toward: toward, mode, under: under).map { ($0.sea - renderer.plane(f)) * f.rise } ?? 0
     }
     func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> (sea: Double, before: Float)? {
         let world = renderer.context, way: WorldWay? = switch mode {
