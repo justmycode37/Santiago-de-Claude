@@ -414,6 +414,8 @@ struct Cur<'a> {
     trip: TripIdx,
     rec: u32,
     prev: u32,
+    // First boardable slot in scheduled order on this day. With live delays
+    // it may precede this trip, so alternatives must start there too.
     slot: u32,
     pos: u16,
     day: i8,
@@ -762,25 +764,7 @@ impl<'a> Engine<'a> {
     }
     #[inline]
     fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
-        self.earliest_from(h, p, i, t, before, None)
-    }
-    #[inline]
-    fn next_after(&self, h: &PatDays, p: PatternIdx, i: usize, c: &Cur<'a>, before: Secs) -> Option<Cur<'a>> {
-        let dep = c.dep(self.times, i);
-        self.earliest_from(h, p, i, dep, before, Some((dep, (c.day + 1) as usize, c.slot as usize)))
-    }
-
-    fn earliest_from(
-        &self,
-        h: &PatDays,
-        p: PatternIdx,
-        i: usize,
-        t: Secs,
-        before: Secs,
-        after: Option<(Secs, usize, usize)>,
-    ) -> Option<Cur<'a>> {
         count!(5);
-        let later = |dep: Secs, d: usize, j: usize| after.is_none_or(|a| (dep, d, j) > a);
         let ((pmin, pmax), wraps, mut best_dep, mut best) = ((h.min, h.max), h.wraps(), before, None);
         for d in 0..3usize {
             let (shift, date) = (self.days.shift(d as i32 - 1), self.q.date + d as Date - 1);
@@ -794,6 +778,7 @@ impl<'a> Engine<'a> {
                 }
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
+                let mut first_slot = None;
                 for j in col.first_at(target)..col.trips.len() {
                     let sd = col.at(j) + shift;
                     if sd >= best_dep.saturating_add(EARLY_SLACK) {
@@ -801,8 +786,11 @@ impl<'a> Engine<'a> {
                     }
                     let l = lv.trip(date, col.trips[j]);
                     let Some(ld) = live_dep(l, i, sd) else { continue };
-                    if ld >= t && ld < best_dep && later(ld, d, j) {
-                        (best_dep, best) = (ld, Some((col.trips[j], d, j, l)));
+                    if ld >= t {
+                        let slot = *first_slot.get_or_insert(j);
+                        if ld < best_dep {
+                            (best_dep, best) = (ld, Some((col.trips[j], d, slot, l)));
+                        }
                     }
                 }
             } else {
@@ -817,10 +805,7 @@ impl<'a> Engine<'a> {
                 }
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(t, shift);
-                let mut j = col.first_at(target);
-                while j < col.trips.len() && col.at(j) + shift < best_dep && !later(col.at(j) + shift, d, j) {
-                    j += 1;
-                }
+                let j = col.first_at(target);
                 if j < col.trips.len() {
                     let dep = col.at(j) + shift;
                     if dep < best_dep {
@@ -1241,9 +1226,70 @@ impl<'a> Engine<'a> {
         self.follow::<L>(k, c);
     }
 
-    #[inline]
-    fn skips_after(c: &Cur<'a>, i: usize) -> bool {
-        c.live.is_some_and(|l| l.any_skipped_after(i))
+    /// A later live departure can arrive first, even if no stops were skipped.
+    /// Within a service day, scheduled trips in a pattern never overtake. Stop
+    /// when even running early can't beat a boardable trip at any remaining stop.
+    fn alternatives(&self, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) -> Vec<Cur<'a>> {
+        let mut out = Vec::new();
+        if self.live.is_none() || (0..3).all(|d| self.pat_back(d, p).is_none()) {
+            return out;
+        }
+        let dep = first.dep(self.times, i);
+        let rest = i + 1..self.patterns[p as usize].n_stops as usize;
+        // A scheduled trip serves every stop by its final arrival. This
+        // usually rules out the next service day without opening its column.
+        let limit = if first.live.is_none() { before.min(first.arr(self.times, rest.end - 1)) } else { before };
+        let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
+        let mut reference = complete(first).then_some(*first);
+        for d in 0..3 {
+            let day = d as i8 - 1;
+            let shift = self.days.shift(day as i32);
+            // Include trips scheduled before the first departure but delayed at boarding.
+            let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, EARLY_SLACK));
+            let lo = sub_shift(dep.saturating_sub(back), shift);
+            if h.max < lo || h.min + shift - early >= limit {
+                continue;
+            }
+            let col = self.days.column(self.tt, h, d, i);
+            let start = if day == first.day { first.slot as usize } else { col.first_at(lo) };
+            for j in start..col.trips.len() {
+                if col.at(j) + shift - early >= limit {
+                    break;
+                }
+                let trip = col.trips[j];
+                if trip == first.trip && day == first.day {
+                    continue;
+                }
+                if let Some(r) = &reference {
+                    let TripTimes { off, start } = self.trip_times[trip as usize];
+                    let earliest = start + shift - early;
+                    // Identical running times share an offset in the timetable.
+                    let beaten = if r.live.is_none() && off as usize == r.base {
+                        earliest >= r.t0
+                    } else {
+                        rest.clone().all(|k| self.times[off as usize + 2 * k] + earliest >= r.arr(self.times, k))
+                    };
+                    if beaten {
+                        break;
+                    }
+                }
+                let mut c = self.inst(trip, day, i as u16);
+                if c.skipped(i) || !(dep..before).contains(&c.dep(self.times, i)) {
+                    continue;
+                }
+                if reference.is_none() && complete(&c) {
+                    reference = Some(c);
+                }
+                if rest
+                    .clone()
+                    .any(|k| !c.skipped(k) && (first.skipped(k) || c.arr(self.times, k) < first.arr(self.times, k)))
+                {
+                    (c.lay, c.blay) = (first.lay, first.blay);
+                    out.push(c);
+                }
+            }
+        }
+        out
     }
 
     fn ride_alternatives<const N: usize>(
@@ -1255,17 +1301,8 @@ impl<'a> Engine<'a> {
         first: &Cur<'a>,
         before: Secs,
     ) {
-        let mut c = *first;
-        for _ in 0..4 {
-            if !Self::skips_after(&c, i) {
-                return;
-            }
-            let Some(mut alt) = self.next_after(h, p, i, &c, before) else { return };
-            if N > 1 {
-                (alt.lay, alt.blay) = (first.lay, first.blay);
-            }
+        for mut alt in self.alternatives(h, p, i, first, before) {
             self.ride::<N>(k, &mut alt, i);
-            c = alt;
         }
     }
 
@@ -1639,17 +1676,16 @@ impl<'a> Engine<'a> {
             }
             let (i, h) = (pos as usize, self.days.pat(p));
             if window == 0 {
-                let (mut next, mut tries) = (self.earliest(h, p, i, r0, INF), 0);
-                while let Some(c) = next {
-                    seeds.push(Seed {
-                        tau: c.dep(self.times, i) - a,
-                        trip: c.trip,
-                        pos,
-                        day: c.day,
-                        lv: lv(layer, vstart),
-                    });
-                    tries += 1;
-                    next = if tries < 5 && Self::skips_after(&c, i) { self.next_after(h, p, i, &c, INF) } else { None };
+                if let Some(first) = self.earliest(h, p, i, r0, INF) {
+                    for c in std::iter::once(first).chain(self.alternatives(h, p, i, &first, INF)) {
+                        seeds.push(Seed {
+                            tau: c.dep(self.times, i) - a,
+                            trip: c.trip,
+                            pos,
+                            day: c.day,
+                            lv: lv(layer, vstart),
+                        });
+                    }
                 }
             } else {
                 self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {
