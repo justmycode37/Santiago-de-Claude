@@ -251,6 +251,14 @@ final class MapModel {
     /// Where the traveller is, and to how many metres (nil: not known).
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
 
+    /// The vehicle the traveller is in, and how many metres ahead of its middle: the dot is at that place in it, on its track and as high, wherever the fixes are.
+    struct Carried: Equatable { var vehicle: String, metres: Double }
+    var carried: Carried? { didSet { if carried == nil, oldValue != nil { host?.carry(nil) } } }
+    /// Where that is some seconds from now.
+    @ObservationIgnored var carriedPlace: (_ ahead: Double) -> CLLocationCoordinate2D? = { _ in nil }
+    /// The place is forgotten: then nobody is in a vehicle either.
+    @ObservationIgnored var forgotten: () -> Void = {}
+
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
 
@@ -456,6 +464,7 @@ final class MapModel {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
         (here, facing) = (nil, nil)
+        forgotten()
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern

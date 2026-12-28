@@ -208,6 +208,55 @@ does not have it, the camera glides after where its times put it. From far away 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
 
+## The vehicle they are in
+
+Whoever sits in a train, tram, bus, ship or cable car sees themselves in it: it is drawn where the phone is, not where its times would have it, and the dot stays at one place in it. With and without a journey (`OwnVehicle`, pure and tested
+below it). It is fed with the fixes the app gets anyway and the vehicles the map has anyway: **nobody is told where the phone is, and no better accuracy is asked for** than `GpsMode` has.
+
+| Where | What |
+| --- | --- |
+| `OwnWay` | The way of one vehicle as metres: its hops one after another, cut where it turns round |
+| `OwnDetect` | Which vehicle: what speaks against each one near them |
+| `OwnFilter`, `OwnRide` | Where it is by the fixes, and what is shown of that from frame to frame; the seat; how late it is |
+| `OwnTracker` | From the one to the other, and out of it again |
+| `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
+
+- **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. (It is the view that is made larger; where the phone is that does not tell.) Once it is known it stays on the map without an answer, too.
+- **Which one** is told by the way they go along (how far beside it, and its direction), its times (some are late, few early, and none by much more within a minute) and where they stood: at its stops, or not. The one that is taken has to be clearly better than the
+  next one, for 4 s. One of a followed journey needs less. On a road, where there are cars, they have to have stood at two of its stops with it. If it runs through its next stops, or they walk away along the platform, they are out of it again.
+- **Where it is**: a filter of place, speed and change of speed along the way, by the time each fix was taken, moved on to now. What is shown follows that and never goes back; too far off to catch up with, it fades out and in.
+- **Without a signal** (4 s) it goes on at the speed it had, which goes over into its usual one within some minutes, as does its delay into what its times say; it halts at its stops. The first good fix after a tunnel says where it is.
+- **The seat**: in the middle at first. At each stop the train stands at its place at the platform, so the phone tells where in it they are, each time a little surer. It is put right only as the train goes, slower than anybody sees.
+- **It is right, and the others make way** (`VehicleLayout.own`): it is never moved aside, cut short or held back; one that would be in it is.
+- **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. Its badge is above the dot, which hid it.
+- **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
+- **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (it leaves none too early, and makes up at stops where it would stand longer), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity.
+- **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). The box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `VehicleMotion.askable`): with a long second
+  ride it had been too large, and no vehicle came at all.
+
+**Replayed** (`OwnRideTests`, `OwnTrackerTests`; the same rides every time, with fixes that are 5 to 12 m off, change slowly in that and come 0.3 to 1.5 s late, and an engine that is wrong by 12 s more or less at each stop). Metres between what is drawn and what is true, on
+28 December 2026, with more rides than the tests have and also on rides that nothing was tuned on:
+
+| | The dot, half of the time / 95 % | The train | By its times alone |
+|---|---|---|---|
+| Good signal | 5 / 13 | 7 / 25 | 290 / 1060 |
+| Stands on the open track | 4 / 14 | 8 / 24 | 136 / 768 |
+| Eight gaps of 6 to 20 s | 5 / 16 | 8 / 24 | 98 / 450 |
+| 3.2 km of tunnel between two stops, all of the ride | 5 / 96 (at most 420) | 6 / 93 | 194 / 851 |
+| The phone gives no speed | 6 / 17 | 8 / 23 | 108 / 478 |
+
+The train is less exact than the dot: how far from the middle of the platform it halts is not known, and that is what the seat is learned from (off by 4 m in half of the rides, 18 at most). It never went back.
+
+| Recognised | Found | After (from its departure), half / the last | In a wrong one |
+|---|---|---|---|
+| The ride of a followed journey, three other trains around | 60 of 60 | 19 / 22 s | 0 |
+| No journey followed, the same trains (one overtakes) | 60 of 60 | 33 / 98 s | 0 |
+| A minute and a half behind its times | 30 of 30 | 33 / 98 s | 0 |
+| A train at each edge of the platform, off at the same time | 60 of 60 | 34 / 103 s | 0 |
+| A bus | 36 of 36 | 66 / 71 s | 0 |
+| A car behind the bus | – | – | 0 of 36 |
+| A car 9 to 25 m beside the railway, while a train goes the same way | – | – | 2 of 72, in an earlier state of it; since then 0 of 24 |
+
 ## Uphill or downhill
 
 In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: src/walk-start.ts).
@@ -223,13 +272,14 @@ steep starts (8 % and more over 30 m).
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for who is in a vehicle: then it is in that ("The vehicle they are in"). The web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `own-train`, `own-ride`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`own-train:<lat,lon,zoom,tilt>` goes along with a real train, 40 s behind its times, `own-ride:<share>` with the train of a journey; both write where it is drawn.
 The Live Activity: `outside-trip:0` … `:3` shows all of its states as made-up cards, `outside-activity:<state>` starts a real one (states: `TripSample`), and `LiveActivityLookTests` photographs that one in
 the island and on the Lock Screen (`TEST_RUNNER_TRIP_STATES=ride,now:dark:de scripts/dev.sh test …`). **Look at the real one after every change**: the extension draws some things otherwise than the app. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

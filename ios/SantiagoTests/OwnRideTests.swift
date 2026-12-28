@@ -1,0 +1,196 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import Testing
+@testable import Santiago
+
+struct OwnRideTests {
+    struct Result { var phone: [Double] = [], train: [Double] = [], back = 0.0, jerk = 0.0, jumps = 0, seat = 0.0, found: Double?, wrong = 0, left = false, engine: [Double] = [] }
+
+    /// Replays a ride whose vehicle is known from the start on.
+    private func replay(_ real: RealRide, _ phone: RidePhone, length: Double, seed: Int, off: Double = 12, late: Double = 0, from: Double = 30, watch: (Double, OwnRide, OwnRide.Now) -> Void = { _, _, _ in }) -> Result {
+        var dice = Dice(seed), way = OwnWay(mode: .rail)
+        way.take(real.hops(&dice, off: off, late: late))
+        let fixes = phone.fixes(of: real, &dice)
+        var next = 0, ride: OwnRide?, out = Result(), last: OwnRide.Now?, t = real.from
+        while t < (real.arr.last ?? real.end) + 10 {
+            t += 0.1
+            while next < fixes.count, fixes[next].comes <= t {
+                let f = fixes[next].fix
+                next += 1
+                if ride == nil, let hit = way.project(f.coordinate, run: 0, in: -200 ... 2000), t > real.from + 8 { ride = OwnRide(id: "a", way: way, length: length, at: f, place: hit.s) } else { ride?.take(f) }
+            }
+            guard let now = ride?.show(at: t) else { continue }
+            if let last {
+                if !now.jumped {
+                    out.back = max(out.back, last.s - now.s)
+                    out.jerk = max(out.jerk, abs(now.v - last.v) / 0.1) } else { out.jumps += 1 }
+            }
+            last = now
+            if t > real.from + from {
+                out.phone.append(LiveGeo.distM(ride!.way.point(at: now.s + now.seat)!, real.line.at(real.at(t) + phone.seat)))
+                out.train.append(LiveGeo.distM(ride!.way.point(at: now.s)!, real.line.at(real.at(t))))
+                out.engine.append(LiveGeo.distM(way.point(at: way.timed(at: t) ?? 0)!, real.line.at(real.at(t))))
+            }
+            watch(t, ride!, now)
+        }
+        out.seat = ride?.seat ?? 0
+        out.left = ride?.isLeft ?? false
+        return out
+    }
+
+    private let line = RideLine.bends(16000)
+    private let stops: [Double] = [300, 3400, 6100, 10800, 15600]
+
+    @Test func whereThePhoneSaysWithGoodSignal() {
+        var phone: [Double] = [], train: [Double] = [], late: [Double] = [], engine: [Double] = []
+        for seed in 1...8 {
+            var dice = Dice(1000 + seed)
+            let real = RealRide(line, stops: stops, from: 100_000, cruise: 26 + 14 * dice.share(), dwell: 30 + 30 * dice.share())
+            let seat = 170 * (dice.share() - 0.5)
+            let r = replay(real, RidePhone(seat: seat), length: 200, seed: seed, late: 60 * (dice.share() - 0.5))
+            phone += r.phone; train += r.train; engine += r.engine
+            late += [abs(r.seat - seat)]
+            #expect(r.back <= 0, "never back (\(seed): \(r.back))")
+            #expect(r.jerk < 6, "\(seed): \(r.jerk)")
+            #expect(!r.left)
+        }
+        print("OWN good: phone \(share(phone, 0.5)) / \(share(phone, 0.95)), train \(share(train, 0.5)) / \(share(train, 0.95)), seat \(share(late, 0.5)) / \(late.max()!), engine \(share(engine, 0.5)) / \(share(engine, 0.95))")
+        #expect(share(phone, 0.5) < 6)
+        #expect(share(phone, 0.95) < 16)
+    }
+
+    private func say(_ name: String, _ r: Result) {
+        print("OWN \(name): phone \(whole(share(r.phone, 0.5))) / \(whole(share(r.phone, 0.95))) / \(whole(share(r.phone, 1))), train \(whole(share(r.train, 0.5))) / \(whole(share(r.train, 0.95))), times \(whole(share(r.engine, 0.5))) / \(whole(share(r.engine, 0.95))), jumps \(r.jumps), jerk \(Int(r.jerk))")
+    }
+
+    @Test func goesOnInATunnel() {
+        // 3.2 km of it between two stops; and the whole of an underground station.
+        var all = Result()
+        for seed in 1...6 {
+            var dice = Dice(2000 + seed)
+            let real = RealRide(line, stops: stops, from: 100_000, cruise: 28 + 10 * dice.share())
+            let r = replay(real, RidePhone(seat: 80 * (dice.share() - 0.5), tunnels: [7000...10200]), length: 200, seed: seed, late: 40 * (dice.share() - 0.5))
+            all.phone += r.phone; all.train += r.train; all.engine += r.engine; all.jumps += r.jumps; all.jerk = max(all.jerk, r.jerk)
+            #expect(r.back <= 0)
+            #expect(!r.left)
+        }
+        say("tunnel", all)
+        #expect(share(all.phone, 0.5) < 6)
+        #expect(share(all.phone, 0.95) < 150)
+    }
+
+    @Test func goesOnWithoutAFixForAWhile() {
+        var all = Result()
+        for seed in 1...6 {
+            var dice = Dice(3000 + seed)
+            let real = RealRide(line, stops: stops, from: 100_000, cruise: 30)
+            let gaps = (0..<8).map { k in let a = Double(k) * 70 + 40 * dice.share(); return a ... (a + 6 + 14 * dice.share()) }
+            let r = replay(real, RidePhone(seat: 30, gaps: gaps), length: 200, seed: seed)
+            all.phone += r.phone; all.train += r.train; all.engine += r.engine; all.jumps += r.jumps; all.jerk = max(all.jerk, r.jerk)
+            #expect(r.back <= 0)
+        }
+        say("gaps", all)
+        #expect(share(all.phone, 0.5) < 7)
+        #expect(share(all.phone, 0.95) < 45)
+    }
+
+    @Test func standsWhereItStandsOnTheOpenTrack() {
+        var all = Result()
+        for seed in 1...8 {
+            let real = RealRide(line, stops: stops, from: 100_000, halts: [(at: 8200, for: 70)])
+            var stood: [Double] = []
+            let r = replay(real, RidePhone(seat: -40), length: 200, seed: seed) { t, _, now in if real.at(t) == 8200, real.at(t - 15) == 8200 { stood.append(now.s) } }
+            all.phone += r.phone; all.train += r.train; all.engine += r.engine; all.jumps += r.jumps
+            #expect((stood.max() ?? 0) - (stood.min() ?? 100) < 6, "it stands still")
+            #expect(r.back <= 0)
+        }
+        say("halt", all)
+        #expect(share(all.phone, 0.95) < 16)
+    }
+
+    @Test func doesWithoutTheSpeedOfThePhone() {
+        var all = Result()
+        for seed in 1...8 {
+            let r = replay(RealRide(line, stops: stops, from: 100_000), RidePhone(seat: 20, hasSpeed: false), length: 200, seed: seed)
+            all.phone += r.phone; all.train += r.train; all.engine += r.engine; all.jumps += r.jumps
+            #expect(r.back <= 0)
+        }
+        say("no speed", all)
+        #expect(share(all.phone, 0.5) < 9)
+        #expect(share(all.phone, 0.95) < 35)
+    }
+
+    /// The phone's place in the train is learned at the stops, and does not change while it goes.
+    @Test func keepsTheSeat() {
+        var off: [Double] = []
+        for seed in 1...6 {
+            var dice = Dice(4000 + seed), last: Double?, most = 0.0
+            let seat = 160 * (dice.share() - 0.5), real = RealRide(line, stops: stops, from: 100_000)
+            let r = replay(real, RidePhone(seat: seat), length: 200, seed: seed) { _, _, now in
+                if let last, !now.jumped { most = max(most, abs(now.seat - last) / 0.1) }
+                last = now.seat
+            }
+            off.append(abs(r.seat - seat))
+            #expect(most < 1.6, "it never slides through the coaches: \(most) m/s")
+        }
+        print("OWN seat: off by \(whole(share(off, 0.5))) / \(Int(off.max()!)) m")
+        #expect(share(off, 0.5) < 12)
+    }
+
+    /// A train that turns round goes back over the points it came by, and who sat in front sits at the back.
+    @Test func turnsRoundAtATerminus() throws {
+        let line = RideLine.bends(9000), out = RealRide(line, stops: [200, 4000, 8800], from: 100_000), arrives = out.arr[2]
+        let home = RealRide(line.back, stops: [200, 5000, 8800], from: arrives, waits: 120)
+        var dice = Dice(5), way = OwnWay(mode: .rail), hops = out.hops(&dice, beside: 0)
+        hops += home.hops(&dice, beside: 0).map { var v = $0; v.nextSeq += 2; return v }
+        way.take(hops)
+        #expect(way.runCount == 2)
+        var a = RidePhone(seat: 60).fixes(of: out, &dice).filter { $0.fix.time < arrives * 1000 }
+        a += RidePhone(seat: -60).fixes(of: home, &dice)
+        var ride: OwnRide?, last = 0.0, next = 0, off: [Double] = [], t = out.from + 20
+        while t < home.arr[2] {
+            t += 0.1
+            while next < a.count, a[next].comes <= t {
+                if ride == nil { ride = try OwnRide(id: "a", way: way, length: 200, at: a[next].fix, place: #require(way.project(a[next].fix.coordinate, run: 0)).s) } else { ride!.take(a[next].fix) }
+                next += 1
+            }
+            guard let now = ride?.show(at: t) else { continue }
+            #expect(now.s >= last)
+            last = now.s
+            if t > home.dep[0] + 20 { off.append(abs(now.s + now.seat - (8600 + home.at(t) - 200 - 60))) }
+        }
+        #expect(ride?.isLeft == false)
+        print("OWN turned: \(share(off, 0.5)) / \(share(off, 0.95))")
+        #expect(share(off, 0.5) < 8)
+        #expect(share(off, 0.95) < 30)
+    }
+
+    /// Five minutes behind what the engine says, it comes five minutes later, less what it can make up for at its stops.
+    @Test func saysWhenItComesByWhereItIs() throws {
+        let real = RealRide(line, stops: stops, from: 100_000)
+        var seen: [OwnRide.Times] = []
+        _ = replay(real, RidePhone(), length: 200, seed: 3, off: 0, late: -180) { t, ride, _ in if abs(t - (real.dep[1] + 60)) < 0.06 { seen = ride.times(at: t) } }
+        #expect(seen.map(\.seq) == [2, 3, 4])
+        for (k, x) in seen.enumerated() { #expect(abs(x.arr - real.arr[k + 2]) < 35, "\(k): \(x.arr - real.arr[k + 2])") }
+        // One that is early waits for its time.
+        _ = replay(real, RidePhone(), length: 200, seed: 3, off: 0, late: 60) { t, ride, _ in if abs(t - (real.dep[1] + 60)) < 0.06 { seen = ride.times(at: t) } }
+        #expect(seen.allSatisfy { x in abs((x.dep ?? real.dep[min(x.seq, 3)] + 60) - (real.dep[min(x.seq, 3)] + 60)) < 1 })
+    }
+
+    @Test func whoWalksAwayHasGotOff() {
+        let real = RealRide(line, stops: stops, from: 100_000)
+        var dice = Dice(8), way = OwnWay(mode: .rail)
+        way.take(real.hops(&dice))
+        let fixes = RidePhone(seat: 10).fixes(of: real, &dice).map(\.fix), there = real.arr[2] + 15
+        var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 10)
+        for f in fixes where f.time / 1000 < there { ride.take(f) }
+        #expect(!ride.isLeft)
+        // along the platform, at 1.3 m/s
+        for k in 0..<40 {
+            let p = LiveGeo.offset(line.at(6110 + 1.3 * Double(k)), east: 2 + dice.bell(2), north: 3 + dice.bell(2))
+            ride.take(LiveFix(coordinate: p, accuracy: 6, time: (there + Double(k)) * 1000, speed: 1.3, course: line.course(6110)))
+        }
+        #expect(ride.isLeft)
+    }
+}

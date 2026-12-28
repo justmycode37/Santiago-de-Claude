@@ -128,6 +128,10 @@ enum LiveScenes {
             await all["tracking-ride"]!(app, trip)
         },
         "tracking-timetable": { app, trip in await start(app, trip) },
+        // in a train that is on its way now, the phone in its front half and the train 40 s behind what the engine says: "own-train:46.9655,7.4654,17,60" (where it is looked for, zoom, tilt)
+        "own-train": { app, at in await OwnScenes.free(app, at) },
+        // the same on the ride of a followed journey, which goes on: "own-ride:0.3" from that share of it on
+        "own-ride": { app, share in await OwnScenes.followed(app, share) },
     ]
 
     /// As if on a tram that is on its way near Bern station.
@@ -140,7 +144,7 @@ enum LiveScenes {
         await onboard?.find()
     }
 
-    private static func start(_ app: AppModel, _ trip: String) async {
+    static func start(_ app: AppModel, _ trip: String) async {
         if trip == "long" { // (always the same journey: `SceneTrip`)
             (app.from, app.to) = (SceneTrip.thun, SceneTrip.winterthur)
             await app.journeys.pretend(SceneTrip.long(now: AppClock.now), ago: 0)

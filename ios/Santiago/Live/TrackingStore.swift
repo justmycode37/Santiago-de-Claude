@@ -141,7 +141,15 @@ final class TrackingStore {
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
         app.journeys.pinNamed = { [weak self] in self?.namePins() }
-        camera.here = { [weak self] in self.flatMap { s in s.follower?.here(now: s.now) } }
+        // (in the vehicle they are in they are where that is drawn)
+        camera.here = { [weak self] in
+            guard let self, let f = follower else { return nil }
+            let here = f.here(now: now)
+            guard let place = live.own.place() else { return here }
+            var own = here ?? .init(position: place)
+            (own.position, own.onRide, own.isOld) = (place, true, false)
+            return own
+        }
         camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
     }
@@ -375,7 +383,9 @@ final class TrackingStore {
         KeptTrip.forget(defaults)
         reminders.run(reminders.rules.stop())
         live.watch(trips: nil)
+        live.plan(nil)
         live.mineKey = nil
+        (raw, plannedBy, saidTimes) = ([:], nil, [:])
         camera.stop()
     }
 
@@ -410,8 +420,9 @@ final class TrackingStore {
 
     /// Tells everybody what has come of the last fix, second or answer.
     private func update(isNews: Bool = false) {
-        guard let f = follower, let journeyID else { return }
-        let now = now
+        guard follower != nil, let journeyID else { return }
+        let now = now, isNews = correct(now) || isNews
+        guard let f = follower else { return }
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, askedAt: askedAt, now: now))
@@ -547,7 +558,8 @@ final class TrackingStore {
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
             unknown.formUnion(said.filter(\.1.isUnknown).map(\.0))
-            let answers = said.map { (ask: $0.0, trip: $0.1.trip) }
+            for (ask, answer) in said { if let t = answer.trip { raw[ask] = (t, at) } }
+            let answers = said.map { (ask: $0.0, trip: $0.1.trip.map { self.corrected($0) }) }
             if answers.contains(where: { $0.trip != nil }) { network.answered() }
             // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
@@ -556,6 +568,44 @@ final class TrackingStore {
             walksAgain()
         }
     }
+    // MARK: The vehicle they are in
+
+    /// The trips as the engine tells them, by what they were asked for: what the phone knows better is not in them.
+    @ObservationIgnored private var raw: [JourneyTimeline.LiveAsk: (trip: Kante_V1_Trip, at: Double)] = [:]
+    /// By what the vehicle of the ride was last told to the map; the times by its place that were said last, by the number of the stop; and when that was looked at.
+    @ObservationIgnored private var plannedBy: String?
+    @ObservationIgnored private var saidTimes: [Int: Double] = [:]
+    @ObservationIgnored private var correctedAt = -Double.infinity
+    /// Seconds by which the time at a stop has to be another one to be said, and between two looks.
+    private static let otherS = 15.0, looksS = 5.0
+
+    /// The engine's trip with the times that the place of the vehicle makes, if they are in it.
+    private func corrected(_ t: Kante_V1_Trip) -> Kante_V1_Trip { OwnPlan.corrected(t, by: live.own.times(of: "\(t.tripID)|\(t.serviceDate)")) }
+
+    /// The ride's times follow the vehicle they are in: when it arrives is known better from where it is than from what the engine heard last. - Returns: whether any is another one now
+    private func correct(_ now: Double) -> Bool {
+        guard now - correctedAt >= Self.looksS, let id = live.own.id, let (ask, r) = raw.first(where: { "\($0.key.trip)|\($0.key.date)" == id }) else { return false }
+        correctedAt = now
+        let times = live.own.times(of: id)
+        guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return false }
+        saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+        _ = follower?.took([(ask, OwnPlan.corrected(r.trip, by: times))], at: r.at, now: now)
+        return true
+    }
+
+    /// Tells the map of the vehicle of the ride under way, or of the next one: it is drawn whatever the answers have, and looked for first.
+    private func planVehicle(_ f: TripFollower, _ step: Int?, now: Double) {
+        guard let step, let n = f.trip.steps[step].ride, !f.trip.rides[n].cancelled else {
+            if plannedBy != nil { plannedBy = nil; live.plan(nil) }
+            return
+        }
+        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: now), leg = r.legs[k], known = raw[.init(ride: n, leg: k, trip: leg.tripID, date: leg.serviceDate)]
+        let by = "\(leg.tripID)|\(leg.serviceDate)|\(known?.at ?? 0)"
+        guard by != plannedBy, !leg.tripID.isEmpty else { return }
+        plannedBy = by
+        live.plan(OwnPlan(r, trip: known?.trip, now: now))
+    }
+
     /// (beside the live times: the next ones never wait for a walk)
     private func walksAgain() {
         hasMoved = true
@@ -959,19 +1009,23 @@ final class TrackingStore {
 
     /// The vehicles of the ride under way and the next, at any zoom; the one they are on is ringed.
     private func watchVehicles(_ f: TripFollower, now: Double) {
-        guard !isHidden, f.isLive(now: now), f.track?.arrived != true else { return live.watch(trips: nil) }
+        guard f.isLive(now: now), f.track?.arrived != true else { planVehicle(f, nil, now: now); return live.watch(trips: nil) }
         let from = f.progress(now: now)?.i ?? 0
         let rides = f.trip.steps.indices.filter { $0 >= from && f.trip.steps[$0].kind == .ride }.prefix(2)
+        // (out of sight too, where no vehicles are asked for: its place makes the times that are said there)
+        planVehicle(f, rides.first, now: now)
+        guard !isHidden else { return live.watch(trips: nil) }
         let keys = Set(rides.compactMap { f.trip.vehicle(ofRide: f.trip.steps[$0].ride!, now: now) })
-        let pts = rides.flatMap { f.trip.steps[$0].path }
-        var box = pts.isEmpty ? nil : LiveBox(south: pts.map(\.latitude).min()!, west: pts.map(\.longitude).min()!, north: pts.map(\.latitude).max()!, east: pts.map(\.longitude).max()!)
-        if box?.isAskable != true, let p = f.position ?? app.location.location?.coordinate {
+        // Both rides where the engine answers for so large a box; else the one under way comes first.
+        var box = LiveBox.watched(rides.map { f.trip.steps[$0].path })
+        if box == nil, let p = f.position ?? app.location.location?.coordinate {
             // (in steps, so that it is not asked for anew with every fix)
             let lat = (p.latitude * 20).rounded() / 20, lon = (p.longitude * 20).rounded() / 20
             box = LiveBox(south: lat - 0.12, west: lon - 0.18, north: lat + 0.12, east: lon + 0.18)
         }
         live.watch(trips: keys.isEmpty ? nil : keys, view: box)
         let mine = f.activeTrack(now: now).flatMap { t in f.trip.steps[t.i].kind == .ride && t.missed == nil && f.isBoarded(t, now: now) ? f.trip.vehicle(ofRide: f.trip.steps[t.i].ride!, now: now) : nil }
+            ?? live.own.id.flatMap { keys.contains($0) ? $0 : nil }
         if live.mineKey != mine { live.mineKey = mine }
     }
 

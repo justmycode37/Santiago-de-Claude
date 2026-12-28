@@ -270,6 +270,19 @@ struct VehicleLayerTests {
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
     }
 
+    /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.
+    @Test(arguments: [17, 14.5], [0, 50]) func theDotInItHidesNoBadge(zoom: Double, pitch: Double) async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: zoom, pitch: pitch)
+        source.focusedVehicle = "own"
+        layer.themeChanged(host.theme)
+        #expect(await until { layer.debugBox("own") != nil })
+        func isHidden() throws -> Bool { try #require(layer.debugBox("own")).insetBy(dx: -11, dy: -11).contains(mapHas(Self.hb)) }
+        if zoom < 15 { #expect(try isHidden()) } // (from near it is above the body, and only touches it)
+        (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
+        layer.themeChanged(host.theme)
+        #expect(try !isHidden())
+    }
+
     /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.
     @Test(arguments: [17, 14.5]) func aTrainFadesToItsOtherPlatform(zoom: Double) async {
         await start(["train": Self.hb], mode: .rail, zoom: zoom)

@@ -1,0 +1,299 @@
+import CoreLocation
+import Foundation
+
+/// The vehicle someone is in, where the phone says it is: moved on from fix to fix, smoothly and never back, by its own times where there is no signal, and with the phone always at the same place in it.
+/// Times are Unix seconds on the engine's clock. A place is where the middle of the vehicle is, in metres of its way (`OwnWay`).
+nonisolated struct OwnRide: Sendable {
+    /// `tripID|serviceDate`
+    let id: String
+    private(set) var way: OwnWay
+    /// Metres of the vehicle.
+    let length: Double
+
+    /// The phone along the way, by its fixes.
+    private var filter: OwnFilter?
+    /// The run of the way it is on: from one stop where the vehicle turns round to the next.
+    private var run = 0
+    /// Metres the phone is ahead of the middle of the vehicle, and how sure that is; `drawn`: as it is shown, which follows softly.
+    private(set) var seat = 0.0
+    private var seatVariance: Double
+    private(set) var seatDrawn = 0.0
+    /// The stop it stands at or stood at last, since when, and what was known of the seat before that.
+    private var halt: (stop: Double, since: Double, seat: Double, variance: Double)?
+    private var stoodSince: Double?
+    /// What is shown.
+    private var place: Double?, speed = 0.0, at: Double?
+    /// Without a signal: where it is by the last speed and its times.
+    private var coast: Coast?
+    /// How much later it is than its times say (s), and when that was seen last.
+    private(set) var late: Double?
+    private var lateAt = 0.0
+    /// Since when the fixes are beside the way, or somebody walks at the stop.
+    private var offSince: Double?, walked: (since: Double, from: Double)?
+    private(set) var isLeft = false
+
+    private struct Coast: Sendable { var s: Double, v: Double, t: Double, since: Double, late: Double, extra: Double, arrived: Double? }
+
+    enum Tuning {
+        /// A fix as accurate as this (m) says where the vehicle is.
+        static let good = 65.0
+        /// Seconds after the last fix from which it goes on by its times: while it goes or stands at a stop, and while it stands on the open track.
+        static let blind = 4.0, blindStanding = 25.0
+        /// In how many seconds the lateness it had goes over into what the engine says, and the speed it had into the usual one.
+        static let backS = 180.0, keepS = 180.0
+        /// How far from the middle of the platform a train halts (m), more or less, and how much further off it is to be known at each stop.
+        static let haltsOff = 25.0, walksOff = 6.0
+    }
+
+    /// - Parameter shown: where the map has it now: it goes on from there
+    init(id: String, way: OwnWay, length: Double, run: Int = 0, at fix: LiveFix, place s: Double, seat: Double? = nil, shown: Double? = nil) {
+        (self.id, self.way, self.length, self.run) = (id, way, length, run)
+        seatVariance = pow(length / 4, 2)
+        let t = fix.time / 1000
+        filter = OwnFilter(at: s, speed: fix.speed ?? 0, t: t, sigma: max(5, fix.accuracy), speedSigma: fix.speed == nil ? 8 : 1.5, pull: Self.pull(way.mode))
+        if let seat { self.seat = room(seat); seatVariance = pow(12, 2) }
+        seatDrawn = self.seat
+        place = shown
+    }
+
+    private static func pull(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.45; case .boat, .cableway, .lift, .funicular: 0.3; default: 0.8 } }
+    /// Nobody sits before the front or behind the rear.
+    private func room(_ x: Double) -> Double { let most = max(0, length / 2 - 3); return min(most, max(-most, x)) }
+
+    // MARK: What comes in
+
+    /// More of its way, or other times. false: it has nothing to do with the way it is on.
+    @discardableResult mutating func take(_ hops: [VehicleHop], base: Int = 0) -> Bool {
+        let marks = [filter?.s, place, coast?.s, halt?.stop].map { $0.flatMap { way.mark(at: $0) } }, was = way
+        guard way.take(hops, base: base) else { way = was; return false }
+        // (the same place on it: where more of its way is known, that is longer or shorter by some metres)
+        func new(_ k: Int) -> Double? {
+            guard let m = marks[k], let s = way.metres(of: m) else { return nil }
+            guard k < 3, m.share > 0, m.share < 1, let old = was.metres(of: m), let p = was.point(at: old), let hit = way.project(p, run: way.run(at: s), in: (s - 150) ... (s + 150)), abs(hit.right) < 15 else { return s }
+            return hit.s
+        }
+        if let s = new(0), let was = filter?.s { filter?.move(by: s - was) }
+        if let s = new(1) { place = s }
+        if let s = new(2) { coast?.s = s }
+        if let s = new(3) { halt?.stop = s }
+        if let s = place { way.forget(behind: s) }
+        run = min(run, way.runCount - 1)
+        if let s = filter?.s { run = way.run(at: min(max(s - seat, way.start), way.end)) }
+        return true
+    }
+
+    /// The middle of the vehicle at `now` by the fixes alone.
+    private func middle(_ now: Double) -> (s: Double, v: Double)? {
+        filter.map { f in let x = f.ahead(to: now), b = way.bounds(ofRun: run); return (min(b.upperBound, max(b.lowerBound, x.s - seat)), x.v) }
+    }
+
+    /// - Parameter stands: where the middle of the vehicle is when it stands at the stop at a metre of the way (some halt with their front at a mark)
+    mutating func take(_ fix: LiveFix, stands: (Double) -> Double = { $0 }) {
+        let t = fix.time / 1000
+        guard fix.accuracy <= Tuning.good, t > (filter?.t ?? -.infinity) + 0.05 else { return }
+        if turned(fix) { return }
+        let guess = filter?.ahead(to: t).s ?? 0, wide = 150 + 4 * fix.accuracy + 15 * min(60, t - (filter?.t ?? t))
+        // (after a tunnel it may be anywhere on it)
+        let isBlind = coast != nil, b = way.bounds(ofRun: run)
+        let range = isBlind ? (guess - 3000 - 60 * (t - (filter?.t ?? t))) ... (b.upperBound + OwnWay.beyond) : (guess - wide) ... (guess + wide)
+        guard let hit = way.project(fix.coordinate, run: run, in: range), abs(hit.right) < max(30, 2.5 * fix.accuracy) else {
+            if offSince == nil { offSince = t }
+            if t - offSince! > 10 { isLeft = true }
+            return
+        }
+        offSince = nil
+        // (after a tunnel the first good fix says where it is)
+        let before = filter
+        if isBlind, let c = coast, abs(hit.s - seat - c.s) > 40 || t - (filter?.t ?? 0) > 20 {
+            let v = fix.speed ?? c.v
+            if fix.accuracy > 25, abs(hit.s - seat - c.s) > 600 { return }
+            filter = OwnFilter(at: hit.s, speed: v, t: t, sigma: max(4, fix.accuracy), speedSigma: fix.speed == nil ? 6 : 1.5, pull: Self.pull(way.mode))
+        } else if filter?.take(at: hit.s, accuracy: fix.accuracy, speed: fix.speed, speedAccuracy: fix.speedAccuracy, t: t) == .off { return }
+        coast = nil
+        stand(t, fix, stands, before?.s)
+        guard let m = middle(t), let l = way.late(at: m.s, t) else { return }
+        late = late.map { $0 + (l - $0) * min(1, max(0, t - lateAt) / 10) } ?? l
+        // (at a stop it may be early or in time: what counts is when it goes)
+        if l == 0 { late = 0 }
+        lateAt = t
+    }
+
+    /// At the end of a run the train goes back the way it came, and who sat in front sits at the back.
+    private mutating func turned(_ fix: LiveFix) -> Bool {
+        guard run + 1 < way.runCount, let f = filter, case let end = way.bounds(ofRun: run).upperBound, f.s - seat > end - 60 || halt?.stop == end, (fix.speed ?? 0) > 1.5,
+              let old = way.project(fix.coordinate, run: run, in: (end - 500) ... (end + OwnWay.beyond)), old.s < f.s - max(12, fix.accuracy),
+              let hit = way.project(fix.coordinate, run: run + 1, in: (end - OwnWay.beyond) ... (end + 700)), abs(hit.right) < max(30, 2.5 * fix.accuracy) else { return false }
+        run += 1
+        (seat, seatDrawn) = (-seat, -seatDrawn)
+        filter = OwnFilter(at: hit.s, speed: fix.speed ?? 3, t: fix.time / 1000, sigma: max(4, fix.accuracy), speedSigma: 1.5, pull: Self.pull(way.mode))
+        (halt, stoodSince, coast) = (nil, nil, nil)
+        place = max(place ?? end, end)
+        return true
+    }
+
+    /// Standing at a stop tells where in the vehicle the phone is: that stands at its place there. And who walks along the platform has got off.
+    private mutating func stand(_ t: Double, _ fix: LiveFix, _ stands: (Double) -> Double, _ was: Double?) {
+        guard let f = filter else { return }
+        let u = fix.speed ?? f.v
+        let stop = way.stops.map { ($0, abs(stands($0) + seat - f.s)) }.min { $0.1 < $1.1 }, isThere = stop.map { $0.1 < length / 2 + 60 } ?? false
+        if u > 0.5, u < 2.3, isThere, halt != nil {
+            if walked == nil { walked = (t, f.s) }
+            if let w = walked, t - w.since > 14, abs(f.s - w.from) > 14 || t - w.since > 40 { isLeft = true }
+        } else if u >= 2.3 || t - (walked?.since ?? t) > 60 { walked = nil }
+        guard u < 0.5, f.v < 0.6 else {
+            stoodSince = nil
+            if u > 3 { halt = halt.flatMap { abs($0.stop - f.s) > length + 200 ? nil : $0 } }
+            return
+        }
+        if stoodSince == nil { stoodSince = t }
+        guard t - stoodSince! >= 4, isThere, let (s, _) = stop else { return }
+        if halt?.stop != s {
+            halt = (s, stoodSince!, seat, seatVariance)
+        } else if halt!.since != stoodSince! {
+            // (it has moved up at the same stop: that is where it halts)
+            (seat, seatVariance, halt!.since) = (halt!.seat, halt!.variance, stoodSince!)
+        } else { return }
+        let seen = f.s - stands(s)
+        guard abs(seen) < length / 2 + 40 else { return }
+        let before = seatVariance + pow(Tuning.walksOff, 2), r = pow(Tuning.haltsOff, 2) + pow(f.sigma, 2), g = before / (before + r)
+        seat = room(seat + g * (seen - seat))
+        seatVariance = before * (1 - g)
+    }
+
+    // MARK: Where it is
+
+    struct Now: Sendable {
+        /// Where it is shown, its speed, and where in it the phone is.
+        var s: Double, v: Double, seat: Double
+        /// It was put there, as it had been too far off to go there.
+        var jumped = false
+    }
+
+    /// Moves what is shown on to `now`.
+    mutating func show(at now: Double) -> Now {
+        let since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
+        // (nobody has seen it for a while: it is where it is)
+        if since > 2.5 { place = nil }
+        at = max(at ?? now, now)
+        let isStanding = filter.map { $0.v < 0.4 } ?? false, age = now - (filter?.t ?? -.infinity)
+        var to: (s: Double, v: Double)
+        if let m = middle(now), age <= (isStanding && stop == nil ? Tuning.blindStanding : Tuning.blind) {
+            to = m
+            to.s += seat - seatDrawn
+        } else {
+            goOn(to: now)
+            to = coast.map { ($0.s, $0.v) } ?? (place ?? way.start, 0)
+        }
+        let b = way.bounds(ofRun: run)
+        to.s = min(coast == nil ? b.upperBound : way.end, max(b.lowerBound, to.s))
+        // (the place in the train is put right while it goes, a little of the way at a time: nobody sees that)
+        let much = seat - seatDrawn, step = 0.04 * speed * dt
+        guard let was = place else {
+            seatDrawn = seat
+            if let m = middle(now), coast == nil { to.s = m.s }
+            (place, speed) = (to.s, max(0, to.v))
+            return Now(s: to.s, v: speed, seat: seatDrawn, jumped: true)
+        }
+        let gap = to.s - was
+        if gap > max(80, 6 * to.v) || gap < -max(45, 5 * to.v) {
+            seatDrawn = seat
+            if let m = middle(now), coast == nil { to.s = m.s }
+            (place, speed) = (to.s, max(0, to.v))
+            return Now(s: to.s, v: speed, seat: seatDrawn, jumped: true)
+        }
+        seatDrawn += min(step, max(-step, much))
+        // Standing, it stands: the fixes wander about by some metres.
+        if to.v < 0.3, speed < 0.3, gap < 5 { speed = 0; return Now(s: was, v: 0, seat: seatDrawn) }
+        // (ahead of its place it goes slower until that has come: it does not stand still while the train goes)
+        let want = max(0, to.v > 3 ? 0.35 * to.v : 0, min(to.v + gap / 1.5, max(1.6 * to.v, to.v + 6))), pull = min(4, 1.5 + abs(gap) / 20)
+        speed = max(0, speed + min(pull * dt, max(-pull * dt, want - speed)))
+        place = was + speed * dt
+        return Now(s: place!, v: speed, seat: seatDrawn)
+    }
+
+    /// Without a signal: on at the speed it had, which goes over into the usual one, and from as late as it was slowly back to what its times say. It halts at the stops.
+    private mutating func goOn(to now: Double) {
+        if coast == nil {
+            guard let f = filter, let m = middle(f.t) else { return }
+            // (one that was still speeding up goes on doing so, but no train that is fast already gets much faster; else it keeps its speed at first)
+            let usual = profile(m.s, running: true), extra = usual.map { m.v < 1 || f.a > 0.3 ? max(m.v, min($0, max(m.v + 3, 28))) - $0 : m.v - $0 } ?? 0
+            var c = Coast(s: m.s, v: max(0, m.v), t: f.t, since: f.t, late: late ?? 0, extra: extra, arrived: nil)
+            // (one that was about to halt at a stop does, though it may be a little beyond the place where they do)
+            let halts = m.s + m.v * m.v / (2 * OwnMotion.of(way.mode).brake)
+            if m.v < 1 || f.a < -0.15, let e = way.stops.min(by: { abs($0 - halts) < abs($1 - halts) }), abs(e - halts) < 70, e > m.s - 70 {
+                if m.v < 1 || e <= m.s + 1 { (c.s, c.v, c.arrived) = (e, 0, stop?.since ?? f.t) }
+                c.extra = 0
+            }
+            coast = c
+        }
+        guard var c = coast else { return }
+        while c.t < now - 1e-6 {
+            let dt = min(now - c.t > 30 ? 1 : 0.25, now - c.t), t = c.t + dt, k = way.index(at: c.s + 0.3), p = way.pieces[k], motion = p.hop.way?.motion
+            c.t = t
+            let own = OwnMotion.of(way.mode), up = motion?.accel ?? own.accel, down = motion?.brake ?? own.brake, late = c.late * exp(-(t - c.since) / Tuning.backS)
+            if c.s >= way.end - 0.5 { (c.s, c.v) = (way.end, 0); continue }
+            if c.s - p.start < 0.5, c.v < 0.5 {
+                // At a stop, until it leaves.
+                c.v = 0
+                if c.arrived == nil { c.arrived = t }
+                guard t >= p.hop.dep + max(0, late), k == 0 || t - c.arrived! >= min(own.dwell, 20) else { continue }
+                c.arrived = nil
+            }
+            let left = p.end - c.s, soon = (2 * down * max(0, left)).squareRoot()
+            let usual = profile(c.s, running: true) ?? max(5, c.v), keeps = exp(-(t - c.since) / Tuning.keepS), extra = c.extra * keeps
+            let behind = way.timed(at: t - late).map { ($0 - c.s) / 60 } ?? 0
+            let want = min(soon, max(0.2 * usual, usual + extra + (1 - keeps) * min(0.25 * usual, max(-0.25 * usual, behind))))
+            c.v = max(0, c.v + min(up * dt, max(-1.4 * down * dt, want - c.v)))
+            c.s = min(p.end, c.s + max(c.v, 0.2) * dt)
+            if p.end - c.s < 0.3 { (c.s, c.v) = (p.end, 0) }
+        }
+        coast = c
+        run = max(run, way.run(at: c.s))
+    }
+
+    /// How fast it goes there by its times; `running`: between speeding up and braking.
+    private func profile(_ s: Double, running: Bool = false) -> Double? {
+        let p = way.pieces[way.index(at: s + 0.3)]
+        guard let m = p.hop.way?.motion, case let x = max(1, s - p.start), case let left = max(0, p.end - s) else { return nil }
+        return running ? m.cruise : min(m.cruise, (2 * m.accel * x).squareRoot(), (2 * m.brake * left).squareRoot())
+    }
+
+    // MARK: What follows from it
+
+    /// Whether the phone says where it is, or only the times do.
+    func isSeen(_ now: Double) -> Bool { filter.map { now - $0.t <= ($0.v < 0.4 && stop == nil ? Tuning.blindStanding : Tuning.blind) } ?? false }
+    var fixedAt: Double { filter?.t ?? 0 }
+    /// The place of the middle now, without moving anything.
+    var middle: Double { place ?? (filter.map { $0.s - seat } ?? way.start) }
+    var isStanding: Bool { speed < 0.3 }
+    /// It stands at a stop: which, and since when.
+    var stop: (seq: Int, since: Double)? {
+        guard let since = stoodSince, let h = halt, h.since == since, let k = way.pieces.firstIndex(where: { abs($0.end - h.stop) < 0.5 }) else { return nil }
+        return (way.pieces[k].seq, since)
+    }
+
+    struct Times: Sendable, Equatable { var seq: Int, arr: Double, dep: Double? }
+    /// When it is at the stops to come, as late as it is now: what it stands longer than it has to it makes up for, and it leaves none before its time.
+    func times(at now: Double) -> [Times] {
+        guard let late, !way.isEmpty else { return [] }
+        let m = middle, l = isSeen(now) ? late : late * exp(-(now - lateAt) / Tuning.backS), least = OwnMotion.of(way.mode).dwell
+        var on = l, out: [Times] = []
+        for k in way.index(at: m)..<way.pieces.count {
+            let p = way.pieces[k], next = way.pieces.indices.contains(k + 1) && way.pieces[k + 1].isTimed ? way.pieces[k + 1].hop.dep : nil
+            if out.isEmpty, m >= p.end - 3 || stop?.seq == p.seq {
+                // (it stands there)
+                let there = stop?.since ?? p.hop.arr
+                let dep = next.map { max($0, now) }
+                out.append(Times(seq: p.seq, arr: min(there, dep ?? there), dep: dep))
+                on = dep.map { $0 - next! } ?? on
+                continue
+            }
+            guard p.isTimed else { continue }
+            let arr = max(p.hop.arr + on, out.isEmpty ? now : (out.last?.dep ?? now))
+            let dep = next.map { max($0, arr + min(least, max(0, $0 - p.hop.arr))) }
+            out.append(Times(seq: p.seq, arr: arr, dep: dep))
+            if let dep { on = dep - next! }
+        }
+        return out
+    }
+}

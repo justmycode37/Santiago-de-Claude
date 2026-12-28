@@ -66,8 +66,8 @@ nonisolated struct HopWayData: Sendable, Equatable {
         static func == (a: Beyond, b: Beyond) -> Bool { a === b || a.start == b.start && a.end == b.end && a.before == b.before && a.after == b.after }
     }
 
-    init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
-        self.path = path.map { EncodedPath($0) }
+    init(path: String? = nil, side: TrackSide? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
+        self.path = path.map { EncodedPath($0, side: side) }
         self.start = start
         self.end = end
         self.motion = motion
@@ -278,7 +278,10 @@ nonisolated enum VehicleMotion {
         var before: VehicleHop?
         /// It goes over to another track: seconds since that began. It fades out where it is and in where it is to be, and is never seen in between; meanwhile the camera that goes with it glides there.
         var change: Double?
-        fileprivate var left: CLLocationCoordinate2D?
+        fileprivate(set) var left: CLLocationCoordinate2D?
+        init(hop: VehicleHop, f: Double, coordinate: CLLocationCoordinate2D, speed: Double, before: VehicleHop? = nil, change: Double? = nil, left: CLLocationCoordinate2D? = nil) {
+            (self.hop, self.f, self.coordinate, self.speed, self.before, self.change, self.left) = (hop, f, coordinate, speed, before, change, left)
+        }
         /// How much of it is there, 0…1.
         var strength: Double { change.map { abs(1 - 2 * $0 / VehicleMotion.changeS) } ?? 1 }
         /// Where the camera looks that goes with it.
@@ -503,6 +506,11 @@ nonisolated enum VehicleMotion {
     /// The engine refuses boxes larger than this (diagonal, km).
     static let maxBoxKm = 120.0
 
+    /// The box to ask for: grown by `share`, or by as much as the engine allows; nil: it is too large by itself.
+    static func askable(_ b: LiveBox, _ share: Double) -> LiveBox? {
+        [share, share / 2, share / 4, 0].lazy.map { pad(b, $0) }.first(where: \.isAskable)
+    }
+
     /// A box (south, west, north, east) grown by `share` of its size each way.
     static func pad(_ b: LiveBox, _ share: Double) -> LiveBox {
         let dy = (b.north - b.south) * share, dx = (b.east - b.west) * share
@@ -525,6 +533,23 @@ nonisolated struct LiveBox: Sendable, Equatable {
         south = r.latitude - r.latitudeDelta / 2; north = r.latitude + r.latitudeDelta / 2
         west = r.longitude - r.longitudeDelta / 2; east = r.longitude + r.longitudeDelta / 2
     }
+
+    /// The box to ask for the vehicles of rides, the one under way first: round as many of them as the engine answers for with a margin, round the first one alone if it does so at all; nil: it does not, or no way is known.
+    static func watched(_ ways: [[CLLocationCoordinate2D]]) -> LiveBox? {
+        func box(_ p: [CLLocationCoordinate2D]) -> LiveBox? {
+            guard let south = p.map(\.latitude).min(), let west = p.map(\.longitude).min() else { return nil }
+            return LiveBox(south: south, west: west, north: p.map(\.latitude).max()!, east: p.map(\.longitude).max()!)
+        }
+        for n in stride(from: ways.count, to: 1, by: -1) { if let b = box(ways.prefix(n).flatMap { $0 }), VehicleMotion.pad(b, 0.3).isAskable { return b } }
+        return ways.first.flatMap(box).flatMap { $0.isAskable ? $0 : nil }
+    }
+
+    /// So many metres larger on every side.
+    func grown(by m: Double) -> LiveBox {
+        let dy = m / LiveGeo.mPerDeg, dx = m / LiveGeo.kx(at: (south + north) / 2)
+        return LiveBox(south: south - dy, west: west - dx, north: north + dy, east: east + dx)
+    }
+    func union(_ b: LiveBox) -> LiveBox { LiveBox(south: min(south, b.south), west: min(west, b.west), north: max(north, b.north), east: max(east, b.east)) }
 
     /// The point is inside the box.
     func contains(point p: CLLocationCoordinate2D) -> Bool {
