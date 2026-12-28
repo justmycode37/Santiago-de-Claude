@@ -124,6 +124,8 @@ final class MapModel {
     var isDrawnBehind = false
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
     var isBehind = false { didSet { if isBehind != oldValue { host?.sightChanged() } } }
+    /// The app goes on in the background too, for a trip that is followed or a day that is measured, whatever is in front and whoever has the camera.
+    @ObservationIgnored var goesOnUnseen: () -> Bool = { false }
     var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
     /// Goes on once the map is seen (at once when it is), or the task is cancelled.

@@ -1092,8 +1092,11 @@ final class MapHost: NSObject {
 
     @objc func shortOfMemory() {
         spare = []
-        // (in the background, kept going by a followed trip, the app is the first that iOS ends)
-        if model.isBehind, !model.isAway, world != nil { leaves3D(); return }
+        // (in the background, kept going by a followed trip, the app is the first that iOS ends: whatever is in front of the map)
+        if model.isBehind, world != nil {
+            leaves3D()
+            if !model.isAway { return }
+        }
         guard isReady, model.isAway else { return }
         wasShort = true
         if !model.wasLookedAt { letGo() }
@@ -1117,13 +1120,16 @@ final class MapHost: NSObject {
             hideOrShow()
             world?.asleep(true)
         }
-        if !model.isAway, model.isFollowing, world != nil {
-            let wait = keeps3D, began = CACurrentMediaTime()
+        if model.goesOnUnseen(), world != nil {
+            let wait = keeps3D
             leaving?.cancel()
             leaving = Task { [weak self] in
-                guard (try? await Task.sleep(for: .seconds(wait))) != nil, let self, !isClosed, model.isBehind else { return }
-                // (iOS had stopped the app meanwhile, and lets it go on because somebody opens it: they are to see the map as it was)
-                if CACurrentMediaTime() - began < wait + 5 { leaves3D() }
+                while true {
+                    let began = CACurrentMediaTime()
+                    guard (try? await Task.sleep(for: .seconds(wait))) != nil, let self, !isClosed, model.isBehind, world != nil else { return }
+                    // (iOS had stopped the app meanwhile, and lets it go on: maybe because somebody opens it, and they are to see the map as it was. If nobody does, once more)
+                    if CACurrentMediaTime() - began < wait + lates { return leaves3D() }
+                }
             }
         }
         tellAhead()
@@ -1143,6 +1149,8 @@ final class MapHost: NSObject {
         leaving = nil
         let was = model.isBehind
         (model.isBehind, isInFront) = (false, true)
+    /// Seconds later than that: the app had been stopped.
+    var lates = 5.0
         hideOrShow()
         refreshTheme(comingBack: true)
         if isReady, isLeftOff {
