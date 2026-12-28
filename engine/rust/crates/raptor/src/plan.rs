@@ -1,8 +1,7 @@
 //! Range RAPTOR journey search with per-round labels and query-anchored paged scratch.
 
 use crate::{
-    Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, ENT_BITS, MAX_DAY, MAX_EARLY, MAX_RIDES,
-    MAX_VIA,
+    Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, ENT_BITS, MAX_DAY, MAX_RIDES, MAX_VIA,
 };
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
@@ -1462,7 +1461,7 @@ impl<'a> Engine<'a> {
                 let mut left = match &curs[j + 1] {
                     // Live rides can change order again. Keep the existing cursor
                     // scanning and finish the incoming ride from its original boarding.
-                    Some(o) if c.live.is_some() || o.live.is_some() => {
+                    Some(o) if c.day != o.day || c.live.is_some() || o.live.is_some() => {
                         c.lay = self.passed(c.lay, s);
                         self.ride::<L>(k, &mut c, i);
                         continue;
@@ -1549,7 +1548,8 @@ impl<'a> Engine<'a> {
                             break;
                         };
                         let (lo_t, hi_t) = if has_live {
-                            let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, MAX_EARLY));
+                            let (back, ahead) =
+                                self.stop_back(d, s).map_or((0, 0), |b| (b, self.bounds[d].early_departure(s)));
                             (ready.saturating_sub(back), bound.saturating_add(ahead))
                         } else {
                             (ready, bound)

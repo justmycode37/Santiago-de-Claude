@@ -1651,6 +1651,7 @@ fn delay_index_and_very_late_train() {
     let (tt, sparse) = (w.tt(), (1..=10).map(|i| QD + i).collect::<Vec<_>>());
     let pat = |id: usize| tt.trips[w.t(id) as usize].pattern;
     let mut live = TestLive::delayed(QD, w.t(ts[0]), 5, 3, 700);
+    live.map.get_mut(&(QD, w.t(ts[0]))).unwrap().set_dep_delay(1, -540);
     live.delay(QD, w.t(ts[1]), 5, 0, 60);
     for &date in &sparse {
         live.delay(date, w.t(ts[2]), 5, 0, 30);
@@ -1658,6 +1659,7 @@ fn delay_index_and_very_late_train() {
     live.index(tt);
     let bd = live.delay_bounds(QD);
     assert_eq!((bd.stop(a), bd.stop(x), bd.stop(c), bd.stop(d)), (Some(60), Some(700), Some(60), Some(700)));
+    assert_eq!((bd.early_departure(a), bd.early_departure(x), bd.early_departure(c)), (0, 540, 0));
     assert_eq!((bd.pattern(pat(ts[0])), bd.pattern(pat(bs[0]))), (Some(700), None));
     assert_eq!(
         sparse.iter().filter(|&&date| !live.delay_bounds(date).pattern.is_empty()).count(),
