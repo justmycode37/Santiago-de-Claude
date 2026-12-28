@@ -1,5 +1,7 @@
 package app.omniroute.santiago.kante
 
+import android.app.Activity
+import android.content.Intent
 import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -57,13 +59,20 @@ class EngineAnswersTest {
 
     /** Memory of this process alone (kB): without what is only mapped from files. */
     private fun ownKb() =
-        File("/proc/self/status").readLines().first { it.startsWith("RssAnon") }.filter(Char::isDigit).toInt()
+        status("RssAnon").filter(Char::isDigit).toInt()
+
+    private fun status(what: String) = File("/proc/self/status").readLines().first { it.startsWith(what) }
 
     @Test
     fun asTheServerSays() = runBlocking {
         val url = InstrumentationRegistry.getArguments().getString("engine")
         assumeNotNull(url)
         val app = run.targetContext
+        // (in front, as when somebody asks: else the phone gives it only its slow cores)
+        val window =
+            run.startActivitySync(
+                Intent(app, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         val questions = File(app.filesDir, "engine-questions").readLines().filter(String::isNotBlank)
         val atStart = ownKb()
         val most = AtomicInteger()
@@ -82,6 +91,7 @@ class EngineAnswersTest {
         val out = File(app.filesDir, "engine-answers.gz")
         GZIPOutputStream(out.outputStream()).bufferedWriter().use { to ->
             to.write("start $atStart open ${ownKb()}\n")
+            to.write("cores ${status("Cpus_allowed_list").substringAfter(':').trim()}: of these\n")
             for (line in questions) {
                 val (method, hex) = line.split(' ')
                 val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -126,5 +136,6 @@ class EngineAnswersTest {
         }
         isOver.set(true)
         watch.join()
+        window.finish()
     }
 }
