@@ -6,6 +6,10 @@ import Testing
 
 /// The engine in the app, with a made-up session and a made-up server. (What the real session decides is tested where it is: engine/rust/crates/client.)
 struct LocalEngineTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     /// A session that answers "<method> <files it has>", once it has what it wants. Used on the engine's own thread alone.
     private nonisolated final class Session: EngineSession {
         private struct Question { var id: UInt64, method: String, alone: Bool, gets = 0, isWithout = false }
@@ -290,26 +294,17 @@ struct LocalEngineTests {
         _ sides: EngineSides,
         _ method: String,
         _ request: Data,
-        isServers: Bool,
         _ server: Server
     ) async throws -> Data {
         try await sides.answer(
             method,
             request,
-            isServers: isServers,
             read: { if $0 == Data("bad".utf8) { throw URLError(.cannotDecodeRawData) }; return $0 },
             there: server.answer
         ).0
     }
-    private static func says(
-        _ sides: EngineSides,
-        _ method: String,
-        isServers: Bool = false,
-        _ server: Server
-    ) async throws
-        -> String
-    {
-        text(try await answer(sides, method, Data(), isServers: isServers, server))
+    private static func says(_ sides: EngineSides, _ method: String, _ server: Server) async throws -> String {
+        text(try await answer(sides, method, Data(), server))
     }
     private static func text(_ d: Data) -> String {
         String(decoding: d, as: UTF8.self)
@@ -318,16 +313,20 @@ struct LocalEngineTests {
     @Test func bothAreAskedAtOnceAndTheFirstAnswerCounts() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         server.ms.withLock { $0 = 60000 }
+        let start = ContinuousClock.now
         #expect(try await Self.says(sides, "Plan", server) == "Plan  live")
+        #expect(ContinuousClock.now - start >= .milliseconds(343))
         #expect(server.times == 1 && !sides.isAlone)
         // The server: the app stops.
         w.change { ($0.wants, $0.slowMs) = (["ground/1"], 60000) }
-        server.ms.withLock { $0 = 50 }
+        server.ms.withLock { $0 = 800 }
         #expect(try await Self.says(sides, "Plan", server) == "server")
         await Self.until { w.now.calledOff == 1 }
-        // What is the server's.
+        // A fast plan finishes before the app is asked.
         w.change { ($0.wants, $0.asked) = ([], []) }
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "server")
+        server.ms.withLock { $0 = 50 }
+        #expect(try await Self.says(sides, "Plan", server) == "server")
+        #expect(try await Self.says(sides, "Search", server) == "server")
         #expect(try await Self.says(sides, "Vehicles", server) == "server")
         #expect(w.now.asked.isEmpty)
     }
@@ -366,7 +365,7 @@ struct LocalEngineTests {
             #expect(server.times == times)
         }
         server.isOff.withLock { $0 = false }
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "server")
+        #expect(try await Self.says(sides, "Search", server) == "server")
         #expect(!sides.isAlone)
     }
 
@@ -383,11 +382,11 @@ struct LocalEngineTests {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         server.ms.withLock { $0 = 5000 }
         let start = ContinuousClock.now
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "Search  live")
+        #expect(try await Self.says(sides, "Search", server) == "Search  live")
         #expect(ContinuousClock.now - start < .seconds(1.4)) // (as long as the list of results waits)
         // A search has no delays to lack.
         w.change { $0.hasLive = false }
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "Search ")
+        #expect(try await Self.says(sides, "Search", server) == "Search ")
         #expect(!sides.isAlone)
     }
 
@@ -396,15 +395,16 @@ struct LocalEngineTests {
         w.change { ($0.isOff, $0.wants) = (true, ["search/1"]) }
         server.ms.withLock { $0 = 2500 }
         #expect(try await Self.says(sides, "Reverse", server) == "server")
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "server")
+        #expect(try await Self.says(sides, "Search", server) == "server")
         #expect(!sides.isAlone)
     }
 
     @Test func anAnswerThatCannotBeReadIsNone() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         w.change { $0.replies = ["Plan": .done(Data("bad".utf8), isLive: true)] }
-        server.ms.withLock { $0 = 200 }
+        server.ms.withLock { $0 = 800 }
         #expect(try await Self.says(sides, "Plan", server) == "server")
+        #expect(w.now.asked == ["Plan"])
     }
 
     @Test func aServerThatWasAwayIsAskedSecondSoonEnoughForWhoeverWaits() async throws {
@@ -452,12 +452,12 @@ struct LocalEngineTests {
         var told = sides.aloneBegan.makeAsyncIterator()
         #expect(await told.next() != nil)
         // It is not asked for a while, but as soon as the phone is online again.
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "Search ")
+        #expect(try await Self.says(sides, "Search", server) == "Search ")
         #expect(server.times == 1)
         w.change { ($0.isOff, $0.t) = (false, $0.t + 20) }
         server.isOff.withLock { $0 = false }
         sides.wake()
-        #expect(try await Self.says(sides, "Search", isServers: true, server) == "server")
+        #expect(try await Self.says(sides, "Search", server) == "server")
         #expect(!sides.isAlone)
         // Where only live data counts, the server is asked all the same.
         server.isOff.withLock { $0 = true }
@@ -468,18 +468,17 @@ struct LocalEngineTests {
         let live = try await sides.answer(
             "GetTrip",
             Data(),
-            isServers: false,
             isLiveOnly: true,
             read: { $0 },
             there: server.answer
         )
         #expect(Self.text(live.0) == "server" && !live.isTimetable)
         // Nothing else can answer then: it is waited for as long as without the engine.
+        w.change { $0.replies = ["GetTrip": Self.done("GetTrip ")] }
         server.ms.withLock { $0 = 4000 }
         let late = try await sides.answer(
             "GetTrip",
             Data(),
-            isServers: false,
             isLiveOnly: true,
             read: { $0 },
             there: server.answer
@@ -493,7 +492,6 @@ struct LocalEngineTests {
             sides,
             "Plan",
             Data(),
-            isServers: false,
             server
         ) }
         #expect(gone?.reason == .down)
