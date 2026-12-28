@@ -52,6 +52,15 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual([picked.from.title, "\(picked.at)"], ["Home", "\(t.journey.dep)"], "a start picked is told")
     }
 
+    /// Also one that was to arrive by a time: a link says when one sets out.
+    func testOneOnFootIsSharedAsItLeaves() {
+        let foot = Fx.journey("w", [Fx.walk(.direct, dep: Fx.at(5), arr: Fx.at(20))]), t = timeline(foot)
+        let all = t.forAll(t.shown(from: me, to: home, arriveBy: true))
+        XCTAssertEqual([all.at, all.rides.count], [Int(Fx.at(5)), 0])
+        XCTAssertFalse(all.arriveBy)
+        XCTAssertEqual(all.from.title, "Shared start")
+    }
+
     /// From on board it is looked for early enough to walk to the platform of the stop passed last.
     func testAJourneyFromOnBoardIsFoundAgain() {
         var leg = Fx.ride(

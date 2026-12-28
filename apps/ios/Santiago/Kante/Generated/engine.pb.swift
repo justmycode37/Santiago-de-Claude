@@ -4441,11 +4441,22 @@ public nonisolated struct Kante_V1_WantedChange: Sendable {
   /// Clears the value of `depNow`. Subsequent reads from it will return its default value.
   public mutating func clearDepNow() {self._depNow = nil}
 
+  /// It is of another line by now, at the same minute.
+  public var lineNow: String {
+    get {_lineNow ?? String()}
+    set {_lineNow = newValue}
+  }
+  /// Returns true if `lineNow` has been explicitly set.
+  public var hasLineNow: Bool {self._lineNow != nil}
+  /// Clears the value of `lineNow`. Subsequent reads from it will return its default value.
+  public mutating func clearLineNow() {self._lineNow = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _depNow: UInt32? = nil
+  fileprivate var _lineNow: String? = nil
 }
 
 /// A journey, as far as choosing among it and those of the next page needs it.
@@ -10466,7 +10477,7 @@ nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._Mes
 
 nonisolated extension Kante_V1_WantedChange: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".WantedChange"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}stop\0\u{1}dep\0\u{3}dep_now\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}stop\0\u{1}dep\0\u{3}dep_now\0\u{3}line_now\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10477,6 +10488,7 @@ nonisolated extension Kante_V1_WantedChange: SwiftProtobuf.Message, SwiftProtobu
       case 1: try { try decoder.decodeSingularStringField(value: &self.stop) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self.dep) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self._depNow) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._lineNow) }()
       default: break
       }
     }
@@ -10496,6 +10508,9 @@ nonisolated extension Kante_V1_WantedChange: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._depNow {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 3)
     } }()
+    try { if let v = self._lineNow {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10503,6 +10518,7 @@ nonisolated extension Kante_V1_WantedChange: SwiftProtobuf.Message, SwiftProtobu
     if lhs.stop != rhs.stop {return false}
     if lhs.dep != rhs.dep {return false}
     if lhs._depNow != rhs._depNow {return false}
+    if lhs._lineNow != rhs._lineNow {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

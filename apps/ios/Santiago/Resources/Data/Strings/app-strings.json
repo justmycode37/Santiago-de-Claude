@@ -2044,6 +2044,7 @@
 {"key":"The %@ at %@ from %@ leaves from Platform %@, not %@."},
 {"key":"The %@ at %@ from %@ no longer stops at %@. Open the app for another way."},
 {"key":"The %@ at %@ from %@ stops at %@ after all."},
+{"key":"The %@ from %@ is now line %@"},
 {"key":"The %@ from %@ no longer runs."},
 {"key":"The 3D station view offers a walk-through from your eye level."},
 {"key":"The 3D view could not be shown"},

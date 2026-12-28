@@ -130,9 +130,10 @@ nonisolated extension SharedJourney {
         static func changed(_ changes: [Kante_V1_WantedChange]) -> String? {
             changes.isEmpty ? nil : changes.map { c in
                 let was = SwissTime.clock(c.dep)
-                return c.hasDepNow
-                    ? String(localized: "Now leaves \(c.stop) at \(SwissTime.clock(c.depNow)) instead of \(was)")
-                    : String(localized: "The \(was) from \(c.stop) no longer runs.")
+                if !c.hasDepNow { return String(localized: "The \(was) from \(c.stop) no longer runs.") }
+                return c.hasLineNow
+                    ? String(localized: "The \(was) from \(c.stop) is now line \(c.lineNow)")
+                    : String(localized: "Now leaves \(c.stop) at \(SwissTime.clock(c.depNow)) instead of \(was)")
             }.joined(separator: "\n")
         }
     }

@@ -156,13 +156,15 @@ final class SharedJourneyTests: XCTestCase {
 
     func testWhatHasChangedIsTold() {
         let gone = Kante_V1_WantedChange.with { ($0.stop, $0.dep) = ("Olten", Fx.at(125)) }
-        var moved = gone
+        var moved = gone, other = gone
         moved.depNow = Fx.at(127)
+        (other.depNow, other.lineNow) = (other.dep, "7")
         XCTAssertNil(SharedJourney.Message.changed([]))
         XCTAssertEqual(
             SharedJourney.Message.changed([gone, moved]),
             "The 14:05 from Olten no longer runs.\nNow leaves Olten at 14:07 instead of 14:05"
         )
+        XCTAssertEqual(SharedJourney.Message.changed([other]), "The 14:05 from Olten is now line 7")
     }
 
     func testWhatIsNoJourney() {

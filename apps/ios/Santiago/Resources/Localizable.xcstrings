@@ -31712,7 +31712,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Part désormais de %@ à %@ au lieu de %@"
+            "value": "Part maintenant de %@ à %@ au lieu de %@"
           }
         },
         "it": {
@@ -46822,12 +46822,34 @@
         }
       }
     },
+    "The %@ from %@ is now line %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Abfahrt um %@ ab %@ ist jetzt Linie %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le départ de %@ à %@ est maintenant la ligne %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La partenza delle %@ da %@ è ora la linea %@"
+          }
+        }
+      }
+    },
     "The %@ from %@ no longer runs.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Fahrt um %@ ab %@ gibt es nicht mehr."
+            "value": "Die Abfahrt um %@ ab %@ gibt es nicht mehr."
           }
         },
         "fr": {
@@ -46839,7 +46861,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La corsa delle %@ da %@ non c’è più."
+            "value": "La partenza delle %@ da %@ non c’è più."
           }
         }
       }
@@ -49252,19 +49274,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser ältere Link sagt nicht, welche Züge es waren. Diese fahren um seine Zeit."
+            "value": "Dieser ältere Link sagt nicht, welche Züge gemeint sind. Diese fahren etwa zu seiner Zeit."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce lien plus ancien ne dit pas quels trains prendre. Ceux-ci partent vers la même heure."
+            "value": "Cet ancien lien ne dit pas quels trains. Voici ceux qui partent vers son heure."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo link meno recente non dice quali treni prendere. Questi partono intorno al suo orario."
+            "value": "Questo vecchio link non dice quali treni. Ecco quelli che partono intorno alla sua ora."
           }
         }
       }
