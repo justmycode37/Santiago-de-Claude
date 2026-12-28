@@ -30,8 +30,8 @@ enum EngineScenes {
             let here = await engine.ask("Plan", data, alone: true), hereMs = ms(since: t)
             t = .now
             let there = try? await server.plan(r), thereMs = ms(since: t)
-            var said = "\(here)"
-            if case .done(let d) = here, let p = try? Kante_V1_PlanResponse(serializedBytes: d) {
+            var said = "no answer"
+            if case .done(let d, _) = here, let p = try? Kante_V1_PlanResponse(serializedBytes: d) {
                 let mine = EngineLevels.put(right: p) { EngineLevels.put(&$0) }
                 said = "\(p.journeys.count) journeys, " + (there.map { $0.journeys == mine.journeys ? "the same" : "ANOTHER ANSWER: \(mine.journeys.map { "\($0.dep)-\($0.arr)" }) \($0.journeys.map { "\($0.dep)-\($0.arr)" })" } ?? "no server")
             }
