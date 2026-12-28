@@ -1,0 +1,251 @@
+//! One decision per event. The caller retains the two answers and any errors.
+//! No request bytes, locations or identifiers cross this boundary.
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Question {
+    method: String,
+    #[serde(default)]
+    vias: usize,
+    #[serde(default)]
+    live_only: bool,
+    ready: bool,
+    away_for_ms: Option<i64>,
+    event: Event,
+    #[serde(default)]
+    state: State,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Event {
+    Start,
+    Timer,
+    Server,
+    Down,
+    Busy,
+    Rejected,
+    Live,
+    Timetable,
+    Miss,
+    Unavailable,
+    Refused,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct State {
+    server: Server,
+    local: Local,
+    late: bool,
+}
+
+#[derive(Default, PartialEq, Deserialize, Serialize)]
+enum Server {
+    #[default]
+    Idle,
+    Running,
+    Down,
+    Busy,
+    Rejected,
+}
+
+#[derive(Default, PartialEq, Deserialize, Serialize)]
+enum Local {
+    #[default]
+    Idle,
+    Delayed,
+    Live,
+    Either,
+    Spent,
+    Refused,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Decision {
+    state: State,
+    server: bool,
+    within_ms: Option<u32>,
+    timetable: bool,
+    after_ms: Option<u32>,
+    online: Option<bool>,
+    finish: Option<&'static str>,
+    alone: bool,
+}
+
+// In 30 races on the phone the server won every plan, 90% within 343 ms.
+// Let it answer before starting a second plan and loading the walking graph.
+const HEAD_START: u32 = 343;
+
+impl Decision {
+    fn ask_server(&mut self) {
+        self.server = true;
+        self.state.server = Server::Running;
+    }
+
+    fn ask_local(&mut self, timetable: bool, within: u32) {
+        self.state.local = if timetable { Local::Either } else { Local::Live };
+        self.timetable = timetable;
+        self.within_ms = Some(within);
+    }
+
+    fn finish(mut self, answer: &'static str) -> Self {
+        self.finish = Some(answer);
+        self
+    }
+}
+
+impl Question {
+    pub(super) fn next(self) -> Decision {
+        let mut d = Decision { state: self.state, ..Decision::default() };
+        let method = self.method.as_str();
+        let late = match method {
+            "Plan" => match self.vias {
+                0 => 7000,
+                1 => 12_000,
+                _ => 22_000,
+            },
+            "PlanWalk" | "Reach" | "Departures" | "GetTrip" | "Refresh" => 3500,
+            "Reverse" => 1200,
+            "Search" => 700,
+            _ => return d.finish("direct"),
+        };
+        let away = self.away_for_ms.is_some_and(|ms| ms < 30_000);
+        // The server knows more search terms. Several waypoints cost many plans.
+        let preferred = method == "Search" || (method == "Plan" && self.vias > 0);
+        match self.event {
+            Event::Start => {
+                if self.ready && away && !self.live_only {
+                    d.ask_local(true, 60_000);
+                    d.after_ms = Some(late / 2);
+                } else {
+                    d.ask_server();
+                    d.after_ms = Some(late);
+                    if self.ready && !preferred {
+                        if method == "Plan" {
+                            d.state.local = Local::Delayed;
+                            d.after_ms = Some(HEAD_START);
+                        } else {
+                            d.ask_local(false, late + 1000);
+                        }
+                    }
+                }
+                return d;
+            }
+            Event::Timer if d.state.local == Local::Delayed && d.state.server == Server::Running => {
+                d.after_ms = Some(late - HEAD_START);
+                d.state.local = Local::Idle;
+                if self.ready {
+                    d.ask_local(false, late - HEAD_START + 1000);
+                }
+                return d;
+            }
+            Event::Timer => d.state.late = true,
+            Event::Server => {
+                d.online = Some(true);
+                return d.finish("server");
+            }
+            Event::Live => return d.finish("local"),
+            Event::Timetable if !self.live_only => {
+                d.alone = method != "Search" || away;
+                return d.finish("local");
+            }
+            Event::Timetable | Event::Unavailable => d.state.local = Local::Spent,
+            Event::Miss => {
+                d.state.local = if d.state.local == Local::Either { Local::Spent } else { Local::Idle };
+            }
+            Event::Refused => d.state.local = Local::Refused,
+            Event::Rejected => d.state.server = Server::Rejected,
+            Event::Busy => d.state.server = Server::Busy,
+            Event::Down => {
+                d.online = Some(false);
+                d.state.server = Server::Down;
+            }
+        }
+
+        let working = matches!(d.state.local, Local::Live | Local::Either);
+        if d.state.server == Server::Idle && (d.state.late || !working) {
+            d.ask_server();
+        }
+        if working || (d.state.server == Server::Running && !d.state.late) {
+            return d;
+        }
+        if d.state.server == Server::Rejected {
+            return d.finish("failure");
+        }
+        if self.ready && !self.live_only && matches!(d.state.local, Local::Idle | Local::Delayed) {
+            if !preferred && d.state.server == Server::Running {
+                d.online = Some(false);
+            }
+            d.ask_local(true, 60_000);
+        } else if d.state.server != Server::Running {
+            let refused = d.state.local == Local::Refused;
+            return d.finish(if refused { "refusal" } else { "failure" });
+        }
+        d
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    fn race(mut q: Value) -> impl FnMut(&str) -> Value {
+        move |event| {
+            q["event"] = json!(event);
+            let response: Value = serde_json::from_str(&crate::answer(&json!({"sides": q}).to_string())).unwrap();
+            assert!(response["wrong"].is_null(), "{response}");
+            let d = response["is"].clone();
+            q["state"] = d["state"].clone();
+            d
+        }
+    }
+
+    #[test]
+    fn a_fast_plan_spares_the_device_but_a_slow_one_gets_help() {
+        let mut ask = race(json!({"method":"Plan","ready":true}));
+        let start = ask("start");
+        assert_eq!(start["server"], true);
+        assert_eq!(start["afterMs"], 343);
+        assert!(start["withinMs"].is_null());
+        let next = ask("timer");
+        assert_eq!(next["timetable"], false);
+        assert!(next["withinMs"].is_number());
+        assert_eq!(next["afterMs"], 7000 - 343);
+        assert_eq!(ask("live")["finish"], "local");
+    }
+
+    #[test]
+    fn no_timetable_replaces_a_known_delay_even_after_a_failure() {
+        let mut ask = race(json!({"method":"GetTrip","ready":true,"liveOnly":true,"awayForMs":1}));
+        assert_eq!(ask("start")["server"], true);
+        assert!(ask("timer")["withinMs"].is_null());
+        assert!(ask("timetable")["finish"].is_null());
+        assert_eq!(ask("down")["finish"], "failure");
+    }
+
+    #[test]
+    fn busy_is_not_offline_and_a_local_refusal_is_more_useful_than_no_connection() {
+        let mut ask = race(json!({"method":"Departures","ready":true}));
+        let start = ask("start");
+        assert!(start["withinMs"].is_number());
+        let busy = ask("busy");
+        assert_ne!(busy["online"], false);
+        assert!(busy["finish"].is_null());
+        let again = ask("miss");
+        assert_eq!(again["timetable"], true);
+        assert_ne!(again["online"], false);
+        assert_eq!(ask("refused")["finish"], "refusal");
+    }
+
+    #[test]
+    fn slow_search_does_not_put_the_app_offline() {
+        let mut ask = race(json!({"method":"Search","ready":true}));
+        assert!(ask("start")["withinMs"].is_null());
+        let next = ask("timer");
+        assert_eq!(next["timetable"], true);
+        assert!(next["online"].is_null());
+        assert_eq!(ask("timetable")["alone"], false);
+    }
+}
