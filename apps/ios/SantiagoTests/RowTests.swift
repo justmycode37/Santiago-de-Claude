@@ -201,11 +201,13 @@ final class RowTests: XCTestCase {
 
     /// Lines on two rows: the delay stands under them, not between the arrow and the line after it.
     func testTheDelayStandsUnderLinesOnTwoRows() {
-        let text = "IC 8 → IR 17", alone = size(Text(verbatim: text)).width
-        let one = size(RiddenLines(text: text, late: 3)), two = size(RiddenLines(text: text, late: 3), width: alone - 8)
-        XCTAssertGreaterThan(one.width, alone + 20)
-        XCTAssertLessThan(one.height, 30)
-        XCTAssertGreaterThan(two.height, one.height * 2.8, "two rows of lines, and the delay")
+        let text = "Bus 107 → Bus 108", alone = size(Text(verbatim: text)).width, delay = size(DelayText(minutes: 3))
+        XCTAssertGreaterThan(size(RiddenLines(text: text, late: 3)).width, alone + delay.width, "one row has room")
+        for width in [alone + 8, alone - 8] {
+            let lines = size(PartsText(text).fixedSize(horizontal: false, vertical: true), width: width).height
+            let all = size(RiddenLines(text: text, late: 3), width: width).height
+            XCTAssertEqual(all, lines + 3 + delay.height, accuracy: 1, "\(width)")
+        }
     }
 
     /// The ground of a platform's sign is never narrower than what stands on it, and beside the minutes a long one gets smaller until both have room in the small widget.
