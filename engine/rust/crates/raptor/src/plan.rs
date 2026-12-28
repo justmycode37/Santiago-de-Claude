@@ -322,6 +322,7 @@ fn lv(layer: u8, vstart: bool) -> u8 {
 
 #[derive(Clone, Copy)]
 struct Seed {
+    // Origin departure in a window search, earliest boarding time for a single search.
     tau: Secs,
     trip: TripIdx,
     pos: u16,
@@ -1214,15 +1215,15 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn leave(&mut self, k: usize, c: &mut Cur<'a>, stops: &[StopIdx], i: usize) {
-        if self.rt.trip_has_cont(c.trip) {
+    fn leave<const N: usize>(&mut self, k: usize, c: &mut Cur<'a>, stops: &[StopIdx], i: usize) {
+        if N > 1 && self.rt.trip_has_cont(c.trip) {
             for (p, &s) in stops.iter().enumerate().skip(i) {
                 if !c.skipped(p) {
                     c.lay = self.passed(c.lay, s);
                 }
             }
         }
-        self.follow::<L>(k, c);
+        self.follow::<N>(k, c);
     }
 
     // Even a slower trip can be the only one that continues beyond the pattern.
@@ -1239,30 +1240,31 @@ impl<'a> Engine<'a> {
 
     /// A trip already boarded upstream is still a useful comparison at a
     /// marked stop, but its departure there is no upper bound on a faster ride.
-    fn alternatives(
-        &self,
+    fn ride_alternatives<const N: usize>(
+        &mut self,
+        k: usize,
         h: &PatDays,
         p: PatternIdx,
         i: usize,
         first: &Cur<'a>,
         ready: std::ops::Range<Secs>,
-    ) -> Vec<Cur<'a>> {
-        let mut out = Vec::new();
+    ) {
+        if ready.start >= ready.end.min(self.target_best[k]) {
+            return;
+        }
         let pat = &self.patterns[p as usize];
         let rest = i + 1..pat.n_stops as usize;
         let through = self.has_continuations(p);
         let last = rest.end - 1;
         // A transfer ride stops at a walkable pickup. In a window search the
         // departure there may be too late to have been seeded from the origin.
-        let ride_end = |c: &Cur<'_>| {
-            if self.q.window > 0 && first.lay == 0 {
+        let ride_end = |e: &Self, c: &Cur<'_>| {
+            if e.q.window > 0 && first.lay == 0 {
                 for j in i + 1..last {
                     let pos = pat.stops_off as usize + j;
-                    let s = self.pattern_stops[pos];
-                    let sf = self.s.sflags.get(s);
-                    if sf & F_ACCESS != 0
-                        && self.walkable(self.s.stop_slot.get(s), self.pattern_flags[pos], c, j, rest.end)
-                    {
+                    let s = e.pattern_stops[pos];
+                    let sf = e.s.sflags.get(s);
+                    if sf & F_ACCESS != 0 && e.walkable(e.s.stop_slot.get(s), e.pattern_flags[pos], c, j, rest.end) {
                         return j;
                     }
                     if sf & F_PASS != 0 && !c.skipped(j) {
@@ -1272,7 +1274,7 @@ impl<'a> Engine<'a> {
             }
             last
         };
-        let first_end = ride_end(first);
+        let first_end = ride_end(self, first);
         let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
         // A trip cannot arrive before boarding, so only a complete ride
         // bounds alternative departures by its final arrival.
@@ -1283,18 +1285,22 @@ impl<'a> Engine<'a> {
             let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, self.bounds[d].early(p)));
             let lo = sub_shift(ready.start.saturating_sub(back), shift);
             let before = if through { ready.end } else { ready.end.min(limit) };
-            if h.max < lo || h.min + shift - early >= before {
+            if h.max < lo || h.min + shift - early >= before.min(self.target_best[k]) {
                 continue;
             }
             let col = self.days.column(self.tt, h, d, i);
-            let start =
-                if day == first.day && i == first.pos as usize { first.slot as usize } else { col.first_at(lo) };
+            let start = if day == first.day && i == first.pos as usize && first.slot != NONE {
+                first.slot as usize
+            } else {
+                col.first_at(lo)
+            };
             let mut reference = *first;
             let mut end = first_end;
             let mut scheduled = false;
             for j in start..col.trips.len() {
                 let earliest_dep = col.at(j) + shift - early;
-                if earliest_dep >= before {
+                let cutoff = before.min(self.target_best[k]);
+                if earliest_dep >= cutoff {
                     break;
                 }
                 let trip = col.trips[j];
@@ -1314,47 +1320,36 @@ impl<'a> Engine<'a> {
                     }
                 }
                 let mut c = self.inst(trip, day, i as u16);
-                if scheduled && c.live.is_none() && !continues {
+                let dominated = earliest_dep >= limit || (scheduled && c.live.is_none());
+                if dominated && !continues {
                     continue;
                 }
-                if c.skipped(i) || !ready.contains(&c.dep(self.times, i)) {
+                if c.skipped(i) || !(ready.start..cutoff).contains(&c.dep(self.times, i)) {
                     continue;
                 }
-                let improves = continues
-                    || rest.clone().any(|k| {
-                        !c.skipped(k)
-                            && (k > end || reference.skipped(k) || c.arr(self.times, k) < reference.arr(self.times, k))
+                let improves = !dominated
+                    && rest.clone().any(|j| {
+                        !c.skipped(j)
+                            && (j > end || reference.skipped(j) || c.arr(self.times, j) < reference.arr(self.times, j))
                     });
                 scheduled |= c.live.is_none();
+                (c.lay, c.blay, c.vstart) = (first.lay, first.lay, first.vstart);
                 if improves {
-                    if complete(&c) && ride_end(&c) == last {
+                    // A partial ride still bounds the stops it serves, even during a shared closure.
+                    reference = c;
+                    end = ride_end(self, &c);
+                    if end == last && complete(&c) {
                         limit = limit.min(c.arr(self.times, last));
-                        reference = c;
-                        end = last;
                     }
-                    (c.lay, c.blay) = (first.lay, first.lay);
-                    out.push(c);
+                    self.ride::<N>(k, &mut c, i);
+                } else if continues && c.arr(self.times, last) < self.target_best[k] {
+                    // Keep the original boarding for reconstruction, but only visit vias en route.
+                    if day < 0 {
+                        self.eve.set(true);
+                    }
+                    self.leave::<N>(k, &mut c, self.tt.pattern_stops(p), i + 1);
                 }
             }
-        }
-        out
-    }
-
-    fn ride_alternatives<const N: usize>(
-        &mut self,
-        k: usize,
-        h: &PatDays,
-        p: PatternIdx,
-        i: usize,
-        first: &Cur<'a>,
-        ready: std::ops::Range<Secs>,
-    ) {
-        let before = ready.end.min(self.target_best[k]);
-        if ready.start >= before {
-            return;
-        }
-        for mut alt in self.alternatives(h, p, i, first, ready.start..before) {
-            self.ride::<N>(k, &mut alt, i);
         }
     }
 
@@ -1481,7 +1476,7 @@ impl<'a> Engine<'a> {
                         None => continue,
                     },
                 };
-                self.leave(k, &mut left, stops, i);
+                self.leave::<L>(k, &mut left, stops, i);
             }
             if i + 1 == n || f & FLAG_NO_PICKUP != 0 {
                 continue;
@@ -1509,7 +1504,7 @@ impl<'a> Engine<'a> {
                     if let Some(mut nc) = self.earliest(h, p, i, r, upper) {
                         (nc.lay, nc.blay) = (j as u8, j as u8);
                         if let Some(mut old) = cur.take() {
-                            self.leave(k, &mut old, stops, i);
+                            self.leave::<L>(k, &mut old, stops, i);
                         }
                         count!(6);
                         if check_others {
@@ -1725,7 +1720,14 @@ impl<'a> Engine<'a> {
         if N > 1 {
             (cur.lay, cur.blay, cur.vstart) = (sd.lv >> 1, sd.lv >> 1, sd.lv & 1 != 0);
         }
+        let first = cur;
         self.ride::<N>(1, &mut cur, sd.pos as usize);
+        if self.q.window <= 0 {
+            let p = self.trips[sd.trip as usize].pattern;
+            if self.needs_alternatives(p) {
+                self.ride_alternatives::<N>(1, self.days.pat(p), p, sd.pos as usize, &first, sd.tau..INF);
+            }
+        }
     }
 
     #[inline]
@@ -1739,20 +1741,7 @@ impl<'a> Engine<'a> {
             let (i, h) = (pos as usize, self.days.pat(p));
             if window == 0 {
                 if let Some(first) = self.earliest(h, p, i, r0, INF) {
-                    let alternatives = if self.needs_alternatives(p) {
-                        self.alternatives(h, p, i, &first, r0..INF)
-                    } else {
-                        Vec::new()
-                    };
-                    for c in std::iter::once(first).chain(alternatives) {
-                        seeds.push(Seed {
-                            tau: c.dep(self.times, i) - a,
-                            trip: c.trip,
-                            pos,
-                            day: c.day,
-                            lv: lv(layer, vstart),
-                        });
-                    }
+                    seeds.push(Seed { tau: r0, trip: first.trip, pos, day: first.day, lv: lv(layer, vstart) });
                 }
             } else {
                 self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {

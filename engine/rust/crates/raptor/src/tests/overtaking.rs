@@ -117,6 +117,22 @@ fn only_the_later_trip_continues_after_both_skip_a_stop() {
 }
 
 #[test]
+fn a_slower_through_trip_keeps_its_boarding_and_passes_the_via() {
+    let mut b = Builder::new();
+    let [o, a, v, y, z] = b.stops(["O", "A", "V", "Y", "Z"]);
+    let line = b.line("1", Mode::Bus);
+    let feeder = b.trip_at(line, &[o, a], &[hm(7, 40), hm(7, 50)]);
+    let p = b.pattern(line, &[a, v, y]);
+    let ids = b.every(p, hm(8, 0), 600, 2, &[0, 300, 600]);
+    let child = b.trip_at(line, &[y, z], &[hm(8, 21), hm(8, 30)]);
+    b.cont(ids[1], child, NONE);
+    let w = World::new(b);
+    let js = w.q(hm(7, 40), o, z).via(&[stop_via(&[v], 0)]).max_tr(1).run();
+    assert_eq!(dat(&js), [(hm(7, 40), hm(8, 30), 1)]);
+    assert_eq!(rides0(&js), [(w.t(feeder), 0, 1), (w.t(ids[1]), 0, 2), (w.t(child), 0, 1)]);
+}
+
+#[test]
 fn an_early_arrival_can_exceed_the_departure_slack() {
     let w = net(2, &[(Mode::Bus, &[0, 1], &[hm(8, 0), hm(8, 20)]), (Mode::Bus, &[0, 1], &[hm(8, 6), hm(8, 26)])]);
     let mut early = TripLive::with_stops(2);
@@ -129,17 +145,40 @@ fn an_early_arrival_can_exceed_the_departure_slack() {
 #[cfg(feature = "stats")]
 #[test]
 fn a_punctual_second_trip_dominates_the_rest() {
+    assert_eq!(ride_steps(false, false), 2 * 60);
+    assert_eq!(ride_steps(true, false), 2 * 60);
+}
+
+#[cfg(feature = "stats")]
+#[test]
+fn dominated_trips_only_need_their_continuations() {
+    assert!(ride_steps(false, true) <= 2 * 60 + 1);
+}
+
+#[cfg(feature = "stats")]
+fn ride_steps(closure: bool, through: bool) -> u64 {
     let mut b = Builder::new();
     let stops: Vec<_> = (0..61).map(|i| b.stop(&i.to_string())).collect();
     let line = b.line("1", Mode::Bus);
     let p = b.pattern(line, &stops);
     let ids = b.every(p, hm(8, 0), 60, 120, &(0..=60).map(|i| i * 60).collect::<Vec<_>>());
+    if through {
+        let z = b.stop("Z");
+        let onward = b.pattern(line, &[60, z]);
+        for (&id, child) in ids.iter().zip(b.every(onward, hm(9, 1), 60, 120, &[0, 60])) {
+            b.cont(id, child, NONE);
+        }
+    }
     let w = World::new(b);
     let mut live = TestLive::delayed(QD, w.t(ids[0]), stops.len(), 1, 7200);
+    if closure {
+        for id in ids {
+            live.skip(QD, w.t(id), stops.len(), 30).skip(QD + 1, w.t(id), stops.len(), 30);
+        }
+    }
     live.index(w.tt());
     stats::take();
     let js = w.q(hm(8, 0), 0, 60).max_tr(0).live(&live).run();
     assert_eq!(arrs(&js), [hm(9, 1)]);
-    let steps = stats::take().into_iter().find(|x| x.0 == "ride_steps").unwrap().1;
-    assert_eq!(steps, 2 * 60);
+    stats::take().into_iter().find(|x| x.0 == "ride_steps").unwrap().1
 }
