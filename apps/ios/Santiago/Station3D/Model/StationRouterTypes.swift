@@ -113,6 +113,7 @@ nonisolated extension StationRouter {
         var closed: [ClosureInfo] = []
         var incomplete = false
         var throughClosed = false
+        var blocked = false
         var fromAssumed: Assumed?
         var toAssumed: Assumed?
         var notice: String?

@@ -162,6 +162,7 @@ internal object RouterRoute {
             closed = r.closures,
             incomplete = incomplete,
             throughClosed = r.through,
+            blocked = r.blocked,
             fromAssumed = fromAssumed,
             toAssumed = toAssumed,
             notice = if (sentences.isEmpty()) null else sentences.joinToString(" "),

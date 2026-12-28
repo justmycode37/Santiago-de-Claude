@@ -99,6 +99,7 @@ export interface StationRouteResult {
   closed?: StationRouteClosure[];
   incomplete?: true;
   throughClosed?: true;
+  blocked?: true;
   fromAssumed?: StationRouteAssumed;
   toAssumed?: StationRouteAssumed;
   notice?: string;
@@ -401,6 +402,7 @@ type Walk = {
   relaxed: StationRouteRelaxed[];
   incomplete: boolean;
   through: boolean;
+  blocked: boolean;
 };
 type Reply = {
   expired?: boolean;
@@ -900,6 +902,7 @@ function route(
     ...(dc?.at && !incomplete ? { toAt: true } : {}),
     ...(incomplete ? { incomplete: true as const } : {}),
     ...(r.through ? { throughClosed: true as const } : {}),
+    ...(r.blocked ? { blocked: true as const } : {}),
   };
   if (!same && sc?.onPlatform) {
     const fa = (out.fromAssumed = assumed(P, sc.stop!, pts[0], segs, true));

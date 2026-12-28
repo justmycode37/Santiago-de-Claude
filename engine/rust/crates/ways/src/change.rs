@@ -43,13 +43,14 @@ impl Change {
                         && c.spare_s.is_some_and(|s| self.later_s <= s.max(0.))
                 }
             };
-        let measured = self.walk_s + self.later_s;
-        // Live calls can arrive before a new SaidChange. A departed ride is gone,
-        // and a walk that now fits cannot be missed by the previous departure.
-        let missed = self.room_s < 0.
-            || spare < 0. && self.said.as_ref().and_then(|c| c.missed_over_s).is_none_or(|limit| measured > limit);
-        let tight = self.said.as_ref().and_then(|c| c.tight_over_s).map_or(spare < 120., |limit| measured > limit);
-        let level = if !stands && missed {
+        // A live departure can precede its assessment. The distance between the two
+        // limits still gives the required margin (zero at a place), even if both moved.
+        let tight = match &self.said {
+            Some(Limits { missed_over_s: Some(last), tight_over_s: Some(limit), .. }) => spare < last - limit,
+            Some(Limits { tight_over_s: Some(limit), .. }) => self.walk_s + self.later_s > *limit,
+            _ => spare < 120.,
+        };
+        let level = if !stands && (self.room_s < 0. || spare < 0.) {
             "missed"
         } else if tight || spare < self.margin_s {
             "tight"
@@ -94,6 +95,25 @@ mod tests {
         change.room_s = 500.;
         change.said.as_mut().unwrap().missed_over_s = Some(35.);
         change.walk_s = 80.;
+        assert_eq!(change.timing().level, "ok");
+    }
+
+    #[test]
+    fn an_earlier_departure_reduces_both_limits_before_refresh() {
+        let mut change = Change {
+            room_s: 60.,
+            walk_s: 100.,
+            said: Some(Limits { spare_s: Some(200.), tight_over_s: Some(180.), missed_over_s: Some(300.) }),
+            ..Default::default()
+        };
+        assert_eq!(change.timing().level, "missed");
+        change.room_s = 150.;
+        assert_eq!(change.timing().level, "tight");
+        change.room_s = 220.;
+        assert_eq!(change.timing().level, "ok");
+        // For a stop at a place the engine sets both limits to the same value.
+        change.said.as_mut().unwrap().tight_over_s = Some(300.);
+        change.room_s = 100.;
         assert_eq!(change.timing().level, "ok");
     }
 

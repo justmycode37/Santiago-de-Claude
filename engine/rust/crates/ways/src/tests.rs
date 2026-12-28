@@ -59,10 +59,25 @@ fn date_bounds_and_sector_choice() {
     let r = g.route(&from, &node(1), &p).unwrap();
     assert_eq!(r.nodes, [0, 2, 3, 1]);
     assert_eq!(r.closures[0]["note"], "Works");
+    assert!(!r.blocked, "an open detour is usable");
     assert_eq!(g.sector_times(&from, &node(1), &p).unwrap()["best"], "B");
     p.day = "2026-02-01".into();
     assert_eq!(g.sector_times(&from, &node(1), &p).unwrap()["best"], "A");
     assert_eq!(g.route(&json!({"entrance":"north"}), &node(1), &p).unwrap().nodes, [0, 1]);
+}
+#[test]
+fn walking_up_to_a_closure_is_not_a_transfer() {
+    let g = Station::new(&json!({
+        "graph":{"nodes":[[0,0,0],[10,0,0],[20,0,0]],
+            "edges":[{"a":0,"b":1},{"a":1,"b":2,"closed":{"note":"Works"}}]},
+        "stops":[{"ref":"7","node":2}]
+    }))
+    .unwrap();
+    let p = Prefs::default();
+    let short = g.route(&node(0), &node(2), &p).unwrap();
+    assert!(short.incomplete && short.blocked);
+    let through = g.route(&node(2), &node(0), &p).unwrap();
+    assert!(through.through && through.blocked);
 }
 #[test]
 fn zurich_whole_platform_and_quay_are_different() {

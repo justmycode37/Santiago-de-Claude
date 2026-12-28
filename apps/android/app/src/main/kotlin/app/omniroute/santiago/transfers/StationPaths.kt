@@ -212,9 +212,7 @@ internal class StationPaths(
             StationRouter.route(model, query.from.inModel(model), query.to.inModel(model), query.prefs) ?: return null
         // An incomplete route can end before the actual platform, so read
         // its warning before requiring both graph endpoints to be present.
-        if (
-            route.incomplete || route.throughClosed || route.closed.any { it.what == "stop" || it.what == "entrance" }
-        ) {
+        if (route.blocked) {
             // A route notice can describe a partial path through closed
             // space. Only its closure facts apply to the engine walk kept.
             val facts =

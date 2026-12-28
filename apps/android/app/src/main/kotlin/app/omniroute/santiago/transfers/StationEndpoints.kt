@@ -211,10 +211,8 @@ private fun Station3D.Model.validSection(
         route.same ||
             route.points.size < 2 ||
             route.seconds <= 0 ||
-            route.incomplete ||
-            route.throughClosed ||
-            route.relaxed.isNotEmpty() ||
-            route.closed.any { it.what == "stop" || it.what == "entrance" }
+            route.blocked ||
+            route.relaxed.isNotEmpty()
     )
         return false
     val onTargetPlatform =

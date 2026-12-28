@@ -131,6 +131,7 @@ nonisolated extension StationRouter {
         }
         out.incomplete = incomplete
         out.throughClosed = pl.through
+        out.blocked = pl.r.blocked
         if !sentences.isEmpty { out.notice = sentences.joined(separator: " ") }
         return out
     }

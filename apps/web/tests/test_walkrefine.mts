@@ -116,6 +116,7 @@ type FakeModel = {
     steps: object[];
     fromStop: boolean;
     toStop: boolean;
+    blocked?: boolean;
     length: number;
     seconds: number;
   };
@@ -1007,6 +1008,12 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   await t1(21.5);
   await ansSpare(0, 170, ch32, -80, true);
   assert(nSt() === 3 || nAsk() === 2, '32');
+  app();
+  const partial = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' });
+  const closed = model([A, B]);
+  closed.route.blocked = true;
+  page.station[0].res(closed);
+  eq(await partial, null, 'a walk ending at a closure cannot replace the engine walk');
   app(); // mezzanine vertex levels & connectors
   const pend = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' }),
     mMz = model([A, B], true, 80, [

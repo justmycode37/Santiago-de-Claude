@@ -188,6 +188,7 @@ internal class Walked(r: JSONObject) {
     val dstCand: End? = r.getJSONObject("dstCand").end()
     val incomplete = r.getBoolean("incomplete")
     val through = r.getBoolean("through")
+    val blocked = r.getBoolean("blocked")
     val closures =
         r.getJSONArray("closures").items {
             with(getJSONObject(it)) {

@@ -58,6 +58,8 @@ pub struct Route {
     pub closures: Vec<Value>,
     pub incomplete: bool,
     pub through: bool,
+    /// Useful for drawing a warning, but cannot replace a journey's walk.
+    pub blocked: bool,
     #[serde(skip)]
     cost: f64,
 }
@@ -327,6 +329,7 @@ impl<'a> Search<'a> {
             closures: vec![],
             incomplete: false,
             through: false,
+            blocked: false,
         }
     }
     fn closest(&self, closed: &[bool]) -> Option<usize> {
@@ -377,6 +380,7 @@ impl Station {
                 closures.push(closure("entrance", &self.entrances[c.entrance.unwrap()]));
             }
         }
+        let closed_endpoint = !closures.is_empty();
         let q = Search::new(self, p, &src, &dst);
         let mut route = q.run(&[], false).pop().ok_or("not-connected")?;
         for s in &route.segs {
@@ -403,6 +407,7 @@ impl Station {
                 route.through = true;
             }
         }
+        route.blocked = closed_endpoint || route.incomplete || route.through;
         route.closures = closures;
         Ok(route)
     }

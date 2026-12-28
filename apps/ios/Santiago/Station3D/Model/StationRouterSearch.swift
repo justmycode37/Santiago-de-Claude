@@ -95,7 +95,7 @@ nonisolated extension StationRouter {
     struct Walked: Decodable {
         var length: Int, seconds: Int
         var closures: [ClosureInfo], relaxed: [Relaxed]
-        var incomplete: Bool, through: Bool
+        var incomplete: Bool, through: Bool, blocked: Bool
         var pts: [XYL]
         var segs: [Seg]
         var nodes: [Int]

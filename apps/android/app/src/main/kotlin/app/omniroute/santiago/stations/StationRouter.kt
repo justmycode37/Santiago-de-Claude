@@ -130,6 +130,7 @@ object StationRouter {
         val closed: List<ClosureInfo> = emptyList(),
         val incomplete: Boolean = false,
         val throughClosed: Boolean = false,
+        val blocked: Boolean = false,
         val fromAssumed: Assumed? = null,
         val toAssumed: Assumed? = null,
         val notice: String? = null,

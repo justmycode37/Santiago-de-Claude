@@ -173,6 +173,7 @@ async function routeStationWalk(
     } catch {
       route = null;
     }
+  if (route?.blocked) return null;
   if (!route || route.points.length < 2 || route.same) {
     if (asPlanned && st.kanteWalk) return null;
     const walks = await walkLines(st, lines, st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null);
