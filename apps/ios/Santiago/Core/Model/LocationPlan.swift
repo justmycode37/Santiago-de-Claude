@@ -51,8 +51,8 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
         if !isSettled || !needs
             .isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
-        // (as on the train of a journey: a train that stands is to send one, too)
-        if needs.contains(.vehicle) { return LocationPlan(accuracy: .tenMetres, spacing: .ride, compass: compass) }
+        // (each as it comes, also from a train that stands: how it halts and goes on tells which one it is)
+        if needs.contains(.vehicle) { return LocationPlan(accuracy: .tenMetres, compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
     }
 

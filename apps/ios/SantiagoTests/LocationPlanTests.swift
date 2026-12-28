@@ -23,9 +23,9 @@ struct LocationPlanTests {
         #expect(plan(.off, [.compass]) == LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: true))
     }
 
-    /// Which vehicle they are in is told from good fixes; one that stands sends some, too. Out of sight it is no reason to ask for any.
-    @Test func inAVehicleItIsAskedForAsOnTheTrainOfAJourney() {
-        #expect(plan(.off, [.vehicle]) == LocationPlan(accuracy: .tenMetres, spacing: .ride))
+    /// Which vehicle they are in is told from good fixes, each as it comes, also from one that stands. Out of sight it is no reason to ask for any.
+    @Test func inAVehicleGoodFixesAreAskedFor() {
+        #expect(plan(.off, [.vehicle]) == LocationPlan(accuracy: .tenMetres))
         #expect(plan(.off, [.vehicle, .map]) == LocationPlan())
         #expect(!plan(.off, [.vehicle], front: false).runs)
     }

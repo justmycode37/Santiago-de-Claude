@@ -99,7 +99,7 @@ with "Always" ([documentation](https://developer.apple.com/documentation/coreloc
 ([documentation](https://developer.apple.com/documentation/corelocation/cllocationmanager/desiredaccuracy)); whether the app stays awake then is written nowhere, and has to be seen on an iPhone.
 `CLBackgroundActivitySession` is Apple's newer way for apps with "While Using"; it is not used, as `allowsBackgroundLocationUpdates` set in the foreground is documented to do the same.
 
-**In a vehicle, without a journey**: the vehicle they are in (below) is only as good as the fixes. While the app is in sight and the fixes say that they are going, and for 4 min after, it wants the setting of a followed journey on board: ten metres, a fix looked at every 15 m (`LocationNeed.vehicle`, `RideSense`; before, it
+**In a vehicle, without a journey**: the vehicle they are in (below) is only as good as the fixes. While the app is in sight and the fixes say that they are going, and for 4 min after, it wants ten metres, each fix as it comes (`LocationNeed.vehicle`, `RideSense`; before, it
 was 100 m and every 25 m). Out of sight, on foot and at home nothing more is asked for. It costs battery only there; how much has not been measured.
 
 Awake is not busy: out of sight and before its last half an hour, the trip is looked at every 15 s instead of every second (`pauseS`), and at once when it goes live or an alarm comes.
