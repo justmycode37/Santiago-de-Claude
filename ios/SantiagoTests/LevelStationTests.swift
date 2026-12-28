@@ -95,8 +95,37 @@ struct LevelStationTests {
         #expect(LevelStretches.whole.pieces(nil).map(\.trim) == [nil] && LevelStretches.whole.pieces(0.2...1).map(\.trim) == [0.2...1])
     }
 
-    @Test func aRideOnAnotherLevelIsNotDrawn() {
-        let on = LevelStretches(line, levels: Array(repeating: -4, count: 5), share: { Double($0) / 4 }, other: 0, isIn: { $0.longitude > 8.0015 }, isOn: { $0 == 0 }, height: { $0 })
-        #expect(on.pieces(nil).map(\.trim) == [0...0.25])
+    /// A ride on another level is faint there, and nowhere cut off; on its own it lies on the level, also where its straight track has no point in all of the station.
+    @Test func aRideGoesThroughAStationAsOneLine() {
+        let line = [0.0, 1, 5, 6].map { CLLocationCoordinate2D(latitude: 47, longitude: 8 + $0 / 100) }, middle = CLLocationCoordinate2D(latitude: 47, longitude: 8.03)
+        func isIn(_ c: CLLocationCoordinate2D) -> Bool { abs(c.longitude - middle.longitude) < 0.002 }
+        let fine = LevelStretches.fine(line, round: middle, isIn: isIn), cum = LiveLine(fine).cum
+        #expect(fine.count > 290 && fine.count < 320 && fine[0].longitude == 8 && fine.last!.longitude == 8.06, "only the piece through it is a finer one")
+        #expect(zip(fine, fine.dropFirst()).allSatisfy { $0.longitude < $1.longitude } && LevelStretches.fine(line, round: Self.far, isIn: isIn).count == 4)
+        func on(_ shown: Double) -> LevelStretches { LevelStretches(fine, levels: Array(repeating: -4, count: fine.count), share: { cum[$0] / cum.last! }, isIn: isIn, isOn: { $0 == shown }, height: { 400 + 5 * $0 }) }
+        #expect(on(-4).pieces(nil).map(\.strength) == [1] && on(0).pieces(nil).map(\.strength) == [1, LevelStretches.other, 1])
+        let parts = on(0).pieces(nil).compactMap(\.trim)
+        #expect(parts.count == 3 && parts[0].upperBound == parts[1].lowerBound && parts[1].upperBound == parts[2].lowerBound)
+        #expect(on(-4).heights.contains(380) && on(-4).heights.first!.isNaN && on(-4).heights.last!.isNaN)
+    }
+    private static let far = CLLocationCoordinate2D(latitude: 47.2, longitude: 8.03)
+
+    /// Out of the open level into its tunnel a train stays whole, as one body; on another level it comes softly at the edge.
+    @Test nonisolated func aTrainLeavesALevelAsAWhole() async throws {
+        let s = try await LevelWordsTests.scene("zurich"), n = s.floor(of: -4), field = s.mesh.floors[n].field, up = s.height(ofLevel: -4) - 0.9
+        let ends = s.plans[n].tracks.flatMap { t -> [(at: SIMD2<Double>, way: SIMD2<Double>)] in
+            let m = t.map(s.frame.metres)
+            guard m.count > 1 else { return [] }
+            return [(m[0], simd_normalize(m[0] - m[1])), (m[m.count - 1], simd_normalize(m[m.count - 1] - m[m.count - 2]))]
+        }
+        let end = try #require(ends.first { e in field.contains(e.at) && s.rails.rail(at: e.at, sea: up)?.floor == n && stride(from: 60.0, to: 200, by: 5).allSatisfy { !field.contains(e.at + e.way * $0) } })
+        // eight coaches, from 60 m before the track's end on; in the tunnel its survey is 2 m higher
+        func corner(_ k: Int) -> SIMD3<Float> { let p = end.at + end.way * (Double(k) * 25 - 60); return SIMD3(Float(p.x), Float(p.y), Float(up + (field.contains(p) ? 0 : 2))) }
+        let train = (0..<8).map { Traffic.Coach(rear: corner($0), width: 3, front: corner($0 + 1), height: 4, colour: 0xff20_4060) }
+        let seen = LevelSight(scene: s, floor: n).seen(train, round: s.frame)
+        #expect(seen.count == 8 && seen.allSatisfy { $0.flags & Traffic.Coach.clear != 0 }, "\(seen.count)")
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.7 }, "\(seen.map { [$0.rear.z, $0.front.z] })")
+        let other = LevelSight(scene: s, floor: s.floor(of: 0)).seen(train, round: s.frame)
+        #expect(other.allSatisfy { !s.mesh.floors[s.floor(of: 0)].field.contains(SIMD2(Double($0.rear.x + $0.front.x), Double($0.rear.y + $0.front.y)) / 2) })
     }
 }

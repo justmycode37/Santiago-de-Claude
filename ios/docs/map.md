@@ -336,8 +336,7 @@ Tilted, the world in 3D takes over (`map-3d.md`).
 
 Not here:
 
-- **The journey through tunnels** on the flat map (dashed line, portals of ride tunnels): a ride is drawn in one style from end to end there; its vehicle shows where it is in a
-  tunnel (see Vehicles). Tilted, it has both ([Lines](map-3d.md#lines)). A *walk* below ground is fainter, with its portals: the engine knows its levels.
+- **Signs at the mouths of tunnels**, for rides and walks: the line alone says that it goes underground. A ride is a hollow line there, on the flat map as in 3D ([Lines](map-3d.md#lines)), a *walk* is fainter: the engine knows its levels.
 - **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## The ground and its engine

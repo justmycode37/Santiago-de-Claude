@@ -93,12 +93,11 @@ struct JourneyMapPartsTests {
         return parts
     }
 
-    @Test func aWalkBelowGroundIsItsOwnPieceBetweenPortals() {
+    @Test func aWalkBelowGroundIsItsOwnPiece() {
         let p = walk { w in
             w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f }
         }
         #expect(p.lines.map(\.kind) == [.walk, .under, .walk])
-        #expect(p.portals.count == 2)
     }
 
     @Test func theGuessedEndsAreDrawnAsGuesses() {
@@ -114,7 +113,6 @@ struct JourneyMapPartsTests {
             w.covered = [roof]
         }
         #expect(p.lines.map(\.kind) == [.walk, .walk, .covered, .walk])
-        #expect(p.portals.isEmpty)
     }
 
     // MARK: - Followed
@@ -139,11 +137,8 @@ struct JourneyMapPartsTests {
     /// Of one minute at 120 km/h, from 5 km into the ride: where they are every second, in steps of 10 m.
     private let minute = (1...60).map { JourneyMapParts.Progress(step: 1, km: ((5 + Double($0) / 30) * 100).rounded() / 100) }
 
-    /// The parts of lines whose drawing has to go to the map again.
-    private func uploads(_ a: JourneyMapParts, _ b: JourneyMapParts) -> Int {
-        let was = Set(a.lines.flatMap { l in l.pieces.map { "\(l.id)\($0.id)\(String(describing: $0.trim))" } })
-        return b.lines.flatMap { l in l.pieces.map { "\(l.id)\($0.id)\(String(describing: $0.trim))" } }.count { !was.contains($0) }
-    }
+    /// The lines of which another part lies behind the traveller.
+    private func uploads(_ a: JourneyMapParts, _ b: JourneyMapParts) -> Int { zip(a.lines, b.lines).count { $0.passed != $1.passed } }
 
     @Test func aMinuteOfARideReadsNoWayAgain() throws {
         let begin = JourneyMapParts.Progress(step: 1, km: 5)
@@ -154,7 +149,7 @@ struct JourneyMapPartsTests {
             let new = JourneyMapParts(train(), progress: p, rerouted: [:], ways: &read)
             (ways, sent, last) = (ways + read.reads, sent + uploads(last, new), new)
         }
-        #expect(ways == 180 && sent == 120)
+        #expect(ways == 180 && sent == 60)
 
         /// As it is, with live times that change every ten seconds.
         func follow(metresPerPoint: Double) throws -> (reads: Int, builds: Int, uploads: Int, marks: Int) {
@@ -170,8 +165,8 @@ struct JourneyMapPartsTests {
         }
         // near (zoom 15) each of its steps can be seen, on the flat map; from far away (zoom 9) one in six or seven
         let near = try follow(metresPerPoint: 1.6), far = try follow(metresPerPoint: 104)
-        #expect(near.reads == 3 && near.builds == 1 && near.uploads == 120)
-        #expect(far.reads == 3 && far.builds == 1 && (16...20).contains(far.uploads))
+        #expect(near.reads == 3 && near.builds == 1 && near.uploads == 60)
+        #expect(far.reads == 3 && far.builds == 1 && (8...10).contains(far.uploads))
         // and the stops, with their names, only where one is passed
         #expect(near.marks == 1 && far.marks == 1)
     }
