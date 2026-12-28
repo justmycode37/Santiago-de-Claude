@@ -119,8 +119,8 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertFalse(m.f.isStationMatched(1, now: now))
 
         // (as far as the way's second point they kept to it)
-        let old = found.way.inside.coordinates, kept = OutsideModel.distanceM(old[0], old[1]),
-            own = OutsideModel.distanceM(
+        let old = found.way.inside.coordinates, kept = GuidanceMath.distance(old[0], old[1]),
+            own = GuidanceMath.distance(
                 old[1],
                 south(20)
             )
@@ -156,7 +156,7 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(st.reroute?.eta), now + 41, accuracy: 0.5)
         XCTAssertEqual(st.stationFromKm, 0)
         XCTAssertLessThan(
-            OutsideModel.distanceM(try XCTUnwrap(st.lines.first?.first), south(20)),
+            GuidanceMath.distance(try XCTUnwrap(st.lines.first?.first), south(20)),
             0.2,
             "it begins at them"
         )
@@ -217,7 +217,7 @@ final class LiveStationWalkTests: XCTestCase {
             accuracy: 0.0005,
             "where the new way begins on what is drawn"
         )
-        XCTAssertLessThan(OutsideModel.distanceM(LiveGeo.pointAt(line.points, line.cum, km: t.kmIn), south(25)), 0.5)
+        XCTAssertLessThan(GuidanceMath.distance(LiveGeo.pointAt(line.points, line.cum, km: t.kmIn), south(25)), 0.5)
         XCTAssertEqual(m.f.walked[0]?.last?.guess, true, "nobody knows how they went")
     }
 
@@ -260,7 +260,7 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertTrue(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: i, now: m.now))
         XCTAssertTrue(m.f.trip.steps[i].isStations)
         XCTAssertLessThan(
-            OutsideModel.distanceM(try XCTUnwrap(m.f.trip.steps[i].lines.first?.first), T.at(9012, 0)),
+            GuidanceMath.distance(try XCTUnwrap(m.f.trip.steps[i].lines.first?.first), T.at(9012, 0)),
             0.5
         )
         m.f.stationAlong(20, step: i, now: m.now + 15)
@@ -327,7 +327,7 @@ final class LiveStationWalkTests: XCTestCase {
             case nil: return
             }
             let line = t.f.layout.steps[0].line
-            if let k = t.f.track?.kmIn { off.append(OutsideModel.distanceM(
+            if let k = t.f.track?.kmIn { off.append(GuidanceMath.distance(
                 LiveGeo.pointAt(line.points, line.cum, km: k),
                 m.toCoordinate(p.xy)
             )) }
