@@ -4,7 +4,8 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
-#   scripts/dev.sh test-all                    every test in the simulator, in parts, to the end: a part that hangs is stopped and named, what failed is tried once more alone
+#   scripts/dev.sh test-all [quick [file …]]   the tests that need the simulator (the others: test-logic.sh), in parts, to the end: a part that hangs is stopped and named,
+#       what failed is tried once more alone. quick: of those that tap through the app only the few in `taps`, and those in the files named
 #   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [--full] [--film 30] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
@@ -253,11 +254,48 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     ok=$?
     [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok
     ;;
-  test-all) # in parts, since one run of all of them takes more than an hour and says nothing when it hangs
+  test-all) # in parts, since one run of all of them says nothing when it hangs
+    # What everybody does, one of each: search and plan, the pages, the cards, the menu, the timetable, a trip under way, a place, the first start.
+    taps="SearchRowTests/testATapOnTheNamePlansTheTrip PagesTests/testThePageInFrontTakesTheTapsAndTheOthersStayAsTheyWere
+      NowSwipeTests/testTheBinStandsAndALongSwipeDeletes NowSwipeTests/testTheMenuComesFromTheEdgeAlsoOverACard
+      TimetableTests/testAPickedDestinationIsPlannedAndTheArrowBackEndsTheTrip SheetPullTests/testPulledUpItIsAtTheStepUnderWay
+      OpenPlaceTests/testAPlaceFarAwayIsShownAboveItsCard TourUITests/testItComesByItselfOnTheFirstStartOnly"
     parts="$dd/parts"
     rm -rf "$parts"
     mkdir -p "$parts"
-    xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing >"$parts/build.log"
+    # The app's tests in one part, those that tap through it (each starts it anew) in parts of 12: a suite stays whole. Which there are is read from the
+    # sources: to have Xcode list them takes two minutes.
+    taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
+import glob, os, re, sys
+out, here, how = sys.argv[1], sys.argv[2], sys.argv[3:]
+def suites(name):  # {suite: how many tests}
+    text = open(name, encoding="utf8").read()
+    found = re.split(r"^(?!\s).*\b(?:class|struct|extension) (\w+Tests)\b", text, flags=re.M)
+    tests = {}
+    for suite, body in zip(found[1::2], found[2::2]): tests[suite] = tests.get(suite, 0) + len(re.findall(r"^\s*(?:@\w+ )*(?:func test\w*\(|@Test\b)", body, re.M))
+    return {s: n for s, n in tests.items() if n}
+def files(target): return sorted(glob.glob(f"{here}/{target}/*.swift"))
+app = {}
+for f in files("SantiagoTests"):
+    if not re.search(r"^// LOGIC_TEST$", open(f, encoding="utf8").read(), re.M): app.update(suites(f))
+taps = {}
+for f in files("SantiagoUITests"):
+    if not how or os.path.basename(f) in how[1:]: taps.update(suites(f))
+if how:
+    for t in os.environ["taps"].split():
+        suite, test = t.split("/")
+        if f"func {test}(" not in open(f"{here}/SantiagoUITests/{suite}.swift", encoding="utf8").read(): sys.exit(f"there is no {t} any more")
+        if suite not in taps: taps[t] = 1
+parts, n = [("SantiagoTests", app)], 99
+for s in sorted(taps):
+    if n + taps[s] > 12: parts.append(("SantiagoUITests", {})); n = 0
+    parts[-1][1][s] = taps[s]; n += taps[s]
+for i, (target, p) in enumerate(parts, 1):
+    open(f"{out}/{i:02}.tests", "w").write("".join(f"-only-testing:{target}/{s}\n" for s in p)); open(f"{out}/{i:02}.count", "w").write(str(sum(p.values())))
+print(sum(app.values()) + sum(taps.values()), "tests in", len(parts), "parts")
+PY
+    # (optimised, as the app people get: it is quicker by far under a test. What was compiled once is not again, on whichever branch)
+    xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
     ok=$?
     summary <"$parts/build.log"
     built $ok
@@ -269,32 +307,6 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
     echo "$id" >"$parts/simulator"
     run=(-project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id")
-    limit 600 xcodebuild "${run[@]}" test-without-building -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-      -test-enumeration-output-path "$parts/all.json" >"$parts/all.log" 2>&1 || {
-        tail -5 "$parts/all.log"
-        echo "no list of the tests" >&2; exit 3
-      }
-    # The app's tests in parts of 400, the screens' (each starts the app anew) in parts of 12: a suite stays whole.
-    python3 - "$parts" <<'PY' || {
-import collections, json, sys
-suites = collections.Counter()
-for v in json.load(open(sys.argv[1] + "/all.json"))["values"]:
-    for t in v.get("enabledTests", []): suites["/".join(t["identifier"].split("/")[:2])] += 1
-if {s.split("/")[0] for s in suites} != {"SantiagoTests", "SantiagoUITests"}: sys.exit("not the tests of both targets")
-parts = []
-for target in sorted({s.split("/")[0] for s in suites}):
-    size, part, n = 12 if "UITests" in target else 400, [], 0
-    for s in sorted(x for x in suites if x.startswith(target + "/")):
-        if part and n + suites[s] > size: parts.append(part); part, n = [], 0
-        part.append(s); n += suites[s]
-    parts.append(part)
-for i, p in enumerate(parts, 1): open(f"{sys.argv[1]}/{i:02}.tests", "w").write("".join(f"-only-testing:{s}\n" for s in p)); open(f"{sys.argv[1]}/{i:02}.count", "w").write(str(sum(suites[s] for s in p)))
-print(sum(suites.values()), "tests in", len(suites), "suites,", len(parts), "parts")
-PY
-      tail -5 "$parts/all.log"
-      echo "no list of the tests" >&2
-      exit 3
-    }
     part() { # part <name>: the tests of <name>.tests; its result and the names of what failed go to <name>.failed
       local name=$1 last only=()
       while IFS= read -r t; do only+=("$t"); done <"$parts/$name.tests"
@@ -314,8 +326,12 @@ PY
     bad=0
     for f in "$parts"/[0-9]*.tests; do
       name=$(basename "$f" .tests)
+      # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
+      ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
       echo "part $name $(date +%T)"
-      part "$name" && continue
+      part "$name" && {
+        shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
+      }
       # (what did not run has no name to try once more)
       [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
         echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"

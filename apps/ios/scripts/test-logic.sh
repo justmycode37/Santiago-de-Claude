@@ -72,12 +72,14 @@ both() {
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
-  swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
+  # (one build at a time on this Mac, as in scripts/dev.sh)
+  lockf -k "$locks/build" swift build --build-tests ${extra[@]+"${extra[@]}"} || return
+  nice -n 12 swift test --skip-build ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
   [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
   ran=$(xctests 0)
   first=$(wc -l <"$log")
-  swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
+  nice -n 12 swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   # None may be left out by both.
   case $# in 0) which=. ;; 2)
     [ "$1" = --filter ] || return $ok
@@ -92,10 +94,10 @@ both() {
   return $ok
 }
 export -f both xctests
-export one log asan work
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"
 mkdir -p "$locks"
+export one log asan work locks
 # (whichever place is free first; 75 is lockf's word for a taken one)
 if [ "$asan" = 1 ]; then
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
@@ -103,7 +105,7 @@ fi
 while :; do
   for n in 1 2; do
     ok=0
-    SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 bash -c 'both "$@"' both "$@" >"$log" 2>&1 || ok=$?
+    SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" bash -c 'both "$@"' both "$@" >"$log" 2>&1 || ok=$?
     [ $ok = 75 ] || break 2
   done
   sleep 3

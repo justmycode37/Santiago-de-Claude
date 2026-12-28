@@ -1,4 +1,4 @@
-// LOGIC_TEST
+// LOGIC_TEST, and in the simulator (there it is not quite the same code)
 import Foundation
 import Synchronization
 import Testing

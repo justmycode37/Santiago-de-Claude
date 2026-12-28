@@ -1,9 +1,12 @@
 #!/bin/bash
-# Every iPhone test on one Mac, for whoever asks and from any computer: the one way to run them all. One commit at a time, in the order they
-# were asked for, main first; the others wait. The Mac fetches the commit from GitHub itself, so push first: nothing is copied to it.
+# The iPhone tests on one Mac, for whoever asks and from any computer: the one way to run them. One commit at a time, in the order they were asked
+# for. The Mac fetches the commit from GitHub itself, so push first: nothing is copied to it.
 #
-#   scripts/mac-tests.sh            the pushed commit of this branch: waits for its turn, shows what happens, ends with PASSED, FAILED or STOPPED and why
-#   scripts/mac-tests.sh <branch>   the last commit of that branch (main, say)
+#   scripts/mac-tests.sh            before a merge, the pushed commit of this branch: all the logic, all that needs the app, and one tap through each thing that
+#                                   everybody does. Waits for its turn, shows what happens, ends with PASSED, FAILED or STOPPED and why
+#   scripts/mac-tests.sh <branch>   the last commit of that branch
+#   scripts/mac-tests.sh main       after a merge: everything, also the slow taps through all the pages and widgets. Nobody waits for it: it makes way for a branch and
+#                                   goes on afterwards where it was. What fails there is repaired before the next merge
 #   scripts/mac-tests.sh status     what runs, what waits, and the last results
 #
 # On another computer than the Mac once: git config --global santiago.mac <its name for ssh>
@@ -30,9 +33,10 @@ send() {
 
 # The line: files <time>+<branch, / as +> that hold the commit. Only --ask and --done change it, one at a time, under the lock `line`.
 ticket_of() { ls "$home/queue" | branch="${1//\//+}" awk '{ b = $0; sub(/^[0-9]+\+/, "", b) } b == ENVIRON["branch"] { print; exit }'; }
-with_commit() { grep -lxF "$1" "$home/queue"/* 2>/dev/null | head -1 | xargs basename 2>/dev/null; } # the place in the line of commit $1
-line() { ls "$home/queue" | sort -t+ -k1,1n | awk -F+ '$2 == "main" && NF == 2 { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }'; }
-work() { # starts the one that works through the line, unless it is there
+with_commit() { grep -lxF "$2" "$home/queue"/* 2>/dev/null | grep "-$([ "$1" = main ] || echo v)e" '+main$' | head -1 | xargs basename 2>/dev/null; } # the place in the line of commit $2 of $1
+line() { ls "$home/queue" | sort -t+ -k1,1n | awk -F+ '$2 == "main" && NF == 2 { main = $0; next } { print } END { if (main) print main }'; }
+of() { [ "$1" = main ] && echo "$2.whole" || echo "$2"; } # the name of the result of commit $2 of branch $1: main has more tests
+work() {                                                  # starts the one that works through the line, unless it is there
   [ -n "$(ls "$home/queue")" ] || return 0
   nohup caffeinate -is lockf -kst 2 "$home/working" bash "$home/mac-tests.sh" --work >>"$home/work.log" 2>&1 </dev/null &
 }
@@ -66,6 +70,8 @@ step() {
       why="the disk is full"
     elif [ $((SECONDS - start)) -ge $most ]; then
       why="it took more than $((most / 60)) minutes"
+    elif [ "$branch" = main ] && [ "$(line | head -1)" != "$ticket" ]; then
+      why="it makes way for a branch"
     elif [ "$branch" != main ] && [ "$(cat "$home/queue/$ticket" 2>/dev/null)" != "$sha" ]; then why="a newer commit of $branch is waiting"; fi
     if [ -n "$why" ]; then
       all=$(own $pid)
@@ -90,6 +96,20 @@ step() {
 say() { echo "$(date +%H:%M) $*" >>"$result"; }
 room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 
+# Before a merge: the logic on the Mac itself while the app is built, then the app in the simulator. (The logic's build goes first: one at a time.)
+quick() {
+  local logic ok
+  "$code/apps/ios/scripts/test-logic.sh" >"$logs/logic.log" 2>&1 &
+  logic=$!
+  sleep 15
+  # (a test that taps through the app and was changed is run too)
+  "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
+  ok=$?
+  wait $logic || ok=1
+  cat "$logs/logic.log"
+  return $ok
+}
+
 test_one() { # the commit $sha of $branch: writes $result, whose last line is the outcome
   local bad=0 s behind
   say "$branch ${sha:0:9}, $(room) GB free"
@@ -105,14 +125,16 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   }
   rm -rf "$dd/parts" "$logic/test.log"
   # (without the engine's library the app is built without an engine of its own, and what goes on round it is not even compiled)
-  for s in engine logic memory app; do
+  for s in engine $([ "$branch" = main ] && echo logic memory app || echo quick); do
+    ! grep -qx $s "$passed" 2>/dev/null || continue
     case $s in
       engine) CARGO_TARGET_DIR="$home/engine.noindex" step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
       logic) step 40 $s "$code/apps/ios/scripts/test-logic.sh" ;;
       memory) step 20 $s "$code/apps/ios/scripts/test-logic.sh" --asan --filter DecodeSafetyTests ;;
-      app) step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
+      app) SANTIAGO_PASSED=$passed step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
+      quick) step 60 $s quick ;;
     esac
-    case $? in 0) ;; 9)
+    case $? in 0) [ $s = engine ] || echo $s >>"$passed" ;; 9)
       echo "STOPPED: $s, $why" >>"$result"; return
       ;;
     *)
@@ -128,10 +150,10 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
 
 case "${1:-}" in
   --ask) # <branch> <commit>
-    result="$home/results/$3"
+    result="$home/results/$(of "$2" "$3")"
     if tail -1 "$result" 2>/dev/null | grep -q '^PASSED'; then exit 0; fi
     if [ -s "$result" ] && ! tail -1 "$result" | grep -qE "$over"; then exit 0; fi # (it runs)
-    [ "$2" = main ] || [ -z "$(with_commit "$3")" ] || exit 0
+    [ -z "$(with_commit "$2" "$3")" ] || exit 0
     ticket=$(ticket_of "$2")
     rm -f "$result"
     echo "$3" >"$home/ticket" && mv "$home/ticket" "$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
@@ -151,10 +173,11 @@ case "${1:-}" in
     ;;
   --show) # <branch> <commit> <lines already shown>
     work
-    n=$(cat "$home/results/$3" 2>/dev/null | wc -l)
+    result="$home/results/$(of "$2" "$3")"
+    n=$(cat "$result" 2>/dev/null | wc -l)
     # (shorter than what was shown: it was asked for and tested again meanwhile)
-    if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$home/results/$3" | grep -E "$over"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
-      ticket=$(with_commit "$3")
+    if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$result" | grep -E "$over"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$result"; else
+      ticket=$(with_commit "$2" "$3")
       if [ -n "$ticket" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of the branch took its place"; fi
     fi
     exit
@@ -164,7 +187,8 @@ case "${1:-}" in
     echo "in the line:"
     line | while read -r t; do
       sha=$(cat "$home/queue/$t")
-      echo "  $(echo "${t#*+}" | tr + /) ${sha:0:9}: $(tail -1 "$home/results/$sha" 2>/dev/null || echo waits)"
+      branch=$(echo "${t#*+}" | tr + /)
+      echo "  $branch ${sha:0:9}: $(tail -1 "$home/results/$(of "$branch" "$sha")" 2>/dev/null || echo waits)"
     done
     echo "last results:"
     ls -t "$home/results" | head -8 | while read -r r; do ! grep -qE "$over" "$home/results/$r" || echo "  $(head -1 "$home/results/$r" | cut -d' ' -f2,3 | tr -d ,) $(tail -1 "$home/results/$r")"; done
@@ -180,11 +204,17 @@ case "${1:-}" in
     done
     while ticket=$(line | head -1) && [ -n "$ticket" ]; do
       sha=$(cat "$home/queue/$ticket") branch=$(echo "${ticket#*+}" | tr + /)
-      result="$home/results/$sha" logs="$home/logs/$sha"
+      result="$home/results/$(of "$branch" "$sha")" logs="$home/logs/$(of "$branch" "$sha")" passed="$home/passed"
+      # (what main's commit has passed, for when it had to make way; of another commit it says nothing)
+      [ "$branch" != main ] || [ "$(head -1 "$passed" 2>/dev/null)" = "$sha" ] || echo "$sha" >"$passed"
+      [ "$branch" = main ] || passed=/dev/null
       if [ ${#sha} = 40 ] && [ ! -s "$result" ]; then
         rm -rf "$logs"
         mkdir -p "$logs"
         test_one
+      fi
+      if grep -q '^STOPPED: .* makes way for a branch$' "$result"; then
+        rm -f "$result"; continue
       fi
       lockf -k "$home/line" bash "$home/mac-tests.sh" --done "$ticket" "$sha"
       ls -t "$home/logs" | tail -n +11 | while read -r old; do rm -rf "${home:?}/logs/$old"; done
