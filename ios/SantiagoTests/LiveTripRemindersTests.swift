@@ -699,6 +699,20 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(m.says?.isSoonOff(now: m.now), true)
     }
 
+    /// Without a position the clock says it: not while the vehicle stands at the stop before theirs, however near the next one is.
+    func testWithoutAPositionItIsNotSaidBeforeTheLastStopIsLeft() throws {
+        var stops = (0...2).map { T.stop(UInt32($0 + 1), "h\($0)", "Halt \($0)", at(200 * Double($0), 0), at: t0 + 60 * min + 60 * Double($0)) }
+        (stops[1].dep, stops[1].aimedDep) = (UInt32(t0 + 61 * min + 30), UInt32(t0 + 61 * min + 30))
+        var m = Traveller([T.ride("10", stops[0], stops[2], via: [stops[1]])], to: "Halt 2")
+        for (s, isNext) in [(10.0, false), (29, false), (31, true)] {
+            m.now = t0 + 61 * min + s
+            let g = try XCTUnwrap(m.says)
+            XCTAssertEqual(g.kind, .estimated)
+            XCTAssertEqual(g.action, .alight, "it has arrived at the stop before: theirs is the next")
+            XCTAssertEqual(TripReminders.isNext(g, hasAlarms: false, now: m.now), isNext, "\(s) s")
+        }
+    }
+
     func testAChangeAsPlannedIsNotSaidToBeMissed() throws {
         var m = Traveller([
             T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 10 * min, label: "7"), T.stop(5, "b", "Thun", at(20_000, 0), at: t0 + 40 * min, label: "2"), category: "S", mode: .rail),
