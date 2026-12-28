@@ -8,10 +8,12 @@ import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.TripRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.*
@@ -350,14 +352,8 @@ class LocalEngineTest {
             return "server"
         }
 
-        private fun read(data: ByteArray): String {
-            val text = String(data)
-            if (text == "bad") throw IOException("not to be read")
-            return text
-        }
-
         suspend fun answered(sides: EngineSides, method: String) =
-            sides.answer(method, NONE, read = ::read, there = ::there).value
+            sides.answer(method, NONE, read = { String(it) }, there = ::there).value
     }
 
     private suspend fun refusal(body: suspend () -> Unit): KanteException {
@@ -415,11 +411,29 @@ class LocalEngineTest {
     fun anAnswerThatCannotBeReadIsNone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
-        w.replies = mapOf("Plan" to Answer.Done("bad".toByteArray(), true))
-        val server = Server()
-        server.ms = 700
-        assertEquals("server", server.answered(sides, "Plan"))
-        assertEquals(listOf("Plan"), w.asked)
+        val read = CompletableDeferred<Unit>()
+        val answer =
+            sides.answer<String>(
+                "Reach",
+                NONE,
+                read = {
+                    read.complete(Unit)
+                    throw IOException("not to be read")
+                },
+            ) {
+                withTimeout(2_000) { read.await() }
+                "server"
+            }
+        assertEquals("server", answer.value)
+        assertEquals(listOf("Reach"), w.asked)
+    }
+
+    @Test
+    fun losingTheRulesDuringARequestReportsAConnectionError() = runBlocking {
+        val sides = EngineSides(world().opened())
+        val ask = checkNotNull(Rules.forTests)
+        Rules.forTests = { question -> ask(question).also { Rules.forTests = { null } } }
+        assertEquals(14, refusal { Server().answered(sides, "Plan") }.code)
     }
 
     @Test

@@ -99,7 +99,7 @@ internal class EngineSides(
                     act(first)
                     for (event in events) {
                         event.error?.let { if (event.name == "refused") refusal = it else failure = it }
-                        val decision = checkNotNull(next(event.name))
+                        val decision = next(event.name) ?: throw KanteException(14, "The engine could not answer.")
                         if (!decision.isNull("online")) downAt = if (decision.getBoolean("online")) null else clockMs()
                         when (decision.optString("finish")) {
                             "failure" -> throw checkNotNull(failure)

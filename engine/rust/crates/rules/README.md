@@ -1,7 +1,9 @@
 # Rules for every app
 
-Small rules that are written once for the website, the iPhone and Android, and are answered on the device: no server, none of the engine's data. This crate is only the door to them;
-the rules are in crates of their own (`fares`: [docs/fares.md](../../../../docs/fares.md), `sight`, what the AR camera reads: [docs/ar-matching.md](../../../../docs/ar-matching.md)).
+The website, iPhone and Android run these rules on the device without loading the timetable.
+They cover [fares](../../../../docs/fares.md), [camera recognition](../../../../docs/ar-matching.md)
+and [when to ask each engine](../../../client/README.md). For `sides`, pass the returned `state`
+back with the next event for that request. Its fields are `server` and `local` (strings) and `late` (a boolean).
 
 A question goes in as JSON and names its crate, `{"fares":{"advise":{…}}}`. The answer comes out as JSON: `{"is":…}`, or `{"wrong":"why"}` for a question nobody can read.
 

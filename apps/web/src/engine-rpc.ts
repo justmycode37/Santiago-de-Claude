@@ -269,8 +269,7 @@ function withLocal(
           clearTimeout(timer);
         }
       }
-      const full = create(method.input, input),
-        vias = method.name === 'Plan' ? (full as PlanRequest).via.length : 0,
+      const vias = method.name === 'Plan' ? ((input as PlanRequest).via?.length ?? 0) : 0,
         liveOnly = !!context?.get(LIVE_ONLY),
         enough = until(signal);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -341,7 +340,7 @@ function withLocal(
               );
             if (d.withinMs !== null) {
               try {
-                request ??= toBinary(method.input, full);
+                request ??= toBinary(method.input, create(method.input, input));
               } catch (e) {
                 return no(e);
               }
