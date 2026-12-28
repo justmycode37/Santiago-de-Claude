@@ -10,6 +10,7 @@ mod egress;
 mod overtaking;
 
 const D0: Date = 20_000;
+const EARLY_SLACK: Secs = 300;
 const N_DAYS: u32 = 16;
 const QD: Date = D0 + 3;
 const INF: Secs = Secs::MAX;

@@ -770,15 +770,16 @@ impl<'a> Engine<'a> {
                 if pmax + shift < lo {
                     continue;
                 }
-                if pmin + shift >= best_dep.saturating_add(MAX_EARLY) {
-                    break;
+                let early = self.bounds[d].early(p);
+                if pmin + shift >= best_dep.saturating_add(early) {
+                    continue;
                 }
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
                 let mut first_slot = None;
                 for j in col.first_at(target)..col.trips.len() {
                     let sd = col.at(j) + shift;
-                    if sd >= best_dep.saturating_add(MAX_EARLY) {
+                    if sd >= best_dep.saturating_add(early) {
                         break;
                     }
                     let l = lv.trip(date, col.trips[j]);
@@ -861,7 +862,8 @@ impl<'a> Engine<'a> {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
             let shift = self.days.shift(d as i32 - 1);
-            let (back, ahead, live) = self.pat_back(d, p).map_or((0, 0, None), |b| (b, MAX_EARLY, self.live));
+            let (back, ahead, live) =
+                self.pat_back(d, p).map_or((0, 0, None), |b| (b, self.bounds[d].early(p), self.live));
             let (slo, shi) = (lo.saturating_sub(back), hi.saturating_add(ahead));
             if pmax + shift < slo || pmin + shift > shi {
                 continue;
@@ -1278,7 +1280,7 @@ impl<'a> Engine<'a> {
         for d in 0..3 {
             let day = d as i8 - 1;
             let shift = self.days.shift(day as i32);
-            let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, MAX_EARLY));
+            let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, self.bounds[d].early(p)));
             let lo = sub_shift(ready.start.saturating_sub(back), shift);
             let before = if through { ready.end } else { ready.end.min(limit) };
             if h.max < lo || h.min + shift - early >= before {

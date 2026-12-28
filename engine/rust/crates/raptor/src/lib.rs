@@ -11,6 +11,7 @@ pub use plan::stats;
 mod tests;
 
 use kante_core::geo::{BBox, CellGrid, LatLon};
+use kante_core::live::MAX_EARLY;
 use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::util::Fnv;
 use kante_core::{
@@ -26,11 +27,6 @@ use std::sync::{Arc, OnceLock};
 
 /// Upper limit on rides per journey (`max_transfers` is clamped to `MAX_RIDES - 1`).
 pub const MAX_RIDES: usize = 15;
-/// Typical early running on the national feed, in seconds.
-pub const EARLY_SLACK: Secs = 300;
-/// MatchOptions::max_early against the timetable. The tighter ten-minute
-/// limit is relative to the feed's aimed time, which can differ from ours.
-const MAX_EARLY: Secs = 1800;
 /// Most stations a journey is planned through (`Query::via`); those after are left out.
 pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
