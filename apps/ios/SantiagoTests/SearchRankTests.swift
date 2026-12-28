@@ -19,17 +19,17 @@ final class SearchRankTests: XCTestCase {
         l.map(\.title).joined(separator: ", ")
     }
 
-    func testPersonalIndicesKeepTheOriginalRows() throws {
+    func testPersonalIndicesKeepTheOriginalRows() {
         let hit = r("Café", bern), other = r("Café Nord", near(2))
         let saved = SavedPlace(id: "s", role: .fav, p: other.historyPlace, name: "Café", t: 1, icon: "star")
         let recent = HistoryEntry(item: .place(hit.historyPlace), id: "r", t: 1, s: 2)
-        let rows = try XCTUnwrap(SearchRank.suggestions(
+        let rows = SearchRank.suggestions(
             "cafe",
             results: [hit],
             saved: [saved],
             recent: [recent],
             now: 2
-        ))
+        )
         XCTAssertEqual(rows.saved, [saved])
         XCTAssertTrue(rows.recent.isEmpty)
     }
@@ -40,6 +40,20 @@ final class SearchRankTests: XCTestCase {
         x.fromOSM = true
         return x
     }
+
+    #if !os(iOS)
+        func testWithoutRulesTheSourcesKeepTheirRows() {
+            let far = place("Rose", near(1), metres: 1000), close = place("Rose", near(0.99), metres: 990)
+            let online = PlaceAnswer(category: "Pharmacies", openNow: false, results: [close])
+            let recent = HistoryEntry(item: .place(close.historyPlace), id: "r", t: 1, s: 2)
+            Rules.$isShut.withValue(true) {
+                let all = SearchRank.combine(text: "pharmacy", .init(online: online, kante: [far]))
+                XCTAssertEqual(all.results.map(\.distance), [1000, 990])
+                XCTAssertTrue(SearchRank.suggestions("rose", results: [], saved: [], recent: [recent], now: 2).recent
+                    .isEmpty)
+            }
+        }
+    #endif
 
     func testTheEngineLeadsAndTwinsAreLeftOut() {
         var kante = r("Bern", bern, kind: .station, origin: .kante)

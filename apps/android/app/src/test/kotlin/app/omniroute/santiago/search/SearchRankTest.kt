@@ -1,5 +1,6 @@
 package app.omniroute.santiago.search
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
@@ -161,6 +162,16 @@ class SearchRankTest {
         val shop = place("Coop", PlaceKind.PLACE_KIND_POI, 46.82, 8.40, "poi:c", "Supermarket · Dorfstrasse")
         val shop2 = place("Coop", PlaceKind.PLACE_KIND_POI, 46.83, 8.41, "poi:d", "Supermarket · Dorfstrasse")
         assertEquals(listOf(a, shop, shop2), rankResults("x", listOf(a, b, shop, shop2, shop), null))
+    }
+
+    @Test
+    fun noRulesKeepsSourceRowsAndDoesNotGuessSuggestions() {
+        Rules.forTests = { null }
+        val flat = place("Kramgasse 12", PlaceKind.PLACE_KIND_ADDRESS, 46.9479, 7.4510, "addr:12")
+        val rows = listOf(flat, flat)
+        assertSame(rows, bestFirst(rows))
+        val saved = SavedPlace("h", flat, "home", "", 0)
+        assertTrue(suggestions("Kram", emptyList(), listOf(saved), emptyList(), 0).first.isEmpty())
     }
 
     @Test

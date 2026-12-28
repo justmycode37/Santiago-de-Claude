@@ -2,7 +2,7 @@
 import { rulesNow } from './rules.ts';
 import type { SearchResult } from './app/search-dom.ts';
 import type { SavedPlace } from './saved-places.ts';
-import { entryTitle, score, samePlace, type HistoryEntry, type HistoryPlace } from './search-history.ts';
+import { entryTitle, score, type HistoryEntry, type HistoryPlace } from './search-history.ts';
 import { distKm } from './geo.ts';
 
 interface Order {
@@ -25,7 +25,7 @@ const place = (p: HistoryPlace) => ({
 
 export function suggestions(text: string, results: SearchResult[], saved: SavedPlace[], recent: HistoryEntry[]) {
   const ask = rulesNow();
-  if (!ask) return null;
+  if (!ask) return { saved: [], recent: [] };
   const now = Date.now();
   const order = ask<Order>('ranking', {
     text,
@@ -43,27 +43,20 @@ export function ranked(
   here: LngLat | null,
   isPlace: (r: SearchResult) => boolean,
 ) {
-  const results: SearchResult[] = [];
+  const results = Object.values(sources).flat();
+  const ask = rulesNow();
+  if (!ask) return results;
   const hits = Object.entries(sources).flatMap(([source, rows]) =>
-    rows.map((r) => {
-      results.push(r);
-      return {
-        ...hit(r),
-        source,
-        place: isPlace(r),
-        km: here && distKm(here, r.lngLat),
-        distance: r.distance,
-        prominence: r.prominence,
-        unnamed: r.unnamed,
-      };
-    }),
+    rows.map((r) => ({
+      ...hit(r),
+      source,
+      place: isPlace(r),
+      km: here && distKm(here, r.lngLat),
+      distance: r.distance,
+      prominence: r.prominence,
+      unnamed: r.unnamed,
+    })),
   );
-  const order = rulesNow()?.<Order>('ranking', { text, hits, category });
-  if (order) return order.hits.map((i) => results[i]);
-  // A first visit offline can lack the rules. Keep the available rows, including the bundled places.
-  const fallback = category
-    ? [...results].sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
-    : results;
-  const places = fallback.map((r) => ({ ...r, ll: r.lngLat }));
-  return fallback.filter((_, i) => !places.slice(0, i).some((p) => samePlace(p, places[i])));
+  const order = ask<Order>('ranking', { text, hits, category });
+  return order.hits.map((i) => results[i]);
 }

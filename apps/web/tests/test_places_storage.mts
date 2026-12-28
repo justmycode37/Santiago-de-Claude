@@ -28,6 +28,8 @@ import {
   SRC_URL,
   assert,
   deepEq,
+  defer,
+  settle,
   eq,
   finish,
   group,
@@ -680,8 +682,133 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   );
 });
 
+withRules();
+await testAsync('late rules redraw the current search only, without requesting private tiles', async () => {
+  const { loadRules } = await import('../src/rules.ts');
+  const ask = await loadRules();
+  let ready = defer<typeof ask>(),
+    available = false;
+  const release = async () => {
+    available = true;
+    ready.res(ask);
+    await settle();
+  };
+  const ll = [7.44, 46.95],
+    center = { toArray: () => ll },
+    input = { value: 'caf' };
+  const map = { getCenter: () => center, getBounds: () => ({ contains: () => true, getNorthEast: () => center }) };
+  const state = {
+    field: 'to',
+    reqId: 0,
+    tripStart: { lngLat: ll } as object | null,
+    results: [] as { origin: string }[],
+  };
+  const frames: string[][] = [],
+    downloads: unknown[] = [];
+  const load = async (...args: unknown[]) => !!downloads.push(args);
+  const PLACES = { cats: [['food', 'food', 0, 'Café']], items: [[...ll, 0, 'Cafeteria']] };
+  const row = { title: 'Cafeteria', lngLat: ll, origin: 'online', kind: 'cafe', distance: 10 };
+  const keep = { id: 's', p: { title: 'Cafeteria West', kind: 'cafe', ll: [7.45, 46.96] }, role: 'fav' };
+  const personal: string[] = [];
+  let typed = () => false;
+  const render = () => {
+    frames.push(state.results.map((r) => r.origin));
+    typed();
+  };
+  await withMocks(
+    [
+      ['rules.ts', { loadRules: () => ready.p, rulesNow: () => (available ? ask : undefined) }, SRC_URL],
+      ['map.ts', { map }],
+      ['location.ts', { userLngLat: null, gpsOn: () => false }],
+      ['state.ts', { searchState: state, journey: {} }],
+      [
+        'search.ts',
+        {
+          KIND: {},
+          inputs: { to: input },
+          inField: () => true,
+          isPlaceResult: () => true,
+          list: { classList: { contains: () => true }, appendChild: nothing },
+          parseResult: nothing,
+        },
+      ],
+      ['search-pins.ts', { filled: {}, render, fillButton: nothing, fillSubtitle: nothing, onTap: nothing }],
+      ['trip-ends.ts', { choose: nothing, chooseTrip: nothing, openPlaceResult: nothing, startHere: nothing }],
+      ['categories.ts', { categoryForText: nothing, categoryFromHistory: nothing, enterCategory: nothing }],
+      ['saved-places.ts', { SAVED_PLACES: { list: () => [keep] }, notSaved: () => () => true }, SRC_URL],
+      [
+        'saved-places-ui.ts',
+        {
+          settingRole: nothing,
+          typedSavedRows: (_: string, saved: unknown[]) => {
+            if (saved[0] === keep) personal.push(input.value);
+            return [];
+          },
+        },
+      ],
+      [
+        'map-places.ts',
+        {
+          PLACES,
+          GROUP_BY_KEY: { food: { label: 'Food' } },
+          PLACES_NEAR_KM: 2,
+          loadPlaces: load,
+          ensurePlacesNear: load,
+        },
+      ],
+      ['platforms.ts', { PLATFORMS: new Map(), platformKey: nothing }],
+      ['engine.ts', { KANTE: { available: () => true, search: async () => ({ results: [] }) } }, SRC_URL],
+      [
+        'places.ts',
+        {
+          PlaceSearch: { search: async () => ({ results: [row] }) },
+          onStreet: nothing,
+          withPlace: nothing,
+          splitOpenNow: (q: string) => [q],
+          onceEach: (v: unknown) => v,
+        },
+        SRC_URL,
+      ],
+    ],
+    async () =>
+      withGlobals(
+        {
+          document: { hasFocus: () => true },
+        },
+        async () => {
+          const { search, loadPlaces } = await loadMod('search-places.ts');
+          typed = (await loadMod('search-history-ui.ts')).renderTypedHistory;
+          await search(input.value);
+          input.value = 'cafet';
+          await search(input.value);
+          await loadPlaces([7, 46, 8, 47]);
+          eq(downloads, []);
+          eq(personal, []);
+          await release();
+          eq(frames, [['place', 'online'], ['online', 'place'], ['place']]);
+          eq(personal, ['cafet']);
+
+          // A first letter alone does not make a full search, and still needs the rules.
+          ready = defer<typeof ask>();
+          available = false;
+          input.value = 'c';
+          state.results = [];
+          state.reqId++;
+          typed();
+          eq(personal, ['cafet']);
+          await release();
+          eq(personal, ['cafet', 'c']);
+          state.tripStart = null;
+          await loadPlaces([7, 46, 8, 47]);
+          eq(downloads, [[[7, 46, 8, 47]]]);
+        },
+      ),
+  );
+});
+
 await testAsync('the rules return original search rows with their metadata and actions', async () => {
-  const { ranked, suggestions } = await loadMod('search-rank.ts', SRC_URL);
+  await (await import('../src/rules.ts')).loadRules();
+  const { ranked, suggestions } = await loadMod('search-rank.ts?metadata', SRC_URL);
   const ll: LngLat = [7.44, 46.95];
   const row = {
     title: 'Café',
@@ -692,10 +819,6 @@ await testAsync('the rules return original search rows with their metadata and a
     kanteId: 'poi:7',
     photo: 'x',
   } as const;
-  assert(ranked('cafe', { name: [row] }, false, null, () => true)[0] === row);
-  withRules();
-  const { loadRules } = await import('../src/rules.ts');
-  await loadRules();
   const rows = ranked('cafe', { online: [{ ...row, photo: '' }], engine: [row] }, false, ll, () => true);
   assert(rows.length === 1 && rows[0] === row);
   const p = { title: 'Café', ll, kind: 'cafe', origin: 'kante', sub: '', kanteId: 'poi:7' };
