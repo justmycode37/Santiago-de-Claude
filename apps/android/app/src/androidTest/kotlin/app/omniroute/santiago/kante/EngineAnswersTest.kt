@@ -112,6 +112,14 @@ class EngineAnswersTest {
             engine.memoryIsShort()
             delay(500)
             to.write("given back ${ownKb()}\n")
+            // Nobody asks for a minute: it sleeps, and the next question wakes it.
+            withTimeout(90_000) { while (engine.state.value != LocalEngine.State.Asleep) delay(100) }
+            delay(500)
+            to.write("asleep ${ownKb()}\n")
+            val (method, hex) = questions.first().split(' ')
+            val woken = System.nanoTime()
+            engine.ask(method, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), alone = false)
+            to.write("awake again after ${(System.nanoTime() - woken) / 1_000_000}ms ${ownKb()}\n")
             engine.isInFront(false)
             delay(500)
             to.write("closed ${ownKb()}\n")
