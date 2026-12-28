@@ -1159,7 +1159,8 @@ impl<'a> Engine<'a> {
         }
         let tt = self.tt;
         let n = tt.patterns[tt.trips[cur.trip as usize].pattern as usize].n_stops as usize;
-        if cur.skipped(n - 1) {
+        let arrival = cur.arr(self.times, n - 1);
+        if cur.skipped(n - 1) || arrival.saturating_add(self.min_egress) >= self.target_best[k] {
             return;
         }
         let (date_a, sched_arr) = (self.q.date + cur.day as Date, tt.times[cur.base + 2 * (n - 1)] + cur.t0);
@@ -1184,7 +1185,7 @@ impl<'a> Engine<'a> {
             let live_b = live.and_then(|l| l.trip(self.q.date + day as Date, b));
             let shift = self.days.shift(day as i32);
             if live_b.is_some_and(|l| l.is_skipped(0))
-                || dep0 + shift + live_b.map_or(0, |l| l.dep_delay_at(0)) < cur.arr(&tt.times, n - 1)
+                || dep0 + shift + live_b.map_or(0, |l| l.dep_delay_at(0)) < arrival
             {
                 continue;
             }
