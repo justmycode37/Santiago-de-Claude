@@ -632,7 +632,7 @@ nonisolated struct OwnRides: Sendable {
         knowsAfter: Double?,
         _ d: inout Dice
     ) -> Told {
-        var seq = 0, pieces: [(line: RideLine, a: Double, b: Double)] = []
+        var pieces: [(line: RideLine, a: Double, b: Double)] = []
         for (n, l) in r.legs.enumerated() {
             let line = l.line.beside(n % 2 == 0 ? aside : -aside),
                 at = l.stops.enumerated().map { $0.offset == 0 && n > 0 ? $0.element : $0.element + d.within(
@@ -644,7 +644,6 @@ nonisolated struct OwnRides: Sendable {
         let arr = r.arr, dep = r.dep, noise = pieces.map { _ in (d.bell(off), d.bell(off)) }
         func hops(without: (Int, Double) -> Double) -> [VehicleHop] {
             var last = -Double.infinity
-            seq = 0
             return pieces.indices.map { k in
                 let out = max(last + 8, dep[k] + late + noise[k].0 - without(k, 0)), into = max(
                     out + 20,

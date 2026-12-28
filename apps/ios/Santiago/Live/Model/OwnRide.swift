@@ -41,6 +41,8 @@ nonisolated struct OwnRide: Sendable {
     )?
     /// After a gap: a place far from where it is thought to be, until a second fix says the same.
     private var strange: (t: Double, s: Double)?
+    /// The fixes are on its way, but far from where it is thought to be: since when and where, and the last of them.
+    private var moved: (since: Double, s: Double, last: Double)?
     /// How many times likelier it is that they are out of it than in it (the logarithm), by the last fixes; and when that was weighed.
     private(set) var doubt = 0.0; private var weighedAt = 0.0, weighed: LiveFix?, isOdd = false, hasSpeeds = false
     /// Since when somebody goes on foot, and from where.
@@ -71,6 +73,8 @@ nonisolated struct OwnRide: Sendable {
         static let haltsOff = 25.0, walksOff = 6.0
         /// So much doubt (`weigh`), and they are out of it.
         static let doubts = 5.0
+        /// For so long (s) they have to say that it is elsewhere on its way.
+        static let movesS = 4.0
     }
 
     /// - Parameter shown: where the map has it now: it goes on from there
@@ -181,12 +185,29 @@ nonisolated struct OwnRide: Sendable {
             (guess - wide) ... (guess + wide), most = max(Self.wide(way.mode) + 10, 2.5 * fix.accuracy)
         guard let hit = isBlind ? again(fix, range, most, gap) : way.project(fix.coordinate, run: run, in: range),
               abs(hit.right) < most
-        else { return beside(
-            fix,
-            t,
-            guess
-        ) }
-        off = []
+        else {
+            // (on its way all the same, but far from where it is thought to be: what came before was wrong, once some seconds say so)
+            guard !isBlind, fix.accuracy <= 25, let v = fix.speed, v > 3,
+                  let there = way.project(fix.coordinate, run: run, in: (guess - 3000) ... (guess + 3000)),
+                  abs(there.right) < Self.wide(way.mode) + 10,
+                  fix.course.map({ LiveGeo.turn($0, there.course) < 40 }) != false
+            else { return beside(fix, t, guess) }
+            if let w = moved, t - w.last < 10, abs(there.s - w.s - v * (t - w.since)) < 40 + 4 * (t - w.since) {
+                moved!.last = t
+                guard t - w.since >= Tuning.movesS else { return beside(fix, t, guess) }
+                filter = OwnFilter(
+                    at: there.s,
+                    speed: v,
+                    t: t,
+                    sigma: max(4, fix.accuracy),
+                    speedSigma: 1.5,
+                    pull: Self.pull(way.mode)
+                )
+                (off, moved, late, lateNext, fixedAt) = ([], nil, nil, nil, t)
+            } else { moved = (t, there.s, t); beside(fix, t, guess) }
+            return
+        }
+        (off, moved) = ([], nil)
         if t - fixedAt > 35 { (overdue, foot) = (nil, nil) }
         fixedAt = t
         goesOnFoot(fix, pace, t)

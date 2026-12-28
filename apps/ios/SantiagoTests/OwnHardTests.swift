@@ -440,7 +440,7 @@ struct OwnHardTests {
             "45 km without a stop",
             5 ... 12
         )] {
-            let s = longWay(name) { $0.accuracy = off }
+            let s = longWay(name, phone: { $0.accuracy = off })
             #expect(s.found == Self.rides && s.lost == 0 && s.wrong == 0)
         }
     }

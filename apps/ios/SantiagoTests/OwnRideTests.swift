@@ -65,6 +65,39 @@ struct OwnRideTests {
     private let line = RideLine.bends(16000)
     private let stops: [Double] = [300, 3400, 6100, 10800, 15600]
 
+    /// The phone was wrong by 400 m along the line, and is right from one second to the next: the train is there some seconds later, not a minute.
+    @Test(arguments: [-400.0, 400]) func afterFixesThatWereWrongAlongTheLine(by metres: Double) throws {
+        var dice = Dice(1), way = OwnWay(mode: .rail)
+        let real = RealRide(line, stops: stops, from: 100_000)
+        way.take(real.hops(&dice, off: 0))
+        let turns = real.dep[1] + 60
+        var ride: OwnRide?, off = 0.0
+        for k in 0 ..< 100 {
+            let t = turns - 30 + Double(k), s = real.at(t) + (t < turns ? metres : 0)
+            let fix = LiveFix(
+                coordinate: line.at(s),
+                accuracy: 6,
+                time: t * 1000,
+                speed: (real.at(t + 0.5) - real.at(t - 0.5)),
+                course: line.course(s)
+            )
+            if ride == nil { ride = OwnRide(
+                id: "a",
+                way: way,
+                length: 200,
+                at: fix,
+                place: try #require(way.project(fix.coordinate, run: 0)).s
+            ) } else { ride!.take(fix) }
+            let now = ride!.show(at: t)
+            if t > turns + 8 { off = max(
+                off,
+                LiveGeo.distM(try #require(ride!.way.point(at: now.s + now.seat)), line.at(real.at(t)))
+            ) }
+        }
+        #expect(off < 60)
+        #expect(ride?.isLeft == false)
+    }
+
     @Test func whereThePhoneSaysWithGoodSignal() {
         var phone: [Double] = [], train: [Double] = [], late: [Double] = [], engine: [Double] = []
         for seed in 1 ... 8 {
