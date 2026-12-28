@@ -289,7 +289,8 @@ final class TourPlace {
     /// In pages from the first.
     var now = 0.0
     /// How high the title and its note are on each page, and what the clock takes over them.
-    var words: [TourPage: Double] = [:], top = 0.0
+    var words: [TourPage: Double] = [:]
+    var top = 0.0
 }
 
 /// How far one is: a dot for each page, the one on show longer. With VoiceOver it is swiped up and down.
