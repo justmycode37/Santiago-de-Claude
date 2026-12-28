@@ -96,7 +96,7 @@ tasks.register('checkSantiagoAssets') {
         }
     }
 }
-// Classic asks the same engine: its config.js in place of the website's (config.example.js).
+// Classic asks the same engine: its config.js adds the address to what android-bridge.js sets.
 tasks.register('ownEngineConfig') {
     inputs.property('engine', ownEngine)
     outputs.dir(ownAssets)
@@ -104,10 +104,9 @@ tasks.register('ownEngineConfig') {
         if (!ownEngine) {
             throw new GradleException('Santiago Test needs the address of its engine: -PsantiagoEngine=https://host:port')
         }
-        def site = 'https://justmycode37.github.io/Santiago-de-Claude/'
         def config = ownAssets.get().file('public/config.js').asFile
         config.parentFile.mkdirs()
-        config.text = "window.APP_CONFIG = { appUrl: '${site}', kanteUrl: '${ownEngine}' };\n"
+        config.text = "Object.assign(window.APP_CONFIG, { kanteUrl: '${ownEngine}' });\n"
     }
 }
 tasks.matching { it.name == 'preOwnBuild' }.configureEach { dependsOn 'ownEngineConfig' }
