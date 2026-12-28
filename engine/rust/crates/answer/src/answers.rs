@@ -507,11 +507,15 @@ pub fn refresh(
         let mut trips: Vec<pb::Trip> = Vec::new();
         for l in r.journeys.iter().flat_map(|j| &j.legs) {
             let Some(pb::held_leg::Kind::Ride(h)) = &l.kind else { continue };
-            if !said::is_over(h) && !trips.iter().any(|t| t.trip_id == h.trip_id && t.service_date == h.service_date) {
-                match trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()) {
-                    Err(e) if whole => return Err(e),
-                    trip => trips.extend(trip),
-                }
+            if said::is_over(h) {
+                continue;
+            }
+            let is_it = |t: &pb::Trip| t.trip_id == h.trip_id && t.service_date == h.service_date;
+            if !trips.iter().any(is_it) {
+                trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
+            }
+            if whole && !trips.iter().any(|t| is_it(t) && said::fits(h, t)) {
+                return Err(Status::not_found("unknown trip"));
             }
         }
         let said = r.journeys.iter().map(|j| said::held(j, &trips).unwrap_or_default()).collect();

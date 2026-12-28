@@ -580,8 +580,9 @@ class HeldLeg(_message.Message):
     def __init__(self, ride: _Optional[_Union[HeldRide, _Mapping]] = ..., walk: _Optional[_Union[HeldWalk, _Mapping]] = ...) -> None: ...
 
 class HeldRide(_message.Message):
-    __slots__ = ["arr", "dep", "from_seq", "last_arr", "last_at", "last_dep", "onboard", "service_date", "stay_on_board", "to_seq", "trip_id"]
+    __slots__ = ["arr", "cancelled", "dep", "from_seq", "last_arr", "last_at", "last_dep", "onboard", "service_date", "stay_on_board", "to_seq", "trip_id"]
     ARR_FIELD_NUMBER: _ClassVar[int]
+    CANCELLED_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
     FROM_SEQ_FIELD_NUMBER: _ClassVar[int]
     LAST_ARR_FIELD_NUMBER: _ClassVar[int]
@@ -593,6 +594,7 @@ class HeldRide(_message.Message):
     TO_SEQ_FIELD_NUMBER: _ClassVar[int]
     TRIP_ID_FIELD_NUMBER: _ClassVar[int]
     arr: int
+    cancelled: bool
     dep: int
     from_seq: int
     last_arr: int
@@ -603,7 +605,7 @@ class HeldRide(_message.Message):
     stay_on_board: bool
     to_seq: int
     trip_id: str
-    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., stay_on_board: bool = ..., onboard: bool = ..., last_dep: _Optional[int] = ..., last_arr: _Optional[int] = ..., last_at: _Optional[int] = ...) -> None: ...
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., stay_on_board: bool = ..., onboard: bool = ..., last_dep: _Optional[int] = ..., last_arr: _Optional[int] = ..., last_at: _Optional[int] = ..., cancelled: bool = ...) -> None: ...
 
 class HeldWalk(_message.Message):
     __slots__ = ["dep", "distance_m", "door", "duration_s", "kind"]

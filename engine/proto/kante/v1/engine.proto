@@ -350,6 +350,8 @@ message HeldRide {
   optional uint32 last_dep = 9;
   optional uint32 last_arr = 10;
   optional uint32 last_at = 11;
+  // Cancelled as known last, from the plan or since.
+  bool cancelled = 12;
 }
 message HeldWalk {
   WalkKind kind = 1;

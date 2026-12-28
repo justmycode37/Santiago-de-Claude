@@ -192,6 +192,7 @@ pub fn hold(j: &pb::Journey) -> pb::HeldJourney {
                 arr: to.arr,
                 stay_on_board: r.stay_on_board,
                 onboard: r.onboard,
+                cancelled: r.cancelled,
                 ..Default::default()
             })
         }
@@ -219,28 +220,40 @@ pub fn is_over(h: &pb::HeldRide) -> bool {
     h.last_arr.zip(h.last_at).is_some_and(|(arr, at)| arr.saturating_add(OVER_S) <= at)
 }
 
-/// What is known of the ride at leg `i` from before.
-fn known(j: &pb::HeldJourney, i: usize) -> Option<&pb::SaidRide> {
-    j.said.as_ref()?.rides.iter().find(|r| (r.first_leg as usize..=r.last_leg as usize).contains(&i))
+/// What is known from before of the stops where one gets on and off the ride at leg `i` (one stays on board from leg to leg of a ride).
+fn known(j: &pb::HeldJourney, i: usize) -> [Option<&pb::SaidStop>; 2] {
+    let rides = || j.said.iter().flat_map(|s| &s.rides);
+    [
+        rides().find(|r| r.first_leg as usize == i).and_then(|r| r.board.as_ref()),
+        rides().find(|r| r.last_leg as usize == i).and_then(|r| r.alight.as_ref()),
+    ]
 }
 
-/// The trip of the ride at leg `i`, when there is news in it: more than the timetable, where more was known.
+/// The trip has the stops where one gets on and off.
+pub fn fits(h: &pb::HeldRide, trip: &pb::Trip) -> bool {
+    let has = |seq: u32| trip.calls.iter().any(|c| c.seq == seq);
+    h.from_seq <= h.to_seq && has(h.from_seq) && has(h.to_seq)
+}
+
+/// The trip of the ride at leg `i`, when there is news in it: more than the timetable at these stops, where more was known.
 pub fn news<'a>(j: &pb::HeldJourney, i: usize, h: &pb::HeldRide, trips: &'a [pb::Trip]) -> Option<&'a pb::Trip> {
     let trip = trips.iter().find(|t| t.trip_id == h.trip_id && t.service_date == h.service_date)?;
-    let live = |s: &Option<pb::SaidStop>| {
-        s.as_ref().is_some_and(|s| s.left_out || s.late_min.is_some() || s.moved_from.is_some())
-    };
-    let was_live = known(j, i).is_some_and(|r| r.cancelled || live(&r.board) || live(&r.alight));
-    let has = |seq: u32| trip.calls.iter().any(|c| c.seq == seq);
-    let more = trip.live() != pb::LiveState::Timetable || !was_live;
-    (!is_over(h) && more && h.from_seq <= h.to_seq && has(h.from_seq) && has(h.to_seq)).then_some(trip)
+    let live = |s: &pb::SaidStop| s.left_out || s.late_min.is_some() || s.moved_from.is_some();
+    let was_live = h.cancelled || known(j, i).into_iter().flatten().any(live);
+    // (a train under way can have live times only from its next stop on)
+    let is_live = trip.live() != pb::LiveState::Timetable
+        && (trip.cancelled
+            || trip.calls.iter().any(|c| (c.seq == h.from_seq || c.seq == h.to_seq) && (c.live || c.skipped)));
+    (!is_over(h) && (is_live || !was_live) && fits(h, trip)).then_some(trip)
 }
 
-/// The ride at leg `i` as known last.
-fn as_known(j: &pb::HeldJourney, i: usize, h: &pb::HeldRide) -> pb::RideLeg {
-    let known = known(j, i);
-    let call = |seq: u32, at: Option<u32>, said: Option<&pb::SaidStop>| {
+/// The ride at leg `i` as known last. `before`: as in `as_run`.
+fn as_known(j: &pb::HeldJourney, i: usize, h: &pb::HeldRide, before: &mut u32) -> pb::RideLeg {
+    let [board, alight] = known(j, i);
+    let mut call = |seq: u32, at: Option<u32>, said: Option<&pb::SaidStop>| {
         let said = said.cloned().unwrap_or_default();
+        let at = at.map(|t| (*before).max(t));
+        *before = at.unwrap_or(*before);
         let aimed = at.zip(said.late_min).and_then(|(t, m)| u32::try_from(i64::from(t) - i64::from(m) * 60).ok());
         pb::StopCall {
             seq,
@@ -254,12 +267,10 @@ fn as_known(j: &pb::HeldJourney, i: usize, h: &pb::HeldRide) -> pb::RideLeg {
             ..Default::default()
         }
     };
-    let board = known.filter(|r| r.first_leg as usize == i).and_then(|r| r.board.as_ref());
-    let alight = known.filter(|r| r.last_leg as usize == i).and_then(|r| r.alight.as_ref());
     pb::RideLeg {
         from: Some(call(h.from_seq, h.last_dep.or(h.dep), board)),
         to: Some(call(h.to_seq, h.last_arr.or(h.arr), alight)),
-        cancelled: known.is_some_and(|r| r.cancelled),
+        cancelled: h.cancelled,
         ..Default::default()
     }
 }
@@ -298,7 +309,7 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
                 }
                 let ride = match news(j, i, h, trips) {
                     Some(trip) => as_run(h, trip, &mut before),
-                    None => as_known(j, i, h),
+                    None => as_known(j, i, h, &mut before),
                 };
                 Some((pb::RideLeg { stay_on_board: h.stay_on_board, onboard: h.onboard, ..ride }, h))
             }
@@ -561,7 +572,11 @@ mod tests {
         off.cancelled = true;
         j.said = held(&j, &[trip("a", a, Some(0)), off]);
         assert!(j.said.as_ref().unwrap().rides[1].cancelled);
+        held_ride(&mut j, 2).cancelled = true; // (the app writes it down)
         assert!(held(&j, &[]).unwrap().rides[1].cancelled);
+        assert!(held(&j, &[trip("b", b, None)]).unwrap().rides[1].cancelled);
+        assert!(!held(&j, &[trip("b", b, Some(0))]).unwrap().rides[1].cancelled);
+        held_ride(&mut j, 2).cancelled = false;
         let mut skips = trip("b", b, Some(0));
         (skips.calls[1].skipped, skips.calls[0].planned_label) = (true, Some("9".into()));
         let s = held(&j, &[skips]).unwrap();
@@ -572,6 +587,37 @@ mod tests {
         // Without what it said nothing can be said: the stays are not known.
         j.said = None;
         assert_eq!(held(&j, &[]), None);
+    }
+
+    #[test]
+    fn what_was_known_stands_stop_by_stop_and_train_by_train() {
+        // One stays on board from the first train to the second, and changes to a third.
+        let (a, b, c) = ((T, T + 1800), (T + 1860, T + 3600), (T + 3780, T + 5000));
+        let mut second = ride_of(&trip("b", b, None));
+        if let Some(Kind::Ride(r)) = &mut second.kind {
+            (r.stay_on_board, r.cancelled) = (true, true);
+        }
+        let walk = foot(pb::WalkKind::Transfer, T + 3600, 60);
+        let mut j = holding(&[ride_of(&trip("a", a, None)), second, walk, ride_of(&trip("c", c, None))], &[]);
+        assert!(j.said.as_ref().unwrap().rides[0].cancelled);
+        // The second runs after all: it was not the first that was cancelled.
+        let now = |j: &pb::HeldJourney, t: pb::Trip| held(j, &[t]).unwrap();
+        assert!(!now(&j, trip("b", b, Some(0))).rides[0].cancelled);
+        // The first gets there later than the second is expected to: neither does the second get there before.
+        let h = held_ride(&mut j, 0);
+        (h.last_dep, h.last_arr) = (Some(T + 2000), Some(T + 3700));
+        assert_eq!(now(&j, trip("b", b, Some(0))).changes[0].spare_s, Some(20));
+
+        // Live times only from a later stop on say nothing new of these two.
+        let mut j = holding(&[ride_of(&trip("a", a, Some(300)))], &[]);
+        let mut ahead = trip("a", a, None);
+        ahead.live = pb::LiveState::Predicted as i32;
+        assert_eq!(now(&j, ahead.clone()).late_min, Some(5));
+        ahead.calls[1].live = true;
+        assert_eq!(now(&j, ahead.clone()).late_min, None);
+        j.said.as_mut().unwrap().rides.clear(); // (nothing was known: the timetable is as good as any)
+        ahead.calls[1].live = false;
+        assert!(news(&j, 0, held_ride(&mut j.clone(), 0), &[ahead]).is_some());
     }
 
     #[test]

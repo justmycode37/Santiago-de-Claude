@@ -1292,6 +1292,11 @@ mod tests {
         };
         assert_eq!(here(&gone).unwrap_err().code, kante_answer::status::Code::NotFound);
         assert_eq!(here(&held).unwrap().trips.len(), 2);
+        let mut further = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut further.legs.last_mut().unwrap().kind {
+            r.to_seq = 99;
+        }
+        assert_eq!(here(&further).unwrap_err().code, kante_answer::status::Code::NotFound);
         let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
         assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
         assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));

@@ -1171,6 +1171,13 @@ export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
    * @generated from field: optional uint32 last_at = 11;
    */
   lastAt?: number | undefined;
+
+  /**
+   * Cancelled as known last, from the plan or since.
+   *
+   * @generated from field: bool cancelled = 12;
+   */
+  cancelled: boolean;
 };
 
 /**
