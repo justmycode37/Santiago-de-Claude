@@ -18,7 +18,8 @@ final class RideRecorder {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var file: RideFile?
     @ObservationIgnored private var began = 0.0
-    @ObservationIgnored private var leftAt: Double?, wasIn = false
+    @ObservationIgnored private var leftAt: Double?
+    @ObservationIgnored private var wasIn = false
     @ObservationIgnored private var watch: Task<Void, Never>?
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Rides", directoryHint: .isDirectory)) {

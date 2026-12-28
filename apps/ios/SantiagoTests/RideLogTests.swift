@@ -154,7 +154,7 @@ struct RideLogTests {
         }
         #expect(!isOver(60) && !isOver(3 * 3600) && isOver(4 * 3600))
         #expect(!isOver(1800, left: 1500) && isOver(2100, left: 1500))
-        #expect(isOver(60, bytes: 20_000_000) && isOver(-3600))
+        #expect(isOver(60, bytes: RideKeeping.mostBytes) && isOver(-3600))
     }
 
     @Test func theOldOnesGo() {
@@ -168,7 +168,7 @@ struct RideLogTests {
                 "30.0",
                 "7.0"
             ])
-        #expect(RideKeeping.toDelete([file(3, 20), file(1, 20), file(2, 20), file(4, 20)], now: now)
+        #expect(RideKeeping.toDelete([file(3, 30), file(1, 30), file(2, 30), file(4, 30)], now: now)
             .map(\.name) == ["4.0"])
     }
 
