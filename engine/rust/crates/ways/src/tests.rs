@@ -79,6 +79,32 @@ fn walking_up_to_a_closure_is_not_a_transfer() {
     let through = g.route(&node(2), &node(0), &p).unwrap();
     assert!(through.through && through.blocked);
 }
+
+#[test]
+fn equal_cost_bays_preserve_the_station_walk() {
+    // At Dachsen the same UIC covers three unnumbered bays with different directions.
+    let file = include_str!("../../../../../data/stations3d/dachsen.js");
+    let model: Value = serde_json::from_str(file.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap();
+    let g = Station::new(&model).unwrap();
+    let bay = json!({"stop":{"uic":"8573455","ref":""}});
+    let walk = g.route(&bay, &bay, &Prefs::default()).unwrap();
+    assert_eq!(walk.nodes, [8]);
+    assert_eq!(walk.src_cand.stop, walk.dst_cand.stop);
+}
+
+#[test]
+fn a_platform_and_its_approach_can_share_a_closure_notice() {
+    let g = Station::new(&json!({
+        "graph":{"nodes":[[0,0,0],[4,0,1],[8,0,2]],"edges":[
+            {"a":0,"b":1,"kind":"stairs","closed":{"note":"Works"}},
+            {"a":1,"b":2,"kind":"stairs","closed":{"note":"Works"}}]},
+        "stops":[{"ref":"3","node":2,"closed":{"note":"Works"}}]
+    }))
+    .unwrap();
+    let walk = g.route(&node(0), &json!({"stop":{"ref":"3"}}), &Prefs::default()).unwrap();
+    assert_eq!(walk.closures.iter().map(|c| &c["what"]).collect::<Vec<_>>(), ["stop", "edge"]);
+}
+
 #[test]
 fn zurich_whole_platform_and_quay_are_different() {
     let file = include_str!("../../../../../data/stations3d/zurich.js");
