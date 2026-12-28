@@ -10,6 +10,8 @@ nonisolated enum OutsideLink: Hashable, Sendable {
     case recent(String)
     /// A saved place, by its id.
     case saved(String)
+    /// A saved journey, by its id; `OutsideJourney.followed`: the one that is followed.
+    case journey(String)
     /// The search, with this typed.
     case search(String)
 
@@ -25,6 +27,7 @@ nonisolated enum OutsideLink: Hashable, Sendable {
         case .board(let id): return "#go=board&id=\(id)"
         case .recent(let id): return "#go=recent&id=\(id)"
         case .saved(let id): return "#go=saved&id=\(id)"
+        case .journey(let id): return "#go=journey&id=\(id)"
         case .search(let q):
             let text = q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxText)
             return "#go=search" + (text.isEmpty ? "" : "&q=" + (String(text).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
@@ -53,6 +56,10 @@ nonisolated enum OutsideLink: Hashable, Sendable {
         case ("saved", 2):
             guard let id = id(40) else { return nil }
             self = .saved(id)
+        case ("journey", 2):
+            // (a UUID, in capitals)
+            guard let id = value("id"), !id.isEmpty, id.count <= 40, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+            self = .journey(id)
         case ("search", 1): self = .search("")
         case ("search", 2):
             guard let q = value("q")?.replacingOccurrences(of: "+", with: " ").removingPercentEncoding else { return nil }

@@ -103,13 +103,13 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4) }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r, timeout: 3) }
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r, timeout: 3) }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: Self.planPause(r)) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { EngineLevels.put(right: try await unary("Plan", r, timeout: Self.planPause(r))) { EngineLevels.put(&$0) } }
     /// How long a plan may take to begin to answer: twice as long through several vias.
     static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval { r.via.count > 1 ? 30 : 15 }
-    func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
+    func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { EngineLevels.put(right: try await unary("PlanWalk", r)) { EngineLevels.put(&$0) } }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
-    func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }
-    func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { try await unary("GetTrip", r) }
+    func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { EngineLevels.put(right: try await unary("Departures", r)) { EngineLevels.put(&$0) } }
+    func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { EngineLevels.put(right: try await unary("GetTrip", r)) { EngineLevels.put(&$0) } }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation { try await unary("GetFormation", r) }
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse { try await unary("Vehicles", r) }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse { try await unary("Due", r, timeout: 6) }

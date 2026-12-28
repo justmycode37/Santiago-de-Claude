@@ -2,10 +2,10 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle, renderSatellite, roadNumberPlate } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
-import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
+import { currentTheme, onThemeChange, pageBg, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey, flagKey } from '../store.ts';
 import { showBarView, startMapBar } from './map-bar.ts';
-import { showToast } from '../toast.ts';
+import { showLoadFailed, showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
 import { ROUTE_FC, WALK, routeLayers, transitView } from './journey-map.ts';
 import { journey } from './state.ts';
@@ -18,8 +18,11 @@ import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { planChanged } from './journey-actions.ts';
 import { LAYERS } from '../layers.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { load, orWithout } from '../lazy.ts';
 import { contrast } from '../line-colors.ts';
 import { mk } from '../dom.ts';
+import { followPicture, keepPicture } from './map-picture.ts';
 
 export type MapView = 'map' | 'satellite';
 export const OVERLAY_MIN_ZOOM = 12.5, INK = '#14161A';
@@ -56,15 +59,20 @@ let drawn!: () => void;
 export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
 const satClass = (on: boolean) => map.getContainer().classList.toggle('satellite-loading', on);
 const sameStyle = (a: typeof S.shown, b: typeof S.shown) => !!a && !!b && a.base === b.base && a.theme === b.theme;
+const look13 = lookIs13();
+/** The new look's part of the map; null with the old one, and `plain` where it could not be had: rather swisstopo's own map than none. */
+let own13: typeof import('./map13.ts') | null = null, plain = false;
+const loadLook = (): Promise<unknown> => (!look13 || own13 || plain ? Promise.resolve()
+  : orWithout(load(import.meta.url, () => import('./map13.ts')), (e) => showLoadFailed(e, 'to see it', 'The map could not be loaded.')).then((m) => (m ? ((own13 = m), m.start()) : (plain = true))));
 const clearOnFail = (k: 'normLoad' | 'satLoad') => (e: unknown) => ((S[k] = null), Promise.reject(e));
 function loadNormal(): Promise<void> {
   if (STYLES.light) return Promise.resolve();
   const early = window.EARLY_STYLE, fresh = () => fetchStyleWithTiles(STYLE_URL);
   window.EARLY_STYLE = undefined;
-  return (S.normLoad ||= (early ? early.catch(fresh) : fresh()).then((s) => void ([STYLES.light, STYLES.dark] = [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
+  return (S.normLoad ||= Promise.all([early ? early.catch(fresh) : fresh(), loadLook()]).then(([s]) => void ([STYLES.light, STYLES.dark] = own13 ? [own13.groundStyle(s, false), own13.groundStyle(s, true)] : [s, makeDarkStyle(s)])).catch(clearOnFail('normLoad')));
 }
 const loadSatellite = (): Promise<maplibregl.StyleSpecification> =>
-  (S.satLoad ||= fetchStyleWithTiles(SATELLITE_STYLE_URL).then((st) => (S.satStyle = st)).catch(clearOnFail('satLoad')));
+  (S.satLoad ||= Promise.all([fetchStyleWithTiles(SATELLITE_STYLE_URL), loadLook()]).then(([st]) => (S.satStyle = own13?.photoStyle(st) ?? st)).catch(clearOnFail('satLoad')));
 const showView = () => ((root.dataset.mapView = mapView), showBarView(mapView === 'satellite'),
   viewsBtn.classList.toggle('active', mapView === 'satellite'), viewOptions.forEach((b) => attr(b, 'aria-pressed', String(b.dataset.view === mapView))));
 const wanted = (): typeof S.shown => ((theme: Theme) =>
@@ -85,6 +93,7 @@ function styleNow(): maplibregl.StyleSpecification | null {
   const route = routeLayers(theme), firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   style.layers.push(...SLOTS.render('map.overlays', (o) => o.layers?.(theme) ?? null).flat(), ...platformLayers(), ...route.above);
+  own13?.finish(style, theme === 'dark');
   return (terrainStyle(style, theme === 'dark', base === S.satStyle), style);
 }
 const applyMapTheme = (diff: boolean) => ((want, style) => {
@@ -270,7 +279,7 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
   pin: () => makeSprite(26, 26, (c) => ([[9, '#FFFFFF', 0, SH], [5.5, INK, 4]] as const).forEach(([r, col, lw, sh]) => disc(c, 13, 13, r, col, lw, sh))),
   portal: (_, dark) => makeSprite(16, 15, (c) => [dark ? INK : '#fff', dark ? '#F2F3F5' : INK].forEach((col, i) => stroke(c, 'M3 12V8A5 5 0 0 1 13 8V12', col, i ? 2 : 4))),
 };
-const drawCanvasSprite = (id: string, p = id.split('|')) => DRAW[p[0]]?.(p, p[p.length - 1] === 'dark') ?? null;
+const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] === 'dark') => own13?.sign13(p, dark) ?? DRAW[p[0]]?.(p, dark) ?? null;
 const canvases = new Map<string, Sprite | null>();
 export function spriteImage(id: string): Sprite | null {
   if (canvases.has(id)) return canvases.get(id)!;
@@ -290,6 +299,7 @@ function retryNormal(wait = 2000) {
   addEventListener('online', again);
 }
 export function startMapView() {
+  followPicture(() => !!S.shown);
   onThemeChange(() => applyMapTheme(true));
   showView();
   const normal = loadNormal();
@@ -297,12 +307,14 @@ export function startMapView() {
   const done = (ok: boolean) => (ok ? restoreOverlays() : showToast('Map could not be loaded'), startPlatforms(), drawn());
   const first = mapView !== 'satellite' ? normal : loadSatellite().then(() => {}, () =>
     (mapView === 'satellite' && ((mapView = S.displayView = 'map'), showView(), showToast('The satellite view could not be loaded.')), loadNormal()));
-  const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => done(true)));
+  const show = () => (S.shown ? map.triggerRepaint() : applyMapTheme(false), startPlatformsIfKept(), map.once('idle', () => (void keepPicture(currentTheme(), S.displayView).catch(() => {}), done(true))));
   first.then(show, () => (S.shown ? show() : ((S.late = true), done(false), retryNormal())));
-  attr(themeMeta, 'content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
+  attr(themeMeta, 'content', pageBg());
   (window.matchMedia as typeof matchMedia | undefined)?.('(prefers-color-scheme: dark)')
     .addEventListener('change', (e) => !themeChoice() && setTheme(e.matches ? 'dark' : 'light', false));
 }
+/** The old look's bar in place of its menu; the new look has tabs of its own there. */
+const barOn = () => !look13 && SETTINGS.prefs().alternativeSettings;
 export function start() {
   const chooseView = (view: MapView) =>
     setMapView(view).catch(() => showToast(view === 'satellite' ? 'The satellite view could not be loaded.' : 'The map could not be loaded.'));
@@ -312,7 +324,7 @@ export function start() {
     select: (t) => (t === 'settings' ? openSettings() : (t !== 'topics' && t !== mapView && chooseView(t), SETTINGS.close(), setMenu(t === 'topics'))),
   });
   function layout() {
-    const bar = SETTINGS.prefs().alternativeSettings;
+    const bar = barOn();
     settle();
     document.body.classList.toggle('map-bar', bar);
     for (const [k, v] of [['aria-label', bar ? 'Maps' : 'More'], ['aria-describedby', bar ? 'setBarD' : null], ['aria-controls', bar ? topics.id : null]] as const)
@@ -338,7 +350,7 @@ export function start() {
   SETTINGS.onChange((patch) => ('alternativeSettings' in patch && layout(), vehUpdate(), refreshOverlays()));
   SETTINGS.onOpen(settle);
   SETTINGS.onClose((ch) => (settle(), journey.conn && renderFoot(),
-    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (SETTINGS.prefs().alternativeSettings ? settingsBtn : menuBtn).focus()));
+    ch && journey.dest ? (planChanged(), startJourney(journey.dest, true)) : (look13 ? document.querySelector<HTMLElement>('.look-menu-btn') ?? menuBtn : barOn() ? settingsBtn : menuBtn).focus()));
   startTopics();
   syncButton();
   let styled: MapOverlay[] = [];
@@ -350,6 +362,6 @@ export function start() {
     refreshOverlays();
   });
   map.setMissingStyleImageResolver((id) => void (!map.hasImage(id) && ((img) => img && map.addImage(id, img.data, { pixelRatio: img.ratio }))(
-    id.startsWith('rn|') ? roadNumberPlate(id)
+    id.startsWith('rn|') ? roadNumberPlate(id) : id.startsWith('dark|') ? own13?.darkSign(id.slice(5)) ?? null
       : ((s) => s && { data: s.img.getContext('2d')!.getImageData(0, 0, s.img.width, s.img.height), ratio: s.ratio })(drawCanvasSprite(id)))));
 }

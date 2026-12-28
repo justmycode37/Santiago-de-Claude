@@ -134,7 +134,7 @@ async function cmdStation3d(argv) {
 
 async function cmdAr(argv) {
   const { has, opt, url, runs } = runCli(argv), doThrottle = has('--throttle'), cameraMs = Number(opt('--camera-ms', 0)), verbose = has('-v'), log = logIf(verbose);
-  const cam = path.join(os.tmpdir(), 'ar-bench-cam.mjpeg');
+  const cam = opt('--cam', path.join(os.tmpdir(), 'ar-bench-cam.mjpeg')), watchMs = Number(opt('--watch-ms', 10000));
   if (!fs.existsSync(cam)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(ROOT, 'tools/fixtures/ppocr-display-near.png'),
     '-vf', 'pad=1280:720:100:225:0x303030,format=yuv420p', '-t', '4', '-r', '15', cam]);
   const all = [], extraArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cam}`];
@@ -143,13 +143,20 @@ async function cmdAr(argv) {
       const killer = setTimeout(() => browser.close(), 240000);
       try {
         const { page, cdp, errors } = await openPage(browser, {
-          permissions: ['camera'], ext: { ar: true }, network: false, goto: url, mapWait: true,
+          permissions: ['camera', 'geolocation'], geo: { longitude: 7.4372, latitude: 46.9483, accuracy: 15 }, ext: { ar: true }, network: false, goto: url, mapWait: true, longTasks: true,
           beforeGoto: ({ page }) => {
             page.on('console', (m) => /^AR|ort\.|wasm/.test(m.text()) && !/CleanUnused/.test(m.text()) && m.type() !== 'log' && log('console', m.type(), m.text().slice(0, 300)));
             log('page');
           },
           init: [([delay]) => {
-            const t = (window.__ar = { tap: 0, words: 0, runs: {} });
+            const t = (window.__ar = { tap: 0, words: 0, runs: { detector: [], reader: [] }, frames: [] });
+            // the models in workers: seen by their answers (the detector's `found`, the reader's `words`)
+            window.Worker = class extends Worker {
+              constructor(...a) {
+                super(...a);
+                this.addEventListener('message', ({ data: d }) => (d?.found ? t.runs.detector : d?.type === 'words' ? t.runs.reader : []).push(performance.now()));
+              }
+            };
             addEventListener('scan:words', () => (t.words ||= performance.now()));
             let ortV;
             Object.defineProperty(window, 'ort', {
@@ -164,14 +171,15 @@ async function cmdAr(argv) {
                   (t.made ||= []).push([name, Math.round(c0 - t.tap), Math.round(performance.now() - t.tap)]);
                   s.run = async (...b) => {
                     const r = await run(...b);
-                    t.runs[name] ||= performance.now();
+                    (name === 'images' ? t.runs.detector : t.runs.reader).push(performance.now());
                     return r;
                   };
                   return s;
                 };
               },
             });
-            const look = () => {
+            const look = (at) => {
+              t.frames.push(at);
               const v = document.querySelector('.sv video'), info = document.querySelector('.ar-info');
               const checks = [['screen', document.querySelector('.sv')], ['video', v && v.readyState >= 2 && v.currentTime > 0],
                 ['layer', document.querySelector('.ar-layer')], ['info', info?.textContent.trim() && info.offsetParent], ['box', document.querySelector('.ar-boxes > *')]];
@@ -193,17 +201,25 @@ async function cmdAr(argv) {
           document.querySelector('.ar-trip').click();
         });
         log('tapped');
-        await page.waitForFunction(() => window.__ar.words && Object.keys(window.__ar.runs).length >= 2, null, { timeout: 120000, polling: 50 })
+        await page.waitForFunction(() => window.__ar.words && Object.values(window.__ar.runs).every((a) => a.length), null, { timeout: 120000, polling: 50 })
           .catch(() => log('not all readers within 2 min'));
-        const { row, made, entries } = await page.evaluate((v) => {
+        // what the page's thread did from the tap until every reader had its first picture (open…), then with AR running (run…)
+        const ready = await page.evaluate(() => performance.now());
+        await wait(watchMs);
+        const { row, made, entries } = await page.evaluate(([v, ready, watchMs]) => {
           const t = window.__ar, ms = (x) => (x ? Math.round(x - t.tap) : null);
+          const thread = (k, from, to) => {
+            const d = window.__lt.filter(([at]) => at >= from && at < to).map((x) => x[1]), late = t.frames.map((x, i) => x - t.frames[i - 1]).filter((x, i) => t.frames[i] >= from && t.frames[i] < to && x > 50);
+            return [[`${k}Tasks`, d.length], [`${k}TasksMs`, Math.round(d.reduce((a, x) => a + x, 0))], [`${k}Longest`, Math.round(Math.max(0, ...d))], [`${k}LateFrames`, late.length]];
+          };
           return {
-            row: Object.fromEntries([...['screen', 'video', 'layer', 'info', 'box', 'words'].map((k) => [k, ms(t[k])]), ...Object.entries(t.runs).map(([k, val]) => [k, ms(val)])]),
+            row: Object.fromEntries([...['screen', 'video', 'layer', 'info', 'box', 'words'].map((k) => [k, ms(t[k])]), ...Object.entries(t.runs).map(([k, a]) => [k, ms(a[0])]),
+              ...thread('open', t.tap, ready), ...thread('run', ready, ready + watchMs), ...Object.entries(t.runs).map(([k, a]) => [`${k}Runs`, a.filter((x) => x >= ready && x < ready + watchMs).length])]),
             made: t.made,
             entries: v ? performance.getEntriesByType('resource').filter((e) => e.startTime >= t.tap)
               .map((e) => [e.name.replace(/^https?:\/\/[^/]+\//, '').slice(0, 80), Math.round(e.startTime - t.tap), Math.round(e.responseEnd - t.tap)]) : [],
           };
-        }, verbose);
+        }, [verbose, ready, watchMs]);
         log('sessions made (input, from, to):', JSON.stringify(made));
         for (const [n, a, b] of entries) log('  ', a, '→', b, n);
         emit(all, { ...row, errors });

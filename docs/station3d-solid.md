@@ -120,7 +120,8 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
     passage, 2.8 m off the walls of a wide one (`centre`, smoothed over ±6 m; it tapers off over 4 m to the ends of a
     walk and to where the way goes through a doorway, so it meets the stairs, lifts and doors where they are). Then it
     is kept 0.65 m off walls, pillars, railings, lift shafts and shops (a point inside a shop is moved out through its
-    nearest side), and wherever the result would cross any of them the way keeps its own line.
+    nearest side), and wherever the result would cross any of them the way keeps its own line. `buildSmooth()` works it
+    out once each time the building is drawn; a train drawn later uses the same copy.
 
   First person's shader programs are compiled ahead, while the view is idle (`prewarm`), and the trains' skins are
   uploaded when they are made: entering first person and a train coming into view do not stop the view.

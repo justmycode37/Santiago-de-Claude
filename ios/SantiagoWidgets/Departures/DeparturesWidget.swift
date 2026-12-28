@@ -20,9 +20,11 @@ struct DeparturesSettings: WidgetConfigurationIntent {
 }
 
 struct DeparturesEntry: TimelineEntry {
+    /// When iOS shows it, by the phone's clock.
     var date: Date
+    /// The same moment by the timetable.
+    var now: Date
     var shown: BoardShown
-    var isRightToLeft = false
     /// The iPhone has not been unlocked since its restart: grey bars, as before the first picture.
     var isLocked = false
 }
@@ -31,7 +33,9 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DeparturesEntry { sample(.now) }
     private func sample(_ now: Date) -> DeparturesEntry {
         let state = OutsideStore.shared.state
-        return DeparturesEntry(date: now, shown: .sample(now: now, words: state.words), isRightToLeft: state.isRightToLeft)
+        var shown = BoardShown.sample(now: now, words: state.words)
+        shown.isRightToLeft = state.isRightToLeft
+        return DeparturesEntry(date: now, now: now, shown: shown)
     }
 
     /// Which stop, and in which language, cannot be read yet (`FirstUnlock`).
@@ -45,7 +49,7 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     /// - Parameters:
     ///   - at: the moment by the phone's clock, which iOS goes by, and as the timetable has it
     private func entry(_ settings: DeparturesSettings, _ board: KeptBoard?, _ state: OutsideState, _ at: KeptBoard.Picture) -> DeparturesEntry {
-        DeparturesEntry(date: at.at, shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: at.now, isPrivate: settings.stop == nil), isRightToLeft: state.isRightToLeft)
+        DeparturesEntry(date: at.at, now: at.now, shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: at.now, isPrivate: settings.stop == nil, isRightToLeft: state.isRightToLeft))
     }
     private func moment(_ error: Double) -> KeptBoard.Picture {
         let phone = Date.now
@@ -69,7 +73,10 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
             return Timeline(entries: [entry(settings, nil, state, moment(error))], policy: .after(.now.addingTimeInterval(6 * 3600)))
         }
         let made = await board(of: stop, error: error).pictures(phone: .now, error: error)
-        return Timeline(entries: made.pictures.map { entry(settings, made.board, state, $0) }, policy: .after(made.ask))
+        // (more of them only while they are few: an extension has 30 MB)
+        let turns = made.board.turns(between: made.pictures.map(\.now), oldS: BoardShown.freshS, minutesS: TripNow.countsS).prefix(max(0, KeptBoard.maxEntries - made.pictures.count))
+        let all = (made.pictures + turns.map { .init(at: $0.addingTimeInterval(-error), now: $0) }).sorted { $0.at < $1.at }
+        return Timeline(entries: all.map { entry(settings, made.board, state, $0) }, policy: .after(made.ask))
     }
 
     /// The stop's board now. Several widgets of one stop share an ask of the last half a minute.
@@ -93,19 +100,26 @@ struct DeparturesView: View {
             case .accessoryInline: BoardLine(shown: shown)
             case .accessoryCircular: BoardCircle(shown: shown).background { AccessoryWidgetBackground().clipShape(Circle()) }
             case .accessoryRectangular: BoardRectangle(shown: shown)
-            case .systemSmall: BoardHomeView(shown: shown, isSmall: true, most: 3)
-            case .systemLarge: BoardHomeView(shown: shown, isSmall: false, most: 11)
-            default: BoardHomeView(shown: shown, isSmall: false, most: 4)
+            case .systemSmall: BoardSmall(shown: shown)
+            default: BoardWide(shown: shown, most: BoardShown.mostRows)
             }
         }
-        .redacted(reason: entry.isLocked ? .placeholder : [])
-        .environment(\.layoutDirection, entry.isRightToLeft ? .rightToLeft : .leftToRight)
-        .containerBackground(Palette.sheet, for: .widget)
+        .outside(at: entry.now, isLocked: entry.isLocked, isRightToLeft: shown.isRightToLeft)
         .widgetURL(shown.link?.url)
     }
 }
 
-#Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, shown: .sample(now: .now, words: .own)) }
-#Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, shown: .sample(now: .now, words: .own, isOffline: true)) }
-#Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, shown: .sample(now: .now, words: .own)) }
-#Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, shown: .sample(now: .now, words: .own)) }
+extension View {
+    /// What all of them have in common: the inks, the ground, grey bars before the first unlock, and which way it is read.
+    func outside(at: Date, isLocked: Bool, isRightToLeft: Bool) -> some View {
+        widgetInk(at: at, error: OutsideStore.shared.clockError)
+            .redacted(reason: isLocked ? .placeholder : [])
+            .environment(\.layoutDirection, isRightToLeft ? .rightToLeft : .leftToRight)
+            .containerBackground(Palette.card, for: .widget)
+    }
+}
+
+#Preview("Small", as: .systemSmall) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }
+#Preview("Medium", as: .systemMedium) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own, isOffline: true)) }
+#Preview("Large", as: .systemLarge) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }
+#Preview("Lock Screen", as: .accessoryRectangular) { DeparturesWidget() } timeline: { DeparturesEntry(date: .now, now: .now, shown: .sample(now: .now, words: .own)) }

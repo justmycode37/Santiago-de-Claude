@@ -340,5 +340,95 @@ console.log('no connection');
   (g.self as { navigator: { onLine: boolean } }).navigator.onLine = true;
 }
 
+console.log('the new look: what the page asks for only as it runs (look-files)');
+{
+  const LOOK = ['look-shell-0123456789.css', 'look-pages-abcdef0123.css', 'chunks/frame-ABCDEFGH.js'], code = () => (g.caches as { open(n: string): Promise<MemoryCache> }).open(CODE);
+  const page = pageHtml('KKKKKKKK', `<script type="application/json" id="look-files">${JSON.stringify(LOOK)}</script>`);
+  const files = (url: string) => (url === SCOPE ? Promise.resolve(served(page)) : Promise.resolve(served('x', url.endsWith('.css') ? 'text/css' : 'text/javascript', url)));
+  await (await pageCache()).delete(SCOPE);
+  answer = files;
+  await open().settled();
+  for (const f of LOOK) check(!!(await (await code()).match(`${ORIGIN}/${f}`)), `${f}: kept with the page, though this visit never asked for it`);
+  answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  const css = ask({ url: `${ORIGIN}/${LOOK[0]}`, mode: 'no-cors', from: 'tab-look' });
+  check(css.res && (await css.res).ok && await (await css.res).text() === 'x', 'without a connection the styles come from the app\'s store');
+  const start = () => open().res.then((r) => r.text(), () => '');
+  check(/<html data-offline-copy="[^"]+" lang/.test(await start()), 'the copy with all of them: started as it is');
+  await (await code()).delete(`${ORIGIN}/${LOOK[1]}`);
+  check(/<html data-offline-copy="[^"]+" data-look-lost lang/.test(await start()), 'a copy that lacks one of them (kept by the worker before an update): started all the same, and told to be the old look');
+  await (await code()).delete(`${ORIGIN}/main-KKKKKKKK.js`);
+  check(await start() === '', "without one of the page's own files it is not whole, and not answered");
+}
+
+console.log('the page tells the worker which one it is (keepPage): a first visit, or an update that brought this worker');
+{
+  const clients = (g.self as { clients: { matchAll: unknown } }).clients, all = clients.matchAll, told: unknown[] = [], waits: Promise<unknown>[] = [];
+  clients.matchAll = async (o: { includeUncontrolled?: boolean }) => (o.includeUncontrolled ? [{ postMessage: (m: unknown) => told.push(m) }] : []);
+  listeners.get('install')!({ waitUntil: (p: Promise<unknown>) => waits.push(p) });
+  await Promise.all(waits);
+  clients.matchAll = all;
+  check(JSON.stringify(told) === '[{"whichPage":true}]', 'as it is installed it asks the open page, which another worker still answers for');
+  const say = async (build: string) => {
+    const waits: Promise<unknown>[] = [];
+    listeners.get('message')!({ data: { keepPage: { url: SCOPE, build: `main-${build}.js` } }, source: new (g.WindowClient as new () => object)(), waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  const from = (where: 'cache' | 'server') => (url: string, cache: string) => (url !== SCOPE ? Promise.resolve(served('//', 'text/javascript', url))
+    : (cache === 'only-if-cached') === (where === 'cache') ? Promise.resolve(served(pageHtml('SSSSSSSS'))) : Promise.reject(new TypeError('Failed to fetch')));
+  for (const where of ['cache', 'server'] as const) {
+    await (await pageCache()).delete(SCOPE);
+    answer = from(where);
+    await say('SSSSSSSS');
+    check((await keptHtml())?.includes('main-SSSSSSSS.js'), where === 'cache' ? "kept, from the browser's cache" : "not in the browser's cache: kept, from the server");
+  }
+  await (await pageCache()).delete(SCOPE);
+  const asked: string[] = [];
+  answer = (url, cache) => (url === SCOPE && asked.push(cache), Promise.resolve(url === SCOPE ? served(pageHtml(cache === 'only-if-cached' ? 'RRRRRRRR' : 'SSSSSSSS')) : served('//', 'text/javascript', url)));
+  await say('SSSSSSSS');
+  check((await keptHtml())?.includes('main-SSSSSSSS.js'), "the browser's cache still has the page before the update: kept, from the server");
+  check(asked.join() === 'only-if-cached,no-store', "and the server's answer stays out of the browser's cache (WebKit would start from it without a connection, and break off)");
+  answer = server(() => Promise.resolve(served(pageHtml('UUUUUUUU'))));
+  await say('SSSSSSSS');
+  check((await keptHtml())?.includes('main-SSSSSSSS.js'), 'the server has a newer one already: the copy of the page that runs stays');
+  await say('TTTTTTTT');
+  check(await keptHtml() === undefined, 'neither the copy nor the server has the page that runs: none is kept');
+}
+
+console.log('files kept two days ago, used again');
+{
+  const NAME = 'santiago-map-big-data-v1', old = String(Date.now() - 2 * 864e5), file = (n: number) => `${ORIGIN}/platforms-${String(n).padStart(10, '0')}.bin`;
+  const fill = async (count: number) => {
+    stores.delete(NAME);
+    const cache = await (g.caches as { open(n: string): Promise<MemoryCache> }).open(NAME);
+    for (let n = 0; n < count; n++) await cache.put(file(n), new Response(`${n}`, { headers: { 'content-type': 'application/octet-stream', 'x-stored-at': old } }));
+    return cache;
+  };
+  const use = async (from: typeof listeners, n: number) => {
+    const pending: Promise<unknown>[] = [];
+    let answered: Promise<Response> | undefined;
+    from.get('fetch')!({ request: { method: 'GET', url: file(n), mode: 'cors', headers: new Headers(), cache: 'default' }, clientId: '',
+      respondWith: (p: Promise<Response>) => { answered = p; }, waitUntil: (p: Promise<unknown>) => { pending.push(p); } });
+    const body = await (await answered!).text();
+    for (let i = 0; i < pending.length; i++) await pending[i];
+    return body;
+  };
+  /** A worker started anew: it knows nothing of the files used before. */
+  const restarted = async (n: number) => { listeners.clear(); await import(`${sw}?again=${n}`); return new Map(listeners); };
+  const urls = async (c: MemoryCache) => (await c.keys()).map((k) => k.url).join();
+  answer = () => Promise.reject(new Error('fetched'));
+
+  const few = await fill(5), before = await urls(few), worker = await restarted(1); // (the store holds 10)
+  let removed = 0;
+  few.delete = async () => { removed++; return true; };
+  for (let n = 0; n < 5; n++) check(await use(worker, n) === `${n}`, `file ${n} of 5: answered from the store`);
+  check(!removed && await urls(few) === before, 'none is taken out and stored again: the store is at most half full');
+
+  const many = await fill(8), next = await restarted(2);
+  await use(next, 0);
+  await use(next, 6);
+  check(await urls(many) === [1, 2, 3, 4, 5, 6, 7, 0].map(file).join(), 'of 8, the oldest moves to the end, away from being trimmed; a new one stays');
+  check(!!(await many.match(file(0)))?.headers.get('x-used-at') && await (await many.match(file(0)))!.text() === '0', 'whole, with the time it was used');
+}
+
 check(!unhandled, 'no rejection left unhandled');
 finish();

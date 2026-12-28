@@ -184,7 +184,8 @@ layers, the satellite view). In addition:
 - **Events and places** (the button in the menu): on again at the next visit if it was on (`eventsOn`), once the
   map has drawn.
 
-Not remembered on purpose: the departure time itself, the public transport / walk tab (it follows the best
+Not remembered on purpose: the departure time itself (kept while a trip is planned, also with another destination, and
+forgotten when it is closed), the public transport / walk tab (it follows the best
 journey of each trip), and the category on the map (opening the app on a category you looked at yesterday would
 be a surprise; it is under "Recent" instead).
 
