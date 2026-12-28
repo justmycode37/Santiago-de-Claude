@@ -104,8 +104,10 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
     echo "STOPPED: only $(room) GB of the disk are free, 8 are needed" >>"$result"; return
   }
   rm -rf "$dd/parts" "$logic/test.log"
-  for s in logic memory app; do
+  # (without the engine's library the app is built without an engine of its own, and what goes on round it is not even compiled)
+  for s in engine logic memory app; do
     case $s in
+      engine) CARGO_TARGET_DIR="$home/engine.noindex" step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
       logic) step 40 $s "$code/apps/ios/scripts/test-logic.sh" ;;
       memory) step 20 $s "$code/apps/ios/scripts/test-logic.sh" --asan --filter DecodeSafetyTests ;;
       app) step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
@@ -113,7 +115,11 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
     case $? in 0) ;; 9)
       echo "STOPPED: $s, $why" >>"$result"; return
       ;;
-    *) bad=1 ;; esac
+    *)
+      bad=1
+      [ $s != engine ] || break
+      ;;
+    esac
   done
   mkdir -p "$logs/parts"
   cp "$dd"/parts/*.log "$logs/parts/" 2>/dev/null
