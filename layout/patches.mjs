@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 const HERE = import.meta.dirname, NEW = path.join(HERE, 'new');
+/** The files whose paths are rewritten. */
+export const TEXT = /\.(mts|cts|ts|js|mjs|json|py|sh|md|yml|yaml|html|css|swift|kt|kts|java|gradle|properties|rs|toml|proto|xml|ps1|service|timer|webmanifest|pro|txt|metal|h|cpp|sql)$|(^|\/)(\.gitignore|\.gitattributes|CMakeLists\.txt)$/;
 export const isGenerated = (f) => /^data\/(bridges|event-images|landmarks3d|map-places|models\/hf|mtb|ski|stop-images|vehicles3d|events|stops|map|places)\/.*\.(js|json|geojson)$|^data\/stations3d\/.*\.(js|json)$|package-lock\.json$|^apps\/web\/profile-website\/|^shared\/i18n\/|^tools\/(search-eval|display-bench|station3d_data|scan-ocr-bench)\/.*\.(json|jsonl|geojson|csv)$|\/Fixtures\/|\.xcstrings$|^apps\/ios\/Santiago\/Resources\/|\/pb\/kante\/|Cargo\.lock$/.test(f);
 /** These go into the last commit, not with the paths. */
 export const isDoc = (f) => /^(README|AGENTS)\.md$|^docs\/(repository|features)\.md$|^data\/README\.md$/.test(f);

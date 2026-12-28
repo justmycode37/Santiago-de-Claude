@@ -7,10 +7,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { moved } from './map.mjs';
 import { rewriter } from './rewrite.mjs';
-import { NEWS, PATCHES, WAS, hash, isDoc, isGenerated, newText, patch } from './patches.mjs';
+import { NEWS, PATCHES, TEXT, WAS, hash, isDoc, isGenerated, newText, patch } from './patches.mjs';
 const [target, ...opts] = process.argv.slice(2);
 if (!target) { console.error('node layout/move.mjs <checkout of next> [--no-commit] [--report file]'); process.exit(2); }
-const ROOT = path.resolve(target), at = (f) => path.join(ROOT, f), noCommit = opts.includes('--no-commit'), practice = opts.includes('--practice'), report = opts[opts.indexOf('--report') + 1];
+const ROOT = path.resolve(target), at = (f) => path.join(ROOT, f), noCommit = opts.includes('--no-commit'), practice = opts.includes('--practice'), report = opts.includes('--report') ? opts[opts.indexOf('--report') + 1] : '';
 const git = (...a) => execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'core.safecrlf=false', ...a], { cwd: ROOT, maxBuffer: 1 << 28 }).toString();
 const list = () => git('ls-files', '-z').split('\0').filter(Boolean);
 const say = (s) => console.log(s);
@@ -57,7 +57,6 @@ commit('New folder layout, 1 of 4: the moves alone', `Every file in its new plac
 
 // ---- 2. the paths ----
 const changed = new Set(), notes = [];
-const TEXT = /\.(mts|cts|ts|js|mjs|json|py|sh|md|yml|yaml|html|css|swift|kt|kts|java|gradle|properties|rs|toml|proto|xml|ps1|service|timer|webmanifest|pro|txt|metal|h|cpp|sql)$|(^|\/)(\.gitignore|\.gitattributes|CMakeLists\.txt)$/;
 /** Changes a file's text, with the line ends it has. */
 const edit = (t, change) => {
   const raw = fs.readFileSync(at(t), 'utf8');
