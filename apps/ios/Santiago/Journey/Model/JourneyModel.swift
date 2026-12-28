@@ -304,8 +304,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var viaLeftOut = false
     /// The engine's walks where the parts have a station's own way in their place (`setWalk`), by part.
     var engineWalks: [Int: Kante_V1_Walk] = [:]
-    /// How long it keeps the traveller outside ("Less outside"), set by the planner.
-    var outside: Outside?
+    /// How long it keeps the traveller outside ("Less outside"); nil: nobody has worked it out.
+    var outside: Outside? { api.hasOutside ? Outside(api.outside) : nil }
 
     var id: String { api.id }
     var dep: UInt32 { api.dep }

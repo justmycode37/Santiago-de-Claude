@@ -2,7 +2,7 @@
 
 use crate::moment::{Instant, Moment};
 use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
-use crate::{pb, wire};
+use crate::{pb, said, wire};
 use kante_core::{
     time::{self, Date, Secs},
     *,
@@ -20,7 +20,6 @@ const LONGEST_WALK_M: f32 = 20_000.0;
 /// See `Ground`: nobody gets to read this.
 const SHORT: &str = "not all of the data is loaded yet";
 const NO_STOP: &str = "no public transport stop within walking distance of the destination";
-const TIGHT_S: i64 = 90;
 const NEAR_WALK_S: i64 = 300;
 const CHANGE_WALK_S: i64 = 120;
 const COMFORT_S: i64 = 120;
@@ -569,6 +568,7 @@ impl App {
         let (mut legs, mut changes, mut alerts) =
             (Vec::with_capacity(j.legs.len()), Vec::<(usize, StopIdx, StopIdx, i64)>::new(), Vec::new());
         let (mut place_at, mut via_stays): (Option<i64>, Vec<(usize, i64)>) = (None, Vec::new());
+        let mut stays: Vec<(usize, i64)> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| key = (key ^ v).wrapping_mul(1099511628211);
 
@@ -605,6 +605,10 @@ impl App {
                 }
                 Leg::ToVia { via, from: s, dep, arr } => {
                     let v = &vias[via as usize];
+                    // (a stay where the ride before stops: the planner sets out after it)
+                    if let Some(&Leg::Ride { arr: got, .. }) = li.checked_sub(1).and_then(|p| j.legs.get(p)) {
+                        stays.push((legs.len(), (dep - got).max(0) as i64));
+                    }
                     if s != NONE && v.station == Some(self.stop_station(s)) && arr - dep <= 0 {
                         place_at = Some(ux(arr));
                         continue;
@@ -638,6 +642,7 @@ impl App {
                     };
                     let m = if legs.iter().any(|l| matches!(l, BuiltLeg::Ride(_))) { margin } else { 0 };
                     let later = if s == NONE { 0 } else { (next - arr - m).max(0) as i64 };
+                    stays.push((legs.len(), v.stay + later));
                     if s != NONE && v.station == Some(self.stop_station(s)) && arr - dep <= 0 {
                         if matches!(legs.last(), Some(BuiltLeg::Walk(w)) if w.walk.kind() == pb::WalkKind::ToVia) {
                             via_stays.push((legs.len() - 1, v.stay + (next - arr) as i64));
@@ -722,6 +727,12 @@ impl App {
                     *w = other;
                 }
             }
+            let level = match (i.checked_sub(1).and_then(|p| legs.get(p)), &legs[i], legs.get(i + 1)) {
+                (Some(BuiltLeg::Ride(a)), BuiltLeg::Walk(w), Some(BuiltLeg::Ride(b))) => {
+                    said::at_change(a, &w.walk, b, stay).level()
+                }
+                _ => pb::ChangeLevel::Unspecified,
+            };
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
                     alerts.extend(unsure_alert(w, Some(i), profile));
@@ -740,17 +751,22 @@ impl App {
                             let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
                             let (spare, to_name) =
                                 (nd - start - dur - stay, w.walk.to.as_ref().map_or("", |t| t.name.as_str()));
-                            if spare < 0 {
+                            if level == pb::ChangeLevel::Missed {
                                 warn(
                                     pb::AlertSeverity::Severe,
                                     pb::AlertKind::MissedConnection,
                                     format!("You will miss this change at {to_name} with the current delays"),
                                 );
-                            } else if spare < TIGHT_S {
+                            } else if level == pb::ChangeLevel::Tight {
+                                let left = if spare < 0 {
+                                    String::new()
+                                } else {
+                                    format!(": {spare} s to spare after walking")
+                                };
                                 warn(
                                     pb::AlertSeverity::Warning,
                                     pb::AlertKind::TightChange,
-                                    format!("Tight change at {to_name}: {spare} s to spare after walking"),
+                                    format!("Tight change at {to_name}{left}"),
                                 );
                             } else if let Some(off) =
                                 w.walk.official_min_s.filter(|&o| nd - start - stay < i64::from(o))
@@ -836,7 +852,8 @@ impl App {
                     BuiltLeg::Walk(w) => pb::leg::Kind::Walk(w.walk),
                 }),
             })
-            .collect();
+            .collect::<Vec<pb::Leg>>();
+        stays.extend(changes.iter().map(|c| (c.0, c.3)));
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -845,6 +862,7 @@ impl App {
             transfers: j.transfers.into(),
             walk_s: wire::secs(walk_s),
             walk_m,
+            said: Some(said::say(&legs, wire::ts(dep), wire::ts(arr), &stays)),
             legs,
             alerts,
             outside: None,
@@ -893,7 +911,7 @@ impl App {
             i64::from(o.walk.duration_s) > room
                 || o.drawn_s.is_some_and(|d| d > room && (own_time || d > i64::from(o.walk.duration_s)))
         };
-        let untight = (TIGHT_S - margin).max(0);
+        let untight = (said::TIGHT_S - margin).max(0);
         match profile.hills {
             HillsPref::Avoid => {
                 let quick = walk(HillsPref::Normal, limit);
@@ -965,6 +983,7 @@ impl App {
             transfers: 0,
             walk_s: dur,
             walk_m: dist,
+            said: Some(pb::JourneySaid { leave: dep, arrive: arr, ..Default::default() }),
             alerts: unsure_alert(&w, Some(0), profile).into_iter().collect(),
             legs: vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(w.walk)) }],
             outside: None,
@@ -2286,7 +2305,7 @@ impl App {
         let (j, mut out) = if self.prefer_change_stops(&mut moved, lw) {
             let o = shape(&moved);
             let short = o.legs.iter().any(|l| matches!(&l.kind, Some(pb::leg::Kind::Walk(w)) if w.kind() == pb::WalkKind::Transfer && w.slack_s.is_some_and(|s| s < 0)));
-            if short || o.alerts.iter().any(|a| a.kind() == pb::AlertKind::MissedConnection) {
+            if short || said::missed(&o) {
                 (j, shape(j))
             } else {
                 (&moved, o)

@@ -38,37 +38,36 @@ const ask = async (c, m, q, t) => {
   }
 };
 let left = 0;
-const report = (m, q, d, y) => {
-  if (y?.error === 12) return void left++;
-  if (!d.length) return void same++;
-  if (++bad <= 8) console.log(m, JSON.stringify(q).slice(0, 260), '\n   ', d.slice(0, 6).join('\n    '));
+/** Asks both; what A says. */
+const both = async (c, q, m = c) => {
+  const [x, y] = await Promise.all([ask(a, c, q, took.a), ask(b, c, q, took.b)]),
+    d = diff(x, y);
+  if (y?.error === 12) left++;
+  else if (!d.length) same++;
+  else if (++bad <= 8) console.log(m, JSON.stringify(q).slice(0, 260), '\n   ', d.slice(0, 6).join('\n    '));
+  return x;
 };
 await Promise.all(
   Array.from({ length: 4 }, async () => {
     while (next < list.length) {
       const [m, q] = list[next++],
-        [x, y] = await Promise.all([ask(a, m, q, took.a), ask(b, m, q, took.b)]);
-      report(m, q, diff(x, y), y);
+        x = await both(m, q);
       if (m === 'plan' && x.journeys?.length) {
         const ride = x.journeys[0].legs.map((l) => l.kind.value).find((v) => v?.tripId);
         if (ride) {
           const tq = { id: ride.tripId, date: ride.serviceDate, t: ride.from.dep + 120 };
-          report(
-            'getTrip',
-            tq,
-            diff(...(await Promise.all([ask(a, 'getTrip', tq, took.a), ask(b, 'getTrip', tq, took.b)]))),
-          );
+          await both('getTrip', tq);
           const oq = {
             start: { case: 'onboard', value: { tripId: ride.tripId, serviceDate: ride.serviceDate } },
             to: q.to,
             time: ride.from.dep + 60,
             options: q.options,
           };
-          report('onboard', oq, diff(...(await Promise.all([ask(a, 'plan', oq, took.a), ask(b, 'plan', oq, took.b)]))));
+          await both('plan', oq, 'onboard');
         }
         if (x.later) {
           const pq = { ...q, page: x.later, choose: undefined, via: q.via };
-          report('later', pq, diff(...(await Promise.all([ask(a, 'plan', pq, took.a), ask(b, 'plan', pq, took.b)]))));
+          await both('plan', pq, 'later');
         }
       }
     }

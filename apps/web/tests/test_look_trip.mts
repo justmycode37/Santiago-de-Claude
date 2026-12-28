@@ -99,6 +99,7 @@ await testAsync(
       [
         'app/journey-steps.ts',
         'app/journey-notes.ts',
+        'said.ts',
         'util.ts',
         'geo.ts',
         'line-colors.ts',

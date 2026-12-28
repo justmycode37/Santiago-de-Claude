@@ -1,5 +1,5 @@
 // The web app's AR scenarios (apps/web/tests/test_ar.mts) as a recording for the Swift tracker's test: everything each scenario tells the
-// tracker (apps/web/src/artrack.ts) and what it answers. Writes SantiagoTests/Fixtures/ar-replays.json.
+// tracker (apps/web/src/artrack.ts) and what it answers. Writes shared/ar-cases/vehicle-replays.json.
 //   npm ci && node apps/ios/scripts/ar-replay-fixture.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -65,7 +65,7 @@ try {
 } finally {
   fs.rmSync(tmp);
 }
-const out = path.join(root, 'apps/ios/SantiagoTests/Fixtures/ar-replays.json');
+const out = path.join(root, 'shared/ar-cases/vehicle-replays.json');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, '[\n' + runs.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
 console.log(

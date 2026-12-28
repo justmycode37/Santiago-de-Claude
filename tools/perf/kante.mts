@@ -22,7 +22,7 @@ import {
 } from '../../apps/web/src/platform-pack.ts';
 import type { StationRouteEndpoint } from '../../apps/web/src/station-route.ts';
 import { platformKey } from '../../apps/web/src/util.ts';
-import { ensure, kanteClient, loadPlatforms, mean, metres, quantile, runCmd, sha1, sum } from '../lib.mts';
+import { ENGINE_URL, ensure, kanteClient, loadPlatforms, mean, metres, quantile, runCmd, sha1, sum } from '../lib.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const benchNow = () =>
@@ -137,7 +137,7 @@ async function cmdBoards(argv: string[]) {
 }
 
 async function cmdLatency(argv: string[]) {
-  const [base = 'https://kante.omniroute.app', runsArg = '10', only = ''] = argv;
+  const [base = ENGINE_URL, runsArg = '10', only = ''] = argv;
   const runs = Number(runsArg),
     k = kanteClient(base),
     now = benchNow(),

@@ -31,8 +31,8 @@ test('each has its question and an answer, or that there is none', () => {
       `${n}: every app asks the engine to choose`,
     );
     assert(
-      s.answers.every((a) => !!a.choice !== (x.engine === 'old')),
-      `${n}: the engine chooses, but for an old one`,
+      s.answers.every((a) => !!a.choice),
+      `${n}: the engine chooses`,
     );
     assert(!!x.about && !!x.shows && !!x.leave !== !!x.arrive, `${n}: about, shows, and leave or arrive`);
   }

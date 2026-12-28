@@ -32,11 +32,7 @@ nonisolated enum TripVehicle {
         case .between:
             let next = pos.hasNextSeq ? Int(pos.nextSeq) : calls.filter { $0.seq > pos.seq && !$0.skipped }
                 .min { $0.seq < $1.seq }.map { Int($0.seq) }
-            var d: Double? = pos.hasDep ? Double(pos.dep) : nil, a: Double? = pos.hasArr ? Double(pos.arr) : nil
-            if d == nil || a == nil { // an older engine: time it by the calls
-                d = calls.first { $0.seq == pos.seq }?.liveDep.map(Double.init)
-                a = next.flatMap { n in calls.first { Int($0.seq) == n }?.liveArr.map(Double.init) }
-            }
+            let d = pos.hasDep ? Double(pos.dep) : nil, a = pos.hasArr ? Double(pos.arr) : nil
             let g = span(d, a), t0 = pos.t > 0 ? Double(pos.t) : tNow
             return AdvancedPosition(
                 state: .between,

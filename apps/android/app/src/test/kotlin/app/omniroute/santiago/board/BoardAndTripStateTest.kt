@@ -281,7 +281,6 @@ class BoardAndTripStateTest {
         assertEquals(RpcFailureKind.NOT_FOUND, classifyRpcFailure(KanteException(3, "bad station")))
         assertEquals(RpcFailureKind.NOT_FOUND, classifyRpcFailure(KanteException(5, "not found")))
         assertEquals(RpcFailureKind.NO_KEY, classifyRpcFailure(KanteException(9, "no formation key")))
-        assertEquals(RpcFailureKind.NO_KEY, classifyRpcFailure(KanteException(12, "unimplemented")))
         assertEquals(RpcFailureKind.TRANSIENT, classifyRpcFailure(KanteException(14, "unavailable")))
         assertEquals(RpcFailureKind.TRANSIENT, classifyRpcFailure(KanteException(4, "timeout")))
     }

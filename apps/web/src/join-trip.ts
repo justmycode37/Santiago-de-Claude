@@ -14,6 +14,7 @@ import {
   type PlanBody,
 } from './engine-journey.ts';
 import {
+  ChangeLevel,
   WalkKind,
   coord,
   ll,
@@ -25,6 +26,7 @@ import {
 } from './kante-api.ts';
 import { distM } from './geo.ts';
 import { nowMs } from './now.ts';
+import { hear, held } from './said.ts';
 
 export interface Meeting {
   /** Where and when both are on the same vehicle (ms), and until when. */
@@ -201,6 +203,7 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
         legs,
         alerts,
         outside: undefined,
+        said: undefined, // (what the engine said is of the friend's trip)
         transfers: legs.filter((l) => rideLeg(l) && !rideLeg(l)!.stayOnBoard).length - 1,
         walkM: way.walkM + rest.reduce((m, l) => m + (walkLeg(l)?.distanceM || 0), 0),
       };
@@ -225,6 +228,11 @@ export function rankWays<T extends Found>(all: T[]): { way: T; offered: boolean 
     return { way, offered };
   });
 }
+/** It can be made, as the engine says now. */
+const runs = ({ said }: Journey) =>
+  !said ||
+  (!said.changes.some((c) => c.level === ChangeLevel.MISSED) &&
+    !said.rides.some((r) => r.cancelled || r.board?.leftOut || r.alight?.leftOut));
 /** None of their trains can be caught, nor the way alone that arrives with them: the journeys from now. Throws when the engine did not answer for the way alone either. */
 export async function joinPlans(
   from: LngLat,
@@ -241,18 +249,47 @@ export async function joinPlans(
     solo = (alone?.journeys || [])
       .filter((j) => rideLegs(j).length && j.dep >= now)
       .reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
-  const list = rankWays(all).map(({ way, offered }) => {
-    const j = journeyOf(way.api),
-      at = secs(way.meet) * 1000;
+  const found = all.map((way) => ({ way, j: journeyOf(way.api) })),
+    asks: (typeof found)[] = [];
+  // (one question may be of 100 legs)
+  for (const one of found) {
+    const legs = (asks.at(-1) ?? []).reduce((n, x) => n + x.j.legs.length, one.j.legs.length);
+    if (!asks.length || legs > 100) asks.push([one]);
+    else asks.at(-1)!.push(one);
+  }
+  await Promise.all(
+    asks.map(async (some) => {
+      const answer = await get(() => KANTE.refresh(some.map(({ j }) => held(j))));
+      some.forEach(({ j }, n) => {
+        for (const s of j.parts)
+          if (s.type === 'ride') s.live.forEach((_, k) => KanteJourney.take(s, k, answer, nowMs()));
+        hear(j, answer?.said[n]);
+      });
+    }),
+  );
+  // As they run now: only then is it known which are worth it.
+  const running = found
+    .filter(({ j }) => runs(j))
+    .map(({ way, j }) => {
+      const together = j.parts.filter((s) => s.type === 'ride'),
+        ride = together.find((s) => s.legs.some((l) => l.tripId === way.tripId))!,
+        k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === way.tripId)].get(way.meet.seq),
+        meet = k == null ? way.meet : ride.stops[k],
+        end = together.at(-1)!.to;
+      return { ...way, j, meet, dep: j.said?.leave ?? way.dep, togetherS: (end.arr ?? end.dep!) - secs(meet) };
+    });
+  const list = rankWays(running).map(({ way, offered }) => {
+    const { j, meet, togetherS } = way,
+      at = secs(meet) * 1000;
     meetings.set(j, {
-      stop: way.meet.quay?.stationName || '',
+      stop: meet.quay?.stationName || '',
       at,
-      until: at + way.togetherS * 1000,
+      until: at + togetherS * 1000,
       tripId: way.tripId,
-      seq: way.meet.seq,
+      seq: meet.seq,
       mine: { t0: j.t0, t1: j.t1 },
       theirs: { t0: friend.t0 },
-      togetherS: way.togetherS,
+      togetherS,
       extraS: solo ? Math.max(0, solo.dep - way.dep) : 0,
       offered,
     });

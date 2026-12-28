@@ -47,6 +47,10 @@ export interface RegAddress {
 }
 export type PlaceGroup =
   'lodging' | 'health' | 'food_drink' | 'attractions_culture' | 'worship' | 'shopping' | 'services' | 'leisure_sport';
+/** The server's address, as the apps have it. */
+export const ENGINE_URL: string = JSON.parse(
+  fs.readFileSync(new URL('../shared/server.json', import.meta.url), 'utf8'),
+).engine;
 export const BERN = { S: 46.9, W: 7.34, N: 46.99, E: 7.5 },
   BERN_BBOX = '46.9,7.34,46.99,7.5';
 export const CH = { S: 45.8, W: 5.95, N: 47.81, E: 10.5 },

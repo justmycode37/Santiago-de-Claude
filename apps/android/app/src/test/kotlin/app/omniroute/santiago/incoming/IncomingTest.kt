@@ -1,6 +1,7 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.ENGINE
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import java.io.IOException
@@ -168,7 +169,7 @@ class IncomingTest {
 
     @Test
     fun aJourneyTakesPrecedenceOverAPinOrShortener() = runBlocking {
-        val mixed = SharedFields(text = "Bern → Thun\n$short\nhttps://kante.omniroute.app/s/Ab3dE6fG9h.")
+        val mixed = SharedFields(text = "Bern → Thun\n$short\n$ENGINE/s/Ab3dE6fG9h.")
         assertNull(resolveFields(mixed, noExpansion, noReverse))
         assertNull(
             resolveFields(SharedFields(text = "geo:47.37,8.54\n" + SITE + "#r=Bern~Basel"), noExpansion, noReverse),

@@ -1,5 +1,7 @@
 package app.omniroute.santiago.kante
 
+import android.app.Activity
+import android.content.Intent
 import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -8,8 +10,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -56,14 +60,20 @@ class EngineAnswersTest {
         http.newCall(Request.Builder().url("$url/live/now").head().build()).execute().use { it.header("ETag") }
 
     /** Memory of this process alone (kB): without what is only mapped from files. */
-    private fun ownKb() =
-        File("/proc/self/status").readLines().first { it.startsWith("RssAnon") }.filter(Char::isDigit).toInt()
+    private fun ownKb() = status("RssAnon").filter(Char::isDigit).toInt()
+
+    private fun status(what: String) = File("/proc/self/status").readLines().first { it.startsWith(what) }
 
     @Test
     fun asTheServerSays() = runBlocking {
         val url = InstrumentationRegistry.getArguments().getString("engine")
         assumeNotNull(url)
         val app = run.targetContext
+        // (in front, as when somebody asks: else the phone gives it only its slow cores)
+        val window =
+            run.startActivitySync(
+                Intent(app, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         val questions = File(app.filesDir, "engine-questions").readLines().filter(String::isNotBlank)
         val atStart = ownKb()
         val most = AtomicInteger()
@@ -82,6 +92,7 @@ class EngineAnswersTest {
         val out = File(app.filesDir, "engine-answers.gz")
         GZIPOutputStream(out.outputStream()).bufferedWriter().use { to ->
             to.write("start $atStart open ${ownKb()}\n")
+            to.write("cores ${status("Cpus_allowed_list").substringAfter(':').trim()}: of these\n")
             for (line in questions) {
                 val (method, hex) = line.split(' ')
                 val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -105,18 +116,42 @@ class EngineAnswersTest {
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
                         LocalEngine.Answer.Servers -> "servers"
-                        LocalEngine.Answer.NoLive -> "no-live"
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")
+            }
+            // As in the app: both at once, and then without the server.
+            val trips = questions.map { it.split(' ') }.filter { it[0] == "Plan" }.take(30)
+            for (what in listOf("both", "alone")) {
+                val sides = EngineSides(engine, log = { to.write("$what $it\n") })
+                for ((method, hex) in trips) {
+                    val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                    try {
+                        sides.answer(method, request, isServers = false, read = ::text) {
+                            if (what == "alone") throw KanteException(14, "away")
+                            runInterruptible(Dispatchers.IO) { server(url, method, request) }
+                        }
+                    } catch (why: KanteException) {
+                        if (!why.refused) throw why // (that there is no such trip is an answer too)
+                    }
+                }
             }
             engine.memoryIsShort()
             delay(500)
             to.write("given back ${ownKb()}\n")
+            // Nobody asks for a minute: it sleeps, and the next question wakes it.
+            withTimeout(90_000) { while (engine.state.value != LocalEngine.State.Asleep) delay(100) }
+            delay(500)
+            to.write("asleep ${ownKb()}\n")
+            val (method, hex) = questions.first().split(' ')
+            val woken = System.nanoTime()
+            engine.ask(method, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), alone = false)
+            to.write("awake again after ${(System.nanoTime() - woken) / 1_000_000}ms ${ownKb()}\n")
             engine.isInFront(false)
             delay(500)
             to.write("closed ${ownKb()}\n")
         }
         isOver.set(true)
         watch.join()
+        window.finish()
     }
 }

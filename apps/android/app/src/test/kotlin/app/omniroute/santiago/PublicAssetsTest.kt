@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.i18n.TranslationAssetSource
 import app.omniroute.santiago.i18n.TranslationAssets
-import app.omniroute.santiago.journeys.shelterScript
 import app.omniroute.santiago.map.platformPack
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -52,14 +51,13 @@ private class FakeAssets(
 }
 
 class PublicAssetsTest {
-    private val shipped = listOf("i18n-new", "platforms-new.bin", "shelter-new.js")
+    private val shipped = listOf("i18n-new", "platforms-new.bin")
 
     private fun table(vararg names: String) = names.joinToString(",", "[", "]") { "\"$it\"" }
 
     @Test
     fun aCurrentTableNeedsNoListing() {
         val assets = FakeAssets(shipped, table(*shipped.toTypedArray()))
-        assertEquals("shelter-new.js", assets.pick(::shelterScript))
         assertEquals("platforms-new.bin", assets.pick(::platformPack))
         assertEquals("public/i18n-new/de.json", assets.dictionary())
         assertEquals(0, assets.lists)
@@ -74,26 +72,24 @@ class PublicAssetsTest {
                 "not json",
                 "{}",
                 "[]",
-                table("public/shelter-new.js", "public/platforms-new.bin", "public/i18n-new"),
-                table("i18n-old", "platforms-old.bin", "shelter-old.js"),
+                table("public/platforms-new.bin", "public/i18n-new"),
+                table("i18n-old", "platforms-old.bin"),
             )
         for (text in unusable) {
             val assets = FakeAssets(shipped, text)
-            assertEquals(text, "shelter-new.js", assets.pick(::shelterScript))
             assertEquals(text, "platforms-new.bin", assets.pick(::platformPack))
             assertEquals(text, "public/i18n-new/de.json", assets.dictionary())
-            assertEquals(text, 3, assets.lists)
+            assertEquals(text, 2, assets.lists)
         }
     }
 
     @Test
     fun absenceOrderAndDuplicatesStayAsBefore() {
-        assertNull(FakeAssets(emptyList(), "[]").pick(::shelterScript))
+        assertNull(FakeAssets(emptyList(), "[]").pick(::platformPack))
         assertNull(FakeAssets(emptyList()).dictionary())
-        val two = listOf("platforms-a.bin", "platforms-b.bin", "shelter-a.js", "shelter-b.js")
+        val two = listOf("platforms-a.bin", "platforms-b.bin")
         val assets = FakeAssets(two, table(*two.toTypedArray()))
         assertNull(assets.pick(::platformPack))
-        assertEquals("shelter-a.js", assets.pick(::shelterScript))
     }
 }
 
@@ -114,7 +110,6 @@ class GeneratedPublicAssetsTest {
         val names = publicNames { assets.open(it) }
         assertTrue("public-files.json is missing or unreadable", names.isNotEmpty())
         assertEquals(packaged, names)
-        assertNotNull(shelterScript(names))
         assertNotNull(platformPack(names))
         assertTrue(names.any { it.startsWith("i18n-") })
     }

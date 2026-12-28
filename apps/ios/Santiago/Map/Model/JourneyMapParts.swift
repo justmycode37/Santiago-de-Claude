@@ -190,7 +190,7 @@ nonisolated struct JourneyMapParts: Sendable {
             guard let first = own.first, let last = own.last, let a = first.coordinates.first,
                   let b = last.coordinates.last else { continue }
             func add(_ name: String, _ line: [CLLocationCoordinate2D], like l: Line, from: Double, level: Double?) {
-                guard case let m = OutsideModel.distanceM(line[0], line[1]), m > 0.3, m <= Self.linkM else { return }
+                guard case let m = GuidanceMath.distance(line[0], line[1]), m > 0.3, m <= Self.linkM else { return }
                 lines.append(Line(
                     id: "\(i).\(name)",
                     kind: l.kind,

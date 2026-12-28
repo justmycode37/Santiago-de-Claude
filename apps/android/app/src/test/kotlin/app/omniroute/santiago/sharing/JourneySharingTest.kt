@@ -1,6 +1,7 @@
 package app.omniroute.santiago.sharing
 
 import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.kante.ENGINE
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -340,7 +341,7 @@ class JourneySharingTest {
                 "",
                 "#settings",
                 "#s=Ab3dE6fG9h",
-                "https://kante.omniroute.app/s/Ab3dE6fG9h",
+                "$ENGINE/s/Ab3dE6fG9h",
                 "#journey=%",
                 "#journey=null",
                 "#journey={}",

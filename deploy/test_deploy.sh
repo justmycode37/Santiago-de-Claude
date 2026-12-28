@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
 # shellcheck disable=SC1090
 source <(sed -n \
   '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p;
-   /^recover_attempt()/,/^}/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
+   /^recover_attempt()/,/^}/p; /^healthy()/,/^}/p; /^meta_field()/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
 # shellcheck disable=SC1090
 source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
@@ -108,6 +108,35 @@ new_features "echo features=$F_ALL,search-tags"
 echo old >"$ROOT/state/lost-features"
 kept
 check "  clears prior refusal state" [ ! -e "$ROOT/state/lost-features" ]
+
+# --- healthy
+mkdir -p "$ROOT/releases/now"
+ln -sfn "$ROOT/releases/now" "$ROOT/current" 2>/dev/null || true
+if [[ -L $ROOT/current ]]; then
+  PORT=1
+  echo abc >"$ROOT/current/COMMIT"
+  # shellcheck disable=SC2329
+  {
+    sleep() { :; }
+    systemctl() { echo 3; }
+    meta() { printf '%s\n' trips=5 "valid_from=$from" valid_to=2099-12-31 "commit=$runs"; }
+    engine_search() { echo results=1; }
+    curl() { [[ $* == *release.json ]] && echo "$manifest" || [[ $* == */client/0a1b/base.bin ]]; }
+  }
+  is_healthy() {
+    from=${1:-2020-01-01} runs=${2:-abc} manifest=${3-'{"format":2,"release":"0a1b","trips":"ff"}'}
+    healthy
+  }
+  check "healthy: the new release, its timetable and files" is_healthy
+  check "not healthy: another release answers" eval '! is_healthy "" def'
+  check "not healthy: its timetable has not begun" eval '! is_healthy 2099-01-01'
+  check "not healthy: no list of files" eval '! is_healthy "" "" ""'
+  check "not healthy: the list names files that are not there" eval '! is_healthy "" "" "{\"release\":\"0a1c\"}"'
+  unset -f sleep systemctl meta engine_search curl
+  rm -rf "$ROOT/current" "$ROOT/releases/now"
+else
+  echo "skip  healthy: no symlinks here"
+fi
 
 # --- recover_attempt / roll_back / link_shares
 if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then

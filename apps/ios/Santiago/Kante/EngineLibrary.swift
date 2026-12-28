@@ -3,119 +3,124 @@ import Foundation
     import os
 #endif
 
-/// The team's engine as it runs in the app: the server's own answering code (engine/rust/crates/client) over those parts of the timetable and the map
-/// that a question needs. Used by one at a time (`LocalEngine`).
-nonisolated protocol EngineCore: AnyObject {
-    func ask(_ method: String, _ request: Data) -> EngineReply
-    /// A file that was missing; nil: there is none.
-    func add(_ name: String, _ data: Data?) -> EngineReply
-    /// The server's live data and its clock; nil: from here on the timetable alone.
-    func live(_ data: Data?, now: Double?) -> EngineReply
-    /// A question that wanted files is not asked again.
-    func giveUp()
-    /// There is a pause: gives back the memory that only makes the next question a little quicker.
-    func rest() -> EngineReply
+/// The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the map that a question needs, with all
+/// that goes on round it (engine/rust/crates/client). It is told what happened, and says what is to be done (`next`). Used by one at a time
+/// (`LocalEngine`). `now`: in ms, on a clock that goes on while the phone sleeps.
+nonisolated protocol EngineSession: AnyObject {
+    func front(_ on: Bool, _ now: Int64)
+    func again(online: Bool, _ now: Int64)
+    func memoryIsShort(_ now: Int64)
+    func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64)
+    func prepare(_ request: Data, wakes: Bool, _ now: Int64)
+    func cancel(_ id: UInt64, _ now: Int64)
+    func room(memory: Bool, storage: Bool)
+    func got(_ id: UInt64, _ file: EngineFile, _ now: Int64)
+    /// May take a second.
+    func next(_ now: Int64) -> EngineTask
 }
 
-nonisolated enum EngineReply: Equatable {
-    /// The message of the answer.
-    case done(Data)
-    /// These files are missing: `add` them and ask again.
-    case wants([String])
-    /// The gRPC status and what is said of it.
-    case refused(Int, String)
-    case failed(String)
-    /// It is not to be used any more.
-    case broken
+/// What came of a file asked of the server: its status (0: no answer), the server's clock then (unix s, 0: not said), and when it began to come (nil: just now).
+nonisolated struct EngineFile: Sendable {
+    var code: Int, data: Data, etag = "", date: Int64 = 0
+    var came: Int64?
+}
+
+/// What the app is to do (KanteEngine/include/kante_engine.h).
+nonisolated enum EngineTask {
+    /// Nothing, until something happens or it is so late (-1: no such time).
+    case wait(till: Int64)
+    case more
+    case get(UInt64, path: String, etag: String, pauseS: Double)
+    case drop(String), note(Data), room
+    case said(UInt64, LocalEngine.Answer)
+    case state(LocalEngine.State)
+    case tidy(String), log(String)
+    /// After a mistake in it: it does nothing any more.
+    case ended
 }
 
 #if canImport(KanteEngine) // (the logic's tests on the Mac go without)
     import KanteEngine
 
-    nonisolated final class EngineLibrary: EngineCore {
-        static var format: Int { Int(kante_format()) }
+    nonisolated final class EngineLibrary: EngineSession {
         private let handle: OpaquePointer
 
         /// - Parameters:
-        ///   - folder: where it keeps what it unpacks of `base`, read from there without taking memory of the app
-        ///   - base: the file `base` of the release; without it nil when nothing is kept yet
-        init?(folder: URL, release: String, base: Data?) throws {
-            var handle: OpaquePointer?
+        ///   - folder: where it keeps what it unpacks of the timetable, read from there without taking memory of the app
+        ///   - noted: what `.note` said another time
+        init(folder: URL, noted: Data?, _ now: Int64) {
             // (two cores stay for the map)
             let threads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
-            func open(_ data: UnsafePointer<UInt8>?, _ n: Int) -> EngineReply {
-                Self.read(kante_open(
-                    folder.path(percentEncoded: false),
-                    release,
-                    data,
-                    n,
-                    threads,
-                    EngineRoom.ways,
-                    &handle
-                ))
+            handle = Self.bytes(noted ?? Data()) {
+                kante_session_new(folder.path(percentEncoded: false), $0, $1, threads, EngineRoom.ways, now)
             }
-            let said = base.map { Self.bytes($0, open) } ?? open(nil, 0)
-            if case .wants = said { return nil }
-            guard let handle else { throw LocalEngine.Failure(said) }
-            self.handle = handle
         }
-        deinit { kante_free(handle) }
+        deinit { kante_session_free(handle) }
 
-        func ask(_ method: String, _ request: Data) -> EngineReply {
-            Self.bytes(request) { Self.read(kante_ask(
-                handle,
-                method,
-                $0,
-                $1
-            )) }
+        func front(_ on: Bool, _ now: Int64) {
+            kante_session_front(handle, on, now)
         }
-        func add(_ name: String, _ data: Data?) -> EngineReply {
-            data.map { Self.bytes($0) { Self.read(kante_add(
-                handle,
-                name,
-                $0,
-                $1
-            )) } } ?? Self.read(kante_add(handle, name, nil, 0))
+        func again(online: Bool, _ now: Int64) {
+            kante_session_again(handle, online, now)
         }
-        func live(_ data: Data?, now: Double?) -> EngineReply {
-            let now = Int64(now ?? 0)
-            return data.map { Self.bytes($0) { Self.read(kante_live(handle, $0, $1, now)) } } ?? Self.read(kante_live(
-                handle,
-                nil,
-                0,
-                now
-            ))
+        func memoryIsShort(_ now: Int64) {
+            kante_session_memory_is_short(handle, now)
         }
-        func giveUp() {
-            kante_give_up(handle)
+        func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
+            Self.bytes(request) { kante_session_ask(handle, id, method, $0, $1, alone, now) }
         }
-        func rest() -> EngineReply {
-            Self.read(kante_rest(handle))
+        func prepare(_ request: Data, wakes: Bool, _ now: Int64) {
+            Self.bytes(request) { kante_session_prepare(handle, $0, $1, wakes, now) }
+        }
+        func cancel(_ id: UInt64, _ now: Int64) {
+            kante_session_cancel(handle, id, now)
+        }
+        func room(memory: Bool, storage: Bool) {
+            kante_session_room(handle, memory, storage)
+        }
+        func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {
+            Self.bytes(file.data) {
+                kante_session_got(
+                    handle,
+                    id,
+                    UInt32(file.code),
+                    $0,
+                    $1,
+                    file.etag,
+                    file.date,
+                    file.came ?? now,
+                    now
+                )
+            }
         }
 
-        /// (never a null pointer: that says that there is no file)
-        private static func bytes<T>(_ data: Data, _ body: (UnsafePointer<UInt8>, Int) -> T) -> T {
-            data.withUnsafeBytes { b in
-                guard let start = b.bindMemory(to: UInt8.self).baseAddress else { var none: UInt8 = 0; return body(
-                    &none,
-                    0
-                ) }
-                return body(start, b.count)
+        func next(_ now: Int64) -> EngineTask {
+            let t = kante_session_next(handle, now)
+            defer { kante_task_free(t) }
+            let data = t.data.map { Data(bytes: $0, count: t.len) } ?? Data()
+            var text: String { String(decoding: data, as: UTF8.self) }
+            switch Int(t.kind) {
+            case KANTE_WAIT: return .wait(till: t.ms)
+            case KANTE_MORE: return .more
+            case KANTE_GET:
+                let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
+                return .get(t.id, path: String(parts[0]), etag: String(parts.last!), pauseS: Double(t.ms) / 1000)
+            case KANTE_DROP: return .drop(text)
+            case KANTE_NOTE: return .note(data)
+            case KANTE_ROOM: return .room
+            case KANTE_SAID: return .said(t.id, .done(data, isLive: t.code == 1))
+            case KANTE_SAID_NO: return .said(t.id, .refused(Int(t.code), text))
+            case KANTE_NOT_NOW: return .said(t.id, .none)
+            case KANTE_SERVERS: return .said(t.id, .servers)
+            case KANTE_STATE: return .state(LocalEngine.State(rawValue: Int(t.code)) ?? .closed)
+            case KANTE_TIDY: return .tidy(text)
+            case KANTE_LOG: return .log(text)
+            default: return .ended
             }
         }
-        private static func read(_ r: KanteReply) -> EngineReply {
-            defer { kante_reply_free(r) }
-            let data = Data(bytes: r.data, count: r.len)
-            func text() -> String {
-                String(decoding: data, as: UTF8.self)
-            }
-            return switch Int(r.kind) {
-            case KANTE_DONE: .done(data)
-            case KANTE_WANTS: .wants(text().split(separator: "\n").map(String.init))
-            case KANTE_REFUSED: .refused(Int(r.code), text())
-            case KANTE_FAILED: .failed(text())
-            default: .broken
-            }
+
+        private static func bytes<T>(_ data: Data, _ body: (UnsafePointer<UInt8>?, Int) -> T) -> T {
+            data.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
     }
 #endif
@@ -124,6 +129,8 @@ nonisolated enum EngineReply: Equatable {
 nonisolated enum EngineRoom {
     /// (a phone sold with 4 GB says 3.7)
     static let leastBytes: UInt64 = 3_500_000_000, plentyBytes: UInt64 = 5_300_000_000, freeBytes = 450_000_000
+    /// For the timetable (14 MB) and what is unpacked of it (100 MB), with something left.
+    static let storageBytes: Int64 = 300_000_000
 
     static func isIn(_ bytes: UInt64) -> Bool {
         bytes >= leastBytes
@@ -160,18 +167,30 @@ extension LocalEngine {
             config.waitsForConnectivity = false
             config.timeoutIntervalForResource = 180 // (what only trickles ends)
             config.allowsConstrainedNetworkAccess = false // (in Low Data Mode the server does it all)
-            let session = URLSession(configuration: config)
+            let session = URLSession(configuration: config), folder = URL.cachesDirectory.appending(path: "Kante")
+            let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(
                 server: server,
-                folder: URL.cachesDirectory.appending(path: "Kante"),
-                format: EngineLibrary.format,
-                open: { try EngineLibrary(folder: $0, release: $1, base: $2) },
-                get: { r in
-                    let (data, response) = try await session.data(for: r, upTo: 64 << 20)
+                folder: folder,
+                session: { EngineLibrary(folder: folder, noted: $0, $1) },
+                get: { r, began in
+                    let (data, response) = try await session.data(for: r, upTo: 64 << 20, began: began)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },
-                hasRoom: { EngineRoom.isFree }
+                hasRoom: { EngineRoom.isFree },
+                hasStorage: {
+                    // (with what iOS would clear for it; where it does not say that, what is free at once)
+                    let there = try? URL.cachesDirectory.resourceValues(forKeys: [
+                        .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+                    ])
+                    guard let there else { return true }
+                    return max(
+                        there.volumeAvailableCapacityForImportantUsage ?? 0,
+                        Int64(there.volumeAvailableCapacity ?? 0)
+                    ) >= EngineRoom.storageBytes
+                },
+                log: { log.info("\($0, privacy: .public)") }
             ))
         #else
             return nil

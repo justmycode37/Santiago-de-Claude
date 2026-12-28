@@ -35,7 +35,6 @@ final class NowStore {
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
@@ -59,7 +58,6 @@ final class NowStore {
         app: AppModel,
         search: SearchStore,
         engine: JourneyEngine? = nil,
-        shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled,
         defaults: UserDefaults = .standard,
         savedJourneys: SavedJourneyStore? = nil,
         finder: HereFinder? = nil,
@@ -68,7 +66,7 @@ final class NowStore {
         online: (() -> Bool)? = nil,
         tell: ((NowKept) -> Void)? = nil
     ) {
-        (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
+        (self.app, self.search, self.defaults, self.now) = (app, search, defaults, now)
         self.tell = tell ?? { if defaults == .standard { OutsideStore.shared.tell($0) } }
         self.secs = secs
         self.finder = finder ?? HereFinder()
@@ -247,9 +245,9 @@ final class NowStore {
                     lessOutside: less
                 )
                 let id = c.id
-                group.addTask { [engine, shelter] in
+                group.addTask { [engine] in
                     do {
-                        let r = try await trip.plan(engine, shelter: shelter()).result
+                        let r = try await trip.plan(engine).result
                         return NowAnswer(
                             id: id,
                             result: .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? []))

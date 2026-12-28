@@ -51,6 +51,7 @@ import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
 import kante.v1.Departure
 import kante.v1.DeparturesResponse
 import kante.v1.Line
@@ -165,6 +166,8 @@ class MapControlsAndAttributionLayoutTest {
             )
             .build()
 
+    private val over = CountDownLatch(1)
+
     private fun offlineApi(): KanteClient =
         KanteClient(
             http =
@@ -174,6 +177,12 @@ class MapControlsAndAttributionLayoutTest {
                         val body: MessageLite =
                             when (val name = req.url.pathSegments.last()) {
                                 "Departures" -> departuresReply()
+                                // The tests say themselves whether there are live vehicles.
+                                "StreamVehicles",
+                                "Vehicles" -> {
+                                    over.await()
+                                    throw IOException("The test is over")
+                                }
                                 "GetTrip" -> {
                                     val buf = Buffer()
                                     req.body!!.writeTo(buf)
@@ -212,6 +221,7 @@ class MapControlsAndAttributionLayoutTest {
 
     @After
     fun tearDown() {
+        over.countDown()
         if (::model.isInitialized) model.home()
         if (::host.isInitialized) host.pause().stop().destroy()
     }

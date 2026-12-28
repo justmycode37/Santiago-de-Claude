@@ -230,7 +230,14 @@ pub mod formation {
             || app.live_view().is_some_and(|l| l.extras().iter().any(|x| is_extra(x, train, date)))
     }
 
-    pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<Kept, (StatusCode, &'static str)> {
+    /// `asked`: who asks, if not this machine; an answer that is not here yet costs them one of their own calls.
+    pub async fn fetch(
+        app: Arc<App>,
+        asked: Option<&crate::limits::Asked>,
+        evu: &str,
+        date: &str,
+        train: &str,
+    ) -> Result<Kept, (StatusCode, &'static str)> {
         let evu =
             EVUS.iter().find(|e| e.eq_ignore_ascii_case(evu.trim())).ok_or((StatusCode::BAD_REQUEST, "unknown evu"))?;
         let train = train.trim().trim_start_matches('0');
@@ -251,6 +258,9 @@ pub mod formation {
             match c.asking.get(&id) {
                 Some(job) => job.clone(),
                 None if !known => return Err((StatusCode::NOT_FOUND, "no such train runs that day")),
+                None if asked.is_some_and(|a| !a.may_ask_on()) => {
+                    return Err((StatusCode::TOO_MANY_REQUESTS, "too many formation requests; try again later"))
+                }
                 None => {
                     let ((evu, train, key), (tx, rx)) =
                         ((evu.to_string(), train.to_string(), id.clone()), tokio::sync::watch::channel(None));
@@ -873,7 +883,7 @@ pub mod formation {
             }
             let sent = cache().lock().sent.len();
             for (train, date) in [("999999", &date), ("0777", &date), ("616", &tomorrow), ("888", &date)] {
-                let got = fetch(app.clone(), "SBBP", date, train).await;
+                let got = fetch(app.clone(), None, "SBBP", date, train).await;
                 assert_eq!(got.err().map(|e| e.0), Some(StatusCode::NOT_FOUND), "{train}");
                 let (c, id) = (cache().lock(), format!("SBBP/{date}/{}", train.trim_start_matches('0')));
                 assert!(
@@ -885,7 +895,7 @@ pub mod formation {
             // an answer already here is given, whatever the timetable says now
             let kept = Kept { at: Instant::now(), status: StatusCode::OK, formation: Some(Arc::default()) };
             cache().lock().kept.insert(format!("SBBP/{date}/4242"), kept);
-            assert!(fetch(app, "SBBP", &date, "4242").await.is_ok());
+            assert!(fetch(app, None, "SBBP", &date, "4242").await.is_ok());
         }
 
         #[test]
