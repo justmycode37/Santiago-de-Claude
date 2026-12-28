@@ -309,8 +309,19 @@ internal class Planner @JvmOverloads constructor(
     /** The [searchInputs] that [searchReply] answers, once it does. */
     private var answered by mutableStateOf<List<Any?>?>(null)
     var searchAttempt by mutableIntStateOf(0)
+    /** The same search once more. Unlike a new [searchAttempt] what is there stays, and the list where one has scrolled it. */
+    var searchAgain by mutableIntStateOf(0)
+    private var searchedAgain = 0
+    /** How often a network came back. What was asked before the last time and failed is asked again, once. */
+    var networkReturns by mutableIntStateOf(0)
+    private var searchSince by mutableIntStateOf(0)
+    private var routeSince by mutableIntStateOf(0)
+    val searchWaitsForNetwork get() = !searchBusy && searchReply?.offline == true && networkReturns > searchSince
+    val routeWaitsForNetwork get() = !loading && planError == NOT_REACHED && networkReturns > routeSince
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
+    private var lastShared: SharedJourney? = null
+    private var lastCustom: PlanOptions? = null
     private var moveId = 0L
     private var viewportKnown = false
     private var pendingMoveTarget: Coord? = null
@@ -1052,6 +1063,9 @@ internal class Planner @JvmOverloads constructor(
     suspend fun performSearch() {
         val run = ++searchRun
         val inputs = searchInputs()
+        val again = searchAgain != searchedAgain && answered == inputs
+        searchedAgain = searchAgain
+        searchSince = networkReturns
         val text = query.trim()
         if (categories.isEmpty() && (category != null || text.isNotBlank())) {
             ensureCategories().join()
@@ -1059,10 +1073,10 @@ internal class Planner @JvmOverloads constructor(
             if (run != searchRun || searchInputs() != inputs) return
         }
         val cat = category ?: matchCategory(categories, text)
-        answered = null
+        if (!again) answered = null
         // The map list for a name search already has matching pins. Keep them while
         // the broader map request runs, including on return from a place card.
-        if (category == null) {
+        if (category == null && !again) {
             searchReply = if (cat == null) searchReply?.narrowed(text, searchArea) else null
             pins = searchReply?.items.orEmpty()
         }
@@ -1093,7 +1107,7 @@ internal class Planner @JvmOverloads constructor(
      * [performSearch] only starts after that one. A reply that found nothing is a reply.
      */
     val searchWaiting: Boolean
-        get() = searchBusy || stack.any { it is Panel.Search } && (category != null || query.isNotBlank()) &&
+        get() = searchBusy && answered == null || stack.any { it is Panel.Search } && (category != null || query.isNotBlank()) &&
             (searchReply == null || searchInputs() != answered)
 
     /** [searchReply] for the text on screen now. Until its own is here, one to an older text counts where it fits. */
@@ -1365,7 +1379,13 @@ internal class Planner @JvmOverloads constructor(
         storage["mapView"] = if (satellite) "satellite" else "map"
     }
 
+    /** The last [route] once more, with the shared trip or the options it was for. */
+    fun routeAgain() = route(lastShared, lastCustom)
+
     fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
+        lastShared = shared
+        lastCustom = custom
+        routeSince = networkReturns
         val to = destination ?: run { search(false); return }
         val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
         val ride = onboard
@@ -1735,12 +1755,14 @@ internal class Planner @JvmOverloads constructor(
     }
 }
 
+internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
+
 internal fun IOException.readable() = when ((this as? KanteException)?.code) {
     3 -> "No connections found. Check the stops and travel options."
     5 -> "This stop or journey is no longer available."
     8 -> "The journey planner is busy. Try again in a moment."
     11 -> "Choose a date within the current timetable."
-    else -> "Could not reach the journey planner. Check your connection."
+    else -> NOT_REACHED
 }
 
 /** The journey that should replace an automatic pick made before the shelter table was read, or null to keep it:

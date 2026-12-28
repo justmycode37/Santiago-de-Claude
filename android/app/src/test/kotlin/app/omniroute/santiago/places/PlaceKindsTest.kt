@@ -27,6 +27,13 @@ class PlaceKindsTest {
         assertEquals("Rue du Train, 4", localizedPlaceDetail("Rue du Train, 4", "de"))
     }
 
+    @Test fun whatSwisstopoFinds() {
+        assertEquals("Comune · Bern", localizedPlaceDetail("Municipality · Bern", "it"))
+        assertEquals("Ort · Heimberg +6, Bern", localizedPlaceDetail("Place · Heimberg +6, Bern", "de"))
+        assertEquals("NPA 3600", localizedPlaceDetail("Postcode 3600", "fr"))
+        assertEquals("Postcode 3600", localizedPlaceDetail("Postcode 3600", "en"))
+    }
+
     @Test fun restaurantIsNotADiningCar() {
         assertEquals("Restaurant · Bahnhofstrasse 1, Bern", localizedPlaceDetail("Restaurant · Bahnhofstrasse 1, Bern", "de"))
         assertEquals("Ristorante · Bahnhofstrasse 1, Bern", localizedPlaceDetail("Restaurant · Bahnhofstrasse 1, Bern", "it"))

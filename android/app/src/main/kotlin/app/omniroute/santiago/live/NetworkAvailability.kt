@@ -3,6 +3,14 @@ package app.omniroute.santiago.live
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -51,3 +59,20 @@ internal fun networkAvailability(context: Context): Flow<Boolean> = callbackFlow
         if (registered && manager != null) runCatching { manager.unregisterNetworkCallback(listener) }
     }
 }.distinctUntilChanged()
+
+/** Tells [returned] each time a network is there again, also one that came back while the app was away. */
+@Composable
+internal fun WatchNetworkReturns(returned: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val tell by rememberUpdatedState(returned)
+    LaunchedEffect(lifecycle) {
+        var gone = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            networkAvailability(context).collect { online ->
+                if (online && gone) tell()
+                gone = !online
+            }
+        }
+    }
+}
