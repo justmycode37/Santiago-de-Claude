@@ -16,14 +16,17 @@ import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class FareHistoryStoreTest {
+    @get:Rule val rules = FakeRules()
 
     private class FakeSharedPreferences : SharedPreferences {
         val data = LinkedHashMap<String, Any?>()
@@ -294,20 +297,20 @@ class FareHistoryStoreTest {
         )
         assertEquals(2, store.list().size)
 
-        // routeFare picks the latest past priced trip for that directed route
-        val hint = store.routeFare("bern", "ZÜRICH HB", now)
-        assertNotNull(hint)
-        assertEquals("2026-12-14", hint!!.date)
-        assertEquals(56.0, hint.fare!!, 0.001)
-        assertEquals(28.0, hint.halfFare!!, 0.001)
-        // Reverse direction has no saved trip yet
-        assertNull(store.routeFare("Zürich HB", "Bern", now))
+        // the last price of a way is asked with all the trips kept
+        rules.answers["last-paid"] = JSONObject().put("fare", 56).put("date", "2026-12-14")
+        assertEquals(RouteSavedFare(56.0, null, "2026-12-14"), store.routeFare("bern", "ZÜRICH HB", now))
+        val asked = rules.asked.single().second
+        assertEquals("bern", asked.getString("from"))
+        assertEquals("ZÜRICH HB", asked.getString("to"))
+        assertEquals(now, asked.getLong("now"))
+        assertEquals(2, asked.getJSONArray("trips").length())
 
         // Delete one trip
         val firstId = store.list().first().id
         assertTrue(store.remove(firstId))
         assertEquals(1, store.list().size)
-        assertEquals("2026-12-10", store.routeFare("Bern", "Zürich HB", now)?.date)
+        assertEquals("2026-12-10", store.list().single().date)
 
         // Clear all trips
         assertTrue(store.clear())
@@ -316,7 +319,7 @@ class FareHistoryStoreTest {
     }
 
     @Test
-    fun canonicalizesLegacyOffsetTripIdsAndCleansProfileBounds() {
+    fun canonicalizesLegacyOffsetTripIdsAndKeepsTheProfileAsSaid() {
         // Same instant written as +0100 vs .000Z must produce identical canonical IDs
         val legacyId =
             """["Bern","Zürich HB","2026-11-23T12:31:00+0100",[["IC 8","Bern","Zürich HB","2026-11-23T12:31:00+0100"]]]"""
@@ -330,8 +333,7 @@ class FareHistoryStoreTest {
             TRIPS_STORAGE_KEY,
             JSONArray()
                 .put(
-                    org.json
-                        .JSONObject()
+                    JSONObject()
                         .put("id", legacyId)
                         .put("from", "Bern")
                         .put("to", "Zürich HB")
@@ -346,21 +348,16 @@ class FareHistoryStoreTest {
         assertEquals("2026-11-23T11:31:00.000Z", loaded.departure)
         assertEquals(56.0, loaded.fare!!, 0.001)
 
-        // Profile bounds validation
-        store.saveProfile(
-            PricingProfile(
-                age = 12, // invalid (<16) -> null
-                months = 15, // invalid (>12) -> null
-                groupSize = 0, // invalid (<1) -> null
-                hasHalfFare = true,
-                saver = SaverQuotes(full = 0.0, half = -5.0), // non-positive -> null
-            ),
-        )
-        val cleaned = store.profile()
-        assertNull(cleaned.age)
-        assertNull(cleaned.months)
-        assertNull(cleaned.groupSize)
-        assertEquals(true, cleaned.hasHalfFare)
-        assertNull(cleaned.saver)
+        // The profile stays as it was said: which values count is for the rules. Of another kind they are not said.
+        val said = PricingProfile(age = 12, months = 15, hasHalfFare = true, hasGA = true, saver = SaverQuotes(0.0))
+        assertTrue(store.saveProfile(said))
+        assertEquals(said, store.profile())
+        assertTrue(store.setHalfFare(false))
+        assertEquals(said.copy(hasHalfFare = false), store.profile())
+        backing.putString(PROFILE_STORAGE_KEY, """{"age":"old","months":1.5,"covered":1,"allUnder25":true}""")
+        assertEquals(PricingProfile(allUnder25 = true), store.profile())
+        assertNull(store.profile().card)
+        assertTrue(store.saveProfile(PricingProfile()))
+        assertNull(backing.getString(PROFILE_STORAGE_KEY))
     }
 }
