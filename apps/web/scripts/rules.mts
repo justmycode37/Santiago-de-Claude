@@ -8,7 +8,7 @@ const RUST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
   TARGET = 'wasm32-unknown-unknown';
 /** The file, made by the Rust that is installed. */
 export function rulesWasm(): string {
-  const how = ['build', '--quiet', '--locked', '-p', 'kante-rules', '--lib', '--profile', 'rules', '--target', TARGET];
+  const how = ['rustc', '--quiet', '--locked', '-p', 'kante-rules', '--lib', '--crate-type', 'cdylib', '--profile', 'rules', '--target', TARGET];
   try {
     execFileSync('cargo', [...how, '--target-dir', path.join(RUST, 'target')], { cwd: RUST, stdio: 'inherit' });
   } catch (e) {
