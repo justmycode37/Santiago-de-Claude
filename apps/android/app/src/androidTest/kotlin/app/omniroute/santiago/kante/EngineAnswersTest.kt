@@ -58,8 +58,7 @@ class EngineAnswersTest {
         http.newCall(Request.Builder().url("$url/live/now").head().build()).execute().use { it.header("ETag") }
 
     /** Memory of this process alone (kB): without what is only mapped from files. */
-    private fun ownKb() =
-        status("RssAnon").filter(Char::isDigit).toInt()
+    private fun ownKb() = status("RssAnon").filter(Char::isDigit).toInt()
 
     private fun status(what: String) = File("/proc/self/status").readLines().first { it.startsWith(what) }
 
@@ -71,7 +70,7 @@ class EngineAnswersTest {
         // (in front, as when somebody asks: else the phone gives it only its slow cores)
         val window =
             run.startActivitySync(
-                Intent(app, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(app, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         val questions = File(app.filesDir, "engine-questions").readLines().filter(String::isNotBlank)
         val atStart = ownKb()
