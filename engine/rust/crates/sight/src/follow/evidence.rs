@@ -6,6 +6,7 @@ const SAME: f64 = 0.12;
 const SUPPORT: f64 = 6.0;
 const HOLD: f64 = 8.0;
 const MEMORY: f64 = 20.0;
+const MAX_PICTURES: usize = 6;
 
 #[derive(Clone)]
 struct Picture {
@@ -98,6 +99,11 @@ fn agrees(a: &Shows, b: &Shows) -> bool {
 }
 fn mine(s: &Shows) -> bool {
     matches!(s, Shows::One(one) if one.wanted)
+}
+
+fn recent(pics: &[Picture]) -> &[Picture] {
+    let latest = pics.last().unwrap().at;
+    &pics[pics.partition_point(|p| latest - p.at > 2.0)..]
 }
 
 struct Memory {
@@ -199,10 +205,6 @@ impl Evidence {
             !self.pics.is_empty()
         }
     }
-    fn recent(&self) -> &[Picture] {
-        let latest = self.pics.last().unwrap().at;
-        &self.pics[self.pics.partition_point(|p| latest - p.at > 2.0)..]
-    }
     pub fn answer(&self, alone: bool) -> Answer<'_> {
         let mut out =
             Answer { reading: None, frames: 0, until: 0.0, reason: if self.expired { "expired" } else { "no_read" } };
@@ -216,7 +218,7 @@ impl Evidence {
             }
         } else if let Some(last) = self.pics.last() {
             out.until = last.at + HOLD;
-            match decide(self.recent(), alone) {
+            match decide(recent(&self.pics), alone) {
                 Ok((said, n)) => {
                     out.reading = Some(said);
                     out.frames = n;
@@ -274,10 +276,11 @@ impl Evidence {
                 m.last = m.last.max(at);
                 m.against = m.against.filter(|t| *t > at);
                 if !m.support.iter().any(|p| (p.at - at).abs() <= SAME) {
-                    if m.support.len() == 6 {
+                    let i = m.support.partition_point(|p| p.at < at);
+                    m.support.insert(i, fresh.clone());
+                    if m.support.len() > MAX_PICTURES {
                         m.support.remove(0);
                     }
-                    m.support.push(fresh.clone());
                 }
             } else if fresh.clear()
                 || fresh.two
@@ -297,7 +300,7 @@ impl Evidence {
         if !remember || self.two.is_some_and(|t| latest - t <= SUPPORT) {
             return false;
         }
-        let support: Vec<_> = self.pics.iter().filter(|p| p.clear()).collect();
+        let mut support: Vec<_> = self.pics.iter().filter(|p| p.clear()).collect();
         if support.is_empty()
             || support
                 .iter()
@@ -306,8 +309,8 @@ impl Evidence {
         {
             return false;
         }
-        let recent = self.recent();
-        let enough = decide(recent, board.alone).ok().filter(|(_, n)| *n >= 2).map(|(r, _)| r);
+        let window = recent(&self.pics);
+        let enough = decide(window, board.alone).ok().filter(|(_, n)| *n >= 2).map(|(r, _)| r);
         let own = mine(&fresh.said.shows);
         let repeated = if own && board.alone {
             support.len() >= 3 && support.last().unwrap().at - support[0].at >= 0.8
@@ -315,11 +318,19 @@ impl Evidence {
             support.len() >= 2 || (own && fresh.said.sure >= 0.8)
         };
         if let Some(said) = enough.or_else(|| (fresh.clear() && repeated).then_some(&fresh.said)) {
+            // A weak picture can back a winning two-second vote, but cannot establish memory
+            // on its own. Keep the actual picture so a new board can check it again.
+            if enough.is_some() && support.len() < MAX_PICTURES {
+                let weak = window.iter().rev().filter(|p| !p.clear() && p.names() && same(&p.said.shows, &said.shows));
+                support.extend(weak.take(MAX_PICTURES - support.len()));
+                support.sort_by(|a, b| a.at.total_cmp(&b.at));
+            }
+            let from = support.len().saturating_sub(MAX_PICTURES);
             self.memory = Some(Memory {
                 said: said.clone(),
                 last: support.last().unwrap().at,
                 against: None,
-                support: support.into_iter().rev().take(6).cloned().collect(),
+                support: support.into_iter().skip(from).cloned().collect(),
             });
         }
         false
@@ -350,32 +361,27 @@ impl Evidence {
         let was = keys(&m.said.shows, old);
         for p in &mut m.support {
             p.judge(board);
-        }
-        let mut ok = Vec::new();
-        for p in &m.support {
             if p.two || p.said.shows == Shows::Unlisted {
                 return false;
             }
-            if !p.clear() {
-                continue;
-            }
-            if !keys(&p.said.shows, new).iter().any(|k| was.contains(k)) {
+            if p.names() && !keys(&p.said.shows, new).iter().any(|k| was.contains(k)) {
                 return false;
             }
-            ok.push(&p.said);
         }
-        if ok.len() < 2 && !ok.iter().any(|r| mine(&r.shows) && r.sure >= 0.8) {
+        if let Ok((said, 2..)) = decide(recent(&m.support), board.alone) {
+            m.said = said.clone();
+            m.support.retain(|p| p.clear() || (p.names() && same(&p.said.shows, &m.said.shows)));
+            return true;
+        }
+        m.support.retain(Picture::clear);
+        let ok = &m.support;
+        if ok.len() < 2 && !ok.iter().any(|p| mine(&p.said.shows) && p.said.sure >= 0.8) {
             return false;
         }
-        if board.alone && mine(&ok[0].shows) {
-            let mut times = m.support.iter().filter(|p| p.clear()).map(|p| p.at);
-            let first = times.next().unwrap();
-            let (lo, hi) = times.fold((first, first), |(lo, hi), at| (lo.min(at), hi.max(at)));
-            if ok.len() < 3 || hi - lo < 0.8 {
-                return false;
-            }
+        if board.alone && mine(&ok[0].said.shows) && (ok.len() < 3 || ok.last().unwrap().at - ok[0].at < 0.8) {
+            return false;
         }
-        m.said = ok[0].clone();
+        m.said = ok.last().unwrap().said.clone();
         true
     }
 }
