@@ -2,6 +2,23 @@ import CoreLocation
 import Foundation
 
 nonisolated extension TrackNet {
+    /// A train with what the survey knows of the tracks along its ways.
+    func survey(_ v: VehicleHop) -> VehicleHop {
+        guard v.mode == .rail else { return v }
+        func look(_ p: EncodedPath?) -> EncodedPath? { p.map { p in p.surveyed(WaySurvey(p.line, tracks, facts.speeds)) } }
+        func look(_ w: HopWayData?) -> HopWayData? {
+            guard var w else { return nil }
+            w.path = look(w.path)
+            w.beyond = w.beyond.map { b in HopWayData.Beyond(start: look(b.start) ?? b.start, end: look(b.end) ?? b.end, before: b.before, after: b.after) }
+            return w
+        }
+        var out = v
+        out.behind = look(v.behind)
+        out.way = look(v.way)
+        if let w = look(v.onward?.way) { out.onward?.way = w }
+        return out
+    }
+
     /// A train with its ways led to the tracks of its platforms: the one it came on, the one it is on and the next, which all go through the same place of a stop.
     func lay(_ v: VehicleHop) -> VehicleHop {
         guard v.mode == .rail else { return v }
@@ -12,11 +29,11 @@ nonisolated extension TrackNet {
             return Read(way: w, text: path.text, line: line.points, before: w.start * whole, after: (1 - w.end) * whole)
         }
         let behind = read(v.behind), now = v.standing ? nil : read(v.way), next = read(v.onward?.way)
-        func track(_ stop: CLLocationCoordinate2D, _ a: Read?, _ b: Read?) -> Track? {
-            self.track(at: stop, [a.map { Part(to: $0.line, after: $0.after, beyond: $0.before) }, b.map { Part(from: $0.line, before: $0.before, beyond: $0.after) }].compactMap { $0 })
+        func track(_ stop: CLLocationCoordinate2D, _ a: Read?, _ b: Read?, _ side: Int) -> Track? {
+            self.track(at: stop, [a.map { Part(to: $0.line, after: $0.after, beyond: $0.before) }, b.map { Part(from: $0.line, before: $0.before, beyond: $0.after) }].compactMap { $0 }, side: side)
         }
         // (the stop after the next one is looked at when the train is on its way there: what comes after it is not known before)
-        let from = track(v.from, behind, v.standing ? next : now), to = v.standing ? from : track(v.to, now, next)
+        let from = track(v.from, behind, v.standing ? next : now, v.sides.from), to = v.standing ? from : track(v.to, now, next, v.sides.to)
         func laid(_ r: Read?, _ a: Track?, _ b: Track?) -> HopWayData? {
             guard let r, let line = lay(r.line, from: a, to: b) else { return nil }
             var w = r.way
@@ -68,30 +85,61 @@ actor TrackWays {
     static let app = TrackWays()
     /// What a train's ways follow from.
     private struct Name: Hashable {
-        var texts: [String], spans: [Double], stops: [TrackSide.Spot], isStanding: Bool
+        var texts: [String], spans: [Double], stops: [TrackSide.Spot], isStanding: Bool, sides: [Int]
         init?(_ v: VehicleHop) {
             guard v.mode == .rail else { return nil }
             let ways = [v.behind, v.way, v.onward?.way]
             (texts, spans, stops) = (ways.map { $0?.path?.text ?? "" }, ways.flatMap { [$0?.start ?? 0, $0?.end ?? 0] }, [v.from, v.to].map(TrackSide.Spot.init))
-            isStanding = v.standing
+            (isStanding, sides) = (v.standing, [v.sides.from, v.sides.to])
             guard texts.contains(where: { !$0.isEmpty }) else { return nil }
         }
     }
     private struct Laid { var behind: EncodedPath?, now: EncodedPath?, next: EncodedPath?, point: CLLocationCoordinate2D?, beyond: [HopWayData.Beyond?], used: Int }
     private var laid: [Name: Laid] = [:], turn = 0
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
-    private let read: @Sendable () async -> RailTracks?
+    private let read: @Sendable () async -> RailTracks?, facts: @Sendable (RailTracks) -> RailFacts
+    private var runs = TrainRuns()
+    /// nil: not asked for yet.
+    private var platforms: PlatformTracks??
     /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
     private let rest: Double
     private static let most = 1000
 
-    init(rest: Double = 90, _ read: @escaping @Sendable () async -> RailTracks? = { await RailTracks.load() }) { (self.rest, self.read) = (rest, read) }
+    init(rest: Double = 90, facts: @escaping @Sendable (RailTracks) -> RailFacts = { RailFacts.app($0) }, _ read: @escaping @Sendable () async -> RailTracks? = { await RailTracks.load() }) { (self.rest, self.facts, self.read) = (rest, facts, read) }
 
     var count: Int { laid.count }
     var hasNet: Bool { net != nil }
 
-    func lay(_ hops: [VehicleHop]) async -> [VehicleHop] {
+    /// Of two trains at a boarding point between two tracks at one time ("41/42") each has a track of its own, and keeps it. Which one it really is nobody says.
+    private struct Berth { var side: Int, from: Double, to: Double }
+    private var berths: [TrackSide.Spot: [String: Berth]] = [:]
+    private func berth(_ hops: [VehicleHop], _ platforms: PlatformTracks) -> [VehicleHop] {
+        var out = hops
+        func side(_ v: VehicleHop, _ stop: CLLocationCoordinate2D, _ from: Double, _ to: Double) -> Int {
+            guard v.mode == .rail, !v.trip.isEmpty, platforms[stop].count > 1 else { return 0 }
+            let key = TrackSide.Spot(stop), others = berths[key]?.filter { $0.key != v.trip && $0.value.from < to && $0.value.to > from }.map(\.value.side) ?? []
+            let side = berths[key]?[v.trip]?.side ?? (others.count { $0 == 0 } > others.count { $0 == 1 } ? 1 : 0)
+            berths[key, default: [:]][v.trip] = Berth(side: side, from: from, to: to)
+            return side
+        }
+        // (first those that are there first; it takes a train a minute to come in and half of one to be gone)
+        for i in hops.indices.sorted(by: { (hops[$0].standing ? 0 : hops[$0].arr, hops[$0].trip) < (hops[$1].standing ? 0 : hops[$1].arr, hops[$1].trip) }) {
+            let v = hops[i], now = v.t ?? v.dep
+            if v.standing { let s = side(v, v.from, min(now, v.dep) - 60, v.dep + 30); out[i].sides = (s, s) } else {
+                out[i].sides = (side(v, v.from, v.dep - 60, v.dep + 30), side(v, v.to, v.arr - 60, (v.onward?.dep ?? v.arr + 60) + 30))
+            }
+        }
+        if let now = hops.compactMap(\.t).max() { berths = berths.mapValues { $0.filter { $0.value.to > now - 300 } } }
+        return out
+    }
+
+    func lay(_ given: [VehicleHop]) async -> [VehicleHop] {
         turn += 1
+        if platforms == nil, given.contains(where: { $0.mode == .rail }) {
+            platforms = .some(await open()?.facts.platforms)
+            letGo()
+        }
+        let hops = (platforms ?? nil).map { berth(given, $0) } ?? given
         let turn = turn, names = hops.map(Name.init)
         if names.contains(where: { $0.map { laid[$0] == nil } ?? false }) {
             defer { letGo() }
@@ -99,7 +147,7 @@ actor TrackWays {
             for (v, name) in zip(hops, names) {
                 guard let name, laid[name] == nil else { continue }
                 if Task.isCancelled { return hops }
-                let l = net.lay(v)
+                let l = net.survey(net.lay(v))
                 laid[name] = Laid(behind: l.behind?.path, now: l.way?.path, next: l.onward?.way.path, point: l.point.flatMap { p in v.point.map { $0.latitude == p.latitude && $0.longitude == p.longitude } ?? false ? nil : p },
                                     beyond: [l.behind?.beyond, l.way?.beyond, l.onward?.way.beyond], used: turn)
             }
@@ -115,7 +163,7 @@ actor TrackWays {
             v.way?.beyond = l.beyond[1]
             v.onward?.way.beyond = l.beyond[2]
             if let p = l.point { v.point = p }
-            return v
+            return runs.run(v)
         }
         if laid.count > Self.most { laid = laid.filter { $0.value.used >= turn - 2 } }
         return out
@@ -144,7 +192,7 @@ actor TrackWays {
 
     private func open() async -> TrackNet? {
         idle?.cancel()
-        let task = net ?? Task { [read] in await read().map(TrackNet.init) }
+        let task = net ?? Task { [read, facts] in await read().map { TrackNet($0, facts($0)) } }
         net = task
         return await task.value
     }
