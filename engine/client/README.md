@@ -30,6 +30,11 @@ before; elsewhere the question fails as it does without this engine.
 
 ## How it works
 
+Every app has the engine and what goes on round it from here (`client/src/session.rs`): when it opens, rests, sleeps and closes, whose question is next,
+which files are fetched and which are no good, how old live data may be. The session does nothing by itself: the app tells it what happened and does what it
+says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. Who answers, the
+device or the server, is decided in each app (`engine-rpc.ts`): a page has none of the program in it.
+
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
 asked again, so an answer never rests on a piece that is not there. Searches in the timetable are kept from one round to

@@ -36,8 +36,11 @@ export type EngineAsk =
   | { type: 'prepare'; request: Uint8Array }
   | { type: 'abort'; id: number };
 export type EngineSaid =
-  | { type: 'ready'; feed: string; meta?: Uint8Array }
-  | { type: 'off'; why: string }
+  | { type: 'ready'; meta?: Uint8Array }
+  /** It has ended; `isSoon`: worth another try before long. */
+  | { type: 'off'; why: string; isSoon: boolean }
+  /** The program crashed: another one is to be started, but not asked the same. */
+  | { type: 'broke' }
   /** It has done: another one is to be started in its place, and asked what this one has not answered. */
   | { type: 'anew' }
   /** `noLive`: only by the timetable (`alone`), there is no live data. */
@@ -51,7 +54,6 @@ export type EngineSaid =
       /** Only the server can answer this. */
       elsewhere?: boolean;
       live: boolean;
-      ms: number;
     };
 export interface WorkerLike {
   postMessage(m: EngineAsk): void;
@@ -66,10 +68,10 @@ export const engineRpc = (
   wasm = '',
   onAlone = () => {},
   onReady = () => {},
-  onOff = () => {},
+  onOnOff = () => {},
 ): EngineRpc => {
   const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }),
-    both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady, onOff) : null;
+    both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady, onOnOff) : null;
   return {
     client: createClient(Engine, both?.transport ?? server),
     local: both,
@@ -109,6 +111,10 @@ const gone = (e: unknown) =>
 const DOWN_MS = 30e3,
   TOO_SLOW = 3,
   REST_MS = 5 * 60e3;
+/** Where it could not be opened, it is tried again with a question after this; and when it broke twice within `BREAKS_MS`. */
+const SOON_AGAIN_MS = 60e3,
+  AGAIN_MS = 30 * 60e3,
+  BREAKS_MS = 10 * 60e3;
 
 /** Questions the browser can answer itself (engine-worker.ts) are answered there; whenever it cannot, by the server, and the other way round. */
 function withLocal(
@@ -118,12 +124,13 @@ function withLocal(
   wasm: string,
   onAlone: () => void,
   onReady: () => void,
-  onOff: () => void,
+  onOnOff: () => void,
 ): LocalSide & { transport: Transport } {
   let worker: WorkerLike | null = null,
     started = false,
     ready = false,
-    isOff = false,
+    offTill = 0,
+    brokeAt = -Infinity,
     alone = false,
     downAt = -Infinity,
     slow = 0,
@@ -135,11 +142,14 @@ function withLocal(
     meta: Uint8Array | undefined,
     next: Parameters<LocalSide['prepare']>[0] | undefined;
   const waiting = new Map<number, { ask: EngineAsk; done: (a: EngineSaid & { type: 'answer' }) => void }>();
-  const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
-  const over = () => {
-    [ready, isOff] = [false, true];
+  const none = (id: number) => ({ type: 'answer', id, live: false }) as const;
+  const noAnswers = () => {
     for (const [id, { done }] of [...waiting]) done(none(id));
-    onOff();
+  };
+  const over = (ms: number) => {
+    [ready, worker, offTill] = [false, null, performance.now() + ms];
+    noAnswers();
+    onOnOff();
   };
   const tell = (m: EngineAsk) => worker!.postMessage(m);
   const start = () => {
@@ -149,19 +159,26 @@ function withLocal(
   };
   const begin = (again = false) => {
     if (worker) worker.onmessage = worker.onerror = null; // (whatever it still says)
-    isChanging = again;
+    [isChanging, offTill] = [again, 0];
     try {
       worker = open();
     } catch {
       worker = null;
     }
     // (that a second one cannot be had is as if the first had ended)
-    if (!worker) return void (again && over());
-    worker.onerror = over;
+    if (!worker) return void (again && over(Infinity));
+    onOnOff();
+    worker.onerror = () => over(AGAIN_MS);
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'answer') waiting.get(m.id)?.done(m);
       else if (m.type === 'anew') begin(true);
-      else if (m.type === 'off') over(), console.info('Engine in the browser: not used;', m.why);
+      else if (m.type === 'broke') {
+        const isAgain = performance.now() - brokeAt < BREAKS_MS;
+        brokeAt = performance.now();
+        noAnswers();
+        isAgain ? over(AGAIN_MS) : begin(true);
+      } else if (m.type === 'off')
+        over(m.isSoon ? SOON_AGAIN_MS : AGAIN_MS), console.info('Engine in the browser: not used;', m.why);
       else {
         [ready, isChanging, meta] = [true, false, meta ?? m.meta];
         if (next) prepare(next);
@@ -218,7 +235,7 @@ function withLocal(
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
         // (a ride or a stop that came with the server's newest live data, perhaps)
         if (a.code === 'NotFound' && !isAlone) return null;
-        if (a.done || a.code) {
+        if (a.done) {
           const was = alone;
           alone = !a.live;
           if (alone && !was) onAlone();
@@ -266,6 +283,7 @@ function withLocal(
           stop?.removeEventListener('abort', giveUp);
         }
       };
+      if (offTill && performance.now() > offTill) begin();
       if (!here || !ready) return there();
       if (down()) return (await local(true, hereMs + thereMs)) ?? there(null);
       if (performance.now() < restsTill || serversOwn(method.name, full)) return there();
@@ -322,7 +340,7 @@ function withLocal(
     transport,
     start,
     prepare,
-    on: () => started && !isOff,
+    on: () => started && !offTill,
     ready: () => ready,
     alone: () => ready && alone,
     metaKept: () => metaKept,

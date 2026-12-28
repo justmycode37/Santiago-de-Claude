@@ -63,7 +63,7 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
       if (m.type !== 'ask') return;
       st.asked.push(m.method + (m.alone ? ' alone' : ''));
       const a = here(m);
-      if (a) queueMicrotask(() => say({ type: 'answer', id: m.id, live: true, ms: 1, ...a }));
+      if (a) queueMicrotask(() => say({ type: 'answer', id: m.id, live: true, ...a }));
     },
   });
   const say = (data: EngineSaid) => worker.onmessage!({ data });
@@ -75,7 +75,7 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
     () => st.alone++,
   );
   rpc.local!.start();
-  say({ type: 'ready', feed: 'x' });
+  say({ type: 'ready' });
   const took = () => {
     const t = [st.fetched.splice(0).join(), st.asked.splice(0).join()];
     return t;
@@ -220,12 +220,12 @@ await testAsync('of the two the first answer counts', () =>
     st.server = 'hangs';
     await pass(1000);
     deepEq(took(), ['Plan', 'Plan']);
-    say({ type: 'answer', id, live: true, ms: 1, ...done({ method: 'Plan' } as EngineAsk & { type: 'ask' }) });
+    say({ type: 'answer', id, live: true, ...done({ method: 'Plan' } as EngineAsk & { type: 'ask' }) });
     await p;
     assert(!local.alone() && !st.alone, 'with delays');
     const q = code(client.plan({}));
     await pass(1000);
-    say({ type: 'answer', id, live: true, ms: 1, code: 'InvalidArgument', message: 'no' });
+    say({ type: 'answer', id, live: true, code: 'InvalidArgument', message: 'no' });
     eq(await q, 'InvalidArgument', 'a refusal, too');
   }),
 );
@@ -238,14 +238,14 @@ await testAsync('a server that says no, or is too busy, does not end what the br
       st.status = status;
       const p = code(ask());
       await pass(600);
-      say({ type: 'answer', id, live: true, ms: 1, done: new Uint8Array() });
+      say({ type: 'answer', id, live: true, done: new Uint8Array() });
       eq(await p, 'answered', `status ${status}`);
       deepEq(took(), ['GetTrip', 'GetTrip'], `asked both ${status}`);
       await pass(31e3);
     }
     const p = code(ask());
     await pass(600);
-    say({ type: 'answer', id, live: true, ms: 1 });
+    say({ type: 'answer', id, live: true });
     eq(await p, 'NotFound', 'neither has it');
   }),
 );
@@ -295,12 +295,51 @@ await testAsync('when the browser gives up, what it was asked goes to the server
   const { client, took, say, local } = both(() => null),
     p = client.departures({ at: { case: 'station', value: 'st:1' } });
   await tick(5);
-  say({ type: 'off', why: 'crashed' });
+  say({ type: 'off', why: 'no files', isSoon: false });
   await p;
   await client.departures({ at: { case: 'station', value: 'st:1' } });
   deepEq(took(), ['Departures,Departures', 'Departures']);
   assert(!local.ready());
 });
+await testAsync('where it could not be opened it is tried again later, with a question', () =>
+  stillTime(async (pass) => {
+    const { st, client, say, local } = both(done),
+      ask = () => client.departures({ at: { case: 'station', value: 'st:1' } });
+    for (const [isSoon, ms] of [
+      [true, 61e3],
+      [false, 31 * 60e3],
+    ] as const) {
+      const were = st.workers;
+      say({ type: 'off', why: 'no answer', isSoon });
+      await pass(ms / 2);
+      await ask();
+      deepEq([st.workers - were, local.on()], [0, false]);
+      await pass(ms / 2);
+      await ask();
+      deepEq([st.workers - were, local.on()], [1, true]);
+      say({ type: 'ready' });
+      assert(local.ready());
+    }
+  }),
+);
+await testAsync('after a crash another one takes over, but not when it goes on like that', () =>
+  stillTime(async (pass) => {
+    const { st, client, took, say, local } = both(() => null),
+      ask = () => client.departures({ at: { case: 'station', value: 'st:1' } });
+    const p = ask();
+    await pass(5);
+    say({ type: 'broke' });
+    await p;
+    deepEq([took(), st.workers, local.ready()], [['Departures', 'Departures'], 2, true], 'not asked the same');
+    say({ type: 'ready' });
+    await pass(60e3);
+    say({ type: 'broke' });
+    deepEq([st.workers, local.ready(), local.on()], [2, false, false]);
+    await pass(31 * 60e3);
+    await ask();
+    eq(st.workers, 3);
+  }),
+);
 await testAsync(
   'a worker whose memory has grown too much makes room for another one, and nothing is lost',
   async () => {

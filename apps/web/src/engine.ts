@@ -156,10 +156,10 @@ function endedTooOften(): boolean {
   if (OPEN.get()) ENDED.set((e = { ...e, times: e.times + 1 })), OPEN.remove();
   return e.times >= ENDED_AT_MOST;
 }
+const noteOpen = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
 function noteEnds() {
-  const note = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
-  note();
-  g.addEventListener?.('visibilitychange', note, true);
+  noteOpen();
+  g.addEventListener?.('visibilitychange', noteOpen, true);
   g.addEventListener?.('pagehide', () => OPEN.set(false));
 }
 /** Wherever there is room for it; `?engine=browser` and `?engine=server` decide for a visit, `kanteInBrowser: false` in config.js for all. */
@@ -196,7 +196,7 @@ function client(now = true): Promise<EngineRpc> {
             open ? onPage(__KANTE_WASM__!) : '',
             () => aloneListeners.forEach((f) => f()),
             () => void (meta || ready()),
-            () => OPEN.set(false),
+            noteOpen,
           );
         // Not before the page has what it starts with
         if ((local = rpc.local)) {
