@@ -2,6 +2,7 @@
 
 mod build;
 mod grpc;
+mod limits;
 mod live;
 mod liveapi;
 mod overlay;
@@ -133,13 +134,15 @@ fn serve(args: &Args) -> Result<()> {
     rt.block_on(async move {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
+        let limits = limits::Limits::default();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone()))
             .into_axum_router()
+            .layer(axum::middleware::from_fn_with_state(limits.clone(), limits::questions))
             .layer(tonic_web::GrpcWebLayer::new());
         let mut router = shares::routes(shares)
             .merge(overlay::routes(app.clone(), &data.join("client")))
-            .merge(grpc_routes)
-            .merge(gone_json_api());
+            .layer(axum::middleware::from_fn_with_state(limits, limits::pages))
+            .merge(grpc_routes);
         let index = app_dir.join("index.html");
         if index.exists() {
             let missing = move |uri: axum::http::Uri| {
@@ -184,16 +187,6 @@ async fn server_timing(req: axum::extract::Request, next: axum::middleware::Next
         res.headers_mut().insert("timing-allow-origin", HeaderValue::from_static("*"));
     }
     res
-}
-
-fn gone_json_api() -> axum::Router {
-    let gone = || async {
-        (
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            axum::Json(serde_json::json!({ "error": "this server no longer has the JSON API: reload the app" })),
-        )
-    };
-    axum::Router::new().route("/api", axum::routing::any(gone)).route("/api/{*rest}", axum::routing::any(gone))
 }
 
 #[derive(Clone, Copy)]
@@ -446,21 +439,6 @@ mod tests {
         let st = res.headers().get("server-timing").unwrap().to_str().unwrap();
         let ms: f64 = st.strip_prefix("engine;dur=").unwrap().parse().unwrap();
         assert!((20.0..2000.0).contains(&ms) && res.headers().get("timing-allow-origin").unwrap() == "*", "{st}");
-    }
-
-    #[tokio::test]
-    async fn the_json_api_is_unavailable_not_missing() {
-        use tower::ServiceExt;
-        for (method, path) in
-            [("GET", "/api/meta"), ("POST", "/api/plan"), ("GET", "/api/search?q=bern"), ("GET", "/api")]
-        {
-            let req = axum::http::Request::builder().method(method).uri(path).body(axum::body::Body::empty()).unwrap();
-            assert_eq!(
-                gone_json_api().oneshot(req).await.unwrap().status(),
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "{method} {path}"
-            );
-        }
     }
 
     #[test]
@@ -750,14 +728,7 @@ pub mod shares {
         Router::new().route("/s/{id}", get(page)).with_state(shares)
     }
     pub fn client(headers: &HeaderMap) -> String {
-        headers
-            .get("cf-connecting-ip")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or("-")
-            .chars()
-            .take(64)
-            .collect()
+        crate::limits::asker(headers).unwrap_or_else(|| "-".into())
     }
     pub fn app_of(shares: &Shares) -> &str {
         &shares.app

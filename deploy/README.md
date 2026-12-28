@@ -1,23 +1,49 @@
 # Hosting the Kante engine
 
-Scripts that run the engine in `engine/` on a Linux machine, put it on the internet through a Cloudflare
-tunnel, and redeploy it when `main` changes. Everything runs as systemd user services of one user and
+Scripts that run the engine in `engine/` on a Linux machine and redeploy it when `main` changes. Everything runs as systemd user services of one user and
 lives in `~/kante-host`.
 
 | Service | What it does |
 |---|---|
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
-| `kante-tunnel.service` | `cloudflared`, which gives the engine a public HTTPS address without opening a port |
+| `kante-tunnel.service` | `cloudflared`, one way to give the engine a public HTTPS address; not used on our server (`--install --no-tunnel`) |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
 | `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `engine/tools/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
 | `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
 
-## The running instance
+## Our server
 
-The engine is at **https://kante.omniroute.app** (try `GetMeta`). It runs behind the
-Cloudflare tunnel `kante-lapdell1`, made the dashboard way: the hostname is set in Cloudflare and the host
-only holds the tunnel's token. Cloudflare turns away some non-browser clients on this address, among them
-Python's default `urllib` (HTTP 403); browsers, `curl` and Node are fine.
+All three apps ask one server, at the address in [`shared/server.json`](../shared/server.json) (try `GetMeta`). It is
+the team's own: a Windows PC, on which the engine runs in WSL (Ubuntu) as a user of its own, `kante`. Tailscale Funnel
+leads from the public address to `127.0.0.1:8480` and nowhere else. When the PC is off, the apps answer by themselves,
+by the timetable and with the map they have loaded.
+
+- **It follows `main`** (`kante-deploy.timer`): a new version is built beside the running one, has to keep its features,
+  and is gone back from when it does not answer.
+- **What runs there is what is on `main`**, so the user `kante` is shut in: it sees neither the PC's files nor the
+  other users', cannot become root, and reaches nothing in the home network or the tailnet (below).
+- **Too many questions** of one asker are refused (`limits.rs`): about 60 trips at once, then two a second; 24 questions
+  at the same time; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy in front
+  writes.
+
+### Setting it up again
+
+In WSL, as root (`wsl -d Ubuntu -u root`):
+
+```sh
+useradd --system --create-home --home-dir /var/lib/kante --shell /bin/bash kante
+d=/etc/systemd/system/user@$(id -u kante).service.d; mkdir -p $d
+cp <checkout>/deploy/host/shut-in.conf $d/ && systemctl daemon-reload
+loginctl enable-linger kante
+```
+
+Then as that user (`machinectl shell kante@`, which starts inside of what shuts it in; `su` does not) Rust and the
+engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. In Windows:
+
+- `tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public; `tailscale funnel --https=10000 off`
+  takes it off the net again.
+- WSL stops when nothing on Windows uses it. A task of the Task Scheduler, "at log on", with `wsl.exe -d Ubuntu --exec
+  sleep infinity`, keeps it running: after a restart of the PC the server is there again once somebody has logged on.
 
 ## Setting up a machine
 
@@ -31,10 +57,10 @@ sudo -iu kante
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 export XDG_RUNTIME_DIR=/run/user/$(id -u)  # needed for `systemctl --user` after `sudo -iu`
 git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
-~/kante-host/repo/deploy/deploy.sh --install
+~/kante-host/repo/deploy/deploy.sh --install    # or: --install --no-tunnel
 ```
 
-`deploy.sh --install` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
+`deploy.sh --install` downloads `cloudflared` (not with `--no-tunnel`) and the data (about 900 MB), builds the first release and starts the
 services. `kante-data` names swisstopo's terrain model the first night and builds a release with it (the build reads the
 tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
@@ -48,8 +74,7 @@ git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
 KANTE_PORT=8480 ~/kante-host/repo/deploy/deploy.sh --install --test
 ```
 
-`--test` leaves out the tunnel and both timers: nothing is public, and it stays as it is until you say otherwise. It has nothing to do
-with the running instance above. The checkout and the data take a few GB, the first build some ten minutes.
+`--test` leaves out the tunnel and both timers: nothing is public, and it stays as it is until you say otherwise. The checkout and the data take a few GB, the first build some ten minutes.
 
 ```sh
 ~/kante-host/repo/deploy/deploy.sh --force                          # the newest main
@@ -59,11 +84,8 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 
 - **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
 - **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
-  website takes that one from `config.js` (`apps/web/config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
-  its build ([apps/android/README.md](../apps/android/README.md), Santiago Test).
+  website takes that one from `config.js` (`apps/web/config.example.js`).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
-- **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
-  answers by itself (0.8 GB; [`engine/client/README.md`](../engine/client/README.md)).
 - **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
 
 ## What a deploy does
@@ -79,9 +101,6 @@ release's it does nothing. Otherwise it:
 4. points `~/kante-host/current` at the new folder and restarts the engine,
 5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
-
-The scripts ask the running engine with its own `kante probe` (`deploy.sh`), or, for a release from before the
-protobuf API (one gone back to), by its old JSON API.
 
 ### Features
 
@@ -156,9 +175,6 @@ Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 ~/kante-host/repo/deploy/deploy.sh --force         # build and switch now
 xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
-
-Going back to an engine from before via stops (PR #311) makes share links made through a via unreadable: the older
-engine's share reader refuses their `via` fields. Links made without a via keep working.
 
 The logs are in the system journal, so read them from an account with `sudo`:
 

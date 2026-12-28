@@ -10,8 +10,7 @@ week with it open, on slow connections or with data saving. `?engine=browser` an
 `kanteInBrowser: false` in `config.js` switches it off for everybody. It needs both of:
 
 - the program in the site: `engine/client/build.sh` before `npm run build` (`pages.yml` does so);
-- its files on the engine's server: `kante client --data DATA --out DATA/client` (`KANTE_CLIENT=1` in the host's
-  `config.env`), 0.8 GB for each release.
+- its files on the engine's server: `kante client --data DATA --out DATA/client` (`deploy.sh` does it for every release), 0.8 GB for each release.
 
 Without either of them every question goes to the server, as always.
 
