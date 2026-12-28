@@ -14,7 +14,7 @@ struct CoachOrderView: View {
         }
         .font(.subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(query.hashValue)|\(round)") { await model.run(query, engineHasCrowd: app.kante.has("occupancy")) }
+        .task(id: "\(query.hashValue)|\(round)") { await model.run(query) }
     }
 
     @ViewBuilder private func shown(_ order: CoachOrder, now: Date) -> some View {

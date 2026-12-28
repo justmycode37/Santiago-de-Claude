@@ -86,7 +86,7 @@ struct OutsideBoardTests {
         _ headers: [String: String] = ["Content-Type": "application/grpc-web+proto"]
     ) -> URLResponse {
         HTTPURLResponse(
-            url: URL(string: OutsideState.engine)!,
+            url: URL(string: OwnServer.address)!,
             statusCode: status,
             httpVersion: nil,
             headerFields: headers
@@ -111,9 +111,9 @@ struct OutsideBoardTests {
     }
 
     @Test func itAsksWhatTheAppAsks() throws {
-        let r = try #require(OutsideBoard.request(station: "st:Parentch:1:sloid:7000", engine: OutsideState.engine)),
+        let r = try #require(OutsideBoard.request(station: "st:Parentch:1:sloid:7000", engine: OwnServer.address)),
             b = [UInt8](try #require(r.httpBody))
-        #expect(r.url?.absoluteString == "https://kante.omniroute.app/kante.v1.Engine/Departures" && r
+        #expect(r.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/Departures" && r
             .httpMethod == "POST")
         #expect(b[0] == 0 && Int(b[4]) == b.count - 5)
         let m = try Kante_V1_DeparturesRequest(serializedBytes: Data(b[5...]))
@@ -122,7 +122,7 @@ struct OutsideBoardTests {
             station: "a",
             engine: "ftp://x.ch"
         ) == nil)
-        #expect(OutsideState.engine == KanteClient.defaultURL.absoluteString)
+        #expect(OwnServer.address == KanteClient.defaultURL.absoluteString)
     }
 
     @Test func aBrokenAnswerIsNone() throws {
@@ -162,7 +162,7 @@ struct OutsideBoardTests {
     @Test func aStopByItselfIsAskedForByItsOtherId() async throws {
         let stop = OutsideStop(uic: "8507000", name: "Bern"), good = body(try answer.serializedData()), ok = response()
         nonisolated(unsafe) var asked: [String] = []
-        let r = await OutsideBoard.load(stop, engine: OutsideState.engine) { q in
+        let r = await OutsideBoard.load(stop, engine: OwnServer.address) { q in
             let id = try Kante_V1_DeparturesRequest(serializedBytes: q.httpBody!.dropFirst(5)).station
             asked.append(id)
             return id.contains("Parent") ? (body(Data(), trailers: "grpc-status: 3\r\n"), ok) : (good, ok)

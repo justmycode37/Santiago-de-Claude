@@ -13,6 +13,8 @@ import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
 
+import app.omniroute.santiago.incoming.ShareLinksKt;
+
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
 import com.getcapacitor.WebViewListener;
@@ -546,16 +548,16 @@ public class WebActivity extends BridgeActivity {
     }
 
     /**
-     * A link to a shared journey as the address of the app inside the APK, or null:
-     * https://kante.omniroute.app/s/Ab3dE6fG9h → https://localhost/#s=Ab3dE6fG9h
+     * A link to a shared journey as the address of the app inside the APK, or null: https://<the
+     * server>/s/Ab3dE6fG9h → https://localhost/#s=Ab3dE6fG9h
      * https://justmycode37.github.io/Santiago-de-Claude/#r=… → https://localhost/#r=…
      * https://justmycode37.github.io/Santiago-de-Claude/#go=home → https://localhost/#go=home
      * (res/xml/shortcuts.xml) A place shared from another app (the share sheet's text), or an
      * address tapped there (a geo: link), as '#go=share&title=…&text=…': the page finds the place
      * in it (src/shared-place.ts) and plans the trip there. geo:0,0?q=Kramgasse+49,+Bern →
      * https://localhost/#go=share&text=geo%3A0%2C0%3Fq%3D… Shared text with a journey's link in it
-     * (one shared from this app, passed on): that journey. "Bern to Thun: …
-     * https://kante.omniroute.app/s/Ab3dE6fG9h" → https://localhost/#s=Ab3dE6fG9h
+     * (one shared from this app, passed on): that journey. "Bern to Thun: … https://<the
+     * server>/s/Ab3dE6fG9h" → https://localhost/#s=Ab3dE6fG9h
      */
     static String localLink(Intent intent) {
         if (intent == null) return null;
@@ -564,7 +566,7 @@ public class WebActivity extends BridgeActivity {
             CharSequence subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
             String title = subject == null ? null : subject.toString();
             if (text == null && title == null) return null;
-            // a journey shared from this app ("Bern to Thun: … https://kante.omniroute.app/s/…",
+            // a journey shared from this app ("Bern to Thun: … https://<the server>/s/…",
             // passed on in a chat):
             // that journey, as its link opens (strip trailing sentence punctuation before matching)
             String journey = embeddedJourneyLink(text);
@@ -599,8 +601,7 @@ public class WebActivity extends BridgeActivity {
     static String appLink(Uri u) {
         if (u == null || u.getHost() == null) return null;
         String host = u.getHost(), path = u.getPath() == null ? "" : u.getPath();
-        if (host.equals(Uri.parse(BuildConfig.ENGINE).getHost())
-                && path.matches("/s/[0-9A-Za-z]{10}/?")) {
+        if (ShareLinksKt.isServers(host, u.getPort()) && path.matches("/s/[0-9A-Za-z]{10}/?")) {
             return LOCAL + "#s=" + path.replaceAll("^/s/|/$", "");
         }
         if (host.equals("justmycode37.github.io") && path.startsWith("/Santiago-de-Claude")) {

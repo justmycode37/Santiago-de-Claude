@@ -20,8 +20,7 @@ import { journey, tracking } from '../../app/state.ts';
 import { pauseFollowCam } from '../../app/follow-cam.ts';
 import { KANTE } from '../../engine.ts';
 import { KANTE_BOARD } from '../../engine-departures.ts';
-import { indoor } from '../../station3d.ts';
-import type { STOPVISION, StopVisionHooks, StopVisionRoute, ScanWordsDetail } from '../../stopvision.ts';
+import type { STOPVISION, StopVisionHooks, StopVisionRoute, ScanTextsDetail } from '../../stopvision.ts';
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime, type OcrReader } from '../../ppocr-reader.ts';
 import { developerMode } from '../../dom.ts';
@@ -45,6 +44,7 @@ import { nowMs, toNow } from '../../now.ts';
 import { flagKey, textKey } from '../../store.ts';
 import { askSensor, cameraNow } from '../../compass.ts';
 import { ortDist } from '../../util.ts';
+import { loadRules } from '../../rules.ts';
 
 type ArPhase =
   | { kind: 'board'; key: string; ride: JourneyRideStep; ll: LngLat; label: string; line: string; to: string }
@@ -92,10 +92,7 @@ const stopCamera = (camera: Promise<MediaStream>) =>
     (st) => st.getTracks().forEach((t) => t.stop()),
     () => {},
   );
-const fetchDue = (params: Parameters<typeof KANTE.due>[0]) =>
-  KANTE?.base
-    ? KANTE.ready().then((m) => (m && KANTE.has('due') ? KANTE.due(params).catch(() => null) : null))
-    : Promise.resolve(null);
+const fetchDue = (params: Parameters<typeof KANTE.due>[0]) => KANTE.due(params).catch(() => null);
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const rideId = (r: JourneyRideStep) =>
   [r.s.legs[0]?.tripId, r.s.legs[0]?.serviceDate, stopUic(r.s.from), stopUic(r.s.to)].join('|');
@@ -414,7 +411,6 @@ function arOpen() {
     badge,
     board: KANTE_BOARD,
     toast: (t) => showToast(t),
-    signs: () => indoor.sign,
     reader: arDisplayReader,
     due: fetchDue,
     ar: true,
@@ -507,6 +503,7 @@ function arLayer(mine: number) {
     arNow = ph;
     if (ph && phase && ph.key === phase.key) return void (phase = ph);
     clearInterval(dueTimer);
+    ses?.close();
     [gen, phase, phaseAt, dueTimer, ses, ride] = [gen + 1, ph, nowS(), 0, null, null];
     boxes.replaceChildren();
     if (ph?.kind !== 'board') return;
@@ -518,6 +515,8 @@ function arLayer(mine: number) {
     let dueAsked = 0,
       dueApplied = 0;
     const loadDue = () => {
+      // (what is read before they are there names nothing; after a failure they are asked for again)
+      loadRules().catch(() => {});
       if (!stopId || g !== gen) return;
       const n = ++dueAsked;
       fetchDue({
@@ -562,21 +561,10 @@ function arLayer(mine: number) {
     detectMs: number[] = [],
     ocrMs: number[] = [];
   const onWords = (ev: Event) => {
-    const d = (ev as CustomEvent<ScanWordsDetail>).detail,
-      at = d?.capturedAt ? toNow(d.capturedAt) / 1000 : 0;
-    if (!d?.width || d.tap || !ses || !at || at < phaseAt) return;
-    const texts: ArText[] = d.words
-      .filter((w) => w.text?.trim() && w.conf >= 30)
-      .map((w) => ({
-        text: w.text,
-        score: Math.max(0.5, Math.min(1, w.conf / 100)),
-        box: [
-          w.box.x0 / d.width,
-          w.box.y0 / d.height,
-          (w.box.x1 - w.box.x0) / d.width,
-          (w.box.y1 - w.box.y0) / d.height,
-        ] as ArBox,
-      }));
+    const d = (ev as CustomEvent<ScanTextsDetail>).detail,
+      at = toNow(d.capturedAt) / 1000;
+    if (d.tap || !ses || !at || at < phaseAt) return;
+    const texts = d.texts.map(([text, score, ...box]): ArText => ({ text, score, box }));
     const s = ses;
     gate.after(() => {
       if (s !== ses) return;
@@ -822,6 +810,7 @@ function arLayer(mine: number) {
     clearInterval(tick);
     tickWaits = false;
     clearInterval(dueTimer);
+    ses?.close();
     [gen, ses] = [gen + 1, null];
     window.removeEventListener('scan:words', onWords);
     window.removeEventListener('devicemotion', onMotionInTurn);

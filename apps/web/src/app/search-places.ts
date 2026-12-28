@@ -25,9 +25,7 @@ import {
   nudgeNearYou,
   onStreet,
   onceEach,
-  picturesInEngine,
   splitOpenNow,
-  wikidataImages,
   withPlace,
   type PlaceBbox,
   type PlaceSearchAnswer,
@@ -269,7 +267,6 @@ const remoteFor = (text: string, field: SearchField) =>
   filled.field === field && onStreet(text, filled.street)
     ? withPlace(remoteOf(text), filled.street, filled.place)
     : remoteOf(text);
-const swisstopoInEngine = () => KANTE.available() && KANTE.has('search-register') && KANTE.has('search-names');
 const swisstopoUrl = (text: string) =>
   'https://api3.geo.admin.ch/rest/services/api/SearchServer?' +
   new URLSearchParams({
@@ -282,10 +279,9 @@ const swisstopoUrl = (text: string) =>
   });
 export function searchKept(text: string, field = searchState.field) {
   const remote = remoteFor(text, field);
-  return (
-    (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept))
-  );
+  return KANTE.available() ? kanteAsks(remote).every(isKept) : isKept(swisstopoUrl(remote));
 }
+/** Towns, addresses and names of the land by swisstopo, while there is no engine to ask: it knows them too. */
 async function searchSwisstopo(text: string): Promise<SearchResult[]> {
   const url = swisstopoUrl(text);
   const data = await kept(url, async (): Promise<SwisstopoSearchAnswer> => {
@@ -505,26 +501,6 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     }),
   ];
 }
-async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
-  if (picturesInEngine()) return false;
-  const want = (results || []).filter((r) => !r.photo && (r.info?.wikidata || r.info?.brandWikidata)).slice(0, 12);
-  if (!want.length) return false;
-  const pics = await wikidataImages(
-    want.flatMap((r): [string, 'P18' | 'P154'][] => [
-      ...(r.info!.wikidata ? [[r.info!.wikidata, 'P18'] as [string, 'P18']] : []),
-      ...(r.info!.brandWikidata ? [[r.info!.brandWikidata, 'P154'] as [string, 'P154']] : []),
-    ]),
-  );
-  let any = false;
-  for (const r of want) {
-    const own = r.info!.wikidata && pics.get(`${r.info!.wikidata}:P18`),
-      logo = r.info!.brandWikidata && pics.get(`${r.info!.brandWikidata}:P154`);
-    if (own) r.photo = own;
-    else if (logo) Object.assign(r, { photo: logo, photoIsLogo: true });
-    if (own || logo) any = true;
-  }
-  return any;
-}
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);
   const center = map.getCenter().toArray(),
@@ -626,19 +602,6 @@ export async function search(text: string) {
     field = searchState.field,
     stale = () => id !== searchState.reqId;
   ahead.asks = 0;
-  if (field === 'via' && !KANTE.has('via_place')) {
-    const rows = await searchKante(text).catch(() => null);
-    if (stale() || inputs.via.value.trim() !== text) return;
-    Object.assign(searchState, {
-      results: (rows || []).filter((r) => r.kanteId?.startsWith('st:')),
-      placeCategory: null,
-      partial: false,
-      expanded: false,
-      last: { field, text },
-    });
-    if (inField('via')) render(rows ? 'No results' : 'Search unavailable');
-    return;
-  }
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
   const remoteText = remoteFor(text, field),
     origin = searchOrigin();
@@ -647,8 +610,6 @@ export async function search(text: string) {
     onlineDone: false,
     placesReady: false,
     nearReady: false,
-    swiss: null as SearchResult[] | null,
-    swissDone: false,
   };
   const t0 = performance.now(),
     rawOnline = searchPlacesOnline(remoteText);
@@ -667,45 +628,29 @@ export async function search(text: string) {
     .then(() => {
       st.placesReady = true;
     });
-  const askSwisstopo = () =>
-    searchSwisstopo(remoteText)
-      .catch(() => null)
-      .then((v) => Object.assign(st, { swiss: v, swissDone: true }));
-  const engineNames = swisstopoInEngine();
-  let swissReq: Promise<unknown> | null = engineNames ? null : askSwisstopo();
   const kante = await searchKante(remoteText).catch(() => null);
-  if (engineNames) {
-    if (kante) Object.assign(st, { swiss: [], swissDone: true });
-    swissReq = kante ? Promise.resolve() : askSwisstopo();
-  }
-  if (!st.placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
+  if (stale()) return;
+  const [swiss] = await Promise.all([
+    kante ? [] : searchSwisstopo(remoteText).catch(() => null),
+    st.placesReady || Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]),
+  ]);
   if (stale()) return;
   let local = searchPlaces(text);
-  const localHasNear = st.nearReady,
-    kindWord = !!PlaceSearch?.matchCategory(splitOpenNow(remoteText)[0]);
-  if (!st.swissDone && !(kante?.length && !local.kinds.length && !kindWord)) {
-    await swissReq;
-    if (stale()) return;
-  }
+  const localHasNear = st.nearReady;
   const show = (final: boolean, draw = true) => {
     const input = inputs[field];
     if (field !== searchState.field || input.value.trim() !== text) return;
-    if (!st.swissDone) {
-      searchState.placeCategory = null;
-      searchState.results = nudgeNearYou(text, kante || [], false, gpsOn() ? userLngLat : null);
-    } else {
-      const combined = combineResults(text, st.swiss, st.online, local, kante);
-      searchState.results = nudgeNearYou(
-        text,
-        combined,
-        local.kinds.length > 0 || !!searchState.placeCategory,
-        gpsOn() ? userLngLat : null,
-      );
-    }
+    const combined = combineResults(text, swiss, st.online, local, kante);
+    searchState.results = nudgeNearYou(
+      text,
+      combined,
+      local.kinds.length > 0 || !!searchState.placeCategory,
+      gpsOn() ? userLngLat : null,
+    );
     searchState.last = { field, text };
-    searchState.partial = final && !st.swiss && !kante && searchState.results.length > 0;
+    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     if (!draw || !inField(field) || !document.hasFocus()) return;
-    const answered = !!(st.swiss || st.online || kante),
+    const answered = !!(swiss || st.online || kante),
       offline = navigator.onLine === false && !searchState.results.length;
     render(
       !final || !st.placesReady
@@ -719,7 +664,6 @@ export async function search(text: string) {
     if (final && (offline || (searchState.partial && navigator.onLine === false))) searchWhenOnline(field, text);
     ahead.listFor = { field, text, full: true };
   };
-  const allIn = () => st.onlineDone && st.swissDone;
   if (!st.onlineDone && onlineMs.osm <= ONLINE_WAIT) {
     const inTime = await Promise.race([
       onlineReq.then(() => true),
@@ -730,20 +674,7 @@ export async function search(text: string) {
   }
   if (stale()) return;
   searchState.expanded = false;
-  show(allIn());
-  fillPhotos(kante)
-    .then((found) => {
-      if (
-        found &&
-        !stale() &&
-        field === searchState.field &&
-        list.classList.contains('open') &&
-        inputs[field].value.trim() === text &&
-        searchState.results.some((r) => kante!.includes(r))
-      )
-        render();
-    })
-    .catch(() => {});
+  show(st.onlineDone);
   if (!localHasNear)
     nearReq.then(() => {
       if (stale() || st.placesReady) return;
@@ -755,17 +686,12 @@ export async function search(text: string) {
     : placesReq.then(() => {
         if (stale()) return;
         local = searchPlaces(text);
-        show(allIn(), list.classList.contains('open'));
+        show(st.onlineDone, list.classList.contains('open'));
       });
-  await Promise.all(
-    [st.swissDone ? null : swissReq, st.onlineDone ? null : onlineReq]
-      .filter((p) => p != null)
-      .map((p) =>
-        p.then(() => {
-          if (!stale() && (!late || st.placesReady)) show(allIn());
-        }),
-      ),
-  );
+  if (!st.onlineDone) {
+    await onlineReq;
+    if (!stale() && (!late || st.placesReady)) show(true);
+  }
   if (late) await late;
 }
 const AHEAD_MS = 120,

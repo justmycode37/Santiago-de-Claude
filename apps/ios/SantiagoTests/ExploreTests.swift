@@ -1494,11 +1494,10 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(got, .none, "cancelled")
         got = try await ask(
             JourneyTimeQuery(),
-            Journey(Fx.journey(
+            Journey(SaidStandIn.missed(Fx.journey(
                 "miss",
-                [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b)],
-                alerts: [Fx.alert(.missedConnection)]
-            ))
+                [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b)]
+            )))
         )
         XCTAssertEqual(got, .none, "a change that is missed")
         got = try await ask(JourneyTimeQuery(), nil)

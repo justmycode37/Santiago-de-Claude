@@ -1,5 +1,5 @@
 // The team's engine (engine/rust/crates/client, behind the C interface the iPhone app uses too) for
-// kante/EngineLibrary.kt. An answer goes back as its bytes; what kind it is, and its code, go into `said`.
+// kante/EngineLibrary.kt.
 #include <jni.h>
 
 extern "C" {
@@ -7,15 +7,6 @@ extern "C" {
 }
 
 namespace {
-
-jbyteArray answer(JNIEnv *env, KanteReply reply, jintArray said) {
-    const jint kind[2] = {reply.kind, reply.code};
-    env->SetIntArrayRegion(said, 0, 2, kind);
-    jbyteArray data = env->NewByteArray(static_cast<jsize>(reply.len)); // (null: out of memory, which is thrown)
-    if (data != nullptr) env->SetByteArrayRegion(data, 0, static_cast<jsize>(reply.len), reinterpret_cast<const jbyte *>(reply.data));
-    kante_reply_free(reply);
-    return data;
-}
 
 // The bytes of an array for as long as one call takes.
 class Bytes {
@@ -60,62 +51,76 @@ private:
     const char *chars_;
 };
 
-KanteHandle *engine(jlong handle) { return reinterpret_cast<KanteHandle *>(handle); }
+KanteSession *engine(jlong handle) { return reinterpret_cast<KanteSession *>(handle); }
+
+// What a task brings, which is freed. (Null: out of memory, which is thrown.)
+jbyteArray taken(JNIEnv *env, const KanteTask &task) {
+    jbyteArray data = env->NewByteArray(static_cast<jsize>(task.len));
+    if (data != nullptr) env->SetByteArrayRegion(data, 0, static_cast<jsize>(task.len), reinterpret_cast<const jbyte *>(task.data));
+    kante_task_free(task);
+    return data;
+}
 
 } // namespace
 
 #define KANTE(type, name) extern "C" JNIEXPORT type JNICALL Java_app_omniroute_santiago_kante_KanteNative_##name
 
-KANTE(jint, format)(JNIEnv *, jobject) { return static_cast<jint>(kante_format()); }
-
-KANTE(jbyteArray, open)
-(JNIEnv *env, jobject, jstring folder, jstring release, jbyteArray base, jint threads, jint ways, jlongArray out, jintArray said) {
-    KanteHandle *made = nullptr;
-    KanteReply reply;
-    {
-        // (each looked at before the next: with something thrown nothing more may be asked of Java)
-        Text place(env, folder);
-        if (place.failed()) return nullptr;
-        Text name(env, release);
-        if (name.failed()) return nullptr;
-        Bytes file(env, base);
-        if (file.failed()) return nullptr;
-        reply = kante_open(place.chars(), name.chars(), file.data(), file.size(), static_cast<size_t>(threads), static_cast<size_t>(ways), &made);
-    }
-    const jlong handle = reinterpret_cast<jlong>(made);
-    env->SetLongArrayRegion(out, 0, 1, &handle);
-    jbyteArray data = answer(env, reply, said);
-    // (thrown: nobody takes it)
-    if (data == nullptr && made != nullptr) kante_free(made);
-    return data;
+KANTE(jlong, open)(JNIEnv *env, jobject, jstring folder, jbyteArray noted, jint threads, jint ways, jlong now) {
+    // (each looked at before the next: with something thrown nothing more may be asked of Java)
+    Text place(env, folder);
+    if (place.failed()) return 0;
+    Bytes data(env, noted);
+    if (data.failed()) return 0;
+    return reinterpret_cast<jlong>(
+        kante_session_new(place.chars(), data.data(), data.size(), static_cast<size_t>(threads), static_cast<size_t>(ways), now));
 }
 
-KANTE(void, free)(JNIEnv *, jobject, jlong handle) { kante_free(engine(handle)); }
+KANTE(void, free)(JNIEnv *, jobject, jlong handle) { kante_session_free(engine(handle)); }
 
-KANTE(jbyteArray, ask)(JNIEnv *env, jobject, jlong handle, jstring method, jbyteArray request, jintArray said) {
+KANTE(void, front)(JNIEnv *, jobject, jlong handle, jboolean on, jlong now) { kante_session_front(engine(handle), on, now); }
+
+KANTE(void, again)(JNIEnv *, jobject, jlong handle, jboolean online, jlong now) { kante_session_again(engine(handle), online, now); }
+
+KANTE(void, memoryIsShort)(JNIEnv *, jobject, jlong handle, jlong now) { kante_session_memory_is_short(engine(handle), now); }
+
+KANTE(void, ask)(JNIEnv *env, jobject, jlong handle, jlong id, jstring method, jbyteArray request, jboolean alone, jlong now) {
     Text name(env, method);
-    if (name.failed()) return nullptr;
+    if (name.failed()) return;
     Bytes data(env, request);
-    if (data.failed()) return nullptr;
-    return answer(env, kante_ask(engine(handle), name.chars(), data.data(), data.size()), said);
+    if (data.failed()) return;
+    kante_session_ask(engine(handle), static_cast<uint64_t>(id), name.chars(), data.data(), data.size(), alone, now);
 }
 
-KANTE(jbyteArray, add)(JNIEnv *env, jobject, jlong handle, jstring file, jbyteArray content, jintArray said) {
-    Text name(env, file);
-    if (name.failed()) return nullptr;
+KANTE(void, prepare)(JNIEnv *env, jobject, jlong handle, jbyteArray request, jboolean wakes, jlong now) {
+    Bytes data(env, request);
+    if (!data.failed()) kante_session_prepare(engine(handle), data.data(), data.size(), wakes, now);
+}
+
+KANTE(void, cancel)(JNIEnv *, jobject, jlong handle, jlong id, jlong now) {
+    kante_session_cancel(engine(handle), static_cast<uint64_t>(id), now);
+}
+
+KANTE(void, room)(JNIEnv *, jobject, jlong handle, jboolean memory, jboolean storage) {
+    kante_session_room(engine(handle), memory, storage);
+}
+
+KANTE(void, got)
+(JNIEnv *env, jobject, jlong handle, jlong id, jint status, jbyteArray content, jstring etag, jlong date, jlong came, jlong now) {
+    Text tag(env, etag);
+    if (tag.failed()) return;
     Bytes data(env, content);
-    if (data.failed()) return nullptr;
-    return answer(env, kante_add(engine(handle), name.chars(), data.data(), data.size()), said);
+    if (data.failed()) return;
+    kante_session_got(engine(handle), static_cast<uint64_t>(id), static_cast<uint32_t>(status), data.data(), data.size(), tag.chars(), date, came, now);
 }
 
-KANTE(jbyteArray, live)(JNIEnv *env, jobject, jlong handle, jbyteArray content, jlong now, jintArray said) {
-    Bytes data(env, content);
-    if (data.failed()) return nullptr;
-    return answer(env, kante_live(engine(handle), data.data(), data.size(), now), said);
+KANTE(jbyteArray, next)(JNIEnv *env, jobject, jlong handle, jlong now, jlongArray said) {
+    const KanteTask task = kante_session_next(engine(handle), now);
+    const jlong what[4] = {task.kind, task.code, static_cast<jlong>(task.id), task.ms};
+    env->SetLongArrayRegion(said, 0, 4, what);
+    return taken(env, task);
 }
 
-KANTE(jbyteArray, rest)(JNIEnv *env, jobject, jlong handle, jintArray said) {
-    return answer(env, kante_rest(engine(handle)), said);
+KANTE(jbyteArray, rules)(JNIEnv *env, jobject, jbyteArray question) {
+    Bytes data(env, question);
+    return data.failed() ? nullptr : taken(env, kante_rules(data.data(), data.size()));
 }
-
-KANTE(void, giveUp)(JNIEnv *, jobject, jlong handle) { kante_give_up(engine(handle)); }

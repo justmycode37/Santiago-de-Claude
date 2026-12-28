@@ -15,7 +15,6 @@ import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
-import kotlin.math.round
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,26 +45,34 @@ data class SaverQuotes(
     val half: Double? = null,
 )
 
+/** [wireId]: its name in the shared rules. */
+enum class Travelcard(val wireId: String) {
+    NONE("none"),
+    HALF_FARE("half-fare"),
+    GA("ga"),
+}
+
 data class PricingProfile(
     val age: Int? = null,
     val months: Int? = null,
     val groupSize: Int? = null,
     val hasHalfFare: Boolean? = null,
+    /** Nothing in this app sets it; what is stored is kept. */
+    val hasGA: Boolean? = null,
     val covered: Boolean? = null,
     val allUnder25: Boolean? = null,
     val seniorEligibility: Boolean? = null,
     val saver: SaverQuotes? = null,
 ) {
-    val isEmpty: Boolean
+    /** Null: they have not said. */
+    val card: Travelcard?
         get() =
-            age == null &&
-                months == null &&
-                groupSize == null &&
-                hasHalfFare == null &&
-                covered == null &&
-                allUnder25 == null &&
-                seniorEligibility == null &&
-                saver == null
+            when {
+                hasGA == true -> Travelcard.GA
+                hasHalfFare == null -> null
+                hasHalfFare -> Travelcard.HALF_FARE
+                else -> Travelcard.NONE
+            }
 }
 
 data class FareRideSummary(
@@ -125,27 +132,19 @@ enum class ConfirmOutcome {
     UNAVAILABLE,
 }
 
-internal fun isValidFare(value: Double?): Boolean = value != null && value.isFinite() && value >= 0.0
-
 internal fun cleanFare(value: Double?): Double? = value?.takeIf { it.isFinite() && it >= 0.0 }
 
-internal fun roundMoney(value: Double): Double = round(value * 100.0) / 100.0
+internal fun formatChf(amount: Double): String = String.format(Locale.US, "CHF %,.2f", amount)
 
-internal fun formatChf(amount: Double): String = String.format(Locale.US, "CHF %,.2f", roundMoney(amount))
-
-internal fun formatCompactChf(amount: Double): String {
-    val rounded = roundMoney(amount)
-    val whole = rounded.toLong()
-    return if (rounded == whole.toDouble()) "CHF $whole" else String.format(Locale.US, "CHF %.2f", rounded)
-}
+internal fun formatCompactChf(amount: Double): String = String.format(Locale.US, "CHF %.2f", amount).removeSuffix(".00")
 
 internal fun formatEditableFare(amount: Double?): String =
-    if (isValidFare(amount)) String.format(Locale.US, "%.2f", amount) else ""
+    if (amount != null) String.format(Locale.US, "%.2f", amount) else ""
 
 internal fun parseEditableFare(text: String): Double? {
     val normalized = text.trim().replace(',', '.')
     if (normalized.isEmpty()) return null
-    return normalized.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    return cleanFare(normalized.toDoubleOrNull())
 }
 
 internal fun swissLocalDate(epochMillis: Long): LocalDate =
@@ -222,25 +221,6 @@ internal fun stopUic(stationId: String?, sloid: String? = null): String? {
 internal fun stopUic(call: StopCall?): String? {
     if (call == null || !call.hasQuay()) return null
     return stopUic(call.quay.stationId, call.quay.sloid.ifEmpty { call.quay.id })
-}
-
-internal fun cleanProfile(profile: PricingProfile): PricingProfile {
-    val validAge = profile.age?.takeIf { it in 16..130 }
-    val validMonths = profile.months?.takeIf { it in 1..12 }
-    val validGroup = profile.groupSize?.takeIf { it in 1..4 }
-    val full = cleanFare(profile.saver?.full)?.takeIf { it > 0.0 }
-    val half = cleanFare(profile.saver?.half)?.takeIf { it > 0.0 }
-    val saver = if (full != null || half != null) SaverQuotes(full = full, half = half) else null
-    return PricingProfile(
-        age = validAge,
-        months = validMonths,
-        groupSize = validGroup,
-        hasHalfFare = profile.hasHalfFare,
-        covered = profile.covered,
-        allUnder25 = profile.allUnder25,
-        seniorEligibility = profile.seniorEligibility,
-        saver = saver,
-    )
 }
 
 private val longDistanceCategories =

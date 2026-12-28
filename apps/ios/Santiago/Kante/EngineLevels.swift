@@ -8,7 +8,7 @@ nonisolated enum EngineLevels {
     private static let right: [Float: Float] = [1: 0, 2: 1]
 
     static func isThere(_ c: Kante_V1_Coord) -> Bool {
-        OutsideModel.distanceM(c.coordinate, bridge) < reach
+        GuidanceMath.distance(c.coordinate, bridge) < reach
     }
 
     static func put(_ q: inout Kante_V1_Quay) {
@@ -64,6 +64,10 @@ nonisolated enum EngineLevels {
     }
     static func put(_ t: inout Kante_V1_Trip) {
         for i in t.calls.indices { put(&t.calls[i]) }
+    }
+
+    static func put(_ r: inout Kante_V1_RefreshResponse) {
+        for i in r.trips.indices { put(&r.trips[i]) }
     }
 
     static func put<T>(right answer: T, _ put: (inout T) -> Void) -> T {

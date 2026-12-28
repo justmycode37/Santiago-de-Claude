@@ -1,5 +1,5 @@
 // What the web app's sign reader (PP-OCR) reads on the photos of tools/scan-ocr-bench and which stop Scan takes from it, for the Swift
-// test of the same rules (SantiagoTests/ScanSessionTests). Writes SantiagoTests/Fixtures/scan-signs.json.
+// test of the same rules (SantiagoTests/ScanSessionTests). Writes shared/ar-cases/signs.json.
 //   npm ci && npm i --no-save onnxruntime-web@1.20.1 jpeg-js@0.4.4 && node apps/web/scripts/models.mts
 //   node apps/ios/scripts/scan-fixture.mjs PHOTOS      (the folder `tools/scan-ocr-bench/bench.mts --fetch` fills)
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ const swap = (s, a, b) => {
 };
 let src = fs.readFileSync(path.join(root, 'tools/scan-ocr-bench/bench.mts'), 'utf8');
 src = swap(src, "path.join(CACHE, 'images', `${id}.jpg`)", `path.join(${JSON.stringify(photos)}, \`\${id}.jpg\`)`);
-src = swap(src, '  return [{ ...layoutOf(lines', '  globalThis.scanLines = lines;\n  return [{ ...layoutOf(lines');
+src = swap(src, '  return [{ ...readingOf(lines', '  globalThis.scanLines = lines;\n  return [{ ...readingOf(lines');
 src = swap(
   src,
   'results[v].push({ id: p.id,',
@@ -73,7 +73,7 @@ const rows = JSON.parse(fs.readFileSync(out, 'utf8')).results['ppocr-scan'].map(
   lines: r.lines.map((l) => [l.text, +l.score.toFixed(3), ...l.box.map((v) => +v.toFixed(5))]),
 }));
 fs.writeFileSync(
-  path.join(root, 'apps/ios/SantiagoTests/Fixtures/scan-signs.json'),
+  path.join(root, 'shared/ar-cases/signs.json'),
   '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n',
 );
 fs.rmSync(work, { recursive: true });

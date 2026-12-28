@@ -1,43 +1,18 @@
 #!/usr/bin/env bash
 # Manage and deploy the Kante engine from origin/main.
-#   deploy/deploy.sh [--force | --install [--test] | --status | --tunnel | --refresh-data [--now]]
+#   deploy/deploy.sh [--force | --install [--no-tunnel | --test] | --status | --tunnel | --refresh-data [--now]]
 # Exit: 0 ok/noop, 1 build/release/feature guard failed, 3 ok but an enabled service lacks a Python module.
 set -euo pipefail
 
 ROOT=$HOME/kante-host
 log() { echo "deploy: $*"; }
-has_probe() { [[ $("${1:-$ROOT/current/kante}" 2>&1) == *'kante probe'* ]]; }
 meta_field() { sed -n "s/^$1=//p"; }
 has_fetch() { grep -q -- "$1" "${2:-engine/scripts/fetch-data.sh}" 2>/dev/null; }
 cur_rel() { readlink "$ROOT/current" 2>/dev/null || true; }
 meta() { engine_meta; }
 
-engine_meta() {
-  local bin=${1:-$ROOT/current/kante}
-  has_probe "$bin" && "$bin" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null && return 0
-  curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null | python3 -c '
-import json, sys
-m = json.load(sys.stdin)
-c, r = m.get("counts") or {}, m.get("realtime") or {}
-rows = [
-    ("valid_from", m.get("validFrom")), ("valid_to", m.get("validTo")),
-    *[(k, c.get(j, 0)) for k, j in (("stations", "stations"), ("trips", "trips"), ("doors", "doors"),
-      ("register_doors", "registerDoors"), ("sloped_edges", "slopedEdges"))],
-    ("realtime_enabled", int(bool(r.get("enabled")))), ("realtime_trips", r.get("trips") or 0),
-    ("realtime_updated_at", r.get("updatedAt") or ""), ("realtime_error", r.get("error")),
-    ("commit", m.get("commit")), ("features", ",".join(m.get("features") or [])),
-]
-for k, v in rows:
-    print("%s=%s" % (k, " ".join(str("" if v is None else v).splitlines())))' 2>/dev/null
-}
-engine_search() {
-  if has_probe; then
-    "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search "$1" 2>/dev/null
-  else
-    curl -fsS -m 10 -G --data-urlencode "q=$1" "http://127.0.0.1:$PORT/api/search" 2>/dev/null |
-      python3 -c 'import json, sys; print("results=%d" % len(json.load(sys.stdin)["results"]))' 2>/dev/null
-  fi
-}
+engine_meta() { "${1:-$ROOT/current/kante}" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null; }
+engine_search() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search "$1" 2>/dev/null; }
 load_config() {
   # shellcheck disable=SC1091
   if [[ -f $ROOT/config.env ]]; then
@@ -67,14 +42,8 @@ build_release() {
   border_maps "$rel/kante"
   wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
-  # What a browser needs to answer by itself (engine/client/README.md), served at /client/: 0.8 GB more for each release.
-  if [[ ${KANTE_CLIENT:-0} == 1 ]]; then
-    "$rel/kante" client --data "$rel/data" --out "$rel/data/client" ||
-      {
-        log "warning: no files for the engine in the browser"
-        rm -rf "$rel/data/client"
-      }
-  fi
+  # What the apps need to answer by themselves (engine/client/README.md), served at /client/: 0.8 GB for each release.
+  "$rel/kante" client --data "$rel/data" --out "$rel/data/client"
 }
 occupancy() {
   [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
@@ -173,8 +142,8 @@ features_kept() {
   hard=${hard% }
   if [[ -z $hard ]]; then
     log "warning: ${commit} lacks ${lost}, which the running engine lists. Switching to it all the same:" \
-      "the app asks its outside service meanwhile (see deploy/README.md, \"Features\")"
-    note_lost "switched to without ${lost} (a warning: the app asks its outside service meanwhile)"
+      "some places have no picture meanwhile (see deploy/README.md, \"Features\")"
+    note_lost "switched to without ${lost} (a warning: some places have no picture meanwhile)"
     return 0
   fi
   valid_to=$(meta_field valid_to <<<"$m")
@@ -189,15 +158,22 @@ features_kept() {
   note_lost "not switched to: it lacks ${lost}"
   return 1
 }
+# The release that is now current answers, with its own timetable, and its files for the engine in the apps are there.
 healthy() {
-  local i m trips valid_to results
+  local i m trips valid_from valid_to results commit files client=http://127.0.0.1:$PORT/client want today
+  want=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
+  today=$(date +%F)
   for i in $(seq 1 90); do
     m=$(meta || true)
     trips=$(meta_field trips <<<"$m")
     valid_to=$(meta_field valid_to <<<"$m")
-    if ((${trips:-0} > 0)) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
+    valid_from=$(meta_field valid_from <<<"$m")
+    commit=$(meta_field commit <<<"$m")
+    if ((${trips:-0} > 0)) && [[ -n $valid_to && ! $valid_to < $today && ! $valid_from > $today ]] &&
+      [[ -z $want || $commit == "$want" ]]; then
       results=$(engine_search Bern | meta_field results || true)
-      ((${results:-0} > 0)) && return 0
+      ((${results:-0} > 0)) && files=$(curl -fsS -m 5 "$client/release.json" | sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p') &&
+        [[ -n $files ]] && curl -fsSI -m 5 -o /dev/null "$client/$files/base.bin" && return 0
     fi
     (($(systemctl --user show kante-engine.service -p NRestarts --value) > 2)) && return 1
     sleep 2
@@ -329,6 +305,8 @@ roll_back() {
     unpack_release "$prev" || true
     cur=$(readlink "$ROOT/current" 2>/dev/null || true)
     [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
+    # (with the units of then: a new one may be why it did not start)
+    [[ ! -s $prev/COMMIT ]] || { git checkout --quiet --force --detach "$(<"$prev/COMMIT")" && sync_units; } || true
     systemctl --user restart kante-engine.service || true
     healthy && log "went back to $(basename "$prev")" || log "went back to $(basename "$prev"), but it does not answer either"
     [[ -n $rel ]] && rm -rf "$rel"
@@ -413,7 +391,9 @@ cmd_status() {
     lost=$(cat "$ROOT/state/lost-features")
     [[ $lost == *"(a warning"* ]] && echo "warning:  $lost" || echo "ERROR:    $lost"
   fi
-  if [[ -f $ROOT/cloudflared.yml ]]; then
+  if [[ -n ${KANTE_ADDRESS:-} ]]; then
+    echo "address:  $KANTE_ADDRESS"
+  elif [[ -f $ROOT/cloudflared.yml ]]; then
     echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"
   elif ((TEST)); then
     echo "address:  http://127.0.0.1:$PORT (a test server: only this machine reaches it)"
@@ -430,6 +410,8 @@ cmd_status() {
 cmd_install() {
   local repo_url=${KANTE_REPO:-https://github.com/justmycode37/Santiago-de-Claude} branch=${KANTE_BRANCH:-main} c
   local config="" on=(kante-tunnel.service kante-deploy.timer kante-data.timer)
+  # Something else makes it public (or nothing does).
+  [[ "${1:-}" == --no-tunnel ]] && on=(kante-deploy.timer kante-data.timer)
   # A test server is not public, and builds only when it is told to.
   [[ "${1:-}" == --test ]] && config=$'KANTE_TEST=1\n' && on=()
   export PATH="$HOME/.cargo/bin:$PATH"
@@ -444,7 +426,7 @@ cmd_install() {
   [[ -z ${KANTE_PORT:-} ]] || config+="KANTE_PORT=$KANTE_PORT"$'\n'
   [[ -z $config ]] || printf %s "$config" >"$ROOT/config.env"
   [[ -d $ROOT/repo/.git ]] || git clone --quiet --branch "$branch" "$repo_url" "$ROOT/repo"
-  if ((${#on[@]})) && [[ ! -x $ROOT/bin/cloudflared ]]; then
+  if [[ " ${on[*]} " == *" kante-tunnel"* && ! -x $ROOT/bin/cloudflared ]]; then
     curl -fsSL -o "$ROOT/bin/cloudflared.part" \
       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
     chmod +x "$ROOT/bin/cloudflared.part" && mv "$ROOT/bin/cloudflared.part" "$ROOT/bin/cloudflared"
@@ -481,7 +463,8 @@ main() {
   done
   link_shares
   [[ -d $ROOT/current/data/built ]] && { unpack_release "$ROOT/current" || true; }
-  git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+  # (without the net a deploy cut short is still put right, by what is known of the branch)
+  git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || log "warning: cannot fetch $BRANCH"
   new=$(git rev-parse "origin/$BRANCH")
   seen=$(cat "$ROOT/state/looked-at" 2>/dev/null || true)
   recover_attempt "$new"
@@ -520,8 +503,7 @@ main() {
   fi
   set_attempt switch
   ln -sfn "$rel" "$ROOT/current"
-  systemctl --user restart kante-engine.service
-  if healthy; then
+  if systemctl --user restart kante-engine.service && healthy; then
     echo "$tree" >"$ROOT/state/tree"
     end_attempt
     log "${new:0:7} is live"

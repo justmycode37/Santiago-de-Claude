@@ -81,7 +81,41 @@ internal fun trip(id: String, vararg legs: Leg, alert: AlertKind? = null): Journ
         .addAllLegs(legs.asList())
         .apply { if (alert != null) addAlerts(JourneyAlert.newBuilder().setKind(alert)) }
         .build()
+        .let { if (alert == AlertKind.ALERT_KIND_MISSED_CONNECTION) it.changesSaid(stand = false) else it }
+        .delaySaid()
+}
+
+/** The engine says how late its first ride leaves, from two minutes on, and nothing of one that is on time. */
+internal fun Journey.delaySaid(): Journey {
+    val late = legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true) ?: return this
+    return toBuilder().setSaid(said.toBuilder().setLeave(dep).apply { if (late !in 0..1) setLateMin(late) }).build()
+}
+
+/** The engine says of its changes that they can be made as planned, or that they are missed. */
+internal fun Journey.changesSaid(stand: Boolean): Journey {
+    val said = said.toBuilder().clearChanges()
+    repeat(legsList.count { it.hasRide() && !it.ride.stayOnBoard } - 1) {
+        said.addChanges(
+            SaidChange.newBuilder().setSpareS(0).apply {
+                if (!stand) setMissedOverS(0).setLevel(ChangeLevel.CHANGE_LEVEL_MISSED)
+            },
+        )
+    }
+    return toBuilder().setSaid(said).build()
 }
 
 internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =
-    PlanResponse.newBuilder().addAllJourneys(trips.asList()).apply { if (direct != null) setWalkOnly(direct) }.build()
+    PlanResponse.newBuilder()
+        .addAllJourneys(trips.asList())
+        .apply { if (direct != null) setWalkOnly(direct) }
+        .build()
+        .chosen()
+
+/** The engine lists all of them and shows [best] first. */
+internal fun PlanResponse.chosen(
+    best: Journey? = journeysList.firstOrNull() ?: walkOnly.takeIf { hasWalkOnly() },
+): PlanResponse {
+    val choice = Choice.newBuilder().addAllOffers(journeysList.map { Offer.newBuilder().setId(it.id).build() })
+    if (best != null) choice.setBest(best.id)
+    return toBuilder().setChoice(choice).build()
+}

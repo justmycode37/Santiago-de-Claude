@@ -19,13 +19,15 @@ nonisolated struct Meeting: Hashable, Sendable {
     var extraS: Double
     /// Worth its time; the rest is behind "More ways to meet".
     var offered: Bool
+    /// The engine has said how the trains run now.
+    var isChecked = true
 
     /// "1 h 12 min together · +14 min".
     var text: String {
         String(localized: "\(SwissTime.shortDuration(Int(togetherS))) together") +
             (extraS >= 60 ?
                 " · \(SignedNumber.text(1, amount: SwissTime.shortDuration(Int(extraS)), isRightToLeft: AppText.language.isRightToLeft))" :
-                "")
+                "") + (isChecked ? "" : " · " + String(localized: "Live times unavailable"))
     }
 }
 
@@ -61,6 +63,7 @@ nonisolated struct JoinPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
+    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
 
     struct Found: Sendable {
         var api: Kante_V1_Journey; var dep: Double; var togetherS: Double; var meet: Kante_V1_StopCall; var tripID: String
@@ -83,14 +86,58 @@ nonisolated struct JoinPlanner: Sendable {
     }
 
     /// The ways worth it, last departure first. Offered: the latest, then each that gains at least as much time together as it costs.
-    static func rank(_ all: [Found]) -> [(way: Found, offered: Bool)] {
+    static func rank<J>(_ found: [(way: Found, journey: J)]) -> [(way: Found, journey: J, offered: Bool)] {
+        let all = found.map(\.way)
         let kept = all.indices.filter { a in !all.indices.contains { $0 != a && better(all[$0], than: all[a]) } }
-            .map { all[$0] }.sorted { $0.dep > $1.dep }
+            .map { found[$0] }.sorted { $0.way.dep > $1.way.dep }
         var last: Found?
-        return kept.map { way in
+        return kept.map { way, journey in
             let offered = last.map { way.togetherS - $0.togetherS >= $0.dep - way.dep } ?? true
             if offered { last = way }
-            return (way, offered)
+            return (way, journey, offered)
+        }
+    }
+
+    // MARK: As they run now
+
+    /// One question may be of so many legs.
+    private static let mostLegs = 100
+    private typealias Running = (way: Found, journey: Journey, isChecked: Bool)
+    /// The ways that can be made, as the engine says now, with their times by the trains as they run: only then is it known which are worth it. Where it does
+    /// not say it (`isChecked`), what was known of their parts counts.
+    private func running(_ asker: JoinAsker, _ found: [Found], at now: Date) async -> [Running] {
+        var asks: [[(way: Found, trip: JourneyTimeline)]] = []
+        for way in found {
+            let one = (way, JourneyTimeline(Journey(way.api), destination: ""))
+            let legs = asks.last?.reduce(way.api.legs.count) { $0 + $1.way.api.legs.count } ?? .max
+            if legs > Self.mostLegs { asks.append([one]) } else { asks[asks.count - 1].append(one) }
+        }
+        return await withTaskGroup(of: (Int, [Running]).self) { group in
+            for (n, some) in asks.enumerated() {
+                group.addTask {
+                    let all = some.map(\.trip.wholeQuestion)
+                    let answer = await asker.get { try await refresh(all.map(\.journey)) }
+                    return (n, some.indices.compactMap { i in
+                        var (way, t) = some[i]
+                        t.write(answer, to: all[i], i, at: now)
+                        guard t.journey.canBeMade else { return nil }
+                        for r in t.rides {
+                            if let n = r.legs.firstIndex(where: { $0.tripID == way.tripID }),
+                               let k = r.seqIndex[n][way.meet.seq] { way.meet = r.stops[k] }
+                        }
+                        if t.journey.api.hasSaid { way.dep = Double(t.journey.api.said.leave) }
+                        if let end = t.rides.last?.to {
+                            way.togetherS = Double(end.expectedArr ?? end.expectedDep ?? 0) - Self.secs(way.meet)
+                        }
+                        let isChecked = answer
+                            .map { $0.realtime && $0.said.indices.contains(i) && $0.said[i].leave > 0 }
+                        return (way, t.journey, isChecked ?? false)
+                    })
+                }
+            }
+            var out: [(Int, [Running])] = []
+            for await x in group { out.append(x) }
+            return out.sorted { $0.0 < $1.0 }.flatMap(\.1)
         }
     }
 
@@ -115,7 +162,39 @@ nonisolated struct JoinPlanner: Sendable {
         return best
     }
 
-    private struct Way { var legs: [Kante_V1_Leg]; var walkM: UInt32; var alerts: [Kante_V1_JourneyAlert] }
+    private struct Way {
+        var legs: [Kante_V1_Leg]; var walkM: UInt32; var alerts: [Kante_V1_JourneyAlert]
+        /// Of the journey its rides are from.
+        var said = Kante_V1_JourneySaid()
+    }
+
+    /// What was said of the two journeys a way is put together from: `way` up to the friend's trip at their leg `i`, which is `ride` from there on, and theirs
+    /// after it. Of the change between the two nothing is known yet. nil: nothing was said of theirs.
+    private static func said(_ way: Way, _ friend: Kante_V1_Journey, from i: Int,
+                             ride: Kante_V1_RideLeg) -> Kante_V1_JourneySaid?
+    {
+        guard let n = friend.said.rides.firstIndex(where: { $0.firstLeg <= i && $0.lastLeg >= i }) else { return nil }
+        let own = way.said.rides.filter { $0.lastLeg < way.legs.count }
+        guard own.isEmpty == !way.legs.contains(where: { $0.rideLeg != nil }) else { return nil }
+        var out = friend.said
+        (out.first, out.lateMin) = (way.said.first, way.said.lateMin)
+        if !way.said.hasFirst { out.clearFirst() }
+        if !way.said.hasLateMin { out.clearLateMin() }
+        out.clearBeThere()
+        out.rides = own + friend.said.rides[n...].map { r in
+            var r = r
+            if r.firstLeg <= i {
+                r.clearBoard()
+                r.cancelled = r.cancelled || ride.cancelled
+            }
+            r.firstLeg = UInt32(max(0, Int(r.firstLeg) - i) + way.legs.count)
+            r.lastLeg = UInt32(Int(r.lastLeg) - i + way.legs.count)
+            return r
+        }
+        out.changes = (own.isEmpty ? [] : way.said.changes.prefix(own.count - 1) + [.init()]) + friend.said.changes
+            .dropFirst(n)
+        return out
+    }
 
     /// The latest way from `from` to the call `c` with time in hand: legs up to its boarding point.
     private func way(
@@ -137,7 +216,7 @@ nonisolated struct JoinPlanner: Sendable {
             let ask = r
             return await asker.get { try await walk(ask) }
         }
-        if OutsideModel.distanceM(from, here) < Self.walkM, let w = await walkTo(from),
+        if GuidanceMath.distance(from, here) < Self.walkM, let w = await walkTo(from),
            Double(w.durationS) <= Double(options.maxWalkMin) * 60
         {
             return Way(
@@ -164,14 +243,20 @@ nonisolated struct JoinPlanner: Sendable {
                   let end = best.legs.lastIndex(where: { $0.rideLeg != nil }),
                   let last = best.legs[end].rideLeg else { return nil }
             let kept = Array(best.legs[...end]), alerts = best.alerts.filter { !$0.hasLeg || Int($0.leg) <= end }
-            if last.to.quay.id == c.quay.id { return Way(legs: kept, walkM: best.walkM, alerts: alerts) }
+            if last.to.quay.id == c.quay.id { return Way(
+                legs: kept,
+                walkM: best.walkM,
+                alerts: alerts,
+                said: best.said
+            ) }
             guard let w = await walkTo(last.to.quay.pos.coordinate, quay: last.to.quay.id) else { return nil }
             let arr = Double(last.to.expectedArr ?? last.to.expectedDep ?? 0)
             if arr + Double(w.durationS) + spare <= dep {
                 return Way(
                     legs: kept + [Self.leg(w, .transfer, dep: arr)],
                     walkM: best.walkM &+ w.distanceM,
-                    alerts: alerts
+                    alerts: alerts,
+                    said: best.said
                 )
             }
             by = dep - Double(w.durationS) - spare
@@ -231,10 +316,15 @@ nonisolated struct JoinPlanner: Sendable {
                     if dep < now { return (n, nil) }
                     var ride = JourneyPlanning.ride(r, of: x.trip, from: x.call.seq)
                     (ride.stayOnBoard, ride.onboard, ride.otherWays) = (false, false, [])
+                    ride.cancelled = ride.cancelled || x.trip.cancelled
                     let rest = Array(friend.legs[(x.leg + 1)...]), meet = x.own ? x.call : r.from
                     var j = friend
                     j.id = "join:\(r.tripID):\(x.call.seq)"
                     j.dep = UInt32(dep)
+                    if var said = Self.said(way, friend, from: x.leg, ride: ride) {
+                        said.leave = j.dep
+                        j.said = said
+                    } else { j.clearSaid() }
                     j.durationS = Int32(clamping: Int(friend.arr) - Int(dep))
                     j.legs = way.legs + [.with { $0.ride = ride }] + rest
                     j.alerts = way.alerts + friend.alerts.filter { $0.hasLeg && Int($0.leg) >= x.leg }.map { a in
@@ -285,17 +375,17 @@ nonisolated struct JoinPlanner: Sendable {
             arriveBy: true,
             options: options
         )
-        async let all = ways(asker, from: from, friend: friend.api, options: options, now: now)
+        async let together = ways(asker, from: from, friend: friend.api, options: options, now: now)
         async let alone = journeys(asker, ask)
-        let (found, answer) = await (all, alone)
+        let (found, answer) = await (together, alone)
         if found.isEmpty, answer == nil, let lost = await asker.lost { throw lost }
-        let solo = Self
-            .first((answer ?? []).filter { j in
-                Double(j.dep) >= now && j.legs.contains { $0.rideLeg != nil }
-            }) { Int($0.dep) }
+        let all = (answer ?? []).filter { j in Double(j.dep) >= now && j.legs.contains { $0.rideLeg != nil } }
+        // (one that runs before one that does not)
+        let runs = Self.first(all.filter { $0.hasSaid && Journey($0).canBeMade }) { Int($0.dep) },
+            solo = runs ?? Self.first(all) { Int($0.dep) }
         var list: [Journey] = [], meetings: [String: Meeting] = [:]
-        for (way, offered) in Self.rank(found) {
-            let j = Journey(way.api), at = Self.secs(way.meet)
+        func add(_ way: Found, _ j: Journey, offered: Bool, isChecked: Bool) {
+            let at = Self.secs(way.meet)
             meetings[j.id] = Meeting(
                 stop: way.meet.stopName,
                 at: at,
@@ -307,12 +397,23 @@ nonisolated struct JoinPlanner: Sendable {
                 theirsStart: Double(friend.dep),
                 togetherS: way.togetherS,
                 extraS: solo.map { max(0, Double($0.dep) - way.dep) } ?? 0,
-                offered: offered
+                offered: offered,
+                isChecked: isChecked
             )
             list.append(j)
         }
         // going alone is only worth showing when every way together costs time
-        if let solo, list.first.map({ meetings[$0.id]!.extraS >= 300 }) ?? true { list.append(Journey(solo)) }
+        func addSolo() {
+            if let solo, list.first.map({ meetings[$0.id]!.extraS >= 300 }) ?? true { list.append(Journey(solo)) }
+        }
+        // What nobody could check neither pushes out what runs nor comes before it.
+        let ways = await running(asker, found, at: Date(timeIntervalSince1970: now))
+        for isChecked in [true, false] {
+            for (way, j, offered) in Self.rank(ways.filter { $0.isChecked == isChecked }.map { ($0.way, $0.journey) }) {
+                add(way, j, offered: offered, isChecked: isChecked)
+            }
+            if isChecked == (runs != nil) { addSolo() }
+        }
         return list.isEmpty ? nil : Answer(list: list, meetings: meetings)
     }
 }

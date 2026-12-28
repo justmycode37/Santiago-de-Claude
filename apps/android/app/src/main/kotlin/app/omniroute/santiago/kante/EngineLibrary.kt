@@ -4,129 +4,178 @@ import android.util.Log
 import java.io.File
 
 /**
- * The team's engine as it runs in the app: the server's own answering code (engine/rust/crates/client) over those parts
- * of the timetable and the map that a question needs. Used by one at a time ([LocalEngine]).
+ * The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the
+ * map that a question needs, with all that goes on round it (engine/rust/crates/client). It is told what happened, and
+ * says what is to be done ([next]). Used by one at a time ([LocalEngine]). Times are in ms, of [EngineClock.elapsedMs].
  */
-internal interface EngineCore {
-    fun ask(method: String, request: ByteArray): EngineReply
+internal interface EngineSession {
+    fun front(on: Boolean, now: Long)
 
-    /** A file that was missing; null: there is none. */
-    fun add(name: String, data: ByteArray?): EngineReply
+    fun again(online: Boolean, now: Long)
 
-    /** The server's live data and its clock (unix s, 0: not known); null: from here on the timetable alone. */
-    fun live(data: ByteArray?, nowS: Long): EngineReply
+    fun memoryIsShort(now: Long)
 
-    /** A question that wanted files is not asked again. */
-    fun giveUp()
+    fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long)
 
-    /** There is a pause: gives back the memory that only makes the next question a little quicker. */
-    fun rest(): EngineReply
+    fun prepare(request: ByteArray, wakes: Boolean, now: Long)
 
-    /** Gives all its memory back. Nothing is asked of it after that. */
+    fun cancel(id: Long, now: Long)
+
+    fun room(memory: Boolean, storage: Boolean)
+
+    fun got(id: Long, file: EngineFile, came: Long, now: Long)
+
+    /** May take a second. */
+    fun next(now: Long): EngineTask
+
     fun free()
 }
 
-internal sealed interface EngineReply {
-    /** The message of the answer. */
-    class Done(val data: ByteArray) : EngineReply
+/** What the app is to do (apps/ios/KanteEngine/include/kante_engine.h). */
+internal sealed interface EngineTask {
+    /** Nothing, until something happens or it is so late (-1: no such time). */
+    class Wait(val tillMs: Long) : EngineTask
 
-    /** These files are missing: `add` them and ask again. */
-    data class Wants(val files: List<String>) : EngineReply
+    data object More : EngineTask
 
-    /** The gRPC status and what is said of it. */
-    data class Refused(val code: Int, val said: String) : EngineReply
+    class Get(val id: Long, val path: String, val etag: String?, val pauseMs: Int) : EngineTask
 
-    data class Failed(val why: String) : EngineReply
+    class Drop(val path: String) : EngineTask
 
-    /** It is not to be used any more, only freed. */
-    data object Broken : EngineReply
+    class Note(val what: ByteArray) : EngineTask
+
+    data object Room : EngineTask
+
+    class Said(val id: Long, val answer: LocalEngine.Answer) : EngineTask
+
+    class Is(val state: LocalEngine.State) : EngineTask
+
+    class Tidy(val release: String) : EngineTask
+
+    class Log(val what: String) : EngineTask
+
+    /** After a mistake in it: it does nothing any more. */
+    data object Ended : EngineTask
 }
 
-internal class EngineLibrary private constructor(private val handle: Long) : EngineCore {
-    override fun ask(method: String, request: ByteArray) = reply { KanteNative.ask(handle, method, request, it) }
+internal class EngineLibrary private constructor(private val handle: Long) : EngineSession {
+    override fun front(on: Boolean, now: Long) = KanteNative.front(handle, on, now)
 
-    override fun add(name: String, data: ByteArray?) = reply { KanteNative.add(handle, name, data, it) }
+    override fun again(online: Boolean, now: Long) = KanteNative.again(handle, online, now)
 
-    override fun live(data: ByteArray?, nowS: Long) = reply { KanteNative.live(handle, data, nowS, it) }
+    override fun memoryIsShort(now: Long) = KanteNative.memoryIsShort(handle, now)
 
-    override fun rest() = reply { KanteNative.rest(handle, it) }
+    override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) =
+        KanteNative.ask(handle, id, method, request, alone, now)
 
-    override fun giveUp() = KanteNative.giveUp(handle)
+    override fun prepare(request: ByteArray, wakes: Boolean, now: Long) =
+        KanteNative.prepare(handle, request, wakes, now)
+
+    override fun cancel(id: Long, now: Long) = KanteNative.cancel(handle, id, now)
+
+    override fun room(memory: Boolean, storage: Boolean) = KanteNative.room(handle, memory, storage)
+
+    override fun got(id: Long, file: EngineFile, came: Long, now: Long) =
+        KanteNative.got(handle, id, file.code, file.data, file.etag, file.dateS, came, now)
 
     override fun free() = KanteNative.free(handle)
 
+    override fun next(now: Long): EngineTask {
+        val said = LongArray(4)
+        val data =
+            try {
+                KanteNative.next(handle, now, said)
+            } catch (_: OutOfMemoryError) {
+                // (no memory for an answer: there is none; and the rest it can do without)
+                if (said[0] in SAID..SERVERS) return EngineTask.Said(said[2], LocalEngine.Answer.None)
+                return EngineTask.More
+            }
+        val (kind, code, id, ms) = said
+        fun text() = String(data)
+        return when (kind) {
+            0L -> EngineTask.Wait(ms)
+            1L -> EngineTask.More
+            2L -> {
+                val (path, etag) = text().split('\n')
+                EngineTask.Get(id, path, etag, ms.toInt())
+            }
+            3L -> EngineTask.Drop(text())
+            4L -> EngineTask.Note(data)
+            5L -> EngineTask.Room
+            SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L))
+            7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
+            8L -> EngineTask.Said(id, LocalEngine.Answer.None)
+            SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
+            10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
+            11L -> EngineTask.Tidy(text())
+            12L -> EngineTask.Log(text())
+            else -> EngineTask.Ended
+        }
+    }
+
     companion object {
-        /** Of the files it reads; null where the app was built without it, or not for this phone (32 bits). */
-        val format: Int? by lazy {
+        private const val SAID = 6L
+        private const val SERVERS = 9L
+
+        /** Not where the app was built without it, or for this phone (32 bits). */
+        val isThere by lazy {
             try {
                 System.loadLibrary("kanteengine")
-                KanteNative.format()
+                true
             } catch (_: UnsatisfiedLinkError) {
                 Log.i("Engine", "This build has no engine of its own")
-                null
+                false
             }
         }
 
         /**
-         * [folder]: where it keeps what it unpacks of [base] (100 MB), read from there without taking memory of the
-         * app. [base]: the file of that name of the [release]; without it null when nothing is kept yet. [ways]: how
-         * much of the map one question may need, beyond which it is the server's; 0: as much as the engine finds right.
+         * [folder]: where it keeps what it unpacks of the timetable (100 MB), read from there without taking memory of
+         * the app. [noted]: what [EngineTask.Note] said another time. [ways]: how much of the map one question may
+         * need, beyond which it is the server's; 0: as much as the engine finds right.
          */
-        fun open(folder: File, release: String, base: ByteArray?, ways: Int): EngineCore? {
-            val out = LongArray(1)
+        fun open(folder: File, noted: ByteArray?, ways: Int, now: Long): EngineSession? {
+            if (!isThere) return null
             // (two cores stay for the map)
             val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
-            val said = reply { KanteNative.open(folder.path, release, base, threads, ways, out, it) }
-            if (out[0] != 0L) return EngineLibrary(out[0])
-            if (said is EngineReply.Wants) return null
-            throw EngineFailure(said)
-        }
-
-        private inline fun reply(call: (IntArray) -> ByteArray): EngineReply {
-            val said = IntArray(2)
-            val data =
-                try {
-                    call(said)
-                } catch (_: OutOfMemoryError) {
-                    return EngineReply.Failed("no memory for the answer")
-                }
-            return when (said[0]) {
-                0 -> EngineReply.Done(data)
-                1 -> EngineReply.Wants(String(data).split('\n').filter(String::isNotEmpty))
-                2 -> EngineReply.Refused(said[1], String(data))
-                3 -> EngineReply.Failed(String(data))
-                else -> EngineReply.Broken
-            }
+            return EngineLibrary(KanteNative.open(folder.path, noted, threads, ways, now))
         }
     }
 }
 
-/**
- * src/main/cpp/kante_engine_jni.cpp. Each returns the bytes of the reply; `said`: its kind and its code
- * (apps/ios/KanteEngine/include/kante_engine.h).
- */
+/** src/main/cpp/kante_engine_jni.cpp. */
 internal object KanteNative {
-    external fun format(): Int
-
-    external fun open(
-        folder: String,
-        release: String,
-        base: ByteArray?,
-        threads: Int,
-        ways: Int,
-        out: LongArray,
-        said: IntArray,
-    ): ByteArray
+    external fun open(folder: String, noted: ByteArray?, threads: Int, ways: Int, now: Long): Long
 
     external fun free(handle: Long)
 
-    external fun ask(handle: Long, method: String, request: ByteArray, said: IntArray): ByteArray
+    external fun front(handle: Long, on: Boolean, now: Long)
 
-    external fun add(handle: Long, name: String, data: ByteArray?, said: IntArray): ByteArray
+    external fun again(handle: Long, online: Boolean, now: Long)
 
-    external fun live(handle: Long, data: ByteArray?, nowS: Long, said: IntArray): ByteArray
+    external fun memoryIsShort(handle: Long, now: Long)
 
-    external fun rest(handle: Long, said: IntArray): ByteArray
+    external fun ask(handle: Long, id: Long, method: String, request: ByteArray, alone: Boolean, now: Long)
 
-    external fun giveUp(handle: Long)
+    external fun prepare(handle: Long, request: ByteArray, wakes: Boolean, now: Long)
+
+    external fun cancel(handle: Long, id: Long, now: Long)
+
+    external fun room(handle: Long, memory: Boolean, storage: Boolean)
+
+    external fun got(
+        handle: Long,
+        id: Long,
+        status: Int,
+        data: ByteArray,
+        etag: String,
+        date: Long,
+        came: Long,
+        now: Long,
+    )
+
+    /** `said`: its kind, code, id and time; returned: its data. */
+    external fun next(handle: Long, now: Long, said: LongArray): ByteArray
+
+    /** Of [Rules]. Empty after a mistake in them. */
+    external fun rules(question: ByteArray): ByteArray
 }

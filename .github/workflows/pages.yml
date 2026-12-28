@@ -55,6 +55,9 @@ jobs:
       - if: hashFiles('engine/client/program/*.wasm') == ''
         run: echo '::warning::The site is built without the engine for the browser'
 
+      # The build makes the rules the website shares with the phones (engine/rust/crates/rules)
+      - run: rustup target add wasm32-unknown-unknown
+
       # apps/web/src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (apps/web/scripts/build.mts)
       - name: Build the site
         run: node apps/web/scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
@@ -89,6 +92,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: rustup target add wasm32-unknown-unknown # (the tests ask the shared rules, engine/rust/crates/rules)
       - name: Types
         run: npm run check
       - name: Tests

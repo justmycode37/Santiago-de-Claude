@@ -134,12 +134,6 @@ nonisolated enum SportTrip {
         dropped && via.map { !$0.place.isSame(as: SportTripPlace(title: "", point: stop)) } == true
     }
 
-    /// It runs, and its changes work with the current times.
-    private static func isSound(_ j: Journey) -> Bool {
-        !j.cancelled && !j.missedConnection && !j.alerts.contains { $0.kind == .cancelled } && !JourneyNotes
-            .changeSpares(j).contains { $0.level == .missed }
-    }
-
     /// The journey that arrives first, of those leaving at `at` or later (a walk leaves whenever you do).
     static func first(_ o: SportPlans, at: Date, where ok: (Journey) -> Bool = { _ in
         true
@@ -148,7 +142,7 @@ nonisolated enum SportTrip {
         let walk = o.walk.map { [($0, at + Double($0.durationS))] } ?? []
         var best: (journey: Journey, arrival: Date)?
         for (j, arrival) in rides + walk
-            where isSound(j) && ok(j) && (best.map { arrival < $0.arrival } ?? true)
+            where j.canBeMade && ok(j) && (best.map { arrival < $0.arrival } ?? true)
         { best = (
             j,
             arrival

@@ -1,4 +1,13 @@
-import { AIMED, hasForecast, isAsPlanned, kDur, kDurExact, spareLevel, type StopTime } from './journey-notes.ts';
+import {
+  AIMED,
+  hasForecast,
+  isAsPlanned,
+  kDur,
+  kDurExact,
+  spareLevel,
+  spareSaid,
+  type StopTime,
+} from './journey-notes.ts';
 import { platformKey } from '../util.ts';
 import { cumKm, cumOf, distKm, lengthKm, pointAtKm, projectOnSeg, rideStopLabel, splitAtKm, stopZoom } from '../geo.ts';
 import type { RoutedWalk, WalkEnd } from './routing.ts';
@@ -17,6 +26,7 @@ import {
   type JourneyWalk,
 } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
+import { saidLeaveBy, saidWith } from '../said.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -697,17 +707,16 @@ export function applyLiveTimes(steps: JourneyStep[]) {
           : Math.max(legs?.length ? legs.at(-1)!.arr * 1000 : st.t1!, free + walkMs);
         Object.assign(st, { t0: st.final ? free : t1 - walkMs, t1 });
       } else if ((st.final || st.via === 'to') && st.from) {
-        const t0 = off(st, st.from),
+        // (there later than the ride's times say, as the phone has seen it: that counts)
+        const seen = prev?.type === 'ride' && prev.s === st.from && there !== liveMs(st.from.to, 'arr'),
+          freeAt = st.final && !seen ? saidWith(st.from)?.freeAt : undefined,
+          t0 = freeAt != null ? freeAt * 1000 : off(st, st.from),
           t1 = t0! + footS(st) * 1000;
         Object.assign(st, { t0, t1: st.final ? Math.round(t1 / 60000) * 60000 : t1 });
       } else if (!st.final && !st.via && st.next && st.t0 != null && st.t1 != null) {
-        // moves with its ride's departure since the plan (not since the timetable: a delay known then was planned for); never later for a cancelled ride
-        const leg = st.next.legs?.[0],
-          planned = leg?.from?.dep,
-          dep = liveMs(st.next.from, 'dep'),
-          moved = planned != null && dep != null ? dep - planned * 1000 : 0;
-        const shift = (st.next.live?.[0]?.trip?.cancelled ?? leg?.cancelled) ? Math.min(0, moved) : moved,
-          by = shift - (st._liveShift || 0);
+        const was = st._liveShift || 0,
+          shift = saidLeaveBy(st.next) ?? 0,
+          by = shift - was;
         Object.assign(st, { t0: st.t0 + by, t1: st.t1 + by, _liveShift: shift });
       }
       if (st.final) end = st.t1;
@@ -715,8 +724,11 @@ export function applyLiveTimes(steps: JourneyStep[]) {
     [there, prev] = [endAt(st) ?? null, st];
   }
 }
-export const startOf = (steps: readonly JourneyStep[], conn: Journey) =>
-  steps[0]?.type === 'walk' && steps[0].t0 != null ? steps[0].t0 : conn.t0;
+export const startOf = (steps: readonly JourneyStep[], conn: Journey) => {
+  const st = steps[0];
+  if (st?.type === 'walk') return st.t0 ?? conn.t0;
+  return conn.t0 + ((st?.type === 'ride' && saidLeaveBy(st.s)) || 0);
+};
 export const endOf = (steps: readonly JourneyStep[], conn: Journey) =>
   steps.at(-1)?.type === 'arrive' && steps.at(-1)!.time != null ? steps.at(-1)!.time! : conn.t1;
 /** How many minutes later than in the timetable it arrives: its last ride, only by a forecast. Not against `conn.t1`: that is the engine's time, and
@@ -733,9 +745,8 @@ export const changeRoomS = (
   dep == null || arr == null
     ? null
     : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60);
-function spareFrom(s: number, est: boolean, asPlanned = false) {
-  const level = spareLevel(s, asPlanned),
-    extra = SETTINGS.prefs?.().extraChangeMin || 0,
+function spareFrom(s: number, est: boolean, asPlanned = false, level = spareLevel(s, asPlanned)) {
+  const extra = SETTINGS.prefs?.().extraChangeMin || 0,
     short = extra > 0 && s < extra * 60;
   const text =
     s < 0 && asPlanned
@@ -762,14 +773,14 @@ export function spareOf(st: JourneyChangeStep) {
     : after
       ? (dep - Math.max(there! + (stayS - stayBefore(st)) * 1000, end!)) / 1000
       : (dep - st.reroute!.eta - Math.max(0, arr + stayS * 1000 - nowMs())) / 1000;
+  const said = spareSaid(st.next),
+    later = (arr - liveMs(st.prev.to, 'arr')!) / 1000;
+  // (the walk is the engine's own: so is all there is to say)
+  if (said && byTimes && !later && walkS === st.engineWalks?.at(-1)?.durationS)
+    return spareFrom(said.s, !!st.walkEst, said.level !== 'missed', said.level);
   // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
-  const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!)),
-    legs = st.engineWalks;
-  return spareFrom(
-    s,
-    !!st.walkEst,
-    !seen && isAsPlanned(st.prev, st.next, wait, legs?.length ? legs.reduce((sum, w) => sum + w.durationS, 0) : null),
-  );
+  const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!));
+  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.next, wait + stayS, later));
 }
 export const viaOnward = (
   steps: readonly JourneyStep[],

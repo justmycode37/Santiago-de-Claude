@@ -7,11 +7,9 @@ extension TrackingStore {
         isTracking && !isArrived && app.mapPath.last(where: { if case .tracking = $0 { true } else { $0.isTrip } })?
             .isTrip != true
     }
-    var takesViaPlace: Bool { app.journeys.features.contains("via_place") }
 
-    /// There is a trip that can have one more stop, and the engine plans by any place.
+    /// There is a trip that can have one more stop.
     func takesVia(_ place: AppPlace) -> Bool {
-        guard takesViaPlace else { return false }
         if viaIsUnderWay { return !isReplanning && viasAhead().vias.count < JourneyVia.most }
         return app.journeys.takesAnotherVia && place.id != app.to?.id && place.id != app.from?.id
     }

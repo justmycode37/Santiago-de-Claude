@@ -90,7 +90,7 @@ extension ScanSession {
         out.detail = parts.joined(separator: " · ")
 
         if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr, ocr >= 0.72 { out.chips.append(.init(
-            text: String(localized: "Sign read “\(ev.ocrWhat)”"),
+            text: String(localized: "Sign read “\(StopName.short(c.stop.name))”"),
             strong: true
         )) }
         if let seen, seen.why != .onlyOne {
@@ -199,7 +199,7 @@ extension ScanSession {
         clash: Bool
     ) -> ScanSheet.Line {
         var ride = route.line.isEmpty ? String(localized: "ride") : route.line
-        if let to = route.to, !to.isEmpty { ride = String(localized: "\(ride) to \(SignText.shortName(to))") }
+        if let to = route.to, !to.isEmpty { ride = String(localized: "\(ride) to \(StopName.short(to))") }
         if let t = route.time { ride = String(localized: "\(ride) at \(SwissClock.hm(t.timeIntervalSince1970))") }
         if live?.state == .approaching, let eta = live?.etaS,
            eta < 900 { ride = String(localized: "\(ride) (arriving in \(max(1, Int((eta / 60).rounded()))) min)") }

@@ -56,8 +56,9 @@ The model, by what it answers:
 
 | Files in `Model/` | Question |
 |---|---|
-| `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and which journeys are offered: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
+| `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and how its choice is shown: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
 | `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, the via's stay, the news of a poll |
+| `JourneySaid` | What the engine says of a journey (cancelled, left out, late, another platform, tight or missed, when to leave), and the question that brings an open one up to date ([the rules](../../../docs/journeys.md)) |
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
 | `DepartureBoard`, `DepartureList` | A stop's board by boarding point, its last minute, top-ups; which rows are listed |
@@ -71,7 +72,7 @@ The model, by what it answers:
 - `app.journeys.selected` / `journey(id:)` for the tracking screen (`SheetRoute.tracking(id)` carries the journey's id; ids
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
-  `GetTrip` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
+  `Refresh` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
   and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
   at once where a journey's screen or the list is made anew, and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
@@ -105,12 +106,12 @@ The model, by what it answers:
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed (`OnboardStore.end`), and is not asked while one is.)
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **What to do first** on a journey's head (`Views/FirstActionRow.swift`): "Leave in 48 min" stays on one line, the platform under it, "Remind me" at the right; without that button the platform stands at the other end. As the letters grow the button goes under both.
-- **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
+- **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, apps/web/src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
-  nor does a journey from on board: following it offers "Replan". A change with too little time is lost only if it does not fit the engine's own walk either: the live time between the trains is at least a minute shorter than that walk, or there is none at all,
-  another platform, a walk from where the traveller is now (also late on the way to a via), or no walk of the engine's to go by. Else it is only our own walk that takes some seconds longer,
-  and head, row and step say "Tight connection" (`JourneyRide.isAsPlanned`, as on the web: [What a journey says](../../../docs/journeys.md)).
+  nor does a journey from on board: following it offers "Replan". Whether a change is tight or missed is the engine's word (`JourneyTimeline.spare(at:)`): where only our own walk is too long, by some seconds,
+  head, row and step say "Tight connection" ([What a journey says](../../../docs/journeys.md)). Only a walk from where the traveller is now (also late on the way to a via) is the app's own reckoning.
+- **On the first train by its times**, the head of a journey that is not followed says where it is: "IC 8 Next stop: Olten · 12:40", "IC 8 Get off at Olten · 2 stops · 12:40", as the web's does (`onWay`).
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
@@ -173,7 +174,7 @@ Beside its two times a length is the difference of the minutes they show (`short
 - Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
   on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
 - `transport.opendata.ch` answers for three things only: the coaches of a train (where the engine has none for this stop,
-  whatever its reason), how full a train is (where the engine's list of features has no `occupancy`), and fares. Journeys and boards never fall back to it.
+  whatever its reason), how full a train is (where the engine has no figure), and fares. Journeys and boards never fall back to it.
 
 ## Words
 
@@ -194,8 +195,6 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 - **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
   team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
 - "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.
-- Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
-  route abroad itself; today's engine does.
 - "Replan" asks only for the rest of a stay begun.
 - The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
 - Without a location the timetable asks "Where are you starting from?"; the web plans from the middle of the map. The timetable is a page of its own here, and
@@ -204,8 +203,8 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Data and scripts
 
-`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts`, `data/stops/shelter.js` and `data/stations3d/index.js` into the JSON
-under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
+`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts` and `data/stations3d/index.js` into the JSON
+under `Resources/Data/Journey/` (about 50 kB). Run it again when those change.
 
 ## Scenes
 

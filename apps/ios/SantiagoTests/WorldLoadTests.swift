@@ -1631,6 +1631,16 @@ import Testing
             if pageFile == nil { try await Task.sleep(for: .milliseconds(10)) }
         }
         let cachedFile = try #require(pageFile)
+        // (and the tile it was made of: written in the background, it could come after what is deleted below)
+        var hasTile = false
+        for _ in 0 ..< 200 where !hasTile {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            hasTile = subs.contains {
+                $0.lastPathComponent.hasPrefix("base-") &&
+                    (try? FileManager.default.contentsOfDirectory(atPath: $0.path))?.isEmpty == false
+            }
+            if !hasTile { try await Task.sleep(for: .milliseconds(10)) }
+        }
         seedMaker.clear()
         seedFeed.rest()
 
@@ -1641,7 +1651,13 @@ import Testing
         {
             try? FileManager.default.removeItem(at: sub)
         }
-        let deckFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        // (in a folder that holds the page and nothing else: a tile is written in the background, and could come after what was deleted above)
+        let pageOnly = folder.deletingLastPathComponent().appending(path: "page-only-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pageOnly) }
+        try FileManager.default.createDirectory(at: pageOnly, withIntermediateDirectories: true)
+        let shelf = cachedFile.deletingLastPathComponent()
+        try FileManager.default.copyItem(at: shelf, to: pageOnly.appending(path: shelf.lastPathComponent))
+        let deckFeed = TileFeed(folder: pageOnly, fetch: { _ in throw URLError(.notConnectedToInternet) })
         let deckCtx = WorldContext(gpu: gpu, feed: deckFeed)
         let deckMaker = GroundMaker()
         deckMaker.styleHashes = precomputed

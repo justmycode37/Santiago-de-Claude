@@ -310,7 +310,7 @@ final class NowModelTests: XCTestCase {
                 ),
             ])
             change(&j)
-            return NowOption(JourneyTimeline(Journey(j), destination: "Aarau"))
+            return NowOption(JourneyTimeline(Journey(SaidStandIn.said(j)), destination: "Aarau"))
         }
         XCTAssertEqual(option()?.leave, Double(Fx.at(10)))
         XCTAssertNotNil(option { $0.legs[0].ride.to.arr = Fx.at(44) }, "tight")

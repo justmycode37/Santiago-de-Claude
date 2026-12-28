@@ -34,11 +34,14 @@ internal val SemanticsNode.isRow
 
 private val clock = Regex("""\d\d:\d\d""")
 private val span = Regex("""(\d\d:\d\d) – (\d\d:\d\d)""")
-private val length = Regex("""< 1 min|\d+ min|\d+ h( \d\d min)?|\d+ s|1 min \d+ s""")
+private val length = Regex("""\d+ min|\d+ h( \d\d min)?|\d+ s|1 min \d+ s""")
 private val far = Regex("""\d+ m|\d+[.,]\d km""")
 private val delay = Regex("""(\d+) minutes? (late|early)""")
 private val platform = Regex("""((?:Platform|Bay|Pier) .+?)(?:, changed from (.+))?""")
-private val changes = Regex("""(?:(Tight|Missed) · )?(Direct|\d+ changes?|(?:\d.* · )?On foot)(?: · (.+))?""")
+private val changes =
+    Regex(
+        """(?:(Tight connection|Missed connection) · )?(Direct|\d+ changes?|(?:\d.* · )?On foot)(?: · (?!Board)(.+?))?(?: · Board (\d\d:\d\d))?""",
+    )
 private val leaving = Regex("""(?:Leaves?|Left) .+|On board|Cancelled""")
 private val stops = Regex("""(?:Non-stop|\d+ stops?) · .+""")
 private val modes = listOf("Rack railway", "Tram", "Metro", "Boat", "Funicular", "Cable car", "Lift", "Bus", "Train")
@@ -119,10 +122,11 @@ internal fun Reader.row(day: String?): Map<String, Any?> = shape {
     platform()
     put("says", written(leaving))
     put("late", late())
-    val (flag, many, gap) = changes.matchEntire(must("how many changes", changes))!!.destructured
+    val (flag, many, gap, boards) = changes.matchEntire(must("how many changes", changes))!!.destructured
     put("changes", many)
     put("flag", flag)
     put("gap", gap)
+    put("boards", boards)
     val notes = mutableListOf<String>()
     while (!isDone) take().text.let { if (it.startsWith("No longer stops at ")) put("trouble", it) else notes += it }
     put("notes", notes)
@@ -151,7 +155,8 @@ internal fun Reader.opened(): Map<String, Any?> = shape {
     chain()
     if (next?.said == false && next?.text?.let { clock.matches(it) || length.matches(it) } == false) {
         var says = take().text
-        if (says == "Missed" && next?.said == false && leaving.matches(next!!.text)) says += " " + take().text
+        if (says == "Missed connection" && next?.said == false && leaving.matches(next!!.text))
+            says += " " + take().text
         put("says", says)
     }
     late()?.let { put("says", "${this["says"]} ${if (it > 0) "+" else "−"}${kotlin.math.abs(it)} min") }

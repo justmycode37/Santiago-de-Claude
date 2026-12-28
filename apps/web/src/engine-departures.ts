@@ -111,21 +111,14 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
       };
     });
 }
-async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: DeparturesResponse, edge: number) {
+/** Those of the platform's own quays, which the engine sends along where the stop's next ones have few of them. */
+function addOwn(st: KanteBoardStop, data: DeparturesResponse, edge: number) {
   const own = [...edgesOfQuays(st, data.quays || [])].filter(([, on]) => on.includes(edge)).map(([id]) => id);
   const depKey = (d: Departure) => `${d.tripId}|${d.serviceDate}|${d.seq}`,
     have = new Set(data.departures.map(depKey)),
     until = nowS() + 86400;
-  const given = new Map((data.topUps || []).map((t) => [t.quayId, t]));
-  const more = await Promise.all(
-    own
-      .slice(0, 4)
-      .map(
-        (quay) => given.get(quay) ?? K.departures({ at: { case: 'quay', value: quay }, limit: FEW }).catch(() => null),
-      ),
-  );
-  for (const m of more)
-    for (const d of m?.departures || []) {
+  for (const t of data.topUps)
+    for (const d of own.includes(t.quayId) ? t.departures : []) {
       const k = depKey(d);
       if (!own.includes(d.quayId) || d.dep > until || have.has(k)) continue;
       have.add(k);
@@ -150,10 +143,13 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   const id = KANTE.stationIdOf(uic);
   if (!id || stationOf.get(id) === null) return [];
   let data: DeparturesResponse | null = null;
-  const topUp = edge != null && KANTE.has('departures-top-up') ? { topUp: FEW } : {};
   for (const station of stationOf.has(id) ? [stationOf.get(id)!] : [id, id.replace('Parent', '')]) {
     try {
-      data = await KANTE.departures({ at: { case: 'station', value: station }, limit: LIMIT, ...topUp });
+      data = await KANTE.departures({
+        at: { case: 'station', value: station },
+        limit: LIMIT,
+        ...(edge != null && { topUp: FEW }),
+      });
       stationOf.set(id, station);
       break;
     } catch (e) {
@@ -166,7 +162,7 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   }
   putCapped(recentStops, id, { at: Date.now(), data: { ...data, departures: [...data.departures] } });
   if (edge != null && toBoard(st, data).filter((d) => !d.cancelled && d.edges.includes(edge)).length < FEW)
-    await addOwn(KANTE, st, data, edge);
+    addOwn(st, data, edge);
   const board = toBoard(st, data);
   putCapped(recentBoards, boardKey(id, edge), { at: Date.now(), board });
   return board;

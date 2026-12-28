@@ -29,7 +29,6 @@ import {
 } from '../app/sheet-content.ts';
 import { journey } from '../app/state.ts';
 import { dateValue, openVia, setFollowing } from '../app/trip-ends.ts';
-import { KANTE } from '../engine.ts';
 import type { Journey } from '../engine-journey.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
@@ -100,8 +99,7 @@ function saveToCalendar() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-const viaName = () =>
-  KANTE.has('via') && !journey.via?.next ? (journey.via ? 'Change the via stop' : 'Add a via stop') : '';
+const viaName = () => (journey.via?.next ? '' : journey.via ? 'Change the via stop' : 'Add a via stop');
 /** Beside a longer name than "Start" there is no room for sharing and saving: they are in the menu. */
 const keepsInMenu = (first: string) => first !== 'start';
 function items(following: boolean, first: string): Item[] {
@@ -213,7 +211,7 @@ export function drawFoot(s: TripState) {
       PRICING_HISTORY.keeping(),
       whole,
     ].join('|');
-  if (shown?.key === key && shown.conn === conn && jFoot.firstElementChild?.classList.contains('trip-foot'))
+  if (shown?.key === key && shown.conn === conn && jFoot.lastElementChild?.classList.contains('trip-foot'))
     return refreshSave();
   const active = document.activeElement as HTMLElement | null,
     had = jFoot.contains(active),
@@ -271,12 +269,17 @@ export function drawFoot(s: TripState) {
     jFoot.querySelector<HTMLElement>('.trip-foot button')?.focus({ preventScroll: true });
 }
 export function startFoot(redraw: () => void) {
-  const release = () => {
-    if (pressed) setTimeout(() => ((pressed = false), redraw()));
-  }; // (after its click)
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const release = (ms: number) => {
+    if (!pressed) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => ((pressed = false), redraw()), ms);
+  };
   jFoot.addEventListener('pointerdown', () => {
+    clearTimeout(timer);
     pressed = true;
   });
-  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, release);
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => release(300)); // (a finger's click comes later)
+  jFoot.addEventListener('click', () => release(0));
   PRICING_HISTORY.onChange(() => (fares?.row?.refresh?.(), redraw()));
 }

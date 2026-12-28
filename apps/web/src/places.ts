@@ -378,12 +378,6 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
     .sort((a, b) => a.score - b.score)
     .map((x) => x.r);
 }
-async function engineHas(feature: string): Promise<boolean> {
-  if (!KANTE.available()) return false;
-  if (!KANTE.ok()) await Promise.race([KANTE.ready().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]);
-  return KANTE.has(feature);
-}
-export const picturesInEngine = (): boolean => KANTE.has('search-pictures');
 async function engineSearch(req: Parameters<typeof KANTE.search>[0]) {
   const key = `kante ${JSON.stringify(req)}`;
   return cache.has(key)
@@ -534,15 +528,8 @@ async function details(ref: PlaceRef): Promise<PlaceDetails> {
         info[k] ||= found[fk];
       photo ||= found.photo || '';
     }
-  } else if (!photo && info.wikidata && !picturesInEngine())
-    [photo, logo] = [(await wikidataImages([[info.wikidata, 'P18']])).get(`${info.wikidata}:P18`) || '', false];
+  }
   if (!photo && info.logo) [photo, logo] = [info.logo, true];
-  if (!photo && kept && info.brandWikidata && !picturesInEngine())
-    // (as a search's results get theirs: `fillPhotos()`)
-    [photo, logo] = [
-      (await wikidataImages([[info.brandWikidata, 'P154']])).get(`${info.brandWikidata}:P154`) || '',
-      true,
-    ];
   const week = weekLines(info.openingHours);
   return {
     title: r.title,
@@ -588,8 +575,9 @@ async function search(
   const c = matchCategory(q);
   const engineAsk = () =>
     (c ? engineNearby(c, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null);
+  // (the engine in the browser knows no places by their kind: Photon does while the server does not answer)
   let list =
-    via !== 'photon' && (await engineHas('search-tags'))
+    via !== 'photon' && KANTE.available() && !KANTE.timetableOnly()
       ? await Promise.race([engineAsk(), new Promise<null>((ok) => setTimeout(() => ok(null), ENGINE_WAIT_MS))])
       : null;
   list ||= c ? await photonNearby(c, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
@@ -597,34 +585,28 @@ async function search(
   return { category: c ? c.label : null, openNow, results: list as PlaceSearchResult[] };
 }
 const wikidataSeen = new Map<string, string>();
-export async function wikidataImages(wanted: [qid: string, prop: 'P18' | 'P154'][]): Promise<Map<string, string>> {
-  const ask = [
-    ...new Set(wanted.map(([q]) => q).filter((q) => /^Q\d+$/.test(q) && !wikidataSeen.has(`${q}:P18`))),
-  ].slice(0, 40);
+/** The picture of each of these in Wikidata, where there is one. */
+async function wikidataImages(wanted: string[]): Promise<Map<string, string>> {
+  const ask = wanted.filter((q) => /^Q\d+$/.test(q) && !wikidataSeen.has(q)).slice(0, 40);
   if (ask.length)
     try {
       const url = `https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=${ask.join('|')}`;
       const data = await getJSON<WikidataClaims>(url, timeout5());
-      for (const q of ask)
-        for (const prop of ['P18', 'P154'] as const) {
-          const file = data.entities?.[q]?.claims?.[prop]?.[0]?.mainsnak?.datavalue?.value;
-          wikidataSeen.set(`${q}:${prop}`, file ? commonsFile(file) : '');
-        }
+      for (const q of ask) {
+        const file = data.entities?.[q]?.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+        wikidataSeen.set(q, file ? commonsFile(file) : '');
+      }
     } catch {}
-  return new Map(
-    wanted.flatMap(([q, prop]) => ((u) => (u ? [[`${q}:${prop}`, u] as const] : []))(wikidataSeen.get(`${q}:${prop}`))),
-  );
+  return new Map(wanted.flatMap((q) => ((u) => (u ? [[q, u] as const] : []))(wikidataSeen.get(q))));
 }
-const photoWanted = (r: PlaceSearchResult) => !!r.details && !r.photo && !!r.info?.wikidata && !picturesInEngine();
-const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => (!r.details && isOsmId(r.id)) || photoWanted(r));
+const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => !r.details && isOsmId(r.id));
+/** What OpenStreetMap knows of places Photon found: the engine's come with it. */
 async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
-  const osm = list.filter((r) => r.source === 'osm' && isOsmId(r.id) && !r.details),
-    engine = list.filter(photoWanted);
-  if (!osm.length && !engine.length) return list;
+  const osm = list.filter((r) => r.source === 'osm' && isOsmId(r.id) && !r.details);
+  if (!osm.length) return list;
   const ids: Record<keyof typeof OSM_TYPES, string[]> = { N: [], W: [], R: [] },
     wikidata: Record<string, PlaceSearchResult[]> = {};
   for (const r of osm) ids[r.id[4] as keyof typeof OSM_TYPES].push(r.id.slice(5));
-  for (const r of engine) (wikidata[r.info!.wikidata!] ||= []).push(r);
   const tagsById = new Map<string, OsmTags>();
   await Promise.all(
     (Object.keys(OSM_TYPES) as (keyof typeof OSM_TYPES)[])
@@ -667,13 +649,14 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
       (t.stars ? (+t.stars || 0) * 0.4 : 0) +
       Math.min(Object.keys(t).length, 25) / 10;
   }
-  for (const [key, url] of await wikidataImages(Object.keys(wikidata).map((q) => [q, 'P18'])))
-    for (const r of wikidata[key.split(':')[0]]) Object.assign(r, { photo: url, score: (r.score || 0) + 2 });
+  for (const [q, url] of await wikidataImages(Object.keys(wikidata)))
+    for (const r of wikidata[q]) Object.assign(r, { photo: url, score: (r.score || 0) + 2 });
   return list;
 }
 async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
-  if (via !== 'photon' && (await engineHas('reverse-poi'))) {
+  if (via !== 'photon' && KANTE.available()) {
     const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
+    // (without a distance it knows nothing near: Photon may, as abroad)
     if (p && p.distM != null) {
       if (!p.name) return null;
       const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');

@@ -42,7 +42,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | Classic draws bridges on the main map and can combine parallel carriageways. |
 | 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | Classic drapes the main map itself over the terrain. |
 | 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
-| Scan stop signs, AR camera | Yes, with the AR camera add-on | Classic is available if the camera fails. In native the gallery can identify a stop but cannot establish your indoor position. |
+| Scan stop signs, AR camera | Yes, with the AR camera add-on. On a phone with 32 bits it names no stop and no departure (#756) | Classic is available if the camera fails. In native the gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Yes, shared with Classic through storage sync | See settings and history below |
 | Share a trip or place, receive a share | Yes | A fragment native does not know goes to Classic |
 | Fares and trip history | The journey shows a 2nd-class quote when available. Half Fare is in Settings. With the fare add-on, only confirmed journeys enter the fare history. | No web address, see routes |
@@ -68,7 +68,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Reminder with resume flag | Classic, reopening what was open |
 | Notification Follow action, departure reminder tap | Native follow panel or journey |
 
-Accepted hosts are `kante.omniroute.app/s/…` and `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`WebActivity`, `incoming/MapsRedirects.kt`).
+Accepted hosts are `/s/…` on the server in [`shared/server.json`](../shared/server.json), with its port, and `justmycode37.github.io/Santiago-de-Claude`, plus `text/plain` shares and `geo:`. They are not verified app links, so Android opens them here once "Open supported links" is on. Shortened Google Maps links are followed for their coordinates (`WebActivity`, `incoming/MapsRedirects.kt`).
 
 Native to Classic uses only addresses the web already reads. `ClassicHandoff.fragment` builds `#hikes`, `#hike/<id>`, `#event/<id>`, `#go=board&id=<UIC>`, `#go=share…`, `#settings` and `#settings/addons`, and refuses an id or coordinate that does not validate. Pins must lie in the web's Swiss bounds and labels are cut to one line. Ski, MTB, fares, AR, places and 3D stations have no address, so Classic opens with the current journey or the bare map. A hike id the web does not know opens its list. Back closes web layers one at a time and then returns to native.
 
@@ -105,7 +105,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 
 | Source | Used by native for |
 | --- | --- |
-| Kante engine, `kante.omniroute.app` | Trips, walks, live, departures, search, formation, short journey links |
+| Kante engine, on the server in [`shared/server.json`](../shared/server.json) | Trips, walks, live, departures, search, formation, short journey links |
 | swisstopo vector tiles | Streets, place names and the main map’s fallback buildings |
 | swisstopo 3D Tiles | Surveyed buildings in close tilted views on the main map and in 3D terrain, when Buildings in 3D is enabled |
 | swisstopo WMTS and Mapterhorn | The 3D terrain screen and the hiking route layer |

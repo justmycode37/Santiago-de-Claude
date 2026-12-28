@@ -151,12 +151,10 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(r.syncLeave(t, now: t0), [])
         XCTAssertEqual(r.leave?.trouble, .cancelled)
         func hear(_ n: Int) {
-            t.take(
-                t.toAsk(now: t0).filter { $0.ride == n }.map { a in (
-                    a,
-                    .with { ($0.tripID, $0.serviceDate) = (a.trip, a.date) }
-                ) },
-                at: Date(timeIntervalSince1970: t0)
+            t.hear(
+                t.toAsk(now: t0).filter { $0.ride == n }
+                    .map { a in .with { ($0.tripID, $0.serviceDate) = (a.trip, a.date) } },
+                at: t0
             )
         }
         hear(1)
@@ -185,12 +183,10 @@ final class LiveTripRemindersTests: XCTestCase {
         ), known: TripReminders.LeaveNews?
         /// A round of asking, with an answer for the first `n` rides.
         func round(answered n: Int) -> [NoticeOrder] {
-            own.take(
-                own.timeline.toAsk(now: t0).map { a in (
-                    a,
-                    a.ride < n ? .with { ($0.tripID, $0.serviceDate) = (a.trip, a.date) } : nil
-                ) },
-                at: Date(timeIntervalSince1970: t0)
+            own.hear(
+                own.timeline.toAsk(now: t0).filter { $0.ride < n }
+                    .map { a in .with { ($0.tripID, $0.serviceDate) = (a.trip, a.date) } },
+                at: t0
             )
             let news = own.isKnown ? TripReminders.LeaveNews(own.timeline) : nil
             defer { known = news }
@@ -257,6 +253,31 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertTrue(l.isOf(again))
     }
 
+    /// What was heard of a ride stays with it where the new plan has a walk less, or one more, before it.
+    func testTheReminderKeepsACancellationWithAnotherWalkAtTheStart() throws {
+        let walking = trip().f.trip
+        var api = walking.journey.api
+        api.legs.removeFirst()
+        api.dep = api.legs[0].ride.from.dep
+        let short = JourneyTimeline(Journey(SaidStandIn.said(api)), destination: "Seen")
+        XCTAssertEqual([walking, short].map { $0.rides.map(\.leg) }, [[1, 2], [0, 1]])
+        for (old, new) in [(walking, short), (short, walking)] {
+            for n in 0 ... 1 {
+                var own = AwaitedJourney(trip: TripReminders.tripID(old), old)
+                let leg = old.rides[n].legs[0]
+                own.hear(
+                    [.with { ($0.tripID, $0.serviceDate, $0.cancelled) = (leg.tripID, leg.serviceDate, true) }],
+                    at: t0
+                )
+                XCTAssertEqual(own.timeline.rides[n].trouble(), .cancelled)
+                own.take(from: new)
+                XCTAssertEqual(own.timeline.rides.map(\.leg), new.rides.map(\.leg), "the new plan's")
+                XCTAssertEqual(own.timeline.rides.map { $0.trouble() }, n == 0 ? [.cancelled, nil] : [nil, .cancelled])
+                XCTAssertEqual(own.timeline.journey.asked().said.rides.map { Int($0.lastLeg) }, new.rides.map(\.leg))
+            }
+        }
+    }
+
     /// The page plans the reminder's journey anew: its walks and planned times count, and what was heard live since stays.
     func testTheReminderTakesItsJourneyFromANewPlan() throws {
         let t = trip().f.trip, later = trip(dep: 14, arr: 44).f.trip, longer = trip(walk: 6).f.trip
@@ -272,18 +293,15 @@ final class LiveTripRemindersTests: XCTestCase {
         func hear(dep: Double, cancelled: Bool = false, at: Double) {
             var from = t.rides[0].from
             (from.dep, from.live) = (UInt32(t0 + dep * min), true)
-            let asks = own.timeline.toAsk(now: t0).filter { $0.ride == 0 }
-            own.take(
-                asks.map { a in (
-                    a,
-                    .with { ($0.tripID, $0.serviceDate, $0.calls, $0.cancelled) = (
-                        a.trip,
-                        a.date,
-                        [from, t.rides[0].to],
-                        cancelled
-                    ) }
-                ) },
-                at: Date(timeIntervalSince1970: at)
+            let leg = t.rides[0].legs[0]
+            own.hear(
+                [.with { ($0.tripID, $0.serviceDate, $0.calls, $0.cancelled) = (
+                    leg.tripID,
+                    leg.serviceDate,
+                    [from, t.rides[0].to],
+                    cancelled
+                ) }],
+                at: at
             )
         }
         own.take(from: t)

@@ -10,7 +10,6 @@ nonisolated struct SheetContext: Sendable {
     var stepFree = false
     var lessOutside = false
     var maxWalkMin = 20
-    var shelter = Shelter.empty
     /// The name of the start.
     var origin = JourneyEnd.yourLocation
     /// The journey was planned from on board the vehicle the traveller is in.
@@ -49,7 +48,7 @@ nonisolated struct StepNote: Hashable, Sendable {
 
 /// The time to spare at a change, as its line says it.
 nonisolated struct SpareLine: Hashable, Sendable {
-    var level: ChangeSpare.Level
+    var level: Spare.Level
     var text: String
     var note: String?
 
@@ -330,7 +329,7 @@ nonisolated extension JourneyTimeline {
             )
             if !text.isEmpty { out.append(StepNote(icon: calm ? .alert : nil, warning: calm, text: text)) }
         }
-        if st.kind == .change, c.lessOutside, let w = outside(c).waits.first(where: { $0.ride == st.next }),
+        if st.kind == .change, c.lessOutside, let w = journey.outside?.waits.first(where: { $0.ride == st.next }),
            let text = Self.waitText(w)
         {
             out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))

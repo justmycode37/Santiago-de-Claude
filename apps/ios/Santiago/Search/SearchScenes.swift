@@ -105,7 +105,8 @@
 
         private nonisolated struct FewPlaces: SearchEngine {
             var isAvailable: Bool { true }
-            var knownMeta: Kante_V1_Meta? { .with { $0.features = ["search-register", "search-names", "search-tags"] } }
+            var isAlone: Bool { false }
+            var knownMeta: Kante_V1_Meta? { .init() }
             func ready() async -> Kante_V1_Meta? {
                 knownMeta
             }

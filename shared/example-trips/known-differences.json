@@ -1,29 +1,4 @@
 {
-  "android-words": {
-    "what": "Android says \"Tight\" and \"Missed\" where the others say \"Tight connection\" and \"Missed connection\".",
-    "right": "Either; one word for all would be better.",
-    "always": [
-      {
-        "app": "android",
-        "at": "trips.*.flag",
-        "shows": {
-          "Tight connection": "Tight",
-          "Missed connection": "Missed"
-        }
-      }
-    ]
-  },
-  "android-boards": {
-    "what": "Android's rows do not say when the first train leaves (\"Board 08:04\") where one walks to it first.",
-    "right": "The website and the iPhone app.",
-    "always": [
-      {
-        "app": "android",
-        "at": "trips.*.boards",
-        "shows": null
-      }
-    ]
-  },
   "android-own-in-row": {
     "what": "Android's rows also say the shortest time for a change, \"+1\" for the next day, and what is to be known of a long walk or of getting in without steps.",
     "right": "Android: worth having in the others.",
@@ -55,37 +30,13 @@
     "what": "At the top of an open trip whose train has left, Android says \"Left 6 min ago\", the website where the train is now.",
     "right": "The website: one may be on it."
   },
-  "android-under-a-minute": {
-    "what": "A walk of less than a minute is \"< 1 min\" on Android and \"1 min\" on the website.",
-    "right": "Either."
-  },
   "android-long-walk": {
     "what": "A walk longer than wanted: Android says so in words under the row, the website marks the walk itself. Only the website says how long was wanted.",
-    "right": "Either."
-  },
-  "android-level": {
-    "what": "Android does not say to which level a walk goes (\"down to level −3\"), and \"an escalator\" where the others say \"escalator\".",
-    "right": "The website and the iPhone app."
-  },
-  "android-climb": {
-    "what": "Of a walk uphill the website rounds the climb to 5 m and leaves out the way down (\"↑ 15 m\"); Android says \"↑ 17 m\" and \"↓ 17 m\".",
     "right": "Either."
   },
   "android-step-free-words": {
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
-  },
-  "android-one-minute-late": {
-    "what": "Android also says that a train is one minute late, in the list and at the top of a trip; the others from two minutes on.",
-    "right": "Either."
-  },
-  "ios-train-has-left": {
-    "what": "At the top of an open trip whose train has left, the iPhone app says \"Left 6 min ago\" and still the platform it left from, the website where the train is now.",
-    "right": "The website: one may be on it."
-  },
-  "ios-leaves-at": {
-    "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
-    "right": "Either; one wording for all would be better."
   },
   "ios-late-as-shown": {
     "what": "A train planned for 08:12 that leaves at 08:20:30 is shown at 08:20. The iPhone app says \"+8\" beside it, as the two times are shown; the others round the 8.5 minutes to \"+9\".",

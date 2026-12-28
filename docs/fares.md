@@ -1,10 +1,10 @@
 # Prices
 
-Which ticket or travelcard is cheapest for somebody is worked out in `engine/rust/crates/fares` (`kante-fares`), from the trips they confirmed. **No app uses it yet** (December 2026): each
-still has its own calculation ([shared-logic.md](shared-logic.md)). The [example fares](../shared/example-fares/README.md) hold all four together.
+Which ticket or travelcard is cheapest for somebody is worked out once for all three apps, in `engine/rust/crates/fares` (`kante-fares`), from the trips they confirmed. The apps ask it on the device
+through the [door for small rules](../engine/rust/crates/rules/README.md). The [example fares](../shared/example-fares/README.md) say what must come out.
 
-It is only functions: trips, profile and time go in, an answer comes out. No network, clock, file or word of text, and nothing of the engine or its data, so that an app can have the prices where the
-engine is not there. What somebody travelled and which travelcards they have never leaves the device: this is never asked of a server.
+It is only functions: trips, profile and time go in, an answer comes out. No network, clock, file or word of text, and nothing of the engine's data. What somebody travelled and which travelcards they
+have never leaves the device: this is never asked of a server. An app without the rules (Android on 32 bits) shows no prices and suggests nothing.
 
 | Function | Answers |
 | --- | --- |
@@ -14,7 +14,13 @@ engine is not there. What somebody travelled and which travelcards they have nev
 | `shown` | The price beside a journey's ticket |
 | `connection`, `quote` | What transport.opendata.ch answered: the one connection that is exactly this journey, and its fare |
 
-The apps keep the storage, the requests to transport.opendata.ch, the switch "Trip history", and all words.
+The apps keep the storage, the requests to transport.opendata.ch, the switch "Trip history", and all words:
+
+| App | Asks | Says it in words |
+| --- | --- | --- |
+| Website | `src/fare-rules.ts`, `src/pricing-history.ts` | `src/extensions/fares/`, `src/app/fare-words.ts` |
+| iPhone | `Addons/Model/FareRecommender.swift`, `FareStore.swift`, `Journey/Model/FareQuote.swift` | `Addons/Model/FareWords.swift`, `FareQuote.swift`, `Addons/Fares/` |
+| Android | `fares/FareOptimizer.kt`, `FareHistoryStore.kt`, `PublicFareLookup.kt` | `FareOptimizer.kt`, `JourneyFare.kt`, `FaresScreen.kt` |
 
 ## The rules
 
@@ -35,10 +41,8 @@ The apps keep the storage, the requests to transport.opendata.ch, the switch "Tr
 
 Not rules of SBB but ours; they can be changed.
 
-- Somebody with a GA is advised to buy nothing, and sees "GA" where a price would be.
+- Somebody with a GA is advised to buy nothing, and sees "GA" where a price would be. Only the iPhone app asks whether they have one.
 - Who has not said which travelcard they have sees both prices, because sbb.ch shows everybody the reduced one.
 - Beside a journey stands today's fare at the traveller's rate, else what they paid the last time, else today's fare at the other rate, named as such.
 - One month is compared unless the traveller says more, but a Half Fare Travelcard or a GA for a year counts with its whole price: for one month it rarely pays.
 - Who has the Half Fare Travelcard is not told what renewing it costs (CHF 175, under 25 CHF 100).
-
-What the three apps do otherwise today is in [known-differences.json](../shared/example-fares/known-differences.json).

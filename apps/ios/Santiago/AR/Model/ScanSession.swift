@@ -37,15 +37,14 @@ nonisolated struct ScanDeparture: Identifiable, Sendable {
 }
 
 /// Scan: which stop the camera looks at, which of its edges, and on which side of the road the traveller is, from the words read
-/// on signs, GPS, the compass and reference photos. A port of the web app's apps/web/src/stopvision.ts, rules and numbers alike; it says
-/// "Recognised" only from a read, distinctive name. No camera and no views in here; times are seconds.
+/// on signs, GPS, the compass and reference photos. Which stop a sign names is matched by the shared rules (`Sight`); the rest is a port of the web app's
+/// apps/web/src/stopvision.ts, rules and numbers alike. "Recognised" only from a name that is surely read. No camera and no views in here; times are seconds.
 final class ScanSession {
     final class Candidate {
         let stop: PlatformStop
         var uic: Int { stop.uic }
         var distance: Double
         var nearEdge: Int
-        let variants: [String]
         /// In front of the camera; nil: not known.
         var ahead: Bool?
         var aheadEdge: Int?
@@ -53,15 +52,15 @@ final class ScanSession {
         var geoTop = false
         var score = 0.0
 
-        init(stop: PlatformStop, distance: Double = 0, nearEdge: Int = 0, variants: [String]? = nil) {
+        init(stop: PlatformStop, distance: Double = 0, nearEdge: Int = 0) {
             self.stop = stop; self.distance = distance; self.nearEdge = nearEdge
-            self.variants = variants ?? SignText.nameVariants(stop.name)
         }
     }
 
     struct Evidence {
-        var ocr: Double?, ocrAt: Double?, ocrWhat = "", ocrUnique = false, ocrStrong = false
-        var edgeOcr: Int?, edgeOcrAt: Double?
+        /// How well its name fits a sign, whether the sign names it and no other, and whether that is enough to say so.
+        var ocr: Double?, ocrAt: Double?, ocrNamed = false, ocrSure = false
+        var edgeOcr: Int?, edgeOcrAt: Double?, edgeOcrWeak = false
         var edgeDest: Int?, edgeDestAt: Double?, destWhat: String?, edgeDestWeak = false
         var lines = 0, linesAt: Double?
         var vis: Double?, visPhoto: StopPhoto?, visRel = 0.0, visAt: Double?, visStreak = 0
@@ -71,19 +70,12 @@ final class ScanSession {
 
     enum KanteDown: Sendable { case off, down }
 
-    struct NameHit {
-        var candidate: Candidate
-        var score: Double
-        var what: String
-        var box: PixelBox?
-        var height: Double
-    }
-
     /// The sign that was read, outlined in the picture.
     struct Highlight {
         enum Kind { case plain, recognised, conflict }
-        var box: PixelBox
-        var name: PixelBox?
+        /// Shares of the picture.
+        var box: TextBox
+        var name: TextBox
         var label: String
         var note: String
         var at: Double
@@ -93,7 +85,7 @@ final class ScanSession {
         var kind: Kind
     }
 
-    struct Conflict { var stop: PlatformStop; var what: String; var distance: Double; var at: Double }
+    struct Conflict { var stop: PlatformStop; var distance: Double; var at: Double }
     struct EdgeGuess: Equatable { var index: Int; var why: Why; var maybe = false }
 
     /// How an edge is known.
@@ -144,6 +136,12 @@ final class ScanSession {
     /// A still photo instead of the camera: what is read of it stays true.
     var still = false
 
+    private let matcher: SignMatcher
+
+    init(matcher: SignMatcher = SignMatcher()) {
+        self.matcher = matcher
+    }
+
     // MARK: What it knows
 
     private(set) var candidates: [Candidate] = []
@@ -193,8 +191,13 @@ final class ScanSession {
     /// The position, when it is good enough to say something about stops.
     var here: ScanPosition? { position().flatMap { $0.age < 120 && $0.accuracy < 500 ? $0 : nil } }
 
-    static func radius(_ accuracy: Double) -> Double {
-        min(600, max(150, 3 * accuracy + 60))
+    /// For what is asked in between, on the main actor: small questions only.
+    private static let sight = Sight()
+
+    /// How far away a stop can be while one looks at its sign, metres.
+    static func reach(_ accuracy: Double) -> Double {
+        let r: Sight.Reach? = sight.ask("reach", Sight.Accuracy(accuracy: accuracy))
+        return r?.metres ?? 600 // (without the library no sign is read, but what is near is still shown)
     }
 
     // MARK: Which stops can it be
@@ -202,7 +205,7 @@ final class ScanSession {
     func findCandidates() {
         guard let pos = here, let pack else { return clearNearby() }
         let known = Dictionary(candidates.map { ($0.uic, $0) }, uniquingKeysWith: { a, _ in a })
-        candidates = pack.stops(near: pos.coordinate, within: Self.radius(pos.accuracy)).prefix(40).map { s in
+        candidates = pack.stops(near: pos.coordinate, within: Self.reach(pos.accuracy)).prefix(40).map { s in
             guard let c = known[s.stop.uic]
             else { return Candidate(stop: s.stop, distance: s.distance, nearEdge: s.edge) }
             (c.distance, c.nearEdge) = (s.distance, s.edge)
@@ -235,7 +238,7 @@ final class ScanSession {
             }
             c.geo = s
             if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr,
-               ocr >= 0.72 { s += (ev.ocrUnique ? 6 : 1.5) * (ocr - 0.6) / 0.4 }
+               ocr >= 0.72 { s += (ev.ocrNamed ? 6 : 1.5) * (ocr - 0.6) / 0.4 }
             if ev.lines > 0, fresh(ev.linesAt, Self.readFreshS, now) { s += min(1, 0.4 * Double(ev.lines)) }
             if ev.vis != nil { s += max(-0.5, min(1.5, ev.visRel * 12)) }
             c.score = s
@@ -254,140 +257,76 @@ final class ScanSession {
 
     // MARK: Reading signs
 
-    nonisolated private struct Name: Sendable {
-        var index: Int; var score: Double; var what: String; var box: PixelBox?; var height: Double
-    }
-
-    /// How well each name fits what was read: the best of its renderings, where at least 0.72.
-    nonisolated private static func hits(_ names: [[String]], tokens: [String], layout: SignLayout?,
-                                         located: Bool) -> [Name]
-    {
-        var out: [Name] = []
-        for (i, variants) in names.enumerated() {
-            var best = Name(index: i, score: 0, what: "", box: nil, height: 0)
-            for v in variants {
-                let loc = layout
-                    .map { $0.words.isEmpty ? .init(score: SignText.matchIn(tokens, v)) : SignText.locateName(
-                        $0,
-                        v
-                    ) }
-                    ?? SignText.Located(score: SignText.matchIn(tokens, v))
-                var m = loc.score * (SignText.distinctive(v) ? 1 : 0.85)
-                // without a position "Rathaus" fits dozens of towns: the town has to be on the sign too
-                if !located, v != variants[0] {
-                    let town = variants[0].dropLast(v.count).trimmingCharacters(in: .whitespaces)
-                    m = m * 0.8 + 0.2 * SignText.matchIn(tokens, town.isEmpty ? v : town)
-                }
-                if m > best.score { best = Name(index: i, score: m, what: v, box: loc.box, height: loc.height) }
+    /// The stops around as the rules want them, the nearest first, with what leaves there by the timetable and by the live departures.
+    private func around(_ near: [Candidate]) -> [Sight.Stop] {
+        near.map { c in
+            var services = (linesOf(c.uic) ?? []).map { Sight.Service(
+                edge: $0.edge,
+                lines: $0.lines.sorted(),
+                destinations: $0.destinations
+            ) }
+            var live: [Int?: (lines: Set<String>, to: Set<String>)] = [:]
+            for d in evidence(c.uic).departures ?? [] {
+                if !d.number.isEmpty { live[d.edges.first, default: ([], [])].lines.insert(d.number) }
+                if !d.to.isEmpty { live[d.edges.first, default: ([], [])].to.insert(d.to) }
             }
-            if best.score >= 0.72 { out.append(best) }
-        }
-        return out
-    }
-
-    /// Against the stops around, off the main actor.
-    private func nearby(_ tokens: [String], _ layout: SignLayout?) async -> [NameHit] {
-        let pool = candidates
-        return await Self.compare(pool.map(\.variants), tokens, layout)
-            .map { NameHit(candidate: pool[$0.index], score: $0.score, what: $0.what, box: $0.box, height: $0.height) }
-    }
-
-    @concurrent nonisolated private static func compare(_ names: [[String]], _ tokens: [String],
-                                                        _ layout: SignLayout?) async -> [Name]
-    {
-        hits(names, tokens: tokens, layout: layout, located: true)
-    }
-
-    /// Every stop of the country with a name that starts like one of the words, off the main actor.
-    private func everywhere(_ look: [String], _ tokens: [String], _ layout: SignLayout?) async -> [NameHit] {
-        guard let pack else { return [] }
-        let found = await Self.search(pack, look, tokens, layout)
-        return found.map { NameHit(
-            candidate: Candidate(stop: pack.stop(at: $0.index)),
-            score: $0.score,
-            what: $0.what,
-            box: $0.box,
-            height: $0.height
-        ) }
-    }
-
-    @concurrent nonisolated private static func search(
-        _ pack: PlatformPack,
-        _ look: [String],
-        _ tokens: [String],
-        _ layout: SignLayout?
-    ) async -> [Name] {
-        let names = StopNames.of(pack)
-        let pool = names.starting(Set(look.filter { $0.count >= 4 }.map { String($0.prefix(3)) }))
-        return hits(pool.map { names.variants[$0] }, tokens: tokens, layout: layout, located: false).map { n in
-            var n = n
-            n.index = pool[n.index]
-            return n
+            for (edge, l) in live.sorted(by: { ($0.key ?? -1) < ($1.key ?? -1) }) {
+                services.append(.init(edge: edge, lines: l.lines.sorted(), destinations: l.to.sorted()))
+            }
+            return .init(name: c.stop.name, distance: c.distance, edges: c.stop.edges.map(\.ref), services: services)
         }
     }
 
-    /// What was read on a picture. `tap`: the traveller pointed at the sign. `shotHeading`: where the camera looked then.
-    func useText(_ text: String, tap: Bool, layout: SignLayout?, shotHeading: Double?, now: Double) async {
-        let all = SignText.norm(text).split(separator: " ").map(String.init)
-        let tokens = all.filter { $0.count >= 2 || $0.first!.isASCIIDigit }
-        guard !tokens.isEmpty else {
+    /// What was read on a picture of so many pixels. `tap`: the traveller pointed at the sign. `shotHeading`: where the camera looked then.
+    func useText(_ texts: [SeenText], size: CGSize, tap: Bool, shotHeading: Double?, now: Double) async {
+        guard size.height > 0, texts.contains(where: { $0.text.contains(#/[\p{L}\p{N}]{2}|\p{N}/#) }) else {
             if tap { say(String(localized: "No text found there. Move closer to the sign.")) }
             return
         }
-        let located = here != nil, mine = generation
-        var hits = located ? await nearby(tokens, layout) : await everywhere(tokens, tokens, layout)
+        let pos = here, mine = generation, pack = pack
+        let near = pos == nil ? [] : stableSorted(candidates) { $0.distance < $1.distance }
+        let likely = candidates.first // (while it is read, another one may come to the top)
+        let read = await matcher.read(
+            .init(texts: texts, aspect: size.width / size.height,
+                  position: pos.map { [$0.coordinate.longitude, $0.coordinate.latitude] },
+                  likely: near.firstIndex { $0 === likely }),
+            stops: pos == nil ? nil : around(near),
+            pack: pack
+        )
         guard mine == generation else { return }
-        for h in hits {
-            let ev = evidence(h.candidate.uic)
-            if ev.ocrAt == nil || now - ev.ocrAt! > Self.readFreshS || h.score >= (ev.ocr ?? 0) {
-                update(h.candidate.uic) {
-                    ($0.ocr, $0.ocrAt, $0.ocrWhat, $0.ocrUnique, $0.ocrStrong) = (
-                        h.score,
-                        now,
-                        h.what,
-                        true,
-                        SignText.distinctive(h.what)
-                    )
+        let r = read ?? .init()
+        func candidate(_ h: Sight.SignRead.Hit) -> Candidate? {
+            if pos != nil { return near.indices.contains(h.stop) ? near[h.stop] : nil }
+            return pack.flatMap { h.stop < $0.count ? Candidate(stop: $0.stop(at: h.stop)) : nil }
+        }
+        let name = r.stop.flatMap { h in candidate(h).map { (candidate: $0, hit: h) } }
+        let others = r.others.compactMap { h in candidate(h).map { (candidate: $0, hit: h) } }
+
+        for (c, h) in others {
+            update(c.uic) {
+                if !fresh($0.ocrAt, Self.readFreshS, now) || h.score >= ($0.ocr ?? 0) { ($0.ocr, $0.ocrAt) = (
+                    h.score,
+                    now
+                ) }
+                ($0.ocrNamed, $0.ocrSure) = (false, false)
+            }
+        }
+        if let (c, h) = name {
+            update(c.uic) {
+                // (what was surely read stands for its time, whatever a worse picture says of the same stop)
+                if r.sure || !$0.ocrSure || !fresh($0.ocrAt, Self.readFreshS, now) {
+                    ($0.ocr, $0.ocrAt, $0.ocrNamed, $0.ocrSure) = (h.score, now, true, r.sure)
                 }
             }
         }
-        // the stop's name is the biggest text on its sign, destinations are smaller
-        let bySize = stableSorted(hits.filter { $0.height > 0 }) { $0.height > $1.height }
-        let sizeWin = bySize.count > 1 && bySize[0].height >= 1.25 * bySize[1].height ? bySize[0] : nil
-        var name: NameHit?
-        if hits.count == 1 { name = hits[0] } else if let sizeWin { name = sizeWin } else if hits.count > 1 {
-            if located {
-                name = hits.dropFirst().reduce(hits[0]) { $1.candidate.distance < $0.candidate.distance ? $1 : $0 }
-            } else {
-                hits = stableSorted(hits) { $0.score > $1.score }
-                if hits[0].score - hits[1].score >= 0.1 { name = hits[0] }
-            }
-        }
-        for h in hits where h.candidate !== name?.candidate { update(h.candidate.uic) { $0.ocrUnique = false } }
-        if let n = name {
-            let small = layout.map { $0.confident >= 4 && n.height > 0 && n.height < 1.15 * $0.medianHeight } ?? false
-            update(n.candidate.uic) { if small && sizeWin == nil { $0.ocrUnique = false } else { (
-                $0.ocrUnique,
-                $0.ocrAt
-            ) = (true, now) } }
-        }
-        if !located, !hits.isEmpty {
-            let top = name?.candidate
-            hits = stableSorted(hits) { a, b in
-                let x = a.candidate === top, y = b.candidate === top
-                return x != y ? x : a.score > b.score
-            }
-            let found = hits.prefix(8).map { $0.candidate }, all = Set(hits.map { $0.candidate.uic })
-            let earlier = bySign ? candidates.filter { c in !all.contains(c.uic) && fresh(
-                evidence(c.uic).ocrAt,
-                Self.readFreshS,
-                now
-            ) } : []
+        if pos == nil, name != nil || !others.isEmpty {
+            let found = ([name].compactMap(\.self) + others).prefix(8).map(\.candidate), all = Set(found.map(\.uic))
+            let earlier = bySign ? candidates.filter { c in
+                !all.contains(c.uic) && fresh(evidence(c.uic).ocrAt, Self.readFreshS, now)
+            } : []
             candidates = Array((found + earlier).prefix(12))
             bySign = true
-            if name ==
-                nil
-            {
+            if name == nil {
                 say(
                     String(
                         localized: "Several stop names fit what was read (signs also list destinations). Turn on location to know which one is here."
@@ -395,134 +334,35 @@ final class ScanSession {
                 )
             }
         }
-        let region = name.flatMap { n in layout.flatMap { l in n.box.map { SignText.signRegion(
-            l,
-            name: $0,
-            height: n.height
-        ) } } }
-        let signWords: [String]
-        if let region, let layout {
-            // (the words come line by line, left to right)
-            signWords = layout.words.filter { region.contains($0.box) }.flatMap { $0.tokens }
-        } else { signWords = all }
-        if let target = name?.candidate ?? (located && hits.isEmpty ? candidates.first : nil) {
-            edgeFromSign(
-                target,
-                signWords,
-                tokens: region != nil ? signWords : tokens,
-                now: now,
-                weak: name == nil || region == nil
-            )
+
+        if let e = r.elsewhere, let stop = pack.flatMap({ e.hit.stop < $0.count ? $0.stop(at: e.hit.stop) : nil }) {
+            // the sign names a stop somewhere else
+            conflict = Conflict(stop: stop, distance: e.distance, at: now)
+            highlight = Highlight(box: r.plate ?? e.hit.at, name: e.hit.at, label: StopName.short(stop.name),
+                                  note: String(localized: " · not here"), at: now, heading: shotHeading,
+                                  uic: stop.uic, kind: .conflict)
+            return
         }
-        let strongLocal = name.map { $0.score >= 0.8 && SignText.distinctive($0.what) } ?? false
-        func header(_ h: Double) -> Bool {
-            layout
-                .map { $0.medianHeight == 0 || h >= 1.25 * $0.medianHeight || h >= 0.85 * $0.maxHeight } ?? true
-        }
-        let prominent = layout?.words.filter { w in
-            w.letters.count >= 4 && ((name?.height ?? 0) > 0 ? w.height >= 1.25 * name!.height : header(w.height))
-        }.map(\.letters) ?? []
-        if strongLocal && prominent.isEmpty { conflict = nil }
-        if located, !strongLocal || !prominent.isEmpty {
-            // does the sign name a stop somewhere else?
-            let look = !prominent.isEmpty || layout != nil ? prominent : tokens
-            let far = look.isEmpty ? [] : await everywhere(look, tokens, layout)
-            guard mine == generation else { return }
-            let pos = here
-            func metres(_ st: PlatformStop) -> Double {
-                pos.map { GuidanceMath.distance(
-                    $0.coordinate,
-                    st.edges[0].coordinate
-                ) } ?? 0
-            }
-            func isElsewhere(_ h: NameHit) -> Bool {
-                guard h.score >= 0.88, SignText.distinctive(h.what),
-                      h.height == 0 || header(h.height) else { return false }
-                return metres(h.candidate.stop) > 1500
-            }
-            func clearer(_ a: NameHit,
-                         _ b: NameHit) -> Bool
-            {
-                a.score != b.score ? a.score > b.score : a.height > b.height
-            }
-            let elsewhere: [NameHit] = stableSorted(far.filter(isElsewhere), by: clearer)
-            if let h = elsewhere.first,
-               elsewhere.count == 1 || h.score - elsewhere[1].score >= 0.05 || h.height >= 1.25 * elsewhere[1].height,
-               (name?.height ?? 0) == 0 || h.height >= 1.25 * name!.height || !strongLocal
-            {
-                if let n = name { update(n.candidate.uic) { $0.ocrUnique = false } }
-                name = nil
-                conflict = Conflict(stop: h.candidate.stop, what: h.what, distance: metres(h.candidate.stop), at: now)
-                if let box = h.box, let layout {
-                    highlight = Highlight(box: SignText.signRegion(layout, name: box, height: h.height), name: box,
-                                          label: SignText.shortName(h.candidate.stop.name),
-                                          note: String(localized: " · not here"), at: now, heading: shotHeading,
-                                          uic: h.candidate.uic, kind: .conflict)
+        if r.sure { conflict = nil }
+        if let c = name?.candidate ?? (pos != nil && others.isEmpty ? likely : nil) {
+            update(c.uic) { ($0.lines, $0.linesAt) = (r.lines, now) }
+            if let e = r.edge, c.stop.edges.indices.contains(e.edge) {
+                update(c.uic) {
+                    if let to = e.destination {
+                        ($0.edgeDest, $0.edgeDestAt, $0.destWhat, $0.edgeDestWeak) = (e.edge, now, to, e.maybe)
+                    } else { ($0.edgeOcr, $0.edgeOcrAt, $0.edgeOcrWeak) = (e.edge, now, e.maybe) }
                 }
             }
         }
-        if let n = name, let region, conflict == nil {
-            let e = edge(n.candidate, now), ref = e.map { n.candidate.stop.edges[$0.index].ref } ?? "",
-                ev = evidence(n.candidate.uic)
-            highlight = Highlight(box: region, name: n.box, label: SignText.shortName(n.candidate.stop.name),
-                                  note: ref.isEmpty ? "" : " · \(n.candidate.stop.mode.edgeWord) \(ref)", at: now,
-                                  heading: shotHeading,
-                                  uic: n.candidate.uic,
-                                  kind: ev.ocrUnique && ev.ocrStrong && n.score >= 0.8 ? .recognised : .plain)
+        if let (c, h) = name, conflict == nil {
+            let ref = edge(c, now).map { c.stop.edges[$0.index].ref } ?? ""
+            highlight = Highlight(box: r.plate ?? h.at, name: h.at, label: StopName.short(c.stop.name),
+                                  note: ref.isEmpty ? "" : " · \(c.stop.mode.edgeWord) \(ref)", at: now,
+                                  heading: shotHeading, uic: c.uic, kind: r.sure ? .recognised : .plain)
         }
-        if tap, hits.isEmpty, conflict == nil {
-            let read = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
-            say(String(localized: "No stop nearby has the name read on that sign: “\(read)”"))
-        }
-    }
-
-    /// Which edge the sign belongs to: a platform it names, or destinations only one edge serves.
-    private func edgeFromSign(_ c: Candidate, _ words: [String], tokens: [String], now: Double, weak: Bool) {
-        let parsed = SignText.parse(words.joined(separator: " ")),
-            refs = parsed.platformWord ? parsed.platforms.map { $0.uppercased() } : []
-        if !refs.isEmpty, !weak, let e = c.stop.edges.firstIndex(where: { !$0.key.isEmpty && refs.contains($0.key) }) {
-            update(c.uic) { ($0.edgeOcr, $0.edgeOcrAt) = (e, now) }
-        }
-        var lines = Set<String>(), order: [String] = [], dests: [String: Set<Int?>] = [:]
-        func add(_ to: String, _ edge: Int?) {
-            let k = SignText.norm(SignText.shortName(to))
-            if dests[k] == nil { order.append(k) }
-            dests[k, default: []].insert(edge)
-        }
-        for l in linesOf(c.uic) ?? [] {
-            lines.formUnion(l.lines)
-            l.destinations.forEach { add($0, l.edge) }
-        }
-        for d in evidence(c.uic).departures ?? [] {
-            if !d.number.isEmpty { lines.insert(SignText.norm(d.number)) }
-            if !d.to.isEmpty { add(d.to, d.edges.first) }
-        }
-        guard !lines.isEmpty || !dests.isEmpty else { return }
-        let hit = Set(tokens.filter { lines.contains($0) && $0.wholeMatch(of: #/[0-9]{1,3}[a-z]?/#) != nil })
-        update(c.uic) { ($0.lines, $0.linesAt) = (hit.count >= 2 ? hit.count : 0, now) }
-        var votes: [(edge: Int, what: [String])] = []
-        for dest in order {
-            guard let edges = dests[dest], edges.count == 1, let edge = edges.first!,
-                  c.stop.edges.indices.contains(edge) else { continue }
-            let ws = dest.split(separator: " ").map(String.init)
-                .filter { $0.count >= 4 && !SignText.generic.contains($0) }
-            guard !ws.isEmpty,
-                  ws.allSatisfy({ w in tokens.contains { SignText.ratio($0, w) >= 0.85 } }) else { continue }
-            if let i = votes.firstIndex(where: { $0.edge == edge }) { votes[i].what.append(dest) } else { votes.append((
-                edge,
-                [dest]
-            )) }
-        }
-        let ranked = stableSorted(votes) { $0.what.count > $1.what.count }
-        if let top = ranked.first, ranked.count == 1 || top.what.count > ranked[1].what.count,
-           !weak || top.what.count >= 2
-        {
-            update(c.uic) { ($0.edgeDest, $0.edgeDestAt, $0.destWhat, $0.edgeDestWeak) = (
-                top.edge,
-                now,
-                top.what[0],
-                weak
-            ) }
+        if tap, name == nil, others.isEmpty, conflict == nil {
+            let said = SeenText.inReadingOrder(texts).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            say(String(localized: "No stop nearby has the name read on that sign: “\(String(said.prefix(60)))”"))
         }
     }
 
@@ -565,8 +405,7 @@ final class ScanSession {
 
     func recognised(_ c: Candidate, _ now: Double) -> How? {
         let ev = evidence(c.uic)
-        if fresh(ev.ocrAt, Self.readFreshS, now), let ocr = ev.ocr, ocr >= 0.8, ev.ocrUnique,
-           ev.ocrStrong { return .sign }
+        if ev.ocrSure, fresh(ev.ocrAt, Self.readFreshS, now) { return .sign }
         if ev.visStreak >= Self.photoFrames, let at = ev.visAt, now - at < 6, c.geoTop, c.ahead != false,
            here != nil { return .photo }
         return nil
@@ -576,7 +415,12 @@ final class ScanSession {
     func edge(_ c: Candidate, _ now: Double) -> EdgeGuess? {
         let ev = evidence(c.uic)
         if let e = ev.edgeOcr,
-           fresh(ev.edgeOcrAt, Self.edgeFreshS, now) { return EdgeGuess(index: e, why: .platformRead) }
+           fresh(ev.edgeOcrAt, Self.edgeFreshS, now)
+        { return EdgeGuess(
+            index: e,
+            why: .platformRead,
+            maybe: ev.edgeOcrWeak
+        ) }
         if let e = ev.edgeDest, fresh(ev.edgeDestAt, Self.edgeFreshS, now) { return EdgeGuess(
             index: e,
             why: .destinationRead,
@@ -656,9 +500,9 @@ final class ScanSession {
     func edgeName(_ c: Candidate, _ i: Int) -> String {
         var to: String?
         if let l = linesOf(c.uic)?.first(where: { $0.edge == i && !$0.destinations.isEmpty }) {
-            to = l.destinations.prefix(2).map(SignText.shortName).joined(separator: ", ")
+            to = l.destinations.prefix(2).map(StopName.short).joined(separator: ", ")
         } else if let d = evidence(c.uic).departures?
-            .first(where: { $0.edges.first == i }) { to = SignText.shortName(d.to) }
+            .first(where: { $0.edges.first == i }) { to = StopName.short(d.to) }
         let ref = c.stop.edges.indices.contains(i) ? c.stop.edges[i].ref : ""
         if !ref
             .isEmpty
@@ -680,11 +524,16 @@ final class ScanSession {
     /// Which edge the ride leaves from now, by the engine's `Due` (its label, or the way it leaves where edges have none).
     func checkRoute(_ r: ScanRoute, due: Kante_V1_DueResponse?, now: Double) {
         var live = RouteLive(key: r.key, at: now, found: false)
-        let want = SignText.norm(r.line), to = SignText.norm(SignText.shortName(r.to))
-        if let d = due?.due.first(where: { x in
-            x.hasLine && SignText.norm(x.line.name) == want && !x.cancelled
-                && (to.isEmpty || SignText.ratio(SignText.norm(SignText.shortName(x.headsign)), to) >= 0.8)
-        }) {
+        let running = (due?.due ?? []).filter { $0.hasLine && !$0.cancelled }
+        // (the one whose vehicle shows the same as the ride's; by its line alone where nobody knows where it goes)
+        let said: Sight.Displays? = r.to?.isEmpty ?? true ? nil : Self.sight.ask("departures", Sight.Departures(
+            departures: [.init(line: r.line, destination: r.to!)] + running
+                .map { .init(line: $0.line.name, destination: $0.headsign) }, wanted: 0
+        ))
+        let own = said?.displays.first ?? nil
+        if let d = zip(running, said?.displays.dropFirst().map(\.self) ?? running.map { _ in nil }).first(where: {
+            r.to?.isEmpty ?? true ? $0.line.name == r.line : own != nil && $1 == own
+        })?.0 {
             live.found = true
             live.etaS = Double(d.etaS)
             live.state = d.state == .approaching ? .approaching : d.state == .atStop ? .atStop : d
@@ -724,39 +573,26 @@ final class ScanSession {
     }
 }
 
-/// The names of every stop as signs show them, by how their words start. Made once per pack.
-nonisolated final class StopNames: Sendable {
-    let variants: [[String]]
-    private let byStart: [String: [Int]]
+/// Reads signs away from the main actor: to make the country's stops ready takes 50 ms, once.
+actor SignMatcher {
+    private let sight = Sight()
+    private var stops: [Sight.Stop]?
+    private weak var pack: PlatformPack?
 
-    private init(_ pack: PlatformPack) {
-        variants = (0 ..< pack.count).map { SignText.nameVariants(pack.name(at: $0)) }
-        var starts: [String: [Int]] = [:]
-        for (i, vs) in variants.enumerated() {
-            for s in Set(vs.flatMap { $0.split(separator: " ").map { String($0.prefix(3)) } }) {
-                starts[s, default: []].append(i)
-            }
+    /// `stops`: those around, nil without a position; `pack`: the country's.
+    func read(_ sign: Sight.Sign, stops: [Sight.Stop]?, pack: PlatformPack?) -> Sight.SignRead? {
+        if let stops, stops != self.stops {
+            self.stops = stops
+            sight.tell("stops", Sight.Stops(stops: stops))
         }
-        byStart = starts
-    }
-
-    func starting(_ starts: Set<String>) -> [Int] {
-        Set(starts.flatMap { byStart[$0] ?? [] }).sorted()
-    }
-
-    private static let kept = Kept()
-    private final class Kept: @unchecked Sendable {
-        let lock = NSLock()
-        var names: (pack: PlatformPack, names: StopNames)?
-    }
-
-    static func of(_ pack: PlatformPack) -> StopNames {
-        kept.lock.withLock {
-            if let k = kept.names, k.pack === pack { return k.names }
-            let n = StopNames(pack)
-            kept.names = (pack, n)
-            return n
+        if let pack, pack !== self.pack {
+            self.pack = pack
+            sight.tell("country", Sight.Country(
+                names: (0 ..< pack.count).map(pack.name(at:)),
+                at: pack.first.dropLast().flatMap { [Double(pack.x[$0]) / 1e5, Double(pack.y[$0]) / 1e5] }
+            ))
         }
+        return sight.ask("sign", sign)
     }
 }
 

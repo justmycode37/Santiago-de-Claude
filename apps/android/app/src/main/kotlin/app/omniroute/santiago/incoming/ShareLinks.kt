@@ -10,6 +10,7 @@ import kante.v1.Place
 private val shareKeys = setOf("title", "text", "url")
 private val published = URI(SITE)
 private val engine = URI(ENGINE)
+private const val HTTPS_PORT = 443
 private val shortJourney = Regex("""/s/[0-9A-Za-z]{10}/?""")
 private val journeyHash = Regex("""^(?:s|r|journey)=""")
 private val httpsToken = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
@@ -64,12 +65,17 @@ fun withoutShare(search: String): String {
 
 internal fun String.stripTrailingPunctuation() = trimEnd('.', ',', ';', ':', '!', '?', ')', '\'', '"', ']')
 
+/** An https address is the server's: its host and its port (-1: none named). */
+internal fun isServers(host: String, port: Int): Boolean {
+    fun known(port: Int) = if (port == -1) HTTPS_PORT else port
+    return host.equals(engine.host, true) && known(port) == known(engine.port)
+}
+
 /**
  * URI parsing and authority checks only. Never ask a browser or a resolver to open an intent. Validate the same
- * authority OkHttp will see, with no user info, escapes or alternate ports; only the engine of "Santiago Test" may have
- * a port of its own.
+ * authority OkHttp will see, with no user info, escapes or alternate ports; only the server may have a port of its own.
  */
-internal fun approvedHttps(raw: String, engine: URI = app.omniroute.santiago.incoming.engine): URI? {
+internal fun approvedHttps(raw: String): URI? {
     if (raw.length > MAX_PAGE || !raw.startsWith("https://", true) || !raw.wellFormed()) return null
     val parsed =
         try {
@@ -78,10 +84,7 @@ internal fun approvedHttps(raw: String, engine: URI = app.omniroute.santiago.inc
             return null
         }
     val host = parsed.host ?: return null
-    if (
-        parsed.rawUserInfo != null ||
-            parsed.port != -1 && parsed.port != 443 && !(parsed.port == engine.port && host.equals(engine.host, true))
-    )
+    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != HTTPS_PORT && !isServers(host, parsed.port))
         return null
     if (!parsed.rawAuthority.equals(host, true) && !parsed.rawAuthority.equals("$host:${parsed.port}", true))
         return null
@@ -114,7 +117,7 @@ fun sharedInApprovedLink(link: String): SharedFields? {
 internal fun containsJourney(text: String): Boolean {
     for (token in httpsToken.findAll(text)) {
         val link = approvedHttps(token.value.stripTrailingPunctuation()) ?: continue
-        if (link.host.equals(engine.host, true) && shortJourney.matches(link.rawPath)) return true
+        if (isServers(link.host, link.port) && shortJourney.matches(link.rawPath)) return true
         if (link.publishedSite() && journeyHash.containsMatchIn(link.rawFragment.orEmpty())) return true
     }
     return false

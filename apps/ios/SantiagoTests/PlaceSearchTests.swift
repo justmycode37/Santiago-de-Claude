@@ -16,7 +16,7 @@ final class PlaceSearchTests: XCTestCase {
         ),
         (
             "wikidata.org",
-            #"{"entities":{"Q5":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Apotheke Weit.jpg"}}}]}},"Q12":{"claims":{"P154":[{"mainsnak":{"datavalue":{"value":"Bijou.svg"}}}]}}}}"#
+            #"{"entities":{"Q5":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Apotheke Weit.jpg"}}}]}}}}"#
         ),
     ])
     lazy var places = PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory())
@@ -83,9 +83,10 @@ final class PlaceSearchTests: XCTestCase {
         AppPlace(name: title, coordinate: LatLon(lat: 46.948, lon: lon).coordinate, kind: .poi, kanteID: id, info: info)
     }
 
-    // MARK: Without the engine's places
+    // MARK: While the server is away
 
-    func testPhotonAnswersWhileTheEngineCannot() async throws {
+    func testPhotonAnswersWhileTheServerIsAway() async throws {
+        engine.isAlone = true // (the engine in the app has no places)
         let a = try await search("apotheke", from: origin)
         XCTAssertTrue(engine.asked.isEmpty)
         XCTAssertTrue(web.asked.allSatisfy { $0.contains("photon.komoot.io/reverse") })
@@ -147,7 +148,6 @@ final class PlaceSearchTests: XCTestCase {
     // MARK: The engine
 
     func testTheEnginesPlacesOfAKind() async throws {
-        engine.features = ["search-tags", "reverse-poi"]
         let a = try await search("apotheke"), q = engine.asked
         XCTAssertTrue(web.asked.isEmpty)
         XCTAssertEqual(q.count, 2)
@@ -172,7 +172,6 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testAskedOnceWhenThereAreEnoughAndKept() async throws {
-        engine.features = ["search-tags"]
         engine.answers { _ in Self.byTag + (30 ... 33).map { Self.pharmacy($0, "Apotheke \($0)", 7.45) } }
         _ = try await search("pharmacy", at: LatLon(lat: 46.95, lon: 7.48))
         XCTAssertEqual(engine.asked.count, 1)
@@ -186,7 +185,6 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testTheEnginesPlacesByName() async throws {
-        engine.features = ["search-tags"]
         let a = try await search("Zytglogge")
         XCTAssertEqual(engine.asked[0].q, "Zytglogge")
         XCTAssertEqual(engine.asked[0].limit, 30)
@@ -195,7 +193,6 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testPhotonWhenTheEngineIsDown() async throws {
-        engine.features = ["search-tags"]
         engine.isDown = true
         let a = try await search("apotheke")
         XCTAssertEqual(a.results.first?.osmID, "osm:N1")
@@ -203,14 +200,12 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testPhotonWhenTheEngineRefuses() async throws {
-        engine.features = ["search-tags"]
         engine.answers { _ in throw KanteError(reason: .refused, code: 3) }
         let a = try await search("apotheke")
         XCTAssertEqual(a.results.first?.osmID, "osm:N1")
     }
 
     func testWhatStandsAtAPoint() async throws {
-        engine.features = ["reverse-poi"]
         engine.reverses { r in
             switch r.pos.lonE7 {
             case 91_750_000: return enginePlace("coord:2", "Pinned location", lon: 9.175, kind: .coord)
@@ -252,37 +247,29 @@ final class PlaceSearchTests: XCTestCase {
         return r
     }
 
-    func testPicturesFromWikidataWhileTheEngineHasNone() async {
-        engine.features = ["search-tags"]
-        let rows = [
-            row("poi:40", "Q5"),
-            row("poi:41", "Q6", photo: "https://commons.wikimedia.org/y.jpg"),
-            row("poi:42", "Q7")
-        ]
+    /// The engine's places come with theirs.
+    func testPicturesFromWikidataForAPlacePhotonFound() async {
+        web.answers[1].1 =
+            #"{"elements":[{"type":"node","id":1,"tags":{"wikidata":"Q5"}},{"type":"node","id":2,"tags":{"wikidata":"Q7"}}]}"#
+        var rows = [row("a", "Q5"), row("b", "Q7")]
+        for i in rows.indices { (rows[i].enriched, rows[i].osmID) = (false, "osm:N\(i + 1)") }
         XCTAssertTrue(places.wantsDetails(rows))
         let got = await places.enrich(rows)
-        XCTAssertEqual(web.asked.count, 1)
-        XCTAssertTrue(web.asked[0].hasSuffix("ids=Q5%7CQ7") || web.asked[0].hasSuffix("ids=Q5|Q7"), web.asked[0])
+        XCTAssertEqual(web.asked.count { $0.contains("wikidata.org") }, 1)
         XCTAssertEqual(got[0].photo?.contains("Apotheke%20Weit.jpg"), true)
-        XCTAssertEqual(got[0].score, 3)
-        XCTAssertEqual(got[1].photo, "https://commons.wikimedia.org/y.jpg")
-        XCTAssertNil(got[2].photo)
-        engine.features = ["search-tags", "search-pictures"]
+        XCTAssertNil(got[1].photo)
         web.asked = []
-        XCTAssertFalse(places.wantsDetails([row("poi:43", "Q8")]))
-        let none = await places.enrich([row("poi:43", "Q8")])
-        XCTAssertNil(none[0].photo)
+        let own = [row("poi:43", "Q8")]
+        XCTAssertFalse(places.wantsDetails(own))
+        let same = await places.enrich(own)
+        XCTAssertNil(same[0].photo)
         let logo = await places.details(of: place(
             "Coop",
             [PlaceInfo.wikidata: "Q9", PlaceInfo.logo: "https://commons.wikimedia.org/coop.svg"],
             id: "poi:31"
         ))
         XCTAssertTrue(logo.photoIsLogo)
-        let bare = await places.details(of: place(
-            "Brunnen",
-            [PlaceInfo.wikidata: "Q10", PlaceInfo.brandWikidata: "Q11"],
-            id: "poi:32"
-        ))
+        let bare = await places.details(of: place("Brunnen", [PlaceInfo.wikidata: "Q10"], id: "poi:32"))
         XCTAssertNil(bare.photo)
         XCTAssertTrue(web.asked.isEmpty)
     }
@@ -318,7 +305,6 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testAPlaceKeptByItsNameIsLookedUp() async {
-        engine.features = ["search-tags"]
         let found = ["Kramgasse 9, Bern", "+41 31 222 22 22", "https://bijou.ch", "hours", "photo"], none = [
             "",
             "",
@@ -342,7 +328,6 @@ final class PlaceSearchTests: XCTestCase {
     }
 
     func testAPlaceOfTheMapIsNotLookedUpByItsName() async {
-        engine.features = ["search-tags"]
         var toilet = SearchResult(
             title: "Café Bijou",
             subtitle: "Toilet",
@@ -358,18 +343,6 @@ final class PlaceSearchTests: XCTestCase {
         // the same place once it is recent or saved
         XCTAssertTrue(PlaceSearch.isKeptByName(toilet.historyPlace.searchResult.appPlace))
         XCTAssertTrue(PlaceSearch.isKeptByName(SearchResult(place: toilet.historyPlace.searchResult.appPlace).appPlace))
-    }
-
-    func testItsPhotoElseItsBrandsLogo() async {
-        engine.features = ["search-tags"]
-        engine.answers { r in Self.byName(r.q) { $0.wikidata = "Q5" } }
-        let own = await places.details(of: place("Café Bijou", lon: 7.4472))
-        XCTAssertEqual(own.photo?.contains("Apotheke%20Weit.jpg"), true)
-        XCTAssertFalse(own.photoIsLogo)
-        engine.answers { r in Self.byName(r.q) { $0.brandWikidata = "Q12" } }
-        let brand = await places.details(of: place("Café Bijou", lon: 7.4473))
-        XCTAssertEqual(brand.photo?.contains("Bijou.svg"), true)
-        XCTAssertTrue(brand.photoIsLogo)
     }
 
     func testAnswersAreKeptForTenMinutesAndAskedOnce() async throws {
@@ -399,13 +372,13 @@ final class PlaceSearchTests: XCTestCase {
 
     func testThePicturesFoundAreNotKeptForEver() async {
         let memory = WikidataMemory(), most = WikidataMemory.most
-        for i in 0 ..< most { await memory.set("Q\(i):P18", "\(i)") }
-        await memory.set("Q0:P18", "again")
-        let first = await memory.url(for: "Q0:P18")
+        for i in 0 ..< most { await memory.set("Q\(i)", "\(i)") }
+        await memory.set("Q0", "again")
+        let first = await memory.url(for: "Q0")
         XCTAssertEqual(first, "again", "as many as fit are all there")
-        await memory.set("Q\(most):P18", "new")
-        let gone = await memory.url(for: "Q\(most / 4 - 1):P18"), stays = await memory.url(for: "Q\(most / 4):P18"),
-            new = await memory.url(for: "Q\(most):P18")
+        await memory.set("Q\(most)", "new")
+        let gone = await memory.url(for: "Q\(most / 4 - 1)"), stays = await memory.url(for: "Q\(most / 4)"),
+            new = await memory.url(for: "Q\(most)")
         XCTAssertNil(gone)
         XCTAssertEqual(stays, "\(most / 4)")
         XCTAssertEqual(new, "new")

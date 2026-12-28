@@ -52,6 +52,7 @@ import {
   type StopTime,
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
+import { saidLate } from '../said.ts';
 import { viaHost, type ViaHost } from './via-host.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
@@ -132,7 +133,7 @@ import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { trainAtRide } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { loadShelter, outsideShown, shelterKnown, type OutsideWait } from '../outside.ts';
+import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
@@ -776,7 +777,7 @@ export async function pickOnboard(p: OnboardPick) {
   setOnboard(r, { kind: 'busy', what: 'plan' });
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
-    const fresh = KANTE ? await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null) : null;
+    const fresh = KANTE ? await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
     if (!still()) return drop();
     if (fresh) {
       [trip, at] = [fresh, Date.now()];
@@ -955,19 +956,9 @@ function stepNav(): HTMLDivElement {
 }
 export const optionCount = () =>
   (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
-let shelterAsked = false;
-function outside(conn: Journey) {
-  if (!conn.outside && !shelterKnown() && !shelterAsked && (shelterAsked = true))
-    loadShelter().then(() => {
-      if (!shelterKnown())
-        return void setTimeout(() => {
-          shelterAsked = false;
-        }, 60000);
-      shelterAsked = false;
-      if (journey.conn) queueSheet(true);
-    });
-  return outsideShown(conn);
-}
+/** "12 min outside", for one who wants to know. */
+export const outsideText = (conn: Journey) =>
+  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(SETTINGS.prefs().lessOutside && outside(conn));
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c),
   connEnd = (c: Journey) => endOf(stepsOf(c), c);
@@ -1011,6 +1002,7 @@ function joinRow(m: Meeting): Kid[] {
       'join-line',
       sp('join-at', bold(nameSpan(m.stop)), ' ', fmtTime(m.at)),
       sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null),
+      m.checked ? null : sp(null, 'Live times unavailable'),
     ),
   ];
 }
@@ -1022,12 +1014,12 @@ function optionRow(conn: Journey, now: number) {
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)),
     t0 = span.t0,
     t1 = Math.max(span.t1, t0 + 60000);
-  const out = SETTINGS.prefs().lessOutside ? outside(conn) : null,
+  const out = outsideText(conn),
     wf = span.own || steps[0]?.type === 'walk';
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000,
     aboard = isOnboard(conn);
-  const late = first ? lateMin(first.from, 'dep') : 0,
-    notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, rowSpares(steps));
+  const late = saidLate(first),
+    notes = rowNotes(conn, rowSpares(steps));
   const cancelled = notes.cancelled && !aboard,
     boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
   const boardEl = boarding
@@ -1035,7 +1027,7 @@ function optionRow(conn: Journey, now: number) {
         'option-board',
         sp(null, 'Board'),
         fmtTime(boarding),
-        first && hasForecast(first.from, 'dep') && late >= 2 ? kDelay(late) : null,
+        late >= 2 ? kDelay(late) : null,
         kPlat(quayOf({ s: first }, 'dep')),
       )
     : null;
@@ -1073,7 +1065,7 @@ function optionRow(conn: Journey, now: number) {
         )
       : null,
     notes.alert ? sp('jrow-alert ' + notes.alert.severity, kIcon('alert', 15), sp('trunc', notes.alert.text)) : null,
-    out ? sp('jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null,
+    out ? sp('jrow-out', kIcon('temp', 15), out) : null,
   );
   return conn === journey.conn ? attrs(row, { 'aria-current': 'true' }) : row;
 }
@@ -1425,11 +1417,7 @@ function buildHead(): HTMLDivElement {
       dv(
         'jhead-times',
         bold(`${fmtTime(start)} – ${fmtTime(end)}`),
-        sp(
-          null,
-          `${kDur(shownSpan(start, end))} · ${summary}` +
-            (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''),
-        ),
+        sp(null, [kDur(shownSpan(start, end)), summary, outsideText(journey.conn)].filter(Boolean).join(' · ')),
       ),
     );
   }
@@ -1706,7 +1694,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
     st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside
       ? journey.conn.parts.filter(isRide).indexOf(st.next)
       : -1;
-  const w = k >= 0 ? outside(journey.conn!).waits.find((x) => x.ride === k) : null,
+  const w = k >= 0 ? outside(journey.conn!)?.waits.find((x) => x.ride === k) : null,
     wait = w && waitText(w);
   const early =
     st.type === 'walk' &&
@@ -2425,7 +2413,7 @@ export function renderFoot() {
   const trackingOn = SETTINGS.prefs().fareTracking,
     following = isFollowing(),
     slots = SLOTS.version,
-    via = KANTE.has('via') && !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
+    via = !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (
     ticketFoot?.conn === journey.conn &&
     ticketFoot.tracking === trackingOn &&

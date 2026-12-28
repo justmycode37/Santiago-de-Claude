@@ -617,36 +617,33 @@ nonisolated struct TripFollower: Sendable {
     func isAtVia(_ been: Int, amongOthers: Bool = false, now: Double) -> Bool {
         guard let all = trip.via?.all, all.count > 1 || amongOthers, all.indices.contains(been),
               all[been].place.station == nil, hasPosition(now: now), let position else { return false }
-        return OutsideModel.distanceM(position, all[been].place.coordinate) < Self.atViaM
+        return GuidanceMath.distance(position, all[been].place.coordinate) < Self.atViaM
     }
 
     // MARK: Live times
 
-    /// Writes the engine's answers in (nil: none came); true when the trip's lines moved. The walks to route again follow from
+    /// Writes the engine's answer to `q` in (nil: none came); true when the trip's lines moved. The walks to route again follow from
     /// `WalkWatch`.
     mutating func took(
-        _ answers: [(ask: JourneyTimeline.LiveAsk, trip: Kante_V1_Trip?)],
+        _ answer: Kante_V1_RefreshResponse?,
+        to q: JourneyTimeline.LiveQuestion,
         at asked: Double? = nil,
         now: Double
     ) -> Bool {
-        let at = Date(timeIntervalSince1970: asked ?? now)
-        for a in answers {
-            // (an answer for another journey's ride is not for the one in its place)
-            guard trip.rides.indices.contains(a.ask.ride), case let legs = trip.rides[a.ask.ride].legs,
-                  legs.indices.contains(a.ask.leg),
-                  legs[a.ask.leg].tripID == a.ask.trip, legs[a.ask.leg].serviceDate == a.ask.date else { continue }
-            if let t = a.trip { trip.apply(t, ride: a.ask.ride, leg: a.ask.leg, at: at) } else { trip.noteFailure(
-                ride: a.ask.ride,
-                leg: a.ask.leg
-            ) }
-        }
+        trip.write(answer, to: q, at: Date(timeIntervalSince1970: asked ?? now))
         let moved = trip.requay() != nil
         if moved { relaid() }
-        if answers.contains(where: { $0.trip != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(
+        if answer != nil || hasRideAhead(now: now) { trip.applyLiveTimes(
             at: track.map(\.snap.place),
             now: now
         ) }
         return moved
+    }
+    /// The ride's times follow the vehicle they are in (`JourneyTimeline.correct`).
+    mutating func correct(isSeen: Bool, now: Double, by times: (String) -> [OwnRide.Times]) {
+        // (else the trip's end would go on with the clock, see `hasRideAhead`)
+        guard trip.correct(isSeen: isSeen, by: times) else { return }
+        trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
     }
     /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.
     mutating func ride(_ n: Int, with t: Kante_V1_Trip, at: Double, now: Double) {

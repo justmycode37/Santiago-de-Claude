@@ -547,10 +547,8 @@ extension ExploreStore {
                     title: to.name,
                     at: to.at.coordinate
                 ), query: query,
-                options: settings.planOptions, lessOutside: settings.lessOutside).plan(
-                    engine,
-                    shelter: .bundled
-                ).result?.best
+                options: settings.planOptions,
+                lessOutside: settings.lessOutside).plan(engine).result?.best
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineSides
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.system.Fix
@@ -44,7 +45,6 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
                     if (times != seen) {
                         seen = times
                         last = null
-                        launch { client.localOpened() }
                     }
                     snapshotFlow { model.fix }.collect { if (it != null) isNear(it) }
                 }
@@ -55,7 +55,10 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
                     .collectLatest { found ->
                         if (found == null || !found.hasPos()) return@collectLatest
                         delay(TYPED_MS)
-                        client.prepare(PlanRequest.newBuilder().setTo(found.asRef()).setOptions(options()).build())
+                        client.prepare(
+                            PlanRequest.newBuilder().setTo(found.asRef()).setOptions(options()).build(),
+                            wakes = true,
+                        )
                     }
             }
         }
@@ -69,13 +72,14 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
         }
     }
 
-    /** (on a ride the surroundings are others every minute) */
+    /** (on a ride the surroundings are others every minute; while it sleeps it does not get ready for them) */
     private fun isNear(here: Fix) {
-        if ((here.speed ?: 0f) >= ON_FOOT_MPS || !sides.local.isReady || !model.ready) return
+        if ((here.speed ?: 0f) >= ON_FOOT_MPS || !model.ready) return
+        if (sides.local.state.value != LocalEngine.State.Open) return
         if (last?.let { metres(it, here.point) <= MOVED_M } == true) return
         last = here.point
         val from = PlaceRef.newBuilder().setPos(here.point)
-        client.prepare(PlanRequest.newBuilder().setFrom(from).setOptions(options()).build())
+        client.prepare(PlanRequest.newBuilder().setFrom(from).setOptions(options()).build(), wakes = false)
     }
 
     private companion object {

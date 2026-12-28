@@ -482,16 +482,11 @@ constructor(
     private fun routingPreferences() = settings.prefs.options() to settings.prefs.lessOutside
 
     private var lastLocationWrite = 0L
-    /**
-     * The pick on screen was made with less outside before the shelter table was read. Only this automatic pick may
-     * give way, once, to the sheltered one when the table arrives.
-     */
-    private var provisionalPick = false
     private var categoriesJob: Job? = null
     private var startupSettled = false
 
     init {
-        // Register asset readers only; defer actual JSON/JS parsing until after the first map frame
+        // Register the asset reader only; defer actual JSON parsing until after the first map frame
         // or on-demand when Search / routing needs them.
         JourneyData.register(app.assets)
     }
@@ -518,7 +513,6 @@ constructor(
         startupSettled = true
         val app = getApplication<Application>()
         JourneyData.ensureColors()
-        if (settings.prefs.lessOutside) JourneyData.ensureShelters()
         ensureCategories()
         settings.ensureCommunityApplied(app)
         DeferredEmojiCompat.ensureInitialized(app)
@@ -543,7 +537,7 @@ constructor(
         val state = taskStore.restore(restoreKey)
         if (state != null && settings.onboarded) {
             // A route or board on screen again keeps the line colours it is first drawn with.
-            if (state.hasPlan() || state.pagesCount > 0) JourneyData.await(shelters = false)
+            if (state.hasPlan() || state.pagesCount > 0) JourneyData.awaitColors()
             restoreTask(state)
         }
         if (camera == null) moveInternal(center, zoom, bearing, tilt, animate = false, markViewportKnown = false)
@@ -594,7 +588,6 @@ constructor(
                     saved.setRoutingPreferences(options).setLessOutside(outside)
                 }
                 highlightedLeg?.let(saved::setFocusedLeg)
-                if (provisionalPick && connection == null) saved.provisionalPick = true
             }
         }
         return saved.build()
@@ -651,7 +644,6 @@ constructor(
             if (selection != null) {
                 setSchedule(result, state.freshAtMs)
                 active = selection
-                provisionalPick = state.provisionalPick
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
@@ -788,7 +780,6 @@ constructor(
                         active = selected
                         plannedFrom = a
                         plannedTo = b
-                        provisionalPick = false
                     }
                     previousConnection = null
                 }
@@ -886,7 +877,6 @@ constructor(
         lastRefreshMs = 0L
         liveReader = null
         active = null
-        provisionalPick = false
         plannedFrom = null
         plannedTo = null
         lastRequest = null
@@ -1118,7 +1108,6 @@ constructor(
         cancelNearestBoard()
         frameNextSearch = false
         mapChosen = true
-        provisionalPick = false
         clearPendingExplicitMove()
         routeAutoFitCameraId = null
         routeAutoFitExplorerSession = null
@@ -1724,7 +1713,6 @@ constructor(
         travelOptions = options
         plannedPreferences = routingPreferences()
         lastRequest = request
-        provisionalPick = false
         showResults(Follow.state.value != null)
         if (time != null) refreshCoverage()
         loading = true
@@ -1757,10 +1745,8 @@ constructor(
                 ensureActive()
                 plannedFrom = from ?: result.from
                 setSchedule(result)
-                val waitingForShelters = prefs.lessOutside && !result.hasChoice() && JourneyData.knownShelters == null
-                val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
+                val pick = chosen ?: preferredJourney(result, arriveBy)
                 active = pick
-                provisionalPick = chosen == null && pick != null && waitingForShelters
                 if (pick == null) {
                     planError = "No connections found"
                     refreshCoverage()
@@ -1789,7 +1775,6 @@ constructor(
         val current = plan ?: return
         val request = lastRequest ?: return
         if (cursor.isEmpty() || loading) return
-        provisionalPick = false
         loading = true
         planJob = viewModelScope.launch {
             try {
@@ -1797,12 +1782,12 @@ constructor(
                     client.planJourneys(
                         request.toBuilder().setPage(cursor).build(),
                         settings.prefs.lessOutside,
-                        shown = current.choice.takeIf { current.hasChoice() },
+                        shown = current.choice,
                         context = getApplication(),
                     )
                 ensureActive()
                 val earlier = cursor == current.earlier
-                var merged = mergeJourneyPage(current, next, earlier, active, settings.prefs.lessOutside)
+                var merged = mergeJourneyPage(current, next, earlier, active)
                 if (merged.journeysList.all { j -> current.journeysList.any { it.sameAs(j) } }) {
                     withTimeoutOrNull(1_500) { refreshCoverage()?.join() }
                     ensureActive()
@@ -1830,34 +1815,9 @@ constructor(
 
     fun details(journey: Journey) {
         active = journey
-        provisionalPick = false
         highlightedLeg = null
         push(Panel.Details)
         moveRouteFit()
-    }
-
-    /**
-     * Once the shelter table is read, replaces a provisional automatic pick with the sheltered one, but only while that
-     * same plan, with the preferences it was made with, is still the list on screen.
-     */
-    internal fun adoptShelteredPick() {
-        if (!provisionalPick || loading) return
-        val result = plan ?: return
-        val request = lastRequest ?: return
-        val current = active ?: return
-        provisionalPick = false
-        val better =
-            shelteredReplacement(
-                result,
-                request,
-                current,
-                plannedPreferences,
-                routingPreferences(),
-                onResults = panel == Panel.Results && previousConnection == null,
-            ) ?: return
-        active = better
-        highlightedLeg = null
-        if (!mapChosen) moveRouteFit()
     }
 
     private fun setSchedule(result: PlanResponse, freshAt: Long = System.currentTimeMillis()) {
@@ -1865,14 +1825,15 @@ constructor(
         timetable = result
         plan = result
         liveReader =
-            PlanLive(client::liveTrip) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
+            PlanLive(client::refresh) { trip, options ->
+                refineTransfers(getApplication(), trip, options, client)
+            }
         liveStaleAt = null
     }
 
     /**
      * Only while a result or its details are visible. A request can finish after paging, a back gesture or a different
-     * selection. Never resurrect it. False when no trip at all answered: one that always fails must not slow down the
-     * others.
+     * selection. Never resurrect it. False when nobody answered.
      */
     suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         val selected = active ?: return true
@@ -1891,11 +1852,11 @@ constructor(
             )
         currentCoroutineContext().ensureActive()
         if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return true
-        if (result.count == 0) {
+        if (result.answered == null) {
             liveStaleAt = null
             return true
         }
-        if (result.failed.isEmpty()) {
+        if (result.answered) {
             lastRefreshMs = now
             liveStaleAt = null
         } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
@@ -1914,7 +1875,7 @@ constructor(
         }
         if (result.plan != rows) plan = result.plan
         if (result.selected != selected) active = result.selected
-        return result.failed.size < result.count
+        return result.answered
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {
@@ -2139,23 +2100,3 @@ internal fun IOException.readable() =
         11 -> "Choose a date within the current timetable."
         else -> NOT_REACHED
     }
-
-/**
- * The journey that should replace an automatic pick made before the shelter table was read, or null to keep it: when
- * less outside was off for that plan, the preferences changed since, or the list is no longer on screen.
- */
-internal fun shelteredReplacement(
-    plan: PlanResponse,
-    request: PlanRequest,
-    current: Journey,
-    planned: Pair<PlanOptions, Boolean>?,
-    now: Pair<PlanOptions, Boolean>,
-    onResults: Boolean,
-): Journey? {
-    if (!onResults || planned == null || !planned.second || planned != now || JourneyData.knownShelters == null)
-        return null
-    val maxWalk = if (request.options.hasMaxWalkMin()) request.options.maxWalkMin else 20f
-    return preferredJourney(plan, request.hasTime() && request.arriveBy, true, maxWalk)?.takeUnless {
-        it.sameAs(current)
-    }
-}

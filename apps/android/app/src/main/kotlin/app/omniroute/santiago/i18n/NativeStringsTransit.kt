@@ -201,6 +201,8 @@ or || oder || ou || o
 , then || , dann || , puis || , poi
 arrive || Ankunft || arrivée || arrivo
 # Fares
+2nd class · {1} with Half Fare || 2. Klasse · {1} mit Halbtax || 2e classe · {1} avec demi-tarif || 2a classe · {1} con metà-prezzo
+GA || GA || AG || AG
 Friends Day Pass for Youth (CHF {1} per group, shared equally) || Freunde-Tageskarte für Jugendliche (CHF {1} pro Gruppe, gleichmässig aufgeteilt) || Carte journalière Amis pour jeunes (CHF {1} par groupe, partagé à parts égales) || Carta giornaliera Amici per giovani (CHF {1} per gruppo, divisi in parti uguali)
 # French gaps (web files have de and it)
 Not on its way yet: due to start at || Noch nicht unterwegs: Abfahrt planmässig um || Pas encore en route : départ prévu à || Non ancora in viaggio: partenza prevista alle
@@ -211,6 +213,11 @@ On platform || Auf Gleis || Sur la voie || Sul binario
 places || Orte || lieux || luoghi
 There is time for a flatter way: || Es ist Zeit für einen flacheren Weg: || Il y a le temps d’un chemin plus plat : || C’è tempo per un percorso più piano:
 {1} escalators || {1} Rolltreppen || {1} escalators || {1} scale mobili
+escalator || Rolltreppe || escalator || scala mobile
+down to level {1} || hinunter auf Ebene {1} || descendre au niveau {1} || scendere al livello {1}
+up to level {1} || hinauf auf Ebene {1} || monter au niveau {1} || salire al livello {1}
+down to street level || hinunter auf Strassenniveau || descendre au niveau de la rue || scendere al livello stradale
+up to street level || hinauf auf Strassenniveau || monter au niveau de la rue || salire al livello stradale
 on foot || zu Fuss || à pied || a piedi
 lifts || Lifte || ascenseurs || ascensori
 from || ab || de || da

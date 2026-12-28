@@ -1,30 +1,24 @@
 import Foundation
 import Synchronization
 
-/// Who answers a question where the engine also runs in the app: the app first, the server beside it when that takes long, and each of them where the
-/// other cannot (apps/web/src/engine-rpc.ts in the web app).
+/// Who answers a question where the engine also runs in the app: the app and the server are asked at the same time, and the first good answer counts. The
+/// same as apps/web/src/engine-rpc.ts and EngineSides.kt of the Android app.
 nonisolated final class EngineSides: Sendable {
     let local: LocalEngine
-    private struct State { var downAt = -Double.infinity, slow = 0, restsTill = -Double.infinity, isAlone = false }
+    private struct State { var downAt = -Double.infinity, isAlone = false }
     private let state = Mutex(State())
     private let clock: @Sendable () -> Double
     /// The app answers without the server from now on.
     let aloneBegan: AsyncStream<Void>
     private let tellAlone: AsyncStream<Void>.Continuation
 
-    /// How long the app on its own, and the server while the app could answer instead, are waited for (seconds).
-    private static let waits: [String: (here: Double, server: Double)] = [
-        "Plan": (6, 7), "PlanWalk": (3.5, 3.5), "Reach": (3.5, 3.5), "Departures": (3.5, 3.5), "GetTrip": (3.5, 3.5),
-        "Reverse": (
-            1.4,
-            1.2
-        ), "Search": (0, 1.8),
+    /// After this (seconds) a server that has not answered yet is late: the app may answer by the timetable. (Of a search: somebody is typing.)
+    private static let late = [
+        "Plan": 7, "PlanWalk": 3.5, "Reach": 3.5, "Departures": 3.5, "GetTrip": 3.5, "Refresh": 3.5, "Reverse": 1.2,
+        "Search": 0.7,
     ]
-    /// After this the server is asked as well, and the first answer counts.
-    private static func soon(_ method: String) -> Double {
-        ["Plan": 0.9, "Search": 0.7, "Reverse": 0.3][method] ?? 0.5
-    }
-    static let downS = 30.0, tooSlow = 3, restS = 5 * 60.0
+    /// So long the app is asked first when the server was away or late.
+    static let downS = 30.0
 
     init(_ local: LocalEngine, clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow }) {
         (self.local, self.clock) = (local, clock)
@@ -32,20 +26,20 @@ nonisolated final class EngineSides: Sendable {
     }
 
     private var isDown: Bool { state.withLock { clock() - $0.downAt < Self.downS } }
-    private var rests: Bool { state.withLock { clock() < $0.restsTill } }
     /// The last answer was made in the app without the server: by the timetable, without delays.
     var isAlone: Bool { local.isReady && state.withLock { $0.isAlone } }
     /// The device is online again.
     func wake() {
-        state.withLock { $0.downAt = -.infinity }
+        isThere()
         Task { await local.again(atOnce: true) }
     }
 
-    func prepare(_ request: Data) {
-        if local.isReady, !rests { Task { await local.prepare(request) } }
+    func prepare(_ request: Data, wakes: Bool) {
+        if local.isReady { Task { await local.prepare(request, wakes: wakes) } }
     }
 
-    /// - Parameter isServers: better on the server while it answers (it knows more words, and a trip through several places takes many searches)
+    /// - Parameter isServers: the app is not asked while the server answers (it knows more words, and a trip through several places takes many searches)
+    /// - Parameter isLiveOnly: by the timetable alone is no answer
     /// - Parameter read: the answer out of the message the app has made
     /// - Parameter there: asks the server
     /// - Returns: the answer, and whether it is by the timetable alone, without live data
@@ -54,146 +48,118 @@ nonisolated final class EngineSides: Sendable {
         _ request: Data,
         isServers: Bool,
         vias: Int = 0,
+        isLiveOnly: Bool = false,
         read: @escaping @Sendable (Data) throws -> T,
         there: @escaping @Sendable () async throws -> T
     ) async throws -> (T, isTimetable: Bool) {
-        guard let wait = Self.waits[method] else { return (try await there(), false) }
-        guard local.isReady else {
-            Task { await local.again() }
-            return (try await there(), false)
-        }
-        // (a trip through several places takes the server long, too)
-        let server = method == "Plan" && vias > 0 ? (vias == 1 ? 12 : 22) : wait.server
-        if isDown {
-            if case .answer(let a, let isTimetable) = try await here(
-                method,
-                request,
-                read,
-                isAlone: true,
-                within: wait.here + server
-            ) { return (a, isTimetable) }
-            let a = try await there()
+        guard var late = Self.late[method] else {
+            let answer = try await there()
+            // (one that was only late may be quick again)
             isThere()
-            return (a, false)
+            return (answer, false)
         }
-        let soon = Self.soon(method), asksHere = !isServers && !rests
+        try Task.checkCancellation()
+        // (a trip through several places takes long)
+        if method == "Plan", vias > 0 { late = vias == 1 ? 12 : 22 }
+        if !local.isReady { Task { await local.again() } }
         // Whatever happens is told here, one after the other.
-        let (said, tell) = AsyncStream.makeStream(of: Said<T>.self)
+        let (events, tell) = AsyncStream.makeStream(of: Event<T>.self)
         var tasks: [Task<Void, Never>] = []
         defer { tasks.forEach { $0.cancel() } }
-        func after(_ s: Double, _ what: Said<T>) {
-            tasks.append(Task { if (try? await Within.sleep(s)) != nil { tell.yield(what) } })
-        }
-        // (`isSpare`: the app has no live data, but can answer by the timetable)
-        var isAsked = false, isAtWork = false, isSpare = false, isOnlyServers = false, failure: (any Error)?
+        var isAsked = false, isLate = false, isAtWork = false, hasSaidAll = isLiveOnly
+        var failure: (any Error)?, refusal: KanteError?
         func askServer() {
             isAsked = true
-            tasks
-                .append(Task {
-                    do { tell.yield(.there(.success(try await there()))) } catch { tell.yield(.there(.failure(error))) }
-                })
-            after(server, .tooLate)
-        }
-        func askHere() {
-            isAtWork = true
-            // (as long as the server beside it has, and a little more)
             tasks.append(Task {
-                do { tell.yield(.here(.success(try await self.here(
-                    method,
-                    request,
-                    read,
-                    isAlone: false,
-                    within: soon + server + 1
-                )))) } catch { tell.yield(.here(.failure(error))) }
+                do { tell.yield(.there(try await there())) } catch { tell.yield(.notThere(error)) }
             })
         }
-        if asksHere { askHere() } else { askServer() }
-        // (a search is not waited for as long as the server may take: SearchContent)
-        if asksHere || method == "Search" && !rests { after(soon, .late) }
-        for await s in said {
-            switch s {
-            case .here(.success(.answer(let answer, let isTimetable))):
-                state.withLock { $0.slow = 0 }
+        func askApp(isAlone: Bool) {
+            isAtWork = true
+            // (with live data a little longer than the server has)
+            let s = isAlone ? 60 : late + 1
+            tasks.append(Task { tell.yield(await here(method, request, isAlone: isAlone, within: s, read)) })
+        }
+        let isSecond = local.isReady && isDown && !isLiveOnly, lateS = isSecond ? late / 2 : late
+        tasks.append(Task { if (try? await Within.sleep(lateS)) != nil { tell.yield(.late) } })
+        if !isSecond { askServer() }
+        if isSecond || local.isReady && !isServers { askApp(isAlone: isSecond) }
+        for await event in events {
+            switch event {
+            case .here(let answer, let isTimetable):
+                // (a search has no delays: a server that is only slow with it is there)
+                note(isAlone: isTimetable && (method != "Search" || isDown))
                 return (answer, isTimetable)
-            case .here(.failure(let refusal)):
-                state.withLock { $0.slow = 0 }
-                throw refusal
-            case .here(.success(let other)):
-                isAtWork = false
-                if case .noLive = other { isSpare = true }
-                if case .servers = other { isOnlyServers = true }
-                if !isAsked { askServer() }
-            case .late:
-                if isAsked { if isServers, failure == nil { askHere() } } else { askServer() }
-            case .there(.success(let answer)):
+            case .there(let answer):
                 isThere()
-                if isAtWork, asksHere {
-                    state.withLock {
-                        $0.slow += 1
-                        if $0.slow >= Self.tooSlow { ($0.slow, $0.restsTill) = (0, clock() + Self.restS) }
-                    }
-                }
+                note(isAlone: false)
                 return (answer, false)
-            case .there(.failure(let e)):
-                if e is CancellationError { throw e }
-                if failure == nil { failure = e }
-            case .tooLate:
-                // While the app could answer instead, the server is not waited for as long.
-                if failure == nil, isAtWork || isSpare || !asksHere { failure = KanteError(
-                    reason: .down,
-                    message: "It took too long"
-                ) }
+            case .notHere(let isAll, let why):
+                isAtWork = false
+                hasSaidAll = hasSaidAll || isAll
+                refusal = why ?? refusal
+            case .notThere(let why):
+                // (that nobody waits any more has ended this already)
+                failure = why is CancellationError ? KanteError(reason: .down) : why
+                if !Self.saysNo(why), !Self.isBusy(why) { isAway() }
+            case .late: isLate = true
             }
-            // (that the server says no is not the end while the app may still answer)
-            guard let e = failure, !isAtWork else { continue }
-            guard (e as? KanteError)?.reason == .down else { throw e }
-            state.withLock { $0.downAt = clock() }
-            tasks.forEach { $0.cancel() }
-            // (asked again it would say the same)
-            if isOnlyServers { throw e }
-            if case .answer(let a, let isTimetable) = try await here(method, request, read, isAlone: true, within: 60) {
-                return (
-                    a,
-                    isTimetable
-                )
+            if !isAsked, isLate || !isAtWork {
+                askServer()
+                continue
             }
-            throw e
+            if isAtWork { continue }
+            if let failure, Self.saysNo(failure) { throw failure }
+            guard failure != nil || isLate else { continue }
+            // The server is away or late: the app answers by the timetable, beside it.
+            if local.isReady, !hasSaidAll {
+                if !isServers, !(failure.map(Self.isBusy) ?? false) { isAway() }
+                askApp(isAlone: true)
+            } else if let failure { throw refusal ?? failure }
         }
         throw CancellationError()
     }
-    /// What the app says to a question.
-    private enum Here<T: Sendable>: Sendable { case answer(T, isTimetable: Bool), none, noLive, servers }
-    private enum Said<T: Sendable>: Sendable { case here(Result<Here<T>, any Error>), there(Result<T, any Error>), late,
-                                                    tooLate
-    }
-    private func isThere() {
-        state.withLock { ($0.downAt, $0.isAlone) = (-.infinity, false) }
+
+    private enum Event<T: Sendable>: Sendable {
+        case here(T, isTimetable: Bool)
+        /// `isAll`: nor will it have one when it is asked again.
+        case notHere(isAll: Bool, KanteError? = nil)
+        case there(T), notThere(any Error), late
     }
 
     private func here<T: Sendable>(
         _ method: String,
         _ request: Data,
-        _ read: @Sendable (Data) throws -> T,
         isAlone: Bool,
-        within s: Double
-    ) async throws -> Here<T> {
+        within s: Double,
+        _ read: @Sendable (Data) throws -> T
+    ) async -> Event<T> {
         // (nobody waits for it any more: it does not go on either)
         let work = Task { [local] in await local.ask(method, request, alone: isAlone) }
         let answer = await Within.seconds(s) { await work.value }
         if answer == nil { work.cancel() }
-        try Task.checkCancellation()
         switch answer {
-        case nil, .some(.none): return .none
-        case .noLive: return .noLive
-        case .servers: return .servers
-        // (a ride or a stop that came with the server's newest live data, perhaps)
-        case .refused(KanteError.notFound, _) where !isAlone: return .none
-        case .refused(let code, let said): throw KanteError.status(code, message: said)
-        case .done(let d, let isLive):
-            guard let a = try? read(d) else { return .none }
-            note(isAlone: !isLive)
-            return .answer(a, isTimetable: !isLive)
+        case nil, .some(.none): return .notHere(isAll: isAlone)
+        case .servers: return .notHere(isAll: true)
+        case .refused(let code, let said): return .notHere(isAll: true, .status(code, message: said))
+        case .done(let data, let isLive):
+            guard let a = try? read(data) else { return .notHere(isAll: true) }
+            return .here(a, isTimetable: !isLive)
         }
+    }
+
+    private static func saysNo(_ e: any Error) -> Bool {
+        (e as? KanteError).map { $0.reason != .down } ?? false
+    }
+    /// The server is there, but has been asked too much: this question the app answers, the next one it is asked again.
+    private static func isBusy(_ e: any Error) -> Bool {
+        (e as? KanteError)?.code == KanteError.resourceExhausted
+    }
+    private func isThere() {
+        state.withLock { $0.downAt = -.infinity }
+    }
+    private func isAway() {
+        state.withLock { $0.downAt = clock() }
     }
     private func note(isAlone: Bool) {
         let began = state.withLock { s in

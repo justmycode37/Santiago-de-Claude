@@ -20,7 +20,7 @@ final class JourneyStoreTests: XCTestCase {
         var walks: Int { lock.withLock { _walks } }
         var trips: [String] { lock.withLock { _trips } }
         var meta: Kante_V1_Meta? = .with {
-            $0.features = ["via", "via_place"]; $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12"
+            $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12"
         }
         var plan: (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse = { _ in .init() }
         var trip: (Kante_V1_TripRequest) throws -> Kante_V1_Trip = { _ in throw KanteError(reason: .down) }
@@ -38,7 +38,7 @@ final class JourneyStoreTests: XCTestCase {
             JourneyEngine(known: { self.meta }, ready: { self.meta },
                           plan: { r in
                               self.lock.withLock { self._plans.append(r) }
-                              let answer = Result { try self.plan(r) }
+                              let answer = Result { Fx.chosen(try self.plan(r), for: r) }
                               await self.gate?.wait()
                               return try answer.get()
                           },
@@ -108,7 +108,6 @@ final class JourneyStoreTests: XCTestCase {
         let engine = engine!
         return JourneyStore(
             app: app,
-            shelter: .empty,
             engine: engine.engine,
             stations: StationWalks(load: stations),
             defaults: defaults,
@@ -534,7 +533,7 @@ final class JourneyStoreTests: XCTestCase {
         try await trainLeaves(from: "3")
         let three = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)
-        XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
+        XCTAssertGreaterThan(GuidanceMath.distance(one, three), 10, "the way to platform 3")
     }
 
     /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.
@@ -1332,7 +1331,6 @@ final class JourneyStoreTests: XCTestCase {
         """
         return JourneyStore(
             app: app,
-            shelter: .empty,
             engine: answers.engine,
             stations: StationWalks { _ in throw KanteError(reason: .off) },
             defaults: defaults,
@@ -1349,6 +1347,7 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The page is closed before the price has come: it is there when the page is opened again.
     func testAFareComesAlsoAfterAQuickLook() async throws {
+        try XCTSkipUnless(Rules.isThere)
         let gate = Gate()
         store = pricedStore {
             await gate.wait()
@@ -1367,6 +1366,7 @@ final class JourneyStoreTests: XCTestCase {
 
     /// A journey opened in a tunnel: the price comes once the network is back, also where the first call only fails by then.
     func testAFareComesOnceTheNetworkIsBack() async throws {
+        try XCTSkipUnless(Rules.isThere)
         let gate = Gate(), answers = engine!
         store = pricedStore {
             if answers.isOnline { return }
@@ -1391,29 +1391,16 @@ final class JourneyStoreTests: XCTestCase {
 
     // MARK: The via
 
-    func testAViaTheEngineDoesNotTakeOrThatIsTooClose() async {
+    func testAViaThatIsTooClose() async {
         store.via = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)
-        engine.meta?.features = ["via"]
-        answer(Fx.direct("a", dep: 10))
-        await plan()
-        XCTAssertEqual(store.notice?.text, "Via stops aren't available right now")
-        XCTAssertEqual(engine.plans.last?.via.count, 0)
-        XCTAssertNil(store.timeline?.via)
-        engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 10)]; $0.later = "p" } }
-        await plan()
-        answer(Fx.direct("b", dep: 40))
-        await store.loadMore(earlier: false)
-        XCTAssertNotNil(store.timelines["b"])
-        XCTAssertNil(store.timelines["b"]?.via, "a page of journeys that never went by it")
-        engine.meta?.features = ["via", "via_place"]
-        let js = [Fx.direct("a", dep: 10)]
+        let first = [Fx.direct("a", dep: 10)], next = [Fx.direct("b", dep: 40)]
         engine.plan = { r in
             if !r.via.isEmpty { throw KanteError(
                 reason: .refused,
                 code: 3,
                 message: "a via station or place is an end of the journey"
             ) }
-            return .with { $0.journeys = js }
+            return .with { $0.journeys = r.page.isEmpty ? first : next; $0.later = "p" }
         }
         await plan()
         XCTAssertEqual(
@@ -1421,6 +1408,9 @@ final class JourneyStoreTests: XCTestCase {
             "Pin is too close to the start or destination to route through it. Planned without it this time."
         )
         XCTAssertNil(store.timeline?.via)
+        await store.loadMore(earlier: false)
+        XCTAssertNotNil(store.timelines["b"])
+        XCTAssertNil(store.timelines["b"]?.via, "a page of journeys that never went by it")
     }
 
     /// The bodies of the rows on the trip's card, and the list in its options.
@@ -1435,7 +1425,6 @@ final class JourneyStoreTests: XCTestCase {
         func now() -> [String] {
             store.vias.map { "\($0.place.title) \($0.stayS / 60)" }
         }
-        engine.meta?.features = ["via", "via_place"]
         for (i, name) in ["A", "B", "C", "D"].enumerated() { store.vias.put(
             end(name, 47 + Double(i) / 100),
             at: store.vias.count
@@ -1463,7 +1452,6 @@ final class JourneyStoreTests: XCTestCase {
 
     /// With several none is left out: which one would it be?
     func testSeveralViasAreRefusedWithTheReason() async {
-        engine.meta?.features = ["via", "via_place"]
         store.via = .chain([("A", 47.0), ("B", 47.1)].map { JourneyVia(
             place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: 7.5),
             stayS: 0
@@ -1685,7 +1673,7 @@ final class JourneyStoreTests: XCTestCase {
         let b = Fx.direct("b", dep: 40), s = link(b)
         answer(Fx.direct("a", dep: 10), b)
         engine.share = { s.record }
-        let opened = await store.open(link: URL(string: "https://kante.omniroute.app/s/Ab3dE6fG9h")!)
+        let opened = await store.open(link: URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!)
         await store.settled()
         XCTAssertTrue(opened)
         XCTAssertEqual(store.selected?.id, "b")
@@ -1702,7 +1690,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(long)
         XCTAssertTrue(store.isSharedMissing)
         let again = await store.shareShared()
-        XCTAssertEqual(again?.url.absoluteString, "https://kante.omniroute.app/s/Ab3dE6fG9h")
+        XCTAssertEqual(again?.url.absoluteString, "\(OwnServer.address)/s/Ab3dE6fG9h")
         XCTAssertEqual(again?.text.hasPrefix("Home to Work: "), true)
         XCTAssertEqual(app.path, [.journeys])
         let none = await store.open(link: URL(string: "https://example.org/")!)
@@ -1714,7 +1702,7 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10), b)
         await plan()
         engine.share = { s.record }
-        let slow = Gate(), url = URL(string: "https://kante.omniroute.app/s/Ab3dE6fG9h")!
+        let slow = Gate(), url = URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!
         engine.gate = slow
         var asked = engine.plans.count
         var opening = Task { await store.open(link: url) }
@@ -1785,7 +1773,7 @@ final class JourneyStoreTests: XCTestCase {
             (KanteError(reason: .off), SharedJourney.Message.off)
         ] {
             engine.share = { throw error }
-            await store.open(link: URL(string: "https://kante.omniroute.app/s/Ab3dE6fG9h")!)
+            await store.open(link: URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!)
             XCTAssertEqual(store.notice?.text, text)
             XCTAssertEqual(store.phase, .idle)
         }
@@ -2464,7 +2452,7 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10))
         await plan()
         let link = await store.share(store.selected!)
-        XCTAssertEqual(link?.url.absoluteString, "https://kante.omniroute.app/s/Ab3dE6fG9h")
+        XCTAssertEqual(link?.url.absoluteString, "\(OwnServer.address)/s/Ab3dE6fG9h")
         XCTAssertEqual(link?.text.hasPrefix("Home to Work: 12:07 – 13:06 · IC 8"), true, link?.text ?? "")
     }
 

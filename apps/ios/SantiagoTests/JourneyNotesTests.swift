@@ -26,35 +26,44 @@ final class JourneyNotesTests: XCTestCase {
         if own > 0, var w = j.parts[1].walk { w.durationS += Int32(own); j.setWalk(w, part: 1) }
         return j
     }
+    /// What its row warns of. With the station's own way as long as the walk of its step.
+    private func spares(_ j: Journey, extraMin: Int = 0) -> [Spare] {
+        var t = JourneyTimeline(j, destination: "Home", extraMin: extraMin)
+        if let w = j.parts[1].walk { t.steps[1].walkS = Double(w.durationS) }
+        return t.rowSpares(now: 0)
+    }
+    private func notes(_ j: Journey, extraMin: Int = 0) -> JourneyNotes.RowNotes {
+        JourneyNotes.rowNotes(j, spares: spares(j, extraMin: extraMin))
+    }
 
     func testTheTimeToSpareIsTheGapLessTheWalk() {
-        XCTAssertEqual(JourneyNotes.changeSpares(change(walkS: 60, spare: 240)).map(\.seconds), [240])
-        XCTAssertEqual(JourneyNotes.changeSpares(change(walkS: 60, spare: 240)).first?.level, .ok)
-        XCTAssertEqual(JourneyNotes.changeSpares(change(spare: 90)).first?.level, .tight)
+        XCTAssertEqual(spares(change(walkS: 60, spare: 240)).map(\.seconds), [240])
+        XCTAssertEqual(spares(change(walkS: 60, spare: 240)).first?.level, .ok)
+        XCTAssertEqual(spares(change(spare: 90)).first?.level, .tight)
         XCTAssertEqual(
-            JourneyNotes.changeSpares(change(walkS: 180, spare: -59, late: 59)).first?.level,
+            spares(change(walkS: 180, spare: -59, late: 59)).first?.level,
             .tight,
             "some seconds less than the engine's own walk"
         )
         XCTAssertEqual(
-            JourneyNotes.changeSpares(change(walkS: 180, spare: -60, late: 60)).first?.level,
+            spares(change(walkS: 180, spare: -60, late: 60)).first?.level,
             .missed,
             "a minute less"
         )
-        XCTAssertEqual(JourneyNotes.changeSpares(change(walkS: 45, spare: -44)).first?.level, .tight)
+        XCTAssertEqual(spares(change(walkS: 45, spare: -44)).first?.level, .tight)
         XCTAssertEqual(
-            JourneyNotes.changeSpares(change(walkS: 45, spare: -45)).first?.level,
+            spares(change(walkS: 45, spare: -45)).first?.level,
             .missed,
             "no time at all, however short the walk"
         )
-        XCTAssertEqual(JourneyNotes.changeSpares(change(spare: 119)).first?.level, .tight)
-        XCTAssertEqual(JourneyNotes.changeSpares(change(spare: 120)).first?.level, .ok)
+        XCTAssertEqual(spares(change(spare: 119)).first?.level, .tight)
+        XCTAssertEqual(spares(change(spare: 120)).first?.level, .ok)
     }
 
     /// Zürich HB 41/42 to 14: 180 s, the engine's walk 180 s, the station's own way 191 s.
     func testAChangeThatOnlyOurOwnWalkIsTooLongForIsTight() {
-        func level(late: Int? = nil, planned: String? = nil) -> [ChangeSpare] {
-            JourneyNotes.changeSpares(change(
+        func level(late: Int? = nil, planned: String? = nil) -> [Spare] {
+            spares(change(
                 walkS: 180,
                 spare: -11 - (late ?? 0),
                 late: late,
@@ -62,10 +71,12 @@ final class JourneyNotesTests: XCTestCase {
                 planned: planned
             ))
         }
-        XCTAssertEqual(level(), [ChangeSpare(seconds: -11, level: .tight, short: false)], "nothing heard")
+        XCTAssertEqual(level().map(\.seconds), [-11])
+        XCTAssertEqual(level().first?.level, .tight, "nothing heard")
         XCTAssertEqual(level(late: 0).first?.level, .tight, "on time")
         XCTAssertEqual(level(late: 59).first?.level, .tight, "some seconds late")
-        XCTAssertEqual(level(late: 60), [ChangeSpare(seconds: -71, level: .missed, short: false)], "a minute late")
+        XCTAssertEqual(level(late: 60).map(\.seconds), [-71])
+        XCTAssertEqual(level(late: 60).first?.level, .missed, "a minute late")
         XCTAssertEqual(level(planned: "9").first?.level, .missed, "another platform")
         XCTAssertEqual(level(planned: "5A-C").first?.level, .tight, "another sector of the same one")
         XCTAssertEqual(change(walkS: 180, spare: -11, own: 11).engineWalkS(before: 1), 180)
@@ -73,9 +84,9 @@ final class JourneyNotesTests: XCTestCase {
     }
 
     func testAChangeWithLessThanTheExtraChangeTimeIsShort() {
-        XCTAssertFalse(JourneyNotes.changeSpares(change(spare: 300), extraMin: 3).first!.short)
-        XCTAssertTrue(JourneyNotes.changeSpares(change(spare: 150), extraMin: 3).first!.short)
-        XCTAssertFalse(JourneyNotes.changeSpares(change(spare: 150), extraMin: 0).first!.short)
+        XCTAssertFalse(spares(change(spare: 300), extraMin: 3).first!.short)
+        XCTAssertTrue(spares(change(spare: 150), extraMin: 3).first!.short)
+        XCTAssertFalse(spares(change(spare: 150), extraMin: 0).first!.short)
     }
 
     func testTheSpareAtAWalkOfTheJourney() {
@@ -112,25 +123,25 @@ final class JourneyNotesTests: XCTestCase {
     }
 
     func testTheRowFlagsTheTightestChange() {
-        XCTAssertNil(JourneyNotes.rowNotes(change(spare: 400)).flag)
-        XCTAssertEqual(JourneyNotes.rowNotes(change(spare: 60)).flag, .tight)
-        XCTAssertEqual(JourneyNotes.rowNotes(change(walkS: 180, spare: -70, late: 70)).flag, .missed)
-        XCTAssertEqual(JourneyNotes.rowNotes(change(spare: -10, own: 10)).flag, .tight, "only our own walk is too long")
+        XCTAssertNil(notes(change(spare: 400)).flag)
+        XCTAssertEqual(notes(change(spare: 60)).flag, .tight)
+        XCTAssertEqual(notes(change(walkS: 180, spare: -70, late: 70)).flag, .missed)
+        XCTAssertEqual(notes(change(spare: -10, own: 10)).flag, .tight, "only our own walk is too long")
         let both = [
-            ChangeSpare(seconds: -200, level: .tight, short: false),
-            ChangeSpare(seconds: -10, level: .missed, short: false)
+            Spare(-200, estimated: false, extraMin: 0, isAsPlanned: true),
+            Spare(-10, estimated: false, extraMin: 0)
         ]
         XCTAssertEqual(
-            JourneyNotes.rowNotes(change(spare: 400), shown: both).flag,
+            JourneyNotes.rowNotes(change(spare: 400), spares: both).flag,
             .missed,
             "the worst, not the shortest"
         )
         XCTAssertEqual(
-            JourneyNotes.rowNotes(change(spare: 150), extraMin: 3).flag,
+            notes(change(spare: 150), extraMin: 3).flag,
             .tight,
             "less than the extra change time"
         )
-        XCTAssertNil(JourneyNotes.rowNotes(Journey(Fx.direct("d", dep: 10))).flag, "no change, no flag")
+        XCTAssertNil(JourneyNotes.rowNotes(change(spare: 400), spares: []).flag, "no change, no flag")
     }
 
     func testTheRowShowsTheMostSeriousAlertItDoesNotSayOtherwise() {
@@ -140,15 +151,15 @@ final class JourneyNotesTests: XCTestCase {
         let severe = Fx.alert(.delay, .severe, text: "severe")
         let longWalk = Fx.alert(.longWalk, .warning, leg: 0)
         let j = change(spare: 400, extra: [tight, info, warn, severe, longWalk])
-        XCTAssertEqual(JourneyNotes.rowNotes(j).alert?.text, "severe")
-        XCTAssertEqual(JourneyNotes.rowNotes(change(spare: 400, extra: [tight, info, longWalk])).alert, nil,
+        XCTAssertEqual(notes(j).alert?.text, "severe")
+        XCTAssertEqual(notes(change(spare: 400, extra: [tight, info, longWalk])).alert, nil,
                        "a tight change, info and a long walk are said otherwise")
         // the first ride's changed platform is the row's platform
         let first = change(spare: 400, extra: [Fx.alert(.platformChange, .warning, leg: 0)])
-        XCTAssertNil(JourneyNotes.rowNotes(first).alert)
+        XCTAssertNil(notes(first).alert)
         // …but a later ride's is not
         let later = change(spare: 400, extra: [Fx.alert(.platformChange, .warning, leg: 2)])
-        XCTAssertEqual(JourneyNotes.rowNotes(later).alert?.kind, .platformChange)
+        XCTAssertEqual(notes(later).alert?.kind, .platformChange)
     }
 
     func testTheSheetShowsWhatNoStepSaysByItself() {

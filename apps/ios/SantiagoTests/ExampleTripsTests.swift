@@ -3,8 +3,8 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What this app shows of the example trips that the website and the Android app must show the same way. The app asks its own question, chooses with its own code and
-/// says it in its own words; the engine's answers are the stored ones. What to do when it fails: shared/example-trips/README.md.
+/// What this app shows of the example trips that the website and the Android app must show the same way. The app asks its own question and says
+/// the answer in its own words; the engine's answers are the stored ones. What to do when it fails: shared/example-trips/README.md.
 final class ExampleTripsTests: XCTestCase {
     private static let folder = "shared/example-trips/", app = "ios"
 
@@ -69,12 +69,12 @@ final class ExampleTripsTests: XCTestCase {
             struct Later: Decodable { let now: String }
             struct Difference: Decodable { let app: String, at: String, shows: Plain }
             let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?, settings: Settings?,
-                later: Later?, engine: String?, open: Plain?
+                later: Later?, open: Plain?
             let shows: Plain, differs: [Difference]?, own: [String: [String: Plain]]?
         }
         struct Refusal: Decodable { let code: Int, message: String }
         let name: String, file: File, asked: [Kante_V1_PlanRequest], answers: [Kante_V1_PlanResponse],
-            news: [Kante_V1_Trip], refused: Refusal?
+            news: [Kante_V1_Trip], fresh: Kante_V1_RefreshResponse?, refused: Refusal?
 
         init(_ name: String) throws {
             self.name = name
@@ -88,9 +88,11 @@ final class ExampleTripsTests: XCTestCase {
             asked = try all("question") { try Kante_V1_PlanRequest(serializedBytes: $0) }
             answers = try all("answer") { try Kante_V1_PlanResponse(serializedBytes: $0) }
             news = try all("news") { try Kante_V1_Trip(serializedBytes: $0) }
+            fresh = try all("fresh") { try Kante_V1_RefreshResponse(serializedBytes: $0) }.first
             refused = try? RepoFiles.json(path + "refused.json")
             guard !asked.isEmpty, refused != nil ? answers.isEmpty : answers.count == asked.count,
-                  (file.later != nil) == !news.isEmpty else { throw Wrong("its files are not all there") }
+                  (file.later != nil) == !news.isEmpty,
+                  (file.later != nil) == (fresh != nil) else { throw Wrong("its files are not all there") }
         }
 
         static func time(_ s: String) throws -> Date {
@@ -155,7 +157,7 @@ final class ExampleTripsTests: XCTestCase {
                 message: "engine: \(refused.message)"
             ) }
             return answers[n]
-        }, shelter: .bundled, chooses: f.engine != "old")
+        })
         guard let found = try await planner.journeys(request, lessOutside: settings.lessOutside)
         else { return .map(["trips": .text("none")]) }
 
@@ -168,22 +170,21 @@ final class ExampleTripsTests: XCTestCase {
                 extraMin: settings.extraChangeMin
             )
         }
-        var list = found.list.map(steps), walk = found.walk.map(steps)
+        var list = found.list.map(steps)
+        let walk = found.walk.map(steps)
         if let later = f.later {
             now = try Example.time(later.now)
-            func heard(_ t: JourneyTimeline) -> JourneyTimeline {
-                var t = t
+            // What the engine says of them is stored in the order of its answers, its trains are the news.
+            let order = x.answers.flatMap(\.journeys).map(\.id)
+            for i in list.indices {
                 // (only what the app asks for by itself: `JourneyStore.poll`)
-                let answers = t.toAsk(now: now.timeIntervalSince1970)
-                    .compactMap { ask in x.news.first { $0.tripID == ask.trip && $0.serviceDate == ask.date }.map { (
-                        ask,
-                        Optional($0)
-                    ) } }
-                t.take(answers, at: now)
-                return t
+                guard let q = list[i].question(now: now.timeIntervalSince1970) else { continue }
+                guard var answer = x.fresh, answer.said.count == order.count,
+                      let n = order.firstIndex(of: list[i].journey.id)
+                else { throw Wrong("nothing is stored of \(list[i].journey.id) after the news") }
+                (answer.trips, answer.said) = (x.news, [answer.said[n]])
+                list[i].take(answer, to: q, at: now)
             }
-            list = list.map(heard)
-            walk = walk.map(heard)
         }
         var c = SheetContext(now: now.timeIntervalSince1970)
         (c.stepFree, c.lessOutside, c.maxWalkMin, c.origin) = (
@@ -192,7 +193,6 @@ final class ExampleTripsTests: XCTestCase {
             settings.maxWalkMin,
             from.title
         )
-        c.shelter = .bundled
 
         let isWalk = found.best.id == found.walk?.id,
             best = found.list.firstIndex { $0.id == found.best.id }.map { $0 + 1 }

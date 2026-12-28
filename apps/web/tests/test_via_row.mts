@@ -4,7 +4,7 @@
 import { create } from '@bufbuild/protobuf';
 import { ChangeStopSchema, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
-import { SRC_URL, deepEq, eq, finish, group, loadMod, nothing, test, testAsync } from './test-util.mts';
+import { SRC_URL, chosen, deepEq, eq, finish, group, loadMod, nothing, test, testAsync } from './test-util.mts';
 import { setupTranslateDom, type FEl } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
 
@@ -80,10 +80,9 @@ const { journeyEl } = installSheetMocks(body, el, {
     KANTE: {
       base: '',
       available: () => true,
-      has: () => true,
       uicOf: () => null,
       failure: () => null,
-      plan: async () => planned,
+      plan: async () => chosen(planned),
       walk: () => new Promise(nothing),
     },
   },

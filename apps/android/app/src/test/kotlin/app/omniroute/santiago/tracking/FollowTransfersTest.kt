@@ -164,7 +164,7 @@ class FollowTransfersTest {
         val unavailable = StationTransfers(emptyMap(), StreetRequests(true) { error("offline") }) { null }
         val result = unavailable.refine(original, opts, allowInsert = false, firstLeg = 0)
         val safe = FollowTransfers.hideMoved(original, 0, opts)
-        assertEquals(safe, result)
+        assertEquals(safe, result.toBuilder().clearHeld().build())
         assertTrue(FollowTransfers.canApply(safe, result, 0, emptySet()))
     }
 

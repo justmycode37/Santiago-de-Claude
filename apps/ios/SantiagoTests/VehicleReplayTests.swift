@@ -6,6 +6,10 @@ import XCTest
 /// The web app's AR scenarios (crossings, late reads, stale boards, twins, memory …), recorded from apps/web/src/artrack.ts by
 /// scripts/ar-replay-fixture.mjs: the Swift tracker gives the same labels and banner after every step.
 final class VehicleReplayTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private struct Run: Decodable { let ride: Ride; let steps: [Step] }
     private struct Ride: Decodable {
         let line: String, destination: String, mode: String?, tripId: String?, serviceDate: String?, quayId: String?,
@@ -74,7 +78,7 @@ final class VehicleReplayTests: XCTestCase {
     }
 
     func testAnswersAsTheWebDoes() throws {
-        let runs: [Run] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ar-replays.json")
+        let runs: [Run] = try RepoFiles.json("shared/ar-cases/vehicle-replays.json")
         XCTAssertGreaterThan(runs.count, 40)
         for (r, run) in runs.enumerated() {
             let s = VehicleSession(ride: run.ride.ride)
