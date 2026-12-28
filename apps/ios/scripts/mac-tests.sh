@@ -16,18 +16,21 @@ set -uo pipefail
 home=$HOME/santiago-tests
 repo=https://github.com/justmycode37/Santiago-de-Claude.git
 over='^(PASSED|FAILED|STOPPED)'
+there=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15)
 
 on_mac() { # the same script there: it is sent along, so that every computer uses its own version of the asking
-  if [ "$(uname)" = Darwin ]; then bash "$home/mac-tests.sh" "$@"; else ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 "$mac" "bash santiago-tests/mac-tests.sh $*" </dev/null; fi
+  if [ "$(uname)" = Darwin ]; then bash "$home/mac-tests.sh" "$@"; else "${there[@]}" "$mac" "bash santiago-tests/mac-tests.sh $*" </dev/null; fi
 }
 send() {
   local put='mkdir -p ~/santiago-tests/queue ~/santiago-tests/results ~/santiago-tests/logs && cat >~/santiago-tests/new.$$ && mv ~/santiago-tests/new.$$ ~/santiago-tests/mac-tests.sh'
-  if [ "$(uname)" = Darwin ]; then bash -c "$put" <"$0"; else tr -d '\r' <"$0" | ssh -o BatchMode=yes -o ConnectTimeout=20 "$mac" "$put"; fi
+  if [ "$(uname)" = Darwin ]; then bash -c "$put" <"$0"; else tr -d '\r' <"$0" | "${there[@]}" "$mac" "$put"; fi
 }
 
 # ---- on the Mac
 
-ticket_of() { ls "$home/queue" | grep -E "^[0-9]+\+${1//\//+}\$" | head -1; } # the place in the line of branch $1
+# The line: files <time>+<branch, / as +> that hold the commit. Only --ask and --done change it, one at a time, under the lock `line`.
+ticket_of() { ls "$home/queue" | branch="${1//\//+}" awk '{ b = $0; sub(/^[0-9]+\+/, "", b) } b == ENVIRON["branch"] { print; exit }'; }
+with_commit() { grep -lxF "$1" "$home/queue"/* 2>/dev/null | head -1 | xargs basename 2>/dev/null; } # the place in the line of commit $1
 line() { ls "$home/queue" | sort -t+ -k1,1n | awk -F+ '$2 == "main" && NF == 2 { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }'; }
 work() { # starts the one that works through the line, unless it is there
   [ -n "$(ls "$home/queue")" ] || return 0
@@ -48,7 +51,9 @@ step() {
     sleep 10
     new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null)
     if [ "$new" != "$seen" ]; then seen=$new since=$SECONDS; fi
-    big=$(top -l 1 -o mem -n 6 -stats mem,command | grep -E '^[0-9]+G' | grep -E 'xctest|swift|Santiago|xcodebuild|clang|SWB|node' | awk '$1 + 0 >= 6 { print $1, $2 }' | head -1)
+    # (of this step's own programs, and of the app in the simulator, which is nobody's child)
+    big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(ps -axo pid=,pgid= | awk -v g=$pid '$2 == g { print $1 }' | tr '\n' ' ')" awk '
+      ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && (index(ENVIRON["own"], " " $1 " ") || $3 ~ /^Santiago/) { print $2, $3; exit }')
     if [ $((SECONDS - since)) -ge 600 ]; then
       why="it wrote nothing for 10 minutes"
     elif [ -n "$big" ]; then
@@ -83,11 +88,8 @@ room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 test_one() { # the commit $sha of $branch: writes $result, whose last line is the outcome
   local bad=0 s behind
   say "$branch ${sha:0:9}, $(room) GB free"
-  [ -d "$code/.git" ] || git clone -q --no-checkout --filter=blob:none "$repo" "$code" || {
-    echo "STOPPED: GitHub cannot be reached" >>"$result"; return
-  }
-  git -C "$code" fetch -q origin main "$sha" && git -C "$code" checkout -qf --detach "$sha" && git -C "$code" clean -ffdxq || {
-    echo "STOPPED: this commit cannot be fetched from GitHub" >>"$result"; return
+  step 20 fetch bash "$home/mac-tests.sh" --fetch "$sha" && [ "$(git -C "$code" rev-parse HEAD)" = "$sha" ] || {
+    echo "STOPPED: this commit could not be fetched from GitHub: ${why:-$(tail -1 "$logs/fetch.log")}" >>"$result"; return
   }
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
@@ -115,21 +117,29 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
 
 case "${1:-}" in
   --ask) # <branch> <commit>
-    ticket=$(ticket_of "$2")
     result="$home/results/$3"
-    if grep -q '^PASSED' "$result" 2>/dev/null; then exit; fi
-    [ -n "$ticket" ] && [ "$(cat "$home/queue/$ticket")" = "$3" ] || {
-      rm -f "$result"
-      echo "$3" >"$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
-    }
-    work
+    if grep -q '^PASSED' "$result" 2>/dev/null || [ -n "$(with_commit "$3")" ]; then exit 0; fi
+    ticket=$(ticket_of "$2")
+    rm -f "$result"
+    echo "$3" >"$home/ticket" && mv "$home/ticket" "$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
+    exit
+    ;;
+  --done) # <ticket> <commit>: unless a newer commit took the place meanwhile
+    [ "$(cat "$home/queue/$2" 2>/dev/null)" != "$3" ] || rm -f "$home/queue/$2"
+    exit
+    ;;
+  --fetch) # <commit>
+    export GIT_TERMINAL_PROMPT=0
+    cd "$home" || exit
+    [ -d code/.git ] || git clone -q --no-checkout --filter=blob:none "$repo" code || exit
+    cd code && rm -f .git/index.lock && git fetch -q origin main "$2" && git checkout -qf --detach "$2" && git clean -ffdxq
     exit
     ;;
   --show) # <branch> <commit> <lines already shown>
     work
     if [ -e "$home/results/$3" ]; then tail -n +$(($4 + 1)) "$home/results/$3"; else
-      ticket=$(ticket_of "$2")
-      if [ -n "$ticket" ] && [ "$(cat "$home/queue/$ticket")" = "$3" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of $2 took its place"; fi
+      ticket=$(with_commit "$3")
+      if [ -n "$ticket" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of the branch took its place"; fi
     fi
     exit
     ;;
@@ -151,14 +161,16 @@ case "${1:-}" in
     while ticket=$(line | head -1) && [ -n "$ticket" ]; do
       sha=$(cat "$home/queue/$ticket") branch=$(echo "${ticket#*+}" | tr + /)
       result="$home/results/$sha" logs="$home/logs/$sha"
-      if [ -s "$result" ]; then # (it was being tested when the Mac went down)
+      if [ ${#sha} != 40 ] || grep -qE "$over" "$result" 2>/dev/null; then
+        : # (the Mac went down between its end and this)
+      elif [ -s "$result" ]; then # (it was being tested when the Mac went down)
         echo "STOPPED: the Mac was switched off or restarted during the tests" >>"$result"
       else
         rm -rf "$logs"
         mkdir -p "$logs"
         test_one
       fi
-      [ "$(cat "$home/queue/$ticket" 2>/dev/null)" != "$sha" ] || rm -f "$home/queue/$ticket"
+      lockf -k "$home/line" bash "$home/mac-tests.sh" --done "$ticket" "$sha"
       ls -t "$home/logs" | tail -n +11 | while read -r old; do rm -rf "${home:?}/logs/$old"; done
     done
     exit
@@ -179,13 +191,17 @@ send || {
 }
 branch=${1:-$(git rev-parse --abbrev-ref HEAD)}
 sha=$(git ls-remote "$repo" "refs/heads/$branch" | cut -f1)
+case "$branch" in *[!A-Za-z0-9._/-]*)
+  echo "a branch with such a name cannot be tested: $branch" >&2; exit 2
+  ;;
+esac
 [ -n "$sha" ] || {
   echo "GitHub has no branch $branch: push it first" >&2; exit 2
 }
 [ $# -gt 0 ] || [ "$sha" = "$(git rev-parse HEAD)" ] || {
   echo "the last commit of $branch is not pushed" >&2; exit 2
 }
-on_mac --ask "$branch" "$sha" || exit 3
+if [ "$(uname)" = Darwin ]; then lockf -k "$home/line" bash "$home/mac-tests.sh" --ask "$branch" "$sha"; else "${there[@]}" "$mac" "lockf -k santiago-tests/line bash santiago-tests/mac-tests.sh --ask $branch $sha" </dev/null; fi || exit 3
 shown=0 last= lost=0
 while :; do
   if new=$(on_mac --show "$branch" "$sha" $shown); then lost=0; else

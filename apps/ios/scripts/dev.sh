@@ -65,8 +65,13 @@ built() {
   fi
 }
 xcb() { # (says every minute that it waits: a silent one is taken for one that hangs)
-  until lockf -kst 60 "$locks/build" true; do echo "waits for another build $(date +%T)"; done
-  lockf -k "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1
+  local ok
+  while :; do
+    lockf -kst 60 "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1
+    ok=$?
+    [ $ok = 75 ] || return $ok # (lockf's word for a taken one)
+    echo "waits for another build $(date +%T)"
+  done
 }
 
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit <seconds> command …: a hung simulator must not hold the others up
@@ -121,13 +126,15 @@ run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>
     sleep 3
   done
   wait $tests
+  ended=$?
   tests=
   # (or the system would not start the app a second time so soon: xcodebuild has given up by itself)
   [ -z "$last" ] && ! grep -qaE "$began" "$log" && grep -qa "Failed to install or launch the test runner" "$log" || return 0
   echo "the tests could not be started: once more" >&2; return 75
 }
 # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
-results() { # results <result file> [file for the names of what failed]: what failed and how many passed; false when one failed or none ran
+results() { # results <result file> <how many there are at least> [file for the names of what failed]: what failed and how many passed
+  # False when one failed, when some of them did not run, or when xcodebuild itself did not end well ($ended).
   xcrun xcresulttool get test-results summary --path "$1" 2>/dev/null | python3 -c '
 import json, sys
 try: d = json.load(sys.stdin)
@@ -135,10 +142,13 @@ except ValueError: sys.exit("no result, see the log")
 failed = d.get("testFailures", [])
 for f in failed: print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
 print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
-if len(sys.argv) > 1:
-    with open(sys.argv[1], "a") as names:
-        for n in dict.fromkeys(f"{f.get(\"targetName\", \"\")}/{f.get(\"testIdentifierString\", \"\")}" for f in failed): print(n, file=names)
-sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' ${2+"$2"}
+if len(sys.argv) > 3:
+    with open(sys.argv[3], "a") as names:
+        for n in dict.fromkeys("{}/{}".format(f.get("targetName", ""), f.get("testIdentifierString", "")) for f in failed): print(n, file=names)
+ran = d["passedTests"] + d["failedTests"] + d["skippedTests"] + d.get("expectedFailures", 0)
+if ran < int(sys.argv[1]): sys.exit("INCOMPLETE: %d of %s tests ran" % (ran, sys.argv[1]))
+if d["failedTests"] == 0 and sys.argv[2] != "0": sys.exit("INCOMPLETE: xcodebuild ended with " + sys.argv[2])
+sys.exit(d["failedTests"] > 0)' "$2" "${ended:-1}" ${3+"$3"} 2>&1
 }
 
 cmd="${1:-}"
@@ -234,7 +244,7 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
         -resultBundlePath "$result" -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building
       [ $? = 75 ] || break
     done
-    results "$result"
+    results "$result" 1
     ok=$?
     [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok
     ;;
@@ -254,14 +264,17 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
     run=(-project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id")
     limit 600 xcodebuild "${run[@]}" test-without-building -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-      -test-enumeration-output-path "$parts/all.json" >"$parts/all.log" 2>&1
+      -test-enumeration-output-path "$parts/all.json" >"$parts/all.log" 2>&1 || {
+        tail -5 "$parts/all.log"
+        echo "no list of the tests" >&2; exit 3
+      }
     # The app's tests in parts of 400, the screens' (each starts the app anew) in parts of 12: a suite stays whole.
     python3 - "$parts" <<'PY' || {
 import collections, json, sys
 suites = collections.Counter()
 for v in json.load(open(sys.argv[1] + "/all.json"))["values"]:
     for t in v.get("enabledTests", []): suites["/".join(t["identifier"].split("/")[:2])] += 1
-if not suites: sys.exit(1)
+if {s.split("/")[0] for s in suites} != {"SantiagoTests", "SantiagoUITests"}: sys.exit("not the tests of both targets")
 parts = []
 for target in sorted({s.split("/")[0] for s in suites}):
     size, part, n = 12 if "UITests" in target else 400, [], 0
@@ -269,7 +282,7 @@ for target in sorted({s.split("/")[0] for s in suites}):
         if part and n + suites[s] > size: parts.append(part); part, n = [], 0
         part.append(s); n += suites[s]
     parts.append(part)
-for i, p in enumerate(parts, 1): open(f"{sys.argv[1]}/{i:02}.tests", "w").write("".join(f"-only-testing:{s}\n" for s in p))
+for i, p in enumerate(parts, 1): open(f"{sys.argv[1]}/{i:02}.tests", "w").write("".join(f"-only-testing:{s}\n" for s in p)); open(f"{sys.argv[1]}/{i:02}.count", "w").write(str(sum(suites[s] for s in p)))
 print(sum(suites.values()), "tests in", len(suites), "suites,", len(parts), "parts")
 PY
       tail -5 "$parts/all.log"
@@ -289,21 +302,23 @@ PY
           -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "${only[@]}" test-without-building
         [ $? = 75 ] || break
       done
-      results "$parts/now.xcresult" "$parts/$name.failed"
+      results "$parts/now.xcresult" "$(cat "$parts/$name.count")" "$parts/$name.failed" | tee "$parts/$name.result"
+      [ "${PIPESTATUS[0]}" = 0 ]
     }
     bad=0
     for f in "$parts"/[0-9]*.tests; do
       name=$(basename "$f" .tests)
       echo "part $name $(date +%T)"
       part "$name" && continue
-      # (stopped, or none of them ran: it has no names to try once more)
-      [ -s "$parts/$name.failed" ] || {
+      # (what did not run has no name to try once more)
+      [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
         echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"
         bad=1
       }
     done
     cat "$parts"/[0-9]*.failed | sort -u | sed 's/^/-only-testing:/' >"$parts/again.tests"
     if [ -s "$parts/again.tests" ]; then
+      wc -l <"$parts/again.tests" >"$parts/again.count"
       echo "once more, alone: $(wc -l <"$parts/again.tests" | tr -d ' ') $(date +%T)"
       part again || {
         bad=1

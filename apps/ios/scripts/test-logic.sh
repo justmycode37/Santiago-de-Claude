@@ -84,7 +84,7 @@ both() {
   *) return $ok ;; esac
   ran=$((ran + $(xctests "$first") + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
   all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
-  [ "$ran" = "$all" ] || {
+  [ "$ran" = "$all" ] && [ "$all" -gt 0 ] || {
     echo "error: $ran tests ran, there are $all"; return 1
   }
   return $ok
