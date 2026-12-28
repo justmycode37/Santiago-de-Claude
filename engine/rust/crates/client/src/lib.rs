@@ -314,6 +314,51 @@ impl Engine {
     pub fn give_up(&mut self) {
         self.drop_question();
     }
+
+    /// What of the memory is for what, each of it let go of in turn (examples/memory.rs).
+    #[cfg(all(feature = "mem", not(target_arch = "wasm32")))]
+    pub fn parts(self) -> Vec<(&'static str, usize)> {
+        use kante_core::mem::heap;
+        let (mut out, mut left) = (Vec::new(), heap());
+        let mut was = |what: &'static str, out: &mut Vec<_>| {
+            let now = heap();
+            out.push((what, left.saturating_sub(now)));
+            left = now;
+        };
+        let Engine { app, ground, tiles, ids, places, cells, lifts, .. } = self;
+        kante_core::pool::trim(std::time::Duration::ZERO);
+        was("scratch between searches", &mut out);
+        drop(tiles);
+        was("squares of the map, unpacked", &mut out);
+        let App { tt, router, walk, links, fp_normal, fp_step_free, fp_few, search, live, profiles, occupancy, doors, shapes, reaches, ground: g, .. } = app;
+        drop((walk, ids));
+        was("network of ways", &mut out);
+        drop(doors);
+        was("doors", &mut out);
+        drop(reaches);
+        was("walks round places", &mut out);
+        drop((search, places));
+        was("places", &mut out);
+        drop(shapes);
+        was("lines of rides", &mut out);
+        drop((fp_step_free, fp_few));
+        was("footpaths, step-free and few", &mut out);
+        drop(fp_normal);
+        was("footpaths", &mut out);
+        drop(links);
+        was("links", &mut out);
+        drop(live);
+        was("live data", &mut out);
+        drop((profiles, occupancy));
+        was("learned times and forecast", &mut out);
+        drop(router);
+        was("router: days and bounds", &mut out);
+        drop(tt);
+        was("timetable", &mut out);
+        drop((ground, g, cells, lifts));
+        was("the rest", &mut out);
+        out
+    }
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]
