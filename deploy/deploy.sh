@@ -142,8 +142,8 @@ features_kept() {
   hard=${hard% }
   if [[ -z $hard ]]; then
     log "warning: ${commit} lacks ${lost}, which the running engine lists. Switching to it all the same:" \
-      "the app asks its outside service meanwhile (see deploy/README.md, \"Features\")"
-    note_lost "switched to without ${lost} (a warning: the app asks its outside service meanwhile)"
+      "some places have no picture meanwhile (see deploy/README.md, \"Features\")"
+    note_lost "switched to without ${lost} (a warning: some places have no picture meanwhile)"
     return 0
   fi
   valid_to=$(meta_field valid_to <<<"$m")

@@ -104,10 +104,8 @@ release's it does nothing. Otherwise it:
 
 ### Features
 
-`GetMeta` lists the engine's optional parts (`features`), and the app asks an outside service for each one it does
-not list ([docs/external-services.md](../docs/external-services.md)): OSRM without `walks-abroad`, Photon without
-`search-tags`, Wikidata without `search-pictures`, swisstopo without `search-names`. A release built without one of
-its inputs (the maps of the countries around, a directory, Wikidata's pictures) would bring that service back
+`GetMeta` lists what the engine has (`features`), and the apps count on all of it. A release built without one of
+its inputs (the maps of the countries around, a directory, Wikidata's pictures) would lack a part
 without a word, so before switching `deploy.sh` loads the new release's data as the engine would (`kante features`,
 for a minute or two the memory of a second engine) and compares its features with the running engine's. One that
 lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `deploy.sh --refresh-data` tries
@@ -116,7 +114,7 @@ says `ERROR: … lacks features the running engine lists: …`, and `deploy.sh -
 (`~/kante-host/state/lost-features`). Three exceptions: losing `search-pictures` alone is only a warning (the release
 is switched to; the log and `deploy.sh --status` say so): the engine lists it only when every Wikidata item its map names is
 cached, so a Wikidata outage, or a refusal without `KANTE_WIKIDATA_UA`, while a new map's few new items are fetched
-would otherwise hold up every timetable release, and the app asks Wikidata for the pictures meanwhile; when the
+would otherwise hold up every timetable release, and all that is missing meanwhile are some pictures; when the
 running engine's timetable ends tomorrow or before, the release is switched to all the same (with the error: trips
 matter more); and a feature given up on purpose is named in `KANTE_ALLOW_LOST_FEATURES` (in `config.env`, or on the
 command line of a `deploy.sh --force`).

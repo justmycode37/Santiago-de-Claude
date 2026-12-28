@@ -91,8 +91,8 @@ fetches them; `engine/rust/crates/search/src/sources.rs` reads them). The build 
 The engine lists `search-tags` and `reverse-poi` only when its index has places by kind and was built with
 Liechtenstein's extract too (`raw/osm/liechtenstein-latest.osm.pbf`: Switzerland's has only a strip of it), and
 `search-register` and `search-names` in GetMeta's `features` only when it built its index with that
-data (`search-names`: swissNAMES3D and the directory of localities and postcodes both), so an app can fall back to
-another geocoder until then.
+data (`search-names`: swissNAMES3D and the directory of localities and postcodes both). A deploy switches to no release that
+lacks one the running engine has ([deploy/README.md](../../deploy/README.md), "Features").
 
 ## What a result carries
 
@@ -134,11 +134,9 @@ place's `wikidata` item, and `logo` the logo (P154) of its `brand_wikidata` item
 the index was built (`raw/wikidata/pictures.tsv`, below). The running engine never calls Wikidata. GetMeta lists
 `search-pictures` when the file held every item the extract's places name (`kante wikidata-wanted`; items without a
 picture are recorded too: one with neither P18 nor P154, one deleted, one Wikidata refuses as no item; a redirected
-one with its target's pictures), so that a place without `image` or `logo` has none on Wikidata either: the app then shows
-them as they are and does not call Wikidata. On an engine without it (the file is missing some, as after a first
-build without `KANTE_WIKIDATA_UA`, or the build log's "… items wanted not in it") the app looks up the `wikidata`
-photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, for what is missing (`fillPhotos` in
-`apps/web/src/app/search-places.ts`, `enrich()` in `apps/web/src/places.ts` for lists of a kind).
+one with its target's pictures), so that a place without `image` or `logo` has none on Wikidata either: the app shows
+them as they are. Without it the file is missing some (as after a first build without `KANTE_WIKIDATA_UA`; the build log
+says "… items wanted not in it"), and those places have no picture.
 
 ### Icon keys
 
