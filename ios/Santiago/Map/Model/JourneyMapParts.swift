@@ -379,6 +379,9 @@ nonisolated struct JourneyMapParts: Sendable {
         private var rides: [Int: (legs: [Kante_V1_RideLeg], way: Way)] = [:], walks: [Int: (geometry: String, way: Way)] = [:]
         /// How many have been read.
         private(set) var reads = 0
+        /// The rides that were read and not looked for on the tracks since.
+        private(set) var fresh: Set<Int> = []
+        mutating func settle() { fresh = [] }
 
         mutating func ride(_ r: JourneyRide, step: Int) -> Way {
             if let hit = rides[step], Self.isSame(hit.legs, r.legs) { return hit.way }
@@ -386,12 +389,14 @@ nonisolated struct JourneyMapParts: Sendable {
             let way = Way(JourneyGeometry.ridePath(r))
             rides[step] = (r.legs, way)
             led.remove(step)
+            fresh.insert(step)
             return way
         }
         /// Those that are led.
         private var led: Set<Int> = []
         /// A train's as it is led over the points to its platforms (`TrackWays`); nil: the engine's again. False: it was that already.
         mutating func lay(_ line: LiveLine?, _ r: JourneyRide, step: Int) -> Bool {
+            fresh.remove(step)
             guard line != nil || led.contains(step) else { return false }
             if line == nil { led.remove(step) } else { led.insert(step) }
             rides[step] = (r.legs, line.map(Way.init) ?? Way(JourneyGeometry.ridePath(r)))

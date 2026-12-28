@@ -230,6 +230,25 @@ struct JourneyMapPartsTests {
         #expect(isNone && !isNew)
     }
 
+    /// A ride on rails is not drawn before it is known which tracks it goes on, or after a while without an answer; what it is once is not taken off the map again.
+    @Test func theLineWaitsForItsTracks() throws {
+        var d = JourneyMapDrawing()
+        d.show(train())
+        let rides = d.takeNew(), step = try #require(rides.keys.first), way = JourneyGeometry.ridePath(try #require(rides[step]))
+        #expect(d.waiting == Set(rides.filter { TrackNet.lays($0.value.mode) }.keys) && d.waiting.contains(step))
+        var isNew = d.lay([:], of: rides)
+        #expect(isNew && d.waiting.isEmpty, "it is drawn now, on the engine's way")
+        isNew = d.lay([step: LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))], of: rides)
+        d.show(train(late: 120))
+        #expect(isNew && d.waiting.isEmpty)
+        d.show(nil)
+        d.show(train())
+        var hasWaited = d.stopWaiting()
+        #expect(hasWaited && d.waiting.isEmpty)
+        hasWaited = d.stopWaiting()
+        #expect(!hasWaited)
+    }
+
     /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. Its tunnels are shares of that line and looked for again.
     @Test func theLineGoesToAnotherPlatform() throws {
         var d = JourneyMapDrawing(), journey = train()

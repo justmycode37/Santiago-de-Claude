@@ -100,6 +100,22 @@ enum WorldScenes {
         },
         // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s): a sixth number says how many there are.
         "world-traffic": { app, at in await show(app, at, isLive: true) },
+        // The camera goes along with the live train, tram or other vehicle of a kind that is nearest to there and on its way: `world-ride:46.8364,9.5460,18,60,330,rail` (rail, tram, metro, rack, funicular; `-- -santiago.at 2026-12-28T17:30`
+        // for a time at which one comes by).
+        "world-ride": { app, at in
+            // (first from further away: near the ground only what is in the picture is asked for)
+            let c = camera(at)
+            await show(app, "\(c.center.latitude),\(c.center.longitude),15,\(c.pitch),\(c.heading)", isLive: true)
+            let kinds: [String: Kante_V1_Mode] = ["rail": .rail, "tram": .tram, "metro": .metro, "rack": .rack, "funicular": .funicular], mode = kinds[at.split(separator: ",").last.map(String.init) ?? ""] ?? .rail
+            guard let store = LiveScenes.vehicles else { return }
+            @MainActor func away(_ v: MapVehicle) -> Double { store.coordinate(of: v.id).map { LiveGeo.distM($0, c.center) } ?? .infinity }
+            @MainActor func ride() -> MapVehicle? { store.vehicles.filter { $0.hop.mode == mode && !$0.hop.standing }.min { away($0) < away($1) } }
+            for _ in 0..<80 where ride() == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let v = ride(), let there = store.coordinate(of: v.id) else { return }
+            app.map.setCamera(center: there, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+            try? await Task.sleep(for: .seconds(0.5))
+            store.follow(v.id)
+        },
         // The same for a film: from 10 s on it is pushed quickly to and fro four times, then laid flat and tilted again twice.
         "world-traffic-pan": { app, at in
             await show(app, at, isLive: true)
