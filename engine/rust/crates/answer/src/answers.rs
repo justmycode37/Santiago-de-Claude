@@ -6,6 +6,7 @@ use crate::{identify, liveapi, pb, said, wire, App, Status};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::{time, *};
 use kante_share::Ride;
+use std::sync::OnceLock;
 
 const NIGHT_AFTER_S: i32 = 6 * 3600;
 const TAG_LIMIT: usize = 40;
@@ -394,7 +395,8 @@ pub struct Plan {
     second: Option<pb::PlanRequest>,
     time: Option<Moment>,
     page: Option<crate::plan::Page>,
-    wanted: Option<Wanted>,
+    /// Looked up with the trips.
+    wanted: OnceLock<Option<Wanted>>,
 }
 
 impl Plan {
@@ -420,10 +422,7 @@ impl Plan {
         if let Some(why) = crate::choose::refused(&req) {
             return Err(Status::invalid_argument(why));
         }
-        // (on foot, and what nobody can read: no rides)
-        let rides = req.choose.as_ref().and_then(|c| c.wanted.as_ref()).and_then(|w| Ride::read(&w.rides));
-        let wanted = rides.filter(|r| (1..=MAX_WANTED).contains(&r.len())).map(|r| app.wanted(&r));
-        Ok(Plan { second: crate::choose::closer(&req), req, time, page, wanted })
+        Ok(Plan { second: crate::choose::closer(&req), req, time, page, wanted: OnceLock::new() })
     }
     /// Not all of it is asked yet: what is there already is made ready.
     pub fn prepare(app: &App, req: &pb::PlanRequest) -> Result<(), Status> {
@@ -431,7 +430,12 @@ impl Plan {
         Ok(())
     }
     pub fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
-        app.plan(&self.req, self.time, self.page, self.wanted.as_ref()).map_err(Status::invalid_argument)
+        let wanted = self.wanted.get_or_init(|| {
+            // (on foot, and what nobody can read: no rides)
+            let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
+            (1..=MAX_WANTED).contains(&rides.len()).then(|| app.wanted(&rides))
+        });
+        app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
     }
     pub fn has_second(&self) -> bool {
         self.second.is_some()
@@ -446,7 +450,7 @@ impl Plan {
     }
     pub fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
         if self.req.choose.is_some() {
-            crate::choose::choose(&self.req, trips, besides, self.wanted.as_ref())
+            crate::choose::choose(&self.req, trips, besides, self.wanted.get().and_then(Option::as_ref))
         } else {
             trips
         }
@@ -506,7 +510,7 @@ pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
     }
     let ride = Ride::read(&r.id).and_then(|r| <[Ride; 1]>::try_from(r).ok());
     let [ride] = ride.ok_or_else(|| Status::invalid_argument("not a ride"))?;
-    let (k, _) = app.known_ride(&ride, i64::MIN).ok_or_else(|| Status::not_found("the ride does not run"))?;
+    let (k, ..) = app.known_ride(&ride, None).ok_or_else(|| Status::not_found("the ride does not run"))?;
     let id = app.tt.trip_gtfs_id(k.trip).to_string();
     let trip = trip_of(app, id, &time::fmt_date(k.date), t, live.as_deref())?;
     Ok(pb::Trip { from_seq: Some(k.from.into()), to_seq: Some(k.to.into()), ..trip })

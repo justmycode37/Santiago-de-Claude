@@ -1,7 +1,7 @@
 //! A journey that somebody sent or kept, put together again from its rides: these trains and no others, whatever a search of today would find.
 //! docs/shared-trips.md
 use super::*;
-use kante_core::{Mode, FLAG_NO_DROPOFF};
+use kante_core::FLAG_NO_DROPOFF;
 use kante_share::{same_line, Ride as Named};
 
 /// A ride whose time is another one since a new timetable: at most so much earlier or later.
@@ -18,6 +18,8 @@ pub struct Known {
     pub from: u16,
     pub to: u16,
 }
+/// A ride that was found: when it leaves by this timetable, and whether it still is of its line.
+type Found = (Known, i64, bool);
 /// The rides asked for as this timetable has them.
 #[derive(Clone, Debug, Default)]
 pub struct Wanted {
@@ -25,8 +27,6 @@ pub struct Wanted {
     pub rides: Option<Vec<Known>>,
     /// The same as `choose::rides_of` writes them.
     pub all: Option<String>,
-    /// Without the bus and the tram before and after the way there: enough to know a journey by when one of these is another.
-    pub main: Option<String>,
     pub changes: Vec<pb::WantedChange>,
 }
 
@@ -50,28 +50,43 @@ fn in_lists(lists: &[&[(StopIdx, Secs)]; 2], s: StopIdx) -> Option<Secs> {
 }
 
 impl App {
-    /// The ride of that name in this timetable, and when it leaves by it. `after`: not before that, where it is not the very minute.
-    pub fn known_ride(&self, ride: &Named, after: i64) -> Option<(Known, i64)> {
+    /// The ride of that name in this timetable. `before`: the one one comes with. It leaves after that, where it is not the very minute.
+    pub fn known_ride(&self, ride: &Named, before: Option<&Known>) -> Option<Found> {
         let station = |id: &str| self.station_by_id(id.strip_prefix("st:")?);
         let (from, to, asked) = (station(&ride.from)?, station(&ride.to)?, i64::from(ride.dep) / 60 * 60);
         let (date, secs) = time::from_unix(asked - MOVED_S);
+        if !(self.tt.start_date - 1..=self.tt.end_date() + 1).contains(&date) {
+            return None;
+        }
+        // (where a vehicle goes on as another trip one stays seated, though nobody may get off or on there)
         let gets_there = |trip: TripIdx, pos: u16| {
             let flags = self.tt.pattern_flags(self.tt.trips[trip as usize].pattern);
             let stops = self.trip_stops(trip);
+            let goes_on = |p: usize| p + 1 == stops.len() && !self.tt.continuations_from(trip).is_empty();
             (pos as usize + 1..stops.len())
-                .find(|&p| self.stop_station(stops[p]) == to && flags[p] & FLAG_NO_DROPOFF == 0)
+                .find(|&p| self.stop_station(stops[p]) == to && (flags[p] & FLAG_NO_DROPOFF == 0 || goes_on(p)))
                 .map(|p| p as u16)
         };
-        let near: Vec<(Known, i64, bool)> = self
+        let is_line = |trip: TripIdx| same_line(line_of(&self.line_badge(trip)), &ride.line);
+        let seated = before.and_then(|a| {
+            let next = self.tt.continuations_from(a.trip).iter().filter(|c| is_line(c.to)).flat_map(|c| {
+                let day = move |d: i32| Known { trip: c.to, date: a.date + d as Date, from: 0, to: 0 };
+                [0, 1, -1].map(day)
+            });
+            next.filter(|b| self.stop_station(self.trip_stops(b.trip)[0]) == from && self.goes_on(a, b))
+                .find_map(|b| Some((Known { to: gets_there(b.trip, 0)?, ..b }, self.leaves(&b), true)))
+                .filter(|(_, dep, _)| (dep / 60 * 60 - asked).abs() <= MOVED_S)
+        });
+        let after = before.map_or(i64::MIN, |k| self.arrives(k));
+        let near: Vec<Found> = self
             .router
             .departures(&self.tt.stations[from as usize].stops, date, secs, DEPARTURES, None)
             .into_iter()
             .map(|e| (time::to_unix(date, e.dep), e))
             .take_while(|(dep, _)| *dep < asked + MOVED_S + 60)
             .filter_map(|(dep, e)| {
-                let line = self.line_badge(e.trip);
                 let known = Known { trip: e.trip, date: e.date, from: e.pos, to: gets_there(e.trip, e.pos)? };
-                Some((known, dep, same_line(line_of(&line), &ride.line)))
+                Some((known, dep, is_line(e.trip)))
             })
             .collect();
         let of_minute = |line: bool| {
@@ -86,47 +101,44 @@ impl App {
             (Some(one), None) => Some(one),
             _ => None,
         };
-        of_minute(true).0.or_else(moved).or_else(alone).map(|&(known, dep, _)| (known, dep))
+        let on_time = seated.filter(|f| f.1 / 60 * 60 == asked).or(of_minute(true).0.copied());
+        on_time.or(seated).or_else(|| moved().or_else(alone).copied())
     }
 
     pub fn wanted(&self, rides: &[Named]) -> Wanted {
-        let (mut known, mut changes, mut after) = (Vec::new(), Vec::new(), i64::MIN);
+        let (mut known, mut changes, mut last) = (Vec::new(), Vec::new(), None);
         for r in rides {
-            let found = self.known_ride(r, after);
-            if let Some((k, _)) = found {
-                after = time::to_unix(k.date, self.tt.arr(k.trip, k.to as usize));
-            }
-            if found.is_none_or(|(_, dep)| dep / 60 != i64::from(r.dep) / 60) {
+            let found = self.known_ride(r, last.as_ref());
+            last = found.map(|(k, ..)| k).or(last);
+            if found.is_none_or(|(_, dep, of_line)| dep / 60 != i64::from(r.dep) / 60 || !of_line) {
                 let station = r.from.strip_prefix("st:").and_then(|id| self.station_by_id(id));
                 changes.push(pb::WantedChange {
                     stop: station.map_or_else(String::new, |s| self.tt.stations[s as usize].name.clone()),
                     dep: r.dep,
-                    dep_now: found.map(|(_, dep)| wire::ts(dep)),
+                    dep_now: found.map(|(_, dep, _)| wire::ts(dep)),
+                    line_now: found.filter(|f| !f.2).map(|(k, ..)| line_of(&self.line_badge(k.trip)).to_string()),
                 });
             }
-            known.push(found.map(|(k, _)| k));
+            known.push(found.map(|(k, ..)| k));
         }
-        let is_main = |r: &Option<Known>| {
-            let mode = |k: Known| self.tt.trip_line(k.trip).mode;
-            r.is_none_or(|k| !matches!(mode(k), Mode::Bus | Mode::Tram | Mode::Metro | Mode::OnDemand))
-        };
-        let named = |rides: &[Option<Known>]| {
-            let name =
-                |k: &Known| format!("{}|{}|{}|{}", self.tt.trip_gtfs_id(k.trip), time::fmt_date(k.date), k.from, k.to);
-            let names = rides.iter().map(|k| k.as_ref().map(name)).collect::<Option<Vec<_>>>()?;
-            (!names.is_empty()).then(|| names.join(" "))
-        };
-        let main = match (known.iter().position(is_main), known.iter().rposition(is_main)) {
-            (Some(first), Some(last)) => named(&known[first..=last]),
-            _ => None,
-        };
-        Wanted { all: named(&known), main, rides: known.into_iter().collect(), changes }
+        let name =
+            |k: &Known| format!("{}|{}|{}|{}", self.tt.trip_gtfs_id(k.trip), time::fmt_date(k.date), k.from, k.to);
+        let rides: Option<Vec<Known>> = known.into_iter().collect();
+        Wanted { all: rides.as_ref().map(|r| r.iter().map(name).collect::<Vec<_>>().join(" ")), rides, changes }
+    }
+    fn leaves(&self, k: &Known) -> i64 {
+        time::to_unix(k.date, self.tt.dep(k.trip, k.from as usize))
+    }
+    fn arrives(&self, k: &Known) -> i64 {
+        time::to_unix(k.date, self.tt.arr(k.trip, k.to as usize))
     }
 
     /// One trip that goes on as another: one stays seated.
     fn goes_on(&self, a: &Known, b: &Known) -> bool {
         b.from == 0
             && a.to as usize + 1 == self.trip_stops(a.trip).len()
+            && self.tt.trip_active(b.trip, b.date)
+            && (0..=i64::from(kante_raptor::MAX_CONT_GAP)).contains(&(self.leaves(b) - self.arrives(a)))
             && self
                 .tt
                 .continuations_from(a.trip)
@@ -178,14 +190,15 @@ impl App {
                 };
                 let (_, g, to, on) =
                     (gap..=n).filter(|&g| !seated(g) && places[g].is_none()).filter_map(walks).min()?;
-                places[g] = Some((j, to, on));
+                places[g] = Some((j, to, on, stays[g]));
                 gap = g;
             }
         }
 
         let mut legs = Vec::with_capacity(2 * n + 3);
         let (to, on) = (board(first), dep(first));
-        let start = if let Some((j, there, w)) = places[0] {
+        let start = if let Some((j, there, w, _)) = places[0] {
+            let on = on - stays[0];
             let start = on - w - ends.vias[j].stay as Secs - there;
             legs.push(Leg::ToVia { via: j as u8, from: NONE, dep: start, arr: start + there });
             legs.push(Leg::FromVia { via: j as u8, to, dep: on - w, arr: on });
@@ -199,8 +212,9 @@ impl App {
         for (g, k) in rides.iter().enumerate() {
             if g > 0 && !seated(g) {
                 let (a, b, off, on) = (alight(&rides[g - 1]), board(k), arr(&rides[g - 1]), dep(k));
-                if let Some((j, there, w)) = places[g] {
-                    let on = on - lw.margin;
+                if let Some((j, there, w, first)) = places[g] {
+                    // (what one stays at the stop where one gets off, and then at the one where one gets on)
+                    let (off, on) = (off + first, on - lw.margin - (stays[g] - first));
                     legs.push(Leg::ToVia { via: j as u8, from: a, dep: off, arr: off + there });
                     legs.push(Leg::FromVia { via: j as u8, to: b, dep: on - w, arr: on });
                 } else {
@@ -227,8 +241,8 @@ impl App {
                 onboard: false,
             });
         }
-        let (from, off) = (alight(last), arr(last));
-        let end = if let Some((j, there, w)) = places[n] {
+        let (from, off) = (alight(last), arr(last) + stays[n]);
+        let end = if let Some((j, there, w, _)) = places[n] {
             let on = off + there + ends.vias[j].stay as Secs;
             legs.push(Leg::ToVia { via: j as u8, from, dep: off, arr: off + there });
             legs.push(Leg::FromVia { via: j as u8, to: NONE, dep: on, arr: on + w });

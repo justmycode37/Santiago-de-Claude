@@ -221,7 +221,8 @@ impl Engine for Service {
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
-        answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+        let r = r.into_inner();
+        heavy_res(&self.app.due_slots, &self.app, move |app| answers::get_trip(app, r)).await
     }
 
     async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
@@ -1466,6 +1467,7 @@ mod tests {
             stop: stop.into(),
             dep: at(dep),
             dep_now: now.map(at),
+            line_now: None,
         };
 
         // As it was, whichever way it is asked for, and by way of the place where one changes.
@@ -1484,12 +1486,14 @@ mod tests {
         assert_eq!(said.changes[0].level(), pb::ChangeLevel::Missed);
         let s = bern_b_c_then([600, 619, 620, 640], [2, 2], |_| {});
         assert_eq!(ask(&s, &[], false).0.unwrap().0, both(600, 620));
-        // Another time: it is said. Another line at the very minute: the only one there, so it is it.
+        // Another time: it is said. Another line at the very minute, the only one there: that is said too.
         let s = bern_b_c_then([600, 610, 634, 640], [2, 2], |_| {});
         assert_eq!(ask(&s, &[], false).1, [change("b", 620, Some(634))]);
         assert_eq!(ask(&s, &[], false).0.unwrap().0, both(600, 634));
         let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |tt| tt.lines[0].name = "7".into());
-        assert_eq!(ask(&s, &[], false).0.unwrap().0, both(600, 620));
+        let (found, changes) = ask(&s, &[], false);
+        let seven = |stop, dep| pb::WantedChange { line_now: Some("7".into()), ..change(stop, dep, Some(dep)) };
+        assert_eq!((found.unwrap().0, changes), (both(600, 620), vec![seven("Bern", 600), seven("b", 620)]));
         // Too far off, of another line, or not that day: not another train in its place.
         for (times, days, line) in [
             ([600, 610, 636, 650], [2, 2], "1"),
@@ -1498,7 +1502,36 @@ mod tests {
         ] {
             let s = bern_b_c_then(times, days, |tt| tt.lines[0].name = line.into());
             let (found, changes) = ask(&s, &[], false);
-            assert_eq!((found, changes), (None, vec![change("b", 620, None)]), "{times:?}");
+            assert_eq!((found, changes.last()), (None, Some(&change("b", 620, None))), "{times:?}");
+        }
+
+        // One stays where the last ride ends, before the rest of the way on foot.
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
+        let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+        req.to = Some(pb::PlaceRef { pos: Some(wire::coord([7.439, 47.183])), ..Default::default() });
+        req.via = vec![pb::Via { place: st_ref("c"), stay_s: 600, ..Default::default() }];
+        req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides: sent.clone() }), ..Default::default() });
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        let id = r.choice.unwrap().wanted;
+        let last = r.journeys.iter().find(|j| Some(&j.id) == id.as_ref()).unwrap().legs.last().unwrap().clone();
+        assert!(matches!(last.kind, Some(pb::leg::Kind::Walk(w)) if w.dep == at(650)));
+
+        // One vehicle all the way: one stays seated, though nobody may get off there; not if the next is half a day later.
+        for (on, seated) in [(612, true), (612 + 720, false)] {
+            let rides = format!("st:st|{}|st:b|1 st:b|{}|st:c|1", at(600), at(on));
+            let s = bern_b_c_then([600, 610, on, on + 20], [2, 2], |tt| {
+                tt.continuations = vec![Continuation { from: 0, to: 1, service: NONE }].into();
+                if seated {
+                    tt.pattern_flags = vec![0, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, 0].into();
+                }
+            });
+            let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+            req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() });
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            let choice = r.choice.unwrap();
+            assert_eq!(choice.changes, []);
+            let found = r.journeys.iter().find(|j| Some(&j.id) == choice.wanted.as_ref()).unwrap();
+            assert_eq!(found.transfers, u32::from(!seated), "{on}");
         }
 
         // One ride alone, for the card of a trip that was kept.
@@ -1510,6 +1543,7 @@ mod tests {
         assert_eq!((t.trip_id.as_str(), t.from_seq, t.to_seq), ("t2", Some(0), Some(1)));
         for (id, code) in [
             (format!("st:b|{}|st:c|1", at(600)), tonic::Code::NotFound),
+            (format!("st:b|{}|st:c|1", u32::MAX), tonic::Code::NotFound),
             (sent.clone(), tonic::Code::InvalidArgument),
             ("st:b".into(), tonic::Code::InvalidArgument),
         ] {

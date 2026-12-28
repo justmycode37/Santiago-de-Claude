@@ -7,6 +7,7 @@ mod plan;
 pub use lower_bounds::RideBounds;
 #[cfg(feature = "stats")]
 pub use plan::stats;
+pub use plan::MAX_CONT_GAP;
 #[cfg(test)]
 mod tests;
 

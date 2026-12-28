@@ -81,11 +81,6 @@ fn rides_hash(rides: &str) -> String {
         rides.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
     )
 }
-/// Rides all of `wanted`, in that order, whatever else.
-fn makes_rides(rides: &str, wanted: &str) -> bool {
-    let mut have = rides.split(' ');
-    wanted.split(' ').all(|w| have.any(|r| r == w))
-}
 
 fn cheapest<'a>(js: impl Iterator<Item = &'a Found>, arrive_by: bool) -> Option<&'a Found> {
     js.min_by_key(|f| {
@@ -94,10 +89,8 @@ fn cheapest<'a>(js: impl Iterator<Item = &'a Found>, arrive_by: bool) -> Option<
     })
 }
 fn find<'a>(js: &'a [Found], want: &Wanted, arrive_by: bool) -> Option<&'a Found> {
-    let by = |is: &dyn Fn(&str) -> bool| cheapest(js.iter().filter(|f| is(&f.rides)), arrive_by);
-    let (all, main) = (want.all.as_deref(), want.main.as_deref());
-    all.and_then(|w| by(&|r| r == w).or_else(|| by(&|r| makes_rides(r, w))))
-        .or_else(|| main.and_then(|w| by(&|r| makes_rides(r, w))))
+    let rides = want.all.as_ref()?;
+    cheapest(js.iter().filter(|f| f.rides == *rides), arrive_by)
 }
 
 /// The quickest that runs, or the walk if it gets there no later and is not too long (or that journey's own walks are).
@@ -354,11 +347,9 @@ mod tests {
             ..Default::default()
         }
     }
-    /// The rides asked for as they are found: here by `rides_of`, and after a "/" the main ones.
+    /// The rides asked for as they are found: here by `rides_of`.
     fn wanted(w: &pb::Wanted) -> Wanted {
-        let part = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(String::from);
-        let mut parts = w.rides.split('/');
-        Wanted { all: part(parts.next()), main: part(parts.next()), ..Default::default() }
+        Wanted { all: Some(w.rides.clone()).filter(|r| !r.is_empty()), ..Default::default() }
     }
     /// The trips of the list in its order, of the best and of the wanted one.
     fn answer(
@@ -506,8 +497,7 @@ mod tests {
         };
         let found = |list: &str, w: &str| (list.to_string(), w.to_string(), w.to_string());
         assert_eq!(get(key("a c")), found("x,a c", "a c"));
-        assert_eq!(get(key("a b")), found("x,a b c", "a b c"));
-        assert_eq!(get(key("z a") + "/" + &key("c")), found("x,a c", "a c"));
+        assert_eq!(get(key("a b")), ("x".into(), "x".into(), String::new())); // (only a part of one that there is)
         assert_eq!(get(String::new()), found("x", "walk"));
         assert_eq!(get(key("z")), ("x".into(), "x".into(), String::new()));
         assert_eq!(rides_hash("a|2026-11-30|1|2"), "708126cbe30f4e74"); // (as in apps/web/tests/test_engine_journeys.mts)
