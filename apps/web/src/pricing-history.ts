@@ -1,4 +1,5 @@
 // Confirmed trip history and traveller fare profile (Half Fare, age, group, saver) in localStorage.
+import { rulesNow } from './rules.ts';
 import { defineKey, jsonKey } from './store.ts';
 import { swissDate } from './swiss-time.ts';
 export interface TicketFare {
@@ -137,24 +138,10 @@ function confirm(trip: Partial<PricingTrip> = {}) {
     ? 'saved'
     : 'unavailable';
 }
+/** What the last trip from here to there cost (docs/fares.md); nothing before the shared rules are loaded. */
 function routeFare(from: string, to: string): (TicketFare & { date: string }) | null {
-  if (typeof from !== 'string' || typeof to !== 'string' || tracking() !== true) return null;
-  const rk = (s: string) => s.trim().normalize().toLocaleLowerCase('de-CH'),
-    today = dateKey(new Date()),
-    origin = rk(from),
-    dest = rk(to);
-  let best: ReturnType<typeof routeFare> = null,
-    bestDep = -Infinity;
-  for (const trip of list()) {
-    const dep = Date.parse(trip.departure!),
-      depT = Number.isFinite(dep) ? dep : -Infinity;
-    if (trip.date > today || dep > Date.now() || rk(trip.from) !== origin || rk(trip.to) !== dest) continue;
-    if (best && (best.date > trip.date || (best.date === trip.date && bestDep >= depT))) continue;
-    const fare = fareValue(trip.fare),
-      halfFare = fareValue(trip.halfFare);
-    if (fare !== null || halfFare !== null) [best, bestDep] = [{ fare, halfFare, date: trip.date }, depT];
-  }
-  return best;
+  if (tracking() !== true) return null;
+  return rulesNow()?.('fares', { 'last-paid': { trips: list(), from, to, now: Date.now() } }) ?? null;
 }
 function setDummy(on: boolean) {
   const trips = list().filter((trip) => !trip.dummy);
