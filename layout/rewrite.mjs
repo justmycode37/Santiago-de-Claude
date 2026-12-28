@@ -5,7 +5,7 @@ import { DATA, SPLIT, moved } from './map.mjs';
 const P = path.posix;
 const DATA_TOPS = new Set([...DATA, 'icons', 'demo', 'preview', 'profile-website']);
 const CODE_TOPS = new Set(['src', 'scripts', 'tools', 'kante', 'ios', 'android', 'android-web', 'livemap', 'deploy', 'docs', 'archive', '.github']);
-const ARCHIVE = 'https://github.com/justmycode37/Santiago-de-Claude/blob/7f90d3a6bc66334bf053e14534efc30aa2f3b72f/';
+const ARCHIVE = 'https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/';
 
 export function rewriter(files, archiveUrl = ARCHIVE) {
   const all = [...files].sort(), set = new Set(all), dirs = new Set();

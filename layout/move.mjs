@@ -98,7 +98,7 @@ commit('New folder layout, 2 of 4: the paths', 'What names a file or folder of t
 // ---- 3. the archive ----
 if (old.some((f) => !moved0(f))) {
   git('rm', '-r', '-q', '--ignore-unmatch', 'archive', 'layout');
-  commit('New folder layout, 3 of 4: the archive out of the tree', 'Nothing reads it. It stays in the history: git show 7f90d3a6b:archive/README.md. The script that made this move goes with it, for the same reason: an open branch still needs it once. docs/repository.md says how to get both.');
+  commit('New folder layout, 3 of 4: the archive out of the tree', 'Nothing reads it. It stays in the history: git show 644b3f808:archive/README.md. The script that made this move goes with it, for the same reason: an open branch still needs it once. docs/repository.md says how to get both.');
 }
 // ---- 4. README and the page about the layout ----
 handWork(true);

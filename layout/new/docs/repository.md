@@ -60,9 +60,9 @@ It brings the last `next` before the move into your branch, moves your files too
 
 Files that git does not know (`node_modules/`, built programs, the engine's data) stay in the old folders: `node ../layout-script/layout/local.mjs .` moves them.
 
-**The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. The last commit with it is `7f90d3a6b`:
+**The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. The last commit with it is `644b3f808`:
 
 ```sh
-git show 7f90d3a6b:archive/README.md               # what there is
-git archive 7f90d3a6b archive/docs | tar -x        # takes a part of it out again
+git show 644b3f808:archive/README.md               # what there is
+git archive 644b3f808 archive/docs | tar -x        # takes a part of it out again
 ```
