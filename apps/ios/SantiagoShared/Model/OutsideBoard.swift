@@ -175,7 +175,7 @@ nonisolated enum OutsideBoardError: Error, Equatable {
     case noAnswer(String)
 }
 
-/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here (android-web's BoardWidget.java does the same).
+/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here.
 nonisolated enum OutsideBoard {
     static let limit: UInt32 = 200
     static let timeoutS = 10.0
