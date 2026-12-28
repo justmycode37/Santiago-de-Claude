@@ -11,7 +11,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -102,10 +104,17 @@ class JourneyResultsLayoutTest {
 
     private fun rootBounds(): Rect = ui.onRoot(useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
-    private fun assertTextVisibleWithoutOverflow(text: String): Pair<SemanticsNode, TextLayoutResult> {
-        val matcher = ui.onNodeWithText(text, useUnmergedTree = true)
+    /** [start]: all of the text, or what stands before when the first train leaves ("… · Board 08:04"). */
+    private fun assertTextVisibleWithoutOverflow(start: String): Pair<SemanticsNode, TextLayoutResult> {
+        fun SemanticsNode.shown() = config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+        val matcher =
+            ui.onNode(
+                SemanticsMatcher("shows <$start>") { it.shown() == start || it.shown().startsWith("$start · ") },
+                useUnmergedTree = true,
+            )
         matcher.assertIsDisplayed()
         val node = matcher.fetchSemanticsNode()
+        val text = node.shown()
         val layouts = mutableListOf<TextLayoutResult>()
         val ok = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts) == true
         assertTrue("Expected TextLayoutResult for <$text>", ok && layouts.isNotEmpty())
@@ -363,25 +372,25 @@ class JourneyResultsLayoutTest {
 
     @Test
     @Config(qualifiers = "w411dp-h892dp-mdpi")
-    fun french411dpPreservesCompactDirectRowAndWrapsTransferTimeWithoutOverflow() {
+    fun french411dpKeepsTheDepartureInOneRowAndWrapsTheTextBelowWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
         val direct = directJourney("fr-direct", now, leaveInMin = 14, platform = "6", delayMin = 2)
         val transfer = singleTransferJourney("fr-xfer", now, leaveInMin = 19, platform = "12", delayMin = 4)
 
         showResults("fr", direct, transfer)
 
-        // Direct row fits on one compact horizontal line with Direct flush at end.
+        // The departure and its delay are one row; what follows ("Direct · Départ à 08:04") wraps below them.
         val plat1 = assertBadgeVisible("Voie 6").boundsInRoot
         val (act1Node, _) = assertTextVisibleWithoutOverflow("Partir dans 14 min")
         val delay1 = assertBadgeVisible("2 minutes de retard").boundsInRoot
         val (directNode, _) = assertTextVisibleWithoutOverflow("Direct")
         assertSameRow("Voie 6", plat1, "Partir dans 14 min", act1Node.boundsInRoot)
-        assertSameRow("Partir dans 14 min", act1Node.boundsInRoot, "Direct", directNode.boundsInRoot)
+        assertSameRow("Partir dans 14 min", act1Node.boundsInRoot, "2 minutes de retard", delay1)
         assertNoOverlap("Voie 6", plat1, "Partir dans 14 min", act1Node.boundsInRoot)
         assertNoOverlap("2 minutes de retard", delay1, "Direct", directNode.boundsInRoot)
         assertTrue(
-            "Direct (${directNode.boundsInRoot}) should sit to the right of delay ($delay1)",
-            directNode.boundsInRoot.left >= delay1.right - 0.5f,
+            "Direct (${directNode.boundsInRoot}) should wrap below departure row (${act1Node.boundsInRoot})",
+            directNode.boundsInRoot.top >= act1Node.boundsInRoot.bottom - 0.5f,
         )
 
         // Transfer row wraps cleanly so exact transfer minutes ("1 correspondance · 10 min") never clip.
@@ -444,15 +453,20 @@ class JourneyResultsLayoutTest {
         val plat3 = assertBadgeVisible("Voie 12").boundsInRoot
         val (act3, _) = assertTextVisibleWithoutOverflow("Partir dans 8 min")
         val delay3 = assertBadgeVisible("2 minutes de retard").boundsInRoot
-        val (chg3, _) = assertTextVisibleWithoutOverflow("Juste · 2 correspondances · ≥ 4 min")
-        assertNoOverlap("Voie 12", plat3, "Juste · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
+        val (chg3, _) = assertTextVisibleWithoutOverflow("Correspondance courte · 2 correspondances · ≥ 4 min")
+        assertNoOverlap("Voie 12", plat3, "Correspondance courte · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
         assertNoOverlap(
             "Partir dans 8 min",
             act3.boundsInRoot,
-            "Juste · 2 correspondances · ≥ 4 min",
+            "Correspondance courte · 2 correspondances · ≥ 4 min",
             chg3.boundsInRoot,
         )
-        assertNoOverlap("2 minutes de retard", delay3, "Juste · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
+        assertNoOverlap(
+            "2 minutes de retard",
+            delay3,
+            "Correspondance courte · 2 correspondances · ≥ 4 min",
+            chg3.boundsInRoot,
+        )
     }
 
     @Test
@@ -492,10 +506,15 @@ class JourneyResultsLayoutTest {
         val plat2 = assertBadgeVisible("Gleis 7").boundsInRoot
         val (act2, _) = assertTextVisibleWithoutOverflow("Abfahrt in 12 min")
         val delay2 = assertBadgeVisible("2 Minuten Verspätung").boundsInRoot
-        val (chg2, _) = assertTextVisibleWithoutOverflow("Knapp · 2 Umstiege · ≥ 4 min")
-        assertNoOverlap("Gleis 7", plat2, "Knapp · 2 Umstiege · ≥ 4 min", chg2.boundsInRoot)
-        assertNoOverlap("Abfahrt in 12 min", act2.boundsInRoot, "Knapp · 2 Umstiege · ≥ 4 min", chg2.boundsInRoot)
-        assertNoOverlap("2 Minuten Verspätung", delay2, "Knapp · 2 Umstiege · ≥ 4 min", chg2.boundsInRoot)
+        val (chg2, _) = assertTextVisibleWithoutOverflow("Knappes Umsteigen · 2 Umstiege · ≥ 4 min")
+        assertNoOverlap("Gleis 7", plat2, "Knappes Umsteigen · 2 Umstiege · ≥ 4 min", chg2.boundsInRoot)
+        assertNoOverlap(
+            "Abfahrt in 12 min",
+            act2.boundsInRoot,
+            "Knappes Umsteigen · 2 Umstiege · ≥ 4 min",
+            chg2.boundsInRoot,
+        )
+        assertNoOverlap("2 Minuten Verspätung", delay2, "Knappes Umsteigen · 2 Umstiege · ≥ 4 min", chg2.boundsInRoot)
     }
 
     @Test
@@ -563,7 +582,7 @@ class JourneyResultsLayoutTest {
         assertBadgeVisible("Voie 7")
         assertTextVisibleWithoutOverflow("Départ dans 9 min")
         assertBadgeVisible("2 minutes de retard")
-        assertTextVisibleWithoutOverflow("Juste · 2 correspondances · ≥ 4 min")
+        assertTextVisibleWithoutOverflow("Correspondance courte · 2 correspondances · ≥ 4 min")
     }
 
     @Test
@@ -609,7 +628,7 @@ class JourneyResultsLayoutTest {
         assertBadgeVisible("Gleis 7")
         assertTextVisibleWithoutOverflow("Abfahrt in 11 min")
         assertBadgeVisible("4 Minuten Verspätung")
-        assertTextVisibleWithoutOverflow("Knapp · 2 Umstiege · ≥ 4 min")
+        assertTextVisibleWithoutOverflow("Knappes Umsteigen · 2 Umstiege · ≥ 4 min")
     }
 
     @Test
