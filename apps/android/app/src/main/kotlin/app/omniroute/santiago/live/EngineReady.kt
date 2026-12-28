@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.EngineSides
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.system.Fix
