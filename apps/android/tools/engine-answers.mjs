@@ -41,11 +41,25 @@ writeFileSync(
 adb('push', file, '/data/local/tmp/engine-questions');
 adb('shell', 'run-as', APP, 'cp', '/data/local/tmp/engine-questions', 'files/engine-questions');
 const told = String(
-  adb('shell', 'am', 'instrument', '-w', '-e', 'engine', url, '-e', 'class', `${APP}.kante.EngineAnswersTest`,
-    `${APP}.androidtest/androidx.test.runner.AndroidJUnitRunner`),
+  adb(
+    'shell',
+    'am',
+    'instrument',
+    '-w',
+    '-e',
+    'engine',
+    url,
+    '-e',
+    'class',
+    `${APP}.kante.EngineAnswersTest`,
+    `${APP}.androidtest/androidx.test.runner.AndroidJUnitRunner`,
+  ),
 );
 if (!told.includes('OK (1 test)')) throw Error(told);
-const lines = gunzipSync(adb('exec-out', 'run-as', APP, 'cat', 'files/engine-answers.gz')).toString().trim().split('\n');
+const lines = gunzipSync(adb('exec-out', 'run-as', APP, 'cat', 'files/engine-answers.gz'))
+  .toString()
+  .trim()
+  .split('\n');
 
 let same = 0,
   differ = 0,
@@ -77,15 +91,47 @@ for (const line of lines) {
   const d = diff(read(two), read(here));
   if (!d.length) same++;
   else if (++differ <= 8)
-    console.log(method, JSON.stringify(fromBinary(input, Buffer.from(hex, 'hex')), (_, v) => (typeof v === 'bigint' ? `${v}` : v)).slice(0, 300), '\n   ', d.slice(0, 6).join('\n    '));
+    console.log(
+      method,
+      JSON.stringify(fromBinary(input, Buffer.from(hex, 'hex')), (_, v) => (typeof v === 'bigint' ? `${v}` : v)).slice(
+        0,
+        300,
+      ),
+      '\n   ',
+      d.slice(0, 6).join('\n    '),
+    );
 }
 const at = (v, p) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * p))];
 for (const [m, v] of Object.entries(took))
   console.log(
-    `${m}: ${v.length}, phone ${at(v.map((x) => x[0]), 0.5)} ms (90%: ${at(v.map((x) => x[0]), 0.9)}), server ${at(v.map((x) => x[1]), 0.5)} ms (90%: ${at(v.map((x) => x[1]), 0.9)})`,
+    `${m}: ${v.length}, phone ${at(
+      v.map((x) => x[0]),
+      0.5,
+    )} ms (90%: ${at(
+      v.map((x) => x[0]),
+      0.9,
+    )}), server ${at(
+      v.map((x) => x[1]),
+      0.5,
+    )} ms (90%: ${at(
+      v.map((x) => x[1]),
+      0.9,
+    )})`,
   );
 console.log(
-  `the app's own memory while a question is worked out: median ${mb(at(peaks.map((p) => p[0]), 0.5))} MB, 90% ${mb(at(peaks.map((p) => p[0]), 0.9))} MB, most ${mb(Math.max(...peaks.map((p) => p[0])))} MB`,
+  `the app's own memory while a question is worked out: median ${mb(
+    at(
+      peaks.map((p) => p[0]),
+      0.5,
+    ),
+  )} MB, 90% ${mb(
+    at(
+      peaks.map((p) => p[0]),
+      0.9,
+    ),
+  )} MB, most ${mb(Math.max(...peaks.map((p) => p[0])))} MB`,
 );
-console.log(`${same} the same, ${differ} differ, ${left} left to the server, ${moved} not compared (the live data changed meanwhile)`);
+console.log(
+  `${same} the same, ${differ} differ, ${left} left to the server, ${moved} not compared (the live data changed meanwhile)`,
+);
 process.exit(differ ? 1 : 0);

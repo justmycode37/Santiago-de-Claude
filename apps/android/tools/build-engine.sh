@@ -10,7 +10,9 @@ for abi in "$@"; do
   case "$abi" in
     arm64-v8a) target=aarch64-linux-android ;;
     x86_64) target=x86_64-linux-android ;;
-    *) echo "no engine for $abi (phones of 32 bits ask the server)" >&2; exit 1 ;;
+    *)
+      echo "no engine for $abi (phones of 32 bits ask the server)" >&2; exit 1
+      ;;
   esac
   rustup target add "$target" 2>/dev/null
   (cd "$rust" && cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target "$target" --config 'profile.release.debug=0' --config 'profile.release.strip="debuginfo"')
