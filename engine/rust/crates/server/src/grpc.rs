@@ -947,7 +947,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let r = s.plan(req_v(hut)).await.unwrap().into_inner();
+        let r = s.plan(req_v(hut.clone())).await.unwrap().into_inner();
         assert_eq!(
             (r.journeys[0].arr, walk_names(&r)),
             (
@@ -958,8 +958,38 @@ mod tests {
                 ],
             )
         );
+        // What is left at the one change (or before the first ride), told by the legs themselves.
+        let left = |j: &pb::Journey, stay: i64| {
+            let (mut from, mut walks, mut dep) = (None, 0, None);
+            for l in &j.legs {
+                match l.kind.as_ref().unwrap() {
+                    pb::leg::Kind::Walk(w) if from.is_none() => from = Some(w.arr),
+                    pb::leg::Kind::Walk(w) => walks += i64::from(w.duration_s),
+                    pb::leg::Kind::Ride(r) if dep.is_none() && from.is_some() => dep = r.from.as_ref().unwrap().dep,
+                    pb::leg::Kind::Ride(r) if dep.is_none() => from = r.to.as_ref().unwrap().arr,
+                    _ => {}
+                }
+            }
+            Some((i64::from(dep.unwrap()) - i64::from(from.unwrap()) - walks - stay) as i32)
+        };
         let c = &r.journeys[0].said.as_ref().unwrap().changes[0];
-        assert!(c.level() == pb::ChangeLevel::Ok && c.missed_over_s.is_some() && c.spare_s.is_some_and(|s| s >= 0));
+        assert!(c.level() == pb::ChangeLevel::Ok && c.missed_over_s.is_some());
+        assert_eq!(c.spare_s, left(&r.journeys[0], 0));
+        // A stay there, at the stop before, and at both, counts once each.
+        let at_b = |stay_s| pb::Via { place: st_ref("b"), stay_s, ..Default::default() };
+        let at_hut = |stay_s| pb::Via { stay_s, ..hut.clone() };
+        for (via, stay) in [
+            (vec![at_hut(240)], 240),
+            (vec![at_b(180), at_hut(0)], 180),
+            (vec![at_b(180), at_hut(240)], 420),
+            (vec![at_hut(240), at_b(60)], 300),
+        ] {
+            let r = s.plan(Request::new(pb::PlanRequest { via, ..req_v(at_b(0)).into_inner() })).await.unwrap();
+            let j = &r.into_inner().journeys[0];
+            let c = &j.said.as_ref().unwrap().changes[0];
+            assert_eq!((c.stay_s, c.spare_s), (stay, left(j, stay.into())));
+            assert!(c.spare_s >= Some(0) && c.level() == pb::ChangeLevel::Ok);
+        }
 
         let r = s
             .plan(Request::new(pb::PlanRequest {
@@ -1021,6 +1051,9 @@ mod tests {
             .unwrap();
         assert_eq!(from_hut.slack_s, Some((ride_dep - from_hut.dep) as i32 - from_hut.duration_s - 360));
         assert!(from_hut.arr + 360 <= ride_dep);
+        let said = j.said.as_ref().unwrap();
+        let first = said.first.as_ref().unwrap();
+        assert_eq!((first.stay_s, first.spare_s, said.changes.len()), (480, left(j, 480), 0));
 
         let far_hut = pb::Via {
             place: Some(pb::PlaceRef {
@@ -1233,6 +1266,14 @@ mod tests {
             _ => None,
         });
         assert!(rdep == Some(Some(time::to_unix(today, 1425 * 60) as u32)) && j.arr <= by);
+        // (one is free after the stay, and there a walk later)
+        let [.., pb::Leg { kind: Some(pb::leg::Kind::Walk(to)) }, pb::Leg { kind: Some(pb::leg::Kind::Walk(on)) }] =
+            &j.legs[..]
+        else {
+            panic!("expected two walks at the end")
+        };
+        let (said, free) = (j.said.as_ref().unwrap(), to.arr + 12 * 3600);
+        assert_eq!((said.free_at, said.arrive), (Some(free), (free + on.duration_s as u32 + 30) / 60 * 60));
 
         // Last look-ahead sees days of its last second; trip past 48:00 found after 2nd midnight; first ride two days on.
         let s = bern_b_c_then([0, 10, 20, 40], [0b1000, 0b10_0000], |_| {});

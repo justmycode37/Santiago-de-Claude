@@ -224,6 +224,9 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
         {
             (w.dep, w.arr) = (by.saturating_sub(w.duration_s.max(0) as u32), by);
             (leg.dep, leg.arr) = (w.dep, w.arr);
+            if let Some(said) = &mut w.said {
+                (said.leave, said.arrive) = (w.dep, w.arr);
+            }
         }
         Found::new(w)
     });
@@ -441,9 +444,11 @@ mod tests {
         check(&req, vec![j("a", 0, 1500, LONG)], Some(walk(0, 1201)), &["a"], "walk");
         // Arriving by a time: it ends then, and the last to leave is best.
         let by = pb::PlanRequest { time: Some(5000), arrive_by: true, ..req };
-        let (_, best, _, res) =
-            answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(walk(100, 1200)));
+        let on_foot = pb::Journey { said: Some(pb::JourneySaid::default()), ..walk(100, 1200) };
+        let (_, best, _, res) = answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(on_foot));
         let w = res.walk_only.unwrap();
+        let said = w.said.as_ref().unwrap();
+        assert_eq!((said.leave, said.arrive), (w.dep, w.arr));
         assert_eq!((best.as_str(), w.dep, w.arr), ("walk", 3800, 5000));
         check(&by, vec![j("a", 3900, 4500, None), j("b", 3850, 4400, None)], Some(walk(100, 1200)), &["b", "a"], "a");
     }

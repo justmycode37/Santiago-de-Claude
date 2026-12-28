@@ -671,16 +671,18 @@ message JourneySaid {
   uint32 leave = 1;
   // With a walk at the start: when to be at its end. Whoever measures that walk anew sets out so much before.
   optional uint32 be_there = 2;
-  // To the full minute where a walk ends the journey.
+  // To the full minute where a walk after a ride ends the journey.
   uint32 arrive = 3;
   // With a walk at the end after a ride: when it begins. Whoever measures that walk anew arrives so much after.
   optional uint32 free_at = 4;
-  // Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early.
+  // Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not of a journey that cannot be made, nor on board.
   optional int32 late_min = 5;
   // Those you board: staying on board for the next trip is one ride.
   repeated SaidRide rides = 6;
   // From each ride to the next: one less than rides.
   repeated SaidChange changes = 7;
+  // To the first ride, where one walks to a place to stay at before it.
+  SaidChange first = 8;
 }
 message SaidRide {
   // Its legs in Journey.legs, first and last.
@@ -700,13 +702,15 @@ message SaidStop {
 }
 message SaidChange {
   ChangeLevel level = 1;
-  // What is left after the walk and a stay asked for on the way. Not set: a time is not known.
+  // What is left after the walk and the stay. Not set, as all the times here: a time is not known.
   optional int32 spare_s = 2;
   // For whoever measures the walk anew: longer than so many seconds it is tight, and too long for the change.
   // Too long is not set where the change was planned so and still stands: a longer walk of our own then makes it tight at most.
   // It does not hold for a walk from somewhere else than where the ride before stops.
-  int32 tight_over_s = 3;
+  optional int32 tight_over_s = 3;
   optional int32 missed_over_s = 4;
+  // How long one asked to stay on the way: no time for the change.
+  uint32 stay_s = 5;
 }
 enum ChangeLevel {
   CHANGE_LEVEL_UNSPECIFIED = 0;

@@ -606,6 +606,10 @@ impl App {
                 }
                 Leg::ToVia { via, from: s, dep, arr } => {
                     let v = &vias[via as usize];
+                    // (a stay where the ride before stops: the planner sets out after it)
+                    if let Some(&Leg::Ride { arr: got, .. }) = li.checked_sub(1).and_then(|p| j.legs.get(p)) {
+                        stays.push((legs.len(), (dep - got).max(0) as i64));
+                    }
                     if s != NONE && v.station == Some(self.stop_station(s)) && arr - dep <= 0 {
                         place_at = Some(ux(arr));
                         continue;

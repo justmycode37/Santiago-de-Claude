@@ -684,10 +684,11 @@ class JourneyAlert(_message.Message):
     def __init__(self, severity: _Optional[_Union[AlertSeverity, str]] = ..., kind: _Optional[_Union[AlertKind, str]] = ..., leg: _Optional[int] = ..., text: _Optional[str] = ...) -> None: ...
 
 class JourneySaid(_message.Message):
-    __slots__ = ["arrive", "be_there", "changes", "free_at", "late_min", "leave", "rides"]
+    __slots__ = ["arrive", "be_there", "changes", "first", "free_at", "late_min", "leave", "rides"]
     ARRIVE_FIELD_NUMBER: _ClassVar[int]
     BE_THERE_FIELD_NUMBER: _ClassVar[int]
     CHANGES_FIELD_NUMBER: _ClassVar[int]
+    FIRST_FIELD_NUMBER: _ClassVar[int]
     FREE_AT_FIELD_NUMBER: _ClassVar[int]
     LATE_MIN_FIELD_NUMBER: _ClassVar[int]
     LEAVE_FIELD_NUMBER: _ClassVar[int]
@@ -695,11 +696,12 @@ class JourneySaid(_message.Message):
     arrive: int
     be_there: int
     changes: _containers.RepeatedCompositeFieldContainer[SaidChange]
+    first: SaidChange
     free_at: int
     late_min: int
     leave: int
     rides: _containers.RepeatedCompositeFieldContainer[SaidRide]
-    def __init__(self, leave: _Optional[int] = ..., be_there: _Optional[int] = ..., arrive: _Optional[int] = ..., free_at: _Optional[int] = ..., late_min: _Optional[int] = ..., rides: _Optional[_Iterable[_Union[SaidRide, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[SaidChange, _Mapping]]] = ...) -> None: ...
+    def __init__(self, leave: _Optional[int] = ..., be_there: _Optional[int] = ..., arrive: _Optional[int] = ..., free_at: _Optional[int] = ..., late_min: _Optional[int] = ..., rides: _Optional[_Iterable[_Union[SaidRide, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[SaidChange, _Mapping]]] = ..., first: _Optional[_Union[SaidChange, _Mapping]] = ...) -> None: ...
 
 class Leg(_message.Message):
     __slots__ = ["ride", "walk"]
@@ -1271,16 +1273,18 @@ class RideLeg(_message.Message):
     def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., bikes: _Optional[_Union[Bikes, str]] = ..., **kwargs) -> None: ...
 
 class SaidChange(_message.Message):
-    __slots__ = ["level", "missed_over_s", "spare_s", "tight_over_s"]
+    __slots__ = ["level", "missed_over_s", "spare_s", "stay_s", "tight_over_s"]
     LEVEL_FIELD_NUMBER: _ClassVar[int]
     MISSED_OVER_S_FIELD_NUMBER: _ClassVar[int]
     SPARE_S_FIELD_NUMBER: _ClassVar[int]
+    STAY_S_FIELD_NUMBER: _ClassVar[int]
     TIGHT_OVER_S_FIELD_NUMBER: _ClassVar[int]
     level: ChangeLevel
     missed_over_s: int
     spare_s: int
+    stay_s: int
     tight_over_s: int
-    def __init__(self, level: _Optional[_Union[ChangeLevel, str]] = ..., spare_s: _Optional[int] = ..., tight_over_s: _Optional[int] = ..., missed_over_s: _Optional[int] = ...) -> None: ...
+    def __init__(self, level: _Optional[_Union[ChangeLevel, str]] = ..., spare_s: _Optional[int] = ..., tight_over_s: _Optional[int] = ..., missed_over_s: _Optional[int] = ..., stay_s: _Optional[int] = ...) -> None: ...
 
 class SaidRide(_message.Message):
     __slots__ = ["alight", "board", "cancelled", "first_leg", "last_leg"]

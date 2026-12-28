@@ -2597,7 +2597,7 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
   beThere?: number | undefined;
 
   /**
-   * To the full minute where a walk ends the journey.
+   * To the full minute where a walk after a ride ends the journey.
    *
    * @generated from field: uint32 arrive = 3;
    */
@@ -2611,7 +2611,7 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
   freeAt?: number | undefined;
 
   /**
-   * Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early.
+   * Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not of a journey that cannot be made, nor on board.
    *
    * @generated from field: optional int32 late_min = 5;
    */
@@ -2630,6 +2630,13 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
    * @generated from field: repeated kante.v1.SaidChange changes = 7;
    */
   changes: SaidChange[];
+
+  /**
+   * To the first ride, where one walks to a place to stay at before it.
+   *
+   * @generated from field: kante.v1.SaidChange first = 8;
+   */
+  first?: SaidChange | undefined;
 };
 
 /**
@@ -2718,7 +2725,7 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
   level: ChangeLevel;
 
   /**
-   * What is left after the walk and a stay asked for on the way. Not set: a time is not known.
+   * What is left after the walk and the stay. Not set, as all the times here: a time is not known.
    *
    * @generated from field: optional int32 spare_s = 2;
    */
@@ -2729,14 +2736,21 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
    * Too long is not set where the change was planned so and still stands: a longer walk of our own then makes it tight at most.
    * It does not hold for a walk from somewhere else than where the ride before stops.
    *
-   * @generated from field: int32 tight_over_s = 3;
+   * @generated from field: optional int32 tight_over_s = 3;
    */
-  tightOverS: number;
+  tightOverS?: number | undefined;
 
   /**
    * @generated from field: optional int32 missed_over_s = 4;
    */
   missedOverS?: number | undefined;
+
+  /**
+   * How long one asked to stay on the way: no time for the change.
+   *
+   * @generated from field: uint32 stay_s = 5;
+   */
+  stayS: number;
 };
 
 /**

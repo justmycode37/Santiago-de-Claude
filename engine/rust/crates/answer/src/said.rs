@@ -64,18 +64,35 @@ fn rides(legs: &[pb::Leg]) -> Vec<Ride<'_>> {
     out
 }
 
-/// From one ride to the next. `stay_s`: how long one wants to be on the way.
-fn change(before: &Ride, after: &Ride, walks: &[&pb::Walk], stay_s: i64) -> pb::SaidChange {
-    let (off, on) = (before.legs[before.legs.len() - 1].to.as_ref(), after.legs[0].from.as_ref());
-    let Some((arr, dep)) = off.and_then(|c| c.arr).zip(on.and_then(|c| c.dep)) else {
-        return pb::SaidChange::default();
+/// A change at the same platform comes with a walk of nothing.
+fn is_empty(w: &pb::Walk) -> bool {
+    w.kind() == pb::WalkKind::Transfer && w.distance_m == 0 && w.duration_s <= 0 && w.steps.is_empty()
+}
+
+/// Is it said as a walk: a few steps along the platform are none.
+fn counts(w: &pb::Walk) -> bool {
+    w.duration_s >= 30 || w.distance_m >= 10
+}
+
+/// From where one is at `arr` (`off`: the stop a ride brought one to) to the ride `after`. `stay_s`: how long one wants to be on the way.
+fn change(
+    arr: Option<u32>,
+    off: Option<&pb::StopCall>,
+    after: &Ride,
+    walks: &[&pb::Walk],
+    stay_s: i64,
+) -> pb::SaidChange {
+    let on = after.legs[0].from.as_ref();
+    let asked = u32::try_from(stay_s).unwrap_or(0);
+    let Some((arr, dep)) = arr.zip(on.and_then(|c| c.dep)) else {
+        return pb::SaidChange { stay_s: asked, ..Default::default() };
     };
     let room = i64::from(dep) - i64::from(arr) - stay_s;
     let walk: i64 = walks.iter().map(|w| i64::from(w.duration_s)).sum();
     // (by way of a place one stays at, and walks on from, too late for the ride is too late)
-    let place = walks.iter().any(|w| matches!(w.kind(), pb::WalkKind::ToVia | pb::WalkKind::FromVia));
+    let place = off.is_none() || walks.iter().any(|w| matches!(w.kind(), pb::WalkKind::ToVia | pb::WalkKind::FromVia));
     let moved = [off, on].into_iter().flatten().any(|c| moved_from(c).is_some());
-    let stands = !place && !walks.is_empty() && !moved && room > 0 && walk - room < SHORT_OF_WALK_S;
+    let stands = !place && walks.iter().any(|w| !is_empty(w)) && !moved && room > 0 && walk - room < SHORT_OF_WALK_S;
     let spare = room - walk;
     let level = match spare {
         s if s < 0 && !stands => pb::ChangeLevel::Missed,
@@ -86,8 +103,9 @@ fn change(before: &Ride, after: &Ride, walks: &[&pb::Walk], stay_s: i64) -> pb::
     pb::SaidChange {
         level: level as i32,
         spare_s: Some(secs(spare)),
-        tight_over_s: secs(if place { room } else { room - TIGHT_S }),
+        tight_over_s: Some(secs(if place { room } else { room - TIGHT_S })),
         missed_over_s: (!stands).then(|| secs(room)),
+        stay_s: asked,
     }
 }
 
@@ -113,23 +131,44 @@ pub fn say(legs: &[pb::Leg], dep: u32, arr: u32, stays: &[(usize, i64)]) -> pb::
             }
         })
         .collect();
+    let staying = |from: usize, to: usize| stays.iter().filter(|s| s.0 >= from && s.0 <= to).map(|s| s.1).sum::<i64>();
+    let between = |from: usize, to: usize| (from..to).filter_map(walk).collect::<Vec<_>>();
     let changes = rides
         .windows(2)
         .map(|two| {
-            let between = two[0].last + 1..two[1].first;
-            let stay = stays.iter().filter(|s| s.0 > two[0].last && s.0 <= two[1].first).map(|s| s.1).sum();
-            change(&two[0], &two[1], &between.filter_map(walk).collect::<Vec<_>>(), stay)
+            let (from, to) = (two[0].last + 1, two[1].first);
+            let off = two[0].legs[two[0].legs.len() - 1].to.as_ref();
+            // (without the stop nothing is known, and the time is missing too)
+            change(off.and_then(|c| c.arr), off, &two[1], &between(from, to), staying(from, to))
         })
         .collect();
-    let (first, last) = (walk(0), legs.len().checked_sub(1).and_then(walk));
-    let late = said.first().and_then(|r| r.board.as_ref()?.late_min).filter(|m| !(0..LATE_MIN).contains(m));
+    let first = walk(0).filter(|w| !rides.is_empty() && w.kind() == pb::WalkKind::ToVia);
+    let set_out = walk(0).filter(|w| !rides.is_empty() && (counts(w) || first.is_some()));
+    let end = rides.last().and_then(|r| r.legs[r.legs.len() - 1].to.as_ref()?.arr);
+    // The walk at the end, and when it begins.
+    let last = end.zip(legs.len().checked_sub(1).and_then(walk)).and_then(|(end, w)| {
+        if w.kind() != pb::WalkKind::FromVia {
+            return (counts(w) || w.door.is_some() || w.dep > end).then_some((w, w.dep));
+        }
+        // (from a place: after the stay there, not after the planner's own reserve too)
+        let there = legs.len().checked_sub(2).and_then(walk).map_or(end, |to| to.arr);
+        Some((w, there + staying(legs.len() - 1, legs.len()).max(0) as u32))
+    });
+    let runs = !said.iter().any(|r| r.cancelled) && rides.first().is_some_and(|r| !r.legs[0].onboard);
+    let late = said.first().filter(|_| runs).and_then(|r| r.board.as_ref()?.late_min);
     pb::JourneySaid {
         leave: dep,
-        be_there: first.filter(|_| !rides.is_empty()).map(|w| w.arr),
-        // (ride and walk then add up as one reads them: 11:32 and 3 min is 11:35)
-        arrive: if last.is_some() && !rides.is_empty() { (arr + 30) / 60 * 60 } else { arr },
-        free_at: last.filter(|_| !rides.is_empty()).map(|w| w.dep),
-        late_min: late,
+        be_there: set_out.map(|w| w.arr),
+        arrive: match (last, end) {
+            // (ride and walk then add up as one reads them: 11:32 and 3 min is 11:35)
+            (Some((w, free)), _) => (free + w.duration_s.max(0) as u32 + 30) / 60 * 60,
+            (None, Some(end)) => end,
+            _ => arr,
+        },
+        free_at: last.map(|l| l.1),
+        late_min: late.filter(|m| !(0..LATE_MIN).contains(m)),
+        first: first
+            .map(|w| change(Some(w.arr), None, &rides[0], &between(1, rides[0].first), staying(1, rides[0].first))),
         rides: said,
         changes,
     }
@@ -182,7 +221,8 @@ mod tests {
             assert_eq!(level(&plain(walk, room)), want, "a walk of {walk} s in {room} s");
         }
         let c = plain(180, 150);
-        assert_eq!((c.spare_s, c.tight_over_s, c.missed_over_s), (Some(-30), 30, None));
+        assert_eq!((c.spare_s, c.tight_over_s, c.missed_over_s), (Some(-30), Some(30), None));
+        assert_eq!(plain(0, 60).missed_over_s, Some(60), "at the same platform no walk was planned that could stand");
         assert_eq!(plain(180, 100).missed_over_s, Some(100));
     }
 
@@ -214,6 +254,27 @@ mod tests {
         let said = |stay| say(&legs, T, T + 9000, &[(2, stay)]).changes.remove(0);
         assert_eq!((level(&said(1800)), said(1800).spare_s), (pb::ChangeLevel::Ok, Some(0)));
         assert_eq!(level(&said(1801)), pb::ChangeLevel::Missed, "from a place there is no planned change to stand");
+        assert_eq!(said(1800).stay_s, 1800);
+        // the same place before the first ride
+        let early = say(&legs[1..], T + 600, T + 9000, &[(1, 1900)]);
+        assert_eq!((early.changes.len(), early.first.unwrap().spare_s), (0, Some(-100)));
+        // ... and after the last: the planner's own reserve is not waited for
+        let mut end = legs[..3].to_vec();
+        end[2] = foot(pb::WalkKind::FromVia, T + 1530, 300);
+        let s = say(&end, T, T + 1830, &[(2, 600)]);
+        assert_eq!((s.free_at, s.arrive), (Some(T + 1500), T + 1800));
+    }
+
+    #[test]
+    fn some_steps_along_the_platform_are_no_walk() {
+        let mut few = foot(pb::WalkKind::Egress, T + 640, 8);
+        let legs = |w: pb::Leg| [on(ride(T, T + 640)), w];
+        let s = say(&legs(few.clone()), T, T + 648, &[]);
+        assert_eq!((s.free_at, s.arrive), (None, T + 640));
+        if let Some(Kind::Walk(w)) = &mut few.kind {
+            w.door = Some(Default::default());
+        }
+        assert_eq!(say(&legs(few), T, T + 648, &[]).arrive, T + 660, "but to a door it is one");
     }
 
     #[test]
@@ -244,6 +305,12 @@ mod tests {
         assert_eq!((s.late_min, s.rides[0].board.as_ref().unwrap().late_min), (None, Some(1)));
         r.from.as_mut().unwrap().aimed_dep = Some(T + 110);
         assert_eq!(say(&legs(&r), T, T + 1000, &[]).late_min, Some(2));
+        let mut off = legs(&r).to_vec();
+        off.push(on(pb::RideLeg { cancelled: true, ..ride(T + 2000, T + 3000) }));
+        assert_eq!(say(&off, T, T + 3000, &[]).late_min, None, "it cannot be made anyway");
+        r.onboard = true;
+        assert_eq!(say(&legs(&r), T, T + 1000, &[]).late_min, None, "one is on it");
+        r.onboard = false;
         r.from.as_mut().unwrap().aimed_dep = Some(T + 260);
         assert_eq!(say(&legs(&r), T, T + 1000, &[]).late_min, Some(-1));
         r.from.as_mut().unwrap().live = false;
