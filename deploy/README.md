@@ -27,6 +27,8 @@ by the timetable and with the map they have loaded.
   64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
   before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
   in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
+- **More than about 300 questions in the same instant** (measured from outside, all askers together): Tailscale answers
+  some with 502 before they reach the engine. The apps then answer by themselves, as if the server were away.
 
 ### Setting it up again
 

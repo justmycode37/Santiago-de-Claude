@@ -768,6 +768,12 @@ class RouteViewportRestoreTest {
         // Switching to another route via shortcut must not emit an intermediate restore jump before route 2 fits.
         model.launchShortcut("recent", recentId)
         assertEquals(route1FitId, model.camera?.id)
+        // (the first route's plan is still there: only the new fit says that the second one has come)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        while (model.camera?.id == route1FitId && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
         awaitPlanDone()
         val route2Fit = requireNotNull(model.camera)
         assertTrue(route2Fit.id > route1FitId)
