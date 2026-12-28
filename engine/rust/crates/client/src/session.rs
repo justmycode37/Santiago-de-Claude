@@ -33,9 +33,14 @@ const SHORT: i64 = 60_000;
 /// It broke twice within this: closed for `CHECK`.
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
-// Automatic trips to personal places must never fetch even a piece of the map.
 const CACHED_PLAN: &str = "CachedPlan";
+const PREPARE: &str = "Prepare";
 const NEVER: i64 = i64::MIN / 2;
+
+// A fix, a saved place or the first search result can select a revealing piece of the map.
+fn cache_only(method: &str) -> bool {
+    matches!(method, CACHED_PLAN | PREPARE)
+}
 
 pub enum Fault {
     Failed(String),
@@ -343,7 +348,7 @@ impl<S: Source> Session<S> {
     /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
-        let cached = method == CACHED_PLAN;
+        let cached = cache_only(method);
         if cached {
             if self.state != State::Open {
                 return self.out.push_back(Do::Answer(id, Said::None));
@@ -373,15 +378,18 @@ impl<S: Source> Session<S> {
         });
     }
 
-    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
+    /// Prepare a possible trip using only local data. `wakes` allows reopening a timetable still on the device.
     pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: i64) {
         self.now = now;
         if self.state == State::Closed || self.state == State::Asleep && !wakes {
             return;
         }
         self.nothing_ahead();
-        self.want_live();
-        self.line.push_back(Question::ahead("Prepare", request, now));
+        self.line.push_back(Question::ahead(PREPARE, request, now));
+    }
+
+    fn preparing(&self) -> bool {
+        self.work.as_ref().or(self.line.front()).is_some_and(|q| q.method == PREPARE)
     }
 
     /// Nobody waits for this answer any more: there is none. (What is on its way for it still comes, and is kept. Of a trip also the rest is loaded: `left`.)
@@ -579,6 +587,7 @@ impl<S: Source> Session<S> {
 
     /// It is not to be relied on any more, nor is what it unpacked: a new one, unless that happens again and again.
     fn is_broken(&mut self) {
+        let preparing = self.preparing();
         self.log("It broke");
         let release = self.release.clone();
         self.core = None;
@@ -587,7 +596,7 @@ impl<S: Source> Session<S> {
         self.source.forget(&release);
         if self.now - std::mem::replace(&mut self.broke, self.now) < BREAKS {
             (self.may_open, self.checked) = (false, self.now);
-        } else {
+        } else if !preparing {
             self.wanted = Some(release);
         }
     }
@@ -696,6 +705,11 @@ impl<S: Source> Session<S> {
                     self.out.push_back(Do::Drop(format!("client/{release}/base.bin")));
                     (self.may_open, self.checked) = (false, self.now);
                     self.not_open("the timetable is no good");
+                    return true;
+                }
+                _ if self.state == State::Asleep && self.preparing() => {
+                    // The kept timetable is gone. Stay asleep until an actual question needs it.
+                    self.line.pop_front();
                     return true;
                 }
                 _ => self.source.forget(&release),
@@ -816,7 +830,7 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                if self.line[n].method != CACHED_PLAN {
+                if !cache_only(&self.line[n].method) {
                     self.want_live();
                 }
                 let q = &self.line[n];
@@ -883,11 +897,11 @@ impl<S: Source> Session<S> {
             }
         }
         let live = self.live.there;
-        let cached = q.method == CACHED_PLAN;
-        let said = match core.ask(if cached { TRIP } else { &q.method }, &q.request) {
+        let method = if q.method == CACHED_PLAN { TRIP } else { &q.method };
+        let said = match core.ask(method, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
-            Ok(Answer::Wants(_)) if cached => Said::None,
+            Ok(Answer::Wants(_)) if cache_only(&q.method) => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => Said::Servers,
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;
