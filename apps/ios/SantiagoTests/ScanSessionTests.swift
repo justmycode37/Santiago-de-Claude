@@ -198,8 +198,8 @@ final class ScanSessionTests: XCTestCase {
                 own = ScanSession() // (with a matcher of its own: the others' keeps what it has told)
             own.pack = s.pack
             own.position = s.position
-            own.findCandidates()
-            XCTAssertFalse(own.candidates.isEmpty)
+            Rules.$isShut.withValue(true) { own.findCandidates() }
+            XCTAssertFalse(own.candidates.isEmpty, "what is near is still shown")
             await Rules.$isShut.withValue(true) { await show(own, [line("Aspholz", 0.2, 0.08)], now: 1) }
             own.score(1)
             XCTAssertTrue(own.candidates.allSatisfy { own.recognised($0, 1) == nil })
