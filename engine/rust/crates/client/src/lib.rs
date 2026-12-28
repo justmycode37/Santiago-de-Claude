@@ -2,7 +2,7 @@
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
 use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
-use kante_core::{ground::Cell, Ground};
+use kante_core::{ground::Piece, Ground};
 use kante_raptor::Router;
 use prost::Message;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,11 +19,11 @@ use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
-pub const FORMAT: u32 = 2;
-/// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
-/// comes in; and unpacked.
-const WAYS_JOINED: usize = 15_000;
-const WAYS_KEPT: usize = 40_000;
+pub const FORMAT: u32 = 3;
+/// Limits on older pieces when rebuilding the network or going idle.
+/// Count edges and access features here. The per-question limit still counts edges only.
+const JOINED_WEIGHT: usize = 15_000;
+const KEPT_WEIGHT: usize = 40_000;
 /// A question that needs more of the map than this is for the server, before this device has no memory left. Every hundredth trip does,
 /// between two cities mostly.
 const WAYS_AT_MOST: usize = 300_000;
@@ -45,7 +45,7 @@ pub struct Engine {
     release: u64,
     trips: u64,
     lifts: (f32, Vec<f32>),
-    cells: BTreeMap<String, Cell>,
+    cells: BTreeMap<String, Piece>,
     /// `stale`: not all of the squares that the question needs are in the network yet; `ways`: how many it has.
     tiles: Vec<Loaded>,
     stale: bool,
@@ -68,7 +68,7 @@ pub struct Engine {
 
 /// `asked`: the last question that needed it.
 struct Loaded {
-    cell: Cell,
+    cell: Piece,
     tile: Square,
     asked: u64,
 }
@@ -125,7 +125,7 @@ impl Engine {
         let places = Local::new(map.near, map.text, ground.clone(), release);
         app.search = Some(Box::new(places.clone()));
         app.ground = Some(ground.clone());
-        let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
+        let cells = map.cells.iter().map(|&c| (c.file(), c)).collect();
         let mut e = Engine {
             app,
             ground,
@@ -166,16 +166,16 @@ impl Engine {
         self.note_used();
         self.tiles.sort_by_key(|t| std::cmp::Reverse(t.asked));
         let upto = |most: usize| {
-            let mut ways = 0;
+            let mut weight = 0;
             self.tiles
                 .iter()
                 .take_while(|t| {
-                    ways += t.tile.ways();
-                    t.asked == self.question || ways <= most
+                    weight += t.tile.weight();
+                    t.asked == self.question || weight <= most
                 })
                 .count()
         };
-        let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
+        let (joined, kept) = (upto(JOINED_WEIGHT), upto(KEPT_WEIGHT));
         self.tiles.truncate(kept);
         self.ways = self.tiles[..joined].iter().map(|t| t.tile.ways()).sum();
         self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
@@ -219,7 +219,7 @@ impl Engine {
     }
 
     /// Whether this square is here: then it will be in the network.
-    fn recall(&mut self, cell: Cell) -> bool {
+    fn recall(&mut self, cell: Piece) -> bool {
         let Some(t) = self.tiles.iter_mut().find(|t| t.cell == cell) else { return false };
         (t.asked, self.stale) = (self.question, true);
         true
@@ -326,8 +326,8 @@ impl Engine {
             self.trim_shapes(SHAPES_KEPT);
             self.note_used();
             self.question += 1;
-            // (what a large question needed does not stay)
-            self.stale |= self.ways > WAYS_KEPT;
+            // Reuse even a large joined graph until another piece is needed
+            // or rest() trims it. A cache hit should not rebuild the graph.
             self.app.router.remember(true);
         }
         let answer = loop {
@@ -388,7 +388,7 @@ impl Engine {
         kante_core::pool::trim(std::time::Duration::ZERO);
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
-        if self.ways > WAYS_KEPT || self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
+        if self.tiles.iter().map(|t| t.tile.weight()).sum::<usize>() > KEPT_WEIGHT {
             self.note_used();
             self.question += 1;
             self.stale = true;
@@ -628,6 +628,9 @@ mod tests {
         with_stops(from, to, vec![(from, from)])
     }
     fn with_stops(from: u32, to: u32, stops: Vec<(u32, u32)>) -> Square {
+        test_tile(from, to, stops).delta_positions().unpack().unwrap()
+    }
+    fn test_tile(from: u32, to: u32, stops: Vec<(u32, u32)>) -> Tile {
         let at = |n: u32| LatLon { lat: 470_000_000 + n as i32 * 1000, lon: 75_000_000 };
         let (n, step) = (to - from + 1, |i: u32| if i == 0 { from } else { 1 });
         let edge = |a: u32| Edge {
@@ -675,8 +678,6 @@ mod tests {
             houses: (0..n - 1).map(house).collect(),
             ..Default::default()
         }
-        .unpack()
-        .unwrap()
     }
 
     /// What is there in ids of the whole map, for networks that are put together differently to be compared.
@@ -714,6 +715,29 @@ mod tests {
     }
 
     #[test]
+    fn access_pieces_join_the_same_way_in_either_order() {
+        let ground = Arc::new(Ground::new([]));
+        let join = |tiles: &[&Square]| ground::join(tiles, &ground, &Default::default()).unwrap();
+        let mut t = test_tile(13, 20, vec![(13, 13)]);
+        let first = t.nodes[0].pos;
+        let last = t.nodes.last().unwrap().pos;
+        let access = Tile { houses: std::mem::take(&mut t.houses), ..Tile::default() };
+        let round_trip = |tile: Tile| {
+            let bytes = file::write_one(1, &tile.delta_positions()).unwrap();
+            file::read_one::<Tile>(&bytes, 1).unwrap().unpack().unwrap()
+        };
+        let (ways, access) = (round_trip(t), round_trip(access));
+        assert!(access.weight() > 0 && access.ways() == 0);
+        let whole = all_of(&join(&[&square(13, 20)]));
+        for pieces in [[&ways, &access], [&access, &ways]] {
+            let joined = join(&pieces);
+            let nodes = &joined.walk.graph().nodes;
+            assert_eq!((nodes[0], nodes[nodes.len() - 1]), (first, last));
+            assert_eq!(all_of(&joined), whole);
+        }
+    }
+
+    #[test]
     fn squares_that_overlap_are_one_map() {
         let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
         let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
@@ -732,7 +756,7 @@ mod tests {
         let mut e = engine();
         e.ways_at_most = 12;
         let bare = |from, to| with_stops(from, to, Vec::new());
-        let loaded = |x: i32, tile: Square, asked| Loaded { cell: (x, 0, 1), tile, asked };
+        let loaded = |x: i32, tile: Square, asked| Loaded { cell: Piece::Ways((x, 0, 1)), tile, asked };
         // In the middle of a question, with one square of the question before.
         (e.question, e.was) = (5, Some(Default::default()));
         e.tiles = vec![loaded(1, bare(0, 9), 5), loaded(2, bare(20, 25), 5), loaded(3, bare(30, 32), 4)];
@@ -740,8 +764,13 @@ mod tests {
         assert_eq!((w, e.ways, e.tiles.len()), (vec!["server".to_owned()], 2, 1));
         // The next one is asked as ever, and a pause lets go of what is large.
         assert!(e.was.is_none() && !e.is_too_much());
-        e.tiles = vec![loaded(1, bare(0, WAYS_KEPT as u32 + 1), 5)];
-        (e.ways, e.stale) = (WAYS_KEPT + 1, false);
+        e.ways_at_most = WAYS_AT_MOST;
+        e.tiles = vec![loaded(1, bare(0, KEPT_WEIGHT as u32 + 1), e.question)];
+        e.stale = true;
+        e.join().unwrap();
+        // Starting the next question used to discard even an immediately reusable graph.
+        e.ask("Prepare", &[]).unwrap();
+        assert_eq!((e.ways, e.tiles.len()), (KEPT_WEIGHT + 1, 1));
         e.rest();
         assert_eq!((e.ways, e.tiles.len()), (0, 0));
     }

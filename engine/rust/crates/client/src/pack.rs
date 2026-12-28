@@ -49,9 +49,8 @@ pub fn pack(
         *s = (s.0 + 1, s.1 + data.len() as u64);
         Ok(())
     };
-    let cells = cut::cut(walk, app.doors.as_ref(), links, |cell, tile| {
-        save(&ground::file_of(cell), file::write_one(release, &tile)?)
-    })?;
+    let cells =
+        cut::cut(walk, app.doors.as_ref(), links, |cell, tile| save(&cell.file(), file::write_one(release, &tile)?))?;
     for (name, paths) in [("few", &app.fp_few), ("step-free", &app.fp_step_free)] {
         save(&format!("footpaths/{name}"), file::write(release, |w| base::put_footpaths(w, paths))?)?;
     }

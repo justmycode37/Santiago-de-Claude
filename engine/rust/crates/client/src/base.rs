@@ -1,9 +1,11 @@
 //! The timetable of the whole country, and what of the map is needed before any part of it is.
-use anyhow::{ensure, Context, Result};
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
+use anyhow::{ensure, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use kante_answer::file::put;
 use kante_answer::file::{get, get_steps, get_vec, put_steps, In, Out};
-use kante_core::ground::Cell;
+use kante_core::ground::Piece;
 use kante_core::*;
 use kante_search::{near::NearCatalog, shards};
 use kante_shapes::Shapes;
@@ -12,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// `lifts`: of the whole walking network, see `WalkRouter::part`. `trips`: `Timetable::trips_fingerprint`.
 #[derive(Serialize, Deserialize)]
 pub struct Map {
-    pub cells: Vec<Cell>,
+    pub cells: Vec<Piece>,
     pub lifts: (f32, Vec<f32>),
     pub walk_bbox: BBox,
     pub walks_abroad: bool,

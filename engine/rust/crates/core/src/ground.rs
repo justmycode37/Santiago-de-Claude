@@ -24,39 +24,58 @@ pub fn cells(b: &BBox, side: i32) -> impl Iterator<Item = Cell> {
     let ((x, y), (u, v)) = (at(b.min, side), at(b.max, side));
     (x..=u).flat_map(move |i| (y..=v).map(move |j| (i, j, side)))
 }
-pub fn file_of((x, y, side): Cell) -> String {
-    format!("ground/{side}_{x}_{y}")
+/// A walk needs the street graph along its whole path. Outlines, doors and
+/// rails are only consulted where the traveller joins or leaves the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Piece {
+    Ways(Cell),
+    Access(Cell),
+}
+
+impl Piece {
+    pub fn file(self) -> String {
+        match self {
+            Self::Ways((x, y, side)) => format!("ground/{side}_{x}_{y}"),
+            Self::Access((x, y, side)) => format!("ground/access_{side}_{x}_{y}"),
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Ground {
-    cells: FxHashSet<Cell>,
-    have: RwLock<FxHashSet<Cell>>,
+    cells: FxHashSet<Piece>,
+    have: RwLock<FxHashSet<Piece>>,
     wants: Mutex<BTreeSet<String>>,
-    used: Mutex<FxHashSet<Cell>>,
+    used: Mutex<FxHashSet<Piece>>,
 }
 
 impl Ground {
     /// `cells`: those with anything in them.
-    pub fn new(cells: impl IntoIterator<Item = Cell>) -> Ground {
+    pub fn new(cells: impl IntoIterator<Item = Piece>) -> Ground {
         Ground { cells: cells.into_iter().collect(), ..Default::default() }
     }
-    pub fn set(&self, have: impl IntoIterator<Item = Cell>) {
+    pub fn set(&self, have: impl IntoIterator<Item = Piece>) {
         *self.have.write().unwrap() = have.into_iter().collect();
     }
 
     /// Whether all of `area` is loaded; notes what is not.
     pub fn covers(&self, area: &BBox) -> bool {
+        self.cover(area, Piece::Ways)
+    }
+    pub fn access(&self, area: &BBox) {
+        self.cover(area, Piece::Access);
+    }
+    fn cover(&self, area: &BBox, piece: fn(Cell) -> Piece) -> bool {
         if area.min.lat > area.max.lat || area.min.lon > area.max.lon {
             return true;
         }
         let have = self.have.read().unwrap();
         let mut all = true;
-        for c in SIDES.iter().flat_map(|&s| cells(area, s)).filter(|c| self.cells.contains(c)) {
+        for c in SIDES.iter().flat_map(|&s| cells(area, s)).map(piece).filter(|c| self.cells.contains(c)) {
             if have.contains(&c) {
                 self.used.lock().unwrap().insert(c);
             } else {
-                self.want(file_of(c));
+                self.want(c.file());
                 all = false;
             }
         }
@@ -73,7 +92,8 @@ impl Ground {
         let have = self.have.read().unwrap();
         SIDES.iter().all(|&s| {
             let (x, y) = at(p, s);
-            !self.cells.contains(&(x, y, s)) || have.contains(&(x, y, s))
+            let c = Piece::Ways((x, y, s));
+            !self.cells.contains(&c) || have.contains(&c)
         })
     }
     pub fn want(&self, file: String) {
@@ -84,7 +104,7 @@ impl Ground {
         !self.wants.lock().unwrap().is_empty()
     }
     /// The loaded squares that were looked at since the last call.
-    pub fn take_used(&self) -> FxHashSet<Cell> {
+    pub fn take_used(&self) -> FxHashSet<Piece> {
         std::mem::take(&mut *self.used.lock().unwrap())
     }
     pub fn take(&self) -> Vec<String> {
@@ -97,13 +117,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn walking_through_a_cell_does_not_request_its_buildings() {
+        let cell = (0, 0, 1000);
+        let (ways, access) = (Piece::Ways(cell), Piece::Access(cell));
+        let g = Ground::new([ways, access]);
+        let p = LatLon::from_xy(500., 500.);
+        let area = BBox::around(p, 20.);
+        assert!(!g.covers(&area));
+        assert_eq!(g.take(), [ways.file()]);
+        g.set([ways]);
+        g.beyond(p);
+        assert!(g.holds(p) && !g.short());
+        g.access(&area);
+        assert_eq!(g.take(), [access.file()]);
+        g.set([access]);
+        g.access(&area);
+        assert!(!g.short() && !g.holds(p));
+        assert_eq!(g.take_used(), [ways, access].into_iter().collect());
+    }
+
+    #[test]
     fn notes_what_is_missing() {
-        let g = Ground::new([(-1, -1, 4000), (-1, 0, 2000), (0, -1, 1000), (0, 0, 1000), (1, 1, 1000)]);
+        let g =
+            Ground::new([(-1, -1, 4000), (-1, 0, 2000), (0, -1, 1000), (0, 0, 1000), (1, 1, 1000)].map(Piece::Ways));
         let origin = BBox::around(LatLon::from_xy(0., 0.), 10.0);
         assert!(!g.covers(&origin) && g.short());
         assert_eq!(g.take(), ["ground/1000_0_-1", "ground/1000_0_0", "ground/2000_-1_0", "ground/4000_-1_-1"]);
         assert!(!g.short() && !g.holds(LatLon::from_xy(5., 5.)) && g.holds(LatLon::from_xy(-5000., 5.)));
-        g.set([(0, 0, 1000)]);
+        g.set([Piece::Ways((0, 0, 1000))]);
         assert!(g.holds(LatLon::from_xy(5., 5.)) && !g.covers(&origin));
         assert_eq!(g.take().len(), 3);
         assert!(g.covers(&BBox::around(LatLon::from_xy(90_000., 0.), 10.0)) && g.covers(&BBox::empty()) && !g.short());

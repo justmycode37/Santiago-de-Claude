@@ -267,9 +267,19 @@ impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
+        let on_track = stop.modes & railish != 0;
         let snap = self.snap(s);
+        // End::stop checks the segment for walls and tracks once the edge
+        // arrives. Request its access data in the same round as the edge.
+        if !on_track && snap.is_none() {
+            if let (Some(ground), Some(link)) = (&self.ground, self.link(s)) {
+                let mut area = BBox { min: stop.pos, max: stop.pos };
+                area.extend(&link.snap_pos);
+                ground.access(&area);
+            }
+        }
         let end = match self.walk.as_ref() {
-            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, snap, stop.modes & railish != 0),
+            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, snap, on_track),
             None => End::exact(stop.pos, snap),
         };
         WalkEnd { name: self.stop_name(s).to_string(), pos: stop.pos, stop: Some(s), end }
