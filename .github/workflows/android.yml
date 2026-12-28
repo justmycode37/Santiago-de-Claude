@@ -84,6 +84,9 @@ jobs:
       - name: ${{ matrix.name }}
         working-directory: android
         run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
+      - name: What Classic asks
+        if: matrix.name == 'Android APK'
+        run: node android/tools/test-classic-config.mjs https://engine.example
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
