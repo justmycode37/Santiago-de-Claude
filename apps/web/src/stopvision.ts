@@ -283,7 +283,7 @@ let mainSession: OrtSession | null = null,
   pcaData: ScanPca | null = null,
   scanOpener: HTMLElement | null = null,
   scanMadeInert: HTMLElement[] = [];
-/** The shared rules for signs, with the stops around and those of the country as they were last told. */
+/** The shared rules for signs, with the stops around and those of the country as they were last told. (The country takes a moment: it is told once for all scans.) */
 let sight: Sight | null = null,
   toldStops = '',
   country: StopVisionCandidate[] = [];
@@ -344,10 +344,6 @@ async function ensureOrt(threads?: number) {
   return window.ort!;
 }
 const signRules = async () => (sight ??= openSight(await loadRules()));
-const closeSight = () => {
-  sight?.close();
-  [sight, toldStops, country] = [null, '', []];
-};
 /** How far away a stop can be. (Until the rules are there no sign is read, and the nearest are shown.) */
 const candRadius = (acc: number) => {
   if (!sight && rulesNow()) sight = openSight(rulesNow()!);
@@ -1932,7 +1928,6 @@ function closeScan() {
   ocrAbort.abort();
   ocrAbort = new AbortController();
   releaseOcr();
-  closeSight();
   [tiles, tileBytes].forEach((m) => m.clear());
   S = freshState();
   ui!.root.remove();

@@ -1,7 +1,7 @@
 # Scan sign-reading bench
 
-Real Swiss stop-sign photos with what their sign says, read by Scan's sign reader and judged by Scan's own matching
-(`apps/web/src/stopvision.ts`: `useText`, `locateName`, candidate scoring, the stops of `data/stops/platforms.js` and the timetable lines
+Real Swiss stop-sign photos with what their sign says, read by Scan's sign reader and judged by Scan with the shared matching
+(`apps/web/src/stopvision.ts`: `useText`, candidate scoring, the stops of `data/stops/platforms.js` and the timetable lines
 of `data/stop-images/` around the photo's place). It decided that Scan reads signs with PP-OCR (`apps/web/src/ppocr.ts`, the AR
 camera's display reader) instead of Tesseract.js. Not part of `npm test`.
 
