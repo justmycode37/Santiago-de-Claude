@@ -5,7 +5,7 @@ use kante_core::geo::{polyline, LatLon};
 use rustc_hash::FxHashMap;
 use std::sync::OnceLock;
 
-/// From `tools/build_platforms.py --shelter`. The one copy: `npm run shared` makes those of the apps from it.
+/// From `tools/build_platforms.py --shelter`.
 const SHELTER: &str = include_str!("shelter.json");
 const REFUGE_MARGIN_S: i64 = 60;
 /// How often a change is missed with at least so many seconds in hand, as measured (engine/tools/outside/RESULTS.md).

@@ -36,7 +36,6 @@ on:
       - "data/mtb/**"
       - "data/stops/platforms.js"
       - "shared/**"
-      - "data/stops/shelter.js"
       - "data/ski/**"
       - "data/stations3d/**"
       - "data/stop-images/**"

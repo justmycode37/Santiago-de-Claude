@@ -31,7 +31,7 @@ In `data/`:
 | --- | --- |
 | `data/map/` | The stations' buildings and the slopes of streets |
 | `data/map-places/`, `data/places/` | The places on the map as tiles, and the lists they are made from |
-| `data/stops/` | Platforms and stop edges, and where a stop has a shelter |
+| `data/stops/` | Platforms and stop edges |
 | `data/stations3d/` | The stations in 3D |
 | `data/bridges/`, `data/landmarks3d/`, `data/vehicles3d/` | Bridges, landmarks and vehicles in 3D |
 | `data/ski/`, `data/mtb/`, `data/explore/` | Ski areas, bike areas, and what Explore shows |
