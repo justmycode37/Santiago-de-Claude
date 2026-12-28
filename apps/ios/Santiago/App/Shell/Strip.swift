@@ -76,6 +76,7 @@ private struct SearchStrip: View {
         TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
             EmptyView()
         }
+        .writesFromItsStart()
         .background(alignment: .leading) {
             if search.query.isEmpty {
                 FieldPrompt(search.assigning?.searchPrompt ?? "Stop, place or address")

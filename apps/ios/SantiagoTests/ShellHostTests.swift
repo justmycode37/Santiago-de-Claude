@@ -317,6 +317,35 @@ final class ShellHostTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(slider(in: window)).bounds.width, 270)
     }
 
+    /// Written from right to left the cursor of an empty field stands at the right, where its prompt begins, and from left to right at the left.
+    func testAFieldIsWrittenFromWhereItsPromptBegins() async throws {
+        struct Field: View {
+            @FocusState var isTyping: Bool
+            var body: some View { SheetSearchField("Search", text: .constant(""), isTyping: $isTyping) }
+        }
+        func field(in v: UIView) -> UITextField? {
+            v as? UITextField ?? v.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for direction in [LayoutDirection.rightToLeft, .leftToRight] {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: Field().environment(\.layoutDirection, direction))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            await eventually("the field is there") { field(in: window).map { $0.bounds.width > 100 } ?? false }
+            let f = try XCTUnwrap(field(in: window))
+            window.makeKey()
+            f.becomeFirstResponder() // (before that an empty field tells the same of its cursor on either side)
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertEqual(
+                f.caretRect(for: f.beginningOfDocument).midX,
+                direction == .rightToLeft ? f.bounds.width : 0,
+                accuracy: 12,
+                "\(direction)"
+            )
+        }
+    }
+
     /// So much more of a list there is than is seen, with a bar over it and one under it (`TripListKeeper.over`).
     func testHowMuchMoreOfAListThereIs() async throws {
         final class Heard { var over: CGFloat? }
