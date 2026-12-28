@@ -55,16 +55,14 @@ enum {
   KANTE_DROP = 3,       // the kept file `data` (a path) is no good
   KANTE_NOTE = 4,       // `data` is to be kept for kante_session_new() at the next start
   KANTE_ROOM = 5,       // whether there is memory and storage: kante_session_room()
-  KANTE_BEGAN = 6,      // it comes to question `id` now
-  KANTE_SAID = 7,       // the answer to `id`: `data` its message, `code` 1: with the server's live data
-  KANTE_SAID_NO = 8,    // the answer to `id`: `code` the gRPC status, `data` what is said of it
-  KANTE_NOT_NOW = 9,    // no answer to `id`: something is missing that cannot be had now
-  KANTE_SERVERS = 10,   // no answer to `id`: only the server has it
-  KANTE_NO_LIVE = 11,   // no answer to `id`: there is no live data, only the timetable (`alone`)
-  KANTE_STATE = 12,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
-  KANTE_TIDY = 13,      // what is kept of other releases than `data` may go, and of very many files those not used for long
-  KANTE_LOG = 14,       // `data` for the log
-  KANTE_ENDED = 15,     // after a mistake in it: it does nothing any more, and answers nothing. A new one is to be told that the app is in front
+  KANTE_SAID = 6,       // the answer to `id`: `data` its message, `code` 1: with the server's live data
+  KANTE_SAID_NO = 7,    // the answer to `id`: `code` the gRPC status, `data` what is said of it
+  KANTE_NOT_NOW = 8,    // no answer to `id`: something is missing that cannot be had now, a file or live data (unless `alone`)
+  KANTE_SERVERS = 9,    // no answer to `id`: only the server has it
+  KANTE_STATE = 10,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
+  KANTE_TIDY = 11,      // what is kept of other releases than `data` may go, and of very many files those not used for long
+  KANTE_LOG = 12,       // `data` for the log
+  KANTE_ENDED = 13,     // after a mistake in it: it does nothing any more, and answers nothing. A new one is to be told that the app is in front
 };
 /// Freed with kante_task_free().
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
