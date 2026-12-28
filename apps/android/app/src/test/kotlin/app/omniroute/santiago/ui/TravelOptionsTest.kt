@@ -154,6 +154,20 @@ class TravelOptionsTest {
     }
 
     @Test
+    fun tripPrioritiesResetOnCloseUnlessSaved() {
+        val prior = model.settings.prefs
+        val next = prior.copy(lessWalking = true, avoidHills = true)
+        model.applyTravelPreferences(next, save = false)
+        assertEquals(prior, model.settings.prefs)
+        assertTrue(model.routePreferences.lessWalking && model.routePreferences.avoidHills)
+        model.resetRoute()
+        assertEquals(prior, model.routePreferences)
+        model.applyTravelPreferences(next, save = true)
+        model.resetRoute()
+        assertTrue(model.routePreferences.lessWalking && model.routePreferences.avoidHills)
+    }
+
+    @Test
     fun wheelchairModePreservesPriorStairPreferencesAndExplainsSupersededOptions() {
         model.settings.update(
             Preferences(

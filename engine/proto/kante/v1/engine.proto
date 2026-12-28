@@ -605,6 +605,13 @@ message Choose {
   Choice shown = 4;
   // On board: the call you are at or were at last. Journeys that get off no later than there are left out.
   optional uint32 after_seq = 5;
+  // Inclusive interval in seconds after time for departures or before time for arrivals. Zero keeps ordinary paging.
+  uint32 window_s = 6;
+  bool less_walking = 7;
+  bool flatter = 8;
+  bool fewer_changes = 9;
+  // Enforce max_walk_min for each walk, including walking the whole way.
+  bool strict_walk = 10;
 }
 message Wanted {
   // "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
@@ -619,6 +626,8 @@ message Choice {
   optional string best = 2;
   // The id of the wanted one, if it was found.
   optional string wanted = 3;
+  // The engine understood the time window and route preferences.
+  bool ranked = 4;
 }
 // A journey, as far as choosing among it and those of the next page needs it.
 message Offer {

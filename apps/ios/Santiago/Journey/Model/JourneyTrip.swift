@@ -59,6 +59,7 @@ nonisolated struct JourneyTrip: Sendable {
     var via: JourneyVia?
     var options: Kante_V1_PlanOptions
     var lessOutside = false
+    var preferences = Kante_V1_Choose()
     /// The journey a link or a saved one asks for.
     var wanted: SharedJourney?
     /// `wanted` is opened again, not from a link: the time picked (`query`) stays, wherever it is found.
@@ -117,7 +118,7 @@ nonisolated struct JourneyTrip: Sendable {
     {
         let planner = JourneyPlanner(plan: engine.plan, shelter: shelter, chooses: engine.chooses)
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
-            JourneyPlanning.request(
+            var request = JourneyPlanning.request(
                 from: from.coordinate,
                 to: to.coordinate,
                 toKanteID: to.kanteID,
@@ -127,6 +128,10 @@ nonisolated struct JourneyTrip: Sendable {
                 via: via,
                 viaByPlace: byPlace
             )
+            request.choose = preferences
+            request.choose.windowS = q.windowS ?? 0
+            request.choose.strictWalk = true
+            return request
         }
         if let friend {
             let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip)
@@ -149,6 +154,10 @@ nonisolated struct JourneyTrip: Sendable {
                 result: try await planner.journeys(request(leaveNow), lessOutside: lessOutside),
                 query: leaveNow
             )
+        }
+        if let wanted, isReopened, query.windowS != nil {
+            let match = PlanResult.Wanted(rides: wanted.rides, core: wanted.core)
+            return Outcome(result: try await planner.journeys(request(query), lessOutside: lessOutside, wanted: match))
         }
         if var wanted {
             wanted.via = via

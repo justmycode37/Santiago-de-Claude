@@ -1022,7 +1022,7 @@ function optionRow(conn: Journey, now: number) {
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)),
     t0 = span.t0,
     t1 = Math.max(span.t1, t0 + 60000);
-  const out = SETTINGS.prefs().lessOutside ? outside(conn) : null,
+  const out = (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside) ? outside(conn) : null,
     wf = span.own || steps[0]?.type === 'walk';
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000,
     aboard = isOnboard(conn);
@@ -1428,7 +1428,9 @@ function buildHead(): HTMLDivElement {
         sp(
           null,
           `${kDur(shownSpan(start, end))} · ${summary}` +
-            (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''),
+            ((journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside)
+              ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside`
+              : ''),
         ),
       ),
     );
@@ -1703,7 +1705,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, legs.at(-1)?.officialMinS)
       : '';
   const k =
-    st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside
+    st.type === 'change' && journey.conn && (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside)
       ? journey.conn.parts.filter(isRide).indexOf(st.next)
       : -1;
   const w = k >= 0 ? outside(journey.conn!).waits.find((x) => x.ride === k) : null,

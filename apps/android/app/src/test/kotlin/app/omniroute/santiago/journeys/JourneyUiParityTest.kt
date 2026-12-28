@@ -110,6 +110,27 @@ class JourneyUiParityTest {
     }
 
     @Test
+    fun aCancelledFallbackKeepsItsWarningWithoutARecommendation() {
+        val cancelled = trip("cancelled", ride("ic", 300, 1200) { setCancelled(true) })
+        val plan = offer(cancelled).toBuilder().setChoice(kante.v1.Choice.newBuilder().setBest(cancelled.id)).build()
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "en", dark = false) {
+                    JourneyResults(
+                        plan = plan,
+                        onSelect = {},
+                        selected = cancelled,
+                        preferences = kante.v1.Choose.newBuilder().setWindowS(600).setLessWalking(true).build(),
+                    )
+                }
+            }
+        }
+        ui.onAllNodesWithText("Cancelled", substring = true).onFirst().assertIsDisplayed()
+        ui.onAllNodesWithText("Recommended", substring = true).assertCountEquals(0)
+        ui.onAllNodesWithText("min walking", substring = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
     fun resultsTabsSelectionAndOnboardCardMatchMobileWeb() {
         val icLeg =
             ride("ic1", 300, 1200) {
@@ -140,7 +161,7 @@ class JourneyUiParityTest {
                         onSelect = { selectedJourney = it },
                         selected = first,
                         onOnboard = { onboardClicked = true },
-                        onLessOutside = {},
+                        onOptions = {},
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -322,7 +343,7 @@ class JourneyUiParityTest {
 
     @Test
     @Config(qualifiers = "w411dp-h892dp-mdpi")
-    fun resultsScreenGatingInFrenchHidesDuplicateOutsideAndOnboardWhenManualAndNoLocation() {
+    fun resultsScreenGatingInFrenchHidesDuplicateOptionsAndOnboardWhenManualAndNoLocation() {
         val activity = host.get()
         val bern =
             Place.newBuilder()
@@ -367,17 +388,17 @@ class JourneyUiParityTest {
         }
         awaitFrenchDictionary()
 
-        // Half sheet at 411dp with manual origin and no location: planner already shows Less outside and time
-        ui.onNodeWithText("Moins dehors").assertDoesNotExist()
+        // Half sheet at 411dp with manual origin and no location: planner already shows Options and time
+        ui.onNodeWithText("Options").assertDoesNotExist()
         ui.onNodeWithText("Déjà à bord?").assertDoesNotExist()
         ui.onNodeWithContentDescription("Date et heure").assertDoesNotExist()
         ui.onNodeWithContentDescription("Mode de déplacement").assertDoesNotExist()
         ui.onNodeWithContentDescription("Fermer le trajet").assertIsDisplayed()
 
-        // Full sheet at 411dp hides the planner bar, so sheet restores Less outside and Date and time access
+        // Full sheet at 411dp hides the planner bar, so sheet restores Options and Date and time access
         ui.runOnIdle { model.sheetFraction = 0.97f }
         ui.waitForIdle()
-        ui.onNodeWithText("Moins dehors").assertIsDisplayed()
+        ui.onNodeWithText("Options").assertIsDisplayed()
         ui.onNodeWithContentDescription("Date et heure").assertIsDisplayed()
         ui.onNodeWithContentDescription("Mode de déplacement").assertDoesNotExist()
         ui.onNodeWithContentDescription("Fermer le trajet").assertIsDisplayed()

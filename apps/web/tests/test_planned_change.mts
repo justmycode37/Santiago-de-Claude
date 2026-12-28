@@ -220,7 +220,7 @@ async function journey(roomS = ROOM_S, engineS: number | null = ENGINE_S, lateS 
       replan: !!line?.replan,
     };
   };
-  return { first, second, says };
+  return { first, second, says, conn };
 }
 type Said = ReturnType<Awaited<ReturnType<typeof journey>>['says']>;
 /** Everyone says the same; Now and the notes have the engine's walk, not the model's: with that one the change just works, and where the traveller is they do not know. */
@@ -261,6 +261,21 @@ const heard = (r: JourneyRide, which: 'arr' | 'dep', s: number) => {
 };
 
 group("A change with too little time: tight while the engine's own walk fits it, else missed");
+await testAsync('a fallback row still warns about a missed change without recommending it', async () => {
+  const j = await journey();
+  const row = (lessWalking: boolean) => {
+    j.says();
+    S.journey.options = { best: j.conn, list: [j.conn], request: { choose: { windowS: 600, lessWalking } } };
+    return ROW.connectionRow(j.conn, clock).textContent;
+  };
+  assert(row(false).includes('Fastest'));
+  assert(row(true).includes('Recommended'));
+  heard(j.first, 'arr', 180);
+  for (const preferred of [false, true]) {
+    const text = row(preferred);
+    assert(text.includes('Missed connection') && !/Recommended|Fastest/.test(text));
+  }
+});
 await testAsync(
   'Zürich HB 41/42 to 14, 180 s for a walk of 191 s: tight, with nothing heard, both on time, both as late',
   async () => {

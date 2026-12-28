@@ -16,11 +16,17 @@ export interface Offer {
   outsideMs: number;
 }
 export interface Choice {
+  ranked?: boolean;
   offers: Offer[];
   best?: string;
   wanted?: string;
 }
 export interface Choose {
+  windowS?: number;
+  lessWalking?: boolean;
+  flatter?: boolean;
+  fewerChanges?: boolean;
+  strictWalk?: boolean;
   lessOutside?: boolean;
   asSent?: boolean;
   wanted?: { rides: string; core?: string };

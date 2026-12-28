@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
+internal class FlexiblePlanningUnavailable : java.io.IOException()
+
 /**
  * The engine chooses which journeys are shown, in what order and which one first, alike in every app
  * (docs/journeys.md): its answer then has a `choice`. Everything else here is for an engine that sends none.
@@ -53,6 +55,9 @@ suspend fun KanteClient.planJourneys(
         val stations = context?.let { stationTransfers(it, this@planJourneys) }
         suspend fun timed(plan: PlanResponse) =
             plan.asked(request.viaList).let { stations?.refine(it, request.options) ?: it }
+        val c = request.choose
+        if ((c.windowS > 0 || c.lessWalking || c.fewerChanges || c.flatter) && !raw.choice.ranked)
+            throw FlexiblePlanningUnavailable()
         val answer = timed(raw)
         chooses = answer.hasChoice() || chooses
         if (answer.hasChoice()) {
@@ -89,7 +94,7 @@ internal fun choosing(
     shown: Choice? = null,
 ): PlanRequest {
     if (request.hasOnboard() || request.page.isNotEmpty() && shown == null) return request
-    val choose = Choose.newBuilder().setLessOutside(lessOutside)
+    val choose = request.choose.toBuilder().setLessOutside(lessOutside)
     if (shown != null) choose.setShown(shown)
     if (shared != null) {
         choose

@@ -1,6 +1,6 @@
 // A connection as a tile of its own, as in the iPhone app (JourneyRow.swift): when to leave and how long, from when to when, its lines and the platform,
 // and in grey what else is worth knowing. The same on the page of connections and in the sheet over the map.
-import type { Journey } from '../engine-journey.ts';
+import { runs, type Journey } from '../engine-journey.ts';
 import { rowNotes } from '../app/journey-notes.ts';
 import {
   fmtTime,
@@ -54,7 +54,10 @@ export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number;
   return { text: o.phrase, kind: o.secs < -45 ? 'gone' : o.phrase ? 'soon' : '' };
 }
 export function connectionRow(conn: Journey, now: number): HTMLElement {
-  const { extraChangeMin, lessOutside } = SETTINGS.prefs(),
+  const { extraChangeMin } = SETTINGS.prefs(),
+    prefs = journey.options?.request?.choose,
+    lessOutside = prefs?.lessOutside ?? SETTINGS.prefs().lessOutside,
+    preferred = prefs?.lessWalking || prefs?.flatter || prefs?.fewerChanges || lessOutside,
     rides = conn.parts.filter(isRide),
     first = rides[0],
     steps = stepsOf(conn),
@@ -70,6 +73,22 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const trouble = cancelled
     ? null
     : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
+  const details: string[] = [];
+  if (
+    (prefs?.windowS || preferred) &&
+    journey.options?.best.id === conn.id &&
+    runs(conn) &&
+    !notes.cancelled &&
+    !trouble &&
+    notes.flag !== 'missed'
+  )
+    details.push(preferred ? 'Recommended' : 'Fastest');
+  if (prefs?.lessWalking) details.push(`${Math.round(conn.walkS / 60)} min walking`);
+  if (prefs?.flatter) {
+    const climb = conn.legs.reduce((n, l) => n + (l.kind.case === 'walk' ? l.kind.value.climbM : 0), 0);
+    details.push(`↑ ${climb} m`);
+  }
+  if (lessOutside) details.push(`${Math.round(outside(conn).secs / 60)} min outside`);
   // (nobody is to set out on one that cannot be made: when it leaves, and in red why it does not work)
   const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'),
     state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
@@ -104,8 +123,8 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     notes.alert
       ? h('span', 'jt-note ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text))
       : null,
-    lessOutside
-      ? h('span', 'jt-note', kIcon('temp', 15), h('span', null, `${Math.round(outside(conn).secs / 60)} min outside`))
+    details.length
+      ? h('span', 'jt-note', h('span', null, ...details.flatMap((label, i) => (i ? [' · ', label] : [label]))))
       : null,
   );
   if (conn !== journey.conn || document.documentElement.hasAttribute('data-list')) return row; // (said only in the sheet over the map)

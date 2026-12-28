@@ -18,6 +18,26 @@ struct JourneyTimeSheet: View {
     @State private var arriveBy = false
     @State private var date = AppClock.now
     @State private var isTouched = false
+    @State private var ranged = false
+    @State private var until = AppClock.now
+
+    private var end: Date {
+        let cal = SwissTime.calendar
+        let endTime = cal.dateComponents([.hour, .minute], from: until)
+        let sameDay = cal
+            .date(bySettingHour: endTime.hour ?? 0, minute: endTime.minute ?? 0, second: 0, of: date) ?? date
+        let start = JourneyTimeQuery.picked(arriveBy: false, date).date ?? date
+        return sameDay < start ? cal.date(byAdding: .day, value: 1, to: sameDay) ?? sameDay : sameDay
+    }
+
+    private var selection: JourneyTimeQuery {
+        var result = JourneyTimeQuery.picked(arriveBy: arriveBy, min(max(date, covered.lowerBound), covered.upperBound))
+        if ranged, let start = result.date {
+            result.windowS = UInt32(clamping: Int(end.timeIntervalSince(start)))
+            if arriveBy { result.date = end }
+        }
+        return result
+    }
     @State private var finding: Task<Void, Never>?
     /// Why "Last connection" led nowhere.
     @State private var lastNote: String?
@@ -42,8 +62,13 @@ struct JourneyTimeSheet: View {
                         "Time",
                         selection: Binding(get: { arriveBy }, set: { Haptics.play(.select); arriveBy = $0 })
                     ) {
-                        Text("Depart at").tag(false)
-                        Text("Arrive by").tag(true)
+                        if ranged {
+                            Text("Leave between").tag(false)
+                            Text("Arrive between").tag(true)
+                        } else {
+                            Text("Depart at").tag(false)
+                            Text("Arrive by").tag(true)
+                        }
                     }
                     .pickerStyle(.segmented)
                     .listRowInsets(EdgeInsets())
@@ -51,7 +76,16 @@ struct JourneyTimeSheet: View {
                 }
                 Section {
                     DatePicker("Date", selection: picked, in: covered, displayedComponents: .date)
-                    DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute)
+                    DatePicker(selection: picked, displayedComponents: .hourAndMinute) {
+                        if ranged { Text("From") } else { Text("Time") }
+                    }
+                    if ranged {
+                        DatePicker(selection: $until, displayedComponents: .hourAndMinute) {
+                            if SwissTime.calendar.isDate(date, inSameDayAs: end) { Text("Until") }
+                            else { Text("Until tomorrow") }
+                        }
+                    }
+                    Toggle("Time range", isOn: $ranged)
                 }
                 .environment(\.timeZone, SwissTime.zone)
                 .environment(\.locale, Self.locale)
@@ -78,17 +112,27 @@ struct JourneyTimeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Search") {
                         lastArriveBy = arriveBy
-                        onSearch(.picked(arriveBy: arriveBy, min(max(date, covered.lowerBound), covered.upperBound)))
+                        onSearch(selection)
                         dismiss()
                     }
+                    .disabled(ranged && ((selection.windowS ?? 0) == 0 || !covered.contains(end)))
                 }
             }
         }
         .onAppear {
             arriveBy = query.isNow ? lastArriveBy : query.arriveBy
             propose()
+            if let span = query.windowS, let start = query.start {
+                date = start
+                until = start.addingTimeInterval(Double(span))
+                ranged = true
+                isTouched = true
+            }
         }
-        .onChange(of: arriveBy) { _, _ in if !isTouched { propose() } }
+        .onChange(of: ranged) { _, on in
+            if on && query.windowS == nil { until = date.addingTimeInterval(3600) }
+        }
+        .onChange(of: arriveBy) { _, _ in if !isTouched && !ranged { propose() } }
         // (another evening: what is looked for is not wanted any more)
         .onChange(of: SwissTime.date(date)) { _, _ in leaveLast() }
         .onDisappear { leaveLast() }

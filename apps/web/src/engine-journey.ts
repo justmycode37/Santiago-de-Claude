@@ -328,7 +328,27 @@ const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled)
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
 /** Neither cancelled nor with a connection missed. */
 export const runs = (j: ApiJourney) => !cancelled(j) && !missed(j);
-type TimeQuery = KanteTimeQuery & { at?: number };
+export interface RoutePreferences {
+  lessWalking: boolean;
+  flatter: boolean;
+  fewerChanges: boolean;
+  lessOutside: boolean;
+}
+export function routeDefaults(): RoutePreferences {
+  const p = SETTINGS.prefs();
+  return {
+    lessWalking: !!p.lessWalking,
+    flatter: !!p.avoidHills,
+    fewerChanges: !!p.fewerChanges,
+    lessOutside: !!p.lessOutside,
+  };
+}
+type TimeQuery = KanteTimeQuery & {
+  at?: number;
+  strictWalk?: boolean;
+  windowS?: number;
+  preferences?: RoutePreferences;
+};
 type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> => ({
   pos: coord(p.lngLat),
@@ -420,13 +440,22 @@ async function plans(
 ): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options, via);
   if (!body) return null;
+  const prefs = query?.preferences ?? routeDefaults();
+  if (!want?.options && query?.preferences) {
+    if (prefs.flatter) body.options.hills = Hills.AVOID;
+    else if (body.options.hills === Hills.AVOID) body.options.hills = Hills.NORMAL;
+  }
   const choose: Choose = {
-    lessOutside: !!SETTINGS.prefs().lessOutside,
+    ...(!want || query?.windowS || query?.preferences
+      ? { ...prefs, strictWalk: query?.strictWalk || !!query?.windowS || !!query?.preferences, windowS: query?.windowS }
+      : { lessOutside: prefs.lessOutside }),
     asSent: !!want?.options,
     ...(want ? { wanted: { rides: want.rides, core: want.core } } : {}),
   };
   const res = await askChosen({ ...body, choose });
   if (!res) return null;
+  if ((choose.windowS || choose.lessWalking || choose.flatter || choose.fewerChanges) && !res.choice?.ranked)
+    throw new Error('This engine does not support flexible journeys yet.');
   const walk = res.walkOnly ? journeyOf(res.walkOnly) : null,
     { choice } = res,
     of = outOf([...res.journeys.map(journeyOf), walk]),

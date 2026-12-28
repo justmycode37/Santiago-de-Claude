@@ -1189,7 +1189,13 @@ export async function startJourney(
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, v)
-        : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
+        : KanteJourney.plans(
+            from,
+            r,
+            { ...asked, strictWalk: true },
+            shared && { rides: shared.rides, core: shared.core },
+            v,
+          );
   const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
   if (early) {
     early.catch(() => {});
@@ -1209,7 +1215,7 @@ export async function startJourney(
     warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
-    if (shared && !opts?.shared) {
+    if (shared && !opts?.shared && !asked.windowS) {
       const own = opts,
         dir = shared.mode === 'arr' ? 'earlier' : 'later',
         pace = paceOf(shared.options);
@@ -1264,7 +1270,11 @@ export async function startJourney(
       if (stale()) return;
       const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
       return showPlanFail(
-        outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.',
+        outOfRange
+          ? timetableMessage(meta)
+          : journey.query.windowS
+            ? 'No journeys in this range. Try a wider time range or change your walking limit.'
+            : 'No connection found. Try another time or change your walking limit.',
         false,
         restore,
       );
@@ -1305,7 +1315,10 @@ export async function startJourney(
     livePoll();
   } catch (e) {
     if (stale()) return;
-    const refusal = viaRefusal(e),
+    const refusal =
+        e instanceof Error && e.message === 'This engine does not support flexible journeys yet.'
+          ? e.message
+          : viaRefusal(e),
       why = engineFailure(e),
       days = noTimetable(e),
       ours = !days && !why && !KANTE?.failure(e);

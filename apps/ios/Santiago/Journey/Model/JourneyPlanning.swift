@@ -15,6 +15,8 @@ nonisolated struct Offers: Sendable {
     var walk: Journey?
 }
 
+nonisolated struct UnsupportedPreferences: Error {}
+
 nonisolated enum JourneyPlanning {
     /// A ride of the journey is cancelled; one with a cancelled ride stays in the list, marked, but is never the one
     /// shown first and never pushes another out.
@@ -394,12 +396,18 @@ nonisolated extension JourneyPlanning {
 nonisolated extension JourneyPlanning {
     /// What the engine chooses by; `shown`: its choice so far, for a page.
     static func choose(
+        preferences: Kante_V1_Choose = .init(),
         lessOutside: Bool,
         asSent: Bool = false,
         wanted: PlanResult.Wanted?,
         shown: Kante_V1_Choice? = nil
     ) -> Kante_V1_Choose {
         .with { c in
+            c.windowS = preferences.windowS
+            c.lessWalking = preferences.lessWalking
+            c.flatter = preferences.flatter
+            c.fewerChanges = preferences.fewerChanges
+            c.strictWalk = preferences.strictWalk
             c.lessOutside = lessOutside
             c.asSent = asSent
             if let wanted {
@@ -530,13 +538,22 @@ nonisolated struct JourneyPlanner: Sendable {
         asSent: Bool = false
     ) async throws -> PlanResult? {
         var asked = request
-        asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, asSent: asSent, wanted: wanted)
+        asked.choose = JourneyPlanning.choose(
+            preferences: request.choose,
+            lessOutside: lessOutside,
+            asSent: asSent,
+            wanted: wanted
+        )
         async let first = ask(asked)
         async let second = lessOutside && !asSent && !chooses ? (try? ask(JourneyPlanning.closerRequest(request))) ??
             nil : nil
         let (a, e) = try await (first, second)
         try Task.checkCancellation()
         guard let a else { return nil }
+        let c = asked.choose
+        if (c.windowS > 0 || c.lessWalking || c.flatter || c.fewerChanges) && !a.answer.choice.ranked {
+            throw UnsupportedPreferences()
+        }
         if a.answer.hasChoice { return JourneyPlanning.chosen(
             a.answer,
             request: request,
@@ -561,7 +578,12 @@ nonisolated struct JourneyPlanner: Sendable {
         guard let cursor = earlier ? r.earlier : r.later else { return nil }
         var page = r.request
         page.page = cursor
-        page.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: r.wanted, shown: r.choice)
+        page.choose = JourneyPlanning.choose(
+            preferences: r.request.choose,
+            lessOutside: lessOutside,
+            wanted: r.wanted,
+            shown: r.choice
+        )
         let res = try await ask(page)
         if let res, res.answer.hasChoice { return JourneyPlanning.adding(
             res.answer,

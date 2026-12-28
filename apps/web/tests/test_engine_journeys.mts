@@ -719,6 +719,50 @@ await testAsync(
   },
 );
 
+await testAsync('Flexible arrivals send a bounded query, preserving defaults and rejecting old answers', async () => {
+  const before = prefs,
+    requests: PlanRequest[] = [];
+  const query = {
+    mode: 'arr' as const,
+    date: '2027-01-06',
+    time: '00:25',
+    windowS: 2700,
+    preferences: { lessWalking: true, flatter: true, fewerChanges: false, lessOutside: false },
+  };
+  const search = () => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, query);
+  try {
+    prefs = { ...prefs, lessOutside: true };
+    planHandler = async (req) => {
+      requests.push(req);
+      return create(PB.PlanResponseSchema, { choice: { ranked: true } });
+    };
+    eq(await search(), null);
+    const req = requests[0];
+    deepEq(
+      [
+        req.arriveBy,
+        req.time,
+        req.choose?.windowS,
+        req.choose?.lessWalking,
+        req.choose?.flatter,
+        req.choose?.lessOutside,
+        req.choose?.strictWalk,
+        req.options?.hills,
+      ],
+      [true, fromSwiss(query.date, query.time) / 1000, 2700, true, true, false, true, PB.Hills.AVOID],
+    );
+    eq(prefs.lessOutside, true);
+    planHandler = async () => create(PB.PlanResponseSchema, { choice: {} });
+    const error = await search().then(
+      () => '',
+      (e: Error) => e.message,
+    );
+    assert(error.includes('does not support flexible journeys'));
+  } finally {
+    prefs = before;
+  }
+});
+
 await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancelled departures', async () => {
   const st = {
     name: 'Here',

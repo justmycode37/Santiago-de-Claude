@@ -14,6 +14,7 @@ import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
+import app.omniroute.santiago.journeys.FlexiblePlanningUnavailable
 import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lists
@@ -262,6 +263,11 @@ constructor(
     var destination by mutableStateOf<Place?>(null)
     var onboard by mutableStateOf<OnboardRef?>(null)
     var onLine by mutableStateOf("")
+    var windowS by mutableStateOf(0)
+    private var tripPreferences by mutableStateOf<Preferences?>(null)
+    val routePreferences: Preferences
+        get() = tripPreferences?.let { settings.prefs.withPriorities(it) } ?: settings.prefs
+
     var time by mutableStateOf<Int?>(null)
     var arriveBy by mutableStateOf(false)
     var plan by mutableStateOf<PlanResponse?>(null)
@@ -655,6 +661,17 @@ constructor(
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
+                windowS = state.request.choose.windowS
+                if (state.request.choose.strictWalk) {
+                    val c = state.request.choose
+                    tripPreferences =
+                        settings.prefs.copy(
+                            lessWalking = c.lessWalking,
+                            avoidHills = c.flatter,
+                            fewerChanges = c.fewerChanges,
+                            lessOutside = c.lessOutside,
+                        )
+                }
                 senderTiming = state.senderTiming
                 // (the trip through a place that someone shared: to share, save or plan it again as it is)
                 val via = lastRequest?.viaList?.firstOrNull()
@@ -851,10 +868,11 @@ constructor(
         route()
     }
 
-    fun applyTravelPreferences(next: Preferences) {
-        val replan =
-            destination != null && !editingGuidance && (next.options() to next.lessOutside) != routingPreferences()
-        settings.update(next)
+    fun applyTravelPreferences(next: Preferences, save: Boolean = true) {
+        val replan = next != routePreferences && destination != null && !editingGuidance
+        val defaults = if (save) next else next.withPriorities(settings.prefs)
+        tripPreferences = next.takeIf { it != defaults }
+        if (defaults != settings.prefs) settings.update(defaults)
         if (replan) {
             clearForPlan(destination)
             route()
@@ -981,6 +999,8 @@ constructor(
         origin = null
         onboard = null
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         if (shouldRestore) restoreRouteReturnViewport()
     }
@@ -1441,6 +1461,8 @@ constructor(
             origin = saved.origin
             onboard = null
             time = null
+            windowS = 0
+            tripPreferences = null
             arriveBy = false
         }
         choose(place, search?.start == true, search?.role)
@@ -1602,6 +1624,8 @@ constructor(
         onLine = label
         origin = null
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         if (destination != null) route() else search(false)
     }
@@ -1639,6 +1663,8 @@ constructor(
             else ""
         destination = request.to.endpoint(state.to)
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         route(custom = request.options.takeIf { request.hasOptions() })
     }
@@ -1648,7 +1674,8 @@ constructor(
         tappedTime = TappedTime(seconds, arrive)
     }
 
-    fun updateTime(seconds: Int?, arrive: Boolean) {
+    fun updateTime(seconds: Int?, arrive: Boolean, span: Int = 0) {
+        windowS = if (seconds == null) 0 else span
         time = seconds
         arriveBy = arrive && seconds != null
         if (seconds != null) settings.rememberTimeMode(arrive)
@@ -1691,7 +1718,8 @@ constructor(
             locate(Locate.PlanStart(fallback))
             return
         }
-        val options = custom ?: settings.prefs.options()
+        val prefs = routePreferences
+        val options = custom ?: prefs.options()
         val request =
             PlanRequest.newBuilder()
                 .apply {
@@ -1707,6 +1735,17 @@ constructor(
                             )
                         }
                     this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
+                    if (ride == null && shared == null) {
+                        setChoose(
+                            kante.v1.Choose.newBuilder()
+                                .setWindowS(if (this@Planner.time == null) 0 else this@Planner.windowS)
+                                .setLessWalking(prefs.lessWalking)
+                                .setLessOutside(prefs.lessOutside)
+                                .setFlatter(prefs.avoidHills)
+                                .setFewerChanges(prefs.fewerChanges)
+                                .setStrictWalk(true),
+                        )
+                    }
                 }
                 .build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.
@@ -1730,7 +1769,6 @@ constructor(
         loading = true
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
         planJob = viewModelScope.launch {
-            val prefs = settings.prefs
             try {
                 var result = client.planJourneys(request, prefs.lessOutside, shared, context = getApplication())
                 var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
@@ -1762,7 +1800,10 @@ constructor(
                 active = pick
                 provisionalPick = chosen == null && pick != null && waitingForShelters
                 if (pick == null) {
-                    planError = "No connections found"
+                    planError =
+                        if (windowS > 0)
+                            "No journeys in this range. Try a wider time range or change your walking limit."
+                        else "No connections found"
                     refreshCoverage()
                 } else {
                     moveRouteFit()
@@ -1796,13 +1837,13 @@ constructor(
                 val next =
                     client.planJourneys(
                         request.toBuilder().setPage(cursor).build(),
-                        settings.prefs.lessOutside,
+                        routePreferences.lessOutside,
                         shown = current.choice.takeIf { current.hasChoice() },
                         context = getApplication(),
                     )
                 ensureActive()
                 val earlier = cursor == current.earlier
-                var merged = mergeJourneyPage(current, next, earlier, active, settings.prefs.lessOutside)
+                var merged = mergeJourneyPage(current, next, earlier, active, routePreferences.lessOutside)
                 if (merged.journeysList.all { j -> current.journeysList.any { it.sameAs(j) } }) {
                     withTimeoutOrNull(1_500) { refreshCoverage()?.join() }
                     ensureActive()
@@ -2005,6 +2046,8 @@ constructor(
         destination = shareTo(share)
         sharedVia = if (share.hasVia()) destination?.let { it to share } else null
         onboard = null
+        windowS = 0
+        tripPreferences = null
         time = share.at
         arriveBy = share.mode == TimeMode.TIME_MODE_ARRIVE
         route(share)
@@ -2132,13 +2175,15 @@ constructor(
 internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
 
 internal fun IOException.readable() =
-    when ((this as? KanteException)?.code) {
-        3 -> "No connections found. Check the stops and travel options."
-        5 -> "This stop or journey is no longer available."
-        8 -> "The journey planner is busy. Try again in a moment."
-        11 -> "Choose a date within the current timetable."
-        else -> NOT_REACHED
-    }
+    if (this is FlexiblePlanningUnavailable) "This engine does not support flexible journeys yet."
+    else
+        when ((this as? KanteException)?.code) {
+            3 -> "No connections found. Check the stops and travel options."
+            5 -> "This stop or journey is no longer available."
+            8 -> "The journey planner is busy. Try again in a moment."
+            11 -> "Choose a date within the current timetable."
+            else -> NOT_REACHED
+        }
 
 /**
  * The journey that should replace an automatic pick made before the shelter table was read, or null to keep it: when
