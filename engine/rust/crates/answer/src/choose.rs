@@ -1,7 +1,7 @@
 //! Which of the journeys found are shown, in what order, and which one first: the same for every app (`Choose` in the schema). docs/journeys.md.
 
 use crate::outside::{outside, Outside};
-use crate::{pb, wire};
+use crate::{pb, said, wire};
 
 /// Less outside: what a second outside is worth in seconds of arriving later, and how much later than the quickest may be at all.
 const WORTH: f64 = 2.0;
@@ -62,13 +62,7 @@ impl Found {
             long_walk,
             outside_ms: outside.cost_ms(),
         };
-        Found {
-            missed: has_alert(&journey, pb::AlertKind::MissedConnection),
-            journey,
-            offer,
-            rides: rides_key,
-            outside,
-        }
+        Found { missed: said::missed(&journey), journey, offer, rides: rides_key, outside }
     }
     fn is_sound(&self) -> bool {
         !self.offer.cancelled && !self.missed
@@ -356,6 +350,10 @@ mod tests {
                 .into_iter()
                 .map(|kind| pb::JourneyAlert { kind: kind as i32, leg: Some(0), ..Default::default() })
                 .collect(),
+            said: (alert == MISSED).then(|| pb::JourneySaid {
+                changes: vec![pb::SaidChange { level: pb::ChangeLevel::Missed as i32, ..Default::default() }],
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }

@@ -114,6 +114,11 @@ pub fn at_change(before: &pb::RideLeg, walk: &pb::Walk, after: &pb::RideLeg, sta
     change(off.and_then(|c| c.arr), off, after.from.as_ref(), &[walk], stay_s)
 }
 
+/// One of its rides cannot be reached.
+pub fn missed(j: &pb::Journey) -> bool {
+    j.said.iter().flat_map(|s| s.first.iter().chain(&s.changes)).any(|c| c.level() == pb::ChangeLevel::Missed)
+}
+
 /// `dep`, `arr`: when the journey begins and ends. `stays`: the seconds one wants to stay on the way, each with the leg it is before or in.
 pub fn say(legs: &[pb::Leg], dep: u32, arr: u32, stays: &[(usize, i64)]) -> pb::JourneySaid {
     let rides = rides(legs);
