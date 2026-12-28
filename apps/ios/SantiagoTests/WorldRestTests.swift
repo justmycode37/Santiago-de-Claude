@@ -72,6 +72,40 @@ import Testing
         feed.rest()
     }
 
+    /// A train on a high bridge is let go of: the map's middle goes to the land in the middle of the picture, and its plane down to that with the next frame. What stands on the land (a sign, a
+    /// vehicle) is put by the new plane at once: by the old one it leapt for one frame, by 65 points once.
+    @Test func nothingLeapsAsTheMapComesToRest() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let folder = Self.folder(), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let made = await WorldPicture(feed: TileFeed(folder: folder, fetch: { _ in (Data(), 200) })) { $0.add(GridPart(
+            at,
+            height: 540
+        )) }, p = try #require(made), c = p.camera(at.latitude, at.longitude, 16, 45), r = p.renderer
+        for _ in 0 ..< 4 { await p.draw(c) }
+        r.follow(.at(600))
+        for _ in 0 ..< 400
+            where (r.frame?.shift ?? 0) < 580 { await p.draw(c); try await Task.sleep(for: .milliseconds(10)) }
+        r.follow(.none)
+        await p.draw(c)
+        let was = try #require(r.frame), rest = try #require(r.rest(c)), now = p.camera(
+            rest.latitude,
+            rest.longitude,
+            rest.zoom,
+            45
+        )
+        #expect(was.shift > 575 && abs(rest.shift - 540) < 0.1 && r.plane(was) == rest.shift)
+        await p.draw(now)
+        let f = try #require(r.frame)
+        #expect(f.shift == rest.shift && r.plane(f) == f.shift)
+        // (and the picture is the same)
+        let a = try #require(was.point(was.metres(at, height: 540))), b = try #require(f.point(f.metres(
+            at,
+            height: 540
+        )))
+        #expect(hypot(a.x - b.x, a.y - b.y) < 1)
+    }
+
     /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
     @Test func theWorldWakesAsItWas() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }

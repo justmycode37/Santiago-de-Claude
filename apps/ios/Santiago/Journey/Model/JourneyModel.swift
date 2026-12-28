@@ -28,12 +28,12 @@ nonisolated extension Kante_V1_StopCall {
     /// The station's UIC number ("8507000") as SBB and the 3D models know it; else the engine's own id.
     var uic: String { Station.uic(of: quay.stationID) ?? quay.stationID }
 
-    /// Minutes late (0 without a forecast beside the timetable's): an extra journey's live time with no timetable
+    /// Minutes late, as the two times are shown (the planned one and these make the expected one; 0 without a forecast beside the timetable's): an extra journey's live time with no timetable
     /// time to be late against is not one.
     func lateMinutes(arrival: Bool) -> Int {
         let expected = arrival ? expectedArr : expectedDep, aimed = arrival ? timetabledArr : timetabledDep
         guard live, let expected, let aimed else { return 0 }
-        return Int((Double(Int(expected) - Int(aimed)) / 60).rounded())
+        return Int(expected / 60) - Int(aimed / 60)
     }
 
     /// The platform or stop edge, as the engine names it: "7", "H"; nil where it only knows the stop.
@@ -254,6 +254,10 @@ nonisolated struct JourneyRide: Sendable {
 /// A ride's trip as it was last asked for.
 nonisolated struct RideLive: Sendable {
     var trip: Kante_V1_Trip?
+    /// As the engine told it, where `trip` has the times that the place of the vehicle they are in makes. Those are this phone's alone: what is asked of the
+    /// engine, and what is kept, goes by `told`.
+    var engine: Kante_V1_Trip?
+    var told: Kante_V1_Trip? { engine ?? trip }
     /// When it came.
     var at: Date = .distantPast
     var fails = 0
@@ -300,6 +304,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var api: Kante_V1_Journey
     /// It as it was planned, for asking what it says now (`asked`): also where they have taken another vehicle since.
     var held: Kante_V1_HeldJourney
+    /// What the engine said of it last, where `api.said` goes by the place of the vehicle they are in (`RideLive.engine`).
+    var engineSaid: Kante_V1_JourneySaid?
     /// Its legs as the trip is shown, in order.
     var parts: [JourneyPart]
     /// When it arrives as timetabled (a later live arrival is the rides'): the last ride's arrival plus the walk after

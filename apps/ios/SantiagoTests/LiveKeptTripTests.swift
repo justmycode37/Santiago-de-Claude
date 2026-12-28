@@ -52,6 +52,45 @@ final class LiveKeptTripTests: XCTestCase {
         XCTAssertEqual(kept.steps[0].walkS, 230)
     }
 
+    /// One fix far from the trip may be wrong: only two good ones that agree, some seconds apart, say that they are somewhere else.
+    func testOneWrongFixDoesNotSayTheyAreElsewhere() throws {
+        func fix(_ n: Double, _ s: Double, accuracy: Double = 20) -> CLLocation {
+            CLLocation(
+                coordinate: T.at(0, n),
+                altitude: 0,
+                horizontalAccuracy: accuracy,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSince1970: start + s)
+            )
+        }
+        let t = traveller("10").f.trip
+        let kept = KeptTrip(
+            journey: SharedJourney(from: JourneyEnd(
+                title: "a",
+                latitude: T.at(0, 0).latitude,
+                longitude: T.at(0, 0).longitude
+            ), to: JourneyEnd(title: "Home", latitude: T.at(4300, 200).latitude, longitude: T.at(4300, 200).longitude),
+            arriveBy: false, at: Int(start), rides: "x"),
+            end: t.end,
+            plan: KeptJourney(t, withLive: true)
+        )
+        func take(_ fixes: CLLocation...) -> KeptTrip.Check.Answer {
+            var check = KeptTrip.Check(kept), last = KeptTrip.Check.Answer.open
+            for f in fixes where last == .open && KeptTrip.isGood(f, at: f.timestamp) { last = check.take(
+                f,
+                isAway: kept.elsewhere(f, at: f.timestamp)
+            ) }
+            return last
+        }
+        XCTAssertEqual(take(fix(20_000, 0)), .open, "one alone")
+        XCTAssertEqual(take(fix(20_000, 0), fix(20_000, 0), fix(20_005, 2)), .open, "the same once more")
+        XCTAssertEqual(take(fix(20_000, 0, accuracy: 80), fix(20_000, 10, accuracy: 80)), .open, "both rough")
+        XCTAssertEqual(take(fix(20_000, 0), fix(5, 8)), .onIt, "the first was wrong")
+        XCTAssertEqual(take(fix(20_000, 0), fix(60_000, 8)), .open, "they do not agree")
+        XCTAssertEqual(take(fix(20_000, 0), fix(20_010, 8)), .elsewhere)
+        XCTAssertEqual(take(fix(20_000, 0), fix(20_250, 8)), .elsewhere, "in a car")
+    }
+
     /// What was heard live is kept without its line, and says the same: the stops, their times, and the way the train takes. With a stop the plan has not,
     /// the line is kept, for only that says where the stop is on it.
     func testWhatWasHeardIsKeptWithoutItsLine() throws {

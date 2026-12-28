@@ -113,7 +113,7 @@ nonisolated extension StationRouter {
             case .stop: return .unknownStop
             case .entrance: return .unknownEntrance
             case .node: return .unknownNode
-            case .position: return .unknownPosition
+            case .position, .matched: return .unknownPosition
             }
         }
         guard let pl = plan(model, from, to, prefs) else { return .notConnected }

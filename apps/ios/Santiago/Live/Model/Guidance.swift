@@ -52,6 +52,12 @@ nonisolated struct Guidance: Sendable, Equatable {
     var alight = false
     /// By position the stop to get off at is as near as `soonS`, whatever the planned times say (`TripFollower.isClose`).
     var isClose = false
+    /// A position of this moment says how far it still is: then `isClose` alone counts. (A train that is late without anybody saying so is not there yet, whatever its times say.)
+    var isMeasured = false
+    /// The vehicle has still to leave the stop before theirs: whoever gets up now gets off there.
+    var beforeLastDeparture = false
+    /// By the last good fix it cannot be there before (`TripFollower.comesAt`): what counts in a tunnel for a train that is later than its times say.
+    var comesAt: Double?
     /// What makes it the same thing to say, whatever its distance and times.
     var key: String
     /// The step it is about.
@@ -95,10 +101,15 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
     func isSoonOff(now: Double) -> Bool {
-        action == .alight &&
-            (isClose || arrivesAt.map { $0 - now <= Self.soonS } ?? true)
+        action == .alight && !beforeLastDeparture &&
+            (isClose || (!isMeasured && arrivesAt.map { max(
+                $0,
+                comesAt ?? $0
+            ) - now <= Self.soonS } ?? true))
     }
-    static let soonS = 300.0
+    /// Seconds before the arrival they are told: time to stand up and get to the door, and no stop too early. One moment for all: the buzz, the notification (`TripReminders`), and the
+    /// card, the strip and the Live Activity, which say "Get off now" from then on (`TripNow`).
+    static let soonS = 90.0
 
     var stopsText: String? {
         stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil }
@@ -358,7 +369,16 @@ nonisolated extension TripFollower {
                 now: now,
                 edges: edges
             )
-            g.isClose = g.action == .alight && isClose(i, km: km)
+            // (a stop counts as reached 30 m before it: they are told once the vehicle has left it)
+            if g.action == .alight {
+                g.beforeLastDeparture = beforeLastDeparture(i, km: km, now: now)
+                let close = isClose(i, km: km), isMeasured = isMeasured(t, now: now)
+                // (by the clock alone it is where its times have it: not before the last good fix lets it be)
+                (g.isClose, g.isMeasured) = (
+                    close == true && (isMeasured || g.comesAt.map { $0 - now <= Guidance.soonS } != false),
+                    close != nil && isMeasured
+                )
+            }
             return g
         }
         var cue: String?
@@ -390,13 +410,17 @@ nonisolated extension TripFollower {
             g.cue = cue
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
-            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(
-                leftS: s,
-                walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)
-            ) }
+            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// Seconds for the metres of walk `i` that are left. (Through a station the stairs, escalators and lifts have their time.)
+    private func walkS(_ i: Int, left: Double) -> Double {
+        let st = trip.steps[i], m = layout.lens[i] * 1000
+        if let r = st.reroute { return left * r.sPerM }
+        return st.isStations && m > 1 ? left * st.footS / m : left / (options.walkKmh / 3.6)
     }
 
     /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of apps/web/src/app/tracking.ts). - Parameter g: what is said now: no other hint is
@@ -412,13 +436,80 @@ nonisolated extension TripFollower {
         return (t.i, way)
     }
 
-    /// The stop to get off at is as near as `soonS` by position: on a vehicle before the planned one, or ahead of its times, it comes sooner than they
-    /// say. By the share of the way from the stop before that is left, of the time it takes (`isClose` in apps/web/src/app/live-line.ts).
-    private func isClose(_ i: Int, km: Double) -> Bool {
+    /// Somebody has just measured where they are, and well enough: not a guess, not by the clock in a tunnel.
+    private func isMeasured(_ t: TrackState,
+                            now: Double) -> Bool
+    {
+        fixAge(now: now) <= T.rideStaleMs && (taken?.accuracy ?? .infinity) <= T.poorAcc && !t
+            .snap.guess
+    }
+
+    /// By position their stop is not to be said yet: the vehicle has still to leave the one before it, or is measured to be further away than `soonS`.
+    func isFar(_ t: TrackState, now: Double) -> Bool {
+        let km = ridingPlace(t, now: now).kmIn
+        return beforeLastDeparture(t.i, km: km, now: now) || (isMeasured(t, now: now) && isClose(t.i, km: km) == false)
+    }
+
+    /// A fix of this moment has it near.
+    func isNear(_ t: TrackState, now: Double) -> Bool {
+        let km = ridingPlace(t, now: now).kmIn
+        return isMeasured(t, now: now) && isClose(t.i, km: km) == true && !beforeLastDeparture(t.i, km: km, now: now)
+    }
+
+    /// The vehicle of step `i` has still to leave the stop before theirs. (Where that is the one they got on at, it is on its way by now.) Who sits at the front of a long
+    /// train is far past the stop's point while it stands: it has left once they are further than that, or are seen to have set off. Without a fix the clock says it.
+    private func beforeLastDeparture(_ i: Int, km: Double, now: Double) -> Bool {
         let r = trip.rides[trip.steps[i].ride!], kms = layout.steps[i].stops, end = r.stops.count - 1
-        guard kms.count == r.stops.count, let last = r.stops.indices.last(where: { $0 < end && !r.stops[$0].skipped }),
-              let arr = r.to.live(arrival: true), let dep = r.stops[last].live(arrival: false) else { return false }
-        return max(0, kms[end] - km) / max(0.001, kms[end] - kms[last]) * (arr - dep) <= Guidance.soonS
+        guard let last = r.lastDepartureIndex, last > 0, kms.count == r.stops.count else { return false }
+        // (stops close to each other: half way it has left in any case, or nothing would be said before theirs)
+        let past = km - kms[last], stands = min(Self.standsPast(r.mode), (kms[end] - kms[last]) / 2)
+        if past <= 0.015 { return true }
+        if past > stands { return false }
+        return fixAge(now: now) <= T.rideStaleMs ? !hasSetOff(i, from: kms[last]) : r.stops[last].live(arrival: false)
+            .map { now < $0 } == true
+    }
+    /// How far past the point of a stop somebody on a vehicle that stands there can be, with what GPS is off between houses (km).
+    private static func standsPast(_ m: Kante_V1_Mode) -> Double {
+        switch m {
+        case .rail: 0.2
+        case .metro, .rack: 0.1
+        default: 0.04
+        }
+    }
+    /// They stood at the stop `from` km along step `i`, and have been on the move since: two fixes in a row say so, and the way made. (Rolling in is not setting off.)
+    private func hasSetOff(_ i: Int, from: Double) -> Bool {
+        let line = layout.steps[i].line, last = recent.suffix(2)
+        guard last.count == 2, last.allSatisfy({ ($0.speed ?? 0) >= Self.setsOff }),
+              let now = last.last.flatMap({ line.project($0.coordinate) })?.km,
+              let stood = recent.last(where: { ($0.speed ?? .infinity) < 1 && $0.accuracy <= T.poorAcc })
+                  .flatMap({ line.project($0.coordinate) })?.km else { return false }
+        return stood > from - 0.05 && now - stood > 0.02
+    }
+    /// As fast as nobody walks through a carriage (m/s).
+    private static let setsOff = 3.0
+
+    /// The stop to get off at is as near as `soonS` by position: on a vehicle before the planned one, or ahead of its times, it comes sooner than they
+    /// say. By the share of the way from the stop before that is left, of the time it takes (`isClose` in apps/web/src/app/live-line.ts). nil: its times do not say how long that is.
+    private func isClose(_ i: Int, km: Double) -> Bool? {
+        let r = trip.rides[trip.steps[i].ride!], kms = layout.steps[i].stops, end = r.stops.count - 1
+        guard kms.count == r.stops.count, let last = r.lastDepartureIndex,
+              let arr = r.to.live(arrival: true), let dep = r.stops[last].live(arrival: false) else { return nil }
+        guard arr > dep, kms[end] > kms[last] else { return nil }
+        return max(0, kms[end] - km) / (kms[end] - kms[last]) * (arr - dep) <= Guidance.soonS
+    }
+
+    /// When the vehicle of step `i` is at their stop at the earliest, by where a good fix has had it last: the way that was left takes the time it is planned to, less a tenth,
+    /// for what a late one makes up. nil: no fix on that ride, or its times do not say.
+    func comesAt(_ i: Int) -> Double? {
+        guard let seen = lastSeen, seen.i == i, let n = trip.steps[i].ride else { return nil }
+        let r = trip.rides[n], kms = layout.steps[i].stops, end = r.stops.count - 1
+        guard end > 0, kms.count == r.stops.count,
+              let next = kms.indices.dropFirst().first(where: { kms[$0] > seen.km }) else { return nil }
+        guard let there = r.to.live(arrival: true), let arr = r.stops[next].live(arrival: true),
+              let dep = r.stops[next - 1].live(arrival: false), arr >= dep, there >= arr,
+              kms[next] > kms[next - 1] else { return nil }
+        let share = min(1, (kms[next] - seen.km) / (kms[next] - kms[next - 1]))
+        return seen.at + 0.9 * (share * (arr - dep) + there - arr)
     }
 
     /// `ahead`: the stops still to come, without those left out.
@@ -441,6 +532,7 @@ nonisolated extension TripFollower {
             kind == .estimated,
             end
         )
+        g.comesAt = comesAt(i)
         if n > 1 { g.nextStop = Self.stopLabel(ahead[0].stopName, from: from, to: dest) }
         if end {
             g.cue = busEnd(i, now: now, edges: edges).map {
@@ -477,7 +569,7 @@ nonisolated extension TripFollower {
             .firstIndex(where: { $0.kind == .ride && $0.t0.map { now >= $0 } == true && now <= $0.t1 ?? 0 })
         {
             let r = trip.rides[trip.steps[i].ride!]
-            return onRide(
+            var g = onRide(
                 i,
                 ahead: r.stops.dropFirst()
                     .filter { !$0.skipped && ($0.live(arrival: true) ?? $0.live(arrival: false) ?? 0) > now },
@@ -485,6 +577,9 @@ nonisolated extension TripFollower {
                 now: now,
                 edges: edges
             )
+            g.beforeLastDeparture = g.action == .alight && r.lastDepartureIndex
+                .flatMap { r.stops[$0].live(arrival: false) }.map { now < $0 } == true
+            return g
         }
         let next = trip.steps.firstIndex { $0.kind == .ride && ($0.t0 ?? 0) > now }
         let walk = trip.steps.firstIndex { $0.isFoot && ($0.t0 ?? .infinity) <= now && now < $0.t1 ?? 0 }
@@ -506,4 +601,9 @@ nonisolated extension TripFollower {
         (g.leaves, g.timetable) = (g.leavesAt.map(Guidance.clock), true)
         return g
     }
+}
+
+nonisolated extension JourneyRide {
+    /// The last stop it leaves before theirs.
+    var lastDepartureIndex: Int? { stops.indices.dropLast().last { !stops[$0].skipped } }
 }

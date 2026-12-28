@@ -21,12 +21,35 @@ nonisolated enum Rules {
         }
     }
 
+    /// What a journey says with the times this phone knows better itself, by the engine's own rules (engine/rust/crates/answer/src/said.rs, `by_own`); nil where
+    /// nothing can be said, and where the app was built without the library.
+    static func said(_ journey: Kante_V1_HeldJourney, by trips: [Kante_V1_Trip]) -> Kante_V1_JourneySaid? {
+        guard let journey = try? journey.serializedData(),
+              let trips = try? Kante_V1_RefreshResponse.with({ $0.trips = trips }).serializedData(),
+              let said = own(journey, trips) else { return nil }
+        return try? Kante_V1_JourneySaid(serializedBytes: said)
+    }
+
     private struct Said<Answer: Decodable>: Decodable { var `is`: Answer?, wrong: String? }
 
     #if canImport(KanteEngine)
         static let isThere = true
         private static func door(_ question: Data) -> Data? {
             let t = question.withUnsafeBytes { kante_rules($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            defer { kante_task_free(t) }
+            return Int(t.kind) == KANTE_SAID ? t.data.map { Data(bytes: $0, count: t.len) } : nil
+        }
+        private static func own(_ journey: Data, _ trips: Data) -> Data? {
+            let t = journey.withUnsafeBytes { j in
+                trips.withUnsafeBytes { t in
+                    kante_said(
+                        j.bindMemory(to: UInt8.self).baseAddress,
+                        j.count,
+                        t.bindMemory(to: UInt8.self).baseAddress,
+                        t.count
+                    )
+                }
+            }
             defer { kante_task_free(t) }
             return Int(t.kind) == KANTE_SAID ? t.data.map { Data(bytes: $0, count: t.len) } : nil
         }
@@ -37,6 +60,11 @@ nonisolated enum Rules {
         @TaskLocal static var isShut = false
         private static func door(_ question: Data) -> Data? {
             isShut ? nil : opened(question)
+        }
+        /// (SantiagoTests/SaidStandIn.swift)
+        nonisolated(unsafe) static var openedSaid: (Data, Data) -> Data? = { _, _ in nil }
+        private static func own(_ journey: Data, _ trips: Data) -> Data? {
+            openedSaid(journey, trips)
         }
     #endif
 }

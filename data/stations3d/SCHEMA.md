@@ -11,6 +11,7 @@ These pieces share this format. Change it only together with all of them:
 | Builder | `tools/build_station3d.py` | OpenStreetMap + ATLAS (+ open-data layers in `tools/station3d_data/<key>/`) → `data/stations3d/<key>.js` and `data/stations3d/index.js` |
 | Router | `station-route.js` (`window.StationRoute`) | shortest walk through the model's graph, with instructions |
 | Companion builder | `tools/station3d_solid.py` | the model + OpenStreetMap → `data/stations3d/<key>.solid.js` (see below) |
+| Ways on the floors | `tools/station3d_on_floors.mts` | moves a model's ways under the street onto the floors its `.solid.js` draws, where they lie up to 3.5 m beside them. Last, after both builders; so far needed for `zurich`, `bern`, `basel` and `luzern` |
 | Viewer | `station-view.js` on `station3d-solid.js`, reached through `window.Station3D` | draws the model, its companion and the route with three.js |
 | Indoor position | `indoorloc.js`, `signloc.js` | the floor graph, areas, signs and furniture as evidence for where you are |
 

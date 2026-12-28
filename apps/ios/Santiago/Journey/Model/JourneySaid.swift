@@ -13,6 +13,13 @@ nonisolated extension Journey {
     /// It says this now: from the plan, or brought up to date.
     mutating func hear(_ said: Kante_V1_JourneySaid) {
         guard said.leave > 0 else { return }
+        (api.said, engineSaid) = (said, nil)
+        tellRides()
+    }
+    /// It says this by the place of the vehicle they are in, until the engine is heard again. (Nothing was said of it yet: nothing is now.)
+    mutating func hearOwn(_ said: Kante_V1_JourneySaid) {
+        guard said.leave > 0, api.hasSaid else { return }
+        engineSaid = engineSaid ?? api.said
         api.said = said
         tellRides()
     }
@@ -27,6 +34,7 @@ nonisolated extension Journey {
     /// What was said of the ride whose first leg is `leg` is of another vehicle than the one they are on.
     mutating func unsay(leg: Int) {
         api.said.rides.removeAll { $0.firstLeg == leg }
+        engineSaid?.rides.removeAll { $0.firstLeg == leg }
         tellRides()
     }
 
@@ -38,8 +46,13 @@ nonisolated extension Journey {
         let change = api.said.changes[n - 1]
         return change.level == .unspecified ? nil : change
     }
-    /// Its first departure is so many minutes late (less than 0: early), where that is worth a word; else 0.
-    var saidLate: Int { rides.first?.said == nil ? 0 : Int(api.said.lateMin) }
+    /// Its first departure is so many minutes late (less than 0: early), where the engine holds that for worth a word; else 0. Counted as the two times are shown
+    /// (`lateMinutes`), as everywhere in the app.
+    var saidLate: Int {
+        guard let first = rides.first, first.said != nil, api.said.lateMin != 0 else { return 0 }
+        let shown = first.from.lateMinutes(arrival: false)
+        return shown != 0 ? shown : Int(api.said.lateMin)
+    }
 
     /// A change of it cannot be made.
     var missedConnection: Bool { api.said.isMissed }
@@ -47,16 +60,16 @@ nonisolated extension Journey {
     var canBeMade: Bool { !missedConnection && !rides.contains { $0.trouble() != nil } }
 
     /// It as the engine is asked for it again. No place and nothing measured on the phone goes with it: which trips, from which stop to which, and the times it
-    /// came with.
+    /// came with, or that the engine has told since.
     func asked() -> Kante_V1_HeldJourney {
         var out = held
         var on = rides.flatMap { r in r.legs.indices.map { (leg: r.legs[$0], known: r.live[$0]) } }[...]
         for i in out.legs.indices {
             guard case .ride(var h)? = out.legs[i].kind, let (leg, known) = on.popFirst() else { continue }
             h.set(leg)
-            if let trip = known.trip { h.cancelled = trip.cancelled }
-            if known.trip != nil || known.at > .distantPast {
-                let calls = known.trip?.calls ?? []
+            if let trip = known.told { h.cancelled = trip.cancelled }
+            if known.told != nil || known.at > .distantPast {
+                let calls = known.told?.calls ?? []
                 let from = calls.first { $0.seq == leg.from.seq } ?? leg.from,
                     to = calls.first { $0.seq == leg.to.seq } ?? leg.to
                 if let dep = from.expectedDep { h.lastDep = dep }
@@ -65,7 +78,7 @@ nonisolated extension Journey {
             }
             out.legs[i].ride = h
         }
-        if api.hasSaid { out.said = api.said }
+        if api.hasSaid { out.said = engineSaid ?? api.said }
         return out
     }
 }

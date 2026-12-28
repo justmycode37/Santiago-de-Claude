@@ -193,6 +193,18 @@ final class WorldGPU {
         }
     }
 
+    /// A program of a library that somebody else has, for the map's picture without a world (`FlatLines`).
+    static func program(
+        _ device: any MTLDevice,
+        _ library: any MTLLibrary,
+        _ vertex: String,
+        _ fragment: String,
+        blend: Blend,
+        into: Picture
+    ) async throws -> any MTLRenderPipelineState {
+        try await buildPipeline(device, library, vertex, fragment, blend, into, false, nil)
+    }
+
     /// (nobody writes to them any more)
     private nonisolated struct Constants: @unchecked Sendable { let values: MTLFunctionConstantValues }
 

@@ -45,6 +45,7 @@ final class WorldRenderer {
     private var known = 0
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
+    private var lastCarriers = 0
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
     var middleMoved: () -> Void = {}
     private var restedAt = Double.nan
@@ -329,7 +330,7 @@ final class WorldRenderer {
     ///   - pixels: of the map's picture
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
-        drawn = false
+        (drawn, rested) = (false, nil)
         if told == .told { told = .done }
         if askedForFlat != nil { hasDrawnSince = true }
         let isStill = self.camera == camera
@@ -391,6 +392,8 @@ final class WorldRenderer {
             frame.shift,
             frame.rise
         ); heightsMoved() }
+        // (what stands on a bridge stood under it until that was known)
+        if context.carriers != lastCarriers { lastCarriers = context.carriers; heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.foot(at: camera.middle),
            abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
@@ -683,7 +686,15 @@ final class WorldRenderer {
     /// Once the map stands still: where to put its middle and zoom, without an animation, so that the land in the middle of the
     /// screen is the map's middle and the picture stays as it is. nil: nothing to do.
     func rest(_ camera: MapCamera) -> WorldAnchor.Rest? {
-        anchor.rest(camera) { self.context.foot(at: $0) }
+        let r = anchor.rest(camera) { self.context.foot(at: $0) }
+        rested = r?.shift
+        return r
+    }
+    /// The map has gone where `rest` said, and no frame has been drawn since: the plane is that high already for all that stands on it (signs, vehicles), or they would be in the wrong place
+    /// for one frame. (Seen at a train let go of: 65 points.)
+    private var rested: Double?
+    func plane(_ f: WorldFrame) -> Double {
+        rested ?? f.shift
     }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double {

@@ -232,3 +232,37 @@ struct Traveller {
         if !due.isEmpty { f.rewalked(due.map { ($0.step, Town.way($0.request)) }, watch: &watch, now: now) }
     }
 }
+
+/// The phone in the pocket, as `TrackingStore.update` goes round every second: which alarms for getting off are booked, which ring, and which are taken back in time. What is booked
+/// at a moment is what still rings if iOS ends the app then.
+struct Pocket {
+    var rules = TripReminders(), feel = TripFeel()
+    private(set) var booked: [String: (stop: String, at: Double)] = [:]
+    private(set) var rung: [(stop: String, at: Double)] = [], takenBack: [(stop: String, at: Double)] = []
+
+    mutating func look(_ m: Traveller) {
+        ring(until: m.now)
+        run(rules.syncStops(m.f, wanted: true, now: m.now), now: m.now)
+        let g = m.says
+        if feel.look(g, buzz: true, isSeen: false, now: m.now).isAlight, let g { run(
+            rules.alight(m.f, g, now: m.now),
+            now: m.now
+        ) }
+    }
+    /// The app is asleep or closed until `t`: iOS alone goes on.
+    mutating func ring(until t: Double) {
+        for (id, n) in booked.sorted(by: { $0.value.at < $1.value.at })
+            where n.at <= t { rung.append(n); booked[id] = nil }
+    }
+    private mutating func run(_ orders: [NoticeOrder], now: Double) {
+        for o in orders {
+            switch o {
+            case .book(let n):
+                booked[n.id] = (n.title.replacingOccurrences(of: "Next stop: ", with: ""), n.at ?? now)
+                ring(until: now)
+            case .cancel(let id):
+                if let was = booked.removeValue(forKey: id) { takenBack.append((was.stop, now)) }
+            }
+        }
+    }
+}

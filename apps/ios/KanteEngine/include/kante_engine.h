@@ -54,4 +54,7 @@ KanteTask kante_session_next(KanteSession *, int64_t now);
 /// The small rules shared by the apps, answered at once and on any thread: no session, no files (engine/rust/crates/rules/README.md). JSON in, JSON out:
 /// KANTE_SAID with `data`, or KANTE_ENDED after a mistake in it.
 KanteTask kante_rules(const uint8_t *question, size_t len);
+/// What a journey says with the times this phone knows better itself: a kante.v1.HeldJourney and a kante.v1.RefreshResponse with those trips go in, a
+/// kante.v1.JourneySaid comes out as KANTE_SAID; KANTE_ENDED where nothing can be said. Like kante_rules: at once, on any thread, and nothing leaves the phone.
+KanteTask kante_said(const uint8_t *journey, size_t len, const uint8_t *trips, size_t trips_len);
 void kante_task_free(KanteTask);

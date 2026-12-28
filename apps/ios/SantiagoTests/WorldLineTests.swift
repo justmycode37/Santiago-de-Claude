@@ -243,7 +243,7 @@ struct WorldLineTests {
         }
     }
 
-    /// The buffers are full: the line there is stays, and the new one comes once there is room again.
+    /// The buffers are full: the line there is stays, in its own colour, and the new one comes once there is room again.
     @Test func aLineWithoutRoomWaits() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let part = LinePart()
@@ -256,12 +256,18 @@ struct WorldLineTests {
             )); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60),
             arena = p.renderer.gpu.arena
-        func isBlue(_ north: Double) throws -> Bool {
+        func colour(_ north: Double) throws -> SIMD3<Double> {
             let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(
                 Self.at(-30, north),
                 height: 540
             ))))
-            return c.z > 0.9 && c.x < 0.1
+            return SIMD3(Double(c.x), Double(c.y), Double(c.z))
+        }
+        func isBlue(_ north: Double) throws -> Bool {
+            let c = try colour(north); return c.z > 0.9 && c.x < 0.1
+        }
+        func isRed(_ north: Double) throws -> Bool {
+            let c = try colour(north); return c.x > 0.9 && c.z < 0.1
         }
         func draw(_ isDone: () throws -> Bool) async throws {
             for _ in 0 ..<
@@ -274,15 +280,15 @@ struct WorldLineTests {
         var others: [WorldArena.Slice] = []
         arena.limit = 0
         for n in [1 << 20, 1 << 14, 256] { while let s = arena.take(n) { others.append(s) } }
-        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]), SIMD4(1, 0, 0, 1))]
         for _ in 0 ..< 30 { await p.draw(camera); try await Task.sleep(for: .milliseconds(5)) }
-        #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
+        #expect(try isBlue(40) && !isRed(-40) && !part.isSettled)
         arena.limit = limit
         others.forEach { arena.give($0, after: 0) }
         // (nobody could give any back, so it is asked for again only after some seconds: `WorldArena.pause`, twice as long after one more refusal)
         let isThere = try await p
             .rest(camera, within: min(WorldArena.latest, arena.pause * 2) + 6) {
-                try part.isSettled && !isBlue(40) && isBlue(-40)
+                try part.isSettled && !isBlue(40) && isRed(-40)
             }
         #expect(isThere)
     }
@@ -311,9 +317,12 @@ struct WorldLineTests {
         part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
         let other = try await p.rest(camera) { try part.isSettled && isBlue(40) }
         #expect(try other && !isBlue(-40))
+        var told = 0
+        p.renderer.heightsMoved = { told += 1 }
         p.renderer.context.decks = bridge
         let onBridge = try await p.rest(camera) { try part.isSettled && isBlue(40, up: 60) }
         #expect(onBridge)
+        #expect(told > 0, "what stands there hears of the bridge, on a map at rest too")
         // Memory runs short: what is in the picture stays. Not in it, it goes, and is there again when the world is.
         part.shrink()
         #expect(part.isSettled)
@@ -324,24 +333,69 @@ struct WorldLineTests {
         #expect(again)
     }
 
-    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies; but one that is faint already is no stronger than before the tunnel.
+    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies, and hollow: its rims are stronger than its middle. But one that is faint already is no stronger than before the tunnel.
     @Test(arguments: [(alpha: Float(1), under: 0.6), (0.25, 0.25)]) func aTunnelIsFainter(line: (
         alpha: Float,
         under: Double
     )) async throws {
-        var seen: [(free: Double, under: Double)] = []
+        var seen: [(free: Double, under: [Double])] = []
         for colour in [SIMD4<Float>(1, 0, 0, line.alpha), SIMD4(0, 0, 1, line.alpha)] {
             try await draw([Self.line(
                 WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45 ... 0.9]),
                 colour
             )]) { p, at in
-                seen.append((p.colour(try at(-60, -40, 0)).z, p.colour(try at(60, -40, -4)).z))
+                seen.append((
+                    p.colour(try at(-60, -40, 0)).z,
+                    try (-12 ... 12).map { let c = try at(60, -40, -4); return p.colour(CGPoint(
+                        x: c.x,
+                        y: c.y + Double($0)
+                    )).z }
+                ))
             }
         }
         guard seen.count == 2 else { return }
         // (the blue line's blue less the red one's is what the line covers, whatever the ground's colour)
-        let free = seen[1].free - seen[0].free, under = seen[1].under - seen[0].under
-        #expect(abs(free - Double(line.alpha)) < 0.05 && abs(under - line.under) < 0.05, "\(free), \(under)")
+        let free = seen[1].free - seen[0].free, under = zip(seen[1].under, seen[0].under).map { $0 - $1 }
+        #expect(
+            abs(free - Double(line.alpha)) < 0.05 && abs(under.max()! - line.under) < 0.07 && under[12] < line
+                .under * 0.4,
+            "\(free), \(under)"
+        )
+    }
+
+    /// Behind the traveller it is pale as on paper: what lies under it, a rail, is not seen through it as a second line. Ahead it has its full colour, and between them no step.
+    @Test func behindTheTravellerNothingShinesThrough() async throws {
+        let way = WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]), rail = Self.line(
+            way,
+            SIMD4(0, 1, 0, 1),
+            width: 2
+        )
+        for paper in [SIMD3<Float>(0.9, 0.9, 0.9), nil] {
+            let own = LinePart.Line(way: way) { _ in LinePart.Look(
+                colour: SIMD4(0, 0, 1, 1),
+                width: 10,
+                dash: nil,
+                isRound: true,
+                passed: LinePassed(share: 0.5),
+                pale: 0.4,
+                paper: paper
+            ) }
+            try await draw([rail, own]) { p, at in
+                let c = p.colour(try at(-90, -40, 0)), ahead = p.colour(try at(20, -40, 0))
+                #expect(ahead.z > 0.95 && ahead.x < 0.05 && ahead.y < 0.05, "\(ahead)")
+                if paper != nil { #expect(
+                    abs(c.x - 0.54) < 0.04 && abs(c.y - 0.54) < 0.04 && abs(c.z - 0.94) < 0.04,
+                    "\(c)"
+                ) } else { #expect(c.y - c.x > 0.3, "\(c)") }
+                let run = try stride(from: -90.0, through: 0, by: 1)
+                    .map { p.colour(try at($0, -40, 0)).z - p.colour(try at(
+                        $0,
+                        -40,
+                        0
+                    )).x }
+                #expect(zip(run, run.dropFirst()).allSatisfy { abs($0 - $1) < 0.08 }, "\(run)")
+            }
+        }
     }
 
     /// The post stands on the line that runs along the ground towards the eye: in front of it nothing covers the line.
