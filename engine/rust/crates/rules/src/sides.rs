@@ -214,6 +214,12 @@ mod tests {
         assert!(next["withinMs"].is_number());
         assert_eq!(next["afterMs"], 7000 - 343);
         assert_eq!(ask("live")["finish"], "local");
+        let mut ask = race(json!({"method":"Plan","ready":true}));
+        ask("start");
+        ask("timer");
+        assert!(ask("miss")["withinMs"].is_null());
+        assert_eq!(ask("timer")["timetable"], true);
+        assert_eq!(ask("timetable")["alone"], true);
     }
 
     #[test]
@@ -287,6 +293,11 @@ mod tests {
         ask("start");
         ask("refused");
         assert_eq!(ask("rejected")["finish"], "failure");
+        let mut ask = race(json!({"method":"Reverse","ready":true}));
+        ask("start");
+        ask("unavailable");
+        assert!(ask("timer")["withinMs"].is_null());
+        assert_eq!(ask("down")["finish"], "failure");
     }
 
     #[test]
