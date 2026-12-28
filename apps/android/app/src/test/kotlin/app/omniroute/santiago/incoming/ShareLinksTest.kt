@@ -60,9 +60,10 @@ class ShareLinksTest {
     fun journeyLinksAreRecognizedBeforeMapsShares() {
         assertTrue(containsJourney("Trip. " + SITE + "#Jsru3aQDnx5)."))
         assertTrue(containsJourney("Trip. " + SITE + "#r=Bern~Basel."))
+        assertTrue("cut short", containsJourney("$SITE#r="))
         assertFalse(containsJourney("https://example.org/#Jsru3aQDnx5"))
         // The words the app knows come first.
-        for (word in listOf("settings", "go=home", "s=Ab3dE6fG9h", "journey=test", "")) assertFalse(
+        for (word in listOf("settings", "go=home", "s=Ab3dE6fG9h", "journey=test", "", "abc")) assertFalse(
             word,
             containsJourney("$SITE#$word"),
         )

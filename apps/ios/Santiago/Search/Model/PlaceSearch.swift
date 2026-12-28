@@ -325,7 +325,8 @@ nonisolated extension Kante_V1_Place {
 
     /// What a point is called where the engine found this (`reverse`); nil when nothing is known there.
     var nameAtPoint: String? {
-        if name.isEmpty { return nil }
+        // (without a distance its name only stands for "nothing")
+        if name.isEmpty || !hasDistM { return nil }
         let name = kind == .poi || !tag.isEmpty ? name : Self.subNumber.replace(name) { $0[1] ?? "" }
         return distM > 80 ? String(localized: "Near \(name)") : name
     }

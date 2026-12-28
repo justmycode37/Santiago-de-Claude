@@ -1882,6 +1882,23 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
     }
 
+    /// Another link comes before its places are known, one that leaves the journeys alone.
+    func testALinkThatAnotherOneCutsShortIsNoFailure() async throws {
+        let url = try link(to: Fx.direct("b", dep: 40)), gate = Gate()
+        engine.gate = gate
+        let first = Task { await store.open(link: url) }
+        await turns()
+        XCTAssertEqual(store.phase, .loading)
+        first.cancel()
+        await store.open(link: URL(string: SharedJourney.webApp + "#zzzzzzzzzzzz")!)
+        await gate.open()
+        _ = await first.value
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertFalse(store.isReadingLink)
+        XCTAssertEqual(app.path, [])
+        XCTAssertTrue(engine.plans.isEmpty)
+    }
+
     func testAJourneyIsSavedAndFoundAgain() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()

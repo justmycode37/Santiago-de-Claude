@@ -259,7 +259,9 @@ private suspend fun KanteClient.placeOf(end: JSONObject): Place? {
     val pos = if (end.has("lat")) coord(end.getDouble("lat"), end.getDouble("lon")) else null
     // (a link of before December 2026 has the names)
     if (pos != null && end.has("title")) {
-        val named = coordinatePlace(pos, end.getString("title"))
+        val said = coordinatePlace(pos, end.getString("title"))
+        // (the sender's, not the one's who opens it)
+        val named = if (said.isSenders()) said.toBuilder().setName("Dropped pin").build() else said
         return if (id.isEmpty()) named else named.toBuilder().setId(id).setIcon("station").kindOfId().build()
     }
     val asked = ReverseRequest.newBuilder()
@@ -271,7 +273,10 @@ private suspend fun KanteClient.placeOf(end: JSONObject): Place? {
             if (e.refused) return null
             throw e
         }
-    return if (pos == null) found else coordinatePlace(pos, found.name.ifBlank { "Dropped pin" }, found.detail)
+    if (pos == null) return found
+    // (without a distance it stands for "nothing is known there")
+    val name = found.name.takeIf { found.hasDistM() && it.isNotBlank() }
+    return coordinatePlace(pos, name ?: "Dropped pin", found.detail)
 }
 
 /** As the website keeps it too (`j` of `saved-journeys-v1`). */

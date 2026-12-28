@@ -1466,6 +1466,7 @@ final class JourneyStore {
         phase = .loading
         do {
             let s = try await trip.journey(engine.reverse)
+            try Task.checkCancellation()
             guard started == generation else { return true }
             guard let s else { noLink(); return true }
             if trip.rides != nil { open(shared: s, isAgain: isAgain, isAutomatic: isAutomatic) } else {
@@ -1475,16 +1476,20 @@ final class JourneyStore {
             }
         } catch {
             guard started == generation else { return true }
-            if (error as? KanteError)?.reason == .refused { noLink() } else {
+            // (another link was opened meanwhile, which may have left the journeys alone)
+            if Task.isCancelled { closeLink() } else if (error as? KanteError)?.reason == .refused { noLink() } else {
                 let text = await failure(error)
                 if started == generation { fail(text, canRetry: (error as? KanteError)?.reason != .off) }
             }
         }
         return true
     }
-    private func noLink() {
+    private func closeLink() {
         (phase, link) = (.idle, nil)
         for page in AppPage.allCases where app.paths[page] == [.journeys] { app.paths[page] = [] }
+    }
+    private func noLink() {
+        closeLink()
         say(SharedJourney.Message.unreadable)
     }
 

@@ -124,8 +124,11 @@ class OpenSharedTripTest {
                         when (name) {
                             "Plan" -> answer.also { plans += PlanRequest.parseFrom(sent.readByteArray()) }
                             "Reverse" -> {
-                                val id = ReverseRequest.parseFrom(sent.readByteArray()).station
-                                listOf(olten, bern).firstOrNull { it.id == id } ?: Place.getDefaultInstance()
+                                val sought = ReverseRequest.parseFrom(sent.readByteArray())
+                                if (sought.hasPos()) Place.newBuilder().setName("Pinned location").build()
+                                else
+                                    listOf(olten, bern).firstOrNull { it.id == sought.station }
+                                        ?: Place.getDefaultInstance()
                             }
                             else -> throw IOException("Not in this test: $name")
                         }
@@ -305,6 +308,27 @@ class OpenSharedTripTest {
         model.routeAgain()
         model.settle()
         assertEquals("said once", 1, said.size)
+    }
+
+    @Test
+    fun whereTheSenderWasIsNotWhereTheOneWhoOpensItIs() {
+        val model = planner()
+        val at = "d" + dep.toString(36)
+        model.openLink("r=$at~1549ulj~Your location~~Bern~~${bern.id}~7.5218~47~8.2~47")
+        model.settle()
+        assertEquals("Dropped pin", model.plannedFrom?.name)
+        assertEquals("nothing to choose from, and the page says so", emptyList<String>(), said)
+    }
+
+    @Test
+    fun aPointWhereNothingIsKnownIsAPin() {
+        answer = offer(train("a")).wanted("a")
+        val pin = Place.newBuilder().setName("Up there").setPos(coord(47.01, 7.53)).build()
+        val model = planner()
+        val sent = requireNotNull(sentTrip(buildShare(pin, bern, train("a")), train("a")).link)
+        model.openLink(sent.substringAfter('#'))
+        model.settle()
+        assertEquals("Dropped pin", model.plannedFrom?.name)
     }
 
     @Test

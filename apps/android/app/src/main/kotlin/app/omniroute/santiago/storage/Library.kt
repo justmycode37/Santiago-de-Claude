@@ -320,8 +320,8 @@ internal class Library(private val storage: WebStorage) {
 
     /** [old] was opened, and its rides have other names by now: [now]. */
     fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int) {
-        if (trips.any { it.trip == old })
-            saveTrips(trips.map { if (it.trip == old) it.copy(trip = now, dep = dep, arr = arr) else it })
+        val id = findTrip(old)?.id ?: return
+        saveTrips(trips.map { if (it.id == id) it.copy(trip = now, dep = dep, arr = arr) else it })
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */

@@ -1704,11 +1704,11 @@ constructor(
             try {
                 val result = client.planJourneys(request, prefs.lessOutside, shared?.rides, context = getApplication())
                 val chosen =
-                    (result.journeysList + result.walkOnly).find {
+                    (result.journeysList + listOfNotNull(result.walkOnly.takeIf { result.hasWalkOnly() })).find {
                         result.choice.hasWanted() && it.id == result.choice.wanted
                     }
                 ensureActive()
-                if (shared != null) tellChanges(shared, chosen, result.choice)
+                if (shared != null) tellChanges(shared, chosen, result)
                 ensureActive()
                 plannedFrom = from ?: result.from
                 setSchedule(result)
@@ -1910,9 +1910,10 @@ constructor(
     }
 
     /** What is no longer as it was in [shared]; then its rides are called as they are now. */
-    private fun tellChanges(shared: SharedTrip, found: Journey?, choice: Choice) {
+    private fun tellChanges(shared: SharedTrip, found: Journey?, answer: PlanResponse) {
+        val isEmpty = answer.journeysCount == 0 && !answer.hasWalkOnly()
         val changes =
-            choice.changesList
+            answer.choice.changesList
                 .filter { it.stop.isNotEmpty() }
                 .map {
                     val dep = swissTime(it.dep)
@@ -1930,6 +1931,8 @@ constructor(
                     }
                 }
         when {
+            // (with nothing to choose from, the page says so)
+            changes.isEmpty() && isEmpty -> {}
             shared.rides == null -> tell("This older link doesn’t say which trains. These leave around its time.")
             changes.isNotEmpty() -> tell(changes.joinToString("\n"))
             found == null -> tell("That connection is no longer available. Here are the alternatives.")

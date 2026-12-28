@@ -100,7 +100,9 @@ class SettingsLibraryTest {
         assertEquals(trip, library.trips.single().trip)
         // Seen again under a new timetable: the same entry, by its new name.
         val moved = trip.copy(rides = "st:1|${now + 180}|st:2|IC1")
-        library.renewTrip(trip, moved, now + 180, now + 3700)
+        // (opened by a link, whose places the engine has described)
+        val opened = trip.copy(from = trip.from.toBuilder().setDetail("Bern").build())
+        library.renewTrip(opened, moved, now + 180, now + 3700)
         assertEquals(moved, Library(db).apply { load() }.trips.single().trip)
         assertNull(library.findTrip(trip))
     }
