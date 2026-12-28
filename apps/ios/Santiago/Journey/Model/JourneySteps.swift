@@ -132,7 +132,8 @@ nonisolated struct Spare: Sendable, Equatable {
     ///   - level: as the engine says it, where the walk is its own; nil: by the seconds
     init(_ s: Double, estimated: Bool, extraMin: Int, isAsPlanned: Bool = false, level: Level? = nil) {
         seconds = s
-        self.level = level ?? Self.measured(room: s, seen: !isAsPlanned).level
+        // A negative spare alone says how much longer the walk takes, not that the ride has left.
+        self.level = level ?? Self.measured(room: max(0, s), walk: max(0, -s), seen: !isAsPlanned).level
         self.extraMin = extraMin
         short = extraMin > 0 && s < Double(extraMin * 60)
         self.estimated = estimated

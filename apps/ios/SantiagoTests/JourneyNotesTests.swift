@@ -135,6 +135,7 @@ final class JourneyNotesTests: XCTestCase {
             Spare(-200, estimated: false, extraMin: 0, isAsPlanned: true),
             Spare(-10, estimated: false, extraMin: 0)
         ]
+        XCTAssertEqual(both.map(\.level), [.tight, .missed])
         XCTAssertEqual(
             JourneyNotes.rowNotes(change(spare: 400), spares: both).flag,
             .missed,

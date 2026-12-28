@@ -323,7 +323,8 @@ internal fun transfers(parts: List<Part>): List<Transfer> = buildList {
                 val arr = last?.to?.arrival
                 val dep = part.from.departure
                 if (last != null && arr != null && dep != null) {
-                    val stay = last.via?.takeIf { it.passing == null }?.stayS ?: 0
+                    val stay =
+                        part.change?.stayS?.takeIf { it > 0 } ?: last.via?.takeIf { it.passing == null }?.stayS ?: 0
                     val gap = dep - arr - stay
                     add(Transfer(last, part, gap, gap - walks.sumOf { it.walk.durationS }, walks.toList(), stay))
                 }

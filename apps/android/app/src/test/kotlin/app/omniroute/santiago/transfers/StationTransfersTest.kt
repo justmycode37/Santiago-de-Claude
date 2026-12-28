@@ -110,6 +110,17 @@ class StationTransfersTest {
     }
 
     @Test
+    fun aStayAtTheStationLeavesLessTimeForTheWalk() = runBlocking {
+        val original = change(gap = 300)
+        val limits = SaidChange.newBuilder().setStayS(260).setSpareS(28).setTightOverS(-80).setMissedOverS(40)
+        val input = original.toBuilder().setSaid(original.said.toBuilder().setChanges(0, limits)).build()
+        val refined = stations.refine(input, plain)
+        assertEquals(-10, refined.getLegs(1).walk.slackS)
+        assertTrue(refined.missed)
+        assertEquals(AlertKind.ALERT_KIND_MISSED_CONNECTION, refined.alertsList.single().kind)
+    }
+
+    @Test
     fun changeUsesMeasuredPathAndKeptTimetable() = runBlocking {
         val input = change()
         val result = stations.refine(input, plain)
