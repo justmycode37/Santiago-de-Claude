@@ -86,8 +86,9 @@ android {
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
-        // (read by ExampleTripsTest: where only these change, it is to run again)
+        // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
         inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
