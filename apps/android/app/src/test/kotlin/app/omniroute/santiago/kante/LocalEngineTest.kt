@@ -410,7 +410,7 @@ class LocalEngineTest {
         w.t += 3_600_000
         e.said("Plan")
         val old = File(w.folder, "server/00000000000000aa")
-        until { w.opened.get() == 2 && !old.exists() && !stranger.exists() }
+        until { w.opened.get() == 2 && w.freed.get() == 1 && e.isReady && !old.exists() && !stranger.exists() }
         assertEquals(2, w.opened.get())
         assertEquals(1, w.freed.get())
         assertTrue(e.isReady && !old.exists() && !stranger.exists())
