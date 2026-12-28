@@ -118,6 +118,50 @@ nonisolated struct TrackMatchTests {
         #expect(looks >= 6 && was > 0.3, "\(was) m beside them without")
     }
 
+    /// A journey's line, its train and the rails are one way, also where nobody says which points of the way its stops are: before the Limmattal tunnel the engine's has corners and leaves its track, and in the
+    /// Schöllenen gorge the curves are tight.
+    @Test func aJourneysLineItsTrainAndTheRailsAreOne() throws {
+        struct Rides: Decodable { struct Ride: Decodable { var name: String, mode: Int, ways: [Int] }; struct Way: Decodable { var path: String }; var rides: [Ride], ways: [Way] }
+        let w = try #require(Self.world), all: Rides = try RepoFiles.json("ios/SantiagoTests/Fixtures/ride-heights.json")
+        for (name, near, stop, wasOff, wasBent) in [("S12 Zürich HB", (47.42185, 8.386), (47.40577, 8.40475), 1.0, 1.0), ("R44 Göschenen", (46.6560, 8.5880), nil, 0.3, 1.0)] {
+            let r = try #require(all.rides.first { $0.name.hasPrefix(name) }), own = EncodedPath(all.ways[r.ways[0]].path).line, points = own.points, last = points.count - 1
+            // (the line, of the whole ride, and the train, which goes from stop to stop)
+            var leg = Kante_V1_RideLeg()
+            leg.line.mode = .rail
+            leg.path = Polyline.encode(points)
+            (leg.from.quay.pos, leg.to.quay.pos) = (Kante_V1_Coord(points[0]), Kante_V1_Coord(points[last]))
+            (leg.from.seq, leg.to.seq) = (1, 2)
+            let ride = JourneyRide(legs: [leg]), line = try #require(w.net.lay(ride), "\(name)"), known = TrackNet.Matched()
+            #expect(JourneyGeometry.rideStops(ride) == nil && abs(line.lengthKm - own.lengthKm) < 0.001)
+            let cut = stop.flatMap { s in points.indices.min { LiveGeo.distM(points[$0], .init(latitude: s.0, longitude: s.1)) < LiveGeo.distM(points[$1], .init(latitude: s.0, longitude: s.1)) } }
+            let trains = try [0...(cut ?? last), (cut ?? last)...last].filter { $0.count > 1 }.map { part in
+                let p = Array(points[part]), v = VehicleHop(from: p[0], to: p[p.count - 1], dep: 0, arr: 90, nextSeq: 2, way: HopWayData(path: Polyline.encode(p, precision: Polyline.hopPrecision)), mode: .rail)
+                return (from: own.cum[part.lowerBound], line: try #require(w.net.lay(v, known).way?.path).line)
+            }
+            let middle = try #require(own.project(.init(latitude: near.0, longitude: near.1))).km
+            func train(_ km: Double) -> CLLocationCoordinate2D? { trains.last { $0.from <= km }.flatMap { $0.line.point(atKm: km - $0.from) } }
+            var rails = (was: 0.0, now: 0.0), apart = (was: 0.0, now: 0.0), bent = (was: 0.0, now: 0.0)
+            for km in stride(from: max(0.02, middle - 1), to: min(own.lengthKm - 0.02, middle + 1), by: 0.005) {
+                func turn(_ l: LiveLine) -> Double {
+                    guard let a = l.point(atKm: km - 0.01), let p = l.point(atKm: km), let b = l.point(atKm: km + 0.01) else { return 0 }
+                    let d = abs(LiveGeo.bearing(a, p) - LiveGeo.bearing(p, b))
+                    return min(d, 360 - d)
+                }
+                func off(_ l: LiveLine) -> Double {
+                    guard let a = l.point(atKm: km - 0.002), let p = l.point(atKm: km), let b = l.point(atKm: km + 0.002) else { return 45 }
+                    let v = LiveGeo.xy(b, from: a), to = SIMD2(v.x, v.y) / max(1e-9, hypot(v.x, v.y))
+                    return w.tracks.places(near: p, room: 45).first { abs(simd_dot($0.toward, to)) > 0.9 }?.away ?? 45
+                }
+                let t = try #require(train(km))
+                rails = (max(rails.was, off(own)), max(rails.now, off(line)))
+                apart = (max(apart.was, LiveGeo.distM(own.point(atKm: km)!, t)), max(apart.now, LiveGeo.distM(line.point(atKm: km)!, t)))
+                bent = (max(bent.was, turn(own)), max(bent.now, turn(line)))
+            }
+            #expect(rails.now < 0.1 && apart.now < 0.1 && bent.now < bent.was, "\(name): \(rails.now) m beside the rails, \(apart.now) m from its train, \(bent.now)° in 10 m")
+            #expect(rails.was > wasOff && apart.was > wasBent, "\(name): it was \(rails.was) and \(apart.was) m")
+        }
+    }
+
     // MARK: Made-up tracks
 
     private static func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { LiveGeo.offset(CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), east: e, north: n) }

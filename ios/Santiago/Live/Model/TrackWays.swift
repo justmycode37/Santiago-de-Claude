@@ -70,6 +70,14 @@ nonisolated extension TrackNet {
         return out
     }
 
+    /// The line of a journey's ride. Where nobody says which points of its way its stops are, it is laid between its two ends: the line of its train all the same.
+    func lay(_ r: JourneyRide) -> LiveLine? {
+        let way = JourneyGeometry.ridePath(r)
+        if let stops = JourneyGeometry.rideStops(r) { return lay(way, stops: stops, r.mode) }
+        guard way.count > 1, r.legs.allSatisfy({ !$0.path.isEmpty }), let a = r.stops.first?.quay, let b = r.stops.last?.quay, a.hasPos, b.hasPos else { return nil }
+        return lay(way, stops: [(0, a.pos.coordinate), (way.count - 1, b.pos.coordinate)], r.mode)
+    }
+
     /// The way of a ride through several stops, which are points of it: the same tracks as its train takes, and measured as the way that was given. nil: it stays as it is.
     func lay(_ line: [CLLocationCoordinate2D], stops: [(index: Int, place: CLLocationCoordinate2D)], _ mode: Kante_V1_Mode = .rail) -> LiveLine? {
         guard stops.count > 1, zip(stops, stops.dropFirst()).allSatisfy({ $0.index < $1.index }), stops[0].index >= 0, stops[stops.count - 1].index < line.count else { return nil }
@@ -176,7 +184,7 @@ actor TrackWays {
         guard !trains.isEmpty else { return [:] }
         defer { letGo() }
         guard !Task.isCancelled, let net = await open() else { return [:] }
-        return trains.compactMapValues { r in Task.isCancelled ? nil : JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0, r.mode) } }
+        return trains.compactMapValues { r in Task.isCancelled ? nil : net.lay(r) }
     }
 
     /// Reads the survey for trains that are expected, so that the first ones do not wait for it. In the caller's own time: a train that comes meanwhile hurries it. Where none comes it is let go
