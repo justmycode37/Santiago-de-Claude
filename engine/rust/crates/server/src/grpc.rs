@@ -232,8 +232,9 @@ impl Engine for Service {
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
+        let asked = r.extensions().get::<crate::limits::Asked>().cloned();
         let r = r.into_inner();
-        match formation::fetch(self.app.clone(), &r.evu, &r.date, &r.train).await {
+        match formation::fetch(self.app.clone(), asked.as_ref(), &r.evu, &r.date, &r.train).await {
             Ok(k) if k.status == StatusCode::OK => k
                 .formation
                 .as_deref()

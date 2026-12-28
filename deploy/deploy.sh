@@ -158,15 +158,22 @@ features_kept() {
   note_lost "not switched to: it lacks ${lost}"
   return 1
 }
+# The release that is now current answers, with its own timetable, and its files for the engine in the apps are there.
 healthy() {
-  local i m trips valid_to results
+  local i m trips valid_from valid_to results commit files client=http://127.0.0.1:$PORT/client want today
+  want=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
+  today=$(date +%F)
   for i in $(seq 1 90); do
     m=$(meta || true)
     trips=$(meta_field trips <<<"$m")
     valid_to=$(meta_field valid_to <<<"$m")
-    if ((${trips:-0} > 0)) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
+    valid_from=$(meta_field valid_from <<<"$m")
+    commit=$(meta_field commit <<<"$m")
+    if ((${trips:-0} > 0)) && [[ -n $valid_to && ! $valid_to < $today && ! $valid_from > $today ]] &&
+      [[ -z $want || $commit == "$want" ]]; then
       results=$(engine_search Bern | meta_field results || true)
-      ((${results:-0} > 0)) && curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$PORT/client/release.json" && return 0
+      ((${results:-0} > 0)) && files=$(curl -fsS -m 5 "$client/release.json" | sed -n 's/.*"release":"\([0-9a-f]*\)".*/\1/p') &&
+        [[ -n $files ]] && curl -fsSI -m 5 -o /dev/null "$client/$files/base.bin" && return 0
     fi
     (($(systemctl --user show kante-engine.service -p NRestarts --value) > 2)) && return 1
     sleep 2
@@ -454,7 +461,8 @@ main() {
   done
   link_shares
   [[ -d $ROOT/current/data/built ]] && { unpack_release "$ROOT/current" || true; }
-  git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+  # (without the net a deploy cut short is still put right, by what is known of the branch)
+  git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || log "warning: cannot fetch $BRANCH"
   new=$(git rev-parse "origin/$BRANCH")
   seen=$(cat "$ROOT/state/looked-at" 2>/dev/null || true)
   recover_attempt "$new"
@@ -493,8 +501,7 @@ main() {
   fi
   set_attempt switch
   ln -sfn "$rel" "$ROOT/current"
-  systemctl --user restart kante-engine.service
-  if healthy; then
+  if systemctl --user restart kante-engine.service && healthy; then
     echo "$tree" >"$ROOT/state/tree"
     end_attempt
     log "${new:0:7} is live"

@@ -19,12 +19,14 @@ leads from the public address to `127.0.0.1:8480` and nowhere else. When the PC 
 by the timetable and with the map they have loaded.
 
 - **It follows `main`** (`kante-deploy.timer`): a new version is built beside the running one, has to keep its features,
-  and is gone back from when it does not answer.
+  and is gone back from when it does not start or answer.
 - **What runs there is what is on `main`**, so the user `kante` is shut in: it sees neither the PC's files nor the
-  other users', cannot become root, and reaches nothing in the home network or the tailnet (below).
-- **Too many questions** of one asker are refused (`limits.rs`): about 60 trips at once, then two a second; 24 questions
-  at the same time; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy in front
-  writes.
+  other users', cannot become root, and reaches no private address of the home network or the tailnet (below). It does
+  reach what listens on `127.0.0.1` inside WSL, and it has the keys to the live data: a program on `main` could read them.
+- **Too many questions** of one asker are refused (`limits.rs`): about 60 trips at once, then two a second; 24 questions,
+  64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
+  before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
+  in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
 
 ### Setting it up again
 

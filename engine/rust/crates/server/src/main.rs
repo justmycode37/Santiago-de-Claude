@@ -686,6 +686,7 @@ pub mod shares {
                     left += 1;
                 }
             }
+            self.seen.lock().retain(|_, id| self.path(id).exists());
             left
         }
         fn allow(&self, client: &str, now: i64) -> bool {

@@ -124,10 +124,12 @@ class PlanLiveTest {
         assertTrue(result.journeysList.all { it.hasSaid() })
         assertEquals("the last one too", T + 370, result.getJourneys(101).getLegs(0).ride.from.dep)
         // The second question gets no answer: that of the first counts all the same
-        var asks = 0
+        var isOffline = true
+        val held = mutableListOf<HeldJourney>()
         val half =
             PlanLive({ some ->
-                if (asks++ > 0) throw IOException("offline")
+                if (isOffline && some.none { it.getLegs(0).ride.tripId == first.getLegs(0).ride.tripId }) throw IOException("offline")
+                held += some
                 answers(listOf(answer(train, late = 260)), *some.map { says(60) }.toTypedArray())
             }) { j, _ ->
                 j
@@ -136,6 +138,12 @@ class PlanLiveTest {
         assertEquals(true, partly.answered)
         assertEquals(T + 320, partly.selected.getLegs(0).ride.from.dep)
         assertFalse(partly.plan!!.getJourneys(101).hasSaid())
+        // Nothing is known of those rides then, also once they should have arrived by the timetable
+        half.update(many, first, opts, now + 1_000_000, true)
+        isOffline = false
+        held.clear()
+        half.update(many, first, opts, now + 1_100_000, true)
+        assertFalse(held.flatMap { it.legsList }.single { it.ride.tripId == "r100" }.ride.hasLastAt())
     }
 
     /** One stays on the way, and walks on from there to the end: an hour's stay is no walk. */

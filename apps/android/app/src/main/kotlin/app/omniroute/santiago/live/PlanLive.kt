@@ -86,7 +86,8 @@ internal suspend fun askRefresh(
     val realtime = answers.all { it.realtime }
     val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, nowMs) }
     val now = nowMs / 1000
-    for (leg in journeys.flatMap { it.legsList }) {
+    // (what got no answer is asked for as before the next time)
+    for (leg in questions.take(answers.size).flatten().flatMap { it.legsList }) {
         if (!leg.hasRide()) continue
         val arrival = leg.ride.to.arrival ?: continue
         // (without live data an arrival by the timetable says nothing of when it is over)

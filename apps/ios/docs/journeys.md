@@ -194,8 +194,6 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 - **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
   team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
 - "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.
-- Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
-  route abroad itself; today's engine does.
 - "Replan" asks only for the rest of a stay begun.
 - The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
 - Without a location the timetable asks "Where are you starting from?"; the web plans from the middle of the map. The timetable is a page of its own here, and

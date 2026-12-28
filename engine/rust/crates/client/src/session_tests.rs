@@ -342,9 +342,12 @@ fn live_data_is_as_old_as_when_it_came() {
 
 #[test]
 fn one_request_that_fails_does_not_take_the_delays_away() {
+    [503, 429].into_iter().for_each(delays_stay_after);
+}
+fn delays_stay_after(status: u32) {
     let mut a = App::open();
     a.answer("Plan", false);
-    a.w().says.insert("live/now".into(), (503, ""));
+    a.w().says.insert("live/now".into(), (status, ""));
     a.run(39_000);
     assert_eq!(a.answer("Plan", false).0, "Plan  live");
     assert_eq!(a.answer("Plan", false).0, "Plan  live");

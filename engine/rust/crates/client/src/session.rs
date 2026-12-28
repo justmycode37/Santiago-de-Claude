@@ -759,8 +759,8 @@ impl<S: Source> Session<S> {
             // (what it had then it has no more)
             304 if had => self.get_live(),
             // (one request that failed does not take away what is not old yet)
-            0 | 500.. if self.is_live_fresh() => self.live.failed = self.now,
-            0 | 500.. => self.no_live(),
+            0 | 429 | 500.. if self.is_live_fresh() => self.live.failed = self.now,
+            0 | 429 | 500.. => self.no_live(),
             _ => {
                 self.no_live();
                 self.hint();
