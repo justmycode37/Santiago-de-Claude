@@ -672,7 +672,10 @@ final class TrackingStore {
             exitM = (cum.last ?? 0) * 1000 - LiveGeo.lengthKm(Polyline.decode(exit.geometry)) * 1000
             guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { stationLevel = nil; return nil }
         }
-        let reading = await IndoorNavigator.shared.session?.reading(for: model.key, now: ProcessInfo.processInfo.systemUptime)
+        var reading = await IndoorNavigator.shared.session?.reading(for: model.key, now: ProcessInfo.processInfo.systemUptime)
+        #if DEBUG
+        if let pretendedReading { reading = pretendedReading }
+        #endif
         var at = fix
         at.coordinate = position
         let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(position))
@@ -1057,6 +1060,8 @@ final class TrackingStore {
         offer = follower.map { RideOfferText($0.trip.journey, trip: Kante_V1_Trip(), on: $0, now: now) }
     }
     @ObservationIgnored private var isPretending = false
+    /// What the sensors would say of somebody who walks through a station (a simulator has none).
+    @ObservationIgnored var pretendedReading: StationProgress.Reading?
     /// As if in a tunnel.
     @ObservationIgnored var isPretendingOffline = false
     /// As if the app had been ended on the way; `isGone`: and the journey were not found again.
