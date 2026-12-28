@@ -105,6 +105,7 @@ private struct FilmButton: View {
             Image(systemName: film.isPlaying ? "pause.fill" : film.isOver ? "arrow.counterclockwise" : "play.fill")
                 .font(.system(size: 15, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                 .frame(width: 44, height: 44).contentShape(Circle())
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)

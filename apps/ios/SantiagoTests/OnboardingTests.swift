@@ -88,6 +88,45 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
+    /// The words of the next page end elsewhere, and the message pushes them down: the shade goes along little by little, and never jumps.
+    func testTheShadeNeverJumps() {
+        func share(_ veil: [(at: Double, share: Double)], _ at: Double) -> Double {
+            let i = veil.lastIndex { $0.at <= at } ?? 0, (a, b) = (veil[i], veil[min(i + 1, veil.count - 1)])
+            return b.at > a.at ? a.share + (b.share - a.share) * (at - a.at) / (b.at - a.at) : b.share
+        }
+        let heights = stride(from: 0.0, to: 1, by: 0.01).map(\.self)
+        for height in [667.0, 874, 956] {
+            for isDark in [false, true] {
+                func look(_ words: Double, _ drop: Double) -> [Double] {
+                    let veil = TourReel.veil(drop: drop, height: height, words: words, isDark: isDark)
+                    return heights.map { share(veil, $0) }
+                }
+                func most(_ a: [Double], _ b: [Double]) -> Double {
+                    zip(a, b).map { abs($0 - $1) }.max() ?? 0
+                }
+                for drop in [0.0, 30, 84] {
+                    var last = look(0, drop)
+                    for words in stride(from: 0.5, through: height * 0.75, by: 0.5) {
+                        let now = look(words, drop)
+                        if most(last, now) > 0.03 { return XCTFail("\(height), \(isDark), \(drop): at \(words)") }
+                        last = now
+                    }
+                }
+                for words in [0.0, 170, 242, 300, 420] {
+                    var last = look(words, 0)
+                    for drop in stride(from: 0.5, through: 120, by: 0.5) {
+                        let now = look(words, drop)
+                        if most(last, now) > 0.03 { return XCTFail("\(height), \(isDark), \(words): at drop \(drop)") }
+                        last = now
+                    }
+                }
+            }
+        }
+        // (with the usual letters it is not asked for)
+        XCTAssertFalse(TourReel.asksForMore(.large))
+        XCTAssertTrue(TourReel.asksForMore(.xLarge))
+    }
+
     /// Each place of the first page is seen for a while, and not only on its way into the next one.
     func testThePlacesOfTheFirstPageHaveTheirTime() {
         XCTAssertGreaterThanOrEqual(TourReel.scenes.count, 3)

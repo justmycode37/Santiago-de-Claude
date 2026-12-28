@@ -109,9 +109,7 @@ struct TourScreen: View {
         ZStack(alignment: .top) {
             if now != pages.last {
                 Button { leave() } label: { Text("Skip").font(.body.weight(.medium)).padding(.horizontal, 6) }
-                    .buttonStyle(.feltGlass)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
+                    .floating()
                     .tint(.primary)
                     .frame(maxWidth: .infinity, minHeight: 50, alignment: .trailing)
                     .padding(.trailing, 16)
@@ -381,6 +379,7 @@ private struct TourGround: View {
     /// How far the message has pushed the words down.
     let drop: Double
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var size
 
     /// 0…1: how much of the screen's width is a page with this behind it.
     private func share(_ s: TourPhoto?) -> Double {
@@ -391,8 +390,9 @@ private struct TourGround: View {
             ) : 0) }
     }
 
-    /// Where they end on the pages with the film; between two of them it goes along with the finger.
+    /// Where they end on the pages with the film; between two of them it goes along with the finger. Only letters larger than usual ask for more over the film.
     private func words(share: Double) -> Double {
+        guard TourReel.asksForMore(size) else { return 0 }
         let all = pages.enumerated().reduce(0) { sum, p in
             sum +
                 (TourReel
