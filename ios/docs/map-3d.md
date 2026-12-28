@@ -64,7 +64,7 @@ The whole world has one look: every shape, height and place is true, and every e
   Its resolution can so be lowered under load without touching names and signs, which are drawn after it at full sharpness.
 - The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
-  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
+  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. Signs and vehicles are put by the new shift from that moment (`WorldRenderer.plane`), and not only from the next frame. A flight goes from the start's height to the end's in one curve, not over
   the land between; a camera that jumps has the end's height at once.
 - **Along with something the plane goes with that** (`WorldAnchor.follow`): with the height the followed vehicle is drawn at (`VehicleLayer.Scene.lead`: its ride's heights, so rails, deck or tunnel; the land where nothing
   else is known), in the same frame. It is with it on a steady climb, calm over bumps, and takes some 1.2 s over to a height that is another at once, as when finer land has come. In a tunnel whose heights are not
