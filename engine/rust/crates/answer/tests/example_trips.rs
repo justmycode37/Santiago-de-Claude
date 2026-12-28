@@ -30,6 +30,23 @@ fn stays(example: &Value, j: &pb::Journey) -> Vec<(usize, i64)> {
     out
 }
 
+/// The trips of a journey with the times they were answered with.
+fn trips(j: &pb::Journey) -> Vec<pb::Trip> {
+    let rides = j.legs.iter().filter_map(|l| match l.kind.as_ref()? {
+        pb::leg::Kind::Ride(r) => Some(r),
+        _ => None,
+    });
+    rides
+        .map(|r| pb::Trip {
+            trip_id: r.trip_id.clone(),
+            service_date: r.service_date.clone(),
+            calls: r.from.iter().chain(&r.intermediate).chain(&r.to).cloned().collect(),
+            cancelled: r.cancelled,
+            ..Default::default()
+        })
+        .collect()
+}
+
 /// "8 min to spare", as the apps write what is left at a change.
 fn spare(c: &pb::SaidChange) -> String {
     let Some(s) = c.spare_s else { return "Times unknown".into() };
@@ -47,10 +64,47 @@ fn spare(c: &pb::SaidChange) -> String {
     }
 }
 
+/// The places where the opened trip shows something else than what is said of it.
+fn opened(shown: &Value, s: &pb::JourneySaid) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mut check = |what: String, is: Value, must: Value| {
+        if is != must {
+            wrong.push(format!("opened, {what}: {must} | {is}"));
+        }
+    };
+    check("leaves".into(), hm(s.leave).into(), shown["leaves"].clone());
+    check("arrives".into(), hm(s.arrive).into(), shown["arrives"].clone());
+    let steps = |kind: &str| -> Vec<&Value> {
+        shown["steps"].as_array().unwrap().iter().filter(|s| !s[kind].is_null()).collect()
+    };
+    check("changes".into(), s.changes.len().into(), steps("change").len().into());
+    for (n, (c, step)) in s.changes.iter().zip(steps("change")).enumerate() {
+        check(format!("change {}", n + 1), spare(c).into(), step["spare"].clone());
+    }
+    check("rides".into(), s.rides.len().into(), steps("ride").len().into());
+    for (n, (r, step)) in s.rides.iter().zip(steps("ride")).enumerate() {
+        let (board, alight) = (r.board.as_ref().unwrap(), r.alight.as_ref().unwrap());
+        let trouble = step["trouble"].as_str().unwrap_or("");
+        check(format!("ride {} cancelled", n + 1), r.cancelled.into(), (trouble == "Cancelled").into());
+        let left = board.left_out || alight.left_out;
+        check(format!("ride {} left out", n + 1), left.into(), trouble.starts_with("No longer stops at").into());
+        for (at, stop) in [("board", board), ("leave", alight)] {
+            // (where it is written at all: on time, "late" is not)
+            if !step[at].is_null() {
+                let late = stop.late_min.filter(|&m| m != 0).map_or(Value::Null, Value::from);
+                check(format!("ride {} {at} late", n + 1), late, step[at]["late"].clone());
+                let was = stop.moved_from.clone().map_or(Value::Null, Value::from);
+                check(format!("ride {} {at} was", n + 1), was, step[at]["was"].clone());
+            }
+        }
+    }
+    wrong
+}
+
 #[test]
 fn says_what_the_apps_show() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../shared/example-trips");
-    let (mut compared, mut flags, mut changes, mut wrong) = (0, 0, 0, Vec::new());
+    let (mut compared, mut flags, mut changes, mut later, mut wrong) = (0, 0, 0, 0, Vec::new());
     let mut names: Vec<_> = fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
     names.sort();
     for dir in names {
@@ -69,29 +123,35 @@ fn says_what_the_apps_show() {
                     *stored, now,
                     "{name}: the stored answers are from before a change here (npm run examples -- make)"
                 );
+                // Brought up to date without any news, it says the same.
+                if j.legs.iter().any(|l| matches!(l.kind, Some(pb::leg::Kind::Ride(_)))) {
+                    assert_eq!(said::held(&said::hold(j), &trips(j)).as_ref(), Some(stored), "{name}: held");
+                }
             }
         }
         // (an old server's list is each app's own choice; what is heard later is not in the answer)
         let choice = answers.last().and_then(|a| a.choice.as_ref());
-        if example.get("later").is_some() || choice.is_none() {
+        let Some(choice) = choice else { continue };
+        let offers = &choice.offers;
+        let open = &example["shows"]["opened"];
+        if let Some(n) = open["trip"].as_u64() {
+            let j = journeys.iter().find(|j| j.id == offers[n as usize - 1].id).unwrap();
+            let news = (1..).map_while(|n| fs::read(dir.join(format!("news-{n}.bin"))).ok());
+            let mut now: Vec<_> = news.map(|b| pb::Trip::decode(&b[..]).unwrap()).collect();
+            later += now.len();
+            now.extend(trips(j));
+            let s = said::held(&said::hold(j), &now).unwrap();
+            changes += s.changes.len();
+            wrong.extend(opened(open, &s).into_iter().map(|w| format!("{name}, {w}")));
+        }
+        if example.get("later").is_some() {
             continue;
         }
-        let offers = &choice.unwrap().offers;
         let shown = example["shows"]["trips"].as_array().cloned().unwrap_or_default();
         assert_eq!(offers.len(), shown.len(), "{name}: trips in the list");
-        let opened = &example["shows"]["opened"];
-        for (n, (o, shown)) in offers.iter().zip(&shown).enumerate() {
+        for (o, shown) in offers.iter().zip(&shown) {
             let j = journeys.iter().find(|j| j.id == o.id).unwrap();
             let s = j.said.as_ref().unwrap();
-            if opened["trip"].as_u64() == Some(n as u64 + 1) {
-                let steps = opened["steps"].as_array().unwrap().iter();
-                let must: Vec<_> = steps.filter(|s| !s["change"].is_null()).map(|s| s["spare"].as_str()).collect();
-                let is: Vec<_> = s.changes.iter().map(spare).collect();
-                changes += is.len();
-                if is.iter().map(|s| Some(s.as_str())).ne(must.iter().copied()) {
-                    wrong.push(format!("{name}, changes: {must:?} | {is:?}"));
-                }
-            }
             let board = s.rides.first().map(|r| &j.legs[r.first_leg as usize].kind);
             let boards = match board {
                 Some(Some(pb::leg::Kind::Ride(r))) => r.from.as_ref().and_then(|c| c.dep),
@@ -140,5 +200,8 @@ fn says_what_the_apps_show() {
         }
     }
     assert!(wrong.is_empty(), "place: what must be shown | what is said\n{}", wrong.join("\n"));
-    assert!(compared > 500 && flags >= 4 && changes > 20, "compared {compared}, {flags} flags, {changes} changes");
+    assert!(
+        compared > 500 && flags >= 4 && changes > 20 && later >= 5,
+        "compared {compared}, {flags} flags, {changes} changes, {later} news"
+    );
 }

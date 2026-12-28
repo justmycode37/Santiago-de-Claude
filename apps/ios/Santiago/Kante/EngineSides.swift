@@ -15,6 +15,10 @@ nonisolated final class EngineSides: Sendable {
     /// How long the app on its own, and the server while the app could answer instead, are waited for (seconds).
     private static let waits: [String: (here: Double, server: Double)] = [
         "Plan": (6, 7), "PlanWalk": (3.5, 3.5), "Reach": (3.5, 3.5), "Departures": (3.5, 3.5), "GetTrip": (3.5, 3.5),
+        "Refresh": (
+            3.5,
+            3.5
+        ),
         "Reverse": (
             1.4,
             1.2

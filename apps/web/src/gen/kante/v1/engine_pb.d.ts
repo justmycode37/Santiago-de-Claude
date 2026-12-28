@@ -1029,6 +1029,208 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
 export declare const TripSchema: GenMessage<Trip>;
 
 /**
+ * Journeys got from Plan and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+ * each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
+ *
+ * @generated from message kante.v1.RefreshRequest
+ */
+export declare type RefreshRequest = Message<"kante.v1.RefreshRequest"> & {
+  /**
+   * @generated from field: repeated kante.v1.HeldJourney journeys = 1;
+   */
+  journeys: HeldJourney[];
+
+  /**
+   * @generated from field: optional uint32 t = 2;
+   */
+  t?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.RefreshRequest.
+ * Use `create(RefreshRequestSchema)` to create a new message.
+ */
+export declare const RefreshRequestSchema: GenMessage<RefreshRequest>;
+
+/**
+ * @generated from message kante.v1.HeldJourney
+ */
+export declare type HeldJourney = Message<"kante.v1.HeldJourney"> & {
+  /**
+   * As they came with the journey; those of a ride one takes instead for that ride.
+   *
+   * @generated from field: repeated kante.v1.HeldLeg legs = 1;
+   */
+  legs: HeldLeg[];
+
+  /**
+   * As it came with the journey: the stays asked for are in it.
+   *
+   * @generated from field: kante.v1.JourneySaid said = 2;
+   */
+  said?: JourneySaid | undefined;
+};
+
+/**
+ * Describes the message kante.v1.HeldJourney.
+ * Use `create(HeldJourneySchema)` to create a new message.
+ */
+export declare const HeldJourneySchema: GenMessage<HeldJourney>;
+
+/**
+ * @generated from message kante.v1.HeldLeg
+ */
+export declare type HeldLeg = Message<"kante.v1.HeldLeg"> & {
+  /**
+   * @generated from oneof kante.v1.HeldLeg.kind
+   */
+  kind: {
+    /**
+     * @generated from field: kante.v1.HeldRide ride = 1;
+     */
+    value: HeldRide;
+    case: "ride";
+  } | {
+    /**
+     * @generated from field: kante.v1.HeldWalk walk = 2;
+     */
+    value: HeldWalk;
+    case: "walk";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kante.v1.HeldLeg.
+ * Use `create(HeldLegSchema)` to create a new message.
+ */
+export declare const HeldLegSchema: GenMessage<HeldLeg>;
+
+/**
+ * @generated from message kante.v1.HeldRide
+ */
+export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
+  /**
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string service_date = 2;
+   */
+  serviceDate: string;
+
+  /**
+   * StopCall.seq of the stops one gets on and off at.
+   *
+   * @generated from field: uint32 from_seq = 3;
+   */
+  fromSeq: number;
+
+  /**
+   * @generated from field: uint32 to_seq = 4;
+   */
+  toSeq: number;
+
+  /**
+   * from.dep and to.arr as they came with the journey: the walks before and after move with them.
+   *
+   * @generated from field: optional uint32 dep = 5;
+   */
+  dep?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 arr = 6;
+   */
+  arr?: number | undefined;
+
+  /**
+   * @generated from field: bool stay_on_board = 7;
+   */
+  stayOnBoard: boolean;
+
+  /**
+   * @generated from field: bool onboard = 8;
+   */
+  onboard: boolean;
+};
+
+/**
+ * Describes the message kante.v1.HeldRide.
+ * Use `create(HeldRideSchema)` to create a new message.
+ */
+export declare const HeldRideSchema: GenMessage<HeldRide>;
+
+/**
+ * @generated from message kante.v1.HeldWalk
+ */
+export declare type HeldWalk = Message<"kante.v1.HeldWalk"> & {
+  /**
+   * @generated from field: kante.v1.WalkKind kind = 1;
+   */
+  kind: WalkKind;
+
+  /**
+   * @generated from field: uint32 dep = 2;
+   */
+  dep: number;
+
+  /**
+   * @generated from field: int32 duration_s = 3;
+   */
+  durationS: number;
+
+  /**
+   * @generated from field: uint32 distance_m = 4;
+   */
+  distanceM: number;
+
+  /**
+   * It ends at a door.
+   *
+   * @generated from field: bool door = 5;
+   */
+  door: boolean;
+};
+
+/**
+ * Describes the message kante.v1.HeldWalk.
+ * Use `create(HeldWalkSchema)` to create a new message.
+ */
+export declare const HeldWalkSchema: GenMessage<HeldWalk>;
+
+/**
+ * @generated from message kante.v1.RefreshResponse
+ */
+export declare type RefreshResponse = Message<"kante.v1.RefreshResponse"> & {
+  /**
+   * Without those that are unknown (by now).
+   *
+   * @generated from field: repeated kante.v1.Trip trips = 1;
+   */
+  trips: Trip[];
+
+  /**
+   * One for each journey asked for, in their order. With leave 0 and nothing in it: a trip of the journey is unknown.
+   *
+   * @generated from field: repeated kante.v1.JourneySaid said = 2;
+   */
+  said: JourneySaid[];
+
+  /**
+   * false: this is the timetable alone. A delay known from before says more.
+   *
+   * @generated from field: bool realtime = 3;
+   */
+  realtime: boolean;
+};
+
+/**
+ * Describes the message kante.v1.RefreshResponse.
+ * Use `create(RefreshResponseSchema)` to create a new message.
+ */
+export declare const RefreshResponseSchema: GenMessage<RefreshResponse>;
+
+/**
  * @generated from message kante.v1.FormationRequest
  */
 export declare type FormationRequest = Message<"kante.v1.FormationRequest"> & {
@@ -5206,6 +5408,14 @@ export declare const Engine: GenService<{
     methodKind: "unary";
     input: typeof TripRequestSchema;
     output: typeof TripSchema;
+  },
+  /**
+   * @generated from rpc kante.v1.Engine.Refresh
+   */
+  refresh: {
+    methodKind: "unary";
+    input: typeof RefreshRequestSchema;
+    output: typeof RefreshResponseSchema;
   },
   /**
    * @generated from rpc kante.v1.Engine.GetFormation

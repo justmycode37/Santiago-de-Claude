@@ -43,6 +43,7 @@ pub fn features(app: &App) -> Vec<&'static str> {
         "via_place",
         "choose",
         "said",
+        "refresh",
     ];
     let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
     let has = |name: &str| sources.iter().any(|s| s == name);
@@ -223,6 +224,11 @@ impl Engine for Service {
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
         answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+    }
+
+    async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
+        let work = answers::refresh(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.due_slots, &self.app, work).await
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -985,7 +991,9 @@ mod tests {
             (vec![at_hut(240), at_b(60)], 300),
         ] {
             let r = s.plan(Request::new(pb::PlanRequest { via, ..req_v(at_b(0)).into_inner() })).await.unwrap();
-            let j = &r.into_inner().journeys[0];
+            let r = r.into_inner();
+            still_says(&s, &r).await;
+            let j = &r.journeys[0];
             let c = &j.said.as_ref().unwrap().changes[0];
             assert_eq!((c.stay_s, c.spare_s), (stay, left(j, stay.into())));
             assert!(c.spare_s >= Some(0) && c.level() == pb::ChangeLevel::Ok);
@@ -1051,6 +1059,7 @@ mod tests {
             .unwrap();
         assert_eq!(from_hut.slack_s, Some((ride_dep - from_hut.dep) as i32 - from_hut.duration_s - 360));
         assert!(from_hut.arr + 360 <= ride_dep);
+        still_says(&s, &r).await;
         let said = j.said.as_ref().unwrap();
         let first = said.first.as_ref().unwrap();
         assert_eq!((first.stay_s, first.spare_s, said.changes.len()), (480, left(j, 480), 0));
@@ -1232,6 +1241,55 @@ mod tests {
         }
     }
 
+    /// Every journey brought up to date without any news says the same as before.
+    async fn still_says(s: &Service, r: &pb::PlanResponse) {
+        let journeys = r.journeys.iter().map(kante_answer::said::hold).collect();
+        let now = s.refresh(Request::new(pb::RefreshRequest { journeys, t: None })).await.unwrap().into_inner();
+        assert!(!now.said.is_empty() && !now.trips.is_empty());
+        assert_eq!(now.said, r.journeys.iter().map(|j| j.said.clone().unwrap()).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn an_open_journey_is_brought_up_to_date() {
+        struct Late(TripLive);
+        impl LiveView for Late {
+            fn trip(&self, _: Date, t: TripIdx) -> Option<&TripLive> {
+                (t == 0).then_some(&self.0)
+            }
+            fn max_delay(&self) -> i32 {
+                600
+            }
+        }
+        let today = time::from_unix(now_unix()).0;
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
+        let plan = through_b(time::to_unix(today, 590 * 60), &[240]);
+        let r = s.plan(Request::new(plan)).await.unwrap().into_inner();
+        still_says(&s, &r).await;
+        let held = kante_answer::said::hold(&r.journeys[0]);
+        let ask = |journeys| Request::new(pb::RefreshRequest { journeys, t: None });
+        let first = s.refresh(ask(vec![held.clone()])).await.unwrap().into_inner();
+        assert!(!first.realtime && first.trips.len() == 2);
+
+        let mut late = TripLive::from_delays(&[420; 2], &[420; 2]);
+        (late.observed_pos, late.first_live) = (0, 0);
+        s.app.live.write().view = Some(Arc::new(Late(late)));
+        // (another one that is no longer known does not spoil it, and a trip comes once)
+        let mut gone = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut gone.legs.last_mut().unwrap().kind {
+            r.trip_id = "gone".into();
+        }
+        let now = s.refresh(ask(vec![held.clone(), gone, held.clone()])).await.unwrap().into_inner();
+        assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 3);
+        assert_eq!((&now.said[1], &now.said[2]), (&pb::JourneySaid::default(), &now.said[0]));
+        let (was, is) = (&first.said[0], &now.said[0]);
+        assert_eq!((is.leave, is.arrive, is.late_min), (was.leave + 420, was.arrive, Some(7)));
+        assert_eq!(is.changes[0].spare_s, was.changes[0].spare_s.map(|s| s - 420));
+        assert_eq!((was.changes[0].level(), is.changes[0].level()), (pb::ChangeLevel::Ok, pb::ChangeLevel::Missed));
+
+        let e = s.refresh(ask(vec![held; 60])).await.unwrap_err();
+        assert_eq!(e.code(), tonic::Code::InvalidArgument);
+    }
+
     #[tokio::test]
     async fn via_multi_day_stays_onboard_and_late_trips() {
         let today = time::from_unix(now_unix()).0;
@@ -1260,6 +1318,7 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
+        still_says(&s, &r).await;
         let j = r.journeys.last().expect("a journey");
         let rdep = j.legs.iter().find_map(|l| match &l.kind {
             Some(pb::leg::Kind::Ride(r)) => Some(r.from.as_ref()?.dep),

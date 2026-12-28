@@ -87,6 +87,7 @@ const WAIT_MS: Record<string, [here: number, server: number]> = {
   Reach: [3500, 3500],
   Departures: [3500, 3500],
   GetTrip: [3500, 3500],
+  Refresh: [3500, 3500],
   Reverse: [1400, 1200],
   Search: [0, 1800],
   GetMeta: [0, 3000],

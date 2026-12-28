@@ -324,6 +324,7 @@ internal class EngineSides(
                 "Reach" to other,
                 "Departures" to other,
                 "GetTrip" to other,
+                "Refresh" to other,
                 "Reverse" to Wait(1_400, 1_200, soonMs = 300),
                 "Search" to Wait(0, 1_800, soonMs = 700),
             )

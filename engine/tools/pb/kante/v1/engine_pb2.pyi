@@ -563,6 +563,56 @@ class GetShareRequest(_message.Message):
     id: str
     def __init__(self, id: _Optional[str] = ...) -> None: ...
 
+class HeldJourney(_message.Message):
+    __slots__ = ["legs", "said"]
+    LEGS_FIELD_NUMBER: _ClassVar[int]
+    SAID_FIELD_NUMBER: _ClassVar[int]
+    legs: _containers.RepeatedCompositeFieldContainer[HeldLeg]
+    said: JourneySaid
+    def __init__(self, legs: _Optional[_Iterable[_Union[HeldLeg, _Mapping]]] = ..., said: _Optional[_Union[JourneySaid, _Mapping]] = ...) -> None: ...
+
+class HeldLeg(_message.Message):
+    __slots__ = ["ride", "walk"]
+    RIDE_FIELD_NUMBER: _ClassVar[int]
+    WALK_FIELD_NUMBER: _ClassVar[int]
+    ride: HeldRide
+    walk: HeldWalk
+    def __init__(self, ride: _Optional[_Union[HeldRide, _Mapping]] = ..., walk: _Optional[_Union[HeldWalk, _Mapping]] = ...) -> None: ...
+
+class HeldRide(_message.Message):
+    __slots__ = ["arr", "dep", "from_seq", "onboard", "service_date", "stay_on_board", "to_seq", "trip_id"]
+    ARR_FIELD_NUMBER: _ClassVar[int]
+    DEP_FIELD_NUMBER: _ClassVar[int]
+    FROM_SEQ_FIELD_NUMBER: _ClassVar[int]
+    ONBOARD_FIELD_NUMBER: _ClassVar[int]
+    SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
+    STAY_ON_BOARD_FIELD_NUMBER: _ClassVar[int]
+    TO_SEQ_FIELD_NUMBER: _ClassVar[int]
+    TRIP_ID_FIELD_NUMBER: _ClassVar[int]
+    arr: int
+    dep: int
+    from_seq: int
+    onboard: bool
+    service_date: str
+    stay_on_board: bool
+    to_seq: int
+    trip_id: str
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., stay_on_board: bool = ..., onboard: bool = ...) -> None: ...
+
+class HeldWalk(_message.Message):
+    __slots__ = ["dep", "distance_m", "door", "duration_s", "kind"]
+    DEP_FIELD_NUMBER: _ClassVar[int]
+    DISTANCE_M_FIELD_NUMBER: _ClassVar[int]
+    DOOR_FIELD_NUMBER: _ClassVar[int]
+    DURATION_S_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    dep: int
+    distance_m: int
+    door: bool
+    duration_s: int
+    kind: WalkKind
+    def __init__(self, kind: _Optional[_Union[WalkKind, str]] = ..., dep: _Optional[int] = ..., duration_s: _Optional[int] = ..., distance_m: _Optional[int] = ..., door: bool = ...) -> None: ...
+
 class HopWay(_message.Message):
     __slots__ = ["motion", "path", "span", "straight"]
     MOTION_FIELD_NUMBER: _ClassVar[int]
@@ -1218,6 +1268,24 @@ class RealtimeMeta(_message.Message):
     trips: int
     updated_at: int
     def __init__(self, enabled: bool = ..., source: _Optional[_Union[LiveSource, str]] = ..., updated_at: _Optional[int] = ..., trips: _Optional[int] = ..., extras: _Optional[int] = ..., error: _Optional[str] = ..., feeds: _Optional[_Iterable[_Union[FeedStatus, _Mapping]]] = ...) -> None: ...
+
+class RefreshRequest(_message.Message):
+    __slots__ = ["journeys", "t"]
+    JOURNEYS_FIELD_NUMBER: _ClassVar[int]
+    T_FIELD_NUMBER: _ClassVar[int]
+    journeys: _containers.RepeatedCompositeFieldContainer[HeldJourney]
+    t: int
+    def __init__(self, journeys: _Optional[_Iterable[_Union[HeldJourney, _Mapping]]] = ..., t: _Optional[int] = ...) -> None: ...
+
+class RefreshResponse(_message.Message):
+    __slots__ = ["realtime", "said", "trips"]
+    REALTIME_FIELD_NUMBER: _ClassVar[int]
+    SAID_FIELD_NUMBER: _ClassVar[int]
+    TRIPS_FIELD_NUMBER: _ClassVar[int]
+    realtime: bool
+    said: _containers.RepeatedCompositeFieldContainer[JourneySaid]
+    trips: _containers.RepeatedCompositeFieldContainer[Trip]
+    def __init__(self, trips: _Optional[_Iterable[_Union[Trip, _Mapping]]] = ..., said: _Optional[_Iterable[_Union[JourneySaid, _Mapping]]] = ..., realtime: bool = ...) -> None: ...
 
 class ReverseRequest(_message.Message):
     __slots__ = ["pos"]

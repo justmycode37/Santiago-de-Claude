@@ -30,7 +30,7 @@ macro_rules! impl_finite {
 }
 impl_finite!(
     none: MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest,
-    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest
+    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest, RefreshRequest
 );
 impl_finite! {
     PlanOptions { f: [walk_speed, max_walk_min] }
@@ -171,7 +171,8 @@ mod tests {
             IdentifyRequest,
             MatchRequest,
             SharedJourney,
-            GetShareRequest
+            GetShareRequest,
+            RefreshRequest
         );
         let mut checked = 0;
         for method in &file.service[0].method {

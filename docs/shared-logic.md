@@ -1,8 +1,8 @@
 # Logic that is written three times
 
 One Rust engine (`engine/rust`) plans the trips and chooses which are shown. What the apps make of its answers is still written three times: in TypeScript
-(`apps/web/src/`), Swift (`apps/ios/`) and Kotlin (`apps/android/`). This page says what that is, how big it is, and in which order it should move into the engine. Nothing has been moved
-yet. The [example trips](../shared/example-trips/README.md) hold the first row of the table together until then.
+(`apps/web/src/`), Swift (`apps/ios/`) and Kotlin (`apps/android/`). This page says what that is, how big it is, and in which order it should move into the engine. The first step is
+under way. The [example trips](../shared/example-trips/README.md) hold the first row of the table together until then.
 
 Sizes are lines of code on 28 December 2026, whole files, without screens and tests. They show the order of magnitude, not the work: some files hold more than the
 logic named here.
@@ -23,6 +23,8 @@ logic named here.
    examples can check the move. The engine would send with each trip: when to leave and arrive as shown, whether it can still be made and if not why, and for each
    change how tight it is. It must also do so for a trip that is already open, with the newest live data: today `GetTrip` answers for one train, and each app puts the
    trains together again. The words and their translations stay in the apps.
+   In the engine since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it too"). The
+   apps do not read it yet.
 2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:
    either the engine on the phone works it out, or it is only sent what the question needs.

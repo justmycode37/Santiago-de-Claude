@@ -10,6 +10,7 @@ service Engine {
   rpc Reach(ReachRequest) returns (ReachResponse);
   rpc Departures(DeparturesRequest) returns (DeparturesResponse);
   rpc GetTrip(TripRequest) returns (Trip);
+  rpc Refresh(RefreshRequest) returns (RefreshResponse);
   rpc GetFormation(FormationRequest) returns (Formation);
   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
   rpc StreamVehicles(StreamVehiclesRequest) returns (stream VehiclesResponse);
@@ -314,6 +315,52 @@ message Trip {
   LiveInfo live_info = 14;
   Position position = 15;
   bool extra = 16;
+}
+// Journeys got from Plan and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+// each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
+message RefreshRequest {
+  repeated HeldJourney journeys = 1;
+  optional uint32 t = 2;
+}
+message HeldJourney {
+  // As they came with the journey; those of a ride one takes instead for that ride.
+  repeated HeldLeg legs = 1;
+  // As it came with the journey: the stays asked for are in it.
+  JourneySaid said = 2;
+}
+message HeldLeg {
+  oneof kind {
+    HeldRide ride = 1;
+    HeldWalk walk = 2;
+  }
+}
+message HeldRide {
+  string trip_id = 1;
+  string service_date = 2;
+  // StopCall.seq of the stops one gets on and off at.
+  uint32 from_seq = 3;
+  uint32 to_seq = 4;
+  // from.dep and to.arr as they came with the journey: the walks before and after move with them.
+  optional uint32 dep = 5;
+  optional uint32 arr = 6;
+  bool stay_on_board = 7;
+  bool onboard = 8;
+}
+message HeldWalk {
+  WalkKind kind = 1;
+  uint32 dep = 2;
+  int32 duration_s = 3;
+  uint32 distance_m = 4;
+  // It ends at a door.
+  bool door = 5;
+}
+message RefreshResponse {
+  // Without those that are unknown (by now).
+  repeated Trip trips = 1;
+  // One for each journey asked for, in their order. With leave 0 and nothing in it: a trip of the journey is unknown.
+  repeated JourneySaid said = 2;
+  // false: this is the timetable alone. A delay known from before says more.
+  bool realtime = 3;
 }
 message FormationRequest {
   string evu = 1;

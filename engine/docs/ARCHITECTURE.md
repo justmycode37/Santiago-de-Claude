@@ -508,7 +508,7 @@ builds byte for byte, and `tools/perf/kante.mts first-ask` times the first plan 
 and from points near them.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
-engine builds: `engine/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
+engine builds: `engine/tools/compare`), `Departures`, `GetTrip`, `Refresh`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
 `Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`engine/rust/crates/server/src/main.rs`) are kept in
 `<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
 The server also serves the built app (`--app`, default `app/dist`).

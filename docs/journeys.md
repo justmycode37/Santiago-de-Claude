@@ -294,13 +294,18 @@ on from a via keeps its own rule: too late for its ride, it is missed.
 
 **The engine says it too.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
 leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
-tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show
-(not yet those with news heard `later`). Facts and times only: the words are the apps'. The apps do not read it yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
+tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The apps do not read it yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
 
 - Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
   it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).
 - What only the phone knows comes on top: that one is on board (then a cancelled ride or a left-out stop to get on is no news), a walk from where one is (rule 3: a
   change is missed when the walk gets there after the ride leaves), and the *Extra change time*.
+
+**A trip that is open** is brought up to date with one question, `Refresh` (feature "refresh"): the app sends the rides and walks as they came with the journey (which
+trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said`, and gets every trip once, as `GetTrip` answers it, and a new
+`said` for each journey. The walk at the start moves with its ride since the journey was planned, never later for a cancelled one; what follows a ride moves with its arrival.
+`hold()` in `said.rs` shows what is sent. An answer with `realtime` false is the timetable alone: the app keeps the delay known last, as with `GetTrip`. Without a connection
+the last `said` stands, and "Leave in" runs on, as it is `leave` less the phone's clock.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
 see why it is not there to take. They are never the journey shown first (where every ride is cancelled, walking is, when the engine offers it),

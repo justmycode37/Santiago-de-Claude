@@ -125,6 +125,11 @@ live_info {
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
 | `inaccurate` / `congestion` | the operator flags the forecast as unreliable / the vehicle is in a traffic jam |
 
+## `Refresh` (`journeys`, `t`)
+
+Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. A trip that is unknown
+is left out, and its journey's `said` is empty. All by one state of the live data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
+
 ## `GetTrip` (`id`, `date`, `t`)
 
 A trip's calls and its way, plus:

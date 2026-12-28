@@ -174,6 +174,136 @@ pub fn say(legs: &[pb::Leg], dep: u32, arr: u32, stays: &[(usize, i64)]) -> pb::
     }
 }
 
+/// What an app keeps of a journey, and asks with while it is open (`Refresh`). The apps do the same; here it is for the tests.
+pub fn hold(j: &pb::Journey) -> pb::HeldJourney {
+    use pb::held_leg::Kind as Held;
+    let leg = |k: &Kind| match k {
+        Kind::Ride(r) => {
+            let (from, to) = (r.from.clone().unwrap_or_default(), r.to.clone().unwrap_or_default());
+            Held::Ride(pb::HeldRide {
+                trip_id: r.trip_id.clone(),
+                service_date: r.service_date.clone(),
+                from_seq: from.seq,
+                to_seq: to.seq,
+                dep: from.dep,
+                arr: to.arr,
+                stay_on_board: r.stay_on_board,
+                onboard: r.onboard,
+            })
+        }
+        Kind::Walk(w) => Held::Walk(pb::HeldWalk {
+            kind: w.kind,
+            dep: w.dep,
+            duration_s: w.duration_s,
+            distance_m: w.distance_m,
+            door: w.door.is_some(),
+        }),
+    };
+    pb::HeldJourney {
+        legs: j.legs.iter().map(|l| pb::HeldLeg { kind: l.kind.as_ref().map(leg) }).collect(),
+        said: j.said.clone(),
+    }
+}
+
+/// What a journey one holds says now that its trips run as in `trips`. None: one of them is not there.
+pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
+    use pb::held_leg::Kind as Held;
+    let kind = |i: usize| j.legs.get(i).and_then(|l| l.kind.as_ref());
+    let mut rides: Vec<Option<pb::RideLeg>> = Vec::with_capacity(j.legs.len());
+    let mut before = 0;
+    for l in &j.legs {
+        let Some(Held::Ride(h)) = &l.kind else {
+            rides.push(None);
+            continue;
+        };
+        let trip = trips.iter().find(|t| t.trip_id == h.trip_id && t.service_date == h.service_date)?;
+        if !h.stay_on_board {
+            before = 0;
+        }
+        // (forecasts of two stops can cross: no stop is reached before the one before it)
+        let mut calls = trip.calls.iter().filter(|c| (h.from_seq..=h.to_seq).contains(&c.seq)).cloned().map(|mut c| {
+            for t in [&mut c.arr, &mut c.dep].into_iter().flatten().filter(|_| !c.skipped) {
+                *t = before.max(*t);
+                before = *t;
+            }
+            c
+        });
+        let from = calls.next().filter(|c| c.seq == h.from_seq)?;
+        let to = calls.last().filter(|c| c.seq == h.to_seq)?;
+        rides.push(Some(pb::RideLeg {
+            from: Some(from),
+            to: Some(to),
+            stay_on_board: h.stay_on_board,
+            onboard: h.onboard,
+            cancelled: trip.cancelled,
+            ..Default::default()
+        }));
+    }
+    let on = |i: usize| {
+        rides.get(i)?.as_ref().zip(match kind(i) {
+            Some(Held::Ride(h)) => Some(h),
+            _ => None,
+        })
+    };
+    let moved = |now: Option<u32>, was: Option<u32>| now.zip(was).map_or(0, |(n, w)| i64::from(n) - i64::from(w));
+    let mut legs: Vec<pb::Leg> = Vec::with_capacity(j.legs.len());
+    for (i, l) in j.legs.iter().enumerate() {
+        let kind = match l.kind.as_ref()? {
+            Held::Ride(_) => Kind::Ride(rides[i].clone()?),
+            Held::Walk(h) => {
+                let by = match (i.checked_sub(1).and_then(on), on(i + 1)) {
+                    // (after a ride, it begins so much after that gets there)
+                    (Some((r, h)), _) => moved(r.to.as_ref()?.arr, h.arr),
+                    // The first moves with its ride since the journey was planned (a delay known then is in it): never later for one that does not come.
+                    (None, Some((r, h))) if i == 0 => {
+                        let by = moved(r.from.as_ref()?.dep, h.dep);
+                        if r.cancelled {
+                            by.min(0)
+                        } else {
+                            by
+                        }
+                    }
+                    _ => 0,
+                };
+                let dep = u32::try_from(i64::from(h.dep) + by).ok()?;
+                Kind::Walk(pb::Walk {
+                    kind: h.kind,
+                    dep,
+                    arr: dep.checked_add_signed(h.duration_s.max(0))?,
+                    duration_s: h.duration_s,
+                    distance_m: h.distance_m,
+                    door: h.door.then(Default::default),
+                    ..Default::default()
+                })
+            }
+        };
+        legs.push(pb::Leg { kind: Some(kind) });
+    }
+    let at = |i: usize| on(i).map(|(r, _)| r);
+    let (first, last) = (legs.first()?, legs.last()?);
+    let dep = match first.kind.as_ref()? {
+        Kind::Walk(w) => w.dep,
+        Kind::Ride(r) => r.from.as_ref()?.dep.or(on(0)?.1.dep).unwrap_or(0),
+    };
+    let arr = match last.kind.as_ref()? {
+        Kind::Walk(w) => w.arr,
+        Kind::Ride(r) => r.to.as_ref()?.arr.or(on(legs.len() - 1)?.1.arr).unwrap_or(0),
+    };
+    // The stays: before each ride boarded, and before a walk from a place at the end.
+    let mut stays = Vec::new();
+    if let Some(was) = &j.said {
+        let boarded: Vec<usize> = (0..legs.len()).filter(|&i| at(i).is_some_and(|r| !r.stay_on_board)).collect();
+        let asked = |c: &pb::SaidChange| i64::from(c.stay_s);
+        stays.extend(boarded.first().copied().zip(was.first.as_ref().map(asked)));
+        stays.extend(boarded.iter().skip(1).copied().zip(was.changes.iter().map(asked)));
+        let two = legs.len().checked_sub(2).map(|i| (kind(i), kind(i + 1)));
+        if let (Some((Some(Held::Walk(to)), Some(Held::Walk(_)))), Some(free)) = (two, was.free_at) {
+            stays.push((legs.len() - 1, i64::from(free) - i64::from(to.dep) - i64::from(to.duration_s)));
+        }
+    }
+    Some(say(&legs, dep, arr, &stays))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +405,47 @@ mod tests {
             w.door = Some(Default::default());
         }
         assert_eq!(say(&legs(few), T, T + 648, &[]).arrive, T + 660, "but to a door it is one");
+    }
+
+    #[test]
+    fn an_open_journey_moves_with_its_trips() {
+        // A walk, a ride of 1000 s, a walk to a place 100 s after it, a stay of 600 s, a walk on.
+        let calls = |dep: u32, arr: u32| {
+            let at = |seq, c| pb::StopCall { seq, ..c };
+            vec![at(0, call(None, Some(dep))), at(1, call(Some(arr), None))]
+        };
+        let planned = pb::RideLeg {
+            trip_id: "a".into(),
+            from: calls(T + 200, 0).first().cloned(),
+            to: calls(0, T + 1200).last().cloned(),
+            ..Default::default()
+        };
+        let mut legs = vec![
+            foot(pb::WalkKind::Access, T, 170),
+            on(planned),
+            foot(pb::WalkKind::ToVia, T + 1300, 300),
+            foot(pb::WalkKind::FromVia, T + 2230, 240),
+        ];
+        let now = |legs: &[pb::Leg], stays: &[(usize, i64)], dep: u32, arr: u32, cancelled: bool| {
+            let said = Some(say(legs, T, T + 9000, stays));
+            let j = pb::Journey { legs: legs.to_vec(), said: said.clone(), ..Default::default() };
+            let trip = |dep, arr, cancelled| {
+                [pb::Trip { trip_id: "a".into(), calls: calls(dep, arr), cancelled, ..Default::default() }]
+            };
+            assert_eq!(held(&hold(&j), &trip(T + 200, T + 1200, false)), said, "nothing new");
+            held(&hold(&j), &trip(dep, arr, cancelled)).unwrap()
+        };
+        let s = now(&legs, &[(3, 600)], T + 260, T + 1500, false);
+        assert_eq!((s.leave, s.be_there, s.free_at), (T + 60, Some(T + 230), Some(T + 2500)));
+        assert_eq!(s.arrive, T + 2760);
+        assert_eq!(now(&legs, &[(3, 600)], T + 260, T + 1500, true).leave, T, "never later for one that does not come");
+        assert_eq!(now(&legs, &[(3, 600)], T + 140, T + 1200, true).leave, T - 60);
+        // A walk at the end keeps what it waits after the ride; forecasts that cross are put in order.
+        legs.truncate(2);
+        legs.push(foot(pb::WalkKind::Egress, T + 1260, 180));
+        let s = now(&legs, &[], T + 1700, T + 1650, false);
+        assert_eq!((s.free_at, s.arrive), (Some(T + 1760), T + 1920));
+        assert_eq!(held(&pb::HeldJourney::default(), &[]), None);
     }
 
     #[test]
