@@ -110,9 +110,7 @@ fn board_of(app: &App, station: Option<&str>, quay: Option<&str>) -> Result<(Sta
         Ok((app.stop_station(first), stops))
     } else if let Some(id) = station {
         let st = app
-            .station_ids
-            .get(id)
-            .copied()
+            .station_by_id(id)
             .or_else(|| liveapi::station_of(app, id))
             .ok_or_else(|| Status::invalid_argument("unknown station"))?;
         Ok((st, app.tt.stations[st as usize].stops.clone()))

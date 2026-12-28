@@ -34,9 +34,24 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
 
 ## Memory, data, battery
 
-- It is open while the app is in front: opened 3 s after the start, closed in the background and when the phone is short of memory.
+- It is open while the app is in front: opened 3 s after the start, closed in the background.
+- What it unpacks of the timetable is in files (`base.kept`, 104 MB, in `Caches/Kante`; checked as a whole before each use) that iOS reads as they are needed, which does not count as memory
+  of the app. 5 s after the last question it gives back what it can (`kante_rest`). How much it takes: [`engine/client/README.md`](../../../engine/client/README.md#memory).
+- When iOS says that memory is short, it gives back what it can; when iOS says so again within a minute, it closes until the app comes to the front again.
+- Which phones (`EngineRoom`): with 6 GB of memory or more as much of the map as in the browser; with 4 GB (iPhone 11 to 13, SE 3) half of that;
+  with 3 GB (SE 2) the server answers everything. It also waits while iOS leaves the app less than 450 MB.
 - When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
 - The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
+
+The whole app, measured with the scene `engine-bench` (ten trips across the country) as a debug build in the simulator, which does not count what
+the map takes for its graphics; not yet on a phone:
+
+| | Before | Now |
+| --- | --- | --- |
+| without the engine | 235 MB | 235 MB |
+| engine opened | 346 MB | 310 MB |
+| at most | 578 MB | 473 MB |
+| in a pause | 507 MB | 415 MB |
 
 `-santiago.engine server` as a launch argument switches it off. The tests of the app run without it; `LocalEngineTests` has a library and a server of its own.

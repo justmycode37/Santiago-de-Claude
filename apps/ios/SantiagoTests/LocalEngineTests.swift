@@ -48,15 +48,22 @@ struct LocalEngineTests {
         func giveUp() {
             world.change { $0.givenUp += 1 }
         }
+        func rest() -> EngineReply {
+            world.change { $0.rested += 1 }
+            return used(.done(Data()))
+        }
     }
     /// The server and what was asked of it and of the library.
     private nonisolated final class World: Sendable {
         struct State {
             var isOff = false, page = false, release = "00000000000000aa", format = 2, hasLive = true, etag = "a",
                 t = 1000.0
+            /// It keeps what it unpacks, and that is good.
+            var keeps = false, isKeptGood = true, hasRoom = true, restS = 60.0
             var wants: [String] = [], replies: [String: EngineReply] = [:], bad: [String] = [], slowMs = 0,
                 profilesMs = 0
-            var asked: [String] = [], loaded: [String] = [], opened = 0, givenUp = 0, misused = 0, now: Double?
+            var asked: [String] = [], loaded: [String] = [], opened = 0, givenUp = 0, rested = 0, misused = 0,
+                now: Double?
         }
         private let state = Mutex(State())
         let folder = FileManager.default.temporaryDirectory.appending(path: "kante-\(UUID().uuidString)")
@@ -67,10 +74,22 @@ struct LocalEngineTests {
         deinit { try? FileManager.default.removeItem(at: folder) }
 
         func engine() -> LocalEngine {
-            LocalEngine(.init(server: URL(string: "https://engine.test")!, folder: folder, format: 2, open: { _ in
-                self.change { $0.opened += 1 }
-                return Core(self)
-            }, get: { try await self.answer($0) }, clock: { self.now.t }))
+            LocalEngine(.init(
+                server: URL(string: "https://engine.test")!,
+                folder: folder,
+                format: 2,
+                open: { folder, _, base in
+                    let s = self.now
+                    if base == nil, !s.isKeptGood { return nil }
+                    if s.keeps { try Data("kept".utf8).write(to: folder.appending(path: "base.kept")) }
+                    self.change { $0.opened += 1 }
+                    return Core(self)
+                },
+                get: { try await self.answer($0) },
+                clock: { self.now.t },
+                hasRoom: { self.now.hasRoom },
+                restS: now.restS
+            ))
         }
         private func answer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url!.path(), s = now
@@ -140,10 +159,88 @@ struct LocalEngineTests {
     @Test func leavesTheServerWhatIsTheServers() async {
         let w = World(), e = await w.opened()
         w.change { $0.replies = ["Search": .wants(["server"]), "Reach": .refused(3, "no"), "GetTrip": .failed("?")] }
-        #expect(await e.ask("Search", Data(), alone: false) == .none)
+        #expect(await e.ask("Search", Data(), alone: false) == .servers)
         #expect(await e.ask("Reach", Data(), alone: false) == .refused(3, "no"))
         #expect(await e.ask("GetTrip", Data(), alone: false) == .none)
         #expect(e.isReady && w.now.opened == 1 && w.now.givenUp == 2)
+    }
+
+    @Test func opensWithWhatItUnpackedAnotherTime() async {
+        let w = World()
+        w.change { $0.keeps = true }
+        _ = await w.opened()
+        let base = w.folder.appending(path: "00000000000000aa/base.bin")
+        try? FileManager.default.removeItem(at: base)
+        w.change { $0.loaded = [] }
+        _ = await w.opened()
+        #expect(w.now.opened == 2 && !w.now.loaded.contains { $0.hasSuffix("base.bin") })
+        // It is no good after all: with the file.
+        w.change { $0.isKeptGood = false }
+        _ = await w.opened()
+        #expect(w.now.opened == 3 && w.now.loaded.contains { $0.hasSuffix("base.bin") })
+    }
+
+    @Test func whatABrokenOneUnpackedIsNotKept() async {
+        let w = World()
+        w.change { ($0.keeps, $0.replies) = (true, ["Reach": .broken]) }
+        let e = await w.opened()
+        w.change { $0.keeps = false }
+        #expect(await e.ask("Reach", Data(), alone: false) == .none)
+        await Self.until { w.now.opened == 2 && e.isReady }
+        #expect(w.now.opened == 2)
+        #expect(!FileManager.default.fileExists(atPath: w.folder.appending(path: "00000000000000aa/base.kept").path))
+    }
+
+    @Test func givesBackMemoryInAPause() async {
+        let w = World()
+        w.change { $0.restS = 0.05 }
+        let e = await w.opened()
+        #expect(w.now.rested == 0)
+        _ = await e.ask("Plan", Data(), alone: false)
+        await Self.until { w.now.rested == 1 }
+        #expect(w.now.rested == 1 && e.isReady)
+    }
+
+    @Test func whenMemoryIsShortItRestsFirstAndClosesIfThatWasNotEnough() async {
+        let w = World(), e = await w.opened()
+        await e.memoryIsShort()
+        #expect(e.isReady && w.now.rested == 1)
+        w.change { $0.t += 100 }
+        await e.memoryIsShort()
+        #expect(e.isReady && w.now.rested == 2)
+        w.change { $0.t += 10 }
+        await e.memoryIsShort()
+        #expect(!e.isReady)
+        await e.isInFront(true)
+        await Self.until { e.isReady }
+        #expect(e.isReady)
+    }
+
+    @Test func restsAlsoAfterAQuestionWithoutLiveData() async {
+        let w = World()
+        w.change { $0.restS = 0.05 }
+        let e = await w.opened()
+        await e.prepare(Data())
+        await Self.until { w.now.asked.contains("Prepare") }
+        w.change { ($0.hasLive, $0.t) = (false, $0.t + 100) }
+        #expect(await e.ask("Plan", Data(), alone: false) == .noLive)
+        await Self.until { w.now.rested == 1 }
+        #expect(w.now.rested == 1)
+    }
+
+    @Test func waitsUntilThereIsRoom() async {
+        let w = World(), e = w.engine()
+        w.change { $0.hasRoom = false }
+        await e.isInFront(true)
+        await Self.until { !w.now.loaded.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(!e.isReady && w.now.opened == 0)
+        w.change { ($0.hasRoom, $0.t) = (true, $0.t + 61) }
+        await e.again()
+        await Self.until { e.isReady }
+        #expect(e.isReady)
+        #expect(!EngineRoom.isIn(3_000_000_000) && EngineRoom.isIn(3_700_000_000))
+        #expect(EngineRoom.ways(3_700_000_000) == 150_000 && EngineRoom.ways(7_900_000_000) == 0)
     }
 
     @Test func anotherFormatIsNotForIt() async {

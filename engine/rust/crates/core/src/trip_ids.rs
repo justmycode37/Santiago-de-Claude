@@ -6,8 +6,8 @@
 pub struct TripIds {
     pub templates: Vec<(String, String)>,
     pub literal: std::collections::BTreeMap<u32, String>,
-    pub keys: Vec<u16>,
-    pub numbers: Vec<u16>,
+    pub keys: crate::flat::Arr<u16>,
+    pub numbers: crate::flat::Arr<u16>,
 }
 
 fn parts(id: &str) -> Option<(&str, u16, &str)> {

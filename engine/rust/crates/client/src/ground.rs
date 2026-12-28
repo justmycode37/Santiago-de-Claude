@@ -1,7 +1,10 @@
 //! The map in squares: every way, house and rail that touches a square is in its file, whole. Put together, the squares
 //! that are loaded make a walking network whose nodes, ways and houses are in the order they have in the whole one.
 use anyhow::{ensure, Context, Result};
-use kante_core::*;
+use kante_core::{
+    flat::{Arr, Strs},
+    *,
+};
 use kante_link::doors::DoorIndex;
 use kante_walk::WalkRouter;
 use rustc_hash::FxHashMap;
@@ -65,9 +68,62 @@ fn after(from: LatLon, by: LatLon) -> LatLon {
     LatLon { lat: from.lat.wrapping_add(by.lat), lon: from.lon.wrapping_add(by.lon) }
 }
 
+/// A square as it is kept here: what every way and house has in lists of its own is in one for all of them.
+/// `id`s are those in the whole country.
+pub struct Square {
+    nodes: Vec<Node>,
+    turns: Vec<u8>,
+    ways: Vec<Way>,
+    names: Strs,
+    steps: Vec<LatLon>,
+    /// Of the ways that have any, by their place in `ways`.
+    hours: Vec<(u32, String)>,
+    slopes: Vec<(u32, EdgeSlope)>,
+    long_dm: Vec<(u32, u32)>,
+    stops: Vec<(StopIdx, u32)>,
+    houses: Vec<Block>,
+    ring: Vec<[i16; 2]>,
+    doors: Vec<BlockDoor>,
+    addr: String,
+    attach: Vec<DoorAttach>,
+    rails: Vec<(u32, [LatLon; 2])>,
+}
+/// `edge.geom_off`: its first one in `steps`, which go on to the next way's; so in all of these.
+struct Way {
+    id: u32,
+    edge: WalkEdge,
+    way: u32,
+    attr: u8,
+    kerb: u8,
+    mark: u8,
+    ends: bool,
+}
+struct Block {
+    id: u32,
+    origin: LatLon,
+    ring: u32,
+    doors: u32,
+}
+struct BlockDoor {
+    at: LatLon,
+    flags: u8,
+    addr: u32,
+    attach: u32,
+}
+
+/// Of the list `all`, those of the one at `i` of `of`.
+fn part<'a, T, U>(all: &'a [T], of: &[U], i: usize, first: impl Fn(&U) -> u32) -> &'a [T] {
+    &all[span(all.len(), of, i, first)]
+}
+fn span<U>(len: usize, of: &[U], i: usize, first: impl Fn(&U) -> u32) -> std::ops::Range<usize> {
+    first(&of[i]) as usize..of.get(i + 1).map_or(len, |n| first(n) as usize)
+}
+fn of_way<T>(v: &[(u32, T)], i: u32) -> Option<&T> {
+    v.binary_search_by_key(&i, |x| x.0).ok().map(|at| &v[at].1)
+}
+
 impl Tile {
-    /// Ids, not steps.
-    pub fn unpack(mut self) -> Result<Tile> {
+    pub fn unpack(mut self) -> Result<Square> {
         fn sum<'a>(ids: impl Iterator<Item = &'a mut u32>) {
             let mut last = 0u32;
             for id in ids {
@@ -82,7 +138,60 @@ impl Tile {
         ensure!(self.edges.iter().all(|e| known(e.edge.a) && known(e.edge.b)), "no such node");
         ensure!(self.edges.iter().all(|e| (e.edge.name as usize) < self.names.len()), "no such street name");
         ensure!(self.nodes.iter().map(|n| n.turns as usize).sum::<usize>() == self.turns.len(), "turns of other nodes");
-        Ok(self)
+        let doors = || self.houses.iter().flat_map(|h| &h.doors);
+        let mut s = Square {
+            steps: Vec::with_capacity(self.edges.iter().map(|e| e.steps.len()).sum()),
+            ways: Vec::with_capacity(self.edges.len()),
+            hours: Vec::new(),
+            slopes: Vec::with_capacity(self.edges.iter().filter(|e| e.slope.is_some()).count()),
+            long_dm: Vec::new(),
+            ring: Vec::with_capacity(self.houses.iter().map(|h| h.ring.len()).sum()),
+            doors: Vec::with_capacity(doors().count()),
+            addr: String::with_capacity(doors().map(|d| d.addr.len()).sum()),
+            attach: Vec::with_capacity(doors().map(|d| d.attach.len()).sum()),
+            houses: Vec::with_capacity(self.houses.len()),
+            nodes: self.nodes,
+            turns: self.turns,
+            names: self.names.into(),
+            stops: self.stops,
+            rails: self.rails,
+        };
+        for (i, e) in self.edges.into_iter().enumerate() {
+            let i = i as u32;
+            s.ways.push(Way {
+                id: e.id,
+                edge: WalkEdge { geom_off: s.steps.len() as u32, ..e.edge },
+                way: e.way,
+                attr: e.attr,
+                kerb: e.kerb,
+                mark: e.mark,
+                ends: e.ends,
+            });
+            s.steps.extend(e.steps);
+            s.hours.extend(e.hours.map(|h| (i, h)));
+            s.slopes.extend(e.slope.map(|x| (i, x)));
+            s.long_dm.extend(e.long_dm.map(|dm| (i, dm)));
+        }
+        for h in self.houses {
+            s.houses.push(Block { id: h.id, origin: h.origin, ring: s.ring.len() as u32, doors: s.doors.len() as u32 });
+            s.ring.extend(h.ring);
+            for d in h.doors {
+                s.doors.push(BlockDoor {
+                    at: d.at,
+                    flags: d.flags,
+                    addr: s.addr.len() as u32,
+                    attach: s.attach.len() as u32,
+                });
+                s.addr.push_str(&d.addr);
+                s.attach.extend(d.attach);
+            }
+        }
+        Ok(s)
+    }
+}
+impl Square {
+    pub fn ways(&self) -> usize {
+        self.ways.len()
     }
 }
 
@@ -116,8 +225,7 @@ impl Ids {
     }
 }
 
-/// `tiles`: unpacked.
-pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> Result<Joined> {
+pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> Result<Joined> {
     let mut g = WalkGraph::default();
     // Each square's nodes and edges are in order already, which a stable sort makes use of.
     let (mut nodes, mut all) = (Vec::new(), 0);
@@ -148,12 +256,18 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
     let mut edges: Vec<(u32, u32, u32)> = tiles
         .iter()
         .enumerate()
-        .flat_map(|(t, tile)| tile.edges.iter().enumerate().map(move |(i, e)| (e.id, t as u32, i as u32)))
+        .flat_map(|(t, tile)| tile.ways.iter().enumerate().map(move |(i, e)| (e.id, t as u32, i as u32)))
         .collect();
     edges.sort_by_key(|e| e.0);
     edges.dedup_by_key(|e| e.0);
-    let edge_at: FxHashMap<u32, u32> = edges.iter().enumerate().map(|(i, e)| (e.0, i as u32)).collect();
     let mut ids = Ids { edges: edges.iter().map(|e| e.0).collect(), ..Default::default() };
+    let points = |(t, at): (u32, u32)| {
+        let t = tiles[t as usize];
+        2 + span(t.steps.len(), &t.ways, at as usize, |e| e.edge.geom_off).len()
+    };
+    g.geom = Arr::with_capacity(edges.iter().map(|e| points((e.1, e.2))).sum());
+    (g.edges, g.edge_way) = (Arr::with_capacity(edges.len()), Arr::with_capacity(edges.len()));
+    (g.attrs.edge, g.attrs.kerb) = (Arr::with_capacity(edges.len()), Arr::with_capacity(edges.len()));
     g.names.push("");
     let (mut names, mut slopes, mut marks) = (
         FxHashMap::<&str, u32>::from_iter([("", 0)]),
@@ -162,8 +276,8 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
     );
     for (i, (_, t, at)) in edges.into_iter().enumerate() {
         let (tile, here) = (tiles[t as usize], first[t as usize]);
-        let e = &tile.edges[at as usize];
-        let name = tile.names.get(e.edge.name as usize).context("no such street name")?.as_str();
+        let e = &tile.ways[at as usize];
+        let name = tile.names.get(e.edge.name as usize).context("no such street name")?;
         let name = *names.entry(name).or_insert_with(|| {
             g.names.push(name);
             g.names.len() as u32 - 1
@@ -174,7 +288,7 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
         if e.ends {
             g.geom.push(p);
         }
-        for &by in &e.steps {
+        for &by in part(&tile.steps, &tile.ways, at as usize, |e| e.edge.geom_off) {
             p = after(p, by);
             g.geom.push(p);
         }
@@ -186,51 +300,71 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
         g.edge_way.push(e.way);
         g.attrs.edge.push(e.attr);
         g.attrs.kerb.push(e.kerb);
-        if let Some(h) = &e.hours {
+        if let Some(h) = of_way(&tile.hours, at) {
             g.attrs.edge_hours.push([i as u32, g.attrs.hours.len() as u32]);
             g.attrs.hours.push(h);
         }
-        if let Some(dm) = e.long_dm {
+        if let Some(&dm) = of_way(&tile.long_dm, at) {
             g.long_edge_len_dm.push([i as u32, dm]);
         }
-        slopes.push(e.slope.unwrap_or_default());
+        slopes.push(of_way(&tile.slopes, at).copied().unwrap_or_default());
         marks.push(e.mark);
     }
     g.slopes = Slopes::from_edges(&slopes);
 
     crate::note("graph");
-    let mut houses: Vec<&House> = tiles.iter().flat_map(|t| &t.houses).collect();
-    houses.sort_by_key(|h| h.id);
-    houses.dedup_by_key(|h| h.id);
+    let mut houses: Vec<(u32, u32, u32)> = tiles
+        .iter()
+        .enumerate()
+        .flat_map(|(t, tile)| tile.houses.iter().enumerate().map(move |(i, h)| (h.id, t as u32, i as u32)))
+        .collect();
+    houses.sort_by_key(|h| h.0);
+    houses.dedup_by_key(|h| h.0);
     let mut rails: Vec<_> = tiles.iter().flat_map(|t| &t.rails).copied().collect();
     rails.sort_unstable_by_key(|r| r.0);
     rails.dedup_by_key(|r| r.0);
-    let mut d = Doors { rails: rails.into_iter().map(|r| r.1).collect(), ..Default::default() };
+    let of = |f: fn(&Square) -> usize| tiles.iter().map(|t| f(t)).sum::<usize>();
+    let mut d = Doors {
+        // (a few of them are in two squares)
+        buildings: Arr::with_capacity(houses.len()),
+        ring: Arr::with_capacity(of(|t| t.ring.len())),
+        doors: Arr::with_capacity(of(|t| t.doors.len())),
+        door_flags: Arr::with_capacity(of(|t| t.doors.len())),
+        attach: Arr::with_capacity(of(|t| t.attach.len())),
+        rails: rails.into_iter().map(|r| r.1).collect(),
+        ..Default::default()
+    };
     let (mut streets, mut addr) = (FxHashMap::default(), Vec::new());
-    for h in houses {
-        ids.houses.push((h.id, d.doors.len() as u32));
+    for (id, t, at) in houses {
+        let (t, at) = (tiles[t as usize], at as usize);
+        let h = &t.houses[at];
+        ids.houses.push((id, d.doors.len() as u32));
         d.buildings.push(DoorBuilding {
             origin: h.origin,
             ring_off: d.ring.len() as u32,
             door_off: d.doors.len() as u32,
         });
-        d.ring.extend_from_slice(&h.ring);
-        for x in &h.doors {
+        d.ring.extend_from_slice(part(&t.ring, &t.houses, at, |h| h.ring));
+        for i in span(t.doors.len(), &t.houses, at, |h| h.doors) {
+            let x = &t.doors[i];
             d.doors.push(Door {
                 pos: after(h.origin, x.at),
                 addr_off: addr.len() as u32,
                 attach_off: d.attach.len() as u32,
             });
             d.door_flags.push(x.flags);
-            Doors::encode_addr(&x.addr, &mut d.streets, &mut streets, &mut addr);
+            let of = span(t.addr.len(), &t.doors, i, |d| d.addr);
+            Doors::encode_addr(&t.addr[of], &mut d.streets, &mut streets, &mut addr);
             d.attach.extend(
-                x.attach.iter().map(|a| DoorAttach { edge: edge_at.get(&a.edge).copied().unwrap_or(u32::MAX), ..*a }),
+                part(&t.attach, &t.doors, i, |d| d.attach)
+                    .iter()
+                    .map(|a| DoorAttach { edge: ids.edge_at(a.edge).unwrap_or(u32::MAX), ..*a }),
             );
         }
     }
     d.addr = addr.into();
     let mut stops: Vec<(StopIdx, u32)> =
-        tiles.iter().flat_map(|t| &t.stops).filter_map(|&(s, e)| Some((s, *edge_at.get(&e)?))).collect();
+        tiles.iter().flat_map(|t| &t.stops).filter_map(|&(s, e)| Some((s, ids.edge_at(e)?))).collect();
     stops.sort_unstable();
     stops.dedup();
     crate::note("doors");
