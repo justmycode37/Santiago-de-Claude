@@ -1,6 +1,7 @@
 import { kDur, platformKey } from '../util.ts';
 export { kDur };
 import type { Journey, JourneyRide } from '../engine-journey.ts';
+import { saidChange, saidOf } from '../said.ts';
 import {
   AlertKind,
   AlertSeverity,
@@ -74,10 +75,8 @@ export const topAlerts = (j: ApiJourney) =>
     )
     .sort((a, b) => b.severity - a.severity);
 /** By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, also the one it was planned with. */
-export const isOff = (
-  s: Pick<JourneyRide, 'legs' | 'live'>,
-  heard: (n: number) => boolean | null | undefined = (n) => s.live?.[n]?.trip?.cancelled,
-) => s.legs.some((l, n) => heard(n) ?? l.cancelled);
+export const isOff = (s: Pick<JourneyRide, 'legs' | 'live'>) =>
+  saidOf(s)?.cancelled ?? s.legs.some((l, n) => s.live?.[n]?.trip?.cancelled ?? l.cancelled);
 export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
@@ -85,14 +84,18 @@ export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
 const isMoved = (c: StopCall) => !!c.plannedLabel && platformKey(c.plannedLabel) !== platformKey(c.quay?.label);
 /** So many seconds less than the engine's walk takes are too little for it. */
 const SHORT_OF_WALK_S = 60;
-/** The change still fits the engine's own walk (`walkS`; null: it has none for it): both platforms are the planned ones, and the time between the
+/** The engine says it (`missedOverS`), or for one that does not: the change still fits the engine's own walk (`walkS`; null: it has none for it): both platforms are the planned ones, and the time between the
  *  rides as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. */
 export const isAsPlanned = (
   prev: Pick<JourneyRide, 'to'>,
   next: Pick<JourneyRide, 'from'>,
   roomS: number,
   walkS: number | null,
-): boolean => walkS != null && roomS > 0 && walkS - roomS < SHORT_OF_WALK_S && !isMoved(prev.to) && !isMoved(next.from);
+): boolean => {
+  const said = saidChange(next);
+  if (said?.spareS != null) return said.missedOverS == null;
+  return walkS != null && roomS > 0 && walkS - roomS < SHORT_OF_WALK_S && !isMoved(prev.to) && !isMoved(next.from);
+};
 /** With too little time such a change is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
 export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] =>
   s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok';

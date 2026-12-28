@@ -16,14 +16,16 @@ import {
   LiveState,
   PlanRequestSchema,
   PlanResponseSchema,
+  RefreshResponseSchema,
   TripSchema,
 } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
-import type { PlanRequest, PlanResponse, StopCall, Trip } from '../../apps/web/src/kante-api.ts';
+import type { PlanRequest, PlanResponse, RefreshResponse, StopCall, Trip } from '../../apps/web/src/kante-api.ts';
 import { swissHm } from '../../apps/web/src/swiss-time.ts';
 import { ROOT } from '../../apps/web/tests/test-util.mts';
 import { kanteClient } from '../lib.mts';
 import {
   FOLDER,
+  asHeld,
   differences,
   fits,
   known,
@@ -273,12 +275,16 @@ async function make() {
   if (twice)
     throw new Error(`two examples change the same train, ${twice.line} on ${twice.day}: use another day for one`);
   k = await start(siriOf(live, now), live.length);
-  const got = new Map<string, { asked: PlanRequest[]; answers: PlanResponse[]; news: Trip[]; refused?: Refusal }>();
+  const got = new Map<
+    string,
+    { asked: PlanRequest[]; answers: PlanResponse[]; news: Trip[]; fresh: RefreshResponse[]; refused?: Refusal }
+  >();
   for (const name of todo) {
     const out = {
       asked: [] as PlanRequest[],
       answers: [] as PlanResponse[],
       news: [] as Trip[],
+      fresh: [] as RefreshResponse[],
       refused: undefined as Refusal | undefined,
     };
     await plans(examples.get(name)!, async (q) => {
@@ -333,6 +339,8 @@ async function make() {
           }
           o.news.push(t);
         }
+      const now = await k.refresh({ journeys: o.answers.flatMap((a) => a.journeys).map(asHeld) });
+      o.fresh.push(create(RefreshResponseSchema, { said: now.said, realtime: now.realtime })); // (its trips: the news)
       if (!o.news.length) throw new Error(`${name}: no train of its trips has something new`);
     }
   }
@@ -355,6 +363,7 @@ async function make() {
     compare('question', PlanRequestSchema, old.asked, o.asked);
     compare('answer', PlanResponseSchema, old.answers, o.answers);
     compare('news', TripSchema, old.news, o.news);
+    compare('fresh', RefreshResponseSchema, old.fresh, o.fresh);
     what.push(...differences(old.refused, o.refused, 'refused'));
     fs.rmSync(path.join(dir, 'refused.json'), { force: true });
     if (o.refused) fs.writeFileSync(path.join(dir, 'refused.json'), JSON.stringify(o.refused, null, 2) + '\n');

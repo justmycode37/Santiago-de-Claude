@@ -1149,12 +1149,15 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         const tram = r('tram', '7', 10, 'B'),
           train = r('train', 'S44', 40, '1'),
           conn = { parts: [{ type: 'walk' }, tram, { type: 'walk' }, train] },
-          none = () => false;
+          none = () => false,
+          hear = (s: FakeRide, cancelled: boolean | null) =>
+            (s.live[0].trip = cancelled == null ? undefined : { cancelled });
         const poll = (chg: () => void, canc: (s: object) => boolean | null = none) => {
           said.length = 0;
           LS.seeLive(conn);
           chg();
-          LS.sayLiveChanges(conn, canc);
+          [tram, train].forEach((s) => hear(s, canc(s)));
+          LS.sayLiveChanges(conn);
           return said.join(' ');
         };
         const seq: [() => void, string | RegExp, ((s: object) => boolean | null)?][] = [
@@ -1169,10 +1172,9 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
           [nothing, ''],
           [nothing, 'S44 is cancelled.', (s) => s === train],
           [nothing, '', (s) => s === train],
-          [() => (train.live[0].trip = { cancelled: true }), '', (s) => (s === train ? null : false)],
+          [nothing, '', (s) => (s === train ? null : false)],
           [nothing, '', (s) => s === train],
           [() => LS.seeLive({ parts: [r('bus', '3', 5, 'A')] }), '', (s) => s === train],
-          [() => (train.live[0].trip = {}), ''],
           [() => (train.from.plat = '–'), ''],
           [() => (train.from.plat = '3'), ''],
           [() => (train.from.plat = '5'), 'S44 now leaves from platform 5.'],
@@ -1194,7 +1196,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         said.length = 0;
         LS.seeLive(oth);
         (oth.parts[0] as FakeRide).from.late = 2;
-        LS.sayLiveChanges(oth, none);
+        LS.sayLiveChanges(oth);
         assert(said.join(' ').startsWith('Bus 12 is 2 min late'), 'other journey');
         let trip: { parts: object[] } = { parts: [] };
         const other = { parts: [] }; // the header's urgent line
@@ -1228,17 +1230,19 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         said.length = 0;
         LS.sayTripState(trip, 'off', 'Not enough time', ['Not enough time to change']);
         (trip.parts[0] as FakeRide).from.late = 8;
-        LS.sayLiveChanges(trip, none);
+        hear(trip.parts[0] as FakeRide, false);
+        LS.sayLiveChanges(trip);
         assert(/^Not enough time to change · Bus 12 is 8 min late/.test(said.at(-1)!), `both said (${said.at(-1)})`);
         said.length = 0;
         LS.sayTripState(trip, 'off', 'Bus 12 is cancelled', ['Bus 12 is cancelled']);
-        LS.sayLiveChanges(trip, () => true);
+        hear(trip.parts[0] as FakeRide, true);
+        LS.sayLiveChanges(trip);
         eq(said, ['Bus 12 is cancelled'], 'a cancellation once');
         LS.seeLive((trip = { parts: [r('bus', '12', 5, 'C')] }));
         said.length = 0;
         LS.sayTripState(trip, 'off', 'Bus 12 no longer stops at', ['Bus 12 no longer stops at', { asIs: 'Thun' }]);
         (trip.parts[0] as FakeRide).to.skipped = true;
-        LS.sayLiveChanges(trip, none);
+        LS.sayLiveChanges(trip);
         eq(said, ['Bus 12 no longer stops at Thun'], 'a stop left out, once');
       },
     ),

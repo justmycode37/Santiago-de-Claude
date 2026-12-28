@@ -153,6 +153,17 @@ fn says_what_the_apps_show() {
             later += now.len();
             now.extend(trips(j));
             let s = said::held(&said::hold(j), &now).unwrap();
+            // The answer an app gets then, as it is stored for them (in the order of the journeys).
+            if let Ok(b) = fs::read(dir.join("fresh-1.bin")) {
+                let fresh = pb::RefreshResponse::decode(&b[..]).unwrap();
+                let at = answers.iter().flat_map(|a| &a.journeys).position(|other| other.id == j.id).unwrap();
+                assert_eq!(
+                    fresh.said[at], s,
+                    "{name}: fresh-1.bin is from before a change here (npm run examples -- make)"
+                );
+            } else {
+                assert!(example.get("later").is_none(), "{name}: without fresh-1.bin");
+            }
             changes += s.changes.len();
             wrong.extend(opened(open, &s).into_iter().map(|w| format!("{name}, {w}")));
         }

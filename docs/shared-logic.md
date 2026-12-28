@@ -24,7 +24,14 @@ logic named here.
    change how tight it is. It must also do so for a trip that is already open, with the newest live data: today `GetTrip` answers for one train, and each app puts the
    trains together again. The words and their translations stay in the apps.
    In the engine since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it too"). The
-   apps do not read it yet.
+   website reads it since the same day (`said.ts`); Android and the iPhone app do not yet. The same rules stay in an app, for trips without `said`:
+
+   | What stays | For what | Until |
+   | --- | --- | --- |
+   | Website: `isOff`, `skippedStop`, `isAsPlanned`, `lateMin` and the walks in `applyLiveTimes` | a server without "refresh" or `said` | every server in use sends them |
+   | The same | trips put together in the website: what another person's trip becomes when one joins it (`join-trip.ts`) | the engine answers those too |
+   | The same | another vehicle than planned, for the seconds until the engine has answered (`rideOn`) | stays, but it can be less |
+   | Website: the time left at a change (`spareOf`) | ways the phone has measured itself, which the engine does not know | step 4 |
 2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:
    either the engine on the phone works it out, or it is only sent what the question needs.

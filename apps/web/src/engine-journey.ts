@@ -23,6 +23,7 @@ import {
   type Trip,
   type Walk,
 } from './kante-api.ts';
+import { hear, unsay } from './said.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { viasOf, type JourneyVia } from './shared-journey.ts';
@@ -245,6 +246,7 @@ function rideOn(ride: JourneyRide, trip: Trip, tripAt: number) {
   const leg = legOn(ride, trip);
   if (!leg) return;
   Object.assign(ride, rideOf([leg]));
+  unsay(ride);
   ride.live[0] = { trip, at: toNow(tripAt), fails: 0 };
   applyTrip(ride, 0, trip);
 }
@@ -322,7 +324,7 @@ export function journeyOf(j: ApiJourney): Journey {
     }
     arrival = Math.round(arrival / 60) * 60;
   }
-  return { ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 };
+  return hear({ ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 }, j.said);
 }
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);

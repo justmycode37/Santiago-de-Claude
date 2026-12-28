@@ -186,6 +186,7 @@ const REAL = new Set(
     'app/ride-detect.ts',
     'app/ride-trouble.ts',
     'app/journey-notes.ts',
+    'said.ts',
     'app/via-host.ts',
     'search-history.ts',
     'store.ts',

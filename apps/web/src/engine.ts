@@ -9,6 +9,7 @@ import type {
   DueRequestSchema,
   Meta,
   PlanRequestSchema,
+  RefreshRequestSchema,
   SearchRequestSchema,
   SharedJourneySchema,
   VehiclesResponse,
@@ -430,6 +431,8 @@ export const KANTE = {
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys']) =>
+    call((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, o)),
   vehicles: (bbox: BBox, t?: number) =>
     call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>

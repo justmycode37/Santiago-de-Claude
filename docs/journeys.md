@@ -295,7 +295,7 @@ on from a via keeps its own rule: too late for its ride, it is missed.
 
 **The engine says it too.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
 leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
-tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The apps do not read it yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
+tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website reads it (`apps/web/src/said.ts`), the other apps not yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
 
 - Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
   it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).

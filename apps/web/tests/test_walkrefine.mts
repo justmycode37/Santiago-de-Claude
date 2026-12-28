@@ -1,5 +1,5 @@
 // Tests for how a journey's walks are drawn, refined, and rerouted while open (apps/web/src/app/routing.ts,
-// apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 36 scenarios.
+// apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 39 scenarios.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -18,7 +18,15 @@ import {
   type WalkPointSchema,
   type WalkRequestSchema,
 } from '../src/kante-api.ts';
-import { PlanResponseSchema, StopCallSchema, TripSchema } from '../src/gen/kante/v1/engine_pb.js';
+import {
+  JourneySaidSchema,
+  PlanResponseSchema,
+  RefreshResponseSchema,
+  StopCallSchema,
+  TripSchema,
+  type HeldJourneySchema,
+  type RefreshResponse,
+} from '../src/gen/kante/v1/engine_pb.js';
 import {
   assert,
   callAt,
@@ -47,6 +55,7 @@ import {
 
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };
+type Held = MessageInitShape<typeof HeldJourneySchema>;
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 type FakeEnd = {
   gps?: boolean;
@@ -112,6 +121,9 @@ type AppPage = {
   features?: string[];
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
+  tripAsks: number;
+  held: Held[][];
+  refresh: () => Promise<RefreshResponse>;
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
   listDrawn: number;
@@ -211,7 +223,8 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         failure: () => 'down',
         has: (f: string) => !!page.features?.includes(f),
         plan: async () => page.planned,
-        trip: async (id: string) => page.trips[id] || null,
+        trip: async (id: string) => (page.tripAsks++, page.trips[id] || null),
+        refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
         walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
       },
     },
@@ -252,6 +265,9 @@ function app(planKey?: string): AppPage {
     plan: planKey ? { key: planKey } : null,
     planned: null,
     trips: {},
+    tripAsks: 0,
+    held: [],
+    refresh: async () => create(RefreshResponseSchema),
     fetched: [],
     foot: null,
     listDrawn: 0,
@@ -1366,6 +1382,105 @@ await testAsync(
       Date.now = real;
       Object.defineProperty(globalThis, 'navigator', online);
     }
+  },
+);
+
+await testAsync(
+  '39: an open trip is brought up to date with one question, and shows what the engine says of it',
+  async () => {
+    const SAID = await loadMod('../said.ts'),
+      S1 = east(A, 100),
+      q1 = qSt('q1', S1, '1'),
+      call = (seq: number, quay: Quay, more: object) => create(StopCallSchema, { seq, quay, live: true, ...more }),
+      calls = (late: number) => [
+        call(0, q1, { dep: T(10 + late), aimedDep: T(10) }),
+        call(1, Q7, { arr: T(30 + late), aimedArr: T(30) }),
+      ],
+      said = (leave: number, lateMin?: number) =>
+        create(JourneySaidSchema, {
+          ...{ leave: T(leave), beThere: T(leave + 2), arrive: T(leave + 25), freeAt: T(leave + 23), lateMin },
+          rides: [{ firstLeg: 1, lastLeg: 1, board: { lateMin }, alight: { lateMin } }],
+        }),
+      news = (late: number, what = said(8 + late, late)) =>
+        create(RefreshResponseSchema, {
+          trips: [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) }],
+          said: [what],
+        }),
+      open = async (features: string[]) => {
+        app();
+        page.features = features;
+        const [a, b] = calls(0);
+        const legs = [walkLeg('access', point(A), point(S1, q1), T(8), 120), rideLeg('t2', a, b)];
+        await show([...legs, walkLeg('egress', point(B, Q7), point(PLACE), T(30), 120)], PLACE, false);
+        page.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: calls(5) });
+        SAID.hear(S.journey.conn, said(8));
+        return S.journey.conn.parts.find((p: { type: string }) => p.type === 'ride');
+      },
+      poll = async (answer: () => Promise<RefreshResponse>) => {
+        page.refresh = answer;
+        await LE.livePoll();
+        await settle();
+        const walks = S.journey.steps.filter((x: FakeStep) => x.type === 'walk');
+        return walks.map((w: FakeStep) => (w.t0! - Tms(0)) / 60000);
+      };
+
+    let ride = await open(['refresh']);
+    // (3 min off the times of its trains: so it can only be the engine's word)
+    eq(await poll(async () => news(5, said(16, 8))), [16, 39], 'the walks begin when the engine says');
+    eq([page.held.length, page.tripAsks, SAID.saidLate(ride)], [1, 0, 8], 'one question for all');
+    const legsAsked = () => page.held.at(-1)![0].legs!.map((l) => l.kind!.value as Record<string, unknown>);
+    eq(
+      legsAsked().map((l) => [l.dep, l.arr, l.lastDep, l.durationS]),
+      [
+        [T(8), undefined, undefined, 120],
+        [T(10), T(30), undefined, undefined],
+        [T(30), undefined, undefined, 120],
+      ],
+      'asked with the times it came with',
+    );
+    assert(!JSON.stringify(page.held).includes('pos'), 'and with no place');
+    eq(await poll(async () => Promise.reject(new Error('down'))), [16, 39], 'no answer: what was said stands');
+    eq([ride.live[0].fails, page.tripAsks], [1, 0], 'and it is known that none came');
+    eq([legsAsked()[1].dep, legsAsked()[1].lastDep], [T(10), T(15)], 'then with what is known last too');
+
+    // On another vehicle while the question is out: the answer is not for that one, and nor is what was said before.
+    const answer = defer<RefreshResponse>(),
+      polled = poll(() => answer.p);
+    ride.live[0] = { at: Tms(0), fails: 0 };
+    SAID.unsay(ride);
+    answer.res(news(5));
+    await polled;
+    eq([SAID.saidOf(ride), SAID.saidLate(ride)], [undefined, undefined], 'nothing is said of the other vehicle');
+    await poll(async () => Promise.reject(new Error('down')));
+    eq([SAID.saidOf(ride), page.held.at(-1)![0].said!.rides!.length], [undefined, 0], 'nor without an answer');
+    await poll(async () => news(5));
+    eq(SAID.saidLate(ride), 5, 'until the engine has been asked');
+
+    // A train the engine has nothing more of: over, once one is there; before that its times are not known any more.
+    const real = Date.now,
+      none = async () => create(RefreshResponseSchema, { said: [said(13, 5)] });
+    try {
+      Date.now = () => Tms(34);
+      await poll(none);
+      eq([ride.live[0].fails, SAID.saidLate(ride)], [1, 5], 'on the way');
+      Date.now = () => Tms(38);
+      await poll(none);
+      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [1, Tms(38), null], 'there');
+      const asked = page.held.length;
+      await poll(none);
+      eq(page.held.length, asked, 'and asked for no more');
+    } finally {
+      Date.now = real;
+    }
+
+    ride = await open([]);
+    SAID.unsay(ride);
+    eq(
+      await poll(async () => news(9)),
+      [13, 35],
+      'a server that does not know the question: by the times of its trains',
+    );
+    eq([page.held.length, page.tripAsks], [0, 1], 'asked for each');
   },
 );
 

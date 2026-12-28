@@ -17,6 +17,7 @@ import {
   type JourneyWalk,
 } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
+import { saidLeaveBy, saidWith } from '../said.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -697,7 +698,8 @@ export function applyLiveTimes(steps: JourneyStep[]) {
           : Math.max(legs?.length ? legs.at(-1)!.arr * 1000 : st.t1!, free + walkMs);
         Object.assign(st, { t0: st.final ? free : t1 - walkMs, t1 });
       } else if ((st.final || st.via === 'to') && st.from) {
-        const t0 = off(st, st.from),
+        const freeAt = st.final ? saidWith(st.from)?.freeAt : undefined,
+          t0 = freeAt != null ? freeAt * 1000 : off(st, st.from),
           t1 = t0! + footS(st) * 1000;
         Object.assign(st, { t0, t1: st.final ? Math.round(t1 / 60000) * 60000 : t1 });
       } else if (!st.final && !st.via && st.next && st.t0 != null && st.t1 != null) {
@@ -706,7 +708,9 @@ export function applyLiveTimes(steps: JourneyStep[]) {
           planned = leg?.from?.dep,
           dep = liveMs(st.next.from, 'dep'),
           moved = planned != null && dep != null ? dep - planned * 1000 : 0;
-        const shift = (st.next.live?.[0]?.trip?.cancelled ?? leg?.cancelled) ? Math.min(0, moved) : moved,
+        const shift =
+            saidLeaveBy(st.next) ??
+            ((st.next.live?.[0]?.trip?.cancelled ?? leg?.cancelled) ? Math.min(0, moved) : moved),
           by = shift - (st._liveShift || 0);
         Object.assign(st, { t0: st.t0 + by, t1: st.t1 + by, _liveShift: shift });
       }
