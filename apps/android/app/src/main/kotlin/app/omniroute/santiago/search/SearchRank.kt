@@ -1,6 +1,9 @@
 package app.omniroute.santiago.search
 
 import app.omniroute.santiago.isStation
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.metres
@@ -11,9 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kotlin.math.log10
-import kotlin.math.min
-import kotlin.math.pow
+import org.json.JSONArray
+import org.json.JSONObject
 
 // Pure search helpers: reading what was typed, matching categories in four languages, ranking the engine's
 // answers and merging saved places and history into the list. No Android here, so the JVM tests run them as they are.
@@ -519,16 +521,6 @@ internal fun categoryInPlace(categories: List<Category>, text: String): Pair<Cat
 
 // ---------- Ranking ----------
 
-/** At most this many places down for being far away (web search-rank.ts NEAR_PULL). */
-internal const val NEAR_PULL = 1.5
-private const val FAR_KM = 200.0
-private const val SAME_NAME_KM = 30.0
-
-internal fun nearPull(km: Double): Double {
-    if (!(km > 0)) return 0.0
-    return NEAR_PULL * min(1.0, log10(1 + km) / log10(1 + FAR_KM))
-}
-
 private fun namesOf(title: String): List<String> {
     val t = foldFast(title)
     val k = t.lastIndexOf(", ")
@@ -617,43 +609,43 @@ internal fun nameFit(name: String, text: String): Int {
     }
 }
 
-/**
- * One list from the engine's answer (and the offline stops): the engine's own order leads, with
- * - stops first when a stop was asked for ("bus stop …"), and the station named exactly what was typed on top;
- * - the address with the house number typed before the street's other numbers;
- * - a small pull towards where you are (GPS only, never the map centre), as on the web: nothing moves more than one
- *   place. A list of a kind of place (`nearestFirst`) is nearest first already and stays as it is.
- */
-internal fun rankResults(
-    text: String,
-    places: List<Place>,
-    here: Coord?,
-    nearestFirst: Boolean = false,
-): List<Place> {
-    val list = onceEach(distinctPlaces(places))
-    if (nearestFirst || list.size < 2) return list
-    val intent = parseQuery(text)
-    val typed = foldFast(intent.platformOf ?: intent.text)
-    val house = intent.houseNumber?.let(::foldFast)
-    fun km(p: Place) = if (here == null || !p.hasPos()) Double.NaN else metres(here, p.pos) / 1000.0
-    val named = list.filter { typed.isNotEmpty() && typed in namesOf(it.name) }
-    val nearestNamed = named.map(::km).filterNot(Double::isNaN).minOrNull() ?: Double.POSITIVE_INFINITY
-    val scored = list.mapIndexed { i, p ->
-        val d = km(p)
-        val exact = typed.isNotEmpty() && foldFast(p.name) == typed && !(d > SAME_NAME_KM && nearestNamed < d / 10)
-        var s = i + if (exact || d.isNaN()) 0.0 else nearPull(d)
-        val station = p.kind == PlaceKind.PLACE_KIND_STATION || p.id.startsWith("st:")
-        if (station && exact) s -= 100.0
-        if (intent.stop && station) s -= 50.0
-        if (house != null && p.kind == PlaceKind.PLACE_KIND_ADDRESS) {
-            val number = HOUSE_NUMBER.matchEntire(p.name)?.groupValues?.get(2)?.let(::foldFast)
-            if (number == house) s -= 40.0 else if (number != null && number.startsWith(house)) s -= 20.0
+private fun Place.rankRow(here: Coord? = null): JSONObject =
+    JSONObject().apply {
+        put("title", name)
+        put("id", id)
+        if (hasPos()) {
+            put("ll", JSONArray().put(pos.lon).put(pos.lat))
+            if (here != null) put("km", metres(here, pos) / 1000.0)
         }
-        if (intent.postcode != null && p.detail.contains(intent.postcode)) s -= 1.0
-        Triple(p, i, s)
+        if (this@rankRow.isStation) put("kind", "station")
+        if (kind == PlaceKind.PLACE_KIND_ADDRESS) put("kind", "address")
+        if (isToiletPlace(this@rankRow)) put("kind", "toilet")
+        if (hasDistM()) put("distance", distM)
+        if (hasProminence()) put("prominence", prominence)
+        put("place", isPlaceDestination(this@rankRow))
+        put("unnamed", category.isNotEmpty() && (name == category || name.startsWith("$category (")))
     }
-    return scored.sortedWith(compareBy<Triple<Place, Int, Double>> { it.third }.thenBy { it.second }).map { it.first }
+
+private fun <T> JSONObject.rows(key: String, source: List<T>): List<T> =
+    getJSONArray(key).run { List(length()) { source[getInt(it)] } }
+
+internal fun rankResults(text: String, places: List<Place>, here: Coord?, nearestFirst: Boolean = false): List<Place> {
+    val list = onceEach(distinctPlaces(places))
+    if (list.size < 2) return list
+    val intent = parseQuery(text)
+    val question =
+        JSONObject()
+            .put("text", intent.platformOf ?: intent.text)
+            .put("category", nearestFirst)
+            .put("exact_station", true)
+            .put("stops", intent.stop)
+            .put("house", intent.houseNumber)
+            .put("hits", JSONArray(list.map { it.rankRow(here) }))
+    val order = Rules.ask("ranking", question) as? JSONObject
+    return order?.rows("hits", list) ?: list
 }
+
+internal fun bestFirst(places: List<Place>): List<Place> = rankResults("", places, null, nearestFirst = true)
 
 // ---------- Filling the box (↖) ----------
 
@@ -715,100 +707,42 @@ internal fun typedMatch(name: String, text: String): Boolean {
     return matchesTokens(name, words)
 }
 
-private val ROLE_WORDS =
-    mapOf(
-        "home" to listOf("home", "zuhause", "zu hause", "daheim", "heim", "maison", "chez moi", "casa"),
-        "work" to listOf("work", "arbeit", "buro", "geschaft", "office", "travail", "bureau", "lavoro", "ufficio"),
-    )
-
-/**
- * Saved places the text matches: by the name you gave it, its own name, or "home" / "work" in any language. Home and
- * Work first. Matched here on the device: a saved label never goes into a request.
- */
-internal fun savedMatches(places: List<SavedPlace>, text: String, limit: Int = 3): List<SavedPlace> {
-    if (places.isEmpty()) return emptyList()
-    val q = foldFast(text)
-    if (q.isEmpty()) return emptyList()
-    val tokens = tokenizeWords(q)
-    return places
-        .filter { p ->
-            matchesTokens(p.label, tokens) ||
-                matchesTokens(p.place.name, tokens) ||
-                (q.length >= 2 && ROLE_WORDS[p.role].orEmpty().any { it.startsWith(q) })
-        }
-        .sortedBy { if (it.role == "fav") 1 else 0 }
-        .take(limit)
-}
-
-/**
- * History entries the text matches (places and categories, not trips), not those saved or among the results already.
- */
-internal fun recentMatches(
-    recents: List<Recent>,
+/** Keep the public record, including its saved star, on a match. */
+internal fun suggestions(
     text: String,
-    results: List<Place>,
+    hits: List<Place>,
     saved: List<SavedPlace>,
+    recent: List<Recent>,
     now: Long,
-    limit: Int = 2,
-): List<Recent> {
-    if (recents.isEmpty()) return emptyList()
-    val q = foldFast(text)
-    if (q.length < 2) return emptyList()
-    val tokens = tokenizeWords(q)
-    if (tokens.isEmpty()) return emptyList()
-    return recents
-        .asSequence()
-        .filter { it.origin == null }
-        .filter { r ->
-            val to = r.destination
-            if (to != null)
-                matchesTokens(to.name, tokens) &&
-                    results.none { sameSearchPlace(it, to) } &&
-                    saved.none { sameSearchPlace(it.place, to) }
-            else r.category != null && matchesTokens(r.label, tokens)
-        }
-        .sortedByDescending { it.weight(now) }
-        .take(limit)
-        .toList()
-}
-
-/** The engine's results without the places shown above them as saved places. */
-internal fun withoutSaved(results: List<Place>, saved: List<SavedPlace>): List<Place> {
-    if (results.isEmpty() || saved.isEmpty()) return results
-    return results.filter { r -> saved.none { sameSearchPlace(it.place, r) } }
-}
-
-// ---------- A kind of place ----------
-
-private const val FAME_FROM = 50
-private const val FAME_HALF = 15.0
-private const val UNNAMED_M = 250.0
-
-/**
- * An engine place without its own name, called by its kind ("Toilets", "Cash machine (UBS)"): web places.ts UNNAMED_M.
- */
-private fun isUnnamedKindPlace(place: Place): Boolean {
-    val cat = place.category
-    return cat.isNotEmpty() && (place.name == cat || place.name.startsWith("$cat ("))
-}
-
-/**
- * A list of a kind of place, nearest first, a well-known one counting as nearer (web search-places.ts fameKey()): each
- * FAME_HALF points of prominence over FAME_FROM halve its distance; unnamed kind entries count slightly farther. The
- * engine's order breaks ties.
- */
-internal fun bestFirst(places: List<Place>): List<Place> {
-    if (places.size <= 1) return places
-    return places
-        .withIndex()
-        .sortedWith(
-            compareBy<IndexedValue<Place>> { (_, p) ->
-                    val baseDist = if (p.hasDistM()) p.distM.toDouble() else Double.MAX_VALUE / 4
-                    val d = baseDist + if (isUnnamedKindPlace(p)) UNNAMED_M else 0.0
-                    val fame = if (p.hasProminence()) (p.prominence - FAME_FROM).coerceAtLeast(0) else 0
-                    if (fame == 0) d else d / 2.0.pow(fame / FAME_HALF)
-                }
-                .thenBy { it.index },
-        )
-        .map { it.value }
+): Pair<List<SavedPlace>, List<Recent>> {
+    if (text.isBlank() || (saved.isEmpty() && recent.isEmpty())) return emptyList<SavedPlace>() to emptyList()
+    val history = recent.filter { it.origin == null && (it.destination != null || it.category != null) }
+    val question =
+        JSONObject()
+            .put("text", text)
+            .put("hits", JSONArray(hits.map { it.rankRow() }))
+            .put("saved", JSONArray(saved.map { it.place.rankRow().put("alias", it.name).put("role", it.role) }))
+            .put(
+                "recent",
+                JSONArray(
+                    history.map { r ->
+                        val row = r.destination?.rankRow() ?: JSONObject().put("title", r.label)
+                        row.put("score", r.weight(now))
+                    },
+                ),
+            )
+    val order = Rules.ask("ranking", question) as? JSONObject
+    if (order != null) return order.rows("saved", saved) to order.rows("recent", history)
+    // 32-bit builds without the engine library can still open their own places offline.
+    val words = tokenizeWords(text)
+    fun visible(p: Place) = hits.none { sameSearchPlace(it, p) }
+    val own = saved.filter {
+        visible(it.place) && matchesTokens(it.name + " " + it.place.name + " " + it.role.removePrefix("fav"), words)
+    }
+    val last = history.filter { r ->
+        val p = r.destination
+        matchesTokens(p?.name ?: r.label, words) &&
+            (p == null || (visible(p) && saved.none { sameSearchPlace(it.place, p) }))
+    }
+    return own.take(2) to last.sortedByDescending { it.weight(now) }.take(2)
 }

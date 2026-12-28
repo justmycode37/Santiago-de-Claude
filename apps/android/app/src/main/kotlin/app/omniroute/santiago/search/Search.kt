@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.findStops
 import app.omniroute.santiago.places.openState
 import app.omniroute.santiago.places.swissNow
+import app.omniroute.santiago.storage.metres
 import java.time.LocalDateTime
 import java.util.Locale
 import kante.v1.BBox
@@ -15,6 +16,7 @@ import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.SearchRequest
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -162,10 +164,14 @@ internal fun filterOpenFirst(places: List<Place>, now: LocalDateTime): List<Plac
     return open + unknown
 }
 
+private fun Place.measuredFrom(origin: Coord): Place =
+    if (hasDistM() || !hasPos()) this else toBuilder().setDistM(metres(origin, pos).roundToInt()).build()
+
 private suspend fun ofKind(
     client: KanteClient,
     category: Category,
-    near: Coord,
+    around: Coord?,
+    origin: Coord,
     text: String,
     area: BBox?,
     radius: Int = 5000,
@@ -178,33 +184,33 @@ private suspend fun ofKind(
     if (category.tags.isEmpty()) {
         val nameQuery = text.ifBlank { category.words.firstOrNull().orEmpty() }.trim()
         if (nameQuery.isEmpty()) return emptyList()
-        val req =
-            SearchRequest.newBuilder()
-                .setNear(near)
-                .setLimit(30)
-                .setQ(nameQuery)
-                .apply {
-                    if (area != null) within = area
-                }
-                .build()
-        val raw = client.search(req).resultsList.filter { it.hasPos() && isPlaceDestination(it) }
+        val req = SearchRequest.newBuilder().setLimit(30).setQ(nameQuery).build()
+        val raw =
+            client
+                .search(req)
+                .resultsList
+                .filter { it.hasPos() && isPlaceDestination(it) && (area == null || area.holds(it)) }
+                .map { it.measuredFrom(origin) }
         val filtered = if (openNow) filterOpenFirst(raw, swissNow()) else raw
         return onceEach(distinctPlaces(filtered)).take(cap)
     }
     val request =
         SearchRequest.newBuilder()
-            .setNear(near)
             .setLimit(cap)
             .addAllTags(category.tags)
             .setNamed(12)
             .apply {
-                if (area != null) within = area else radiusM = radius
+                if (area != null) within = area
+                else {
+                    near = requireNotNull(around)
+                    radiusM = radius
+                }
                 val (withoutOpen, _) = splitOpenNow(text)
                 val (q, _) = stripNear(withoutOpen)
                 if (q.isNotEmpty() && q !in idx.wordSet && q != idx.foldedLabel) this.q = withoutOpen.trim()
             }
             .build()
-    val ranked = bestFirst(distinctPlaces(client.search(request).resultsList.filter(category::keeps)))
+    val ranked = bestFirst(client.search(request).resultsList.filter(category::keeps).map { it.measuredFrom(origin) })
     val filtered = if (openNow) filterOpenFirst(ranked, swissNow()) else ranked
     return filtered.take(cap)
 }
@@ -227,6 +233,7 @@ internal suspend fun lookup(
     area: BBox? = null,
     here: Coord? = null,
     categories: List<Category> = emptyList(),
+    publicMap: Coord? = null, // A map centre independent of GPS and picked places.
 ): SearchResults =
     withContext(Dispatchers.Default) {
         val rawText = query.trim().take(200)
@@ -238,13 +245,19 @@ internal suspend fun lookup(
 
         if (category != null) {
             val cap = if (area != null) CATEGORY_AREA_LIMIT else CATEGORY_RESULTS_LIMIT
-            return@withContext try {
-                val found = ofKind(client, category, center, text, area, openNow = openNow)
-                prewarmPlaceFacts(found, swissNow())
-                SearchResults(found, category = category, openNow = openNow)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: java.io.IOException) {
+            val mapCenter = publicMap.takeIf { here == null }
+            val localOnly = category.tags.isNotEmpty() && mapCenter == null
+            if (!localOnly)
+                try {
+                    val found = ofKind(client, category, mapCenter, center, text, area, openNow = openNow)
+                    prewarmPlaceFacts(found, swissNow())
+                    return@withContext SearchResults(found, category = category, openNow = openNow)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: java.io.IOException) {
+                    // Fall through to the same local lookup as a private origin.
+                }
+            return@withContext run {
                 // only the bundled map places that are this kind of place: none (not a guess) when the bundle has no
                 // such kind
                 val word = if (category.tags.isEmpty()) category.words.firstOrNull().orEmpty() else bundleWord(category)
@@ -253,7 +266,7 @@ internal suspend fun lookup(
                 val now = swissNow()
                 val items = (if (openNow) filterOpenFirst(matched, now) else matched).take(cap)
                 prewarmPlaceFacts(items, now)
-                SearchResults(items, offline = true, category = category, openNow = openNow)
+                SearchResults(items, offline = !localOnly, category = category, openNow = openNow)
             }
         }
 
@@ -264,13 +277,14 @@ internal suspend fun lookup(
                 try {
                     val places =
                         client
-                            .search(SearchRequest.newBuilder().setNear(center).setLimit(5).setQ(where).build())
+                            .search(SearchRequest.newBuilder().setLimit(5).setQ(where).build())
                             .resultsList
                             .filter(Place::hasPos)
                     val foldedWhere = foldFast(where)
                     val around = places.firstOrNull { foldFast(it.name) == foldedWhere } ?: places.firstOrNull()
                     if (around != null) {
-                        val items = ofKind(client, kind, around.pos, "", null, radius = 2500, openNow = openNow)
+                        val items =
+                            ofKind(client, kind, around.pos, around.pos, "", null, radius = 2500, openNow = openNow)
                         if (items.isNotEmpty()) {
                             prewarmPlaceFacts(items, swissNow())
                             return@withContext SearchResults(items, category = kind, around = around, openNow = openNow)
@@ -291,16 +305,12 @@ internal suspend fun lookup(
             if (offline) emptyList()
             else
                 try {
-                    val request =
-                        SearchRequest.newBuilder()
-                            .setNear(center)
-                            .setLimit(if (address) 24 else 18)
-                            .setQ(asked)
-                            .apply {
-                                if (area != null) within = area
-                            }
-                            .build()
-                    client.search(request).resultsList.filter(Place::hasPos)
+                    val request = SearchRequest.newBuilder().setLimit(if (address) 24 else 18).setQ(asked).build()
+                    client
+                        .search(request)
+                        .resultsList
+                        .filter { it.hasPos() && (area == null || area.holds(it)) }
+                        .map { it.measuredFrom(center) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: java.io.IOException) {

@@ -10,3 +10,4 @@ kante-sight.workspace = true
 serde.workspace = true
 # (what the camera read is handed on as it stands)
 serde_json = { workspace = true, features = ["raw_value"] }
+unicode-normalization = { version = "0.1", default-features = false }

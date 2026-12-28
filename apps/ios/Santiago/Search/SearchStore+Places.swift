@@ -250,12 +250,10 @@ extension SearchStore {
         return r
     }
 
-    /// Where the traveller stands, as a place for good: called by its address, or a pin where nobody answers soon. nil: abroad.
+    /// A GPS fix stays a pin on this device. Reverse geocoding would send the fix to a service.
     func spot(at c: CLLocationCoordinate2D) async -> AppPlace? {
         let at = LatLon(c)
-        guard at.inSwitzerland else { return nil }
-        let asked = Task { [places] in try? await places.reverse(at) }
-        return Self.pin(at, title: await Within.seconds(4) { await asked.value }).appPlace
+        return at.inSwitzerland ? Self.pin(at).appPlace : nil
     }
 
     /// Long-press on the map: a pin, named by what stands there, with a card to go there from or to.

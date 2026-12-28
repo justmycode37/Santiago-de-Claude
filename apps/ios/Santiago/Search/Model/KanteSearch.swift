@@ -69,9 +69,9 @@ nonisolated enum KanteSearch {
     }
 
     /// One of the engine's places as a row.
-    static func result(_ p: Kante_V1_Place) -> SearchResult {
+    static func result(_ p: Kante_V1_Place, from: LatLon? = nil) -> SearchResult {
         let pos = LatLon(p.pos.coordinate)
-        let dist: Double? = p.hasDistM ? Double(p.distM) : nil
+        let dist: Double? = p.hasDistM ? Double(p.distM) : from?.metres(to: pos)
         let distText = dist.map(Distance.engine) ?? ""
         var r = SearchResult(
             title: p.name,
@@ -240,13 +240,12 @@ nonisolated enum KanteSearch {
         )
     }
 
-    private static func key(_ q: String, _ near: LatLon) -> String {
-        "kante|\(q)|\(near.lon),\(near.lat)"
+    private static func key(_ q: String) -> String {
+        "kante|\(q)"
     }
 
-    /// The keys the answers to a text are kept under.
-    static func keys(_ text: String, near: LatLon) -> [String] {
-        query(for: text).asks.map { key($0, near.fixed(4)) }
+    static func keys(_ text: String) -> [String] {
+        query(for: text).asks.map(key)
     }
 
     /// The rows for a text, nil while the engine is off or does not answer within a second and a half: a slow one does not
@@ -260,12 +259,11 @@ nonisolated enum KanteSearch {
         quiet: Bool = false
     ) async -> [SearchResult]? {
         guard engine.isAvailable else { return nil }
-        let q = query(for: text), at = near.fixed(4)
+        let q = query(for: text)
         @Sendable func ask(_ text: String) async throws -> [Kante_V1_Place] {
-            try await memory.kept(key(text, at)) {
+            try await memory.kept(key(text)) {
                 var req = Kante_V1_SearchRequest()
                 req.q = text
-                req.near = Kante_V1_Coord(at.coordinate)
                 req.limit = 10
                 return try await engine.search(req, quiet: quiet).results
             }
@@ -278,7 +276,7 @@ nonisolated enum KanteSearch {
         guard let answers else { return nil }
         let places = onceEach(q.stopAsked ? answers[0].filter { $0.kind == .station } + answers[0]
             .filter { $0.kind != .station } : answers[0])
-        var rows = places.map(result)
+        var rows = places.map { result($0, from: near) }
         if let ref = q.platform, let platforms {
             let stops = (q.asks.count > 1 ? answers[1] : places).filter { $0.kind == .station }.prefix(2)
             if let (p, modes) = stops.lazy.compactMap({ stop in platforms(stop.id, ref).map { ($0, stop.modes) } })

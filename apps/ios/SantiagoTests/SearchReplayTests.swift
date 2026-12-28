@@ -77,7 +77,12 @@ final class SearchReplayTests: XCTestCase {
         let answers: [String: String]
         init(_ r: Recording) throws {
             knownMeta = try Kante_V1_Meta(serializedBytes: Data(base64Encoded: r.meta) ?? Data())
-            answers = r.engine
+            // Older recordings keyed even name queries by their location. Only the recording knows that point.
+            answers = Dictionary(r.engine.map { key, value in
+                var fields = key.components(separatedBy: "|")
+                if fields.count == 7, fields[3].isEmpty { fields[1] = "" }
+                return (fields.joined(separator: "|"), value)
+            }, uniquingKeysWith: { first, _ in first })
         }
         var isAvailable: Bool { true }
         var isAlone: Bool { false }
@@ -169,14 +174,24 @@ final class SearchReplayTests: XCTestCase {
     private static let folder = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
 
     func testTheRowsOfTheWeb() async throws {
+        try RulesDoor.open()
         StoppedClock().stop(for: self) // (every source has its say, however long it takes)
         let other = ProcessInfo.processInfo.environment["SEARCH_REPLAY"].map { URL(fileURLWithPath: $0) }
         let file = try Data(contentsOf: other ?? Self.folder.appendingPathComponent("Fixtures/search-replay.json"))
         let r = try JSONDecoder().decode(Recording.self, from: file), engine = try Engine(r)
         let recorded =
             try XCTUnwrap((try JSONSerialization.jsonObject(with: file) as? [String: Any])?["web"] as? [String: Any])
-        let answers = try recorded
-            .mapValues { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+        let answers = try Dictionary(recorded.map { key, answer in
+            let fields = key.components(separatedBy: "|")
+            let name = fields.first == "photon.komoot.io/api/"
+            let parts = fields.filter { part in
+                !name || !["lat=", "lon=", "zoom=", "location_bias_scale="].contains { part.hasPrefix($0) }
+            }
+            return (
+                parts.joined(separator: "|"),
+                try JSONSerialization.data(withJSONObject: answer, options: .fragmentsAllowed)
+            )
+        }, uniquingKeysWith: { first, _ in first })
         let web = SearchWeb { url, _ in
             guard let a = answers[Self.webKey(url)] else { throw SearchHTTP.Failure(status: 599) }
             return a

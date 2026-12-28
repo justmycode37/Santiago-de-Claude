@@ -18,6 +18,9 @@ nonisolated struct SearchContext: Sendable {
         (self.gps, self.center, self.view, self.start) = (gps, center, view, start)
     }
 
+    var hasDestination = false
+    var publicMap: Bool { gps == nil && start == nil && !hasDestination }
+
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
         if field == .to, let start, view.contains(start) { return start }
@@ -173,7 +176,11 @@ final class SearchSession {
     /// The arrow of a row: its name (of an address its street) goes into the field, to type on from there. Returns the text.
     func fill(_ r: SearchResult) -> String {
         let new = SearchFill.text(title: r.title, kind: r.kind, typed: text)
-        filled = SearchFill.place(kind: r.kind, subtitle: r.subtitle).map { FilledStreet(street: new, place: $0) }
+        filled = r.info[PlaceInfo.kept] != nil ? nil : SearchFill.place(kind: r.kind, subtitle: r.subtitle)
+            .map { FilledStreet(
+                street: new,
+                place: $0
+            ) }
         return new
     }
 
@@ -249,7 +256,7 @@ final class SearchSession {
     private func isKept(_ q: String) -> Bool {
         let remote = remoteText(q)
         guard engine.isAvailable else { return memory.has(SwisstopoSearch.url(remote).absoluteString) }
-        return KanteSearch.keys(remote, near: env.context().origin(for: field)).allSatisfy(memory.has)
+        return KanteSearch.keys(remote).allSatisfy(memory.has)
     }
 
     // MARK: A search
@@ -310,7 +317,7 @@ final class SearchSession {
                 remote,
                 center: context.center,
                 origin: origin,
-                radiusKm: context.radiusKm
+                radiusKm: context.radiusKm, publicMap: context.publicMap
             ) }
             if !stale() { onlineMs = (ProcessInfo.processInfo.systemUptime - began) * 1000 }
             a.sources.online = answer
@@ -320,7 +327,7 @@ final class SearchSession {
         // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
         let near = Task {
             if Task.isCancelled { return }
-            await env.tiles?.load(GeoBox(around: origin, km: 2))
+            await env.tiles?.load(GeoBox(around: context.center, km: 2))
             a.nearDone = true
         }
         let tiles = Task {
@@ -378,14 +385,9 @@ final class SearchSession {
 
     private func publish(_ q: String, _ a: Answers, final: Bool) {
         let gps = env.context().gps
-        let all = SearchRank.combine(text: q, a.sources)
+        let all = SearchRank.combine(text: q, a.sources, here: gps)
         placeCategory = all.category
-        results = SearchRank.nudgeNearYou(
-            text: q,
-            list: all.results,
-            nearestFirst: !a.sources.local.kinds.isEmpty || all.category != nil,
-            here: gps
-        )
+        results = all.results
         let answered = a.sources.swisstopo != nil || a.sources.online != nil || a.sources.kante != nil,
             offline = !env.isOnline()
         isPartial = final && a.sources.swisstopo == nil && a.sources.kante == nil && !results.isEmpty
@@ -395,7 +397,7 @@ final class SearchSession {
         listed = (q, true)
         answeredText = q
         // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes, unless it is so far
-        // from you that a nearer row still to come could pass it (`SearchRank.nudgeNearYou`)
+        // from you that a nearer row still to come could pass it (`SearchRank.combine`)
         let kindsKnown = a.tilesDone || env.tiles?.kinds.isEmpty == false
         if a.sources.kante?.isEmpty == false, let top = results.first, !top.isPlace,
            gps.map({ $0.km(to: top.position) <= SearchRank.sameNameKm }) ?? true, kindsKnown,
@@ -460,7 +462,7 @@ final class SearchSession {
         let q = ahead.text
         guard q == text, q.utf16.count >= 2, listed?.text != q || listed?.full != true, !isKept(q) else { return }
         let remote = remoteText(q), origin = env.context().origin(for: field)
-        if !KanteSearch.keys(remote, near: origin).allSatisfy(memory.has) {
+        if !KanteSearch.keys(remote).allSatisfy(memory.has) {
             if ahead.asks >= Ahead.asks { return }
             ahead.asks += 1
         }
@@ -483,7 +485,7 @@ final class SearchSession {
                 kinds: env.tiles?.kinds ?? []
             ) { return }
         placeCategory = nil
-        results = SearchRank.nudgeNearYou(text: q, list: rows, nearestFirst: false, here: env.context().gps)
+        results = SearchRank.combine(text: q, .init(kante: rows), here: env.context().gps).results
         isExpanded = false
         isPartial = false
         listed = (q, false)
@@ -501,7 +503,7 @@ final class SearchSession {
             center: context.center,
             origin: origin,
             radiusKm: context.radiusKm,
-            area: context.view
+            area: context.view, publicMap: context.publicMap
         ) }
         async let kante = kanteRows(q, from: origin)
         async let loaded: Void = loadTiles(context, area: true)
@@ -543,7 +545,7 @@ final class SearchSession {
             center: context.center,
             origin: origin,
             radiusKm: context.radiusKm,
-            area: area
+            area: area, publicMap: context.publicMap
         ) }
         var a = CategoryAnswer(
             openNow: online?.openNow ?? false,

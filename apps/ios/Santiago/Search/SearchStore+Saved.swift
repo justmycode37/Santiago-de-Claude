@@ -186,7 +186,10 @@ extension SearchStore {
         spotTask?.cancel()
         isNamingSpot = true
         spotTask = Task { [weak self, places] in
-            let asked = Task { try? await places.reverse(at) }
+            let asked = Task { () -> String? in
+                if case .saved = pick { return nil }
+                return try? await places.reverse(at)
+            }
             let name = await Within.seconds(2) { await asked.value }
             guard let self, !Task.isCancelled, pickingOnMap == pick else { return asked.cancel() }
             let pin = Self.pin(at, title: name), place = pin.appPlace
