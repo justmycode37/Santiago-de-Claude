@@ -56,10 +56,14 @@ const GENERIC: [&str; 22] = [
     "bus",
     "tram",
 ];
-const SIDES: [&str; 8] = ["nord", "sud", "ost", "west", "est", "ouest", "ovest", "mitte"];
+const SIDES: [&str; 8] = ["nord", "sud", "west", "ouest", "ovest", "ost", "est", "mitte"];
 /// "Bahnhof Ost" is not "Bahnhof West", however alike they look.
 pub fn side(words: &[String]) -> Option<&'static str> {
     SIDES.into_iter().find(|s| words.iter().any(|w| w == s))
+}
+/// The same for words a reader may have written together: "InterlakenOst".
+pub fn side_read(words: &[String]) -> Option<&'static str> {
+    side(words).or_else(|| SIDES.into_iter().find(|s| words.last().is_some_and(|w| w.ends_with(s))))
 }
 
 /// Whether a word can name a stop on its own.

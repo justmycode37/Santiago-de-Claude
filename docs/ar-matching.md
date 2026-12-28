@@ -71,6 +71,7 @@ read, as in all three apps. Of the 44 photos not named, most were read too badly
 A display is only compared with what the app gave. A test shows the lines and destinations of every hundredth stop of the timetable, each in three ways (in one piece, cut into
 words, beside another line's display). With the departure on the board, 75 of 100 are named and none wrong. Without it, 37 different ones pass for another with nearly the same
 name ("Pont Chauderon" for "Chauderon"). So the apps must not say "get on" from an incomplete list.
+Two displays read as one never gave the number of one with the name of the other, but for lines without a number ("EXT", "R"): those cannot be told from a name.
 
 ## What the apps must still do themselves
 

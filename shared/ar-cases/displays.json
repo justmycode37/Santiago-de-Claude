@@ -70,5 +70,11 @@
 {"why": "The same in one piece", "texts": [["9 Rüti 101 Wabern", 0.95, 0.05, 0.1, 0.8, 0.06]], "board": [["9", "Wabern"], ["10", "Schliern"]], "wanted": 0, "shows": "unclear"},
 {"why": "The vehicle's own number beside its display is no second one", "texts": [["9 Wabern", 0.95, 0.1, 0.1, 0.3, 0.06], ["731", 0.95, 0.6, 0.1, 0.1, 0.06], ["BERNMOBIL", 0.95, 0.72, 0.1, 0.2, 0.06]], "board": [["9", "Wabern"], ["10", "Schliern"]], "wanted": 0, "shows": "one", "is": [0], "wanted_one": true},
 {"why": "Two towns have a stop with this name, and the town is read", "texts": [["7 Thun Markt", 0.95, 0.1, 0.1, 0.4, 0.06]], "board": [["7", "Bern, Markt"], ["7", "Thun, Markt"]], "wanted": 0, "shows": "one", "is": [1]},
-{"why": "Without the town it could be either", "texts": [["7 Markt", 0.95, 0.1, 0.1, 0.3, 0.06]], "board": [["7", "Bern, Markt"], ["7", "Thun, Markt"]], "wanted": 0, "shows": "unclear"}
+{"why": "Without the town it could be either", "texts": [["7 Markt", 0.95, 0.1, 0.1, 0.3, 0.06]], "board": [["7", "Bern, Markt"], ["7", "Thun, Markt"]], "wanted": 0, "shows": "unclear"},
+{"why": "A word far away does not make the longer name of it", "texts": [["7 Bümpliz", 0.95, 0.05, 0.1, 0.207, 0.06], ["Schloss", 0.95, 0.7, 0.1, 0.161, 0.06]], "board": [["7", "Bern, Bümpliz Schloss"], ["7", "Bern, Bümpliz"]], "wanted": 0, "shows": "unclear"},
+{"why": "Close by it does", "texts": [["7 Bümpliz", 0.95, 0.05, 0.1, 0.207, 0.06], ["Schloss", 0.95, 0.28, 0.1, 0.161, 0.06]], "board": [["7", "Bern, Bümpliz Schloss"], ["7", "Bern, Bümpliz"]], "wanted": 0, "shows": "one", "is": [0], "wanted_one": true},
+{"why": "Not where the display slopes: then it is not clear", "texts": [["7 Bümpliz", 0.95, 0.05, 0.1, 0.207, 0.06], ["Schloss", 0.95, 0.28, 0.125, 0.161, 0.06]], "board": [["7", "Bern, Bümpliz"], ["7", "Bern, Bümpliz Schloss"]], "wanted": 0, "shows": "unclear"},
+{"why": "A town whose name ends with another town's", "texts": [["7 Ennetbaden Schulhaus", 0.95, 0.05, 0.1, 0.6, 0.06]], "board": [["7", "Baden, Schulhaus"], ["7", "Ennetbaden, Schulhaus"]], "wanted": 0, "shows": "one", "is": [1]},
+{"why": "Two displays in one piece, one with a very short name", "texts": [["7 Au 101 Wabern", 0.95, 0.05, 0.1, 0.5, 0.06]], "board": [["7", "Wabern"], ["7", "Au"]], "wanted": 0, "shows": "unclear"},
+{"why": "And side by side", "texts": [["7 Au", 0.95, 0.05, 0.1, 0.1, 0.06], ["101 Wabern", 0.95, 0.6, 0.1, 0.3, 0.06]], "board": [["7", "Wabern"], ["7", "Au"]], "wanted": 0, "shows": "one", "is": [1]}
 ]

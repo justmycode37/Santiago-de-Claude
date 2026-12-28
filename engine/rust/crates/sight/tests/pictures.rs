@@ -112,19 +112,72 @@ fn written(text: &str, x: f64, in_words: bool) -> Vec<Seen> {
 
 /// Every line and destination of the timetable, shown to somebody waiting at one of its stops: once with it on the board, and once
 /// without, where it must not pass for another. In one piece, in words, and beside the display of a line from elsewhere.
+/// Two vehicles in one box: whatever is named is one of the two, and never the number of one with the name of the other. (Lines
+/// without a number, like "EXT", cannot be told from a name.)
+#[test]
+fn two_displays() {
+    let data = Data::load();
+    let (mut all, mut named, mut wrong) = (0, 0, Vec::new());
+    for stop in data.stops.iter().step_by(100) {
+        let listed = listed(&data, &stop.id);
+        for i in 0..listed.len() {
+            let two = [&listed[i], &listed[(i + 1) % listed.len()]];
+            if two.iter().any(|d| !d.line.contains(|c: char| c.is_ascii_digit())) {
+                continue;
+            }
+            let text = |d: &Departure| format!("{} {}", d.line.to_uppercase(), stop_name(d));
+            let (a, b) = (text(two[0]), text(two[1]));
+            let mut low = written(&b, 0.6, true);
+            low.iter_mut().for_each(|t| t.at.y += 0.03);
+            let ways = [
+                written(&format!("{a} {b}"), 0.05, false),
+                written(&format!("{a} {b}"), 0.05, true),
+                [written(&a, 0.05, false), written(&b, 0.6, false)].concat(),
+                [written(&a, 0.05, true), low].concat(),
+            ];
+            for (way, texts) in ways.into_iter().enumerate() {
+                let got = compare(&Observation { texts, quality: 1.0 }, &Board::new(&listed, Some(0), &[]));
+                all += 1;
+                let Shows::One(one) = got.shows else { continue };
+                named += 1;
+                let is_one =
+                    |d: &usize| two.iter().any(|t| t.line == listed[*d].line && stop_name(t) == stop_name(&listed[*d]));
+                if got.sure >= 0.35 && !one.departures.iter().any(is_one) {
+                    let d = &listed[one.departures[0]];
+                    wrong.push(format!("{way}: {a} | {b} as {} {} {:.2}", d.line, d.destination, got.sure));
+                }
+            }
+        }
+    }
+    wrong.sort();
+    wrong.dedup();
+    println!("two displays: {named} of {all} named, wrong {}: {wrong:#?}", wrong.len());
+    assert!(named * 4 >= all && wrong.is_empty());
+}
+
+fn stop_name(d: &Departure) -> &str {
+    d.destination.rsplit(',').next().unwrap().trim()
+}
+
+/// Every line and destination that leaves from a stop, once.
+fn listed(data: &Data, stop: &str) -> Vec<Departure> {
+    let mut out: Vec<Departure> = Vec::new();
+    for s in data.services(stop) {
+        for (line, to) in s.lines.iter().flat_map(|l| s.destinations.iter().map(move |d| (l, d))) {
+            if !out.iter().any(|d| d.line == *line && d.destination == *to) {
+                out.push(Departure { line: line.clone(), destination: to.clone(), vias: vec![] });
+            }
+        }
+    }
+    out
+}
+
 #[test]
 fn every_destination() {
     let data = Data::load();
     let (mut all, mut right, mut wrong) = (0, 0, [Vec::new(), Vec::new()]);
     for stop in data.stops.iter().step_by(100) {
-        let mut listed: Vec<Departure> = Vec::new();
-        for s in data.services(&stop.id) {
-            for (line, to) in s.lines.iter().flat_map(|l| s.destinations.iter().map(move |d| (l, d))) {
-                if !listed.iter().any(|d| d.line == *line && d.destination == *to) {
-                    listed.push(Departure { line: line.clone(), destination: to.clone(), vias: vec![] });
-                }
-            }
-        }
+        let listed = listed(&data, &stop.id);
         for (i, shown) in listed.iter().enumerate() {
             let name = shown.destination.rsplit(',').next().unwrap().trim();
             let own = format!("{} {name}", shown.line.to_uppercase());

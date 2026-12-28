@@ -115,6 +115,7 @@ fn signs() {
             Stop { edges: vec!["2B".into(), "2C".into()], ..stop("Aarau, Binzenhof", 17.0) },
         ],
         "west" => vec![stop("Interlaken West", 10.0)],
+        "west-2" => vec![stop("Ostermundigen Bahnhof West", 10.0)],
         "canton" => vec![stop("Roche VD", 10.0)],
         "wankdorf" => vec![stop("Bern, Wankdorf", 10.0), stop("Bern, Wankdorf Center", 40.0)],
         _ => vec![zytglogge.clone()],

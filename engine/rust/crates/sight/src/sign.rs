@@ -1,7 +1,7 @@
 //! Which stop a sign names, and which of its edges (bays, platforms) it stands at. The stops nearby come first; a stop
 //! elsewhere is only looked for where the position is unknown, or where the sign says something bigger than a nearby name.
 
-use crate::text::{alike, alike_above, is_route, line_key, says_much, side, words, Print};
+use crate::text::{alike, alike_above, is_route, line_key, says_much, side, side_read, words, Print};
 use crate::{rows, Area, Seen};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -276,7 +276,9 @@ impl Page {
         let (mut best, mut by) = (at_least, None);
         for run in self.runs.iter().filter(|r| r.to - r.from <= count + 1) {
             let (a, b) = (run.text.len() as f64, name.len() as f64);
-            let other_side = side.is_some() && run.side.is_some() && side != run.side;
+            // (also where the run leaves the "Ost" behind it out)
+            let next = self.rows[run.row].get(run.to).and_then(|w| crate::text::side(std::slice::from_ref(&w.text)));
+            let other_side = side.is_some() && run.side.or(next).is_some_and(|s| side != Some(s));
             if other_side || a < b * 0.6 || a > b * 1.4 || a.min(b) / a.max(b) <= best {
                 continue;
             }
@@ -371,7 +373,7 @@ fn runs(rows: &[Vec<Word>]) -> Vec<Run> {
             let (mut text, mut own_side) = (String::new(), None);
             for to in from + 1..=words.len().min(from + 9) {
                 text.push_str(&words[to - 1].text);
-                own_side = own_side.or(side(std::slice::from_ref(&words[to - 1].text)));
+                own_side = side_read(std::slice::from_ref(&words[to - 1].text)).or(own_side);
                 if text.len() > 64 {
                     break;
                 }

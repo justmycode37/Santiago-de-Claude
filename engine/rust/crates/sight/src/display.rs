@@ -1,7 +1,7 @@
 //! Which departure a vehicle's display shows. The text is only compared with what can really leave here, and a departure is
 //! named only when it explains the text clearly better than every other one.
 
-use crate::text::{alike, alike_above, is_route, line_key, says_much, side, words, Print};
+use crate::text::{alike, alike_above, is_route, line_key, says_much, side, side_read, words, Print};
 use crate::{rows, Area, Seen};
 use std::cmp::Ordering;
 use std::collections::hash_map::Entry;
@@ -161,7 +161,7 @@ fn forms(name: &str) -> Vec<Form> {
 fn same_place(a: &[Form], b: &[Form]) -> bool {
     let full = |f: &&Form| f.weight >= 1.0;
     // ("Bern, Markt" is not "Thun, Markt")
-    let is_town = |a: &str, b: &str| a.contains(b) || b.contains(a) || alike(a, b, Print::Lamps) >= 0.9;
+    let is_town = |a: &str, b: &str| a.is_empty() || b.is_empty() || alike(a, b, Print::Lamps) >= 0.9;
     if let (Some(x), Some(y)) = (a.first(), b.first()) {
         if !is_town(&x.town, &y.town) {
             return false;
@@ -318,6 +318,8 @@ struct Row {
     /// Another word stands close before it, or behind it, in a piece of its own.
     follows: bool,
     goes_on: bool,
+    /// Its pieces stand close together.
+    is_close: bool,
     /// Smaller text says less.
     weight: f64,
     score: f64,
@@ -345,21 +347,31 @@ fn numbers(texts: &[&Seen], is_line: &impl Fn(&str) -> bool, mut text: impl FnMu
     out
 }
 
-/// Could be of a name.
+/// Could be of a name, if only "Au".
 fn is_named(word: &str) -> bool {
-    word.len() >= 3 && !IGNORED.contains(&word)
+    word.len() >= 2 && ![&IGNORED[..], &KINDS, &VIA].iter().any(|not| not.contains(&word))
 }
 
-/// Whether `next` goes on with the name in `own`: closer than three of its letters, and not the same read twice.
+/// How far `next` stands behind `own`, in letters.
+fn gap(own: &Seen, next: &Seen) -> f64 {
+    (next.at.x - own.at.right()) * own.text.chars().count().max(1) as f64 / own.at.w
+}
+/// Words nearer to each other than so many letters are one name.
+const NEAR: f64 = 3.0;
+
+/// Whether `next` goes on with the name in `own`, and is not the same read twice.
 fn goes_on(own: &Seen, next: &Seen) -> bool {
-    let letter = own.at.w / own.text.chars().count().max(1) as f64;
-    let (own_words, next_words) = (words(&own.text), words(&next.text));
-    let is_new = |w: &&String| own_words.iter().all(|o| alike(o, w, Print::Lamps) < 0.6);
-    let named = |all: &[String]| all.iter().any(|w| is_named(w) && !is_route(w));
-    (-letter..3.0 * letter).contains(&(next.at.x - own.at.right()))
-        && next_words.first().is_some_and(|w| !VIA.contains(&w.as_str()) && !is_route(w))
-        && named(&own_words)
-        && next_words.iter().filter(is_new).any(|w| is_named(w))
+    // (a display may slope)
+    let is_beside = (own.at.mid().1 - next.at.mid().1).abs() <= 0.6 * own.at.h.max(next.at.h);
+    if !is_beside || !(-1.0..NEAR).contains(&gap(own, next)) {
+        return false;
+    }
+    let (own, next) = (words(&own.text), words(&next.text));
+    let is_long = |w: &&String| w.len() >= 3 && is_named(w) && !is_route(w);
+    let is_new = |w: &String| own.iter().all(|o| alike(o, w, Print::Lamps) < 0.6);
+    next.first().is_some_and(|w| !VIA.contains(&w.as_str()) && !is_route(w))
+        && own.iter().any(|w| is_long(&w))
+        && next.iter().filter(is_long).any(is_new)
 }
 
 /// Stands for the number where several names and numbers are mixed up: that of no line.
@@ -395,11 +407,12 @@ fn display_rows(texts: &[&Seen], is_line: &impl Fn(&str) -> bool) -> (Vec<Row>, 
         displays(&row, &mut groups);
         split.resize(groups.len(), groups.len() > from + 1);
     }
+    let every = texts;
     for (group, texts) in groups.iter().enumerate() {
         // (beside another display with its number, three digits are a line's too)
         let mut own = numbers(texts, &|r| split[group] || is_line(r), |_, _| {});
         let mut names = Vec::new();
-        let every = numbers(texts, &|_| true, |w, count| {
+        let all = numbers(texts, &|_| true, |w, count| {
             if is_named(w) && names.last() != Some(&count) {
                 names.push(count);
             }
@@ -410,7 +423,7 @@ fn display_rows(texts: &[&Seen], is_line: &impl Fn(&str) -> bool) -> (Vec<Row>, 
         }
         // ("9 Rüti 101 Wabern" in one piece: which number goes with which name?)
         let differ = |all: &[String]| all.iter().any(|n| *n != all[0]);
-        let is_mixed = has_name && (names.len() > 1 && differ(&every) || differ(&own));
+        let is_mixed = has_name && (names.len() > 1 && differ(&all) || differ(&own));
         if is_mixed {
             own = vec![NO_LINE.into()];
         }
@@ -418,9 +431,9 @@ fn display_rows(texts: &[&Seen], is_line: &impl Fn(&str) -> bool) -> (Vec<Row>, 
         let whole = (texts.len() > 1).then_some(&texts[..]);
         // (what follows "via" in a row, in the same piece or the next, is on the way)
         let mut via = false;
-        let near = |i: usize| {
-            (texts[..i].iter().any(|t| goes_on(t, texts[i])), texts[i + 1..].iter().any(|t| goes_on(texts[i], t)))
-        };
+        let near = |i: usize| (every.iter().any(|t| goes_on(t, texts[i])), every.iter().any(|t| goes_on(texts[i], t)));
+        let named: Vec<_> = texts.iter().filter(|t| words(&t.text).iter().any(|w| !is_route(w))).collect();
+        let is_close = named.windows(2).all(|t| gap(t[0], t[1]) < NEAR);
         let parts = texts.chunks(1).enumerate().map(|(i, part)| (part, near(i)));
         for (part, (follows, goes_on)) in whole.map(|w| (w, (false, false))).into_iter().chain(parts) {
             let all =
@@ -434,7 +447,16 @@ fn display_rows(texts: &[&Seen], is_line: &impl Fn(&str) -> bool) -> (Vec<Row>, 
             let score = part.iter().map(|t| t.score).fold(1.0, f64::min);
             for (words, via) in [(here, via), (on_the_way.get(1..).unwrap_or(&[]), true)] {
                 if !words.is_empty() && known.insert(format!("{group} {via} {}", words.join(" "))) {
-                    out.push(Row { words: words.to_vec(), group, via, follows, goes_on, weight, score });
+                    out.push(Row {
+                        words: words.to_vec(),
+                        group,
+                        via,
+                        follows,
+                        goes_on,
+                        is_close: part.len() == 1 || is_close,
+                        weight,
+                        score,
+                    });
                 }
             }
             via |= starts || (part.len() == 1 && at.is_some());
@@ -452,6 +474,7 @@ struct Run {
     words: String,
     group: usize,
     via: bool,
+    is_close: bool,
     weight: f64,
     score: f64,
 }
@@ -467,7 +490,7 @@ fn runs(rows: &[Row]) -> Vec<Run> {
                 if text.len() > 48 {
                     break;
                 }
-                let Row { group, via, score, .. } = *row;
+                let Row { group, via, is_close, score, .. } = *row;
                 // A word behind the name makes another place of it ("Kreuzlingen Hafen"), one before it seldom does: the 12 to
                 // Holligen shows "Inselspital-Holligen". But "gare" is only that of the place before it.
                 let more = |words: &[String]| words.iter().any(|w| w.len() >= 3);
@@ -475,8 +498,8 @@ fn runs(rows: &[Row]) -> Vec<Run> {
                 let behind = row.goes_on && to == row.words.len() || more(&row.words[to..]);
                 let is_part = behind || before && !part.iter().any(|w| says_much(w));
                 let weight = row.weight * if is_part { PART } else { 1.0 };
-                let run =
-                    Run { text: text.clone(), side: side(part), words: part.join(" "), group, via, weight, score };
+                let (side, words) = (side_read(part), part.join(" "));
+                let run = Run { text: text.clone(), side, words, group, via, is_close, weight, score };
                 match known.entry((text, group, via)) {
                     Entry::Occupied(at) => {
                         let old = &mut out[*at.get()];
@@ -558,7 +581,7 @@ impl<'a> Fit<'a> {
     fn says_more(&self, other: &Self) -> bool {
         let (Some(own), Some(its)) = (self.run, other.run) else { return false };
         let is_more = own.text.len() > its.text.len() && own.text.contains(&its.text);
-        self.destination >= 0.95 && self.number == other.number && own.group == its.group && is_more
+        self.destination >= 0.95 && self.number == other.number && own.group == its.group && own.is_close && is_more
     }
     fn sure(&self) -> f64 {
         self.destination * self.number.trust() * (0.6 + 0.4 * self.run.map_or(0.0, |r| r.score.clamp(0.0, 1.0)))
@@ -577,7 +600,7 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     }
     // (with one display to choose from, nothing else could prove a misreading wrong)
     let alone = board.alone;
-    let clear: Vec<&Seen> = seen.texts.iter().filter(|t| !alone || t.score >= 0.7).collect();
+    let clear: Vec<&Seen> = seen.texts.iter().filter(|t| t.is_usable() && (!alone || t.score >= 0.7)).collect();
     // (three digits that are no line here are the vehicle's own number, and few lines begin with 0)
     let is_line = |r: &str| {
         let other =
