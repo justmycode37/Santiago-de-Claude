@@ -120,7 +120,6 @@ nonisolated extension SharedJourney {
         static var gone: String {
             String(localized: "That journey isn’t offered any more. These are the journeys for the same trip.")
         }
-        static var notOffered: String { String(localized: "The shared connection is no longer offered.") }
         static var unreadable: String { String(localized: "This shared journey could not be read.") }
         static var noMeeting: String { String(localized: "You can’t catch their trains from here") }
         static var older: String {

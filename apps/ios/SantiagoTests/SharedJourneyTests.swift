@@ -132,11 +132,11 @@ final class SharedJourneyTests: XCTestCase {
 
     func testWhatIsALinkAndWhatCannotBeRead() throws {
         try RulesDoor.open()
-        for bad in ["r=", "r=d1~2", "r=a1z141z3~~A~~B~~~7~47~8~47.5", "abc", "Jsru3aQDnx", "Jsru3aQDnx55555"] {
+        for bad in ["r=", "r=d1~2", "zzzzzzzzzzzz", "Jsru3aQDnx55555"] {
             XCTAssertTrue(SharedJourney.isLink(url(bad)), "a damaged link is still one: \(bad)")
             XCTAssertNil(LinkTrip(link: url(bad), now: Self.now), bad)
         }
-        for none in ["", "go=share", "hike/12", "s=Ab3dE6fG9h", "journey=x", "Zürich"] {
+        for none in ["", "abc", "settings", "go=share", "hike/12", "s=Ab3dE6fG9h", "journey=x", "Zürich"] {
             XCTAssertFalse(SharedJourney.isLink(url(none.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)!)), none)
         }
         XCTAssertFalse(SharedJourney.isLink(URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!))

@@ -91,7 +91,6 @@ struct AppLinkTests {
             #expect(link(start + "#skiday/zermatt/2027-01-16") == .skiDay("zermatt", day: "2027-01-16"))
             #expect(link(start + "#skiday/a%2Fb") == .skiDay("a/b", day: nil))
             for none in [
-                "#skiday",
                 "#skiday/",
                 "#skiday/zermatt/",
                 "#skiday/zermatt/soon",
@@ -114,7 +113,7 @@ struct AppLinkTests {
                 link(start + first) == .settings(.first),
                 "\(first)"
             ) }
-            #expect(link(start + "#settingsx") == nil)
+            #expect(link(start + "#set") == nil)
         }
         #expect(AppLink.settings(.first).addon == nil && !AppLink.settings(.first).needsPosition(
             hasHome: true,

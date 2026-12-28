@@ -223,11 +223,10 @@ nonisolated struct SharedJourney: Hashable, Sendable {
 
     static let webApp = "https://justmycode37.github.io/Santiago-de-Claude/"
 
-    /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): letters and digits only, or a link of
-    /// before December 2026.
+    /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): six letters and digits or more, or a link
+    /// of before December 2026 (`isLink` of apps/web/src/shared-journey.ts).
     static func isLink(_ url: URL) -> Bool {
-        guard let f = url.fragment(percentEncoded: true), !f.isEmpty else { return false }
-        return f.hasPrefix("r=") || f.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        url.fragment(percentEncoded: true)?.wholeMatch(of: #/r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
     }
 
     /// The link, which says all of it; nil where one cannot say it (a place outside of the area).

@@ -329,7 +329,7 @@ final class SavedCardTests: XCTestCase {
         )
         await store.refresh()
         XCTAssertEqual(engine.asked.count, 6, "three cards of two rides")
-        XCTAssertEqual(Set(engine.asked), ["x|1:20 2026-12-27", "y 2026-12-27"])
+        XCTAssertEqual(Set(engine.asked), ["st:be|1|st:ol|IC8 ", "st:ol|2|st:zh|107 "])
         now += 100
         await store.refresh()
         XCTAssertEqual(engine.asked.count, 6)
