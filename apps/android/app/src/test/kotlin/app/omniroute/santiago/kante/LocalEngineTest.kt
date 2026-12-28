@@ -416,6 +416,7 @@ class LocalEngineTest {
         // Neither: a refusal says more than that nobody is there, also when the server is known to be away.
         w.workMs = 0
         w.replies = mapOf("Reach" to Answer.Refused(5, "no"))
+        sides.wake()
         repeat(2) { assertEquals(5, refusal { server.answered(sides, "Reach") }.code) }
     }
 
@@ -440,6 +441,9 @@ class LocalEngineTest {
         val server = Server()
         server.ms = 60_000
         assertEquals("Search  live", server.answered(sides, "Search", isServers = true))
+        // A search has no delays to lack.
+        w.hasLive = false
+        assertEquals("Search ", server.answered(sides, "Search", isServers = true))
         assertFalse(sides.isAlone)
     }
 
@@ -533,8 +537,11 @@ class LocalEngineTest {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
         w.workMs = 5_000
+        val server = Server()
+        server.ms = 200
         val start = System.nanoTime()
-        assertEquals("server", Server().answered(sides, "Reverse"))
+        assertEquals("server", server.answered(sides, "Reverse"))
+        assertEquals(listOf("Reverse"), w.asked)
         assertTrue(System.nanoTime() - start < 4_000_000_000)
         w.workMs = 0
     }

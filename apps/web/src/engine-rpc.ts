@@ -222,7 +222,7 @@ function withLocal(
       if (offTill && performance.now() > offTill) begin();
       const there = async (stop?: AbortSignal) => {
         const a = await server.unary(method, stop, timeoutMs, header, input, context);
-        [downAt, alone] = [-Infinity, false];
+        downAt = -Infinity;
         return a;
       };
       const answer = (message: Uint8Array) => ({
@@ -238,7 +238,7 @@ function withLocal(
           timer = setTimeout(() => ready && meta && late.stop(), LATE_META_MS);
         try {
           const a = await there(late.signal);
-          [meta, metaKept, metaAt] = [toBinary(method.output, a.message), false, performance.now()];
+          [meta, metaKept, metaAt, alone] = [toBinary(method.output, a.message), false, performance.now(), false];
           if (worker) tell({ type: 'meta', meta });
           return a;
         } catch (e) {
@@ -272,11 +272,19 @@ function withLocal(
             refusal: unknown;
           const askServer = () => {
             isAsked = true;
-            there(enough.signal).then(ok, (e) => {
-              failure = e;
-              if (gone(e) && !enough.signal.aborted) downAt = performance.now();
-              look();
-            });
+            there(enough.signal).then(
+              (a) => {
+                if (enough.signal.aborted) return look();
+                alone = false;
+                enough.stop();
+                ok(a);
+              },
+              (e) => {
+                failure = e;
+                if (gone(e) && !enough.signal.aborted) downAt = performance.now();
+                look();
+              },
+            );
           };
           /** `isAlone`: without live data by the timetable. */
           const askBrowser = async (isAlone: boolean) => {
@@ -292,11 +300,12 @@ function withLocal(
             }
             hasSaidAll ||= isAlone || !!a.done || !!a.code || !!a.elsewhere;
             if (a.code) refusal = new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
-            if (!said) return look();
+            if (!said || enough.signal.aborted) return look();
             const was = alone;
             // (a search has no delays: a server that is only slow with it is there)
             alone = !a.live && (method.name !== 'Search' || isDown());
             if (alone && !was) onAlone();
+            enough.stop();
             ok(said);
           };
           /** After something has happened that is no answer. */

@@ -57,6 +57,7 @@ nonisolated final class EngineSides: Sendable {
             isThere()
             return (answer, false)
         }
+        try Task.checkCancellation()
         // (a trip through several places takes long)
         if method == "Plan", vias > 0 { late = vias == 1 ? 12 : 22 }
         if !local.isReady { Task { await local.again() } }
@@ -97,8 +98,8 @@ nonisolated final class EngineSides: Sendable {
                 hasSaidAll = hasSaidAll || isAll
                 refusal = why ?? refusal
             case .notThere(let why):
-                if why is CancellationError { throw why }
-                failure = why
+                // (that nobody waits any more has ended this already)
+                failure = why is CancellationError ? KanteError(reason: .down) : why
                 if !Self.saysNo(why) { isAway() }
             case .late: isLate = true
             }
@@ -147,7 +148,7 @@ nonisolated final class EngineSides: Sendable {
     }
 
     private static func saysNo(_ e: any Error) -> Bool {
-        (e as? KanteError)?.reason != .down
+        (e as? KanteError).map { $0.reason != .down } ?? false
     }
     private func isThere() {
         state.withLock { $0.downAt = -.infinity }

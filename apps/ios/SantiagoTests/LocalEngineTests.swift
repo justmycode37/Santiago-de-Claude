@@ -349,6 +349,7 @@ struct LocalEngineTests {
         }
         // Neither: a refusal says more than that nobody is there, also when the server is known to be away.
         w.change { ($0.replies, $0.workS) = (["Reach": .refused(KanteError.notFound, "no")], 0) }
+        sides.wake()
         for _ in 1 ... 2 {
             let no = await #expect(throws: KanteError.self) { try await Self.says(sides, "Reach", server) }
             #expect(no?.reason == .refused && no?.code == KanteError.notFound)
@@ -370,6 +371,9 @@ struct LocalEngineTests {
         let start = ContinuousClock.now
         #expect(try await Self.says(sides, "Search", isServers: true, server) == "Search  live")
         #expect(ContinuousClock.now - start < .seconds(1.4)) // (as long as the list of results waits)
+        // A search has no delays to lack.
+        w.change { $0.hasLive = false }
+        #expect(try await Self.says(sides, "Search", isServers: true, server) == "Search ")
         #expect(!sides.isAlone)
     }
 

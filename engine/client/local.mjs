@@ -39,7 +39,7 @@ export async function open(files, wasm, live, now = 0) {
     if (kind === 'open') isOpen();
     else if (kind === 'closed') failed(new Error('not open'));
     else if (kind === 'log') console.log(text);
-    else if (waiting.has(id) && kind !== 'began') {
+    else if (waiting.has(id)) {
       waiting.get(id)(
         kind === 'done' ? { done: data } : kind === 'refused' ? { code, message: text } : { [kind]: true },
       );

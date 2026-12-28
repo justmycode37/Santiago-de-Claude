@@ -134,6 +134,21 @@ await testAsync('both are asked at once, and the first answer counts', () =>
     assert(!local.alone() && !st.alone, 'the browser: with delays');
   }),
 );
+await testAsync('of two answers in the same moment one counts, also for what is said of it', async () => {
+  const { st, client, local } = both((m) => ({ ...done(m), live: false }));
+  st.server = 'gone';
+  await client.departures(AT);
+  eq(st.alone, 1);
+  local.online();
+  st.server = 'up';
+  for (let i = 0; i < 5; i++) {
+    // (its answer comes as soon as the server's)
+    await client.departures(AT);
+    st.alone = 0;
+    await tick(1);
+    eq(st.alone, 0);
+  }
+});
 await testAsync('that one has no answer or says no is not the end while the other may have one', () =>
   stillTime(async (pass) => {
     let id = 0;
@@ -302,12 +317,13 @@ await testAsync(
 );
 await testAsync('a server that hangs is not waited for', () =>
   stillTime(async (pass) => {
-    const { st, client, took } = both(done);
+    const { st, client, took, local } = both((m) => ({ ...done(m), live: false }));
     st.server = 'hangs';
     const p = client.search({ q: 'Bern' });
     await pass(1900);
     await p;
     deepEq(took(), ['Search', 'Search alone']);
+    assert(!local.alone() && !st.alone, 'a search has no delays to lack');
   }),
 );
 await testAsync('a trip through other places is given its time, and what only the server does is not cut short', () =>
