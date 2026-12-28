@@ -19,7 +19,7 @@ The same text and the same truth for all three. The iPhone's rules are a copy of
 | 836 more, never used for choosing the rules | 204 / 8 | 200 / 8 | 205 / 8 |
 
 What these pictures cannot show: they were all taken beside the stop, and the displays are all German. The rules for a missing position, for signs of other places and for
-other languages rest on written cases (`shared/ar-cases`) and on the same photos with the position taken away or moved 30 km: without one, 60 are named and none wrong.
+other languages rest on written cases (`shared/ar-cases`) and on the same photos with the position taken away or moved 30 km: without one, 59 are named and none wrong.
 A wrong departure in Bern is nearly always a second vehicle in the same picture. The shared matching also says once "not the wanted one" about such a vehicle; that was not counted
 for the apps. The departures of these pictures have no stops on the way, so the rules for "via" rest on written cases too.
 
@@ -37,12 +37,13 @@ country's stops takes about 50 ms once.
 | **Is the name large enough?** | larger than most text | or nearly the largest | Either is enough |
 | **ß, "Bhf", "HB"** on signs | left as they are | written out | Written out, as for displays |
 | **A sign with a bay** ("Kante B", "Quai A") | letters only after "Kante", A to H; the first of two counts | after any such word; two of them say nothing | Android's, and also above the name, as in Geneva. A list ("A und B", "31/32") says nothing |
+| **"Gleis 7B"** where the posts say 7A or 7A-D | platform 7, whatever the letter | only the same label | 7B can be 7A-D, but not 7A |
 | **The bay from a destination** on the sign | some wrong letters allowed; most votes win | exact; any contradiction says nothing | Some wrong letters allowed, but a contradiction says nothing, and the stop's own name is no destination (a train may end here) |
 | **A sign of another place** than the position says | from 1500 m | from 500 m, but only for a name that stands alone | 1500 m, and only for a name that stands alone in the picture. Else signs that list destinations raise a false alarm |
-| **No position** | the best name if it leads clearly | only a nearly exact one, marked as uncertain | The best name if it leads clearly; sure of it only if nearly exact, alone, and no other place has it ("Kehlhof" and "Stäfa, Kehlhof"). The others are given too |
-| **"Out of service"** | in German and English; "Depot" and "Garage" anywhere in the text | also French and Italian; those two only alone | Android's. The website takes the advert "Garage Wenger AG" on a tram for it. And where "Winterthur, Depot" leaves, "Depot" is a destination |
+| **No position** | the best name if it leads clearly | only a nearly exact one; sure of it only if exact and the only one | The best name if it leads clearly; sure of it only if nearly exact, alone, and no other place has it ("Kehlhof" and "Stäfa, Kehlhof"). The others are given too |
+| **"Out of service"** | in German and English; "Depot" and "Garage" anywhere in the text | also French and Italian; "Depot", "Garage", "Dienstfahrt" and "Extrafahrt" only alone | Android's. The website takes the advert "Garage Wenger AG" on a tram for it. Where "Winterthur, Depot" leaves, "Depot" is a destination, and "9 Depot" is a tram that still takes people |
 | **"9 via Bern"** | taken for the 9 to Bern | the way counts less, but still just enough | Not enough on its own |
-| **A stop on the way** of the wanted departure stands on the display | taken for the wanted ride | not compared | It counts only behind "via". "10 Zytglogge" is a 10 that ends there, and whoever rides on would be told to get on |
+| **A stop on the way** of the wanted departure stands on the display | taken for the wanted ride | not compared | It counts only behind "via". "10 Zytglogge" is a 10 that ends there: taken for the wanted ride, it would send people onto the wrong tram |
 | **Two displays in one vehicle's box** ("9 Rüti" above "10 Wabern") | nothing, if both are read whole | the 9 may go with Wabern | A number goes with the destination in its own row |
 | **"S 7"** written apart | the 7 | the 7 | The S7 |
 | **Only one departure** to compare with | unsure text left out (below 0.7) | all text from 0.3 | Left out: nothing else could prove a misreading wrong |
@@ -67,7 +68,8 @@ read, as in all three apps. Of the 44 photos not named, most were read too badly
 - **Only one vehicle can be the wanted one.** If two in a picture seem to be, neither is (Android). The match looks at one vehicle at a time.
 - **"Get on" needs more than the display.** Android also asks that the list of departures is complete and fresh, and that every departure with this display stops here and where one gets off.
   `departures` in the answer names all of them, so this can be checked.
-- **How the answer moves from picture to picture**: two pictures that contradict each other, and how long one counts.
+- **How the answer moves from picture to picture**: two pictures that contradict each other, when a new text takes back an old "get on"
+  (`credibleContradiction` on the website), and how long a picture counts.
 
 The next step, following a vehicle, will take these over.
 

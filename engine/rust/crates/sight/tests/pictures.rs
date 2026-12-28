@@ -2,7 +2,8 @@
 
 mod common;
 use common::*;
-use kante_sight::display::{compare, observe, Board, Departure, Shows, Vehicle};
+use kante_sight::display::{compare, observe, Board, Departure, One, Shows, Vehicle};
+use kante_sight::text::words;
 use kante_sight::{Area, Seen};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -15,7 +16,8 @@ struct Count {
     closed: usize,
 }
 
-fn count(set: &str) -> Count {
+/// `other`: one waits for another ride than the one that comes.
+fn count(set: &str, other: bool) -> Count {
     let file = |name: &str| json(&format!("tools/display-bench/{set}/bern-{name}.json"));
     let (board, ocr, events, labels) = (file("board"), file("video-ocr"), file("video-events"), file("video-labels"));
     let departure = |c: &Value| Departure {
@@ -33,7 +35,11 @@ fn count(set: &str) -> Count {
         // (the ride one waits for is the one that comes, or some other where the vehicle is none of the board's)
         let mut all = if is_none { vec![] } else { vec![real.clone()] };
         all.extend(listed.iter().cloned());
-        let ready = Board::new(&all, Some(0), &[]);
+        let is_real =
+            |d: &Departure| d.line == real.line && words(&d.destination).last() == words(&real.destination).last();
+        let wanted = if other { all.iter().position(|d| !is_real(d)).unwrap() } else { 0 };
+        let ready = Board::new(&all, Some(wanted), &[]);
+        let is_right = |one: &One| !is_none && one.departures.iter().any(|&d| is_real(&all[d]));
         let event = list(&events["events"]).iter().find(|e| e["id"] == label["event"]).unwrap();
         for image in list(&event["frames"]) {
             let Some(frame) = frames.get(str(image)) else { continue };
@@ -56,9 +62,9 @@ fn count(set: &str) -> Count {
             let got = compare(&observe(&texts, vehicle, &others), &ready);
             match got.shows {
                 Shows::OutOfService => out.closed += 1,
-                Shows::One(one) if got.sure >= 0.35 && one.wanted && !is_none => out.right += 1,
+                Shows::One(one) if got.sure >= 0.35 && is_right(&one) => out.right += 1,
                 // (it is the wanted one)
-                Shows::NotWanted(kinds) if !is_none => {
+                Shows::NotWanted(kinds) if !is_none && !other => {
                     out.wrong += 1;
                     println!("{set} {} {}: not wanted {kinds:?}", real.line, real.destination);
                 }
@@ -70,7 +76,7 @@ fn count(set: &str) -> Count {
             }
         }
     }
-    println!("{set}: {out:?}");
+    println!("{set}, another ride wanted: {other}: {out:?}");
     out
 }
 
@@ -79,7 +85,9 @@ fn count(set: &str) -> Count {
 #[test]
 fn as_good_as_the_website() {
     for (set, right, wrong) in [("data", 318, 2), ("data-holdout", 205, 9)] {
-        let got = count(set);
-        assert!(got.right >= right && got.wrong <= wrong && got.closed == 0, "{set}: {got:?}");
+        for other in [false, true] {
+            let got = count(set, other);
+            assert!(got.right >= right && got.wrong <= wrong && got.closed == 0, "{set}: {got:?}");
+        }
     }
 }

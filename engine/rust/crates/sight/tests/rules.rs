@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use kante_sight::display::{compare, observe, Board, Departure, Shows, Vehicle};
-use kante_sight::sign::{read, By, Country, Here, Nearby, Service, Stop};
+use kante_sight::sign::{reach, read, By, Country, Here, Nearby, Service, Stop};
 use kante_sight::{Area, Seen};
 use serde_json::{json, Value};
 
@@ -95,6 +95,7 @@ fn signs() {
             ..stop("Wolhusen", 10.0)
         }],
         "short" => vec![stop("Bern, Rubin", 10.0)],
+        "platforms" => vec![Stop { edges: vec!["1A".into(), "3".into(), "2A-D".into()], ..stop("Bern, Rubin", 10.0) }],
         "canton" => vec![stop("Roche VD", 10.0)],
         "wankdorf" => vec![stop("Bern, Wankdorf", 10.0), stop("Bern, Wankdorf Center", 40.0)],
         _ => vec![zytglogge.clone()],
@@ -160,7 +161,8 @@ fn odd_input() {
                 assert!(got.plate.is_none_or(|p| p.x.is_finite() && p.w.is_finite() && p.h.is_finite()), "{got:?}");
             }
             let vehicle = Vehicle { at: Area { h: aspect, ..usual }, score: aspect };
-            compare(&observe(texts, vehicle, &[]), &board);
+            let got = compare(&observe(texts, vehicle, &[]), &board);
+            assert!(got.sure.is_finite() && reach(aspect).is_finite());
         }
     }
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());

@@ -26,7 +26,11 @@ pub struct Service {
 
 /// How far away a stop can be while one looks at its sign, by how exact the position is (both in metres).
 pub fn reach(accuracy: f64) -> f64 {
-    (3.0 * accuracy + 60.0).clamp(150.0, 600.0)
+    if accuracy.is_finite() {
+        (3.0 * accuracy + 60.0).clamp(150.0, 600.0)
+    } else {
+        600.0
+    }
 }
 
 /// Words that many stops share: on their own they name none.
@@ -99,7 +103,7 @@ fn names(name: &str, here: bool) -> Vec<Name> {
 struct Known {
     names: Vec<Name>,
     distance: f64,
-    edges: Vec<String>,
+    edges: Vec<Post>,
     lines: HashSet<String>,
     /// The words of each destination that leaves from one edge only.
     destinations: Vec<(Vec<String>, usize)>,
@@ -133,7 +137,7 @@ impl Known {
         Self {
             names: names(&stop.name, stop.distance <= 80.0),
             distance: stop.distance,
-            edges: stop.edges.iter().map(|e| edge_key(e)).collect(),
+            edges: stop.edges.iter().map(|e| Post::new(e)).collect(),
             lines,
             destinations: edges.into_iter().filter_map(one).collect(),
         }
@@ -253,6 +257,10 @@ struct Word {
     score: f64,
 }
 
+fn is_name(text: &str) -> bool {
+    text.bytes().filter(u8::is_ascii_lowercase).count() >= 3
+}
+
 /// The text of one picture, in heights of the picture.
 struct Page {
     rows: Vec<Vec<Word>>,
@@ -302,7 +310,7 @@ impl Page {
             }
         }
         let pieces: Vec<(String, Area)> = texts.iter().map(|t| (words(&t.text).concat(), t.at)).collect();
-        let is_name = |t: &str| t.bytes().filter(u8::is_ascii_lowercase).count() >= 3;
+
         let mut heights: Vec<f64> = out.iter().flatten().filter(|w| is_name(&w.text)).map(|w| w.at.h).collect();
         heights.sort_by(f64::total_cmp);
         let at = |i: usize| heights.get(i).copied().unwrap_or(0.0);
@@ -322,8 +330,10 @@ impl Page {
     fn is_title(&self, name: &Hit) -> bool {
         // ("3,3 DELÉMONT" and "Oberegg - Heiden" say where to go; so does a line's number twice as large as the name)
         let stands_alone = self.pieces.iter().any(|(t, _)| *t == name.name);
-        let is_other = |(t, at): &(String, Area)| *t != name.name && t.len() >= 4 && at.h >= 0.85 * name.at.h;
-        let is_number = |w: &Word| w.at.h >= 2.0 * name.at.h && w.text.bytes().all(|b| b.is_ascii_digit());
+        // (three letters in the name's size are mostly who runs it: "tpg", "SBB")
+        let as_large = |t: &str| if t.len() > 3 { 0.85 } else { 1.25 };
+        let is_other = |(t, at): &(String, Area)| *t != name.name && is_name(t) && at.h >= as_large(t) * name.at.h;
+        let is_number = |w: &Word| w.at.h >= 2.0 * name.at.h && is_route(&w.text);
         stands_alone && !self.pieces.iter().any(is_other) && !self.words().any(is_number)
     }
     /// Written large, as a sign writes its name.
@@ -471,6 +481,7 @@ fn read_here(
     let mut out = SignRead::default();
     let Some(first) = chosen else {
         out.elsewhere = country.and_then(|c| elsewhere(page, None, position, c));
+        out.plate = out.elsewhere.as_ref().map(|e| plate(&e.hit.at, page));
         if let Some(stop) = likely.and_then(|i| nearby.0.get(i)).filter(|_| out.elsewhere.is_none()) {
             let all: Vec<&Word> = page.words().collect();
             out.edge = by_destination(stop, &all, true);
@@ -488,6 +499,7 @@ fn read_here(
     out.others = hits.into_iter().map(|f| f.hit).collect();
     if out.elsewhere.is_some() {
         out.others.insert(0, hit);
+        out.plate = out.elsewhere.as_ref().map(|e| plate(&e.hit.at, page));
         return out;
     }
     let stop = &nearby.0[hit.stop];
@@ -498,7 +510,8 @@ fn read_here(
     let on_sign: Vec<&Word> = page.words().filter(|w| sign.contains(&w.at) && !is_name(w)).collect();
     out.edge = match label(page, &sign, &hit.at) {
         Label::None => by_destination(stop, &on_sign, false),
-        Label::One(key) => only(stop.edges.iter().enumerate().filter(|(_, e)| **e == key).map(|(i, _)| i))
+        Label::One(read) => only((0..stop.edges.len()).filter(|&i| stop.edges[i] == read))
+            .or_else(|| only((0..stop.edges.len()).filter(|&i| stop.edges[i].can_be(&read))))
             .map(|edge| Edge { edge, by: By::Label, maybe: false }),
         Label::Several => None,
     };
@@ -572,7 +585,7 @@ fn only<T>(mut all: impl Iterator<Item = T>) -> Option<T> {
 }
 
 /// The words before what stands on a post.
-const POST: [&str; 21] = [
+const POST: [&str; 20] = [
     "kante",
     "steig",
     "bussteig",
@@ -593,25 +606,34 @@ const POST: [&str; 21] = [
     "tracks",
     "perron",
     "bahnsteig",
-    "stand",
 ];
 
-/// "7A-D" is platform 7, "Gleis 3" platform 3, "a" bay A.
-fn edge_key(edge: &str) -> String {
-    let words: Vec<&str> = edge.split(|c: char| c.is_whitespace() || c == '.').collect();
-    let named = words.len() > 1 && POST.contains(&words[0].to_ascii_lowercase().as_str());
-    let own = words[usize::from(named)..].concat().to_ascii_uppercase();
-    let digits: String = own.chars().take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        own.chars().filter(char::is_ascii_alphanumeric).collect()
-    } else {
-        digits
+/// What stands on a post: "Gleis 3" is number 3, "a" only a letter, "7A-D" number 7 with its sectors.
+#[derive(Clone, Debug, PartialEq)]
+struct Post {
+    number: String,
+    letters: String,
+}
+
+impl Post {
+    fn new(edge: &str) -> Self {
+        let words: Vec<&str> = edge.split(|c: char| c.is_whitespace() || c == '.').collect();
+        let named = words.len() > 1 && POST.contains(&words[0].to_ascii_lowercase().as_str());
+        let own = words[usize::from(named)..].concat().to_ascii_uppercase();
+        let (number, letters) = own.split_at(own.bytes().take_while(u8::is_ascii_digit).count());
+        Self { number: number.into(), letters: letters.chars().filter(char::is_ascii_alphanumeric).collect() }
+    }
+    /// Whether the sign can mean this one: "7" and "7B" can be 7A-D, but 7B is not 7A.
+    fn can_be(&self, read: &Self) -> bool {
+        let several = self.letters.len() != 1;
+        let any_letter = !self.number.is_empty() && (read.letters.is_empty() || several);
+        self.number == read.number && (self.letters == read.letters || any_letter)
     }
 }
 
 enum Label {
     None,
-    One(String),
+    One(Post),
     Several,
 }
 
@@ -622,7 +644,7 @@ fn label(page: &Page, sign: &Area, name: &Area) -> Label {
         let beside = w.at.right() > name.x - 0.3 * name.w && w.at.x < name.right() + 0.6 * name.w;
         w.score >= 0.75 && (above && beside || sign.contains(&w.at))
     };
-    let mut found: Option<String> = None;
+    let mut found: Option<Post> = None;
     for row in &page.rows {
         let row: Vec<&Word> = row.iter().filter(belongs).collect();
         for (i, _) in row.iter().enumerate().filter(|(_, w)| POST.contains(&w.text.as_str())) {
@@ -637,16 +659,14 @@ fn label(page: &Page, sign: &Area, name: &Area) -> Label {
             let more = |w: &&&Word| {
                 let raw = w.raw.trim_matches(|c: char| !c.is_alphanumeric());
                 let is_letter = matches!(raw.as_bytes(), [b'A'..=b'Z']);
-                is_letter
-                    || w.text.bytes().all(|b| b.is_ascii_digit())
-                    || ["und", "et", "e", "and"].contains(&w.text.as_str())
+                is_letter || is_route(&w.text) || ["und", "et", "e", "and"].contains(&w.text.as_str())
             };
-            let is_list = raw.contains(['/', '-', '–', '+', '&']) || after.filter(more).is_some();
+            let is_list = next.raw.contains(['/', '-', '–', '+', '&']) || after.filter(more).is_some();
             if is_list && raw.starts_with(|c: char| c.is_ascii_digit() || c.is_ascii_uppercase()) {
                 return Label::Several;
             }
             if is_number || is_letter {
-                let key = edge_key(raw);
+                let key = Post::new(raw);
                 if found.as_ref().is_some_and(|f| *f != key) {
                     return Label::Several;
                 }

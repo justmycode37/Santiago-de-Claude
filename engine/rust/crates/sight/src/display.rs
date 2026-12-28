@@ -37,6 +37,8 @@ pub struct Board {
     shown: Vec<Shown>,
     /// The first of `shown` is the ride one wants.
     has_wanted: bool,
+    /// All departures have one and the same display.
+    alone: bool,
     /// The wanted ride's stops before one gets off.
     before: Vec<Vec<Form>>,
     /// "Winterthur, Depot": where such a word is a destination it does not say "out of service".
@@ -204,7 +206,8 @@ impl Board {
             }
         }
         let places = departures.iter().flat_map(|d| words(&d.destination)).filter(|w| ALONE.contains(&w.as_str()));
-        Self { shown, has_wanted, places: places.collect(), before: before.iter().map(|s| forms(s)).collect() }
+        let alone = shown.first().is_some_and(|one| shown.iter().all(|s| same_display(s, one)));
+        Self { shown, has_wanted, alone, places: places.collect(), before: before.iter().map(|s| forms(s)).collect() }
     }
 
     fn wanted(&self) -> Option<&Shown> {
@@ -247,6 +250,9 @@ pub fn observe(texts: &[Seen], vehicle: Vehicle, others: &[Area]) -> Observation
         if !at.holds(mid) || mid.1 >= at.y + at.h * 0.65 || others.iter().any(|o| o.holds(mid)) {
             continue;
         }
+        if own.len() == 24 {
+            break;
+        }
         // (two looks at one part of the picture read the same twice)
         match own.iter_mut().find(|o| o.text == t.text && o.at.alike(&t.at) > 0.5) {
             Some(o) if t.score > o.score => *o = t.clone(),
@@ -254,8 +260,7 @@ pub fn observe(texts: &[Seen], vehicle: Vehicle, others: &[Area]) -> Observation
             None => own.push(t.clone()),
         }
     }
-    own.truncate(24);
-    let share = |v: f64, full: f64| (v / full).clamp(0.0, 1.0);
+    let share = |v: f64, full: f64| if v > 0.0 { (v / full).min(1.0) } else { 0.0 };
     Observation { texts: own, quality: (0.7 + 0.3 * share(vehicle.score, 0.6)) * (0.8 + 0.2 * share(at.h, 0.3)) }
 }
 
@@ -275,14 +280,20 @@ const CLOSED: [&str; 8] = [
     "fuori servizio",
     "non salire",
 ];
-/// These say so only when nothing else stands beside them: "Garage Wenger AG" is an advert.
-const ALONE: [&str; 4] = ["dienstfahrt", "extrafahrt", "depot", "garage"];
+/// These say so only when no other word stands beside them: "Garage Wenger AG" is an advert.
+const ALONE: [&str; 4] = ["dienstfahrt", "extrafahrt", DEPOT[0], DEPOT[1]];
+/// And these not beside a line's number: "9 Depot" is a tram that still takes people there.
+const DEPOT: [&str; 2] = ["depot", "garage"];
 
 fn is_closed(texts: &[Seen], board: &Board) -> bool {
     rows(texts.iter().filter(|t| t.score >= 0.7), 0.35).iter().any(|row| {
         let all: Vec<String> = row.iter().flat_map(|t| words(&t.text)).collect();
         let text = all.join(" ");
-        CLOSED.iter().any(|c| text.contains(c)) || (ALONE.contains(&text.as_str()) && !board.places.contains(&text))
+        let (numbers, names): (Vec<_>, Vec<_>) = all.iter().map(String::as_str).partition(|w| is_route(w));
+        let names: Vec<&str> = names.into_iter().filter(|w| !IGNORED.contains(w)).collect();
+        let is_alone =
+            |w: &str| ALONE.contains(&w) && !board.places.contains(w) && (numbers.is_empty() || !DEPOT.contains(&w));
+        CLOSED.iter().any(|c| text.contains(c)) || matches!(names[..], [w] if is_alone(w))
     })
 }
 
@@ -455,7 +466,7 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
         return Reading::new(Shows::OutOfService, seen.quality);
     }
     // (with one display to choose from, nothing else could prove a misreading wrong)
-    let alone = board.shown.len() == 1;
+    let alone = board.alone;
     let clear: Vec<&Seen> = seen.texts.iter().filter(|t| !alone || t.score >= 0.7).collect();
     let (all, numbers) = display_rows(&clear);
     let routes: Vec<&str> = numbers.iter().flatten().map(String::as_str).collect();

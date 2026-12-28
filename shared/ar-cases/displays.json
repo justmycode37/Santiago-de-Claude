@@ -42,5 +42,10 @@
 {"why": "Two displays in one vehicle's box: the number of one does not go with the destination of the other", "texts": [["9 Rüti", 0.9, 0.1, 0.1, 0.4, 0.08], ["10 Wabern", 0.9, 0.1, 0.3, 0.4, 0.08]], "board": [["9", "Wabern, Tram-Endstation"], ["10", "Köniz, Schliern"]], "shows": "unlisted"},
 {"why": "A vehicle's own number beside the destination changes nothing", "texts": [["9", 0.9, 0.05, 0.1, 0.08, 0.2], ["Wabern 666", 0.9, 0.2, 0.16, 0.3, 0.06]], "board": "bern", "shows": "one", "is": [0]},
 {"why": "\"S 7\" is the S7, not the 7", "texts": [["S 7 Zürich HB", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["7", "Zürich HB"], ["S7", "Zürich HB"]], "shows": "one", "is": [1]},
-{"why": "Also in two pieces", "texts": [["S", 0.9, 0.1, 0.1, 0.03, 0.08], ["7", 0.9, 0.14, 0.1, 0.03, 0.08], ["Zürich HB", 0.9, 0.2, 0.1, 0.3, 0.08]], "board": [["7", "Zürich HB"], ["S7", "Zürich HB"]], "shows": "one", "is": [1]}
+{"why": "Also in two pieces", "texts": [["S", 0.9, 0.1, 0.1, 0.03, 0.08], ["7", 0.9, 0.14, 0.1, 0.03, 0.08], ["Zürich HB", 0.9, 0.2, 0.1, 0.3, 0.08]], "board": [["7", "Zürich HB"], ["S7", "Zürich HB"]], "shows": "one", "is": [1]},
+{"why": "A stop behind \"via\" in the middle of a row is no destination", "texts": [["9 Gurten via Bern", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["9", "Bern"], ["10", "Köniz, Schliern"]], "wanted": 0, "shows": "unclear"},
+{"why": "Nor does the wanted line end there", "texts": [["10 Rti via Zytglogge", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["10", "Ostermundigen, Rüti"], ["9", "Wabern, Tram-Endstation"]], "wanted": 0, "before": ["Bern, Zytglogge"], "shows": "one", "is": [0], "wanted_one": true},
+{"why": "Two departures with one display are only one to choose from", "texts": [["Wankdorf Bahnh", 0.35, 0.1, 0.1, 0.4, 0.08]], "board": [["9", "Bern, Wankdorf Bahnhof"], ["9", "Wankdorf Bhf"]], "shows": "nothing"},
+{"why": "Not in service, with a line's number beside it", "texts": [["9", 0.9, 0.1, 0.1, 0.05, 0.08], ["Dienstfahrt", 0.9, 0.2, 0.1, 0.3, 0.08]], "board": "bern", "shows": "out_of_service"},
+{"why": "A line that ends at the depot still runs", "texts": [["9 Depot", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": "bern", "shows": "unlisted"}
 ]

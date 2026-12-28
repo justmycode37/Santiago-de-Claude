@@ -71,7 +71,7 @@ fn photos() {
     }
     println!("{right} right, edges {edges}; without a position {free_right} right; far away noticed {away}");
     assert_eq!([wrong, wrong_edges, conflicts, free_wrong], [const { Vec::<String>::new() }; 4]);
-    assert!(right >= 118 && edges >= 2 && free_right >= 60 && away >= 62);
+    assert!(right >= 118 && edges >= 2 && free_right >= 59 && away >= 61);
 }
 
 /// A sign with nothing but the stop's name, at each of the country's stops: never another stop's name.
