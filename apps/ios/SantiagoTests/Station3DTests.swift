@@ -2,9 +2,13 @@
 import XCTest
 @testable import Santiago
 
-/// The station model, its router (checked against the web app's router on the same made-up station), the train
+/// The station model, its connection to the shared router, the train
 /// formation, the coach choice and the play-through's clock.
 final class Station3DTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let day = "2026-12-08"
     private static let model: Station3D.Model = {
         try! StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.utf8))
@@ -190,15 +194,7 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(StationRouter.platformKey("–"), "")
     }
 
-    func testRefSectors() {
-        XCTAssertEqual(StationRouter.refSectors("7A-D"), .range("A", "D"))
-        XCTAssertEqual(StationRouter.refSectors("7 B"), .list(["B"]))
-        XCTAssertEqual(StationRouter.refSectors("7BC"), .list(["B", "C"]))
-        XCTAssertNil(StationRouter.refSectors("7"))
-        XCTAssertNil(StationRouter.refSectors("K1"))
-    }
-
-    // MARK: - Routes (expected values from the web app's router on the same station)
+    // MARK: - Routes and localized instructions
 
     func testEntranceToPlatform() throws {
         let r = try route(entrance, p1)
@@ -256,15 +252,6 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(down.nodes, [18, 17, 20, 19, 14])
         XCTAssertEqual(down.steps[1].text, "Take the lift down to platform 1/2")
         XCTAssertFalse(down.steps.contains { $0.kind == .escalator })
-    }
-
-    func testNoEscalatorsTakesTheLift() throws {
-        var p = prefs
-        p.noEscalators = true
-        let r = try route(.node(14), .node(18), p)
-        XCTAssertFalse(r.steps.contains { $0.kind == .escalator })
-        XCTAssertTrue(r.steps.contains { $0.kind == .elevator })
-        XCTAssertTrue(r.relaxed.isEmpty)
     }
 
     func testStepFreeAndWheelchair() throws {

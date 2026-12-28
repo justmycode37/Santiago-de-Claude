@@ -16,6 +16,8 @@ import org.junit.Test
 
 /** First person, the play-through's clock, tapping a platform and following a position, on the made-up station. */
 class StationFirstPersonTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

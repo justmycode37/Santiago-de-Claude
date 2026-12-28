@@ -22,6 +22,8 @@ import org.junit.Test
  * PlanWalk give 194 m inside and 103 m to reach that path.
  */
 class BernAccessTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val station = coord(46.9488311, 7.4391285)
     private val join = coord(46.9488998, 7.4390196)
     private val platform =

@@ -7,9 +7,14 @@ import XCTest
 /// A journey's walks through a station with a 3D model: the model's way inside, the engine's street up to it (`routeStationWalk` and
 /// `timeWalk` of apps/web/src/app/routing.ts).
 final class StationWayTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// The made-up station as Bern: its square is 34 m south of the middle, platform 1 up some stairs.
     nonisolated static func madeUp(_ key: String) throws -> Station3D.Model {
-        try StationScriptPayload.decode(
+        try RulesDoor.open()
+        return try StationScriptPayload.decode(
             Station3D.Model.self,
             from: Data(Station3DFixture.script.replacingOccurrences(of: "0000001", with: "8507000").utf8)
         )

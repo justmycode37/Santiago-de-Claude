@@ -6,6 +6,10 @@ import XCTest
 /// The Swift port against the web app's own answers for real stations (apps/ios/scripts/station3d-parity.mts). The models are
 /// read from the checkout (`stations3d/`); STATION3D_PARITY names a larger set of answers.
 final class Station3DParityTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias SR = StationRouter
     private typealias JSON = [String: Any]
     nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()

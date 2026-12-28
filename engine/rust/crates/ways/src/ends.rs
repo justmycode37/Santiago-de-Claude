@@ -298,3 +298,14 @@ impl Station {
         out
     }
 }
+
+#[test]
+fn sector_ranges_lists_and_prefixes() {
+    for name in ["A", "B", "C", "D"] {
+        assert!(includes("A-D", name));
+    }
+    assert!(!includes("A-D", "E"));
+    assert!(includes("SEKTOR B", "B") && includes("BC", "C") && !includes("BC", "A"));
+    assert_eq!(key("7 B"), "7");
+    assert_eq!(key("K1"), "K1");
+}

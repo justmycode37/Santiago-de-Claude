@@ -330,6 +330,10 @@ nonisolated struct WalkSim: Sendable {
 }
 
 nonisolated struct StationProgressTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let day = StationRouter.Prefs(day: "2026-12-28")
 
     /// The ends of what leads down from (or up to) a platform's level, but for what the way from `a` to `b` takes: the nearest first.
