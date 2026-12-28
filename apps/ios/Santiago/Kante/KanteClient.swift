@@ -12,9 +12,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     #if DEBUG
         /// (`-santiago.engine.url https://…`: another one, such as one's own)
         static let defaultURL = UserDefaults.standard.string(forKey: "santiago.engine.url")
-            .flatMap(URL.init(string:)) ?? URL(string: "https://kante.omniroute.app")!
+            .flatMap(URL.init(string:)) ?? OwnServer.url
     #else
-        static let defaultURL = URL(string: "https://kante.omniroute.app")!
+        static let defaultURL = OwnServer.url
     #endif
     static let shared = KanteClient(local: LocalEngine.own(of: defaultURL))
 
