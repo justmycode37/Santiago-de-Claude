@@ -475,6 +475,19 @@ class LocalEngineTest {
     }
 
     @Test
+    fun theServerIsNotGivenUpForATimetableThatIsNotThere() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        w.isOff = true
+        w.wants = listOf("search/1")
+        val server = Server()
+        server.ms = 2_500
+        assertEquals("server", server.answered(sides, "Reverse"))
+        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertFalse(sides.isAlone)
+    }
+
+    @Test
     fun anAnswerThatCannotBeReadIsNone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
