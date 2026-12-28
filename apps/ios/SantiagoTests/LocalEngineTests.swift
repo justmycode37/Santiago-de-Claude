@@ -226,11 +226,11 @@ struct LocalEngineTests {
         w.change { $0.restS = 0.05 }
         let e = await w.opened()
         await e.prepare(Data())
-        await Self.until { w.now.asked.contains("Prepare") }
+        await Self.until { w.now.rested == 1 }
         w.change { ($0.hasLive, $0.t) = (false, $0.t + 100) }
         #expect(await e.ask("Plan", Data(), alone: false) == .noLive)
-        await Self.until { w.now.rested == 1 }
-        #expect(w.now.rested == 1)
+        await Self.until { w.now.rested == 2 }
+        #expect(w.now.rested == 2)
     }
 
     @Test func waitsUntilThereIsRoom() async {
@@ -319,7 +319,8 @@ struct LocalEngineTests {
         await Self.until { w.now.loaded.contains { $0.contains("ground") } }
         async let second = e.ask("Departures", Data(), alone: false)
         try? await Task.sleep(for: .milliseconds(30))
-        w.change { $0.t += 91 }
+        // (none to be had now, should the second one only get to asking for it here)
+        w.change { ($0.t, $0.hasLive) = ($0.t + 91, false) }
         _ = await first
         #expect(await second == .noLive)
     }
