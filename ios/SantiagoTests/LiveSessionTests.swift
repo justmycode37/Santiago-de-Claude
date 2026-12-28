@@ -579,7 +579,8 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             let map = showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn") { drawn(map.host)["0.0line"] != nil }
+            // (the ride's line waits for its tracks)
+            await until("its walk and its ride are drawn") { let on = drawn(map.host); return on["0.0line"] != nil && on["1.0line"] != nil }
             let before = drawn(map.host)
             for away in [10.0, 3600] {
                 map.host.wentBehind()
@@ -2261,7 +2262,7 @@ final class LiveSessionTests: XCTestCase {
         vehicles.show(line: nil)
     }
 
-    /// A train waits for the way over the points to its platform, a tram for nothing; and what was still being laid when another view or none is looked at is dropped.
+    /// A train waits for the way over the points to its platform, a bus for nothing; and what was still being laid when another view or none is looked at is dropped.
     func testATrainWaitsForItsTracks() async throws {
         func vehicle(_ id: String, _ mode: Kante_V1_Mode) -> Kante_V1_Vehicle {
             .with {
@@ -2271,15 +2272,15 @@ final class LiveSessionTests: XCTestCase {
         }
         defer { Wire.vehicles = nil }
         wire()
-        let p = Town.at(0, 0), trips: Set = ["tram|2026-12-08", "train|2026-12-08"]
+        let p = Town.at(0, 0), trips: Set = ["bus|2026-12-08", "train|2026-12-08"]
         func box(_ east: Double) -> LiveBox { LiveBox(south: p.latitude - 0.02, west: p.longitude + east - 0.02, north: p.latitude + 0.02, east: p.longitude + east + 0.02) }
         /// What is done while the train's way is looked for, and what is on the map after that.
         func shown(_ meanwhile: (LiveVehiclesStore) -> Void) async -> [String] {
-            Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram), vehicle("train", .rail)] }
+            Wire.vehicles = .with { $0.vehicles = [vehicle("bus", .bus), vehicle("train", .rail)] }
             let (opened, open) = AsyncStream.makeStream(of: Void.self)
             let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { for await _ in opened { break }; return nil })
             vehicles.watch(trips: trips, view: box(0))
-            await until("the tram is there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+            await until("the bus is there") { vehicles.vehicles.map(\.id) == ["bus|2026-12-08"] }
             meanwhile(vehicles)
             open.yield()
             for _ in 0..<30 where vehicles.vehicles.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
@@ -2290,8 +2291,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(both, trips.sorted())
         let none = await shown { $0.stop() }
         XCTAssertEqual(none, [])
-        let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("tram", .tram)] }; $0.watch(trips: trips, view: box(1)) }
-        XCTAssertEqual(other, ["tram|2026-12-08"])
+        let other = await shown { Wire.vehicles = .with { $0.vehicles = [vehicle("bus", .bus)] }; $0.watch(trips: trips, view: box(1)) }
+        XCTAssertEqual(other, ["bus|2026-12-08"])
     }
 
     /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.

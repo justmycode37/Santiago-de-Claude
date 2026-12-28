@@ -48,5 +48,6 @@ nonisolated struct MercatorRect: Sendable, Equatable {
     var height: Double { south - north }
     func holds(_ x: Double, _ y: Double) -> Bool { x >= west && x < east && y >= north && y < south }
     func meets(_ r: MercatorRect) -> Bool { west < r.east && r.west < east && north < r.south && r.north < south }
+    func with(_ r: MercatorRect) -> MercatorRect { MercatorRect(west: min(west, r.west), north: min(north, r.north), east: max(east, r.east), south: max(south, r.south)) }
     func common(_ r: MercatorRect) -> MercatorRect { MercatorRect(west: max(west, r.west), north: max(north, r.north), east: min(east, r.east), south: min(south, r.south)) }
 }

@@ -254,7 +254,11 @@ final class MapModel {
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
     /// While a station's own ways say where they are: what the last fix said. (`here` is the place on the ways then.)
     @ObservationIgnored private var outside: (at: CLLocationCoordinate2D, accuracy: Double?)?
+    @ObservationIgnored private var outsideFix: Footing.Fix?
     @ObservationIgnored private var isInside = false
+
+    /// The last one, for a map that is made after it (`DotStand`).
+    @ObservationIgnored private(set) var fix: Footing.Fix?
 
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
@@ -450,9 +454,16 @@ final class MapModel {
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
-    /// - Parameter speed: metres a second; nil: not known
-    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
-        if isInside { outside = (c, accuracy) } else { here = (c, accuracy) }
+    /// - Parameters:
+    ///   - speed: metres a second; nil: not known
+    ///   - course: which way they go, degrees from north
+    ///   - height: metres above the sea, and how far that may be off
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil, course: Double? = nil, height: (sea: Double, off: Double)? = nil) {
+        let f = Footing.Fix(at: c, time: CACurrentMediaTime(), accuracy: accuracy ?? 10, altitude: height?.sea, vertical: height?.off, speed: speed, course: course)
+        if isInside { (outside, outsideFix) = ((c, accuracy), f) } else {
+            fix = f
+            here = (host?.stand.take(f) ?? c, accuracy)
+        }
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
@@ -469,14 +480,29 @@ final class MapModel {
         }
     }
 
-    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof. nil: the fixes count again.
-    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil) {
+    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof, and stand on what is at that place on that level (`Footing`). nil: the fixes count again.
+    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil, level: Double = 0) {
         guard c != nil || isInside else { return }
-        if !isInside { outside = here }
+        if !isInside { (outside, outsideFix) = (here, fix) }
         isInside = c != nil
-        let next = c.map { (at: $0, accuracy: accuracy) } ?? outside
-        guard next?.at.latitude != here?.at.latitude || next?.at.longitude != here?.at.longitude || next?.accuracy != here?.accuracy else { return }
-        here = next
+        if let c {
+            guard c.latitude != here?.at.latitude || c.longitude != here?.at.longitude || accuracy != here?.accuracy || fix?.goes != .walks(under: level < 0) else { return }
+            let f = Footing.Fix(at: c, time: CACurrentMediaTime(), accuracy: min(accuracy ?? 5, 5), goes: .walks(under: level < 0))
+            fix = f
+            _ = host?.stand.take(f)
+            here = (c, accuracy)
+        } else {
+            fix = outsideFix
+            here = outside.map { o in (outsideFix.flatMap { host?.stand.take($0) } ?? o.at, o.accuracy) }
+            (outside, outsideFix) = (nil, nil)
+        }
+        host?.travellerChanged()
+    }
+
+    /// More of the world in 3D is there now: the dot belongs on the bridge beside which it was put. (Inside a station it is where the station's ways are.)
+    func stands(at c: CLLocationCoordinate2D) {
+        guard !isInside, let was = here, LiveGeo.distM(was.at, c) > 0.5 else { return }
+        here = (c, was.accuracy)
         host?.travellerChanged()
     }
 
@@ -484,7 +510,7 @@ final class MapModel {
     func forgetPlace() {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
-        (here, outside, facing, isInside) = (nil, nil, nil, false)
+        (here, outside, facing, fix, outsideFix, isInside) = (nil, nil, nil, nil, nil, false)
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern

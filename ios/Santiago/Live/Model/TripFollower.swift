@@ -111,6 +111,9 @@ nonisolated struct TripFollower: Sendable {
     /// How far the vehicle was taken along without fixes.
     private var rodeTo: (fixAt: Double, i: Int, kmIn: Double)?
 
+    /// Where a good fix has had them last, and when (s): it still counts when there is no other one for long.
+    var lastSeen: (i: Int, km: Double, at: Double)?
+
     var reroute = WalkReroute()
     /// The walk the station has put them on, when, and whether they are on the platform it goes to (StationProgress.swift).
     var stationMatch: (step: Int, at: Double, isThere: Bool)?
@@ -197,6 +200,7 @@ nonisolated struct TripFollower: Sendable {
         followOnce(now: now, ask: &ask)
         // (with the vehicle and without fixes: never back again)
         if let t = track, trip.steps[t.i].kind == .ride { rodeTo = (fixAt, t.i, ridingPlace(t, now: now).kmIn) }
+        if let t = track, !t.off, fixAge(now: now) <= T.rideStaleMs, (taken?.accuracy ?? .infinity) <= T.poorAcc, !t.snap.guess || trip.steps[t.i].isFoot { lastSeen = (t.i, t.kmIn, fixAt / 1000) }
         if let t = track, !t.off, fixAge(now: now) <= 20_000 {
             if t.onRoute, let taken, taken.accuracy <= T.offAcc { lastOnWay = taken }
             for (i, st) in trip.steps.enumerated() where st.kind == .ride && now >= st.t0 ?? 0 && (t.i > i || (t.i == i && movedOff(i, kmIn: t.kmIn))) { riding.insert(st.ride!) }

@@ -51,6 +51,8 @@ struct MapMarker: Identifiable, Equatable {
     var selected = false
     /// Turned to a direction on the ground (degrees from north), with the map.
     var rotation: Double?
+    /// It lies on the ground and does not stand on it: as the map tilts it is seen from the side. `isFoot`: and only then.
+    var liesFlat = false, isFoot = false
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
     /// A long press takes hold of it, and it can be let go at another place (`MapLayer.moved`).
@@ -65,7 +67,7 @@ struct MapMarker: Identifiable, Equatable {
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
-            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isStation == b.isStation && a.height == b.height && a.isMovable == b.isMovable
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isStation == b.isStation && a.height == b.height && a.isMovable == b.isMovable && a.liesFlat == b.liesFlat && a.isFoot == b.isFoot
     }
 }
 
@@ -307,10 +309,14 @@ final class MarkerView: UIView {
 
     private func applyTransform() {
         let s = (marked?.scale ?? 1) * (shownSelected ? PlacedMarker.grown : 1)
-        iconView.transform = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
+        var t = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
+        let m = marked?.marker, pitch = m?.liesFlat == true || m?.isFoot == true ? marked?.surface.camera.pitch ?? 0 : 0
+        if m?.liesFlat == true { t = t.concatenating(CGAffineTransform(scaleX: 1, y: cos(pitch * .pi / 180))) }
+        iconView.transform = t
+        iconView.alpha = m?.isFoot == true ? min(1, pitch / 20) : 1
     }
 
-    /// The map turned.
+    /// The map turned, or tilted.
     func turned(heading: Double) {
         guard let r = marked?.marker.rotation else { return }
         turn = CGFloat((r - heading) * .pi / 180)

@@ -126,6 +126,22 @@ final class LiveStationWalkTests: XCTestCase {
     }
 
     /// On their platform the station goes on saying where they stand, three times a second, while the train takes them away: that is seen as soon as without it.
+    /// Below ground every fix is a coarse one: that they have got off the station says, and it holds when no fix comes at all.
+    func testWhoWalksInTheStationHasGotOff() throws {
+        typealias T = Town
+        let t0 = T.noon, q = T.stop(1, "q", "Bern", T.at(0, 0), at: t0), r = T.stop(2, "r", "Olten", T.at(9000, 0), at: t0 + 600)
+        var m = Traveller([T.ride("ic", q, r, category: "IC", mode: .rail), T.walk(.egress, [T.at(9000, 0), T.at(9300, 0)], dep: t0 + 600, seconds: 230)], to: "Olten")
+        for k in 0...60 { m.fix(150 * Double(k), 0, t0 + 10 * Double(k), speed: k < 60 ? 15 : 0) }
+        for k in 1...6 { m.fix(9000 + 20 * Double(k), 0, t0 + 610 + 10 * Double(k), acc: 120) }
+        XCTAssertEqual(m.f.track?.i, 1)
+        XCTAssertEqual(m.f.lastSeen?.i, 0, "no good fix has seen them there")
+        m.f.stationAlong(140, step: 1, now: m.now)
+        XCTAssertEqual(m.f.lastSeen?.i, 1)
+        m.wait(until: m.now + 400)
+        XCTAssertNil(m.f.track, "no fix for long")
+        XCTAssertEqual(m.f.lastSeen?.i, 1)
+    }
+
     func testTheTrainThatTakesThemFromThePlatformIsSeen() throws {
         typealias T = Town
         let t0 = T.noon, dep = t0 + 300, q = T.stop(1, "q", "Bern", T.at(300, 0), at: dep), r = T.stop(2, "r", "Olten", T.at(9300, 0), at: dep + 600)

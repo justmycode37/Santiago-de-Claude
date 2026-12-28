@@ -38,7 +38,8 @@ While they walk at a station with a model and the app is in front, `TrackingStor
   at a floor it goes to. A change no walker makes (1.4 m/s; near a lift 2.5 m/s) is none. After a gap in the pressure they are on the level they were on, not on the plan's.
 - **Off the way** (1.2 s, by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
   the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
-- **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again.
+- **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again. What it stands
+  on ([The traveller's dot](map-3d.md#the-travellers-dot)) goes by that place and its level too. A place in the station counts as seen: whoever has got off a train has, also below ground without a fix (`TripFollower.lastSeen`).
 - **Near the end** (12 m) nothing is worked out again, and on the platform the way ends at nothing at all: who is there waits, walks up and down and gets on somewhere else. They are taken to stay on it until they take
   stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
@@ -135,9 +136,9 @@ In the background the app gets time only through location updates, so whatever h
 - **The last way home**: half an hour before it is time to leave, where "Remind me" was tapped on its line on Now ([now.md](now.md), "The last way home"). A tap plans it.
 - **Get off at the next stop**: 90 seconds before the arrival (`Guidance.soonS`), and **never while the vehicle has still to leave the stop before theirs** (`beforeLastDeparture`): on a short hop it comes as the vehicle leaves that stop.
   Who sits at the front of a long train stands far past the stop's point. So by position it has left once they are 200 m past it on a train, 100 m on a metro or rack railway, 40 m on a tram or bus, but never more than half way to theirs; or sooner, once they stood
-  there and two fixes in a row have them on the move (rolling in is not setting off). Without a fix the time it leaves there says it. The app buzzes, and a notification is booked for the same moment, in case the app cannot: when following starts, for two minutes before the arrival, as no position
-  says better; from the first position on that ride for the 90 seconds. Whichever comes first silences the other, over a restart too (`TripFeel.remember`). **While a fix of the last 15 s, good to 50 m, says how far it still is, that alone counts** (`Guidance.isMeasured`, `isClose`), and not the times: a vehicle that is late without a word of it puts the booked one off for as long
-  as the fixes have it before that stop or more than 90 seconds away (`TripFollower.isFar`), also after the time it should have been there; should they cease, or get poor, the times count again and it comes, within 25 s. If a fix then has the stop far off still (out of the tunnel), that was too early: it is told once more as the stop is near, and by the times alone not sooner than five minutes after (`Stop.early`, `TripFeel.blind`). Live times move it. (Up to version 16 it could be said five minutes before, on a line with a stop a minute four stops too early.) It comes even
+  there and two fixes in a row have them on the move (rolling in is not setting off). Without a fix the time it leaves there says it. The app buzzes, and a notification is booked for the same moment, in case the app cannot, with or without a position. Card, strip and Live Activity say "Get off now" from that second on, too (`Guidance.isSoonOff` is the one that decides).
+  Whichever comes first silences the other, over a restart too (`TripFeel.remember`). **While a fix of the last 15 s, good to 50 m, says how far it still is, that alone counts** (`Guidance.isMeasured`, `isClose`), and not the times: a vehicle that is late without a word of it puts the booked one off for as long
+  as the fixes have it before that stop or more than 90 seconds away (`TripFollower.isFar`), also after the time it should have been there. Should they cease, or get poor, or iOS end the app, it comes for when the vehicle can be there by the last good one: the way that was left, in the time it is planned to take, less a tenth for what a late one makes up (`TripFollower.comesAt`). If a fix then has the stop far off still (out of the tunnel), that was too early: it is told once more as the stop is near, and by the times alone not sooner than five minutes after (`Stop.early`, `TripFeel.blind`). Live times move it. (Up to version 16 it could be said five minutes before, on a line with a stop a minute four stops too early.) It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than 90 seconds away: on a nonstop train it is the next stop all along.
   Less than that by the time it is due, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
@@ -204,8 +205,8 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
 | Before the trip | the stop to walk to | it is time to leave |
 | On the way to a ride, a change | the platform, with its level if it is not at street level; from far away the stop | it leaves |
 | Too little time | the same | the clock is orange, and red once it is too late |
-| On board | the stop to get off at; under it the next line and its platform, near the stop "11 → 41/42" | it is there |
-| Get off now (the last 90 seconds, when the app buzzes) | the same; its sign stands on petrol and the clock is petrol, as in the small island | |
+| On board | the stop to get off at, "Next stop" once it is; under it the next line and its platform | it is there |
+| Get off now (the last 90 seconds, from the second the app buzzes and the notification comes) | the same, with both platforms, "11 → 41/42"; its sign stands on petrol and the clock is petrol, as in the small island | |
 | Missed, cancelled, no time to change | red: what it is, and a button to find another way (`FindWayIntent` opens the app and plans) | – |
 | No news for 4 minutes | the same, with "As of 20:29" | grey; it runs on, but they stay where they were on the line |
 | Arrived | the place | – |
@@ -252,9 +253,9 @@ steep starts (8 % and more over 30 m).
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
-- Without a position "get off" comes two minutes before the arrival; on the web five.
+- Without a position "get off" comes 90 seconds before the arrival too; on the web five minutes.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`), but inside a station with a model; the web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)), and inside a station with a model, where it stands on the station's ways; the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
 

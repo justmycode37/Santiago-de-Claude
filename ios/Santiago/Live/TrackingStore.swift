@@ -120,7 +120,8 @@ final class TrackingStore {
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var arrivedAt: Double?
     @ObservationIgnored private var drawnVersion: Int?
-    @ObservationIgnored private var tripAt = 0.0, toldAt = -Double.infinity
+    @ObservationIgnored private var tripAt = 0.0
+    @ObservationIgnored private var toldAt = -Double.infinity
     @ObservationIgnored private var feel = TripFeel()
     /// The trips near them that were asked for lately, by key.
     @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
@@ -754,7 +755,7 @@ final class TrackingStore {
     /// Where they are at the station by that: the level of its model, the place on its ways, and to how many metres (nil: not known).
     private struct StationPlace { var level: Double, coordinate: CLLocationCoordinate2D, accuracy: Double?, at: Double }
     /// nil: it does not say. The dot on the map stands where the way begins, not where a fix through the roof has them.
-    @ObservationIgnored private var stationPlace: StationPlace? { didSet { app.map.stands(inside: stationPlace?.coordinate, accuracy: stationPlace?.accuracy) } }
+    @ObservationIgnored private var stationPlace: StationPlace? { didSet { app.map.stands(inside: stationPlace?.coordinate, accuracy: stationPlace?.accuracy, level: stationPlace?.level ?? 0) } }
     var stationLevel: Double? { stationPlace?.level }
     private func stationIsOld() { if let p = stationPlace, now - p.at >= TripFollower.stationHoldS { stationPlace = nil } }
     /// When they last went another way than the one shown.

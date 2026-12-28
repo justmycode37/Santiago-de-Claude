@@ -244,6 +244,16 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
 The engine knows vehicles from their times, not from GPS, and the ways it sends are OpenStreetMap's middle lines. So that no two lie
 in each other:
 
+- **On the drawn rails** (`TrackMatch`): the engine's ways are rounded to a metre and are OpenStreetMap's, the drawn rails are the survey's (swisstopo's tiles lie within 0.4 m of `rails.bin`). So a train was 0.3 m beside its rails
+  mostly, over a metre on 4 % of the open line, up to 13 m where a line was moved and up to 40 m in tunnels. The whole way of every train, tram, metro and rack railway is laid on the survey's lines, all at once: the nearest ones
+  that lead on into each other (a look every 20 m, for trams 10). To go over to another track without points costs as much as 300 m beside it, in tunnels far more, so a way that wanders between two tracks stays on one. Where a corner
+  is cut off or an older line shown, the survey's goes on if it is as long. A track more than 3 m aside in the open is taken to be another one: where the survey lacks one of two, both directions would else go along the same. Where only
+  two lines meet they are one track, however sharp a tram's curve is drawn there. On no track (abroad, a newer line) the engine's way stays with all of its points and comes over softly within 60 m or more. Each place is as far along as before,
+  so times and speeds stay; where that would let a train hurry or crawl (over a quarter off its pace, as where the engine cuts off a corner in a tunnel) it goes evenly over 150 m before and after (`TrackNet.even`). Heights, the followed journey's line and what a vehicle waits for go by the same line. (A ride that comes without its stops' places on its way is laid between its two ends: `TrackNet.lay`.) A way goes on from the end of the one before it and keeps that beginning when it is the way behind, so that the rear coaches stay on their track. The line of a journey is held back until its tracks are read (a tenth of a second on a Mac), for 6 s at most
+  (`JourneyMapDrawing.waiting`), so that it does not go aside once it is there. Each way is laid once for all that go along it (`TrackNet.Matched`), away from the main thread: 0.2 ms in the median, 11 ms
+  for 90 km on a Mac, kept while it is used and gone with the survey. The marks where trams halt are moved onto the rails too (`VehicleBodies`).
+  Trams, metros and rack railways that stand at their line's end lie on the tracks beyond it as trains do (`HopWayData.beyond`), not straight on from the way's last metres. To look at one: the picture `world-ride:46.8364,9.5460,18,60,330,rail`, whose camera
+  goes along with the nearest vehicle of a kind.
 - **On the right track** (`TrackNet`, `TrackWays`): the engine lays a train on its line's usual track, whatever its platform is that day. The day's boarding points are right, so the train is led over the
   surveyed tracks (swissTLM3D, `rails.bin`, whose lines meet at the points) from the platform's own track to where it is on the engine's way again, 700 m to 2 km from the stop, never back and never
   sideways. The track is chosen once for the way it comes on and the one it goes on, so it leaves from where it stood. Where tracks lie under others it is the one as high as the line's usual one. If it is
@@ -262,7 +272,8 @@ in each other:
   Where tracks lie under others it is the one of the level the way came along on (`TrackNet.under`): under Bern's platform 2 lies a tunnel.
   At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
   At Zürich HB's Museumstrasse the timetable has one point for each pair of tracks ("41/42", "43/44"), so twice an hour each way an S5 and an S9 stand in each other for a minute or two: it does not say which of the two is whose.
-- **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
+- **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. A funicular without a loop in `FunicularTracks` is laid on the survey's line as trains are
+  (it was up to 8 m beside it), on funiculars' and rack railways' lines only; the last metres into a station that the survey does not have stay the engine's.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
   catches up; of three that wait in a ring one goes. Only pairs whose surrounding boxes touch are compared, and along a way boxes round
@@ -335,8 +346,7 @@ Tilted, the world in 3D takes over (`map-3d.md`).
 
 Not here:
 
-- **The journey through tunnels** on the flat map (dashed line): a ride is drawn in one style from end to end there; its vehicle shows where it is in a
-  tunnel (see Vehicles). Tilted, it has both ([Lines](map-3d.md#lines)). A *walk* below ground is fainter: the engine knows its levels.
+- **Signs at the mouths of tunnels**, for rides and walks: the line alone says that it goes underground. A ride is a hollow line there, on the flat map as in 3D ([Lines](map-3d.md#lines)), a *walk* is fainter: the engine knows its levels.
 - **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## The ground and its engine

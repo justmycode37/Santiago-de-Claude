@@ -556,13 +556,15 @@ nonisolated extension TripFollower {
     mutating func stationAlong(_ metres: Double, step i: Int, now: Double, isThere: Bool = false) {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil else { return }
         stationMatch = (i, now, isThere)
-        stand(i, atKm: walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000)
+        stand(i, atKm: walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000, now: now)
         if let r = trip.steps[i].reroute { trip.steps[i].reroute!.eta = now + max(0, layout.lens[i] - track!.kmIn) * 1000 * r.sPerM }
         trip.applyLiveTimes(at: track!.snap.place, now: now)
     }
-    private mutating func stand(_ i: Int, atKm km: Double) {
+    private mutating func stand(_ i: Int, atKm km: Double, now: Double) {
         let km = min(km, layout.lens[i]), snap = TripSnap(cost: 0, d: 0, i: i, kmIn: km, km: layout.km0[i] + km)
         track = TrackState(snap: snap, version: version, onRoute: true, lastOn: snap.place)
+        // (they have got off, also where no fix says so below ground)
+        lastSeen = (i, km, now)
     }
 
     /// The station's way on from where they are, in the place of the one they left.
@@ -585,7 +587,7 @@ nonisolated extension TripFollower {
         relaid()
         reroute.reset()
         stationMatch = (i, now, isThere)
-        stand(i, atKm: walkedKm(i))
+        stand(i, atKm: walkedKm(i), now: now)
         rerouteTimes(i, onKm: 0, now: now)
         trip.steps[i].reroute?.eta = now + parts.walkS
         trip.applyLiveTimes(at: track!.snap.place, now: now)

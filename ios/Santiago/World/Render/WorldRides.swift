@@ -273,6 +273,8 @@ final class WorldRides {
 }
 
 extension WorldContext: RideWorld {
+    /// Another number whenever other bridges and short tunnels are known.
+    var carriers: Int { (decks == nil ? 0 : 1 + ridesVersion.z) * 2 + (tunnels?.index == nil ? 0 : 1) }
     var ridesVersion: SIMD3<Int> { SIMD3((ground as? LandPart)?.store.version ?? 0, rails?.railsVersion ?? 0, (decks as? BridgePart)?.version ?? 0) }
     func under(_ square: MercatorRect) -> (what: RideUnder, make: @Sendable () -> RideGround)? {
         guard let store = (ground as? LandPart)?.store else { return nil }
