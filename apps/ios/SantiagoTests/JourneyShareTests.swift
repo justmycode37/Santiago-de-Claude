@@ -38,6 +38,8 @@ final class JourneyShareTests: XCTestCase {
         s.description = "12:07 – 13:09 · IC 8"
         XCTAssertEqual(s.when(now: now), "Leaves 13:00 · Today")
         XCTAssertEqual(s.shareText(now: now), "Bern to Home: 12:07 – 13:09 · IC 8")
+        s.rides = "st:be|\(Fx.at(61))|st:zh|IC8 st:zh|\(Fx.at(90))|st:x|2"
+        XCTAssertEqual(s.when(now: now), "Leaves 13:01 · Today", "not when it is looked for from")
     }
 
     // MARK: For all

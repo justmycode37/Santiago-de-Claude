@@ -43,7 +43,9 @@ final class SharedJourneyTests: XCTestCase {
     private actor Places {
         var asked: [Kante_V1_ReverseRequest] = []
         var error: KanteError?
-        func fail(_ e: KanteError) { error = e }
+        func fail(_ e: KanteError) {
+            error = e
+        }
         nonisolated var answer: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place {
             { try await self.reverse($0) }
         }
@@ -137,7 +139,10 @@ final class SharedJourneyTests: XCTestCase {
             XCTAssertNil(LinkTrip(link: url(bad), now: Self.now), bad)
         }
         for none in ["", "abc", "settings", "go=share", "hike/12", "s=Ab3dE6fG9h", "journey=x", "Zürich"] {
-            XCTAssertFalse(SharedJourney.isLink(url(none.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)!)), none)
+            XCTAssertFalse(
+                SharedJourney.isLink(url(none.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)!)),
+                none
+            )
         }
         XCTAssertFalse(SharedJourney.isLink(URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!))
     }
@@ -190,7 +195,10 @@ final class SharedJourneyTests: XCTestCase {
     }
 
     func testTheSendersDistancesStayWithTheSender() {
-        XCTAssertEqual(SharedJourney.withoutDistance("Restaurant · 620 m · Spitalgasse 4, Bern"), "Restaurant · Spitalgasse 4, Bern")
+        XCTAssertEqual(
+            SharedJourney.withoutDistance("Restaurant · 620 m · Spitalgasse 4, Bern"),
+            "Restaurant · Spitalgasse 4, Bern"
+        )
         XCTAssertEqual(SharedJourney.withoutDistance("Train · 158.8 km"), "Train")
         XCTAssertNil(SharedJourney.withoutDistance("1.2 km"))
     }
@@ -254,13 +262,20 @@ final class SharedJourneyTests: XCTestCase {
     func testSavedJourneysByDepartureAndOncePerTrip() {
         var log = SavedJourneyLog()
         let basel = JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895)
-        XCTAssertTrue(add(&log, "st:ic|1", 3 * hour) && add(&log, "st:ic|2") && add(&log, "st:ic|3", 2 * hour, to: basel))
+        XCTAssertTrue(add(&log, "st:ic|1", 3 * hour) && add(&log, "st:ic|2") && add(
+            &log,
+            "st:ic|3",
+            2 * hour,
+            to: basel
+        ))
         XCTAssertEqual(log.list(now: t0).map(\.j.rides), ["st:ic|2", "st:ic|3", "st:ic|1"])
         XCTAssertFalse(add(&log, "st:ic|2"), "saved already")
         XCTAssertNil(log.find(trip("st:ic|3", 2 * hour), now: t0), "another destination")
         // the same start: near it, or the same station
         XCTAssertNotNil(log.find(
-            with(trip("st:ic|2")) { $0.from = JourneyEnd(title: "Your location", latitude: 46.94902, longitude: 7.43912) },
+            with(trip("st:ic|2")) {
+                $0.from = JourneyEnd(title: "Your location", latitude: 46.94902, longitude: 7.43912)
+            },
             now: t0
         ))
         let quay = with(trip("st:ic|2")) { $0.from.latitude = 46.9485; $0.from.longitude = 7.4395 }

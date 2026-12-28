@@ -16,7 +16,8 @@ final class LiveTripRemindersTests: XCTestCase {
 
     /// The S1 at minute 10, there at 40; the bus 8 at 50, there at 80. `walk`: how many minutes it is to the S1.
     private func trip(dep: Double = 10, arr: Double = 40, walk: Double = 4, second: String = "8",
-                      planned: Double? = nil) -> Traveller {
+                      planned: Double? = nil) -> Traveller
+    {
         let planned = planned ?? dep
         var m = Traveller([
             T.walk(.access, [at(-300, 0), at(0, 0)], dep: t0 + (dep - 1 - walk) * min, seconds: walk * min),

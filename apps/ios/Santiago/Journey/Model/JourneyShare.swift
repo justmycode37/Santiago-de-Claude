@@ -102,8 +102,10 @@ nonisolated struct ShareItems: Identifiable, Sendable {
 nonisolated struct SavedJourneyDraft: Sendable { var journey: SharedJourney; var dep: Int; var arr: Int }
 
 nonisolated extension SharedJourney {
-    /// "Leaves 14:05 · Today", "Arrives by 15:00 · Tomorrow".
+    /// "Leaves 14:05 · Today" (its first ride), "Arrives by 15:00 · Tomorrow".
     func when(now: Date = AppClock.now) -> String {
+        let dep = rideKeys.first?.split(separator: "|").dropFirst().first.flatMap { Int($0) }
+        let at = arriveBy ? at : dep ?? at
         let clock = SwissTime.clock(UInt32(clamping: at)), day = SwissTime.dayLabel(
             Date(timeIntervalSince1970: Double(at)),
             now: now

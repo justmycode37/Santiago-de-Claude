@@ -51,7 +51,11 @@ struct AppLinkTests {
     }
 
     @Test func aSharedJourneyStaysOne() {
-        for s in [SharedJourney.webApp + "#r=abc", SharedJourney.webApp + "#Jsru3aQDnx5", "santiago://open#Jsru3aQDnx5"] {
+        for s in [
+            SharedJourney.webApp + "#r=abc",
+            SharedJourney.webApp + "#Jsru3aQDnx5",
+            "santiago://open#Jsru3aQDnx5"
+        ] {
             #expect(link(s) == .journey(URL(string: s)!))
         }
         #expect(link(SharedJourney.webApp + "#hikes") == .hikes, "the app's own words are none")

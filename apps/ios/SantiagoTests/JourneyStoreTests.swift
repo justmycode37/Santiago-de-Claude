@@ -1676,7 +1676,11 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(opened)
         XCTAssertEqual(store.selected?.id, "b")
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
-        XCTAssertEqual(store.shared?.rides, Journey(b).ridesKey, "with the line's name, which a link has only a check of")
+        XCTAssertEqual(
+            store.shared?.rides,
+            Journey(b).ridesKey,
+            "with the line's name, which a link has only a check of"
+        )
         XCTAssertEqual([app.from?.name, app.to?.name], ["Kramgasse 12", "Kramgasse 12"])
         XCTAssertNil(store.notice)
         store.planIfNeeded()
@@ -1752,7 +1756,8 @@ final class JourneyStoreTests: XCTestCase {
     func testAnOldLinkIsASearch() async throws {
         try RulesDoor.open()
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
-        await store.open(link: URL(string: SharedJourney.webApp + "#r=dtqqrk0~1549ulj~Bern~~Thun~~~7.439~46.949~7.63~46.754")!)
+        await store
+            .open(link: URL(string: SharedJourney.webApp + "#r=dtqqrk0~1549ulj~Bern~~Thun~~~7.439~46.949~7.63~46.754")!)
         await store.settled()
         XCTAssertEqual([app.from?.name, app.to?.name], ["Bern", "Thun"])
         XCTAssertEqual([engine.plans.count, engine.reversed], [1, 0])
