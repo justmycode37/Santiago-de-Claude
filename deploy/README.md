@@ -60,7 +60,7 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 - **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
 - **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
   website takes that one from `config.js` (`config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
-  `PRODUCTION_ENGINE` (`KanteClient.kt`).
+  its build ([android/README.md](../android/README.md), Santiago Test).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
 - **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
 

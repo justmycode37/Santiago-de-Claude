@@ -11,6 +11,9 @@ def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
 def singleAbi = providers.gradleProperty('santiagoAbi').orNull
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
+// "Santiago Test" (the build type `own`) asks this engine; no other build reads it (android/README.md).
+def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
+def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
 
 android {
     namespace = 'app.omniroute.santiago'
@@ -23,6 +26,8 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "0.3.${buildNumber}-${revision}"
+        buildConfigField 'String', 'ENGINE', '"https://kante.omniroute.app"'
+        manifestPlaceholders.shareHost = 'kante.omniroute.app'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         if (singleAbi != null) {
             if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')
@@ -61,7 +66,16 @@ android {
             shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        own {
+            initWith release
+            matchingFallbacks = ['release']
+            applicationIdSuffix = '.test'
+            signingConfig = signingConfigs.debug
+            buildConfigField 'String', 'ENGINE', "\"${ownEngine}\""
+            manifestPlaceholders.shareHost = ownEngine ? new URI(ownEngine).host : ''
+        }
     }
+    sourceSets.own.assets.srcDir ownAssets.get().asFile
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
@@ -81,6 +95,22 @@ tasks.register('checkSantiagoAssets') {
         }
     }
 }
+// Classic asks the same engine: its config.js in place of the website's (config.example.js).
+tasks.register('ownEngineConfig') {
+    inputs.property('engine', ownEngine)
+    outputs.dir(ownAssets)
+    doLast {
+        if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
+            throw new GradleException('Santiago Test needs the address of its engine: -PsantiagoEngine=https://host:port')
+        }
+        def site = 'https://justmycode37.github.io/Santiago-de-Claude/'
+        def config = ownAssets.get().file('public/config.js').asFile
+        config.parentFile.mkdirs()
+        config.text = "window.APP_CONFIG = { appUrl: '${site}', kanteUrl: '${ownEngine}' };\n"
+    }
+}
+tasks.matching { it.name == 'preOwnBuild' }.configureEach { dependsOn 'ownEngineConfig' }
+
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
     dependsOn 'checkSantiagoAssets'
 }

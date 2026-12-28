@@ -1,6 +1,7 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.ENGINE
 import kante.v1.Place
 import java.math.BigDecimal
 import java.net.URI
@@ -8,6 +9,7 @@ import java.net.URLEncoder
 
 private val shareKeys = setOf("title", "text", "url")
 private val published = URI(SITE)
+private val engine = URI(ENGINE)
 private val shortJourney = Regex("""/s/[0-9A-Za-z]{10}/?""")
 private val journeyHash = Regex("""^(?:s|r|journey)=""")
 private val httpsToken = Regex("""https://[^\s<>"]+""", RegexOption.IGNORE_CASE)
@@ -58,8 +60,8 @@ internal fun approvedHttps(raw: String): URI? {
     if (raw.length > MAX_PAGE || !raw.startsWith("https://", true) || !raw.wellFormed()) return null
     val parsed = try { URI(raw) } catch (_: java.net.URISyntaxException) { return null }
     val host = parsed.host ?: return null
-    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != 443) return null
-    if (!parsed.rawAuthority.equals(host, true) && !parsed.rawAuthority.equals("$host:443", true)) return null
+    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != 443 && parsed.port != engine.port) return null
+    if (!parsed.rawAuthority.equals(host, true) && !parsed.rawAuthority.equals("$host:${parsed.port}", true)) return null
     return parsed
 }
 
@@ -85,7 +87,7 @@ fun sharedInApprovedLink(link: String): SharedFields? {
 internal fun containsJourney(text: String): Boolean {
     for (token in httpsToken.findAll(text)) {
         val link = approvedHttps(token.value.stripTrailingPunctuation()) ?: continue
-        if (link.host.equals("kante.omniroute.app", true) && shortJourney.matches(link.rawPath)) return true
+        if (link.host.equals(engine.host, true) && shortJourney.matches(link.rawPath)) return true
         if (link.publishedSite() && journeyHash.containsMatchIn(link.rawFragment.orEmpty())) return true
     }
     return false
