@@ -112,6 +112,8 @@ nonisolated struct VehicleHop: Sendable {
     var goesOn = false
     /// The line's name, for where that line halts at a tram stop.
     var lineName = ""
+    /// It halts at the stop it goes to only where somebody wants it.
+    var onRequest = false
 
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }

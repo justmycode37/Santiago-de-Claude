@@ -12,10 +12,13 @@ nonisolated struct OwnFilter: Sendable {
     private static let lasts = 6.0
     /// The fixes left out that follow each other: far off, but agreeing.
     private var out: [(t: Double, s: Double)] = []
+    /// Since when the fixes agree with it.
+    private var since: Double
 
     init(at s: Double, speed v: Double, t: Double, sigma: Double, speedSigma: Double, pull: Double) {
         (self.s, self.v, self.t, self.pull) = (s, v, t, pull)
         p = [sigma * sigma, 0, 0, speedSigma * speedSigma, 0, pull * pull / 4]
+        since = t
     }
 
     /// How sure the place is (m).
@@ -58,10 +61,14 @@ nonisolated struct OwnFilter: Sendable {
         let sigma = max(3.5, 0.75 * accuracy)
         var next = self
         next.predict(to: at)
-        // (the first ones after a tunnel are often far off: one alone moves nothing)
-        if abs(z - next.s) > 4 * hypot(next.sigma, sigma) + 25 {
-            out = out.filter { at - $0.t < 12 && abs(z - $0.s - next.v * (at - $0.t)) < 3 * sigma + 20 + 6 * (at - $0.t) } + [(at, z)]
-            guard out.count >= 3 else { return .off }
+        // (the first ones after a tunnel are often far off: one alone moves nothing. Between houses they may be off for a minute and all agree: whoever was sure of the place for long goes on by the speed, which is right then)
+        if abs(z - next.s) > 3 * hypot(next.sigma, sigma) + 14 {
+            out = out.filter { at - $0.t < 75 && abs(z - $0.s - next.v * (at - $0.t)) < 3 * sigma + 20 + 6 * min(12, at - $0.t) } + [(at, z)]
+            let least = speed == nil ? 8 : min(Self.doubts, max(6, (t - since) / 3))
+            guard out.count >= 3, at - out[0].t >= least - 4 else {
+                if let speed { go(on: speed, speedAccuracy, to: at) }
+                return .off
+            }
             let first = out[0], v = speed ?? max(0, (z - first.s) / max(1, at - first.t))
             self = OwnFilter(at: z, speed: v, t: at, sigma: sigma, speedSigma: 2, pull: pull)
             return .anew
@@ -75,6 +82,17 @@ nonisolated struct OwnFilter: Sendable {
         if next.v < 0 { next.v = 0; next.a = max(0, next.a) }
         self = next
         return .yes
+    }
+
+    /// So long at most fixes that are elsewhere, and agree with each other, are not believed (s).
+    private static let doubts = 70.0
+
+    /// A fix whose place is of no use: how fast they go it still says.
+    mutating func go(on speed: Double, _ accuracy: Double?, to at: Double) {
+        guard at > t + 0.05, speed >= 0 else { return }
+        predict(to: at)
+        measure(1, speed, speed < 0.4 ? 0.3 : min(3, max(0.5, accuracy ?? 0.8)))
+        if v < 0 { v = 0; a = max(0, a) }
     }
 
     /// The way before it has become so much longer.

@@ -14,6 +14,8 @@ nonisolated struct OwnTracker: Sendable {
         var id: String, hops: [VehicleHop], length: Double, isLive = true
         /// The one that goes on as this one, with them on board.
         var follows: String?
+        /// It has been seen at a stop of late: somebody a quarter of an hour behind it is in another one.
+        var isSure = false
         var mode: Kante_V1_Mode { hops.first?.mode ?? .unspecified }
     }
 
@@ -28,10 +30,13 @@ nonisolated struct OwnTracker: Sendable {
     private var doubts = 0
     /// Another one that they are rather in, and how often in a row it looked so: one that goes beside theirs for a while is not taken for it.
     private var rival: (id: String, times: Int)?
-    /// It has stood at a stop with them since they are thought to be in it.
-    private var hasStood = false
+    /// It is their journey's, and much later than anybody has said, and nothing is known of the others that run there: it may be the next one of the line.
+    private(set) var isDoubtful = false
+    /// When the vehicles around were told of last.
+    private var knownAt = -Double.infinity
     private static let rivalTimes = 4
-    private static let doubt = 7.0, bansS = (left: 60.0, doubted: 600.0)
+    /// `doubted`: it looked otherwise for a while; `refuted`: several of its stops say that they are not in it.
+    private static let doubt = 7.0, bansS = (left: 60.0, doubted: 60.0, refuted: 600.0)
 
     /// So near a vehicle has to be to be looked at (m), and how often is looked (s): while none is known, and in case it is another one.
     private static let nearM = 4000.0, looksS = 2.0, checksS = 8.0
@@ -40,11 +45,12 @@ nonisolated struct OwnTracker: Sendable {
 
     init() {}
 
-    /// They are in one, or move as if they were.
-    var isGoing: Bool { ride != nil || detect.isMoving }
+    /// They are in one, or move as if they were in one that may be far from where the engine has it.
+    var isGoing: Bool { ride != nil || detect.isFast }
 
     /// The vehicles around, with each answer.
     mutating func know(_ all: [Near], at now: Double) {
+        knownAt = now
         let here = detect.fixes.last?.coordinate
         for v in all {
             if let ride, ride.id == v.id { self.ride?.take([v.hop]); continue }
@@ -66,6 +72,8 @@ nonisolated struct OwnTracker: Sendable {
 
     /// The ride of a followed journey, or nil. It is told again whenever its times or its way are others.
     mutating func plan(_ p: Plan?) {
+        // (one that was planned is one like the others from now on)
+        if let old = plan?.id, old != p?.id, ways[old] != nil { ways[old]!.t = detect.fixes.last.map { $0.time / 1000 } ?? 0 }
         plan = p
         guard let p else { return }
         if ride?.id == p.id { ride?.take(p.hops); return }
@@ -90,22 +98,24 @@ nonisolated struct OwnTracker: Sendable {
             let (way, length) = (r.way, r.length)
             r.take(fix) { stands(way, length, $0) }
             ride = r
-            if r.stop != nil { hasStood = true }
             if r.isLeft || isOver(r, t) { leave(t); return }
         }
         guard t - lookedAt >= (ride == nil ? Self.looksS : Self.checksS), detect.isMoving else { return }
         lookedAt = t
         left = left.filter { t < $0.value }
-        var all = ways.filter { left[$0.key] == nil }.map { OwnDetect.Candidate(id: $0.key, way: $0.value.way, length: $0.value.length, isLive: $0.value.isLive, isPlanned: $0.key == plan?.id) }
+        var all = ways.filter { left[$0.key] == nil }.map { OwnDetect.Candidate(id: $0.key, way: $0.value.way, length: $0.value.length, isLive: $0.value.isLive, isPlanned: $0.key == plan?.id, isSure: $0.key == plan?.id && plan?.isSure == true) }
         if let ride {
             detect.last = (ride.id, t)
             let own = OwnDetect.Candidate(id: ride.id, way: ride.way, length: ride.length, isPlanned: ride.id == plan?.id)
-            all.append(own)
-            // (it runs through the stops of the one they were thought to be in, or beside its way: they are in a car)
+            // (what its stops say, one after the other: a single one that it ran through may be one where nobody wanted to get on or off)
+            let seen = detect.cost(own), proof = detect.proofs[ride.id] ?? .init(), isInTraffic = own.way.mode == .bus || own.way.mode == .onDemand || own.way.mode == .tram
+            if !own.isPlanned, own.way.mode != .bus, own.way.mode != .onDemand, own.way.mode == .tram ? proof.isBehind(ride.length) : proof.isThrough(beside: seen?.beside ?? 0) { leave(t, for: Self.bansS.refuted); return }
             // (until it has stood at a stop with them, it has to go where they go as exactly as when it was taken)
-            let seen = detect.cost(own), isStrange = !own.isPlanned && seen.map { abs($0.beside) > OwnDetect.Tuning.besides } == true && !hasStood
+            let isStrange = !own.isPlanned && !isInTraffic && proof.stood.count < 2 && seen.map { abs($0.beside) > (proof.through.isEmpty ? OwnDetect.Tuning.besides + 1 : 3) } == true
             doubts = (seen?.cost ?? 0) > Self.doubt || isStrange ? doubts + 1 : 0
-            if doubts >= 2 || !own.isPlanned && own.way.mode != .bus && own.way.mode != .onDemand && (seen?.through ?? 0) > 0 { leave(t, for: Self.bansS.doubted); return }
+            if doubts >= (proof.stood.isEmpty ? 2 : 4) { leave(t, for: Self.bansS.doubted); return }
+            all.append(own)
+            isDoubtful = isDoubtful && t - knownAt > 60
         }
         guard let found = detect.look(all), found.id != ride?.id, let c = all.first(where: { $0.id == found.id }) else { rival = nil; return }
         if ride != nil {
@@ -127,7 +137,7 @@ nonisolated struct OwnTracker: Sendable {
         ways[c.id] = nil
         ride = r
         doubts = 0
-        hasStood = found.stood > 0 && r.stop != nil
+        isDoubtful = c.isPlanned && !c.isSure && found.late > OwnDetect.Tuning.doubtful && t - knownAt > 60
         detect.last = (r.id, t)
     }
 
@@ -143,8 +153,9 @@ nonisolated struct OwnTracker: Sendable {
         let z = detect.fixes.last
         return ways.compactMap { id, w -> String? in
             guard let z, let hit = (0..<w.way.runCount).compactMap({ w.way.project(z.coordinate, run: $0) }).min(by: { abs($0.right) < abs($1.right) }), abs(hit.right) < 60 else { return nil }
-            let c = detect.cost(.init(id: id, way: w.way, length: w.length, isLive: w.isLive, isPlanned: id == plan?.id))
-            return "\(id.prefix(24)) at \(Int(hit.s)) of \(Int(w.way.start))-\(Int(w.way.end)) right \(Int(hit.right)) late \(Int(w.way.late(at: hit.s, z.time / 1000) ?? -9999)) cost \(c.map { "\(Int($0.cost * 10)) beside \(Int($0.beside * 10)) through \($0.through)" } ?? "-")"
+            var d = detect
+            let c = d.cost(.init(id: id, way: w.way, length: w.length, isLive: w.isLive, isPlanned: id == plan?.id))
+            return "\(id.prefix(24)) at \(Int(hit.s)) of \(Int(w.way.start))-\(Int(w.way.end)) right \(Int(hit.right)) late \(Int(w.way.late(at: hit.s, z.time / 1000) ?? -9999)) cost \(c.map { "\(Int($0.cost * 10)) beside \(Int($0.beside * 10)) " } ?? "-")"
         }.joined(separator: " | ") + " of \(ways.count), moving \(detect.isMoving)"
     }
     #endif
@@ -156,7 +167,7 @@ nonisolated struct OwnTracker: Sendable {
         doubts = 0
         if r.id == plan?.id { ways[r.id] = (r.way, r.length, true, .infinity) }
         ride = nil
-        detect.reset()
+        detect.reset(r.id)
         detect.last = nil
     }
 

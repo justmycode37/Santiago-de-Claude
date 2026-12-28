@@ -42,9 +42,9 @@ enum OwnScenes {
         }
     }
 
-    /// Followed: the ride of the journey that is always the same (`SceneTrip.long`), or of "from>to".
+    /// Followed: "share", "share:from>to" or "share:from>to:zoom" (as if fingers had brought the map so near). The ride of the journey that is always the same (`SceneTrip.long`) goes straight across the land; one between two stops goes where its train does.
     static func followed(_ app: AppModel, _ arg: String) async {
-        let share = Double(arg.split(separator: ":").first ?? "") ?? 0.3, trip = arg.split(separator: ":").dropFirst().first.map(String.init) ?? "long"
+        let args = arg.split(separator: ":").map(String.init), share = args.first.flatMap(Double.init) ?? 0.3, trip = args.count > 1 ? args[1] : "long"
         await LiveScenes.start(app, trip)
         guard let tracking = LiveScenes.tracking, let live = await vehicles(), let t = tracking.trip, let st = t.steps.first(where: { $0.kind == .ride }), let t0 = st.t0, let t1 = st.t1 else { return }
         EngineClock.ahead += t0 + (t1 - t0) * share - tracking.now
@@ -52,6 +52,12 @@ enum OwnScenes {
         var way = OwnWay(mode: p.line.mode)
         way.take(OwnPlan.alone(await TrackWays.app.lay(OwnPlan.linked(p.hops))))
         say("on \(p.id)")
+        if args.count > 2, let zoom = Double(args[2]) {
+            Task {
+                try? await Task.sleep(for: .seconds(4))
+                tracking.camera.pretendPinch(to: zoom)
+            }
+        }
         await ride(app, live, p.id, way, length: 200) { nil } first: { _ in }
     }
 

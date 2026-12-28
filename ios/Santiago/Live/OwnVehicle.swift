@@ -15,6 +15,7 @@ final class OwnVehicle {
     @ObservationIgnored private var last: OwnRide.Now?
     @ObservationIgnored private var era = AppClock.shared.era
     @ObservationIgnored private var said = OwnTimes()
+    @ObservationIgnored private var steady = OwnClock()
     /// It was put elsewhere: it fades out where it was and in where it is (`VehicleMotion.Shown.change`).
     @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown)?
 
@@ -29,24 +30,35 @@ final class OwnVehicle {
         // (the app has gone on at another time: what was is of the old one)
         if era != AppClock.shared.era { era = AppClock.shared.era; reset() }
         // (its time as the engine's clock has it)
-        fix.time += (clock.now() - AppClock.now.timeIntervalSince1970) * 1000
+        fix.time += (now() - AppClock.now.timeIntervalSince1970) * 1000
         tracker.take(fix, stands: { [bodies = layout.bodies] in $0.stands(at: $2, length: $1, bodies: bodies) }, shown: { [layout] id in
             layout.shown[id].map { s in s.hop.standing ? (s.hop.nextSeq, 1) : (s.hop.nextSeq, s.f) }
         })
         look()
     }
-    func know(_ all: [MapVehicle]) {
-        tracker.know(all.map { .init(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) }, at: clock.now())
+    /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
+    func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
+        tracker.know(all.map { .init(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others, at: now())
         look()
     }
     func plan(_ p: OwnTracker.Plan?) {
         tracker.plan(p)
         look()
     }
+    /// The engine's clock, without the jumps that each of its answers brings.
+    private func now(_ engine: Double? = nil) -> Double {
+        let device = AppClock.now.timeIntervalSince1970
+        return steady.now(engine ?? clock.now(device: device), device: device)
+    }
+    /// It is not clear which vehicle they are in: the ones around are to be told of, too.
+    var isLooking: Bool { tracker.ride == nil || tracker.isDoubtful }
+    /// The phone has it now, and not its times.
+    var isSeen: Bool { tracker.ride?.isSeen(now()) == true }
+
     /// The time was set to another one, or the app may not know where they are any more.
     func reset() {
         let plan = tracker.plan
-        (tracker, said) = (OwnTracker(), OwnTimes())
+        (tracker, said, steady) = (OwnTracker(), OwnTimes(), OwnClock())
         tracker.plan(plan)
         look()
     }
@@ -76,8 +88,9 @@ final class OwnVehicle {
 
     /// When it is at its next stops, by where it is.
     func times(of id: String) -> [OwnRide.Times] {
-        guard tracker.ride?.id == id else { return [] }
-        let now = clock.now()
+        // (much later than anybody has said, it may be the next one of the line)
+        guard tracker.ride?.id == id, !tracker.isDoubtful else { return [] }
+        let now = now()
         // (out of sight no frame moves it on)
         if let on = tracker.show(at: now) { last = on }
         return said.take(tracker.ride?.times(at: now) ?? [], of: id)
@@ -86,6 +99,7 @@ final class OwnVehicle {
     // MARK: On the map
 
     private func show(_ was: VehicleMotion.Shown?, _ tNow: Double) -> VehicleMotion.Shown? {
+        let tNow = now(tNow)
         guard let now = tracker.show(at: tNow), let r = tracker.ride else { return nil }
         last = now
         guard let (hop, f, before) = r.way.hop(at: now.s, length: r.length, bodies: layout.bodies) else { return nil }

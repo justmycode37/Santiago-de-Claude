@@ -626,7 +626,7 @@ final class TrackingStore {
     private static let otherS = 15.0, looksS = 5.0
 
     /// The engine's trip with the times that the place of the vehicle makes, if they are in it.
-    private func corrected(_ t: Kante_V1_Trip) -> Kante_V1_Trip { OwnPlan.corrected(t, by: live.own.times(of: "\(t.tripID)|\(t.serviceDate)")) }
+    private func corrected(_ t: Kante_V1_Trip) -> Kante_V1_Trip { OwnPlan.corrected(t, by: live.own.times(of: "\(t.tripID)|\(t.serviceDate)"), isSeen: live.own.isSeen) }
 
     /// The ride's times follow the vehicle they are in: when it arrives is known better from where it is than from what the engine heard last. - Returns: whether any is another one now
     private func correct(_ now: Double) -> Bool {
@@ -635,7 +635,7 @@ final class TrackingStore {
         let times = live.own.times(of: id)
         guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return false }
         saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
-        _ = follower?.took([(ask, OwnPlan.corrected(r.trip, by: times))], at: r.at, now: now)
+        _ = follower?.took([(ask, OwnPlan.corrected(r.trip, by: times, isSeen: live.own.isSeen))], at: r.at, now: now)
         return true
     }
 
@@ -646,7 +646,7 @@ final class TrackingStore {
             return
         }
         let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: now), leg = r.legs[k], known = raw[.init(ride: n, leg: k, trip: leg.tripID, date: leg.serviceDate)]
-        let by = "\(leg.tripID)|\(leg.serviceDate)|\(known?.at ?? 0)"
+        let by = "\(leg.tripID)|\(leg.serviceDate)|\(known.map { OwnPlan.mark($0.trip) } ?? 0)"
         guard by != plannedBy, !leg.tripID.isEmpty else { return }
         plannedBy = by
         live.plan(OwnPlan(r, trip: known?.trip, now: now))

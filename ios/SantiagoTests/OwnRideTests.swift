@@ -186,11 +186,70 @@ struct OwnRideTests {
         var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 10)
         for f in fixes where f.time / 1000 < there { ride.take(f) }
         #expect(!ride.isLeft)
-        // along the platform, at 1.3 m/s
-        for k in 0..<40 {
+        // along the platform, at 1.3 m/s: within the length of the train it may as well be through the train
+        func walk(_ k: Int) {
             let p = LiveGeo.offset(line.at(6110 + 1.3 * Double(k)), east: 2 + dice.bell(2), north: 3 + dice.bell(2))
             ride.take(LiveFix(coordinate: p, accuracy: 6, time: (there + Double(k)) * 1000, speed: 1.3, course: line.course(6110)))
         }
+        for k in 0..<35 { walk(k) }
+        #expect(!ride.isLeft)
+        for k in 35..<110 { walk(k) }
         #expect(ride.isLeft)
+    }
+
+    /// Between houses the fixes are a hundred metres off for a minute and call themselves good: nobody has got off. Who goes on foot there has.
+    @Test func fixesBesideTheWayAreNotGotOff() {
+        let real = RealRide(line, stops: stops, from: 100_000)
+        var dice = Dice(9), way = OwnWay(mode: .rail)
+        way.take(real.hops(&dice))
+        let fixes = RidePhone().fixes(of: real, &dice).map(\.fix), from = real.dep[1] + 60
+        var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 0)
+        for f in fixes where f.time / 1000 < from { ride.take(f) }
+        let before = ride
+        for f in fixes where f.time / 1000 >= from && f.time / 1000 < from + 60 {
+            var g = f
+            (g.coordinate, g.accuracy) = (LiveGeo.offset(f.coordinate, east: 0, north: 140), 15)
+            ride.take(g)
+        }
+        #expect(!ride.isLeft)
+        ride = before
+        let there = LiveGeo.offset(line.at(real.at(from)), east: 0, north: 90)
+        for k in 0..<60 { ride.take(LiveFix(coordinate: LiveGeo.offset(there, east: 0, north: 1.4 * Double(k)), accuracy: 8, time: (from + Double(k)) * 1000, speed: 1.4, course: 0)) }
+        #expect(ride.isLeft)
+    }
+
+    /// Without a signal a train five minutes late stays five minutes late; and when the engine comes to know of it, it is not late twice.
+    @Test func staysAsLateAsItWas() throws {
+        let real = RealRide(line, stops: stops, from: 100_000)
+        var dice = Dice(10), way = OwnWay(mode: .rail)
+        let late = real.hops(&dice, off: 0, late: -300)
+        way.take(late)
+        let fixes = RidePhone().fixes(of: real, &dice).map(\.fix), last = real.dep[2] + 60
+        var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 0)
+        for f in fixes where f.time / 1000 < last { ride.take(f) }
+        _ = ride.show(at: last)
+        #expect(!ride.isSeen(last + 200))
+        for t in stride(from: last, to: last + 200, by: 1) { _ = ride.show(at: t) }
+        let end = try #require(real.arr.last)
+        #expect(abs(try #require(ride.times(at: last + 200).last).arr - end) < 40)
+        let known = late.map { h in var h = h; h.dep += 300; h.arr += 300; return h }
+        ride.take(known)
+        #expect(abs(try #require(ride.times(at: last + 200).last).arr - end) < 40)
+    }
+
+    /// The engine's clock is another one by up to two seconds with each answer: what goes by it neither jumps nor goes back.
+    @Test func theClockDoesNotJump() {
+        var clock = OwnClock(), dice = Dice(11), ahead = 0.0, last = 0.0, most = 0.0
+        for k in 0..<6000 {
+            let t = 1000 + 0.1 * Double(k)
+            if k % 150 == 0 { ahead = 50 + 2 * dice.share() }
+            let now = clock.now(t + ahead, device: t)
+            if k > 0 { most = max(most, abs(now - last - 0.1)); #expect(now >= last) }
+            last = now
+        }
+        #expect(most < 0.01)
+        #expect(abs(last - 1599.9 - 51) < 1.1)
+        // The app has gone on at another time of day.
+        #expect(clock.now(90_000, device: 1601) == 90_000)
     }
 }

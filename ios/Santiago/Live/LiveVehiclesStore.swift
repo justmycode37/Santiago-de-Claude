@@ -199,7 +199,7 @@ final class LiveVehiclesStore {
             laid.hops = hops
             let make = makes.of(mode: p.line.mode, category: p.line.category, operator: p.line.operator, name: p.line.name, near: first.from, trip: p.id)
             planned = (laid, MapVehicle(id: p.id, hop: first, make: make, line: ShownLine(p.line, to: p.headsign), headsign: p.headsign, live: p.isLive))
-            own.plan(.init(id: p.id, hops: hops, length: make.length, isLive: p.isLive, follows: p.follows))
+            own.plan(.init(id: p.id, hops: hops, length: make.length, isLive: p.isLive, follows: p.follows, isSure: p.isSure))
             vehicles = withLasting(vehicles)
         }
     }
@@ -327,6 +327,8 @@ final class LiveVehiclesStore {
             if let line { return v.hasLine && LineSearch.key(v.line) == line.id }
             return watched?.contains(v.tripKey) ?? app.settings.settings.liveVehicles
         }
+        // While a journey is followed the map has only its vehicles; but who is not in its train may be in another one.
+        others = watched != nil && own.isLooking ? near(answer, t) : []
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.map.region?.center {
             let kx = cos(c.latitude * .pi / 180)
@@ -346,6 +348,19 @@ final class LiveVehiclesStore {
         show(list, laid)
     }
 
+    /// Those of an answer near the phone that the map does not have.
+    @ObservationIgnored private var others: [OwnTracker.Near] = []
+    private func near(_ answer: Kante_V1_VehiclesResponse, _ t: Double) -> [OwnTracker.Near] {
+        guard let here = app.location.location?.coordinate else { return [] }
+        let lat = 0.04, lon = lat / max(0.2, cos(here.latitude * .pi / 180))
+        return answer.vehicles.compactMap { v in
+            let (a, b) = (v.from.coordinate, v.to.coordinate)
+            guard watched?.contains(v.tripKey) == false, min(a.latitude, b.latitude) - lat < here.latitude, max(a.latitude, b.latitude) + lat > here.latitude, min(a.longitude, b.longitude) - lon < here.longitude, max(a.longitude, b.longitude) + lon > here.longitude else { return nil }
+            let make = makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name, near: a, trip: v.tripKey)
+            return .init(id: v.tripKey, hop: VehicleHop(v, t: t), length: make.length, isLive: v.liveInfo.state != .stale && v.liveInfo.state != .timetable)
+        }
+    }
+
     private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
         if line != nil, !lineAnswered { lineAnswered = true }
         for v in list { answers[v.tripKey] = v }
@@ -360,7 +375,7 @@ final class LiveVehiclesStore {
         #endif
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }
-        own.know(vehicles)
+        own.know(vehicles, others: others)
         if let v = vehicles.first(where: { $0.id == own.id }) { mine = v }
         vehicles = withLasting(vehicles)
         if isStale { isStale = false }

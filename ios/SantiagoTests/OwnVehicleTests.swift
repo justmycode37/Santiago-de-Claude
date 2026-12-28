@@ -97,4 +97,39 @@ struct OwnVehicleTests {
         #expect(now.calls[0] == trip.calls[0])
         #expect(OwnPlan.corrected(trip, by: []) == trip)
     }
+
+    /// Without a signal it is as late as it was when it was seen last: nobody observes that.
+    @Test func whatIsReckonedIsNotObserved() {
+        var trip = Kante_V1_Trip()
+        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
+        trip.liveInfo.state = .timetable
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: true).liveInfo.state == .observed)
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo.state == .predicted)
+        trip.liveInfo.state = .predicted
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo.state == .predicted)
+    }
+
+    /// Its times are sure when somebody has seen it within the last minutes; and it is another plan when its times are, not with each answer.
+    @Test func howSureItsTimesAre() {
+        var trip = Kante_V1_Trip()
+        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
+        #expect(!OwnPlan.isSure(trip))
+        let mark = OwnPlan.mark(trip)
+        trip.calls[1].occupancy.second = .low
+        #expect(OwnPlan.mark(trip) == mark)
+        trip.calls[1].arr = 230
+        #expect(OwnPlan.mark(trip) != mark)
+        trip.liveInfo.state = .predicted
+        trip.liveInfo.ageS = 40
+        #expect(!OwnPlan.isSure(trip), "reckoned from the timetable")
+        trip.liveInfo.observedSeq = 3
+        #expect(OwnPlan.isSure(trip))
+        trip.liveInfo.ageS = 400
+        #expect(!OwnPlan.isSure(trip))
+        (trip.liveInfo.ageS, trip.liveInfo.inaccurate) = (40, true)
+        #expect(!OwnPlan.isSure(trip))
+        // a stop on request stays one on the way there
+        trip.calls[1].onRequest = true
+        #expect(OwnPlan.hops(trip.calls, [], [], Kante_V1_Line()).map(\.onRequest) == [true])
+    }
 }

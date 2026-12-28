@@ -124,6 +124,10 @@ final class FollowCamera {
         g.lie(zoom: near, pitch: tilt, at: CACurrentMediaTime(), atOnce: true)
         glide = g
     }
+    #if DEBUG
+    /// For the scenes: as if fingers had left the map so near.
+    func pretendPinch(to zoom: Double) { chose(zoom, tilt, byHand: true) }
+    #endif
     private var near: Double { min(MapZoom.max, max(MapZoom.min, usual + zoomBias)) }
     private var tilt: Double { isFlat ? 0 : app.map.levels.level != nil ? FollowCam.levelPitch : FollowCam.pitch }
 

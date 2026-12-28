@@ -51,14 +51,16 @@ nonisolated struct RealRide: Sendable {
     /// - Parameters:
     ///   - stops: metres; it starts at the first and ends at the last
     ///   - halts: where it stands on the open track, and for how long
-    init(_ line: RideLine, stops: [Double], from: Double, cruise: Double = 30, accel: Double = 0.6, brake: Double = 0.65, dwell: Double = 40, waits: Double = 30, halts: [(at: Double, for: Double)] = [], slower: [(from: Double, to: Double, cruise: Double)] = []) {
+    ///   - passes: the stops it runs through, by their number: on request, and nobody wanted it
+    init(_ line: RideLine, stops: [Double], passes: Set<Int> = [], from: Double, cruise: Double = 30, accel: Double = 0.6, brake: Double = 0.65, dwell: Double = 40, waits: Double = 30, halts: [(at: Double, for: Double)] = [], slower: [(from: Double, to: Double, cruise: Double)] = []) {
         (self.line, self.stops, self.from) = (line, stops, from)
         var s = stops[0], v = 0.0, t = from, next = 1, wait = waits, open = halts
         arr = [from]
         func note() { self.s.append(s); self.v.append(v) }
         while next < stops.count {
             if wait > 0 { wait -= 0.1; note(); t += 0.1; if wait <= 0, dep.count < next { dep.append(t) }; continue }
-            let halt = open.first.map(\.at) ?? .infinity, goal = min(stops[next], halt), most = slower.first { s >= $0.from && s < $0.to }?.cruise ?? cruise
+            if passes.contains(next), s >= stops[next] { arr.append(t); dep.append(t); next += 1; continue }
+            let halt = open.first.map(\.at) ?? .infinity, goal = min(stops[(next...).first { !passes.contains($0) }!], halt), most = slower.first { s >= $0.from && s < $0.to }?.cruise ?? cruise
             let can = (2 * brake * max(0, goal - s)).squareRoot(), want = min(most, can)
             v = max(min(v + accel * 0.1, want), v - 1.1 * brake * 0.1, 0.25)
             s += v * 0.1
@@ -107,13 +109,27 @@ nonisolated struct RidePhone: Sendable {
     var hasSpeed = true
     /// Metres to the right of the line: a car on the road beside it.
     var right = 0.0
+    /// The harder things. Errors that stay: so many metres off in one direction (degrees), for so long, while it says 20 m.
+    var stays: [(from: Double, for: Double, metres: Double, to: Double)] = []
+    /// The share of the fixes that are a cell tower's: 200 to 500 m off, and some of them do not say so.
+    var towers = 0.0
+    /// Seconds from one fix to the next; nil: a second.
+    var every: ClosedRange<Double>?
+    var hasCourse = true
+    /// Seconds after which it comes.
+    var delay: ClosedRange<Double>?
+    /// Who gets up and walks through the vehicle: from when, how fast, for how long.
+    var walks: [(from: Double, speed: Double, for: Double)] = []
+
+    func seat(_ t: Double) -> Double { walks.reduce(seat) { $0 + $1.speed * min($1.for, max(0, t - $1.from)) } }
 
     /// When each fix comes, and what it says.
     func fixes(of r: RealRide, _ dice: inout Dice) -> [(comes: Double, fix: LiveFix)] {
         var out: [(comes: Double, fix: LiveFix)] = [], e = dice.bell(4), n = dice.bell(4), t = r.from + 0.3, rough = 0.0
         while t < r.end {
-            defer { t += 1 + dice.bell(0.02) }
-            let s = r.at(t) + seat, acc = accuracy.lowerBound + (accuracy.upperBound - accuracy.lowerBound) * dice.share()
+            defer { t += every.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * dice.share() } ?? 1 + dice.bell(0.02) }
+            let s = r.at(t) + seat(t), stay = stays.first { t - r.from >= $0.from && t - r.from < $0.from + $0.for }, isTower = towers > 0 && dice.share() < towers
+            var acc = accuracy.lowerBound + (accuracy.upperBound - accuracy.lowerBound) * dice.share()
             // (what it is off changes slowly, and jumps about a little)
             e = e * 0.96 + dice.bell(0.28 * acc * 0.5); n = n * 0.96 + dice.bell(0.28 * acc * 0.5)
             if tunnels.contains(where: { $0.contains(s) }) || gaps.contains(where: { $0.contains(t - r.from) }) { rough = 3; continue }
@@ -124,9 +140,16 @@ nonisolated struct RidePhone: Sendable {
             var p = r.line.at(inside)
             p = LiveGeo.offset(p, east: sin(rad) * over + cos(rad) * right, north: cos(rad) * over - sin(rad) * right)
             p = LiveGeo.offset(p, east: e + dice.bell(1) + dice.bell(bad), north: n + dice.bell(1) + dice.bell(bad))
-            let v = r.speed(t - 0.4)
-            out.append((t + 0.3 + 1.2 * dice.share(), LiveFix(coordinate: p, accuracy: acc + bad * 1.5, time: t * 1000, speed: hasSpeed ? max(0, v < 0.2 ? abs(dice.bell(0.1)) : v + dice.bell(0.35)) : nil,
-                                                                course: hasSpeed && v > 1.5 ? LiveGeo.norm(c + dice.bell(4)) : nil, speedAccuracy: hasSpeed ? 0.5 : nil)))
+            if let stay { p = LiveGeo.offset(p, east: stay.metres * sin(stay.to * .pi / 180), north: stay.metres * cos(stay.to * .pi / 180)); acc = 20 }
+            if isTower {
+                let far = 200 + 300 * dice.share(), to = 2 * .pi * dice.share()
+                p = LiveGeo.offset(p, east: far * sin(to), north: far * cos(to))
+                acc = dice.share() < 0.3 ? 45 : far
+            }
+            let v = abs(r.speed(t - 0.4) + walks.reduce(0) { $0 + (t > $1.from && t < $1.from + $1.for ? $1.speed : 0) })
+            let hasSpeed = hasSpeed && !isTower
+            out.append((t + (delay.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * dice.share() } ?? 0.3 + 1.2 * dice.share()), LiveFix(coordinate: p, accuracy: acc + bad * 1.5, time: t * 1000, speed: hasSpeed ? max(0, v < 0.2 ? abs(dice.bell(0.1)) : v + dice.bell(0.35)) : nil,
+                                                                course: hasSpeed && hasCourse && v > 1.5 ? LiveGeo.norm(c + dice.bell(4)) : nil, speedAccuracy: hasSpeed ? 0.5 : nil)))
         }
         return out.sorted { $0.comes < $1.comes }
     }

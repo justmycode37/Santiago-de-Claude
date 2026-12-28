@@ -73,7 +73,7 @@ nonisolated struct OwnWay: Sendable {
         let length = line.lengthKm * 1000 / (way.end - way.start)
         if way.motion == nil { way.motion = OwnMotion.of(v.mode).hop(length, seconds: times.map { $0.arr - $0.dep } ?? 0) }
         var hop = VehicleHop(from: from ?? line.points[0], to: to, dep: times?.dep ?? 0, arr: times?.arr ?? 0, nextSeq: seq, way: way, mode: v.mode)
-        hop.lineName = v.lineName
+        (hop.lineName, hop.onRequest) = (v.lineName, v.onRequest && seq == v.nextSeq)
         return Piece(seq: seq, hop: hop, length: length, isTimed: times != nil, line: line)
     }
 
@@ -84,6 +84,7 @@ nonisolated struct OwnWay: Sendable {
         if let k = pieces.firstIndex(where: { $0.seq == p.seq }) {
             var old = pieces[k]
             guard LiveGeo.distM(old.hop.to, p.hop.to) < near else { return false }
+            if p.hop.onRequest { old.hop.onRequest = true }
             if p.isTimed { (old.hop.dep, old.hop.arr, old.isTimed) = (p.hop.dep, p.hop.arr, true) }
             // (all of it is kept as it was: of one known in part more may have come, or a train goes to another platform now)
             let a = old.hop.way!, b = p.hop.way!, isOther = !(b.path == a.path)
@@ -246,6 +247,21 @@ nonisolated struct OwnWay: Sendable {
         return best?.hit
     }
 
+    /// All places near `p` that a run comes by, each time the nearest: a line that crosses itself comes by twice.
+    func passes(_ p: CLLocationCoordinate2D, run n: Int, in range: ClosedRange<Double>, within d: Double) -> [Hit] {
+        var out: [Hit] = [], from = max(range.lowerBound, start - Self.beyond)
+        let to = min(range.upperBound, end + Self.beyond)
+        // (piece by piece: what is nearest in two that follow each other is one place)
+        while from < to {
+            let next = min(to, from + 400)
+            if let h = project(p, run: n, in: from ... next), abs(h.right) < d {
+                if let was = out.last, h.s - was.s < 250 { if abs(h.right) < abs(was.right) { out[out.count - 1] = h } } else { out.append(h) }
+            }
+            from = next
+        }
+        return out
+    }
+
     func point(at s: Double, run n: Int? = nil) -> CLLocationCoordinate2D? {
         guard !runs.isEmpty, case let r = runs[n ?? run(at: s)], r.points.count > 1 else { return nil }
         let k = LiveGeo.segAt(r.at, s), a = r.points[k - 1], b = r.points[k], u = min(1, max(0, (s - r.at[k - 1]) / (r.at[k] - r.at[k - 1])))
@@ -287,6 +303,8 @@ nonisolated struct OwnWay: Sendable {
 
     /// The stops on it, where the vehicle stands with its middle: the end of each piece, and the start of the first.
     var stops: [Double] { pieces.first.map { [$0.start] + pieces.map(\.end) } ?? [] }
+    /// The same with their numbers, and whether it halts there only where somebody wants it.
+    var halts: [(seq: Int, at: Double, onRequest: Bool)] { pieces.first.map { [($0.seq - 1, $0.start, false)] + pieces.map { ($0.seq, $0.end, $0.hop.onRequest) } } ?? [] }
 
     // MARK: On the map
 

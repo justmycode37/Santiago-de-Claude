@@ -74,8 +74,7 @@ struct OwnTrackerTests {
             all.append((replay(car, RidePhone(right: right), own: nil, among: [Other(id: "train", hops: train.hops(&dice))], seed: seed), car))
         }
         sum("car", all)
-        #expect(all.filter { $0.0.wrong > 0 }.count <= 1)
-        #expect(all.reduce(0) { $0 + $1.0.wrong } < 30)
+        #expect(all.allSatisfy { $0.0.wrong == 0 })
     }
 
     /// Two trains leave the two edges of a platform at nearly the same time, for the same line and for another one.
@@ -116,7 +115,7 @@ struct OwnTrackerTests {
         sum("bus", inBus)
         sum("car behind the bus", inCar)
         #expect(inBus.allSatisfy { $0.0.found != nil })
-        #expect(inCar.filter { $0.0.wrong > 0 }.count <= 1)
+        #expect(inCar.allSatisfy { $0.0.wrong == 0 })
     }
 
     /// No journey is followed, and the train is a minute and a half behind what the engine says.
@@ -157,5 +156,32 @@ struct OwnTrackerTests {
         #expect(off.count > 3000)
         #expect(share(off, 0.95) < 45)
         #expect((off.max() ?? 1000) < 80)
+    }
+
+    /// On foot, on a bicycle, on a train: only the last one may be far from where the engine has it, and the vehicles of a larger area are asked for.
+    @Test(arguments: [(1.4, false), (5.5, false), (14, true)]) func onlyWhoIsFastIsGoing(speed: Double, isGoing: Bool) {
+        var tracker = OwnTracker()
+        for k in 0..<90 { tracker.take(LiveFix(coordinate: line.at(speed * Double(k)), accuracy: 6, time: (1000 + Double(k)) * 1000, speed: speed, course: line.course(speed * Double(k)))) }
+        #expect(tracker.isGoing == isGoing)
+    }
+
+    /// The ride of a journey that was given up is one like the others: nobody tells of it any more, and it is forgotten.
+    @Test func anOldPlanIsForgotten() {
+        var dice = Dice(1500), tracker = OwnTracker()
+        let real = RealRide(line, stops: stops, from: 100_000), fixes = RidePhone().fixes(of: real, &dice).map(\.fix), hops = real.hops(&dice)
+        tracker.take(fixes[0])
+        tracker.plan(.init(id: "own", hops: hops, length: 200))
+        tracker.plan(nil)
+        for f in fixes where f.time / 1000 > real.dep[1] {
+            if Int(f.time / 1000) % 15 == 0 { tracker.know([], at: f.time / 1000) }
+            tracker.take(f)
+        }
+        #expect(tracker.ride == nil)
+        // …and as long as it is the plan it is there.
+        tracker = OwnTracker()
+        tracker.take(fixes[0])
+        tracker.plan(.init(id: "own", hops: hops, length: 200))
+        for f in fixes where f.time / 1000 > real.dep[1] && f.time / 1000 < real.dep[1] + 100 { tracker.take(f) }
+        #expect(tracker.ride?.id == "own")
     }
 }

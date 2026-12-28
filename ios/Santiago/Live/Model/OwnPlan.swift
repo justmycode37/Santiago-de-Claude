@@ -8,6 +8,8 @@ nonisolated struct OwnPlan: Sendable {
     /// Each with its own way alone; laid on their tracks later (`TrackWays`).
     var hops: [VehicleHop]
     var line: Kante_V1_Line, headsign: String, isLive: Bool
+    /// It was seen at one of its stops within the last minutes (`isSure(_:)`).
+    var isSure = false
     /// The ride goes on as another trip: the vehicle is the same one.
     var follows: String?
     /// The numbers of the stops where they get on and off.
@@ -23,6 +25,7 @@ nonisolated struct OwnPlan: Sendable {
         (from, to) = (Int(leg.from.seq), Int(leg.to.seq))
         follows = n > 0 ? "\(r.legs[n - 1].tripID)|\(r.legs[n - 1].serviceDate)" : nil
         isLive = trip?.isLive ?? leg.calls.contains { $0.live }
+        isSure = trip.map(Self.isSure) ?? false
         hops = []
         if let trip, trip.pathAt.count == trip.calls.count, let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.lastIndex(where: { $0.seq == leg.to.seq }), a < b {
             let some = max(0, a - Self.more.before)...min(trip.calls.count - 1, b + Self.more.after)
@@ -30,6 +33,21 @@ nonisolated struct OwnPlan: Sendable {
         }
         if hops.isEmpty { hops = Self.hops(leg.calls, Polyline.decode(leg.path), leg.pathAt.map(Int.init), line) }
         guard !hops.isEmpty else { return nil }
+    }
+
+    /// Its times are those of somebody who has seen it, and not long ago: it is not a quarter of an hour elsewhere.
+    static func isSure(_ trip: Kante_V1_Trip) -> Bool {
+        guard trip.hasLiveInfo, case let l = trip.liveInfo, !l.inaccurate, !l.congestion, l.hasAgeS, l.ageS <= 300 else { return false }
+        return l.state == .observed || l.state == .predicted && l.hasObservedSeq
+    }
+    /// What of a trip makes another plan: its stops, their times, and how much is known of it.
+    static func mark(_ trip: Kante_V1_Trip) -> Int {
+        var h = Hasher()
+        for c in trip.calls { h.combine([c.seq, c.arr, c.dep]); h.combine(c.skipped); h.combine(c.quay.id) }
+        h.combine(trip.path.utf8.count)
+        h.combine(trip.isLive)
+        h.combine(isSure(trip))
+        return h.finalize()
     }
 
     static func hops(_ calls: [Kante_V1_StopCall], _ path: [CLLocationCoordinate2D], _ at: [Int], _ line: Kante_V1_Line) -> [VehicleHop] {
@@ -43,7 +61,7 @@ nonisolated struct OwnPlan: Sendable {
             last = comes
             let way = points.map { p in HopWayData(path: Polyline.encode(p, precision: Polyline.hopPrecision), side: .of(line.mode)) } ?? HopWayData()
             var hop = VehicleHop(from: from.quay.pos.coordinate, to: to.quay.pos.coordinate, dep: leaves, arr: comes, nextSeq: Int(to.seq), way: way, mode: line.mode)
-            hop.lineName = line.name
+            (hop.lineName, hop.onRequest) = (line.name, to.onRequest)
             out.append(hop)
         }
         return out
@@ -75,7 +93,8 @@ nonisolated struct OwnPlan: Sendable {
     }
 
     /// The trip with the times that the place of the vehicle makes: what the engine expected stays where it says nothing of a stop.
-    static func corrected(_ trip: Kante_V1_Trip, by times: [OwnRide.Times]) -> Kante_V1_Trip {
+    /// - Parameter isSeen: the phone has it now; else it is as late as it was when it was seen last, and nobody observes that.
+    static func corrected(_ trip: Kante_V1_Trip, by times: [OwnRide.Times], isSeen: Bool = true) -> Kante_V1_Trip {
         guard !times.isEmpty else { return trip }
         var out = trip
         let by = Dictionary(times.map { ($0.seq, $0) }) { a, _ in a }
@@ -92,8 +111,7 @@ nonisolated struct OwnPlan: Sendable {
             }
             out.calls[k].live = true
         }
-        // (it is seen, not reckoned)
-        if out.hasLiveInfo { out.liveInfo.state = .observed }
+        if out.hasLiveInfo { if isSeen { out.liveInfo.state = .observed } else if !out.isLive { out.liveInfo.state = .predicted } }
         return out
     }
 }
