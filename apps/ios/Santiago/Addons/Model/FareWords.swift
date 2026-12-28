@@ -1,0 +1,65 @@
+import Foundation
+
+/// The offers in the words of the app's language (apps/web/src/extensions/fares/index.ts `compareTickets`, `recommendFares`).
+extension FareOffer {
+    var title: String { AppText.string(label) }
+
+    private var label: String {
+        let ga = senior == true ? "GA Travelcard for Seniors" : "GA Travelcard"
+        switch kind {
+        case .buyHalfFare: return "Half Fare Travelcard + tickets"
+        case .oneMonthGA: return "1-month GA Travelcard"
+        case .annualGA: return "\(ga), annual payment"
+        case .monthlyGA: return "\(ga), monthly payment"
+        case .tickets: break
+        }
+        switch counts?.count == 1 ? counts?.first?.offer : nil {
+        case .route: return "Point-to-point tickets"
+        case .halfFareDay: return "Half Fare Day Pass"
+        case .saverDay: return "Saver Day Pass"
+        case .friends: return "Friends Day Pass for Youth"
+        case nil: return "A mix of tickets and day passes"
+        }
+    }
+
+    var detail: String {
+        let price = price ?? 0, months = months ?? 1
+        switch kind {
+        case .tickets, .buyHalfFare:
+            let counts = counts ?? []
+            return [counts.map { "\($0.count) × \(AppText.string($0.offer.words))" }.joined(separator: ", ") + ".",
+                    card.map { String(localized: "Includes CHF \($0) for the annual Half Fare Travelcard.") },
+                    counts.contains { $0.offer == .saverDay } ?
+                        String(localized: "Saver Day Pass prices assume the quoted fare is available each time.") : nil,
+                    estimated == true ?
+                        String(localized: "Missing discounted fares are estimated at 50% of the full fare.") : nil]
+                .compactMap(\.self).joined(separator: " ")
+        case .oneMonthGA:
+            return String(localized: "CHF \(price) per month of travel, purchased separately for each month.")
+        case .annualGA:
+            return months == 1 ?
+                String(localized: "Full year paid upfront, including the one month of travel compared here.")
+                : String(localized: "Full year paid upfront, including the \(months) months of travel compared here.")
+        case .monthlyGA:
+            return String(
+                localized: "CHF \(price) per month for \(months) months. Six-month minimum term. Check SBB’s cancellation deadline."
+            )
+        }
+    }
+}
+
+extension FareOffer.Ticket {
+    fileprivate var words: String {
+        switch self {
+        case .route: "route tickets"
+        case .halfFareDay: "Half Fare Day Pass"
+        case .saverDay: "Saver Day Pass"
+        case .friends: "Friends Day Pass for Youth (CHF 80 per group, shared equally)"
+        }
+    }
+}
+
+extension Double {
+    /// "CHF 1’234.50", as Swiss price tags have it.
+    var chf: String { formatted(.currency(code: "CHF").locale(Locale(identifier: "en_CH"))) }
+}

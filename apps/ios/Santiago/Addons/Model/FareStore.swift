@@ -84,21 +84,8 @@ final class FareStore {
     }
 
     /// The prices of the latest trip already taken on this route (the journey shows them while it has no live price).
-    func routeFare(from: String, to: String, now: Date = AppClock.now) -> (TicketFare, date: String)? {
-        guard keeping() else { return nil }
-        let origin = FareRecommender.normalized(from), destination = FareRecommender.normalized(to)
-        let today = SwissDate.key(now)
-        var best: (fare: TicketFare, date: String, departure: Date)?
-        for trip in trips where trip.date <= today && (trip.departureDate ?? .distantPast) <= now {
-            guard FareRecommender.normalized(trip.from) == origin,
-                  FareRecommender.normalized(trip.to) == destination else { continue }
-            let (fare, half) = (Self.valid(trip.fare), Self.valid(trip.halfFare))
-            guard fare != nil || half != nil else { continue }
-            let departure = trip.departureDate ?? .distantPast
-            if let b = best, b.date > trip.date || (b.date == trip.date && b.departure >= departure) { continue }
-            best = (TicketFare(fare: fare, halfFare: half), trip.date, departure)
-        }
-        return best.map { ($0.fare, $0.date) }
+    func routeFare(from: String, to: String, now: Date = AppClock.now) -> LastFare? {
+        keeping() ? FareRecommender.lastPaid(trips, from: from, to: to, now: now) : nil
     }
 
     @discardableResult
