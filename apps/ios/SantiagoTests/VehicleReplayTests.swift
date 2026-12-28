@@ -74,7 +74,7 @@ final class VehicleReplayTests: XCTestCase {
     }
 
     func testAnswersAsTheWebDoes() throws {
-        let runs: [Run] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ar-replays.json")
+        let runs: [Run] = try RepoFiles.json("shared/ar-cases/vehicle-replays.json")
         XCTAssertGreaterThan(runs.count, 40)
         for (r, run) in runs.enumerated() {
             let s = VehicleSession(ride: run.ride.ride)

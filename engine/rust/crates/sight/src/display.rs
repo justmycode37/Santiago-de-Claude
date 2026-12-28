@@ -1,0 +1,515 @@
+//! Which departure a vehicle's display shows. The text is only compared with what can really leave here, and a departure is
+//! named only when it explains the text clearly better than every other one.
+
+use crate::text::{alike, alike_above, is_route, line_key, words, Print};
+use crate::{rows, Area, Seen};
+use std::cmp::Ordering;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+
+/// Something that leaves here soon, as the timetable names it.
+#[derive(Clone, Debug, Default)]
+pub struct Departure {
+    pub line: String,
+    pub destination: String,
+    pub vias: Vec<String>,
+}
+
+/// A way a display may write a name, and how much that way says.
+#[derive(Clone, Debug)]
+struct Form {
+    text: String,
+    weight: f64,
+}
+
+/// Departures with one and the same display.
+#[derive(Clone, Debug)]
+struct Shown {
+    line: String,
+    forms: Vec<Form>,
+    vias: Vec<Form>,
+    departures: Vec<usize>,
+}
+
+/// What can stop here, made ready once for many pictures.
+pub struct Board {
+    shown: Vec<Shown>,
+    /// The first of `shown` is the ride one wants.
+    has_wanted: bool,
+    /// The wanted ride's stops before one gets off.
+    before: Vec<Vec<Form>>,
+    /// "Winterthur, Depot": where such a word is a destination it does not say "out of service".
+    places: HashSet<String>,
+}
+
+/// How the number on the display goes with a departure's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Number {
+    Same,
+    /// The same but for lamps that look alike ("I0" for "10").
+    LooksSame,
+    /// None was read, or a part of it ("9" of "19").
+    NotRead,
+    Other,
+}
+
+impl Number {
+    fn adds(self) -> f64 {
+        match self {
+            Self::Same => 0.6,
+            Self::LooksSame => 0.45,
+            Self::NotRead => 0.0,
+            Self::Other => -0.6,
+        }
+    }
+    fn trust(self) -> f64 {
+        match self {
+            Self::Same => 1.0,
+            Self::LooksSame => 0.85,
+            Self::NotRead => 0.7,
+            Self::Other => 0.3,
+        }
+    }
+    fn was_read(self) -> bool {
+        matches!(self, Self::Same | Self::LooksSame)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shows {
+    /// Too little text.
+    Nothing,
+    /// "Not in service", "Dienstfahrt", "Hors service".
+    OutOfService,
+    One(One),
+    /// It fits several departures about as well, and the wanted one clearly not: whichever it is, it is not the wanted one.
+    /// For each display its departures, by the line's number.
+    NotWanted(Vec<Vec<usize>>),
+    /// The wanted line, but it ends at this stop on the way (its place among those given), before one gets off.
+    EndsBefore(usize),
+    /// Text that fits nothing that leaves here.
+    Unlisted,
+    /// Text that could be something, without it being clear what.
+    Unclear,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct One {
+    /// All departures with this display: which of them it is, the display does not say.
+    pub departures: Vec<usize>,
+    pub wanted: bool,
+    /// The wanted line, but it ends at this stop before one gets off.
+    pub ends_before: Option<usize>,
+    pub number: Number,
+    /// How well the destination fits, 0 to 1.
+    pub destination: f64,
+    /// The text that said so.
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    pub shows: Shows,
+    /// How far this one picture can be trusted, 0 to 1. Two pictures from 0.35, or one from 0.6, are what the apps take for enough.
+    pub sure: f64,
+}
+
+impl Reading {
+    fn new(shows: Shows, sure: f64) -> Self {
+        Self { shows, sure }
+    }
+}
+
+const ENDS: [&str; 6] = ["endstation", "busendstation", "tramendstation", "schleife", "post", "dorf"];
+const COMMON: [&str; 5] = ["zentrum", "bahnhof", "gare", "stazione", "station"];
+
+/// "Bern, Wankdorf Bahnhof" is also "Wankdorf Bahnhof"; "Wabern, Tram-Endstation" also "Wabern"; "Bern, Bahnhof" is hardly "Bahnhof".
+fn forms(name: &str) -> Vec<Form> {
+    let mut out: Vec<Form> = Vec::new();
+    let mut add = |ws: &[String], weight: f64| {
+        let text = ws.concat();
+        if !text.is_empty() && !out.iter().any(|f| f.text == text) {
+            out.push(Form { text, weight });
+        }
+    };
+    add(&words(name), 1.0);
+    if let Some((town, stop)) = name.split_once(',') {
+        let (town, stop) = (words(town), words(stop));
+        let all = |of: &dyn Fn(&str) -> bool| of(&stop.concat()) || stop.iter().all(|w| of(w));
+        if town.len() >= 2 {
+            add(&[&town[1..], &stop[..]].concat(), 1.0);
+        }
+        if all(&|w| ENDS.contains(&w) || COMMON.contains(&w)) {
+            if all(&|w| ENDS.contains(&w)) {
+                add(&town, 0.92);
+            }
+            add(&stop, 0.75);
+        } else {
+            add(&stop, 1.0);
+        }
+    }
+    out
+}
+
+fn same_place(a: &[Form], b: &[Form]) -> bool {
+    let full = |f: &&Form| f.weight >= 1.0;
+    a.iter().filter(full).any(|x| b.iter().filter(full).any(|y| alike(&x.text, &y.text, Print::Lamps) >= 0.9))
+}
+fn same_display(a: &Shown, b: &Shown) -> bool {
+    a.line == b.line && same_place(&a.forms, &b.forms)
+}
+
+/// Letters of lamps with the same shape, as one of them.
+fn shape(route: &str) -> String {
+    route
+        .chars()
+        .map(|c| match c {
+            'o' => '0',
+            'i' | 'l' => '1',
+            's' => '5',
+            'b' => '8',
+            'z' => '2',
+            'g' => '6',
+            c => c,
+        })
+        .collect()
+}
+
+impl Board {
+    /// `wanted`: which of the departures one waits for; `before`: the stops where that one stops before one gets off.
+    pub fn new(departures: &[Departure], wanted: Option<usize>, before: &[String]) -> Self {
+        let ready = |i: usize| {
+            let d = &departures[i];
+            let vias = d.vias.iter().take(4).flat_map(|v| forms(v)).map(|f| Form { weight: f.weight * 0.9, ..f });
+            let (line, forms) = (line_key(&d.line), forms(&d.destination));
+            let usable = !line.is_empty() && !forms.is_empty();
+            usable.then(|| Shown { line, forms, vias: vias.collect(), departures: vec![i] })
+        };
+        let mut shown: Vec<Shown> = wanted.filter(|&w| w < departures.len()).and_then(ready).into_iter().collect();
+        let has_wanted = !shown.is_empty();
+        let mut known: HashMap<(String, String), usize> = HashMap::new();
+        for own in (0..departures.len()).filter(|&i| Some(i) != wanted).filter_map(ready) {
+            // (what looks like the wanted one is it, however the timetable writes it)
+            if has_wanted && same_display(&shown[0], &own) {
+                shown[0].departures.extend(own.departures);
+                continue;
+            }
+            match known.entry((own.line.clone(), own.forms[0].text.clone())) {
+                Entry::Occupied(at) => shown[*at.get()].departures.extend(own.departures),
+                Entry::Vacant(at) => {
+                    at.insert(shown.len());
+                    shown.push(own);
+                }
+            }
+        }
+        let places = departures.iter().flat_map(|d| words(&d.destination)).filter(|w| ALONE.contains(&w.as_str()));
+        Self { shown, has_wanted, places: places.collect(), before: before.iter().map(|s| forms(s)).collect() }
+    }
+
+    fn wanted(&self) -> Option<&Shown> {
+        self.shown.first().filter(|_| self.has_wanted)
+    }
+    fn is_wanted(&self, s: &Shown) -> bool {
+        self.wanted().is_some_and(|w| std::ptr::eq(w, s))
+    }
+    /// The stop on the way where the wanted line would end, if that is what the display names.
+    fn ends_before(&self, s: &Shown) -> Option<usize> {
+        let wanted = self.wanted()?;
+        if s.line != wanted.line || self.is_wanted(s) {
+            return None;
+        }
+        self.before.iter().position(|stop| same_place(stop, &s.forms))
+    }
+}
+
+/// A vehicle in the picture, and how sure its finder is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vehicle {
+    pub at: Area,
+    pub score: f64,
+}
+
+/// What stands on one vehicle's display in one picture. It can be kept and compared with a newer board later.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Observation {
+    pub texts: Vec<Seen>,
+    /// How far a vehicle of this size, found this surely, can be trusted: 0.56 to 1.
+    pub quality: f64,
+}
+
+/// The text on the display of a vehicle: in its upper part, and in no `other` vehicle.
+pub fn observe(texts: &[Seen], vehicle: Vehicle, others: &[Area]) -> Observation {
+    let at = vehicle.at;
+    let mut own: Vec<Seen> = Vec::new();
+    for t in texts.iter().filter(|t| t.score >= 0.3 && t.at.is_real()) {
+        let mid = t.at.mid();
+        if !at.holds(mid) || mid.1 >= at.y + at.h * 0.65 || others.iter().any(|o| o.holds(mid)) {
+            continue;
+        }
+        // (two looks at one part of the picture read the same twice)
+        match own.iter_mut().find(|o| o.text == t.text && o.at.alike(&t.at) > 0.5) {
+            Some(o) if t.score > o.score => *o = t.clone(),
+            Some(_) => {}
+            None => own.push(t.clone()),
+        }
+    }
+    own.truncate(24);
+    let share = |v: f64, full: f64| (v / full).clamp(0.0, 1.0);
+    Observation { texts: own, quality: (0.7 + 0.3 * share(vehicle.score, 0.6)) * (0.8 + 0.2 * share(at.h, 0.3)) }
+}
+
+/// Not part of a name: who runs it, and the word "line".
+const IGNORED: [&str; 13] =
+    ["bernmobil", "hybrid", "postauto", "sbb", "bls", "vbz", "bvb", "tpg", "tl", "rbs", "linie", "line", "ligne"];
+/// "via", also as lamps are misread.
+const VIA: [&str; 8] = ["via", "uber", "ia", "vla", "vio", "va", "ria", "wia"];
+
+const CLOSED: [&str; 8] = [
+    "ausser betrieb",
+    "nicht einsteigen",
+    "out of service",
+    "not in service",
+    "hors service",
+    "ne pas monter",
+    "fuori servizio",
+    "non salire",
+];
+/// These say so only when nothing else stands beside them: "Garage Wenger AG" is an advert.
+const ALONE: [&str; 4] = ["dienstfahrt", "extrafahrt", "depot", "garage"];
+
+/// What "via Bern" counts for: too little to be the 9 to Bern on its own.
+const ON_THE_WAY: f64 = 0.65;
+
+fn is_closed(texts: &[Seen], board: &Board) -> bool {
+    rows(texts.iter().filter(|t| t.score >= 0.7), 0.35).iter().any(|row| {
+        let all: Vec<String> = row.iter().flat_map(|t| words(&t.text)).collect();
+        let text = all.join(" ");
+        CLOSED.iter().any(|c| text.contains(c)) || (ALONE.contains(&text.as_str()) && !board.places.contains(&text))
+    })
+}
+
+/// One row of a display, or one piece of it.
+struct Row {
+    words: Vec<String>,
+    routes: Vec<String>,
+    /// Smaller text and "via …" say less.
+    weight: f64,
+    score: f64,
+}
+
+fn display_rows(texts: &[&Seen]) -> Vec<Row> {
+    let named = texts.iter().filter(|t| t.text.chars().any(char::is_alphabetic));
+    let tallest = named.map(|t| t.at.h).fold(0.0, f64::max);
+    let mut out: Vec<Row> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    for group in rows(texts.iter().copied(), 0.35) {
+        let whole = (group.len() > 1).then_some(&group[..]);
+        // (a piece of a "via" row is one too)
+        let mut via = false;
+        for part in whole.into_iter().chain(group.chunks(1)) {
+            let all = part.iter().flat_map(|t| words(&t.text)).filter(|w| !IGNORED.contains(&w.as_str()));
+            let (routes, mut names): (Vec<_>, Vec<_>) = all.partition(|w| is_route(w));
+            if names.first().is_some_and(|w| VIA.contains(&w.as_str())) {
+                names.remove(0);
+                via = true;
+            }
+            // (no line has a number that starts with 0)
+            let is_line = |r: &&String| r.bytes().find(u8::is_ascii_digit) != Some(b'0');
+            let routes: Vec<String> = routes.iter().filter(is_line).map(|r| line_key(r)).collect();
+            if !known.insert([&routes[..], &names[..]].concat().join(" ")) || (routes.is_empty() && names.is_empty()) {
+                continue;
+            }
+            let height = part.iter().map(|t| t.at.h).fold(0.0, f64::max);
+            let small = if height < tallest * 0.75 { 0.8 } else { 1.0 };
+            let score = part.iter().map(|t| t.score).fold(1.0, f64::min);
+            out.push(Row { words: names, routes, weight: small * if via { ON_THE_WAY } else { 1.0 }, score });
+        }
+    }
+    out
+}
+
+/// Up to six words in a row, written together.
+struct Run {
+    text: String,
+    words: String,
+    weight: f64,
+    score: f64,
+}
+
+fn runs(rows: &[Row]) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::new();
+    let mut known: HashMap<String, usize> = HashMap::new();
+    for row in rows {
+        for from in 0..row.words.len() {
+            for to in from + 1..=row.words.len().min(from + 6) {
+                let part = &row.words[from..to];
+                let text = part.concat();
+                if text.len() > 48 {
+                    break;
+                }
+                let run = Run { text: text.clone(), words: part.join(" "), weight: row.weight, score: row.score };
+                match known.entry(text) {
+                    Entry::Occupied(at) => {
+                        let old = &mut out[*at.get()];
+                        if (old.weight, old.score) < (run.weight, run.score) {
+                            *old = run;
+                        }
+                    }
+                    Entry::Vacant(at) => {
+                        at.insert(out.len());
+                        out.push(run);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How well one display goes with what was read.
+struct Fit<'a> {
+    shown: &'a Shown,
+    destination: f64,
+    number: Number,
+    run: Option<&'a Run>,
+}
+
+impl<'a> Fit<'a> {
+    fn new(shown: &'a Shown, runs: &'a [Run], routes: &[&str]) -> Self {
+        let (mut destination, mut by) = (0.0, None);
+        for form in shown.forms.iter().chain(&shown.vias) {
+            for run in runs {
+                let (a, b, weight) = (form.text.len() as f64, run.text.len() as f64, form.weight * run.weight);
+                // (two texts are never more alike than they are long)
+                if a.min(b) / a.max(b) * weight <= destination {
+                    continue;
+                }
+                let fits = alike_above(&form.text, &run.text, Print::Lamps, destination / weight) * weight;
+                if fits > destination {
+                    (destination, by) = (fits, Some(run));
+                }
+            }
+        }
+        let line = shown.line.as_str();
+        let number = if routes.contains(&line) {
+            Number::Same
+        } else if routes.iter().any(|r| shape(r) == shape(line)) {
+            Number::LooksSame
+        } else if routes.is_empty() || routes.iter().any(|r| line.starts_with(r) || line.ends_with(r)) {
+            Number::NotRead
+        } else {
+            Number::Other
+        };
+        Self { shown, destination, number, run: by }
+    }
+    fn total(&self) -> f64 {
+        self.destination + self.number.adds()
+    }
+    fn is_enough(&self) -> bool {
+        self.number != Number::Other && self.destination >= if self.number.was_read() { 0.7 } else { 0.8 }
+    }
+    fn sure(&self) -> f64 {
+        self.destination * self.number.trust() * (0.6 + 0.4 * self.run.map_or(0.0, |r| r.score.clamp(0.0, 1.0)))
+    }
+}
+
+/// How much better than every other departure the best one has to fit.
+const CLEARLY: f64 = 0.25;
+/// Below this, the text is not that destination.
+const NOT_IT: f64 = 0.5;
+
+/// What was read on a vehicle, against what leaves here.
+pub fn compare(seen: &Observation, board: &Board) -> Reading {
+    if is_closed(&seen.texts, board) {
+        return Reading::new(Shows::OutOfService, seen.quality);
+    }
+    // (with one display to choose from, nothing else could prove a misreading wrong)
+    let alone = board.shown.len() == 1;
+    let clear: Vec<&Seen> = seen.texts.iter().filter(|t| !alone || t.score >= 0.7).collect();
+    let all = display_rows(&clear);
+    let routes: Vec<&str> = all.iter().flat_map(|r| r.routes.iter().map(String::as_str)).collect();
+    let letters = |r: &Row| r.words.iter().flat_map(|w| w.bytes()).filter(u8::is_ascii_lowercase).count();
+    let letters = all.iter().map(letters).max().unwrap_or(0);
+    if letters < 3 && routes.is_empty() {
+        return Reading::new(Shows::Nothing, 0.0);
+    }
+
+    let runs = runs(&all);
+    let mut fits: Vec<Fit> = board.shown.iter().map(|s| Fit::new(s, &runs, &routes)).collect();
+    fits.sort_by(|a, b| b.total().total_cmp(&a.total()));
+    let Some(best) = fits.first() else { return Reading::new(Shows::Unlisted, 0.0) };
+    let is_best = |f: &&Fit| same_display(f.shown, best.shown);
+    let margin = best.total() - fits.iter().find(|f| !is_best(f)).map_or(0.0, Fit::total);
+
+    if best.is_enough() && margin >= CLEARLY {
+        if alone && (best.number != Number::Same || best.destination < 0.85) {
+            return Reading::new(Shows::Unclear, 0.0);
+        }
+        let one = One {
+            departures: fits.iter().filter(is_best).flat_map(|f| f.shown.departures.iter().copied()).collect(),
+            wanted: board.is_wanted(best.shown),
+            ends_before: board.ends_before(best.shown),
+            number: best.number,
+            destination: best.destination,
+            text: best.run.map_or(String::new(), |r| r.words.clone()),
+        };
+        return Reading::new(Shows::One(one), best.sure() * (0.5 + margin.min(0.5)) * seen.quality);
+    }
+    if best.is_enough() {
+        return match not_wanted(&fits, board) {
+            Some(others) => Reading::new(Shows::NotWanted(others), best.sure() * seen.quality),
+            None => Reading::new(Shows::Unclear, 0.0),
+        };
+    }
+    if let Some(stop) = ends_unlisted(&runs, &routes, board) {
+        return Reading::new(Shows::EndsBefore(stop), 0.8 * seen.quality);
+    }
+    let shows = match letters {
+        0..=3 => Shows::Nothing,
+        _ if best.destination < NOT_IT => Shows::Unlisted,
+        _ => Shows::Unclear,
+    };
+    Reading::new(shows, 0.0)
+}
+
+/// Up to three displays that fit the text about as well as the best, when the wanted one is clearly none of them.
+fn not_wanted(fits: &[Fit], board: &Board) -> Option<Vec<Vec<usize>>> {
+    let best = &fits[0];
+    let wanted = fits.iter().find(|f| board.is_wanted(f.shown))?;
+    if wanted.destination >= NOT_IT || wanted.number.was_read() || best.total() - wanted.total() < CLEARLY {
+        return None;
+    }
+    let mut kinds: Vec<(&Shown, Vec<usize>)> = Vec::new();
+    for f in fits.iter().take_while(|f| best.total() - f.total() < CLEARLY) {
+        match kinds.iter_mut().find(|(s, _)| same_display(s, f.shown)) {
+            Some((_, all)) => all.extend(&f.shown.departures),
+            None => kinds.push((f.shown, f.shown.departures.clone())),
+        }
+    }
+    kinds.sort_by(|(a, _), (b, _)| by_number(&a.line, &b.line));
+    (kinds.len() <= 3).then(|| kinds.into_iter().map(|(_, all)| all).collect())
+}
+
+/// "9" before "19", "s7" before "s12".
+fn by_number(a: &str, b: &str) -> Ordering {
+    let parts = |s: &str| {
+        let (kind, rest) = s.split_at(s.find(|c: char| c.is_ascii_digit()).unwrap_or(s.len()));
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        (kind.to_owned(), digits.parse::<u64>().unwrap_or(0))
+    };
+    parts(a).cmp(&parts(b)).then_with(|| a.cmp(b))
+}
+
+/// The wanted line's number and exactly the name of one stop on the way, though no such departure is listed.
+fn ends_unlisted(runs: &[Run], routes: &[&str], board: &Board) -> Option<usize> {
+    let wanted = board.wanted()?;
+    if routes.is_empty() || routes.iter().any(|r| *r != wanted.line) {
+        return None;
+    }
+    let is_read =
+        |f: &Form| f.weight >= 1.0 && runs.iter().any(|r| r.weight >= 1.0 && r.score >= 0.8 && r.text == f.text);
+    let mut stops = board.before.iter().enumerate();
+    let mut next = || stops.find(|(_, s)| s.iter().any(is_read) && !same_place(s, &wanted.forms));
+    let (at, _) = next()?;
+    next().is_none().then_some(at)
+}

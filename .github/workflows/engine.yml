@@ -6,10 +6,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'shared/ar-cases/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'shared/ar-cases/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -80,3 +80,10 @@ jobs:
         run: cargo test --workspace --locked
       - name: Clippy
         run: cargo clippy --workspace --locked
+      # (what the camera saw is matched inside every app, also where the engine itself does not run)
+      - name: The AR matching builds for the browser, iPhone and Android
+        run: |
+          for t in wasm32-unknown-unknown aarch64-apple-ios aarch64-linux-android armv7-linux-androideabi; do
+            rustup target add "$t"
+            cargo check -p kante-sight --locked --target "$t"
+          done
