@@ -87,7 +87,7 @@ fn write_station(id: &str, out: &mut Fields) -> Option<()> {
         let (block, rest) = (n.checked_sub(HIGH).map(|n| n / LOW), n % LOW);
         match block {
             Some(b) => (b < BLOCKS && rest < BLOCK).then_some(LOW + b * BLOCK + rest),
-            None => (n < LOW).then_some(n),
+            None => (0 < n && n < LOW).then_some(n),
         }
     });
     if let Some(code) = sloid {
@@ -176,6 +176,9 @@ pub fn write(trip: &Trip) -> Option<String> {
     out.put(rides.first().map_or(trip.at, |r| r.dep) / 60 % MINUTES, MINUTES);
     let mut before: Option<&Ride> = None;
     for r in &rides {
+        if r.from == r.to {
+            return None; // (nobody rides so: most links that are not whole say it)
+        }
         if let Some(b) = before {
             let wait = (r.dep / 60).checked_sub(b.dep / 60).filter(|&w| w < FAR)?;
             out.put(wait.min(NEAR), NEAR + 1);

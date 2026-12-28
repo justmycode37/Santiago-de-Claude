@@ -1508,13 +1508,27 @@ mod tests {
         // One stays where the last ride ends, before the rest of the way on foot.
         let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
         let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
-        req.to = Some(pb::PlaceRef { pos: Some(wire::coord([7.439, 47.183])), ..Default::default() });
+        let place = |lat| Some(pb::PlaceRef { pos: Some(wire::coord([7.439, lat])), ..Default::default() });
+        req.to = place(47.183);
         req.via = vec![pb::Via { place: st_ref("c"), stay_s: 600, ..Default::default() }];
         req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides: sent.clone() }), ..Default::default() });
         let r = s.plan(Request::new(req)).await.unwrap().into_inner();
         let id = r.choice.unwrap().wanted;
         let last = r.journeys.iter().find(|j| Some(&j.id) == id.as_ref()).unwrap().legs.last().unwrap().clone();
         assert!(matches!(last.kind, Some(pb::leg::Kind::Walk(w)) if w.dep == at(650)));
+
+        // On foot to a place farther off than whoever opens it walks, who would find a bus to it.
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |tt| {
+            let pos = LatLon::from_deg(47.07, 7.439);
+            (tt.stops[2].pos, tt.stations[2].pos) = (pos, pos);
+        });
+        let mut req = through_b(time::to_unix(today, 590 * 60), &[]);
+        req.via = vec![pb::Via { place: place(47.0702), stay_s: 300, ..Default::default() }];
+        req.options = Some(pb::PlanOptions { max_walk_min: Some(1.0), ..Default::default() });
+        let rides = format!("st:st|{}|st:b|1", at(600));
+        req.choose = Some(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() });
+        let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+        assert_eq!((r.journeys.len(), r.choice.unwrap().wanted.is_some()), (2, true));
 
         // One vehicle all the way: one stays seated, though nobody may get off there; not if the next is half a day later.
         for (on, seated) in [(612, true), (612 + 720, false)] {

@@ -75,7 +75,20 @@ fn a_link_that_is_not_whole_is_none_or_quite_another_trip() {
     for n in 0..link.len() {
         assert!(read(&link[..n], NOW).is_none_or(|c| c.from != t.from), "{n}");
     }
-    for none in ["", "-", "a b", "hikes/x", "go=share", "s=Ab3dE6fG9h", "r=", "r=d1~2", &"z".repeat(5000)] {
+    for none in [
+        "",
+        "a",
+        "settings",
+        "Jsru3aQDnx",
+        "-",
+        "a b",
+        "hikes/x",
+        "go=share",
+        "s=Ab3dE6fG9h",
+        "r=",
+        "r=d1~2",
+        &"z".repeat(5000),
+    ] {
         assert_eq!(read(none, NOW), None, "{none}");
     }
     // Whatever comes in: only what an app would write.
