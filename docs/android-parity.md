@@ -4,6 +4,31 @@ The Android app has two parts in one package. The native app (Kotlin, Compose, M
 
 Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/ClassicHandoff.kt`, `kotlin/.../MainActivity.kt`, `java/.../WebActivity.java`, `kotlin/.../storage/` and `kotlin/.../tracking/TRACKING.md`. Build steps are in [android/tools/BUILD.md](../android/tools/BUILD.md).
 
+## What the others can do and Android can't yet
+
+The most useful first. "Classic" means that the website inside the Android app has it.
+
+| | iPhone | Website | Android today |
+| --- | --- | --- | --- |
+| Start page "Now": when to leave for home, work and saved trips | yes | yes | Classic |
+| Last way home, and "Last connection" when choosing a time | yes | yes | Classic |
+| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one |
+| Join a friend's shared trip from where you are | yes | yes | Classic |
+| Explore: ideas for today, tomorrow and the weekend | yes | yes | Classic |
+| Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
+| Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
+| Widgets for the next trip and saved places | yes | no | Only departures |
+| Trip in the calendar | yes | yes | no |
+| "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Classic |
+| Ski day planner; how far a hike still is | yes | yes | Classic |
+| Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Classic. Buildings and stations are 3D, hills only on the 3D terrain page |
+| "Open now" as a button on a list of places | yes | no | Only by typing it |
+| Order and symbols for saved places | yes | no | no |
+| Open a GPX file from another app | yes | no | Only inside Hiking |
+| Voice shortcuts and quick settings buttons | yes | no | Only shortcuts on the app's icon |
+
+Small differences in how the same trip is shown are in [shared/example-trips/known-differences.json](../shared/example-trips/known-differences.json).
+
 ## By user task
 
 | Task | Native | Classic or different |

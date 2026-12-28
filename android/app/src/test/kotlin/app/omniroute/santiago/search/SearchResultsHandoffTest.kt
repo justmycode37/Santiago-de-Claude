@@ -1,6 +1,7 @@
 package app.omniroute.santiago.search
 
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.live.WatchNetworkReturns
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
@@ -69,6 +71,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -76,9 +80,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowNetwork
 
 /**
  * The results' card from the first letter to the answer, frame by frame: the real Search with its real request, whose
@@ -152,6 +158,7 @@ class SearchResultsHandoffTest {
             "Xqzzvq" to listOf("Xqzzvq Dorf", "Xqzzvq Post"),
         )
         const val NOWHERE = "Vqxxzj"
+        const val DOWN = "Oerl"
         const val FRAME_MS = 16L
         const val LETTER_MS = 210L
     }
@@ -174,6 +181,7 @@ class SearchResultsHandoffTest {
         val query = SearchRequest.parseFrom(raw.readByteArray()).q
         gate(query).asked.countDown()
         if (!gate(query).answer.await(60, TimeUnit.SECONDS)) throw IOException("Never answered")
+        if (query == DOWN) throw IOException("No network")
         val body = SearchResponse.newBuilder().addAllResults(ANSWERS[query].orEmpty().mapIndexed { n, name ->
             Place.newBuilder().setName(name).setId("st:$name")
                 .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.4 + n * .01, 8.5)).build()
@@ -237,6 +245,8 @@ class SearchResultsHandoffTest {
     private fun Scene() {
         glass = LocalGlassRegistry.current!!
         val search = model.panel as? Panel.Search
+        WatchNetworkReturns { model.networkReturns++ }
+        RetrySearchWhenBackOnline(model, inSight = search != null)
         val shell = rememberSearchShell(open = true)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("scene")) {
             if (search != null) {
@@ -555,6 +565,45 @@ class SearchResultsHandoffTest {
         frames(700)
         assertEquals(1, skeletons())
         assertTrue("A new search waits in $height, not in the last one's $home", height < home - 20f)
+    }
+
+    @Test
+    fun withoutANetworkTheNoticeIsInSightAndTheSearchStartsAgainWithIt() {
+        val network = shadowOf(host.get().getSystemService(ConnectivityManager::class.java))
+        network.setActiveNetworkInfo(null)
+        val before = network.networkCallbacks.toSet()
+        val name = "Oerlikon Nord"
+        model.library.savePlace(
+            Place.newBuilder().setId("st:$name").setName(name).setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.4, 8.5)).build(),
+            "work", name,
+        )
+        open()
+        ui.runOnUiThread { keyboard = 620 }
+        frames(16)
+        type("Oerl")
+        assertTrue("One's own place is there at once", shown(name) > 0)
+        answer()
+        frames(600)
+        val notice = ui.onNodeWithText("Search is unavailable. Showing only stops and map places saved on this device.")
+            .fetchSemanticsNode()
+        assertTrue("${notice.boundsInRoot} in ${card()}", notice.boundsInRoot.top >= card().top)
+        assertEquals("cut off", notice.size.height.toFloat(), notice.boundsInRoot.height, 0.5f)
+
+        val attempt = model.searchAttempt
+        val again = model.searchAgain
+        ui.runOnUiThread { (network.networkCallbacks - before).forEach { it.onAvailable(ShadowNetwork.newInstance(7)) } }
+        frames(100)
+        assertEquals("Asked again", again + 1, model.searchAgain)
+        assertEquals("The list goes back to its top", attempt, model.searchAttempt)
+        gates.remove(DOWN)
+        ask {}
+        val there = requireNotNull(model.searchReply)
+        assertSame("What is there stays until the answer", there, model.replyInSight())
+        assertFalse("and nothing says that it is searching", model.searchWaiting)
+        answer()
+        frames(600)
+        assertEquals("Its own failure is not a new network", again + 1, model.searchAgain)
     }
 
     @Test

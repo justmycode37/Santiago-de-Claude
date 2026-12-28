@@ -270,6 +270,13 @@ private val NEWCOMER_KEYS = setOf(
     "Post offices",
 )
 
+/** Lives beside the pages, so that it also knows of a network that came back while a place covered the search. */
+@Composable
+internal fun RetrySearchWhenBackOnline(model: Planner, inSight: Boolean) {
+    val again = inSight && model.searchWaitsForNetwork
+    LaunchedEffect(again) { if (again) model.searchAgain++ }
+}
+
 /** Retain the list while a place covers it and freeze its last results for the exit animation. */
 internal data class CategoryPage(val category: Category, val list: LazyListState, val results: SearchResults?)
 
@@ -381,6 +388,11 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     // When offline, lookup() already included bundled map places so only events need querying.
     val trimmedQuery = query.trim()
     val offlineResults = results?.offline == true
+    // The notice comes in above what is there already: a list at its top stays there and shows it.
+    DisposableEffect(offlineResults) {
+        if (offlineResults && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        onDispose {}
+    }
     val skipCommunity = cat != null || results?.category != null || matchedTypedCategory != null ||
         trimmedQuery.length < 3 || parseCoordinate(trimmedQuery) != null
     val wantEvents = addons["events"] == true
