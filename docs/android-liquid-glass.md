@@ -95,7 +95,7 @@ Live glass adds GPU work. Judge battery use, heat and frame rate on a real phone
 
 ## Maintaining the code
 
-All paths are under `android/app/src/main/kotlin/app/omniroute/santiago/`.
+All paths are under `apps/android/app/src/main/kotlin/app/omniroute/santiago/`.
 
 | Area | Start here |
 | --- | --- |
@@ -144,15 +144,15 @@ While glass is off or paused for high contrast, `liquidGlassSurface` returns the
 
 ## Validate
 
-Build and test a signed APK from the repository root. Replace the reference folder with the one holding the APK already installed on the phone. See [the build guide](../android/tools/BUILD.md) for requirements.
+Build and test a signed APK from the repository root. Replace the reference folder with the one holding the APK already installed on the phone. See [the build guide](../apps/android/tools/BUILD.md) for requirements.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\Build-LocalApk.ps1 -Label glass -ReferenceApk android\build\checkpoints
+powershell -NoProfile -ExecutionPolicy Bypass -File apps\android\tools\Build-LocalApk.ps1 -Label glass -ReferenceApk apps\android\build\checkpoints
 adb install -r <path-to-new-apk>
 adb logcat -s GlassRenderer GlassLayer
 ```
 
-For focused tests after the web assets have been prepared by that script, run this from `android/`.
+For focused tests after the web assets have been prepared by that script, run this from `apps/android/`.
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest --tests "*Glass*" --tests "*Appearance*" --tests "*Bar*" --tests "*MapSheet*" --tests "*SearchShell*" --tests "*FluidNavigation*"

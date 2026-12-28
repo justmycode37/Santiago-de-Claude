@@ -1,4 +1,4 @@
-"""Build national display-only station layouts under stations3d/layouts/. See docs/station3d-solid.md."""
+"""Build national display-only station layouts under data/stations3d/layouts/. See docs/station3d-solid.md."""
 import argparse, csv, hashlib, json, math, re, sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -10,14 +10,14 @@ from shapely.ops import unary_union
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tool_lib import load_js_obj, local_proj  # noqa: E402
 
-ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'stations3d' / 'layouts'
+ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'data' / 'stations3d' / 'layouts'
 _TAGS = [(k, v) for k, vs in (
     ('railway', ('rail', 'narrow_gauge', 'light_rail', 'tram', 'funicular', 'platform', 'platform_edge', 'station', 'halt', 'subway')),
     ('construction', ('rail', 'narrow_gauge')), ('public_transport', ('platform',)), ('building', ('train_station', 'transportation', 'roof')),
     ('highway', ('footway', 'steps', 'elevator', 'pedestrian', 'path')), ('indoor', ('room', 'area', 'corridor', 'wall')), ('entrance', ('main',)))
     for v in vs]
 _EXTRA = [(k, v) for k, vs in (('building', ('yes', 'service', 'public')), ('amenity', ('shelter',)), ('railway', ('crossing', 'level_crossing'))) for v in vs]
-catalogue = lambda routed: {u: v for u, v in load_js_obj(ROOT / 'platforms.js')['stops'].items() if v[1] == 't' and u not in routed}
+catalogue = lambda routed: {u: v for u, v in load_js_obj(ROOT / 'data/stops/platforms.js')['stops'].items() if v[1] == 't' and u not in routed}
 level_list = lambda value: [float(v) for v in (value or '').split(';') if re.fullmatch(r'-?\d+(?:\.\d+)?', v)]
 coordinates = lambda line, ring=False: [[round(x, 1), round(y, 1)] for x, y in line.coords][:-1 if ring else None]
 rings_of = lambda p: [coordinates(p.exterior, True)] + [coordinates(r, True) for r in p.interiors]
@@ -269,7 +269,7 @@ if __name__ == '__main__':
     args = p.parse_args()
     if args.baseline_output and args.baseline_output.resolve() == DEST.resolve():
         p.error('Choose a separate output directory for the comparison baseline')
-    stations = catalogue(load_js_obj(ROOT / 'stations3d/index.js'))
+    stations = catalogue(load_js_obj(ROOT / 'data/stations3d/index.js'))
     if not args.cache.exists():
         extract(args.pbf, stations, args.cache)
     build(stations, args.cache, args.kerbs, args.border_cache, args.traffic, args.baseline_output, str(args.pbf))

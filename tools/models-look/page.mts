@@ -1,5 +1,5 @@
 // Draws one formation or one landmark, lit as in the iPhone app (ModelShader.swift, LandmarkShader.swift), with the camera it is given. For looking at only: node tools/models-look/look.mts
-import { LANDMARK_CORNER, VEHICLE_CORNER, type LandmarkFile, type LandmarkIndex, type Shape, type VehicleFile } from '../../src/app/model-format.ts';
+import { LANDMARK_CORNER, VEHICLE_CORNER, type LandmarkFile, type LandmarkIndex, type Shape, type VehicleFile } from '../../apps/web/src/app/model-format.ts';
 
 type Three = [number, number, number];
 export interface Job { kind: 'vehicle' | 'landmark'; id: string; eye: Three; at: Three; degrees: number; dark: boolean; level: number }

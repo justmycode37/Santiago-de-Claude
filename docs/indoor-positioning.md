@@ -1,7 +1,7 @@
 # Indoor position in stations: floor and place from the phone's sensors
 
-The 3D station view (`station-view.ts`, see [station3d-solid.md](station3d-solid.md); models in `stations3d/`, see
-[stations3d/SCHEMA.md](../stations3d/SCHEMA.md)) shows the walk through a station floor by floor. GPS alone cannot
+The 3D station view (`station-view.ts`, see [station3d-solid.md](station3d-solid.md); models in `data/stations3d/`, see
+[data/stations3d/SCHEMA.md](../data/stations3d/SCHEMA.md)) shows the walk through a station floor by floor. GPS alone cannot
 follow it there: it is 20–50 m off indoors, gone underground, and knows no floor. This part works out **which floor
 you are on and where**, from everything the phone has, and hands that to the view.
 
@@ -29,7 +29,7 @@ Evidence, all optional, each weighed for what it is worth:
 
 | Evidence | From | What it says | Caveats |
 | --- | --- | --- | --- |
-| Steps + heading | `DeviceMotionEvent` (step peaks, Weinberg length), gyro-carried heading pulled slowly to the compass (the page's, `src/compass.ts`: true north, only a reading relative to north) | how far and which way you walked; particles follow the graph | phone in a pocket: no heading (then the graph alone); steel and trains bend the compass (the gyro carries it through) |
+| Steps + heading | `DeviceMotionEvent` (step peaks, Weinberg length), gyro-carried heading pulled slowly to the compass (the page's, `apps/web/src/compass.ts`: true north, only a reading relative to north) | how far and which way you walked; particles follow the graph | phone in a pocket: no heading (then the graph alone); steel and trains bend the compass (the gyro carries it through) |
 | Time | — | escalators carry you without steps (0.5 m/s), lifts move you while you stand | — |
 | GPS | the app's fix | where, roughly; **and** that you are probably outdoors or at street level (it needs sky) | indoors 20–50 m and biased; none underground |
 | Barometer | **native wrapper only** (Capacitor plugin) or `INDOORLOC.pushPressure(hPa)` | relative height: a floor is 3–9 m ≈ 0.35–1 hPa | no browser exposes it; train piston surges, doors and ventilation (held and re-anchored, readings tempered) |
@@ -89,7 +89,7 @@ can be made in the app itself, from the browser's console (remote debugging):
    with the view; on iOS with the first tap in it).
 2. `r = INDOORNAV.record()`, then walk a route.
 3. Now and then, where you are, write the ground truth into the recording and tell the filter too:
-   `r.checkpoint({ lon, lat, level })` (or `{ x, y, level }` in the model's metres, `stations3d/SCHEMA.md`) and
+   `r.checkpoint({ lon, lat, level })` (or `{ x, y, level }` in the model's metres, `data/stations3d/SCHEMA.md`) and
    `INDOORNAV.here({ level, xy })`. Only the checkpoint goes into the recording; `here()` alone leaves the replay
    with nothing to compare against.
 4. `INDOORNAV.stopRecording()`, save the log
@@ -104,7 +104,7 @@ counts as a position (the trip may be tomorrow, or location may be off): the est
 once a recent GPS fix near the station, a sign or the traveller's own "I am here" says they are there
 (`INDOORNAV.state().live`). As said above, the station view does not draw it yet.
 
-What `Station3D` (`src/station3d.ts`) has for this:
+What `Station3D` (`apps/web/src/station3d.ts`) has for this:
 - `setUser` takes `levelSure: true` and the floor probabilities from the indoor position, and `at` (when the GPS fix
   was taken, ms since 1970). The app passes it, a fix older than a minute does not count as "here" for the indoor
   position, and a remembered fix that old is not shown when the view opens.
@@ -121,7 +121,7 @@ levels −4…+5, 188 stairs, 107 escalators, 72 lifts); `ele` on stop positions
 level 0 at 408 m, −4 at 392 m). SBB open data adds 5,087 sector signs with position and letters (`sektortafel`),
 platforms, clocks and ticket machines (data.sbb.ch); SBB's Journey Maps tiles (`rokas_indoor`) have per-floor indoor
 geometry but need a key and their terms of reuse are unknown. swisstopo (swissBUILDINGS3D, swissSURFACE3D) gives
-the outer shells and ground heights, nothing inside. The Bern model in `stations3d/` combines all of these with
+the outer shells and ground heights, nothing inside. The Bern model in `data/stations3d/` combines all of these with
 measured heights. A connectivity check of OSM found real gaps worth fixing there, e.g. at Bern platforms 3–8 had no
 step-free path in OSM (lifts not joined to the paths), and the RBS platforms only 2 path nodes.
 

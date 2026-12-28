@@ -1,4 +1,4 @@
-"""Find which swissBUILDINGS3D 3.0 buildings belong to train stations (data/station-buildings.json)."""
+"""Find which swissBUILDINGS3D 3.0 buildings belong to train stations (data/map/station-buildings.json)."""
 import argparse, datetime, functools, json, math, os, re, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, shapely
@@ -6,12 +6,12 @@ from shapely.geometry import LineString, MultiPoint, Polygon, box
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, TileFetch, atomic_write, decode_b3dm, ecef_to_geodetic, load_js_obj, local_proj, read_js, tile_leaves
 
-OUT, BASE = os.path.join(ROOT, 'data', 'station-buildings.json'), 'https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/'
+OUT, BASE = os.path.join(ROOT, 'data/map', 'station-buildings.json'), 'https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/'
 ATTRIBUTION, PAD, OWN, OPEN, MIN_SIZE, MIN_SHELTER, CANOPY = ['© swisstopo (swissBUILDINGS3D 3.0)'], 40, 0.4, 0.25, 40, 12, {'Offenes Gebaeude', 'Flugdach'}
 _region = lambda a, b, kx, ky, r: [math.radians((a if i % 2 == 0 else b) + r[i] / (kx if i % 2 == 0 else ky)) for i in range(4)]
 _polys = lambda rs: [Polygon(r[0], r[1:]).buffer(0) for r in rs if len(r[0]) >= 3]
 def load_stations(keys=None):
-    s3d, folder = os.path.join(ROOT, 'stations3d'), os.path.join(ROOT, 'stations3d', 'layouts')
+    s3d, folder = os.path.join(ROOT, 'data/stations3d'), os.path.join(ROOT, 'data/stations3d', 'layouts')
     return ([{'key': k, 'origin': m['origin'], 'doors': [e['xy'] for e in m.get('entrances', []) if e.get('level', 0) >= -0.5],
               'footprint': [[a['ring'], *a.get('holes', [])] for a in m['areas'] if a['level'] >= 0 and a['kind'] in ('platform', 'floor')]}
              for k in sorted(set(load_js_obj(os.path.join(s3d, 'index.js')).values())) if keys is None or k in keys

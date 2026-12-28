@@ -1,14 +1,14 @@
 *.onnx binary
-android/gradlew text eol=lf
-android/gradlew.bat text eol=crlf
+apps/android*/gradlew text eol=lf
+apps/android*/gradlew.bat text eol=crlf
 # Generated place tiles (tools/build-map-places.mts): no line-ending conversion, no text diffs
-map-places/** -text -diff linguist-generated=true
+data/map-places/** -text -diff linguist-generated=true
 # Generated bridge heights (tools/build_bridges.py): the same
-bridges/** -text -diff linguist-generated=true
-# Code generated from the engine's API schema (kante/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
-src/gen/** linguist-generated=true
-kante/tools/pb/** linguist-generated=true
-# The vehicles' lists, checked by their hash (tools/test_models.mts): the same line ends everywhere
-vehicles3d/*.json -text
+data/bridges/** -text -diff linguist-generated=true
+# Code generated from the engine's API schema (engine/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
+apps/web/src/gen/** linguist-generated=true
+engine/tools/pb/** linguist-generated=true
+# The vehicles' lists, checked by their hash (apps/web/tests/test_models.mts): the same line ends everywhere
+data/vehicles3d/*.json -text
 # The engine's stored answers of the example trips (npm run examples)
 shared/example-trips/**/*.bin binary linguist-generated=true
