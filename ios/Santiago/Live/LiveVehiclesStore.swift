@@ -224,8 +224,9 @@ final class LiveVehiclesStore {
             // a stream that is open but brings nothing for `StreamWatch.stallAfter` counts as broken
             let watchdog = Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: .seconds(StreamWatch.firstAfter))
                     guard let self, !Task.isCancelled else { return }
+                    if StreamWatch.isLate(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { startPolling(box, id) }
                     if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { consumer.cancel(); return }
                 }
             }

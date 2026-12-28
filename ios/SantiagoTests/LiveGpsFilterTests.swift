@@ -140,6 +140,14 @@ final class LiveStreamWatchTests: XCTestCase {
         XCTAssertTrue(StreamWatch.stalled(lastStream: start.addingTimeInterval(30), started: start, now: start.addingTimeInterval(71)))
     }
 
+    func testWhileAStreamSaysNothingTheyArePolled() {
+        let start = Date(timeIntervalSince1970: 1000)
+        XCTAssertFalse(StreamWatch.isLate(lastStream: nil, started: start, now: start.addingTimeInterval(1)))
+        XCTAssertTrue(StreamWatch.isLate(lastStream: nil, started: start, now: start.addingTimeInterval(3)))
+        XCTAssertTrue(StreamWatch.isLate(lastStream: start.addingTimeInterval(-5), started: start, now: start.addingTimeInterval(3)))
+        XCTAssertFalse(StreamWatch.isLate(lastStream: start.addingTimeInterval(1), started: start, now: start.addingTimeInterval(20)))
+    }
+
     func testAnAnswerOfAnEarlierStreamDoesNotCountForANewOne() {
         let old = Date(timeIntervalSince1970: 1000), reopened = old.addingTimeInterval(100)
         XCTAssertFalse(StreamWatch.stalled(lastStream: old, started: reopened, now: reopened.addingTimeInterval(10)))

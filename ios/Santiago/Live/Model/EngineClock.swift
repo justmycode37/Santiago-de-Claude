@@ -51,6 +51,10 @@ nonisolated enum StreamWatch {
         now.timeIntervalSince(max(lastStream ?? started, started)) > stallAfter
     }
 
+    /// A stream tells where all are as soon as it is open. One that has not so many seconds later may be stuck, as with a weak network on the way: they are polled meanwhile, so that the map is not empty until it counts as broken.
+    static let firstAfter = 3.0
+    static func isLate(lastStream: Date?, started: Date, now: Date) -> Bool { (lastStream ?? .distantPast) < started && now.timeIntervalSince(started) >= firstAfter }
+
     /// How long until the engine is asked again (s): `usual` after an answer; after failures 2 s, then twice as long each time, up to `usual`.
     static func pause(afterFails fails: Int, usual: Double) -> Double {
         fails > 0 ? min(usual, pow(2, Double(min(fails, 6)))) : usual
