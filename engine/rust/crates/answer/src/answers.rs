@@ -502,6 +502,7 @@ pub fn refresh(
         }
     }
     Ok(move |app: &App| {
+        let mut r = r;
         // (all by one state of the live data, at one moment)
         let (live, t) = (app.live_view(), t.or_else(|| Some(Moment::now())));
         let mut trips: Vec<pb::Trip> = Vec::new();
@@ -517,6 +518,9 @@ pub fn refresh(
             if whole && !trips.iter().any(|t| is_it(t) && said::fits(h, t)) {
                 return Err(Status::not_found("unknown trip"));
             }
+        }
+        for j in r.journeys.iter_mut().filter(|j| j.said.is_none()) {
+            j.said = Some(said::unsaid(j, &trips));
         }
         let said = r.journeys.iter().map(|j| said::held(j, &trips).unwrap_or_default()).collect();
         let news: Vec<(&str, &str)> = r
