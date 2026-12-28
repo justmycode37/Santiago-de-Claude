@@ -200,6 +200,7 @@ function client(now = true): Promise<EngineRpc> {
           );
         // Not before the page has what it starts with
         if ((local = rpc.local)) {
+          g.addEventListener?.('online', local.online);
           if (likely) KANTE.prepare(likely);
           setTimeout(() => (local!.start(), noteEnds()), LOCAL_AFTER_MS);
         }
@@ -325,7 +326,7 @@ const tOf = (a: object): number | undefined =>
       ? a.position.t
       : undefined;
 async function call<T extends object>(
-  ask: (rpc: EngineRpc['client'], o: RpcOptions) => Promise<T>,
+  ask: (client: EngineRpc['client'], o: RpcOptions, rpc: EngineRpc) => Promise<T>,
   { timeout = 8000, pinned = false, quiet = false, early: isEarly = false }: CallOptions = {},
 ): Promise<T> {
   const { rpc, giveBack, era } = (await openRpc(!isEarly, timeout + LOAD_MS, quiet))!;
@@ -335,10 +336,8 @@ async function call<T extends object>(
   try {
     let data: T;
     try {
-      data = await ask(rpc.client, {
-        signal: ctl.signal,
-        onHeader: (h) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era),
-      });
+      const onHeader = (h: Headers) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era);
+      data = await ask(rpc.client, { signal: ctl.signal, onHeader }, rpc);
     } catch (e) {
       throw ctl.signal.aborted ? fail('down', 'engine: too slow', CODE.DeadlineExceeded) : mapError(rpc, e);
     }
@@ -430,6 +429,8 @@ export const KANTE = {
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+  /** Of a ride whose delay is known: not by the timetable alone. */
+  liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
   vehicles: (bbox: BBox, t?: number) =>
     call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>

@@ -1,10 +1,21 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/protobuf';
-import { Code, ConnectError, createClient, type Client, type Transport, type UnaryResponse } from '@connectrpc/connect';
+import {
+  Code,
+  ConnectError,
+  createClient,
+  createContextKey,
+  createContextValues,
+  type Client,
+  type Transport,
+  type UnaryResponse,
+} from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine, MetaSchema, PlanRequestSchema, type PlanRequest } from './gen/kante/v1/engine_pb.js';
 
 export interface EngineRpc {
   client: Client<typeof Engine>;
+  /** `getTrip` of a ride whose delay is known: that says more than the timetable, which is no answer here. */
+  liveTrip: Client<typeof Engine>['getTrip'];
   errorOf: (e: unknown) => RpcFailure;
   local: LocalSide | null;
 }
@@ -21,6 +32,8 @@ export interface LocalSide {
   ready: () => boolean;
   alone: () => boolean;
   start: () => void;
+  /** The device has a connection again. */
+  online: () => void;
   /** What the engine said of itself is what it said another time: the server did not answer. */
   metaKept: () => boolean;
   /** A trip from or to these places is likely to be asked for next: what it needs is loaded. */
@@ -70,8 +83,10 @@ export const engineRpc = (
 ): EngineRpc => {
   const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }),
     both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady, onOnOff) : null;
+  const client = createClient(Engine, both?.transport ?? server);
   return {
-    client: createClient(Engine, both?.transport ?? server),
+    client,
+    liveTrip: (r, o) => client.getTrip(r, { ...o, contextValues: createContextValues().set(LIVE_ONLY, true) }),
     local: both,
     errorOf: (e) => {
       const err = ConnectError.from(e);
@@ -97,11 +112,10 @@ const lateMs = (method: string, req: object) =>
 /** Not asked here while the server answers: it knows more words, and a trip through several places takes many searches. */
 const serversOwn = (method: string, req: object) =>
   method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
+const LIVE_ONLY = createContextKey(false);
 /** No answer, rather than one that says no: also when it has too much to do. */
 const gone = (e: unknown) =>
-  [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded, Code.Internal, Code.ResourceExhausted].includes(
-    ConnectError.from(e).code,
-  );
+  ![Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange].includes(ConnectError.from(e).code);
 /** So long the browser is asked first when the server was away or late. */
 const DOWN_MS = 30e3;
 /** Where it could not be opened, it is tried again with a question after this; and when it broke twice within `BREAKS_MS`. */
@@ -244,6 +258,7 @@ function withLocal(
         request = toBinary(method.input, full),
         late = lateMs(method.name, full),
         isServers = serversOwn(method.name, full),
+        isLiveOnly = !!context?.get(LIVE_ONLY),
         isDown = () => performance.now() - downAt < DOWN_MS,
         enough = until(signal);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -252,12 +267,11 @@ function withLocal(
           let isAsked = false,
             isLate = false,
             isAtWork = false,
-            hasSaidAll = false,
+            hasSaidAll = isLiveOnly,
             failure: unknown,
             refusal: unknown;
           const askServer = () => {
             isAsked = true;
-            timer = setTimeout(() => ((isLate = true), look()), late);
             there(enough.signal).then(ok, (e) => {
               failure = e;
               if (gone(e) && !enough.signal.aborted) downAt = performance.now();
@@ -265,36 +279,44 @@ function withLocal(
             });
           };
           /** `isAlone`: without live data by the timetable. */
-          const askBrowser = async (isAlone: boolean, ms: number) => {
+          const askBrowser = async (isAlone: boolean) => {
             isAtWork = true;
-            const a = await askHere(method.name, request, isAlone, enough.signal, ms);
+            // (with live data a little longer than the server has)
+            const a = await askHere(method.name, request, isAlone, enough.signal, isAlone ? 60e3 : late + 1000);
             isAtWork = false;
-            hasSaidAll = isAlone || !!a.code || !!a.elsewhere;
+            let said;
+            try {
+              said = a.done && answer(a.done);
+            } catch {
+              // (not to be read)
+            }
+            hasSaidAll ||= isAlone || !!a.done || !!a.code || !!a.elsewhere;
             if (a.code) refusal = new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
-            if (!a.done) return look();
+            if (!said) return look();
             const was = alone;
             // (a search has no delays: a server that is only slow with it is there)
             alone = !a.live && (method.name !== 'Search' || isDown());
             if (alone && !was) onAlone();
-            ok(answer(a.done));
+            ok(said);
           };
           /** After something has happened that is no answer. */
           const look = () => {
             if (enough.signal.aborted) return no(new ConnectError('stopped', Code.Canceled));
+            if (!isAsked && (isLate || !isAtWork)) return askServer();
             if (isAtWork) return;
-            if (!isAsked) return askServer();
             if (failure && !gone(failure)) return no(failure);
             if (!failure && !isLate) return;
             // The server is away or late: the browser answers by the timetable, beside it.
             if (ready && !hasSaidAll) {
               if (!isServers) downAt = performance.now();
-              void askBrowser(true, 60e3).catch(no);
+              void askBrowser(true);
             } else if (failure) no(refusal ?? failure);
           };
-          if (ready && isDown()) return void askBrowser(true, 2 * late).catch(no);
+          const isSecond = ready && isDown() && !isLiveOnly;
+          timer = setTimeout(() => ((isLate = true), look()), isSecond ? late / 2 : late);
+          if (isSecond) return void askBrowser(true);
           askServer();
-          // (a little longer than the server has)
-          if (ready && !isServers) void askBrowser(false, late + 1000).catch(no);
+          if (ready && !isServers) void askBrowser(false);
         });
       } finally {
         clearTimeout(timer);
@@ -310,6 +332,7 @@ function withLocal(
   return {
     transport,
     start,
+    online: () => (downAt = -Infinity),
     prepare,
     on: () => started && !offTill,
     ready: () => ready,

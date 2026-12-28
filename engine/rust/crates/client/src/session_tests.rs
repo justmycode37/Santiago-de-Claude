@@ -745,6 +745,42 @@ fn the_files_of_a_trip_are_loaded_also_when_nobody_waits_for_it() {
     assert_eq!((a.times("ground/7"), a.is()), (0, State::Closed));
 }
 
+/// (the server answered it)
+#[test]
+fn a_trip_that_is_only_loaded_is_in_nobodys_way_and_is_not_forgotten() {
+    let mut a = App::open();
+    // A question that came while the trip was at work.
+    a.w().wants = vec!["ground/1"];
+    a.w().takes.insert(format!("client/{A}/ground/1.bin"), 10_000);
+    let trip = a.ask("Plan", false);
+    a.run(20);
+    let (t, id) = (a.t, a.ask("Departures", false));
+    a.run(20);
+    a.w().wants.clear();
+    a.s.cancel(trip, a.t);
+    a.run(0);
+    assert_eq!(a.told(id, t).1, 20);
+    a.w().wants = vec!["ground/2"];
+    a.run(1_000);
+    // One that was answered by the server while there was no live data here.
+    a.run(61_000);
+    a.w().says.insert("live/now".into(), (503, ""));
+    a.w().wants = vec!["ground/3"];
+    assert_eq!(a.answer("Plan", false).0, "None");
+    a.run(5_000);
+    assert_eq!(a.times("ground/3"), 1);
+    // One that was answered before the engine had woken up.
+    a.run(61_000);
+    assert_eq!(a.is(), State::Asleep);
+    a.w().wants = vec!["ground/4"];
+    let id = a.ask("Plan", false);
+    a.s.cancel(id, a.t);
+    a.run(5_000);
+    assert_eq!((a.times("ground/4"), a.is()), (1, State::Open));
+    a.run(61_000);
+    assert_eq!(a.is(), State::Asleep);
+}
+
 #[test]
 fn the_next_release_is_not_followed_by_the_old_one() {
     let mut a = App::open();

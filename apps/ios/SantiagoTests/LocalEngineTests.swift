@@ -385,7 +385,24 @@ struct LocalEngineTests {
     @Test func anAnswerThatCannotBeReadIsNone() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         w.change { $0.replies = ["Plan": .done(Data("bad".utf8), isLive: true)] }
+        server.ms.withLock { $0 = 200 }
         #expect(try await Self.says(sides, "Plan", server) == "server")
+    }
+
+    @Test func aServerThatWasAwayIsAskedSecondSoonEnoughForWhoeverWaits() async throws {
+        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
+        w.change { $0.workS = 0.1 }
+        server.isOff.withLock { $0 = true }
+        #expect(try await Self.says(sides, "Reverse", server) == "Reverse  live")
+        server.isOff.withLock { $0 = false }
+        w.change { ($0.wants, $0.slowMs, $0.workS, $0.asked) = (["ground/1"], 60000, 0, []) }
+        let start = ContinuousClock.now
+        async let said = Self.says(sides, "Reverse", server)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(server.times == 1)
+        #expect(try await said == "server")
+        #expect(ContinuousClock.now - start > .seconds(0.5) && ContinuousClock.now - start < .seconds(1.1))
+        #expect(w.now.asked == ["Reverse"])
     }
 
     @Test func aQuestionNobodyWaitsForStops() async throws {

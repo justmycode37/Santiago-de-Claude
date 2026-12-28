@@ -66,19 +66,17 @@ nonisolated final class EngineSides: Sendable {
             tasks.append(Task {
                 do { tell.yield(.there(try await there())) } catch { tell.yield(.notThere(error)) }
             })
-            tasks.append(Task { [late] in if (try? await Within.sleep(late)) != nil { tell.yield(.late) } })
         }
-        func askApp(isAlone: Bool, within s: Double) {
+        func askApp(isAlone: Bool) {
             isAtWork = true
+            // (with live data a little longer than the server has)
+            let s = isAlone ? 60 : late + 1
             tasks.append(Task { tell.yield(await here(method, request, isAlone: isAlone, within: s, read)) })
         }
-        if local.isReady, isDown, !isLiveOnly {
-            askApp(isAlone: true, within: 2 * late)
-        } else {
-            askServer()
-            // (a little longer than the server has)
-            if local.isReady, !isServers { askApp(isAlone: false, within: late + 1) }
-        }
+        let isSecond = local.isReady && isDown && !isLiveOnly, lateS = isSecond ? late / 2 : late
+        tasks.append(Task { if (try? await Within.sleep(lateS)) != nil { tell.yield(.late) } })
+        if !isSecond { askServer() }
+        if isSecond || local.isReady && !isServers { askApp(isAlone: isSecond) }
         for await event in events {
             switch event {
             case .here(let answer, let isTimetable):
@@ -99,17 +97,17 @@ nonisolated final class EngineSides: Sendable {
                 if !Self.saysNo(why) { isAway() }
             case .late: isLate = true
             }
-            if isAtWork { continue }
-            guard isAsked else {
+            if !isAsked, isLate || !isAtWork {
                 askServer()
                 continue
             }
+            if isAtWork { continue }
             if let failure, Self.saysNo(failure) { throw failure }
             guard failure != nil || isLate else { continue }
             // The server is away or late: the app answers by the timetable, beside it.
             if local.isReady, !hasSaidAll {
                 if !isServers { isAway() }
-                askApp(isAlone: true, within: 60)
+                askApp(isAlone: true)
             } else if let failure { throw refusal ?? failure }
         }
         throw CancellationError()

@@ -88,25 +88,23 @@ internal class EngineSides(
                             },
                         )
                     }
-                    launch {
-                        delay(lateMs)
-                        events.trySend(Event.Late)
-                    }
                 }
 
-                fun askApp(alone: Boolean, withinMs: Long) {
+                fun askApp(alone: Boolean) {
                     isAtWork = true
+                    // (with live data a little longer than the server has)
+                    val withinMs = if (alone) 60_000 else lateMs + 1_000
                     launch { events.trySend(here(method, request, alone, withinMs, read)) }
                 }
 
                 try {
-                    if (local.isReady && isDown && !isLiveOnly) {
-                        askApp(alone = true, withinMs = 2 * lateMs)
-                    } else {
-                        askServer()
-                        // (a little longer than the server has)
-                        if (local.isReady && !isServers) askApp(alone = false, withinMs = lateMs + 1_000)
+                    val isSecond = local.isReady && isDown && !isLiveOnly
+                    launch {
+                        delay(if (isSecond) lateMs / 2 else lateMs)
+                        events.trySend(Event.Late)
                     }
+                    if (!isSecond) askServer()
+                    if (isSecond || local.isReady && !isServers) askApp(alone = isSecond)
                     for (event in events) {
                         when (event) {
                             is Event.Here -> {
@@ -132,18 +130,18 @@ internal class EngineSides(
                             }
                             Event.Late -> isLate = true
                         }
-                        if (isAtWork) continue
-                        if (!isAsked) {
+                        if (!isAsked && (isLate || !isAtWork)) {
                             askServer()
                             continue
                         }
+                        if (isAtWork) continue
                         val why = failure
                         if (why?.saysNo == true) throw why
                         if (why == null && !isLate) continue
                         // The server is away or late: the app answers by the timetable, beside it.
                         if (local.isReady && !hasSaidAll) {
                             if (!isServers) isAway()
-                            askApp(alone = true, withinMs = 60_000)
+                            askApp(alone = true)
                         } else if (why != null) {
                             throw refusal ?: why
                         }

@@ -491,7 +491,7 @@ async function take(o: RideOffer, been: number) {
     trip = o.trip;
   try {
     let at = o.tripAt;
-    const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
+    const fresh = await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) tripCache.set(o.key, { trip: (trip = fresh), at: (at = Date.now()) });
     try {
       opts = await planOnboard(trip, at, o.match, o.dest, journey.via);

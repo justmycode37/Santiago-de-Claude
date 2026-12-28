@@ -200,6 +200,67 @@ await testAsync('a server that is late gets the timetable beside it, and is stil
     deepEq([out.length, local.alone()], [2, false]);
   }),
 );
+await testAsync('a server that was away is asked second, soon enough for whoever waits', () =>
+  stillTime(async (pass) => {
+    const { st, client, took, local } = both(() => null),
+      out: string[] = [],
+      ask = () => void code(client.departures(AT)).then((c) => out.push(c));
+    st.server = 'gone';
+    void code(client.reverse({}));
+    await pass(100);
+    took();
+    st.server = 'up';
+    ask();
+    await pass(1700);
+    deepEq([out, took()], [[], ['', 'Departures alone']]);
+    await pass(100);
+    deepEq([out, took()], [['answered'], ['Departures', '']], 'and the browser is not cut short for it');
+    // The device has a connection again.
+    st.server = 'gone';
+    void code(client.reverse({}));
+    await pass(100);
+    took();
+    st.server = 'up';
+    local.online();
+    ask();
+    await pass(1);
+    deepEq(took()[0], 'Departures');
+  }),
+);
+await testAsync('a ride whose delay is known is not answered by the timetable', () =>
+  stillTime(async (pass) => {
+    const { st, rpc, took } = both((m) => (m.alone ? { ...done(m), live: false } : {})),
+      out: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      // (the second time the server is known to have been late or away)
+      st.server = 'hangs';
+      void code(rpc.liveTrip({ id: 't' })).then((c) => out.push(c));
+      await pass(4000);
+      st.late();
+      await pass(1);
+      deepEq([out.splice(0), took()], [['answered'], ['GetTrip', 'GetTrip']]);
+      st.server = 'gone';
+      eq(await code(rpc.liveTrip({ id: 't' })), 'Unknown');
+      deepEq(took(), ['GetTrip', 'GetTrip']);
+    }
+  }),
+);
+await testAsync('what cannot be read is no answer, and other failures of the server than its refusals are none', () =>
+  stillTime(async (pass) => {
+    const { st, client } = both((m) => (m.method === 'Departures' ? { done: new Uint8Array([255]) } : null)),
+      out: string[] = [];
+    st.server = 'hangs';
+    void code(client.departures(AT)).then((c) => out.push(c));
+    await pass(100);
+    deepEq(out, []);
+    st.late();
+    await pass(1);
+    deepEq(out, ['answered']);
+    const { st: other, client: asks } = both((m) => (m.alone ? done(m) : {}));
+    other.status = Code.DataLoss;
+    eq(await code(asks.plan({})), 'answered');
+  }),
+);
 await testAsync('a browser that comes to no end is not waited for', () =>
   stillTime(async (pass) => {
     const { st, client } = both(() => null),

@@ -471,7 +471,32 @@ class LocalEngineTest {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
         w.replies = mapOf("Plan" to Answer.Done("bad".toByteArray(), true))
-        assertEquals("server", Server().answered(sides, "Plan"))
+        val server = Server()
+        server.ms = 200
+        assertEquals("server", server.answered(sides, "Plan"))
+    }
+
+    @Test
+    fun aServerThatWasAwayIsAskedSecondSoonEnoughForWhoeverWaits() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        val server = Server()
+        // (the server fails first)
+        w.workMs = 100
+        server.isOff = true
+        assertEquals("Reverse  live", server.answered(sides, "Reverse"))
+        server.isOff = false
+        w.workMs = 0
+        w.asked.clear()
+        w.wants = listOf("ground/1")
+        w.slowMs = 60_000
+        val start = System.nanoTime()
+        val said = async { server.answered(sides, "Reverse") }
+        delay(300)
+        assertEquals(1, server.asked.get())
+        assertEquals("server", said.await())
+        assertTrue(System.nanoTime() - start in 500_000_000..1_100_000_000)
+        assertEquals(listOf("Reverse"), w.asked)
     }
 
     @Test

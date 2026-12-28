@@ -384,10 +384,14 @@ impl<S: Source> Session<S> {
             let q = self.line.remove(n).unwrap();
             self.leave(q.method, q.request);
         }
-        match &mut self.work {
-            Some(q) if !q.ahead && q.id == id && q.method == TRIP => (q.ahead, q.alone) = (true, true),
-            Some(q) if !q.ahead && q.id == id => self.drop_work(),
-            _ => {}
+        if let Some(q) = self.work.as_mut().filter(|q| !q.ahead && q.id == id) {
+            if q.method == TRIP && self.line.is_empty() {
+                return (q.ahead, q.alone) = (true, true);
+            }
+            // (somebody else waits)
+            let (method, request) = (std::mem::take(&mut q.method), std::mem::take(&mut q.request));
+            self.drop_work();
+            self.leave(method, request);
         }
     }
     fn leave(&mut self, method: String, request: Vec<u8>) {
@@ -473,7 +477,7 @@ impl<S: Source> Session<S> {
     fn work_on(&mut self) -> bool {
         if self.work.is_none() {
             let is_at_it = self.wanted.is_some() || !matches!(self.opening, Opening::No);
-            if self.state == State::Asleep && !self.line.is_empty() && !is_at_it {
+            if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !is_at_it {
                 self.wanted = self.release.clone();
             }
             if self.open() || self.take_live() {
@@ -813,6 +817,7 @@ impl<S: Source> Session<S> {
                 if !q.alone {
                     let q = self.line.remove(n).unwrap();
                     self.out.push_back(Do::Answer(q.id, Said::None));
+                    self.leave(q.method, q.request);
                     self.has_worked();
                     continue;
                 }

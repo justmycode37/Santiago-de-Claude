@@ -176,12 +176,7 @@ export async function livePoll() {
     await Promise.all(
       todo.map(async ({ s, leg, n }) => {
         const k = s.live[n],
-          trip =
-            ((k.busy = true),
-            await KANTE.trip(leg.tripId, leg.serviceDate).then(
-              (t) => (KANTE.timetableOnly?.() ? null : t),
-              () => null,
-            )); // (the delay known last says more than the timetable)
+          trip = ((k.busy = true), await KANTE.liveTrip(leg.tripId, leg.serviceDate).catch(() => null));
         k.busy = false;
         if (id !== journey.req || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
         trip ? (Object.assign(k, { trip, at: nowMs(), fails: 0 }), KanteJourney.applyTrip(s, n, trip)) : k.fails++;
