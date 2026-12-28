@@ -37,8 +37,9 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 
 `FareStore` keeps the trips and the travel profile. The journey screen's hook: `findConfirmed(id:)`, `routeFare(from:to:)` and
 `confirm(from:to:departure:signature:fare:halfFare:)`, which says `saved`, `duplicate`, `updated` or `unavailable`; the suggestions open with
-`app.openSettings(at: .fares)`. `FareRecommender` works out the offers of the last 30 days with the tariff of the day;
-`FareWords.swift` puts them into words. The travel profile is saved as it is changed, so the web's "Save profile" is gone.
+`app.openSettings(at: .fares)`. What pays off, what the days cost and which price a journey shows is
+worked out by the rules all apps share ([fares.md](../../../docs/fares.md)), asked on the phone through `Rules.swift`: `FareRecommender` asks them, `FareWords.swift` puts
+the answer into words. They are in the engine's library: an app built [without it](engine.md#building-it) shows no prices and suggests nothing. The travel profile is saved as it is changed, so the web's "Save profile" is gone.
 
 ## Tests
 

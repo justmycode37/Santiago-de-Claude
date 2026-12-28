@@ -74,7 +74,7 @@ final class ExampleTripsTests: XCTestCase {
         }
         struct Refusal: Decodable { let code: Int, message: String }
         let name: String, file: File, asked: [Kante_V1_PlanRequest], answers: [Kante_V1_PlanResponse],
-            news: [Kante_V1_Trip], refused: Refusal?
+            news: [Kante_V1_Trip], fresh: Kante_V1_RefreshResponse?, refused: Refusal?
 
         init(_ name: String) throws {
             self.name = name
@@ -88,9 +88,11 @@ final class ExampleTripsTests: XCTestCase {
             asked = try all("question") { try Kante_V1_PlanRequest(serializedBytes: $0) }
             answers = try all("answer") { try Kante_V1_PlanResponse(serializedBytes: $0) }
             news = try all("news") { try Kante_V1_Trip(serializedBytes: $0) }
+            fresh = try all("fresh") { try Kante_V1_RefreshResponse(serializedBytes: $0) }.first
             refused = try? RepoFiles.json(path + "refused.json")
             guard !asked.isEmpty, refused != nil ? answers.isEmpty : answers.count == asked.count,
-                  (file.later != nil) == !news.isEmpty else { throw Wrong("its files are not all there") }
+                  (file.later != nil) == !news.isEmpty,
+                  (file.later != nil) == (fresh != nil) else { throw Wrong("its files are not all there") }
         }
 
         static func time(_ s: String) throws -> Date {
@@ -168,22 +170,21 @@ final class ExampleTripsTests: XCTestCase {
                 extraMin: settings.extraChangeMin
             )
         }
-        var list = found.list.map(steps), walk = found.walk.map(steps)
+        var list = found.list.map(steps)
+        let walk = found.walk.map(steps)
         if let later = f.later {
             now = try Example.time(later.now)
-            func heard(_ t: JourneyTimeline) -> JourneyTimeline {
-                var t = t
+            // What the engine says of them is stored in the order of its answers, its trains are the news.
+            let order = x.answers.flatMap(\.journeys).map(\.id)
+            for i in list.indices {
                 // (only what the app asks for by itself: `JourneyStore.poll`)
-                let answers = t.toAsk(now: now.timeIntervalSince1970)
-                    .compactMap { ask in x.news.first { $0.tripID == ask.trip && $0.serviceDate == ask.date }.map { (
-                        ask,
-                        Optional($0)
-                    ) } }
-                t.take(answers, at: now)
-                return t
+                guard let q = list[i].question(now: now.timeIntervalSince1970) else { continue }
+                guard var answer = x.fresh, answer.said.count == order.count,
+                      let n = order.firstIndex(of: list[i].journey.id)
+                else { throw Wrong("nothing is stored of \(list[i].journey.id) after the news") }
+                (answer.trips, answer.said) = (x.news, [answer.said[n]])
+                list[i].take(answer, to: q, at: now)
             }
-            list = list.map(heard)
-            walk = walk.map(heard)
         }
         var c = SheetContext(now: now.timeIntervalSince1970)
         (c.stepFree, c.lessOutside, c.maxWalkMin, c.origin) = (

@@ -300,8 +300,9 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
-    func testThePriceIsSaidAsTheAppSaysIt() {
-        let said = ([nil] + Travelcard.allCases).map { FareQuote.shown(TourTrips.fare, saved: nil, card: $0)?.price }
+    func testThePriceIsSaidAsTheAppSaysIt() throws {
+        try XCTSkipUnless(Rules.isThere)
+        let said = ([nil] + Travelcard.allCases).map { FareQuote.shown(TourTrips.fare, last: nil, card: $0)?.price }
         XCTAssertEqual(said, ["CHF 56", "CHF 56", "CHF 28", "GA"])
     }
 

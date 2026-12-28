@@ -1,5 +1,6 @@
 package app.omniroute.santiago.fares
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.network.SharedHttp
 import java.io.IOException
 import java.time.Instant
@@ -18,17 +19,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import org.json.JSONObject
 
 private const val DEFAULT_FARE_API = "https://transport.opendata.ch/v1/"
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 private val SWISS_DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT).withZone(SWISS_ZONE)
 private val SWISS_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(SWISS_ZONE)
-private val LEADING_ZEROS = Regex("^0+(?=\\d)")
 
 /**
- * Optional, strictly user-triggered public station-pair fare lookup matching `quoteTicket` and `matchFareConnection` in
- * `apps/web/src/app/journey-actions.ts`.
+ * Optional, strictly user-triggered public station-pair fare lookup matching `quoteTicket` in
+ * `apps/web/src/app/journey-actions.ts`. Here are the requests; the answers are read by the shared rules
+ * ([fareConnection], [fareQuote]).
  *
  * Queries `transport.opendata.ch/v1/connections` with only the transit boarding/alighting station UICs and timetabled
  * departure date/time, verifies an exact single-connection match across all ride sections (stops, scheduled timestamps,
@@ -60,22 +60,13 @@ internal class PublicFareLookup(
     }
 
     suspend fun lookupSections(sections: List<FareSectionSpec>): TicketFare? {
-        if (sections.isEmpty()) return null
-        if (
-            sections.any {
-                it.fromStationId.isBlank() ||
-                    it.toStationId.isBlank() ||
-                    it.departureEpochSec <= 0L ||
-                    it.arrivalEpochSec <= 0L
-            }
-        ) {
-            return null
-        }
+        // (without the shared rules nobody could read the answer)
+        if (sections.isEmpty() || !Rules.isThere) return null
         val matchedConnection = matchConnection(sections) ?: return null
         return quoteConnection(matchedConnection)
     }
 
-    private suspend fun matchConnection(sections: List<FareSectionSpec>): JSONObject? {
+    private suspend fun matchConnection(sections: List<FareSectionSpec>): String? {
         val first = sections.first()
         val last = sections.last()
         val depInstant = Instant.ofEpochSecond(first.departureEpochSec)
@@ -93,81 +84,20 @@ internal class PublicFareLookup(
 
         val request = Request.Builder().url(url).header("Accept", "application/json").get().build()
 
-        val bodyText = executeText(request) ?: return null
-        val root = runCatching { JSONObject(bodyText) }.getOrNull() ?: return null
-        val connections = root.optJSONArray("connections") ?: return null
-
-        val matches = mutableListOf<JSONObject>()
-        for (cIdx in 0 until connections.length()) {
-            val candidate = connections.optJSONObject(cIdx) ?: continue
-            val candidateSections = candidate.optJSONArray("sections") ?: continue
-            val rideSections = mutableListOf<JSONObject>()
-            for (sIdx in 0 until candidateSections.length()) {
-                val sec = candidateSections.optJSONObject(sIdx) ?: continue
-                if (!sec.isNull("journey") && sec.optJSONObject("journey") != null) {
-                    rideSections.add(sec)
-                }
-            }
-            if (rideSections.size != sections.size) continue
-            val allMatch =
-                rideSections.indices.all { idx ->
-                    val actual = rideSections[idx]
-                    val expected = sections[idx]
-                    val depObj = actual.optJSONObject("departure")
-                    val arrObj = actual.optJSONObject("arrival")
-                    val journeyObj = actual.optJSONObject("journey")
-                    sameStopAndTime(depObj, expected.fromStationId, "departure", expected.departureEpochSec) &&
-                        sameStopAndTime(arrObj, expected.toStationId, "arrival", expected.arrivalEpochSec) &&
-                        (expected.category.isEmpty() || journeyObj?.optString("category") == expected.category)
-                }
-            if (allMatch) {
-                matches.add(candidate)
-            }
-        }
-        return matches.singleOrNull()
+        return executeText(request)?.let { fareConnection(it, sections) }
     }
 
-    private fun sameStopAndTime(
-        checkpoint: JSONObject?,
-        expectedStationId: String,
-        timeField: String,
-        expectedEpochSec: Long,
-    ): Boolean {
-        if (checkpoint == null) return false
-        val actualStationId =
-            checkpoint.optJSONObject("station")?.optString("id").orEmpty().trim().replace(LEADING_ZEROS, "")
-        val normalizedExpectedId = expectedStationId.trim().replace(LEADING_ZEROS, "")
-        if (actualStationId.isEmpty() || actualStationId != normalizedExpectedId) return false
-        val actualMillis = parseIsoInstantMillis(checkpoint.optString(timeField)) ?: return false
-        return actualMillis / 1000L == expectedEpochSec
-    }
-
-    private suspend fun quoteConnection(connection: JSONObject): TicketFare? {
+    private suspend fun quoteConnection(connection: String): TicketFare? {
         val url = base.newBuilder().addPathSegment("fare").build()
 
         val request =
             Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
-                .post(connection.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .post(connection.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
-        val bodyText = executeText(request) ?: return null
-        val data = runCatching { JSONObject(bodyText) }.getOrNull() ?: return null
-        if (data.optString("currency") != "CHF") return null
-        val second = data.optJSONObject("fares")?.optJSONObject("2nd") ?: return null
-
-        val full =
-            if (second.has("full") && !second.isNull("full")) {
-                cleanFare(second.optDouble("full", Double.NaN))
-            } else null
-        val half =
-            if (second.has("halfFare") && !second.isNull("halfFare")) {
-                cleanFare(second.optDouble("halfFare", Double.NaN))
-            } else null
-
-        if (full == null && half == null) return null
-        return TicketFare(fare = full, halfFare = half)
+        return executeText(request)?.let(::fareQuote)
     }
 
     private suspend fun executeText(request: Request): String? = suspendCancellableCoroutine { cont ->

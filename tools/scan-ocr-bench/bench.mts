@@ -1,7 +1,7 @@
 // Scan sign-reading benchmark (PP-OCRv5 vs Tesseract.js) and photo fetcher (--fetch / --record).
 //   node tools/scan-ocr-bench/bench.mts [--fetch] [--record]
 //   node tools/scan-ocr-bench/bench.mts [--engines tesseract,ppocr] [--det scan,960,p1280]
-//     [--only id,id] [--out results.json] [--models DIR] [--batch 8] [--lines 30] [--no-signloc] [--verbose]
+//     [--only id,id] [--out results.json] [--models DIR] [--batch 8] [--lines 30] [--verbose]
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,7 +23,9 @@ import {
   type OcrRuntime,
   type OcrWord,
 } from '../../apps/web/src/ppocr.ts';
+import { loadRules } from '../../apps/web/src/rules.ts';
 import { platformKey } from '../../apps/web/src/util.ts';
+import { withRules } from '../../apps/web/tests/test-util.mts';
 import { ensure, loadPlatformMap, opt, quantile, readJson, sleep, sum, type R } from '../lib.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -104,17 +106,9 @@ async function runFetch(record: boolean) {
 }
 if (args.includes('--fetch') || args.includes('--record')) await runFetch(args.includes('--record'));
 type Box = { x0: number; y0: number; x1: number; y1: number };
-type ScanWord = {
-  text: string;
-  n: string;
-  toks: string[];
-  box: Box;
-  h: number;
-  block: number;
-  line: number;
-  conf: number;
-};
-type ScanLayout = { words: ScanWord[]; lines: ScanWord[][]; medianH: number; maxH: number; confident: number };
+/** A text, how sure, and its box as shares of the picture. */
+type SignText = [string, number, number, number, number, number];
+type SignReading = { text: string; texts: SignText[] };
 type StopCand = { uic: string; st: { name: string } };
 type Scan = {
   STOPVISION: {
@@ -123,15 +117,20 @@ type Scan = {
       tiles: Map<string, { pack?: string }>;
       candidates(): StopCand[];
       findCandidates(): void;
-      useText(text: string, wasTap: boolean, layout: ScanLayout, heading: number | null): Promise<void>;
+      useText(
+        text: string,
+        texts: SignText[],
+        wasTap: boolean,
+        size: [number, number],
+        heading: number | null,
+      ): Promise<void>;
       recognised(c: StopCand): 'sign' | 'photo' | null;
       edgeOf(c: StopCand): { i: number; why: string; maybe?: boolean } | null;
-      norm(s: string | null | undefined): string;
       setApp(hooks: object): void;
     };
   };
   SIGN_LIMITS: Partial<OcrLimits>;
-  layoutOf(found: OcrWord[], r: { x: number; y: number; w: number; h: number }): { layout: ScanLayout; text: string };
+  readingOf(found: OcrWord[], r: { x: number; y: number; w: number; h: number }, size: [number, number]): SignReading;
 };
 Object.assign(globalThis, {
   window: globalThis,
@@ -152,19 +151,15 @@ Object.assign(globalThis, {
     },
   },
 });
-const { STOPVISION, SIGN_LIMITS, layoutOf } = (await import('../../apps/web/src/stopvision.ts' as string)) as Scan,
+const { STOPVISION, SIGN_LIMITS, readingOf } = (await import('../../apps/web/src/stopvision.ts' as string)) as Scan,
   SV = STOPVISION._debug;
 const PLATFORMS = loadPlatformMap(platformKey, path.join(ROOT, 'data/stops/platforms.js'));
 let gps: LngLat = [0, 0];
-const SIGNLOC = args.includes('--no-signloc')
-  ? null
-  : ((await import('../../apps/web/src/signloc.ts' as string)) as { SIGNLOC: unknown }).SIGNLOC;
 SV.setApp({
   PLATFORMS,
   position: () => ({ ll: gps, acc: 15, age: 0 }),
   openStop() {},
   toast() {},
-  ...(SIGNLOC ? { signs: () => SIGNLOC } : {}),
 });
 const only = arg('--only')?.split(','),
   photos = readJson<{ photos: BenchPhoto[] }>(MANIFEST).photos.filter((p) => !only || only.includes(p.id));
@@ -200,55 +195,51 @@ const ocrLanguage = ([lon, lat]: LngLat) =>
       : lon < 7.35 && lat < 47.25
         ? 'fra+deu'
         : 'deu';
-const norm = SV.norm,
+const norm = (s: string | null | undefined) =>
+    String(s || '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim(),
   nameKey = (name: string) => norm(name.split(',').pop());
+withRules();
+await loadRules();
 const near = (a: string, b: string) =>
   PLATFORMS.get(a)!.edges.some((x) =>
     PLATFORMS.get(b)!.edges.some((y) => Math.hypot((x.ll[0] - y.ll[0]) * 73000, (x.ll[1] - y.ll[1]) * 111000) < 500),
   );
-function tesseractLayout(data: TessPage, r: { x: number; y: number }, scale: number): ScanLayout {
-  const words: ScanWord[] = [],
-    lines = new Map<number, ScanWord[]>();
-  let lineNo = 0;
-  (data.blocks || []).forEach((bl, bi) => {
-    for (const pa of bl.paragraphs || [])
-      for (const ln of pa.lines || []) {
-        lineNo++;
-        for (const w of ln.words || []) {
-          const toks = norm(w.text).split(' ').filter(Boolean),
-            n = toks.join('');
-          if (!n) continue;
-          const bb = w.bbox,
-            box = {
-              x0: r.x + bb.x0 / scale,
-              y0: r.y + bb.y0 / scale,
-              x1: r.x + bb.x1 / scale,
-              y1: r.y + bb.y1 / scale,
-            };
-          const sw = { text: w.text, n, toks, box, h: box.y1 - box.y0, block: bi, line: lineNo, conf: w.confidence };
-          words.push(sw);
-          ensure(lines, lineNo, () => []).push(sw);
-        }
-      }
-  });
-  const hs = words
-    .filter((w) => w.n.length >= 3 && w.conf >= 50)
-    .map((w) => w.h)
-    .sort((x, y) => x - y);
-  return {
-    words,
-    lines: [...lines.values()],
-    medianH: hs[hs.length >> 1] ?? 0,
-    maxH: hs.at(-1) ?? 0,
-    confident: hs.length,
-  };
+function tesseractReading(
+  data: TessPage,
+  r: { x: number; y: number },
+  scale: number,
+  img: { width: number; height: number },
+): SignReading {
+  const texts = (data.blocks || [])
+    .flatMap((b) => (b.paragraphs || []).flatMap((p) => (p.lines || []).map((l) => l.words || [])))
+    .filter((words) => words.length)
+    .map((words): SignText => {
+      const x = Math.min(...words.map((w) => w.bbox.x0)),
+        y = Math.min(...words.map((w) => w.bbox.y0)),
+        w = Math.max(...words.map((v) => v.bbox.x1)) - x,
+        h = Math.max(...words.map((v) => v.bbox.y1)) - y;
+      return [
+        words.map((v) => v.text).join(' '),
+        words.reduce((sum, v) => sum + v.confidence, 0) / words.length / 100,
+        (r.x + x / scale) / img.width,
+        (r.y + y / scale) / img.height,
+        w / scale / img.width,
+        h / scale / img.height,
+      ];
+    });
+  return { text: data.text || '', texts };
 }
-async function judge(p: BenchPhoto, readings: { text: string; layout: ScanLayout }[]) {
+async function judge(p: BenchPhoto, readings: SignReading[], img: { width: number; height: number }) {
   gps = p.gps;
   SV.evidence.clear();
   SV.findCandidates();
   for (let i = 0; i < 20 && [...SV.tiles.values()].some((t) => t.pack); i++) await new Promise((r) => setImmediate(r));
-  for (const r of readings) await SV.useText(r.text, false, r.layout, null);
+  for (const r of readings) await SV.useText(r.text, r.texts, false, [img.width, img.height], null);
   const truth = PLATFORMS.get(p.uic)!,
     recognised = SV.candidates().filter((c) => SV.recognised(c) === 'sign');
   const same = (a: string, b: string) =>
@@ -308,7 +299,7 @@ const isDark = (img: OcrImage, r: { x: number; y: number; w: number; h: number }
 };
 async function readTesseract(p: BenchPhoto, img: OcrImage) {
   const reader = await tesseractReader(ocrLanguage(p.gps)),
-    readings: { text: string; layout: ScanLayout; ms: number }[] = [],
+    readings: (SignReading & { ms: number })[] = [],
     { width: w, height: h } = img;
   for (let pass = 1; pass <= 4; pass++) {
     const r =
@@ -320,7 +311,7 @@ async function readTesseract(p: BenchPhoto, img: OcrImage) {
     await reader.setParameters({ tessedit_pageseg_mode: pass % 2 ? '3' : '11' });
     const t0 = performance.now(),
       { data } = await reader.recognize(shot.image, {}, { text: true, blocks: true });
-    readings.push({ text: data.text || '', layout: tesseractLayout(data, r, shot.scale), ms: performance.now() - t0 });
+    readings.push({ ...tesseractReading(data, r, shot.scale, img), ms: performance.now() - t0 });
   }
   return readings;
 }
@@ -398,7 +389,8 @@ async function readPpocr(img: OcrImage, limits: Partial<OcrLimits>, batched = fa
   const lines = batched
     ? await readBatched(m, img, { ...PPOCR_LIMITS, ...limits })
     : await readRegion(m, img, undefined, limits);
-  return [{ ...layoutOf(lines, { x: 0, y: 0, w: img.width, h: img.height }), ms: performance.now() - t0 }];
+  const { width: w, height: h } = img;
+  return [{ ...readingOf(lines, { x: 0, y: 0, w, h }, [w, h]), ms: performance.now() - t0 }];
 }
 const engines = (arg('--engines') || 'tesseract,ppocr').split(','),
   sides = (arg('--det') || 'scan').split(',');
@@ -429,7 +421,7 @@ for (const p of photos) {
   const img = readJpeg(p.id);
   for (const v of variants) {
     const readings = v === 'tesseract' ? await readTesseract(p, img) : await runPpocr(img, v),
-      verdict = await judge(p, readings);
+      verdict = await judge(p, readings, img);
     results[v].push({
       id: p.id,
       ...verdict,

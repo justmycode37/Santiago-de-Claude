@@ -39,7 +39,7 @@ nonisolated enum ExploreTravel: Hashable, Sendable {
             query = JourneyTimeQuery()
             best = try await plan(query)
         }
-        guard let best, !best.cancelled, !best.missedConnection, !hasLeft(best) else { return .none }
+        guard let best, best.canBeMade, !hasLeft(best) else { return .none }
         return ExploreTravel(best, for: query, now: now)
     }
 

@@ -90,8 +90,6 @@ final class TrackingStore {
     @ObservationIgnored private var nextPoll: ContinuousClock.Instant?
     /// When the live times were asked for that have come, or have not, by now.
     @ObservationIgnored private var askedAt = -Double.infinity
-    /// What the engine knows nothing of: not asked for again once the ride should be over.
-    @ObservationIgnored private var unknown: Set<JourneyTimeline.LiveAsk> = []
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
@@ -281,7 +279,7 @@ final class TrackingStore {
         ids.insert(id)
         journeyID = id
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
-        (drawnVersion, nextPoll, tripAt, toldAt, askedAt, unknown) = (nil, nil, 0, -.infinity, -.infinity, [])
+        (drawnVersion, nextPoll, tripAt, toldAt, askedAt) = (nil, nil, 0, -.infinity, -.infinity)
         round += 1
         (walkingAt, stationPlace) = (nil, nil)
         for name in ["indoor", "trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
@@ -369,12 +367,10 @@ final class TrackingStore {
     private func heardOut(_ k: KeptTrip) async -> KeptTrip? {
         if k.isUnderWay(now: now) { return k }
         guard var t = await Self.timeline(of: k) else { return nil }
-        let engine = engine, at = now
-        let answers = await Self
-            .all(t.toAsk(now: at, isFollowed: true)) { a in
-                try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date })
-            }
-        t.take(answers.map { (ask: $0.0, trip: $0.1) }, at: Date(timeIntervalSince1970: at))
+        let at = now
+        if let q = t.question(now: at, isFollowed: true) {
+            t.take(try? await engine.refresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
+        }
         guard t.end > now else { return nil }
         var k = k
         (k.end, k.plan) = (t.end, KeptJourney(t, withLive: true) ?? k.plan)
@@ -479,7 +475,7 @@ final class TrackingStore {
         live.watch(trips: nil)
         live.plan(nil)
         live.mineKey = nil
-        (raw, plannedBy, saidTimes) = ([:], nil, [:])
+        (plannedBy, saidTimes) = (nil, [:])
         camera.stop()
     }
 
@@ -699,34 +695,23 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
         network.asked(at: EngineClock.instant)
-        let asks = f.trip.toAsk(now: now, isFollowed: true, except: unknown), engine = engine, at = now
-        guard !asks.isEmpty else { askedAt = at; return }
+        let engine = engine, at = now
+        guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
         run("trips") { [weak self] isMine in
-            let said = await Self.all(asks) { a -> (trip: Kante_V1_Trip?, isUnknown: Bool) in
-                do { return (try await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date }), false) } catch {
-                    return (
-                        nil,
-                        (error as? KanteError)?.reason == .refused
-                    )
-                }
-            }
+            let answer = try? await engine.refresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
-            unknown.formUnion(said.filter(\.1.isUnknown).map(\.0))
-            for (ask, answer) in said { if let t = answer.trip { raw[ask] = (t, at) } }
-            let answers = said.map { (ask: $0.0, trip: $0.1.trip.map { self.corrected($0) }) }
-            if answers.contains(where: { $0.trip != nil }) { network.answered() }
+            if answer != nil { network.answered() }
             // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
             if now - at > JourneyTimeline.pollS { nextPoll = nil }
-            _ = follower!.took(answers, at: at, now: now)
+            _ = follower!.took(answer, to: q, at: at, now: now)
+            follower!.correct(isSeen: live.own.isSeen, now: now) { self.live.own.times(of: $0) }
             update(isNews: true)
             walksAgain()
         }
     }
     // MARK: The vehicle they are in
 
-    /// The trips as the engine tells them, by what they were asked for: what the phone knows better is not in them.
-    @ObservationIgnored private var raw: [JourneyTimeline.LiveAsk: (trip: Kante_V1_Trip, at: Double)] = [:]
     /// By what the vehicle of the ride was last told to the map; the times by its place that were said last, by the number of the stop; and when that was looked at.
     @ObservationIgnored private var plannedBy: String?
     @ObservationIgnored private var saidTimes: [Int: Double] = [:]
@@ -734,24 +719,14 @@ final class TrackingStore {
     /// Seconds by which the time at a stop has to be another one to be said, and between two looks.
     private static let otherS = 15.0, looksS = 5.0
 
-    /// The engine's trip with the times that the place of the vehicle makes, if they are in it.
-    private func corrected(_ t: Kante_V1_Trip) -> Kante_V1_Trip {
-        OwnPlan.corrected(
-            t,
-            by: live.own.times(of: "\(t.tripID)|\(t.serviceDate)"),
-            isSeen: live.own.isSeen
-        )
-    }
-
     /// The ride's times follow the vehicle they are in: when it arrives is known better from where it is than from what the engine heard last. - Returns: whether any is another one now
     private func correct(_ now: Double) -> Bool {
-        guard now - correctedAt >= Self.looksS, let id = live.own.id,
-              let (ask, r) = raw.first(where: { "\($0.key.trip)|\($0.key.date)" == id }) else { return false }
+        guard now - correctedAt >= Self.looksS, let id = live.own.id else { return false }
         correctedAt = now
         let times = live.own.times(of: id)
         guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return false }
         saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
-        _ = follower?.took([(ask, OwnPlan.corrected(r.trip, by: times, isSeen: live.own.isSeen))], at: r.at, now: now)
+        follower?.correct(isSeen: live.own.isSeen, now: now) { $0 == id ? times : [] }
         return true
     }
 
@@ -761,16 +736,11 @@ final class TrackingStore {
             if plannedBy != nil { plannedBy = nil; live.plan(nil) }
             return
         }
-        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: now), leg = r.legs[k], known = raw[.init(
-            ride: n,
-            leg: k,
-            trip: leg.tripID,
-            date: leg.serviceDate
-        )]
-        let by = "\(leg.tripID)|\(leg.serviceDate)|\(known.map { OwnPlan.mark($0.trip) } ?? 0)"
+        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: now), leg = r.legs[k], known = r.live[k].told
+        let by = "\(leg.tripID)|\(leg.serviceDate)|\(known.map(OwnPlan.mark) ?? 0)"
         guard by != plannedBy, !leg.tripID.isEmpty else { return }
         plannedBy = by
-        live.plan(OwnPlan(r, trip: known?.trip, now: now))
+        live.plan(OwnPlan(r, trip: known, now: now))
     }
 
     /// (beside the live times: the next ones never wait for a walk)
@@ -1028,6 +998,9 @@ final class TrackingStore {
         case .plan(let p): planOffer(p, own)
         case .ride(let n, let p, let plansOn):
             follower!.ride(n, with: p.trip, at: p.at, now: now)
+            // (what the trip says with this one)
+            tasks.cancel("trips")
+            poll()
             if !isHidden, let title = ride.taken?.title { app.journeys.say(title, nil) }
             relaid()
             walksAgain()

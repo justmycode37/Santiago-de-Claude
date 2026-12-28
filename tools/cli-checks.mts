@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { ARCORE } from '../apps/web/src/arcore.ts';
+import { loadRules } from '../apps/web/src/rules.ts';
+import { openSight, sightText } from '../apps/web/src/sight.ts';
+import { withRules } from '../apps/web/tests/test-util.mts';
 import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
 import { tileOf } from '../apps/web/src/geo.ts';
 import type { Vehicle } from '../apps/web/src/kante-api.ts';
@@ -717,22 +719,20 @@ async function checkPpocr(args: string[]) {
     ['10', 'Köniz, Schliern'],
     ['9', 'Wabern, Tram-Endstation'],
   ].map(([line, destination]) => ({ line, destination }));
+  withRules();
+  const sight = openSight(await loadRules());
+  sight.departures(board, 0);
   let failed = 0;
   for (const name of ['near', 'far']) {
     const img = readPng(path.join(ROOT, 'shared', 'fixtures', `ppocr-display-${name}.png`)),
       t0 = Date.now(),
-      words = await readRegion(models, img);
-    const m = ARCORE.match(
-      words.map(({ text, box, score }) => ({ text, box, score })),
-      board,
-    );
-    const ok =
-      m.outcome === 'matched' && m.best!.candidate.destination === 'Ostermundigen, Rüti' && m.best!.line === 'exact';
+      words = await readRegion(models, img),
+      { shows } = sight.compare(sight.display(words.map(sightText), [0, 0, 1, 1], 1, [])),
+      ok = shows === 'wanted';
     if (!ok) failed++;
     const found = words.map((w) => `"${w.text}" ${w.score.toFixed(2)}`).join(', ');
-    const best = m.best ? `${m.best.candidate.line} ${m.best.candidate.destination} (${m.best.line})` : '';
     console.log(
-      `${ok ? 'ok  ' : 'FAIL'}  ${name} ${img.width}×${img.height}, ${Date.now() - t0} ms: ${found} → ${m.outcome} ${best}`,
+      `${ok ? 'ok  ' : 'FAIL'}  ${name} ${img.width}×${img.height}, ${Date.now() - t0} ms: ${found} → ${shows}`,
     );
   }
   process.exit(failed ? 1 : 0);

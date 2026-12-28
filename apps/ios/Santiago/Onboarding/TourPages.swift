@@ -627,7 +627,7 @@ struct TourTicket: View {
 
     var body: some View {
         TourChoice(title: "Do you have a travelcard?", note: "Then you see your own prices.") {
-            if let price = FareQuote.shown(TourTrips.fare, saved: nil, card: fares.profile.travelcard) {
+            if let price = FareQuote.shown(TourTrips.fare, last: nil, card: fares.profile.travelcard) {
                 TourFigure(
                     figure: Text(verbatim: price.price),
                     note: Text(line: [TourTrips.from.name + " → " + TourTrips.there.name, price.rate]

@@ -122,11 +122,11 @@ private fun localizedOfferLabel(offer: FareOffer): String =
         FareOfferId.BUY_HALF_FARE -> tr("Half Fare Travelcard + tickets")
         FareOfferId.ONE_MONTH_GA -> farePhrase("{1}-month GA Travelcard", 1)
         FareOfferId.ANNUAL_GA -> {
-            val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
+            val base = if (offer.senior) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
             farePhrase("{1}, annual payment", base)
         }
         FareOfferId.MONTHLY_GA -> {
-            val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
+            val base = if (offer.senior) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
             farePhrase("{1}, monthly payment", base)
         }
         FareOfferId.TICKETS -> tr(offer.label)
@@ -386,7 +386,7 @@ fun FaresScreen(
                                 extracted = extractedJourney,
                                 savedTrip = savedForJourney,
                                 previousRouteFare = previousRouteFare,
-                                hasHalfFare = profile.hasHalfFare == true,
+                                card = profile.card,
                                 enabled = enabled,
                                 onEnable = onEnable,
                                 lookup = lookup,
@@ -422,7 +422,7 @@ fun FaresScreen(
                             fromStation = stationFrom!!,
                             toStation = stationTo!!,
                             savedFare = routeSaved,
-                            hasHalfFare = profile.hasHalfFare == true,
+                            card = profile.card,
                             onAddManual = {
                                 tripsExpanded = true
                                 scrollToSection(tripHistoryItemIndex)
@@ -432,6 +432,7 @@ fun FaresScreen(
                 }
 
                 item(key = "recommendations") {
+                    if (recommendation == null) return@item
                     RecommendationsSection(
                         recommendation = recommendation,
                         trips = trips,
@@ -690,12 +691,12 @@ private fun SelectedStationsCard(
     fromStation: String,
     toStation: String,
     savedFare: RouteSavedFare?,
-    hasHalfFare: Boolean,
+    card: Travelcard?,
     onAddManual: () -> Unit,
 ) {
     val colors = santiagoColors
     val arrow = currentRouteArrow()
-    val displayAmount = if (hasHalfFare) savedFare?.halfFare else savedFare?.fare
+    val shown = remember(savedFare, card) { shownFare(quote = null, savedFare, card) }
     Surface(
         color = colors.settingsCard,
         border = BorderStroke(1.dp, colors.hair),
@@ -716,21 +717,20 @@ private fun SelectedStationsCard(
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (isValidFare(displayAmount) && savedFare != null) {
-                val rate = tr(if (hasHalfFare) "Half Fare" else "Full fare")
+            if (shown != null && savedFare != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatCompactChf(displayAmount!!),
+                        text = fareText(shown),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = colors.barText,
                         maxLines = 1,
                     )
-                    FarePillBadge("$rate · ${tr("Saved price")}")
+                    fareRateText(shown).takeIf { it.isNotEmpty() }?.let { FarePillBadge(it) }
                 }
                 Text(
                     text = farePhrase("Saved on {1}. Enter the price for this trip.", savedFare.date),
@@ -765,7 +765,7 @@ private fun CurrentJourneyFareCard(
     extracted: ExtractedJourneyTrip,
     savedTrip: SavedPricingTrip?,
     previousRouteFare: RouteSavedFare?,
-    hasHalfFare: Boolean,
+    card: Travelcard?,
     enabled: Boolean,
     onEnable: (Boolean) -> Unit,
     lookup: PublicFareLookup,
@@ -792,24 +792,15 @@ private fun CurrentJourneyFareCard(
     var halfEdited by remember(extracted.id) { mutableStateOf(false) }
     var inputError by remember(extracted.id) { mutableStateOf<String?>(null) }
 
-    val rateLabel = tr(if (hasHalfFare) "Half Fare" else "Full fare")
-    val liveAmount = if (hasHalfFare) quotedFare?.halfFare else quotedFare?.fare
-    val savedAmount = if (hasHalfFare) savedTrip?.halfFare else savedTrip?.fare
-    val previousAmount = if (hasHalfFare) previousRouteFare?.halfFare else previousRouteFare?.fare
-
-    val displayAmount =
-        when {
-            isValidFare(savedAmount) -> savedAmount
-            isValidFare(liveAmount) -> liveAmount
-            isValidFare(previousAmount) -> previousAmount
-            else -> null
+    val own = rateField(card)
+    // the price kept for this very trip comes before today's
+    val kept =
+        remember(savedTrip, card) {
+            savedTrip?.let { shownFare(quote = null, RouteSavedFare(it.fare, it.halfFare, it.date), card) }
         }
-    val displayCaption =
-        when {
-            isValidFare(savedAmount) -> tr("Saved price")
-            isValidFare(liveAmount) -> tr("2nd class")
-            isValidFare(previousAmount) -> tr("Saved price")
-            else -> null
+    val shown =
+        remember(kept, quotedFare, previousRouteFare, card) {
+            kept ?: shownFare(quotedFare, previousRouteFare, card)
         }
 
     Surface(
@@ -862,38 +853,33 @@ private fun CurrentJourneyFareCard(
                 }
             }
 
-            if (displayAmount != null && displayCaption != null) {
+            if (shown != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatCompactChf(displayAmount),
+                        text = fareText(shown),
                         style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                         color = colors.barText,
                         maxLines = 1,
                     )
-                    FarePillBadge("$rateLabel · $displayCaption")
+                    fareRateText(shown).takeIf { it.isNotEmpty() }?.let { FarePillBadge(it) }
                 }
             } else {
-                FarePillBadge(rateLabel)
+                FarePillBadge(tr(own.rate))
             }
 
-            val contextNote =
-                when {
-                    isValidFare(liveAmount) || isValidFare(savedAmount) -> null
-                    isValidFare(previousAmount) && previousRouteFare != null ->
-                        farePhrase("Saved on {1}. Enter the price for this trip.", previousRouteFare.date)
-                    else -> tr("Enter the price you paid, if known.")
+            if (kept == null) {
+                fareNote(shown, own)?.let { note ->
+                    Text(
+                        text = farePhrase(note, (shown as? ShownFare.Saved)?.date.orEmpty()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.barSecondary,
+                    )
                 }
-            if (contextNote != null) {
-                Text(
-                    text = contextNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.barSecondary,
-                )
             }
 
             FlowRow(
@@ -916,10 +902,10 @@ private fun CurrentJourneyFareCard(
                                 isLookingUp = false
                                 if (quote != null) {
                                     quotedFare = quote
-                                    if (!fullEdited && isValidFare(quote.fare)) {
+                                    if (!fullEdited && quote.fare != null) {
                                         fullText = formatEditableFare(quote.fare)
                                     }
-                                    if (!halfEdited && isValidFare(quote.halfFare)) {
+                                    if (!halfEdited && quote.halfFare != null) {
                                         halfText = formatEditableFare(quote.halfFare)
                                     }
                                     lookupFeedback = "2nd class"
@@ -986,7 +972,7 @@ private fun CurrentJourneyFareCard(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(10.dp),
-                        colors = fareTextFieldColors(colors, emphasized = !hasHalfFare),
+                        colors = fareTextFieldColors(colors, emphasized = own == FareField.FULL),
                         modifier = mod,
                     )
                 },
@@ -1003,7 +989,7 @@ private fun CurrentJourneyFareCard(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(10.dp),
-                        colors = fareTextFieldColors(colors, emphasized = hasHalfFare),
+                        colors = fareTextFieldColors(colors, emphasized = own == FareField.HALF),
                         modifier = mod,
                     )
                 },
@@ -1151,7 +1137,7 @@ private fun RecommendationsSection(
                 }
             }
         } else {
-            val months = profile.months ?: 1
+            val months = profile.months?.takeIf { it in 1..12 } ?: 1
             val periodText = if (months == 1) farePhrase("{1} month", 1) else farePhrase("{1} months", months)
             val bestTitle = localizedOfferLabel(best)
 
@@ -1200,8 +1186,7 @@ private fun RecommendationsSection(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.barText,
                     )
-                    val savings = roundMoney(recommendation.monthlySpend * months - best.cost)
-                    if (savings > 0.0) {
+                    if (recommendation.savings > 0.0) {
                         Surface(
                             color = colors.accentInk.copy(alpha = if (colors.isDark) 0.22f else 0.12f),
                             shape = RoundedCornerShape(10.dp),
@@ -1211,7 +1196,7 @@ private fun RecommendationsSection(
                                 text =
                                     farePhrase(
                                         "Estimated savings of {1} over {2} compared with buying the same route tickets.",
-                                        formatChf(savings),
+                                        formatChf(recommendation.savings),
                                         periodText,
                                     ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -1399,7 +1384,7 @@ private fun RecommendationsSection(
                         color = colors.barText,
                     )
                     TextButton(
-                        onClick = { onOpenUrl(SbbOffers.REGIONAL_TRAVELCARDS) },
+                        onClick = { onOpenUrl(repeated.url) },
                         colors = ButtonDefaults.textButtonColors(contentColor = colors.accentInk),
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                         modifier = Modifier.heightIn(min = 44.dp),
@@ -1836,7 +1821,7 @@ private fun TravelProfileForm(
                 }
 
                 onSave(
-                    PricingProfile(
+                    profile.copy(
                         age = parsedAge,
                         months = parsedMonths,
                         groupSize = parsedGroup,
@@ -2065,9 +2050,7 @@ private fun SavedTripItemCard(
                     color = colors.barText,
                     modifier = Modifier.padding(end = 8.dp),
                 )
-                if (isValidFare(previewFare)) {
-                    FarePillBadge(formatCompactChf(previewFare!!))
-                }
+                if (previewFare != null) FarePillBadge(formatCompactChf(previewFare))
             }
             Text(
                 text = timeCaption,
@@ -2141,8 +2124,8 @@ private fun SavedTripItemCard(
                                 val quote = lookup.lookupSections(trip.sections)
                                 isLookingUp = false
                                 if (quote != null) {
-                                    if (isValidFare(quote.fare)) fullText = formatEditableFare(quote.fare)
-                                    if (isValidFare(quote.halfFare)) halfText = formatEditableFare(quote.halfFare)
+                                    if (quote.fare != null) fullText = formatEditableFare(quote.fare)
+                                    if (quote.halfFare != null) halfText = formatEditableFare(quote.halfFare)
                                 } else {
                                     onValidationError("Enter the price you paid, if known.")
                                 }

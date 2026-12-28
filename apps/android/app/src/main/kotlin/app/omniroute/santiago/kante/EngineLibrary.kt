@@ -118,7 +118,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
         private const val SERVERS = 9L
 
         /** Not where the app was built without it, or for this phone (32 bits). */
-        private val isThere by lazy {
+        val isThere by lazy {
             try {
                 System.loadLibrary("kanteengine")
                 true
@@ -175,4 +175,7 @@ internal object KanteNative {
 
     /** `said`: its kind, code, id and time; returned: its data. */
     external fun next(handle: Long, now: Long, said: LongArray): ByteArray
+
+    /** Of [Rules]. Empty after a mistake in them. */
+    external fun rules(question: ByteArray): ByteArray
 }

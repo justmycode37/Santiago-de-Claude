@@ -3,7 +3,7 @@ use crate::{day, stop_key, was_made, Card, Money, Trip};
 use serde::{Deserialize, Serialize};
 
 /// The standard second-class fare of a journey, as transport.opendata.ch says it, in CHF.
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Quote {
     pub fare: Option<f64>,

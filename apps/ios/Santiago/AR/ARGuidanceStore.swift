@@ -269,7 +269,7 @@ final class ARGuidanceStore {
                 scan.findCandidates()
                 if let pos = scan.here { images.load(
                     around: pos.coordinate,
-                    metres: ScanSession.radius(pos.accuracy) + 300,
+                    metres: ScanSession.reach(pos.accuracy) + 300,
                     now: now
                 ) }
             }
@@ -608,14 +608,12 @@ final class ARGuidanceStore {
             }
             if tap != nil, tap == self.tapAt { (self.tapAt, self.tapped) = (nil, nil) }
             guard let texts, g == self.generation else { return }
-            let now = Self.now(), w = frame.size.width, h = frame.size.height
-            // (the boxes are shares of the whole picture already)
-            let layout = SignLayout(texts, region: PixelBox(x0: 0, y0: 0, x1: w, y1: h))
+            let now = Self.now()
             if self.photo == nil,
                !texts
                    .isEmpty
             {
-                IndoorNavigator.shared.sign(layout.text)
+                IndoorNavigator.shared.sign(SeenText.inReadingOrder(texts))
             } // (a sign of a station says where in it you are)
             if tap == nil, let session, session === self.session, frame.up == self.up {
                 // a display read with the signs is a read of that vehicle too
@@ -630,9 +628,9 @@ final class ARGuidanceStore {
                 #endif
             }
             await self.scan.useText(
-                layout.text,
+                texts,
+                size: frame.size,
                 tap: tap != nil,
-                layout: layout,
                 shotHeading: frame.pose.heading,
                 now: now
             )
@@ -809,15 +807,8 @@ final class ARGuidanceStore {
             if photo != nil || (now - h.at < 5 && !turned) {
                 var box = h.box
                 // a sign that fills the screen: only its name
-                if box.width * box.height > 0.6 * pictureSize.width * pictureSize.height, let n = h.name {
-                    box = PixelBox(x0: n.x0 - 8, y0: n.y0 - 8, x1: n.x1 + 8, y1: n.y1 + 8)
-                }
-                mark = SignMark(
-                    box: box.normalized(pictureSize.width, pictureSize.height),
-                    kind: h.kind,
-                    label: h.label,
-                    note: h.note
-                )
+                if box.area > 0.6 { box = h.name.grown(dx: 8 / pictureSize.width, dy: 8 / pictureSize.height) }
+                mark = SignMark(box: box, kind: h.kind, label: h.label, note: h.note)
             }
         }
         if mark != sign { sign = mark }
@@ -864,7 +855,7 @@ final class ARGuidanceStore {
                     )
                 out.append(StopTag(
                     id: c.uic,
-                    name: SignText.shortName(c.stop.name),
+                    name: StopName.short(c.stop.name),
                     mode: c.stop.mode,
                     ref: ref,
                     metres: Int(d.rounded()),

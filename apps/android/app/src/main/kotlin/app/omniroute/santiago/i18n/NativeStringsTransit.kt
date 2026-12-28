@@ -201,6 +201,8 @@ or || oder || ou || o
 , then || , dann || , puis || , poi
 arrive || Ankunft || arrivée || arrivo
 # Fares
+2nd class · {1} with Half Fare || 2. Klasse · {1} mit Halbtax || 2e classe · {1} avec demi-tarif || 2a classe · {1} con metà-prezzo
+GA || GA || AG || AG
 Friends Day Pass for Youth (CHF {1} per group, shared equally) || Freunde-Tageskarte für Jugendliche (CHF {1} pro Gruppe, gleichmässig aufgeteilt) || Carte journalière Amis pour jeunes (CHF {1} par groupe, partagé à parts égales) || Carta giornaliera Amici per giovani (CHF {1} per gruppo, divisi in parti uguali)
 # French gaps (web files have de and it)
 Not on its way yet: due to start at || Noch nicht unterwegs: Abfahrt planmässig um || Pas encore en route : départ prévu à || Non ancora in viaggio: partenza prevista alle

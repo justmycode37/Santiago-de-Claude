@@ -43,9 +43,9 @@ final class LiveKeptTripTests: XCTestCase {
         )
         // (no walk comes for the way back)
         let leg = m.f.trip.rides[0].legs[0]
-        _ = m.f.took([(ask: .init(ride: 0, leg: 0, trip: leg.tripID, date: leg.serviceDate), trip: .with {
+        m.hear(.with {
             ($0.tripID, $0.serviceDate, $0.line, $0.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
-        })], now: m.now)
+        }, ride: 0)
         XCTAssertNil(m.f.trip.steps[0].parts)
         let kept = try XCTUnwrap(KeptJourney(m.f.trip, withLive: true)?.timeline(to: "Home"))
         XCTAssertEqual(try XCTUnwrap(end(kept)), 300, accuracy: 1)
@@ -117,7 +117,7 @@ final class LiveKeptTripTests: XCTestCase {
         for hasMoreStops in [false, true] {
             said.calls[3].skipped = !hasMoreStops
             var plain = JourneyTimeline(Journey(Fx.journey("a", [leg])), destination: "S4")
-            plain.take(plain.toAsk(now: start).map { ($0, said) }, at: Date(timeIntervalSince1970: start))
+            plain.hear([said], at: start)
             XCTAssertEqual(plain.rides[0].stops.map(\.seq), hasMoreStops ? [2, 3, 4] : [2, 4])
             let small = try XCTUnwrap(plain.rides[0].live[0].trip).kept(for: leg.ride)
             XCTAssertEqual(small.calls.map(\.seq), [2, 3, 4, 5], "with the one after they get off")
@@ -265,11 +265,14 @@ final class LiveKeptTripTests: XCTestCase {
             [other.from, other.to],
             true
         )
-        let before = m.f.trip
-        _ = m.f.took([(ask: .init(ride: 0, leg: 0, trip: other.tripID, date: other.serviceDate), trip: t),
-                      (ask: .init(ride: 7, leg: 0, trip: other.tripID, date: other.serviceDate), trip: t),
-                      (ask: .init(ride: 0, leg: 3, trip: other.tripID, date: other.serviceDate), trip: nil)],
-                     now: m.now)
+        let before = m.f.trip, asked = traveller("99").f.trip.journey.asked()
+        _ = m.f.took(
+            SaidStandIn.refresh([asked], [t]),
+            to: .init(journey: asked, asks: [(0, 0), (7, 0), (0, 3)].map {
+                .init(ride: $0.0, leg: $0.1, trip: other.tripID, date: other.serviceDate)
+            }),
+            now: m.now
+        )
         XCTAssertNil(m.f.trip.rides[0].trouble())
         XCTAssertEqual(m.f.trip.steps.count, before.steps.count)
         m.live { $0.cancelled = true }

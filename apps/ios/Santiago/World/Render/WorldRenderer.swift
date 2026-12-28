@@ -453,9 +453,10 @@ final class WorldRenderer {
         // (as long as its picture is needed, or non-first parts are still building, the flat map goes on under the world)
         let pictures = context.ground?.pictures ?? .all, sight = context.sight
         if blend == 1, goal == 1, hides, !covers, isBuilt, pictures != .few || !sight.isPossible { cover(true) }
-        // (far from where one was: until something of the ground is there the flat map comes back under the world)
+        // (far from where one was: until something of the ground is there the flat map comes back under the world. Not while its picture lies on the land still: which
+        // pages are wanted changes under a camera that stands still too, as the land's heights come in, and what is missing then has that picture)
         if covers, goal == 1, fades, sight.isPossible, pictures == .few,
-           parts.contains(where: \.isBare) { wait = 2; sight.end(); cover(false) }
+           isBare { wait = 2; sight.end(); cover(false) }
         takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
         if pictures == .all, sight.view != nil { sight.end(); again = true }
         if takesSight { takes() }

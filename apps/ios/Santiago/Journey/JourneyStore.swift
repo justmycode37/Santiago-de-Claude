@@ -1146,14 +1146,13 @@ final class JourneyStore {
     /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).
     func poll() async {
         guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return }
-        let asks = t.toAsk(now: now().timeIntervalSince1970)
-        guard !asks.isEmpty else { return }
+        guard let q = t.question(now: now().timeIntervalSince1970) else { return }
         asking = true
-        let round = liveRound, answers = await trips(asks)
+        let round = liveRound, answer = try? await engine.refresh([q.journey])
         // (another journey is on show by now, and has its own round)
         guard round == liveRound, timelines[id] != nil else { return }
         asking = false
-        take(answers, for: id, at: now())
+        take(answer, to: q, for: id, at: now())
     }
     private var followedNow: String? { followedID.map { aliases[$0] ?? $0 } }
     func isFollowed(_ j: Journey) -> Bool {
@@ -1216,31 +1215,28 @@ final class JourneyStore {
         guard let a = awaited else { return }
         let t = now().timeIntervalSince1970
         if let id = liveID, isOnShow, let own = timelines[id], a.isSame(as: own), own.isLiveTime(now: t) { return }
-        let asks = a.timeline.toAsk(now: t, isEarly: true)
-        guard !asks.isEmpty else { return }
-        let found = await trips(asks), at = now()
-        guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.hasRides(of: a.timeline) == true else { return }
-        awaited?.take(found, at: at)
+        guard let q = a.timeline.question(now: t, isEarly: true) else { return }
         // (the list has it too)
-        for (id, own) in timelines where id != followedNow && a.hasRides(of: own) { take(found, for: id, at: at) }
+        let others = timelines.filter { $0.key != followedNow && a.hasRides(of: $0.value) }
+            .map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
+        let answer = try? await engine.refresh([q.journey] + others.map(\.q.journey)), at = now()
+        guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.hasRides(of: a.timeline) == true else { return }
+        awaited?.take(answer, to: q, at: at)
+        for (n, o) in others.enumerated() where o.id != followedNow { take(answer, to: o.q, n + 1, for: o.id, at: at) }
     }
 
-    private func trips(_ asks: [JourneyTimeline.LiveAsk]) async -> [JourneyTimeline.LiveAnswer] {
-        let engine = engine
-        return await withTaskGroup(of: JourneyTimeline.LiveAnswer.self) { group in
-            for a in asks {
-                group.addTask { (a, try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date })) }
-            }
-            var out: [JourneyTimeline.LiveAnswer] = []
-            for await x in group { out.append(x) }
-            return out
-        }
-    }
-    /// Puts the answers on a journey of the page: the news of the chosen one are said while it is looked at, and its walks routed again.
-    private func take(_ answers: [JourneyTimeline.LiveAnswer], for id: String, at: Date) {
+    /// Puts the answer on a journey of the page, the `n`th of the question: the news of the chosen one are said while it is looked at, and its walks routed
+    /// again.
+    private func take(
+        _ answer: Kante_V1_RefreshResponse?,
+        to q: JourneyTimeline.LiveQuestion,
+        _ n: Int = 0,
+        for id: String,
+        at: Date
+    ) {
         guard var t = timelines[id] else { return }
         if id != liveID, beside[id] == nil { beside[id] = WalkWatch(t) }
-        t.take(answers, at: at)
+        t.take(answer, to: q, n, at: at)
         timelines[id] = t
         if id == liveID {
             // (what the reminder's notification says is not said twice)
@@ -1843,6 +1839,7 @@ extension JourneyEngine {
             plan: { try await kante.plan($0) },
             walk: { try await kante.planWalk($0) },
             trip: { try await kante.trip($0) },
+            refresh: { try await kante.refresh($0) },
             saveShare: { try await kante.saveShare($0) },
             share: { try await kante.share($0) },
             newsOfTrip: { try await kante.liveTrip($0) }

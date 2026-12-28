@@ -639,6 +639,8 @@ extension View {
             .with {
                 ($0.id, $0.dep, $0.arr, $0.durationS) = (id, dep, arr, Int32(arr - dep))
                 $0.legs = [train(id, line, (bern, platform, dep), (zurich, "31", arr), off: off)]
+                ($0.said.leave, $0.said.arrive) = (dep, arr)
+                $0.said.rides = [.with { $0.cancelled = off }]
                 if off { $0.alerts = [.with { ($0.kind, $0.severity, $0.leg, $0.text) = (
                     .cancelled,
                     .severe,
