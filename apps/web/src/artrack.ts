@@ -602,17 +602,8 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
           : result(best, frames(best));
       return unknown('insufficient_temporal_evidence');
     }
-    const unlisted = readings.filter((r) => look(r.seen, now).shows === 'unlisted').length;
-    return unlisted >= 2
-      ? {
-          decision: {
-            state: 'wrong',
-            reason: 'display_unlisted',
-            frames: unlisted,
-          },
-          claim: null,
-        }
-      : unknown(unlisted ? 'display_conflict_unconfirmed' : 'display_unreadable');
+    // (that nothing here goes there names no vehicle, and a misread display says it too)
+    return unknown('display_unreadable');
   }
   const contradicts = (t: Track, r: ArReading, said: Claim | null, now: number, m = t.memory!) =>
     said ? !agree(said, m) : r.ambiguous || (m.key !== 'out_of_service' && look(r.seen, now).shows === 'unlisted');
