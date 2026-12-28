@@ -155,7 +155,7 @@ class ExampleFaresTest {
 
     @Test
     fun withoutTheLibraryThereIsNoPriceAndNoSuggestion() {
-        Rules.door = { null }
+        Rules.forTests = null
         assertNull(recommendFromHistory(emptyList(), PricingProfile()))
         assertNull(lastPaid(emptyList(), "Bern", "Thun", 0))
         assertNull(shownFare(TicketFare(74.0, 37.0), null, null))

@@ -1,5 +1,6 @@
 package app.omniroute.santiago.fares
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.network.SharedHttp
 import java.io.IOException
 import java.time.Instant
@@ -59,7 +60,8 @@ internal class PublicFareLookup(
     }
 
     suspend fun lookupSections(sections: List<FareSectionSpec>): TicketFare? {
-        if (sections.isEmpty()) return null
+        // (without the shared rules nobody could read the answer)
+        if (sections.isEmpty() || !Rules.isThere) return null
         val matchedConnection = matchConnection(sections) ?: return null
         return quoteConnection(matchedConnection)
     }

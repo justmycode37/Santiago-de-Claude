@@ -20,7 +20,7 @@ The apps keep the storage, the requests to transport.opendata.ch, the switch "Tr
 | --- | --- | --- |
 | Website | `src/fare-rules.ts`, `src/pricing-history.ts` | `src/extensions/fares/`, `src/app/fare-words.ts` |
 | iPhone | `Addons/Model/FareRecommender.swift`, `FareStore.swift`, `Journey/Model/FareQuote.swift` | `Addons/Model/FareWords.swift`, `FareQuote.swift`, `Addons/Fares/` |
-| Android | `fares/FareOptimizer.kt`, `FareHistoryStore.kt`, `PublicFareLookup.kt` | the same, and `JourneyFare.kt`, `FaresScreen.kt` |
+| Android | `fares/FareOptimizer.kt`, `FareHistoryStore.kt`, `PublicFareLookup.kt` | `FareOptimizer.kt`, `JourneyFare.kt`, `FaresScreen.kt` |
 
 ## The rules
 

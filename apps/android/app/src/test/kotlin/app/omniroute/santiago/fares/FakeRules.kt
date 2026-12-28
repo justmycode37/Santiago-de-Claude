@@ -11,11 +11,9 @@ import org.junit.rules.ExternalResource
 class FakeRules : ExternalResource() {
     val asked = mutableListOf<Pair<String, JSONObject>>()
     val answers = mutableMapOf<String, Any?>()
-    private lateinit var before: (String) -> String?
 
     override fun before() {
-        before = Rules.door
-        Rules.door = { text ->
+        Rules.forTests = { text ->
             val question = JSONObject(text).getJSONObject("fares")
             val what = question.keys().next()
             asked += what to question.getJSONObject(what)
@@ -24,6 +22,6 @@ class FakeRules : ExternalResource() {
     }
 
     override fun after() {
-        Rules.door = before
+        Rules.forTests = null
     }
 }
