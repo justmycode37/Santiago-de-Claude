@@ -10,7 +10,7 @@ logic named here.
 | What | Website | iPhone | Android |
 | --- | --- | --- | --- |
 | **What a trip says**: times, delay, cancelled, stop left out, platform changed, changes and time to spare, "leave in", notes | 1700: `sheet-content`, `journey-steps`, `journey-notes` (`apps/web/src/app`) | 2100: `JourneySheet`, `JourneySteps`, `JourneyModel`, `JourneyList`, `JourneyNotes` | 800 beside the screens: `JourneyModel`, `JourneyAlerts`, `JourneyPlanning`, `PlanLive`; the rest is inside `JourneyResults`, `JourneyDetails`, `RideBlock`, `WalkBlock` (5300) |
-| **Choosing for an old server** that does not send "choice" | 80: `choose-here` | part of `JourneyPlanning` (430) | part of `JourneyPlanning` (330) |
+| **Choosing for an old server** that does not send "choice" | gone | part of `JourneyPlanning` (430) | part of `JourneyPlanning` (330) |
 | **Prices**: which ticket or travelcard is cheapest. Written once in Rust ([fares.md](fares.md)), but no app uses it yet | 470: `extensions/fares`, `pricing-history` | 650: `FareRecommender`, `FareStore`, `FareQuote` | 2000: `FareOptimizer`, `JourneyFare`, `FareModels`, `FareHistoryStore` |
 | **Ways through stations** and the time a change takes | 1060: `station-route` | 2000: `StationRouter…` (six files) | 2000: `StationRouter`, `transfers/` |
 | **Search**: order of the results, saved and recent places among them | 540: `search-places`, `search-history` | 1100: `SearchRank`, `SearchSession`, `SearchHistory` | 920: `SearchRank`, `Search` |
@@ -34,7 +34,7 @@ logic named here.
    | Android `Journey.cancelled` and `leftOut` | read off the rides as the engine's trips have them, not worked out: the screens name the ride and the stop too | stays |
    | Android `isPlatformChanged` | the planned platform against the one now, by the engine's rule. The departures, a vehicle's own stops and those one only passes need it too: of them no trip says anything | the engine says it of every stop |
    | Website `lateMin`, Android `lateMinutes` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
-2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
+2. **Choosing for an old server.** Not to be moved but deleted: the server is of the same version as the apps and always sends "choice". The website has none of it.
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:
    either the engine on the phone works it out, or it is only sent what the question needs.
 4. **Ways through stations.** The biggest gain in accuracy: the engine plans with its own walk, and the apps then measure another one, which is why a planned change can turn

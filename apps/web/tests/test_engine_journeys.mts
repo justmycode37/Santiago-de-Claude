@@ -1,9 +1,8 @@
-// Engine journey & departure board tests: journey-notes, cancelled/missed filtering, onboard replanning, paging, Less-outside & KANTE_BOARD cache.
+// Engine journey & departure board tests: journey-notes, cancelled journeys, onboard replanning, the engine's choice, paging & KANTE_BOARD cache.
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   AlertKind,
   AlertSeverity,
-  ChangeLevel,
   LiveState,
   Mode,
   QuayAccess,
@@ -25,7 +24,19 @@ import {
 import { fromSwiss } from '../src/swiss-time.ts';
 import { trainSplit } from '../src/train-split.ts';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
-import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync, sayer } from './test-util.mts';
+import {
+  SRC_URL,
+  assert,
+  chosen,
+  deepEq,
+  eq,
+  fakeModule,
+  finish,
+  group,
+  loadMod,
+  testAsync,
+  sayer,
+} from './test-util.mts';
 
 let prefs: Record<string, unknown> = {
   walkKmh: 4.7,
@@ -45,7 +56,6 @@ let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
   throw Object.assign(new Error('no way'), { reason: 'refused' });
 };
-let engineFeatures = new Set<string>();
 fakeModule(
   'engine.ts',
   {
@@ -57,21 +67,15 @@ fakeModule(
       trip: () => tripHandler(),
       refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
-      has: (f: string) => engineFeatures.has(f),
-      plan: (req: PlanRequest) => planHandler(req),
+      plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
     },
   },
   SRC_URL,
 );
 fakeModule('settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [] } }, SRC_URL);
-fakeModule(
-  'outside.ts',
-  { loadShelter: async () => {}, outside: () => ({ cost: 0 }), pickLessOutside: (_: unknown, best: unknown) => best },
-  SRC_URL,
-);
 
-const [N, { KanteJourney, ridesOf }, { KANTE_BOARD }, { eveningOf, lastConnection }] = await Promise.all([
+const [N, { KanteJourney }, { KANTE_BOARD }, { eveningOf, lastConnection }] = await Promise.all([
   loadMod('journey-notes.ts'),
   loadMod('engine-journey.ts', SRC_URL),
   loadMod('engine-departures.ts', SRC_URL),
@@ -189,8 +193,9 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
     call('Riggisberg', 4, T + 2400),
   );
   const change = walk(WalkKind.TRANSFER, T + 1500, 34, { officialMinS: 120, slackS: 86 });
-  const planOpts = (journeys: Journey[], walkOnly?: Journey) => {
-    planHandler = async () => create(PB.PlanResponseSchema, { journeys, walkOnly, tookMs: 1, realtime: true });
+  const planOpts = (journeys: Journey[], listed = journeys, best = listed[0]) => {
+    const choice = { offers: listed.map(({ id, dep }) => ({ id, dep })), best: best.id };
+    planHandler = async () => create(PB.PlanResponseSchema, { journeys, choice, tookMs: 1, realtime: true });
     return KanteJourney.plans([7.44, 46.95], { lngLat: [7.5, 46.84] });
   };
   const j = (await planOpts([
@@ -247,7 +252,7 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
   );
   const later = mkIc('l', 2160, 5700),
     missed = journey([s44, change, bus], [al(SEVERE, AlertKind.MISSED_CONNECTION, 'missed', 1)], 'm');
-  const o = (await planOpts([cancelled, sound, later, missed]))!;
+  const o = (await planOpts([cancelled, sound, later, missed], [cancelled, sound, later], sound))!;
   say(o.list[0], {}, [{ cancelled: true }]);
   assert(
     o.list.map((x: { id: string }) => x.id).join() === 'c,s,l' &&
@@ -258,17 +263,6 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
   );
   say(o.list[0]);
   assert(!N.rowNotes(o.list[0]).cancelled, 'a newer answer says that it runs');
-  const both = journey(cancelled.legs, [...cancelled.alerts, al(SEVERE, AlertKind.MISSED_CONNECTION, 'm', 0)], 'b');
-  for (const [js, wo, wantList, wantBest] of [
-    [[sound, mkIc('f', 480, 3600, true)], undefined, 's,f', null],
-    [[cancelled], undefined, null, 'c'],
-    [[both, sound], undefined, 'b,s', null],
-    [[cancelled], journey([walk(WalkKind.DIRECT, T, 4000)], [], 'w'), null, 'w'],
-  ] as [Journey[], Journey | undefined, string | null, string | null][]) {
-    const res = (await planOpts(js, wo))!;
-    if (wantList) eq(res.list.map((x: { id: string }) => x.id).join(), wantList);
-    if (wantBest) eq(res.best.id, wantBest);
-  }
 
   const unsure = al(WARNING, AlertKind.OTHER, 'No step-free way', 0),
     legs: Leg[] = [walk(WalkKind.ACCESS, T, 570), s44, change, bus];
@@ -394,7 +388,7 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
 });
 
 group('Onboard planning, paging & board cache');
-await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside second request', async () => {
+await testAsync('KanteJourney.onboard(): the ride on from here, and its via', async () => {
   const now = Math.floor(Date.now() / 1000),
     t0 = now - 300,
     llK = (k: number): LngLat => [7.4 + k * 0.0066, 46.95],
@@ -452,28 +446,18 @@ await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside seco
     await runOb(next);
     eq(askedOb().nextSeq, undefined);
   }
-  await runOb(3, { kanteId: 'st:v', stayS: 600 });
-  const obViaSt =
-    sent!.via?.length === 1 &&
-    sent!.via[0].station === 'st:v' &&
-    sent!.via[0].stayS === 600 &&
-    askedOb().tripId === 'bus10';
-  engineFeatures.add('via_place');
   await runOb(3, { lngLat: [7.56, 46.48], stayS: 1800 });
   const obViaPl =
     sent!.via.length === 1 &&
-    !sent!.via[0].station &&
     sent!.via[0].place?.pos?.lonE7 === 75600000 &&
     sent!.via[0].place.id === undefined &&
     sent!.via[0].stayS === 1800;
   await runOb(3, { kanteId: 'st:v', lngLat: [7.56, 46.48], stayS: 0 });
-  const obViaBoth = sent!.via[0].place?.id === 'st:v' && !sent!.via[0].station;
-  engineFeatures.delete('via_place');
+  const obViaBoth = sent!.via[0].place?.id === 'st:v';
   const ob = (await runOb(3, undefined, 1234))!,
     r = ob.best.parts[0];
   assert(
     obNext &&
-      obViaSt &&
       obViaPl &&
       obViaBoth &&
       r.type === 'ride' &&
@@ -497,85 +481,10 @@ await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside seco
   respond([jOf('b', [rLeg(3, 3, { intermediate: [], path: '', pathAt: [] }), eg(t0 + 340)], t0 + 460)]);
   const ob2 = (await runOb(3, undefined, 1))!.best.parts[0];
   eq([ob2.from.seq, ob2.to.seq, ob2.stops.length], [2, 3, 2]);
-  for (const js of [
-    [jOf('c', [rLeg(3, 5, { cancelled: true }), eg(t0 + 580)], t0 + 700)],
-    [
-      jOf('d', [rLeg(3, 5), eg(t0 + 580)], t0 + 700, [
-        { severity: AlertSeverity.SEVERE, kind: AlertKind.MISSED_CONNECTION, text: '' },
-      ]),
-    ],
-    [jOf('e', [rLeg(1, 2), eg(t0 + 220)], t0 + 340)],
-    [jOf('f', [rLeg(3, 5, { tripId: 'other' }), eg(t0 + 580)], t0 + 700)],
-    null,
-  ]) {
-    if (js) respond(js);
-    else ans = null;
+  for (const none of [create(PB.PlanResponseSchema, { choice: {} }), null]) {
+    ans = none;
     eq(await runOb(3, undefined, 1), null);
   }
-
-  const D = 1795503600;
-  const pj = (dep: number, arr: number, transfers: number, tripId = `t${dep}`) =>
-    journey(
-      [
-        ride(line('S1', 'S'), 'B', call('A', 1, undefined, dep), call('B', 2, arr), {
-          tripId,
-          serviceDate: '2026-11-24',
-        }),
-      ],
-      [],
-      `${dep}-${arr}-${transfers}`,
-      { transfers },
-    );
-  const X = pj(D, D + 10800, 2),
-    Y = pj(D + 30, D + 12600, 1),
-    Z = pj(D + 9000, D + 13500, 0),
-    Z2 = pj(D + 9900, D + 14400, 0),
-    X2 = pj(X.dep + 30, X.arr + 30, 2, `t${D}`);
-  const pg = (journeys: Journey[], earlier: string, later: string) =>
-    create(PB.PlanResponseSchema, { journeys, earlier, later });
-  let pages: Record<string, PlanResponse> = {
-    first: pg([X, Z], `e:${Z.dep - 60}`, `l:${Z.dep + 60}`),
-    [`e:${Z.dep - 60}`]: pg([X, Y], `e:${X.dep - 60}`, `l:${Y.dep + 60}`),
-  };
-  const askedPg: string[] = [],
-    ids = (list: { id: string }[]) => list.map((j) => j.id);
-  planHandler = async (b) => {
-    const k = b.options?.maxWalkMin === 8 ? 'closer' : b.page || 'first';
-    askedPg.push(k);
-    return pages[k];
-  };
-  prefs = { walkKmh: 4.7, extraChangeMin: 0, maxWalkMin: 20, modes: [], lessOutside: false };
-  const askPlan = (shared?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, shared);
-  const o1 = await askPlan(),
-    initIds = ids(o1.list);
-  await KanteJourney.more(o1, 'earlier');
-  pages = {
-    first: pg([X, Z, Z2], `e:${Z.dep - 60}`, `l:${Z2.dep + 60}`),
-    [`e:${Z.dep - 60}`]: pg([X2, Y], `e:${X2.dep - 60}`, `l:${Y.dep + 60}`),
-  };
-  const o2 = await askPlan();
-  await KanteJourney.more(o2, 'earlier');
-  deepEq(
-    [initIds, askedPg[1], ids(o1.list), ids(o2.list)],
-    [[X.id, Z.id], `e:${Z.dep - 60}`, [X.id, Y.id, Z.id], [X2.id, Y.id, Z.id, Z2.id]],
-  );
-  prefs = { ...prefs, lessOutside: true };
-  const W = pj(D + 600, D + 12960, 1);
-  pages = { first: pg([X, Z], '', ''), closer: pg([W], '', '') };
-  askedPg.length = 0;
-  const o3 = await askPlan({ rides: ridesOf(W) }),
-    sawCloser = askedPg.includes('closer');
-  askedPg.length = 0;
-  await askPlan({ rides: ridesOf(W), options: { maxWalkMin: 20 } });
-  assert(
-    o1.earlier &&
-      o1.later &&
-      !o2.list.some((j: { id: string }) => j.id === X.id) &&
-      sawCloser &&
-      o3.shared?.id === W.id &&
-      !askedPg.includes('closer'),
-    'paging & lessOutside',
-  );
 });
 
 const idsOf = (js: { id: string }[]) => js.map((j) => j.id);
@@ -589,7 +498,7 @@ await testAsync(
     const asks: PlanRequest[] = [],
       W = journey([walk(WalkKind.DIRECT, T, 900)], [], 'walk-1');
     const pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {
-      // (not the order, nor the best one, that would be chosen here)
+      // (neither by departure nor with the first one there as the best: as the engine says)
       '': {
         journeys: [j('c', 300), j('a', 100)],
         walkOnly: W,
@@ -603,13 +512,10 @@ await testAsync(
       plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
     prefs = { ...prefs, lessOutside: true };
     try {
-      for (const known of [true, false]) {
-        engineFeatures = new Set(known ? ['choose'] : []);
-        asks.length = 0;
+      {
         const o = (await plan({ rides: 'x|2026-11-30|1|2' }))!,
           first = [idsOf(o.list), o.best.id, o.shared, o.walk?.id, o.later];
-        // (before the engine has said what it can do, the second search is asked for as well, and not used)
-        deepEq([asks.length, first], [known ? 1 : 2, [['c', 'a'], 'c', null, 'walk-1', true]]);
+        deepEq([asks.length, first], [1, [['c', 'a'], 'c', null, 'walk-1', true]]);
         const c = o.list[0];
         await KanteJourney.more(o, 'later');
         const sent = asks.at(-1)!.choose!;
@@ -625,13 +531,13 @@ await testAsync(
       const o = (await plan())!;
       deepEq([o.list.length, o.best === o.walk, o.shared], [0, true, undefined]);
     } finally {
-      [prefs, engineFeatures] = [was, new Set()];
+      prefs = was;
     }
   },
 );
 
 await testAsync(
-  'a list goes on from one engine to the other, late trains and all, and a journey found otherwise stays on its pages',
+  'the next page: late trains take the place of what they were, and a journey found otherwise stays',
   async () => {
     const T = 1796025600,
       was = prefs;
@@ -646,142 +552,127 @@ await testAsync(
         [],
         `${trip}-${late}`,
       );
-    // (the hash of "a|2026-11-30|1|2", as the engine writes it: choose.rs)
-    const A = '708126cbe30f4e74',
-      offer = (trip: string, dep: number, rides: string, late = 0) => ({
-        id: `${trip}-${late}`,
-        rides,
-        dep: T + dep,
-        arr: T + dep + 600 + late,
-      });
+    const offer = (trip: string, dep: number, late = 0) => ({
+      id: `${trip}-${late}`,
+      rides: trip,
+      dep: T + dep,
+      arr: T + dep + 600 + late,
+    });
     const asks: PlanRequest[] = [],
       pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {};
-    planHandler = async (req) => (
-      asks.push(req), create(PB.PlanResponseSchema, pages[req.options?.maxWalkMin === 8 ? 'closer' : req.page || ''])
-    );
+    planHandler = async (req) => (asks.push(req), create(PB.PlanResponseSchema, pages[req.page || '']));
     const plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
     try {
       prefs = { ...prefs, lessOutside: false };
-      // from an engine that chooses to one that does not (the page is chosen from here), and back
-      pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100, A)], best: 'a-0' } };
-      pages['l:1'] = { journeys: [j('a', 100, 300), j('b', 900)] };
+      pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100)], best: 'a-0' } };
+      pages['l:1'] = {
+        journeys: [j('a', 100, 300), j('b', 900)],
+        choice: { offers: [offer('a', 100, 300), offer('b', 900)], best: 'a-300' },
+      };
       const o = (await plan())!;
       await KanteJourney.more(o, 'later');
       deepEq([idsOf(o.list), o.best.id], [['a-300', 'b-0'], 'a-300']);
-      pages[''] = { journeys: [j('a', 100)], later: 'l:1' };
-      await KanteJourney.more((await plan())!, 'later');
-      eq(asks.at(-1)!.choose!.shown!.offers[0].rides, A);
-
-      // it was said to choose, and does not any more: the second search is still made, as a plain one
-      prefs = { ...prefs, lessOutside: true };
-      engineFeatures = new Set(['choose']);
-      pages.closer = { journeys: [j('c', 400)] };
-      asks.length = 0;
-      deepEq(
-        [idsOf((await plan())!.list), asks.map((x) => !!x.choose)],
-        [
-          ['a-0', 'c-0'],
-          [true, false],
-        ],
-      );
 
       // the journey of a link, found as its sender walks, among the reader's own: the pages know of it
-      prefs = { ...prefs, lessOutside: false };
-      pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100, A)], best: 'a-0' } };
       const own = (await plan({ rides: 'z|2026-11-30|1|2' }))!;
-      pages[''] = { journeys: [j('z', 200)], choice: { offers: [offer('z', 200, 'zz')], best: 'z-0', wanted: 'z-0' } };
+      pages[''] = { journeys: [j('z', 200)], choice: { offers: [offer('z', 200)], best: 'z-0', wanted: 'z-0' } };
       const both = KanteJourney.joined(own, (await plan({ rides: 'z|2026-11-30|1|2', options: { maxWalkMin: 30 } }))!);
-      pages['l:1'] = { journeys: [j('b', 900)] };
+      pages['l:1'] = {
+        journeys: [j('b', 900)],
+        choice: { offers: [offer('a', 100), offer('z', 200), offer('b', 900)], best: 'z-0', wanted: 'z-0' },
+      };
       await KanteJourney.more(both, 'later');
       const { shown } = asks.at(-1)!.choose!;
       deepEq([idsOf(both.list), both.best.id, both.shared?.id], [['a-0', 'z-0', 'b-0'], 'z-0', 'z-0']);
       deepEq([shown!.offers.map((x) => x.id), shown!.best, shown!.wanted], [['a-0', 'z-0'], 'z-0', 'z-0']);
     } finally {
-      [prefs, engineFeatures] = [was, new Set()];
+      prefs = was;
     }
   },
 );
 
-await testAsync('KANTE_BOARD.recent() cache, expiry, departures-top-up & cancelled departures', async () => {
-  const st = {
-    name: 'Here',
-    edges: [
-      { key: 'A', ll: [7.44, 46.95] as LngLat },
-      { key: 'B', ll: [7.4404, 46.95] as LngLat },
-    ],
-  };
-  const now = Math.floor(Date.now() / 1000),
-    quays = st.edges.map((e) => ({ id: 'q' + e.key, label: e.key, precision: QuayPrecision.EDGE, pos: coord(e.ll) }));
-  const dep = (quayId: string, seq: number, inMin: number) => ({
-    quayId,
-    tripId: 't' + seq,
-    serviceDate: '20261209',
-    seq,
-    dep: now + inMin * 60,
-    cancelled: false,
-    live: false,
-    headsign: 'There',
-    number: '',
-    line: { mode: Mode.BUS, category: 'B', name: String(seq), operator: '' },
-  });
-  let asked = 0,
-    quaysAsked = 0,
-    cancelled = false;
-  depHandler = async (req) => {
-    asked++;
-    if (req.at.case === 'quay')
-      return (quaysAsked++, { departures: req.at.value === 'qA' ? [dep('qA', 3, 30)] : [], quays });
-    const topUps = req.topUp
-      ? [
-          { quayId: 'qA', departures: [dep('qA', 3, 30)] },
-          { quayId: 'qB', departures: [] },
-        ]
-      : [];
-    const more = cancelled ? [{ ...dep('qB', 4, 9), cancelled: true, plannedLabel: 'A' }] : [];
-    return { departures: [dep('qA', 1, 5), dep('qB', 2, 7), ...more], quays, topUps };
-  };
-  const titles = (b: { tripId: string }[] | null) => (b ? b.map((d) => d.tripId).join(' ') : null);
-  eq([KANTE_BOARD.recent(8500001, st, 0), titles(await KANTE_BOARD.load(8500001, st, 0))], [null, 't1 t2 t3']);
-  asked = 0;
-  deepEq(
-    [
-      [0, 1, null].map((e) => titles(KANTE_BOARD.recent(8500001, st, e))),
-      KANTE_BOARD.recent(8500001, st, 1)!.map((d: { edges: number[] }) => d.edges),
-      KANTE_BOARD.recent(8500002, st, 0),
-      asked,
-    ],
-    [['t1 t2 t3', 't1 t2', 't1 t2'], [[0], [1]], null, 0],
-  );
-  const realNow = Date.now;
-  Date.now = () => realNow() + 61000;
-  try {
-    eq([KANTE_BOARD.recent(8500001, st, 0), KANTE_BOARD.recent(8500001, st, 1)], [null, null]);
-  } finally {
-    Date.now = realNow;
-  }
-  engineFeatures = new Set(['departures-top-up']);
-  asked = quaysAsked = 0;
-  eq(
-    [
-      titles(await KANTE_BOARD.load(8500001, st, 0)),
-      asked,
-      quaysAsked,
-      titles(await KANTE_BOARD.load(8500001, st, null)),
-    ],
-    ['t1 t2 t3', 1, 0, 't1 t2'],
-  );
-  cancelled = true;
-  const c = await KANTE_BOARD.load(8500003, st, null);
-  deepEq(
-    [
-      titles(c),
-      c.map((d: { cancelled: boolean }) => d.cancelled),
-      c.map((d: { label: string }) => d.label),
-      c.map((d: { plannedLabel?: string }) => d.plannedLabel),
-    ],
-    ['t1 t2 t4', [false, false, true], ['A', 'B', 'B'], [undefined, undefined, 'A']],
-  );
-});
+await testAsync(
+  'KANTE_BOARD.recent() cache, expiry, the platforms’ own departures in one call & cancelled ones',
+  async () => {
+    const st = {
+      name: 'Here',
+      edges: [
+        { key: 'A', ll: [7.44, 46.95] as LngLat },
+        { key: 'B', ll: [7.4404, 46.95] as LngLat },
+      ],
+    };
+    const now = Math.floor(Date.now() / 1000),
+      quays = st.edges.map((e) => ({ id: 'q' + e.key, label: e.key, precision: QuayPrecision.EDGE, pos: coord(e.ll) }));
+    const dep = (quayId: string, seq: number, inMin: number) => ({
+      quayId,
+      tripId: 't' + seq,
+      serviceDate: '20261209',
+      seq,
+      dep: now + inMin * 60,
+      cancelled: false,
+      live: false,
+      headsign: 'There',
+      number: '',
+      line: { mode: Mode.BUS, category: 'B', name: String(seq), operator: '' },
+    });
+    let asked = 0,
+      quaysAsked = 0,
+      cancelled = false;
+    depHandler = async (req) => {
+      asked++;
+      if (req.at.case === 'quay')
+        return (quaysAsked++, { departures: req.at.value === 'qA' ? [dep('qA', 3, 30)] : [], quays });
+      const topUps = req.topUp
+        ? [
+            { quayId: 'qA', departures: [dep('qA', 3, 30)] },
+            { quayId: 'qB', departures: [] },
+          ]
+        : [];
+      const more = cancelled ? [{ ...dep('qB', 4, 9), cancelled: true, plannedLabel: 'A' }] : [];
+      return { departures: [dep('qA', 1, 5), dep('qB', 2, 7), ...more], quays, topUps };
+    };
+    const titles = (b: { tripId: string }[] | null) => (b ? b.map((d) => d.tripId).join(' ') : null);
+    eq([KANTE_BOARD.recent(8500001, st, 0), titles(await KANTE_BOARD.load(8500001, st, 0))], [null, 't1 t2 t3']);
+    asked = 0;
+    deepEq(
+      [
+        [0, 1, null].map((e) => titles(KANTE_BOARD.recent(8500001, st, e))),
+        KANTE_BOARD.recent(8500001, st, 1)!.map((d: { edges: number[] }) => d.edges),
+        KANTE_BOARD.recent(8500002, st, 0),
+        asked,
+      ],
+      [['t1 t2 t3', 't1 t2', 't1 t2'], [[0], [1]], null, 0],
+    );
+    const realNow = Date.now;
+    Date.now = () => realNow() + 61000;
+    try {
+      eq([KANTE_BOARD.recent(8500001, st, 0), KANTE_BOARD.recent(8500001, st, 1)], [null, null]);
+    } finally {
+      Date.now = realNow;
+    }
+    asked = quaysAsked = 0;
+    eq(
+      [
+        titles(await KANTE_BOARD.load(8500001, st, 0)),
+        asked,
+        quaysAsked,
+        titles(await KANTE_BOARD.load(8500001, st, null)),
+      ],
+      ['t1 t2 t3', 1, 0, 't1 t2'],
+    );
+    cancelled = true;
+    const c = await KANTE_BOARD.load(8500003, st, null);
+    deepEq(
+      [
+        titles(c),
+        c.map((d: { cancelled: boolean }) => d.cancelled),
+        c.map((d: { label: string }) => d.label),
+        c.map((d: { plannedLabel?: string }) => d.plannedLabel),
+      ],
+      ['t1 t2 t4', [false, false, true], ['A', 'B', 'B'], [undefined, undefined, 'A']],
+    );
+  },
+);
 await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as one', async () => {
   const st = { name: 'Bern', edges: [] },
     no = (message: string, code: number) => Object.assign(new Error('engine: ' + message), { reason: 'refused', code });

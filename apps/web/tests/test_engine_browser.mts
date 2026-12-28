@@ -1,6 +1,6 @@
 // Who answers a question when the engine also runs in the browser: apps/web/src/engine-rpc.ts, apps/web/src/engine.ts.
 import { mock } from 'node:test';
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { engineRpc, type EngineAsk, type EngineSaid, type WorkerLike } from '../src/engine-rpc.ts';
 import {
@@ -23,7 +23,7 @@ const frame = (flag: number, b: Uint8Array) => [
   ...new Uint8Array(new Uint32Array([b.length]).buffer).reverse(),
   ...b,
 ];
-const META = create(MetaSchema, { features: ['stream', 'due', 'via', 'choose'], validFrom: '2026-12-13' });
+const META = create(MetaSchema, { validFrom: '2026-12-13', realtime: {} });
 
 /** A page with both engines. `here`: what the browser's says; the server is `up`, hangs or is gone. */
 function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null) {
@@ -454,12 +454,12 @@ await testAsync('what only the server can answer is not asked of the browser twi
   eq(await code(client.departures(AT)), 'Unknown');
   deepEq(took(), ['Departures', 'Departures']);
 });
-await testAsync('GetMeta without the server: the last one, less what only the server does', async () => {
+await testAsync('GetMeta without the server: the last one, less its live data', async () => {
   const { st, client, local } = both(done);
   eq(await code(client.getMeta({})), 'answered');
   st.server = 'gone';
   const m = await client.getMeta({});
-  deepEq([m.features, m.validFrom, local.metaKept()], [['via', 'choose'], '2026-12-13', true]);
+  deepEq([m.realtime, m.validFrom, local.metaKept()], [undefined, '2026-12-13', true]);
   st.server = 'up';
   await client.getMeta({});
   assert(!local.metaKept());
@@ -566,5 +566,4 @@ await testAsync("the browser's engine starts where there is room for it", async 
   useBackend(undefined, 'session');
   useBackend(undefined);
 });
-assert(fromBinary(MetaSchema, toBinary(MetaSchema, META)).features.length === 4);
 finish();

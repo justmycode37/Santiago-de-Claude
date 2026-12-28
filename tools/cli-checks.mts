@@ -20,7 +20,7 @@ import {
   type TripFormationStop,
 } from '../apps/web/src/train-formation.ts';
 import { MODELS_CACHE, fetchModels } from '../apps/web/scripts/models.mts';
-import { ensure, groupBy, inc, kanteClient, opt, pool, runCmd, sleep } from './lib.mts';
+import { ENGINE_URL, ensure, groupBy, inc, kanteClient, opt, pool, runCmd, sleep } from './lib.mts';
 
 export interface Drawn {
   k: string;
@@ -442,7 +442,7 @@ async function formationParity(args: string[]) {
     ends?: EndCompare[];
   }
   const o = (k: string, d = '') => opt(k, d, args),
-    ENGINE = o('--engine', 'https://kante.omniroute.app');
+    ENGINE = o('--engine', ENGINE_URL);
   const WANT = +o('--trains', '2000'),
     RATE = +o('--rate', '24'),
     OUT = o('--out');

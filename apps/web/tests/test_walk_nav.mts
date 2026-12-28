@@ -40,6 +40,7 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
+  chosen,
   assert,
   deepEq,
   defer,
@@ -290,10 +291,9 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     {
       KANTE: {
         available: () => true,
-        has: () => false,
         uicOf: () => null,
         failure: (e: { reason?: string } | null) => (e && e.reason) || null,
-        plan: async () => planned,
+        plan: async () => chosen(planned),
         walk: (req: WalkReq) => (asked.push({ req, at: Date.now() }), walkAnswer(req)),
       },
     },

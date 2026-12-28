@@ -1,15 +1,13 @@
-// Places, opening hours, search, shared-place, outside/shelter, store, settings, history, saved-places/journeys, shortcuts & plan-origin tests.
-import fs from 'node:fs';
-import vm from 'node:vm';
+// Places, opening hours, search, shared-place, time outside, store, settings, history, saved-places/journeys, shortcuts & plan-origin tests.
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import { PlaceKind } from '../src/gen/kante/v1/engine_api.js';
-import { CoverKind, Mode, StopCover, WalkKind, pathOf, type RideLeg, type Walk } from '../src/kante-api.ts';
+import { StopCover } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
 import { sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
-import { outside, outsideOf, outsideShown, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
+import { outside } from '../src/outside.ts';
 import {
   changedElsewhere,
   defineKey,
@@ -196,7 +194,6 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
 
 await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, open-now & distance', async () => {
   let calls: { url: string; method: string }[] = [],
-    features: string[] = [],
     engineDown = false;
   let bijouPic: object = { image: 'https://commons.wikimedia.org/b.jpg' };
   const searches: PB.SearchRequest[] = [],
@@ -256,7 +253,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
     ]);
   const engineAnswer = (method: string, body: Uint8Array): [DescMessage, object] | null => {
     const msg = body.subarray(5);
-    if (method === 'GetMeta') return [PB.MetaSchema, create(PB.MetaSchema, { features })];
+    if (method === 'GetMeta') return [PB.MetaSchema, create(PB.MetaSchema)];
     if (method === 'Search') {
       const q = fromBinary(PB.SearchRequestSchema, msg);
       searches.push(q);
@@ -332,15 +329,14 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
             id: 1,
             tags: { opening_hours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' },
           },
-          { type: 'node', id: 2, tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } },
+          {
+            type: 'node',
+            id: 2,
+            tags: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch', wikidata: 'Q5' },
+          },
         ],
       });
-    const wd = {
-      entities: {
-        Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } },
-        Q12: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Bijou.svg' } } }] } },
-      },
-    };
+    const wd = { entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Le Café.jpg' } } }] } } } };
     return okJson(url.includes('photon.komoot.io') ? PHOTON : url.includes('wikidata.org') ? wd : {});
   };
   await withGlobals(
@@ -359,6 +355,9 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         run(() => PlaceSearch.search(q, { center, origin: center, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
         rev = (ll: LngLat, o?: Record<string, unknown>) => PlaceSearch.reverse(ll, o);
+      // while the server does not answer: Photon, and what OpenStreetMap and Wikidata know of what it finds
+      engineDown = true;
+      await KANTE.ready(true);
       const a1 = await srch('apotheke', { origin }),
         pCat =
           calls.length > 0 &&
@@ -431,7 +430,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
           distance: null,
         },
       ]);
-      deepEq([listed.phone, listed.website], first);
+      deepEq([listed.phone, listed.website, listed.photo.includes('Le%20Caf%C3%A9.jpg')], [...first, true]);
       await run(() =>
         PlaceSearch.enrich([
           {
@@ -456,7 +455,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         !hasUrl('overpass') &&
         (await run(() => rev(center)))?.title !== undefined &&
         calls.every((c) => c.url.includes('photon.komoot.io'));
-      features = ['search-tags', 'reverse-poi'];
+      engineDown = false;
       await KANTE.ready(true);
       const a = await srch('apotheke'),
         q = searches[0],
@@ -519,8 +518,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         byName.category === null &&
         byName.results.length === 1 &&
         byName.results[0].id === 'poi:20' &&
-        calls.length === 1 &&
-        hasUrl('wikidata.org') &&
+        !calls.length &&
         card.photos.length === 1 &&
         card.photos[0].logo &&
         card.photos[0].url.endsWith('logo.svg') &&
@@ -548,35 +546,15 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         score: 1,
         info: { wikidata },
       });
-      let rows = [
-        engineRow('poi:40', 'Q5'),
-        engineRow('poi:41', 'Q6', 'https://commons.wikimedia.org/y.jpg'),
-        engineRow('poi:42', 'Q7'),
-      ];
-      const wants1 = PlaceSearch.wantsDetails(rows);
-      await run(() => PlaceSearch.enrich(rows));
-      const asked = calls.filter((c) => c.url.includes('wikidata.org')),
-        wdOk =
-          wants1 &&
-          asked.length === 1 &&
-          asked[0].url.endsWith('ids=Q5|Q7') &&
-          !hasUrl('openstreetmap') &&
-          rows[0].photo.includes('Apotheke%20Weit.jpg') &&
-          rows[0].score === 3 &&
-          rows[2].photo === '' &&
-          rows[1].photo.endsWith('y.jpg');
-      features = ['search-tags', 'reverse-poi', 'search-pictures'];
-      await KANTE.ready(true);
-      rows = [engineRow('poi:43', 'Q8')];
-      const skipWd =
-        !PlaceSearch.wantsDetails(rows) && (await run(() => PlaceSearch.enrich(rows)))[0].photo === '' && !calls.length;
+      const rows = [engineRow('poi:43', 'Q8')];
+      const noWd =
+        !PlaceSearch.wantsDetails(rows) && (await run(() => PlaceSearch.enrich(rows)))[0].photo === '' && !calls.length; // (the engine's places come with their pictures)
       const card2 = await det({
         title: 'Coop',
         id: 'poi:31',
         info: { wikidata: 'Q9', logo: 'https://commons.wikimedia.org/coop.svg' },
       });
       const card3 = await det({ title: 'Brunnen', id: 'poi:32', info: { wikidata: 'Q10', brandWikidata: 'Q11' } });
-      rows = [engineRow('poi:44', 'Q10')];
       const poolInput = [
         ...Array.from({ length: 4 }, (_, i) => ({
           id: `u${i}`,
@@ -590,14 +568,10 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         preEng &&
           eng1 &&
           eng2 &&
-          wdOk &&
-          skipWd &&
+          noWd &&
           !calls.length &&
           card2.photos[0]?.logo &&
           !card3.photos.length &&
-          !PlaceSearch.wantsDetails(rows) &&
-          (await PlaceSearch.enrich(rows))[0].photo === '' &&
-          !calls.length &&
           (engineDown = true) &&
           JSON.stringify(nearestPool(poolInput, center, 3).map((r: { id: string }) => r.id)) ===
             '["u0","u1","u2","n1","n2"]' &&
@@ -629,17 +603,6 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       deepEq(
         [await kept({ title: 'Something else' }), await kept({ title: 'Café Bijou', info: {} }), searches.length],
         [NONE, NONE, 0],
-      );
-      // its photo, else its brand's logo, by Wikidata while the engine has none
-      features = ['search-tags'];
-      await KANTE.ready(true);
-      const picOf = async (pic: object, lng: number) => (
-        (bijouPic = pic), (await det({ title: 'Café Bijou', lngLat: [lng, 46.948] })).photos[0]
-      );
-      const [own, brand] = [await picOf({ wikidata: 'Q5' }, 7.4472), await picOf({ brandWikidata: 'Q12' }, 7.4473)];
-      deepEq(
-        [own?.url.includes('Apotheke%20Weit.jpg'), own?.logo, brand?.url.includes('Bijou.svg'), brand?.logo],
-        [true, false, true, true],
       );
       bijouPic = { image: 'https://commons.wikimedia.org/b.jpg' };
       // before the engine is ready: what is kept, then the rest once it is
@@ -1011,133 +974,8 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
   );
 });
 
-group('Less outside & shelter');
-test('outsideOf walks/waits/refuge/changes, pickLessOutside, shelter.js & cache invalidation', () => {
-  const T = 1_800_000_000,
-    cm: Record<string, CoverKind> = {
-      arcade: CoverKind.ARCADE,
-      passage: CoverKind.PASSAGE,
-      underpass: CoverKind.UNDERPASS,
-      indoors: CoverKind.INDOORS,
-    };
-  const w = (d: number, s: number, cs: string[], lv?: number[]): Walk & { type: 'walk' } =>
-    Object.assign(
-      create(PB.WalkSchema, {
-        kind: WalkKind.TRANSFER,
-        dep: T + d,
-        arr: T + d + s,
-        durationS: s,
-        distanceM: 75 * cs.length,
-        geometry: pathOf(Array.from({ length: cs.length + 1 }, (_, i) => [8.5 + i * 0.001, 47.37])),
-        covered: cs
-          .map((c, i) => ({ c, i }))
-          .filter((x) => x.c)
-          .map((x) => ({ kind: cm[x.c], from: x.i, to: x.i + 1 })),
-        levels: lv ? lv.map((level) => create(PB.FloorSchema, { level })) : [],
-      }),
-      { type: 'walk' as const },
-    );
-  const r = (q: string, d: number, a: number, mode = Mode.TRAM, va?: number) => {
-    const from = create(PB.StopCallSchema, {
-      quay: create(PB.QuaySchema, { id: `ch:1:sloid:${q}` }),
-      dep: T + d,
-      aimedDep: T + d,
-      ...(va != null ? { arr: T + va, aimedArr: T + va } : {}),
-    });
-    const to = create(PB.StopCallSchema, {
-      quay: create(PB.QuaySchema, { id: 'ch:1:sloid:9999:0:1' }),
-      arr: T + a,
-      aimedArr: T + a,
-    });
-    const leg: RideLeg = create(PB.RideLegSchema, {
-      from,
-      to,
-      line: create(PB.LineSchema, { mode, category: mode === Mode.TRAM ? 'T' : 'S', name: '4' }),
-    });
-    return { type: 'ride' as const, legs: [leg], from, to };
-  };
-  type P = ReturnType<typeof w> | ReturnType<typeof r>;
-  const ends = (p: P) => (p.type === 'walk' ? [p.dep, p.arr] : [p.from.dep!, p.to.arr!]),
-    q1 = '1000:0:1',
-    q2 = '2000:0:1',
-    q3 = '3000:0:1',
-    q4 = '4000:0:1';
-  const jrn = (parts: P[]) => ({ dep: ends(parts[0])[0], arr: ends(parts.at(-1)!)[1], parts }),
-    out = (parts: P[]) => outsideOf(jrn(parts));
-  setShelter({ [q1]: ['roof', null], [q2]: ['roof', 60], [q3]: ['under', null], [q4]: ['open', null] });
-  const u = out([w(0, 300, ['', '', ''], [0, 0, 0, -1])]),
-    a = out([w(0, 200, ['arcade', ''])]),
-    w1 = out([w(0, 120, ['']), r(q1, 300, 900)]);
-  const unk = out([w(0, 60, ['']), r('5555:0:1', 240, 600)]),
-    ref = out([w(0, 60, ['']), r(q2, 660, 900)]);
-  const tight = out([r(q1, 0, 600), w(600, 60, ['']), r(q4, 660, 1200)]),
-    easy = out([r(q1, 0, 600), w(600, 60, ['']), r(q3, 960, 1200)]);
-  for (const [got, want] of [
-    [out([w(0, 400, ['', '', 'indoors', 'indoors'])]).secs, 200],
-    [u.secs, 200],
-    [u.cost, 225],
-    [a.secs, 200],
-    [a.cost, 150],
-    [w1.secs, 300],
-    [out([w(0, 120, ['']), r(q1, 300, 900, Mode.TRAM, 200)]).waits[0].secs, 80],
-    [tight.riskS, 0.49 * 450],
-    [tight.riskCost, 0.49 * 450],
-    [easy.riskS, 0.06 * 450],
-    [easy.riskCost, 0.06 * 450 * 0.25],
-    [out([r(q1, 0, 600, Mode.RAIL), w(600, 60, ['']), r(q4, 660, 1200, Mode.RAIL)]).riskS, 0.49 * 900],
-  ] as const)
-    near(got, want, 1);
-  const fast = jrn([w(0, 600, ['', '']), r(q4, 600, 1200)]),
-    close = jrn([w(60, 120, ['']), r(q1, 180, 1380)]),
-    late = jrn([w(60, 60, ['']), r(q1, 120, 2000)]);
-  const risky = jrn([w(60, 60, ['']), r(q1, 120, 600), w(600, 60, ['']), r(q4, 660, 1300)]),
-    safe = jrn([w(60, 60, ['']), r(q1, 120, 600), w(600, 60, ['']), r(q3, 840, 1360)]);
-  const a1 = jrn([w(300, 600, ['', '']), r(q4, 900, 1500)]),
-    a2 = jrn([w(120, 120, ['']), r(q1, 240, 1500)]);
-  const q = shelterOf('10 0:1751r43,i,1:1o42;5 A:1:2u;8500000 r'),
-    page = { window: {} as { SHELTER_DATA?: { s: string } } };
-  vm.runInNewContext(fs.readFileSync(new URL('../../../data/stops/shelter.js', import.meta.url), 'utf8'), page);
-  const all = shelterOf(page.window.SHELTER_DATA!.s),
-    pts = page.window.SHELTER_DATA!.s.split(';').reduce((n, line) => n + line.split(',').length, 0);
-  const j = jrn([w(0, 120, ['']), r('5000:0:1', 3720, 4500)]),
-    before = outside(j),
-    after = (setShelter({ '5000:0:1': ['roof', 90] }), outside(j));
-  assert(
-    a.spans.length === 2 &&
-      a.spans[0].cover === 'roof' &&
-      a.spans[1].cover === 'open' &&
-      w1.waits.length === 1 &&
-      w1.waits[0].cover === 'roof' &&
-      Math.abs(w1.waits[0].secs - 180) <= 1 &&
-      unk.waits[0].cover === 'open' &&
-      Math.abs(unk.cost - 240) <= 1 &&
-      ref.waits[0].refuge === true &&
-      Math.abs(ref.secs - 240) <= 1 &&
-      ref.spans.some((s) => s.cover === 'indoor' && Math.abs(s.t1 - s.t0 - 420) <= 1) &&
-      out([w(0, 60, ['']), r(q2, 200, 900)]).waits[0].refuge === false &&
-      pickLessOutside([fast, close, late], fast) === close &&
-      pickLessOutside([fast, late], fast) === fast &&
-      pickLessOutside([fast, risky, safe], fast) === safe &&
-      pickLessOutside([a1, a2], a1, true) === a2 &&
-      q.size === 5 &&
-      String(q.get('10:0:1751')) === 'roof,43' &&
-      String(q.get('10')) === 'indoor,' &&
-      String(q.get('10:1:1')) === 'open,42' &&
-      String(q.get('15:A:1:2')) === 'under,' &&
-      String(q.get('8500015')) === 'roof,' &&
-      shelterOf('').size === 0 &&
-      String(shelterOf('7 0:1x30,y').get('7:0:1')) === 'open,30' &&
-      String(shelterOf('7 y').get('7')) === 'open,' &&
-      all.size === pts &&
-      all.size > 15000 &&
-      Math.abs(before.secs - 3720) <= 1 &&
-      outside(j) === after &&
-      after !== before &&
-      after.secs < 600 &&
-      after.waits[0].cover === 'roof' &&
-      after.waits[0].refuge,
-    'outside',
-  );
+group('Less outside');
+test('what the engine says of the time outside', () => {
   const said = create(PB.OutsideSchema, {
     secs: 61,
     waits: [
@@ -1145,7 +983,7 @@ test('outsideOf walks/waits/refuge/changes, pickLessOutside, shelter.js & cache 
       { ride: 2, secs: 5, cover: StopCover.OPEN },
     ],
   });
-  const { secs, waits } = outsideShown({ ...j, outside: said });
+  const { secs, waits } = outside({ outside: said })!;
   eq(
     [secs, waits.map((x) => [x.ride, x.secs, x.cover, x.refugeS, x.refuge])],
     [
@@ -1156,7 +994,7 @@ test('outsideOf walks/waits/refuge/changes, pickLessOutside, shelter.js & cache 
       ],
     ],
   );
-  assert(outsideShown(j) === after, 'no word of the engine');
+  eq(outside({}), null, 'a trip put together in the app: nothing to say');
 });
 
 group('Store, settings, history, saved places & journeys');

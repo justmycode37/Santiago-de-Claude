@@ -1,6 +1,7 @@
 // Shared journey links (#s=, #r=, #journey=), protobuf roundtrip & Swiss time query tests; must pass in any timezone.
 //   node apps/web/tests/test_shared_journey.mts
 //   TZ=America/New_York node apps/web/tests/test_shared_journey.mts
+import SERVER from '../../../shared/server.json' with { type: 'json' };
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
@@ -44,13 +45,13 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   const PAGES = 'https://justmycode37.github.io/Santiago-de-Claude/';
 
   for (const [page, eng, want] of [
-    [PAGES + '?x=1#settings', 'https://kante.omniroute.app', 'https://kante.omniroute.app/s/Ab3dE6fG9h'],
+    [PAGES + '?x=1#settings', SERVER.engine, SERVER.engine + '/s/Ab3dE6fG9h'],
     [
       'http://localhost:8000/?kante=http://127.0.0.1:8080',
       'http://127.0.0.1:8080',
       'http://localhost:8000/?kante=http://127.0.0.1:8080#s=Ab3dE6fG9h',
     ],
-    [linkPage('https://localhost/', PAGES), 'https://kante.omniroute.app', 'https://kante.omniroute.app/s/Ab3dE6fG9h'],
+    [linkPage('https://localhost/', PAGES), SERVER.engine, SERVER.engine + '/s/Ab3dE6fG9h'],
   ] as const)
     eq(shortShareUrl(page, PAGES, eng, 'Ab3dE6fG9h'), want);
   eq(linkPage('http://localhost:8000/?dev', undefined), 'http://localhost:8000/?dev');

@@ -182,31 +182,21 @@ const mkAddon = (id: string, extra: Record<string, unknown> = {}, activate?: (ct
 type HostOpts = {
   storage?: unknown;
   existing?: boolean;
-  kante?: { base: string; ok: boolean; features: string[] };
   webgl?: boolean;
   download?: () => Promise<void>;
   attach?: (...a: unknown[]) => Promise<() => void>;
 };
 const mkHost = (catalog: unknown[], o: HostOpts = {}) => {
-  const kante = o.kante || { base: 'https://engine.test', ok: true, features: [] },
-    meta = new Set<() => void>();
   useBackend(o.storage || memStorage());
   const h = createHost({
     catalog,
     existingDevice: () => !!o.existing,
-    kante: {
-      get base() {
-        return kante.base;
-      },
-      ok: () => kante.ok,
-      has: (f: string) => kante.features.includes(f),
-    },
-    onKanteMeta: (fn: () => void) => (meta.add(fn), () => meta.delete(fn)),
+    kante: {},
     device: { webgl: () => o.webgl !== false, camera: () => true, secureContext: () => true },
     downloadAssets: o.download || (() => Promise.resolve()),
     attachAssets: o.attach || (() => Promise.resolve(nothing)),
   });
-  return { h, meta: () => meta.forEach((fn) => fn()), kante };
+  return { h };
 };
 const startH = async (catalog: unknown[], o?: HostOpts) => ((t) => t.h.start().then(() => t))(mkHost(catalog, o));
 const start1 = async (
@@ -217,7 +207,7 @@ const start1 = async (
 ) => ((a) => startH([a.manifest], o).then((t) => ({ a, ...t })))(mkAddon(id, extra, act));
 
 await testAsync(
-  'host lifecycle: new/existing device, install/toggle/uninstall, failures, abort, requirements, Kante, tabs, private storage, assets',
+  'host lifecycle: new/existing device, install/toggle/uninstall, failures, abort, requirements, tabs, private storage, assets',
   async () => {
     const st1 = memStorage(),
       { a: a1, h: h1 } = await start1('n1', {}, { storage: st1 });
@@ -294,25 +284,6 @@ await testAsync(
       (await rejects(hw.install('w1'))) &&
       !hw.get('w1')!.installed &&
       !w1.loads();
-    const k1 = mkAddon('k1', {
-      kante: { needs: [{ feature: 'due', for: 'what is due' }], uses: [{ feature: 'formation', for: 'coaches' }] },
-    });
-    const { h: hoff } = await startH([k1.manifest], { existing: true, kante: { base: '', ok: false, features: [] } });
-    const tk = await startH([k1.manifest], {
-      existing: true,
-      kante: { base: 'https://engine.test', ok: false, features: [] },
-    });
-    const kInit =
-      hoff.get('k1')!.status === 'blocked' &&
-      /switched off/.test(hoff.get('k1')!.note || '') &&
-      hoff.kanteState('formation') === 'off' &&
-      tk.h.get('k1')!.status === 'waiting' &&
-      tk.h.kanteState('due') === 'unknown';
-    await (([tk.kante.ok, tk.kante.features] = [true, ['formation']]), tk.meta(), settle());
-    const kBlk = tk.h.get('k1')!.status === 'blocked' && /what is due/.test(tk.h.get('k1')!.note || '');
-    await ((tk.kante.features = ['due', 'formation']), tk.meta(), settle());
-    const kOk = kInit && kBlk && tk.h.isOn('k1') && tk.h.kanteState('formation') === 'on';
-    await tk.h.uninstall('k1');
     const tms = [mkAddon('t1').manifest, mkAddon('t2').manifest],
       stt = memStorage();
     const [{ h: tab1 }, { h: tab2 }] = await Promise.all([
@@ -324,15 +295,6 @@ await testAsync(
     await tab2.sync();
     const tOk = tSaved && !tab2.get('t2')!.installed && tab2.get('t2')!.status === 'available';
     await tab1.uninstall('t1').then(() => tab2.sync());
-    const tq = await start1(
-      'q1',
-      { kante: { needs: [{ feature: 'due', for: 'what is due' }] } },
-      { existing: true, kante: { base: 'https://engine.test', ok: false, features: [] } },
-    );
-    const qoff = tq.h.setEnabled('q1', false);
-    await (([tq.kante.ok, tq.kante.features] = [true, ['due']]), tq.meta(), qoff.then(() => settle()));
-    const qOk = !tq.h.isOn('q1') && tq.h.get('q1')!.status === 'off';
-    await tq.h.uninstall('q1');
     const no = () => {
         throw new Error('no');
       },
@@ -381,9 +343,7 @@ await testAsync(
         fOk &&
         sOk &&
         wOk &&
-        kOk &&
         tOk &&
-        qOk &&
         pOk &&
         pFail &&
         pWait &&

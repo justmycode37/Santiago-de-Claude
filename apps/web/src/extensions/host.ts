@@ -4,10 +4,6 @@ import { defineKey, textKey } from '../store.ts';
 import { LoadError } from '../lazy.ts';
 import type { KANTE } from '../engine.ts';
 import type { AddressLayers, LAYERS, Layer, LayerKind } from '../layers.ts';
-export interface KanteUse {
-  feature: string;
-  for: string;
-}
 export interface ExtensionManifest {
   id: string;
   name: string;
@@ -16,7 +12,8 @@ export interface ExtensionManifest {
   version: string;
   icon: { path: string; color: string; ink?: string };
   requires?: { webgl?: boolean; camera?: boolean; secureContext?: boolean };
-  kante?: { needs?: KanteUse[]; uses?: KanteUse[] };
+  /** What it asks the engine for, in words. */
+  engine?: string;
   assets?: { scripts?: string[]; styles?: string[] };
   links?: string[];
   load: () => Promise<ExtensionModule>;
@@ -45,8 +42,7 @@ export interface ExtensionContext {
   };
   isOn(id: string): boolean;
 }
-export type ExtensionStatus =
-  'available' | 'downloading' | 'starting' | 'on' | 'off' | 'unsupported' | 'waiting' | 'blocked' | 'failed';
+export type ExtensionStatus = 'available' | 'downloading' | 'starting' | 'on' | 'off' | 'unsupported' | 'failed';
 export interface ExtensionInfo {
   manifest: ExtensionManifest;
   installed: boolean;
@@ -54,12 +50,10 @@ export interface ExtensionInfo {
   status: ExtensionStatus;
   note?: string;
 }
-export type KanteUseState = 'on' | 'missing' | 'unknown' | 'off';
 export interface HostDeps {
   catalog: ExtensionManifest[];
   existingDevice: () => boolean;
   kante: typeof KANTE;
-  onKanteMeta: (fn: () => void) => () => void;
   device: { webgl: () => boolean; camera: () => boolean; secureContext: () => boolean };
   downloadAssets: (m: ExtensionManifest) => Promise<void>;
   attachAssets: (m: ExtensionManifest, signal: AbortSignal) => Promise<() => void>;
@@ -206,8 +200,7 @@ export function createHost(deps: HostDeps) {
     byId.has(id) ? fn(byId.get(id)!) : Promise.reject(new Error('No such add-on: ' + id));
   function blocker(m: ExtensionManifest): [ExtensionStatus, string] | null {
     const r = m.requires || {},
-      { device, kante } = deps,
-      needs = m.kante?.needs || [];
+      { device } = deps;
     if (r.secureContext && !device.secureContext())
       return ['unsupported', 'Needs a secure (HTTPS) connection to the app.'];
     if (r.webgl && !device.webgl()) return ['unsupported', 'This browser or device can’t draw 3D graphics.'];
@@ -218,11 +211,7 @@ export function createHost(deps: HostDeps) {
           ? 'This browser has no camera access.'
           : 'Needs the camera, which browsers allow only over HTTPS.',
       ];
-    if (!needs.length) return null;
-    if (!kante.base) return ['blocked', 'Needs the Kante engine, which is switched off for this page.'];
-    if (!kante.ok()) return ['waiting', 'Waiting for the Kante engine…'];
-    const missing = needs.filter((n) => !kante.has(n.feature));
-    return missing.length ? ['blocked', `This Kante engine can’t do ${missing.map((n) => n.for).join(', ')}.`] : null;
+    return null;
   }
   function stop(id: string) {
     const l = live.get(id);
@@ -316,17 +305,6 @@ export function createHost(deps: HostDeps) {
   }
   const runAll = (ms: ExtensionManifest[], fn: (m: ExtensionManifest) => Promise<void>) =>
     Promise.all(ms.map((m) => serial(m.id, () => fn(m)))).then(() => {});
-  deps.onKanteMeta(
-    () =>
-      started &&
-      deps.catalog.forEach(
-        (m) =>
-          enabled(m.id) &&
-          !live.has(m.id) &&
-          (st(m.id) === 'waiting' || st(m.id) === 'blocked') &&
-          serial(m.id, () => begin(m)),
-      ),
-  );
   return {
     start(): Promise<void> {
       if (started) return Promise.resolve();
@@ -395,8 +373,6 @@ export function createHost(deps: HostDeps) {
       ((now) => (!started || !now ? Promise.resolve() : runAll(deps.catalog, ((saved = now), apply))))(
         EXTENSIONS_KEY.get(),
       ),
-    kanteState: (f: string): KanteUseState =>
-      !deps.kante.base ? 'off' : !deps.kante.ok() ? 'unknown' : deps.kante.has(f) ? 'on' : 'missing',
     onChange: (fn: () => void): (() => void) => (listeners.add(fn), () => listeners.delete(fn)),
   };
 }

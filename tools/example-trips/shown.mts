@@ -32,7 +32,6 @@ export interface Example {
   leave?: string;
   arrive?: string;
   settings?: Record<string, number | boolean>;
-  engine?: 'old';
   live?: object[];
   later?: { now: string; live: object[] };
   open?: number | 'walk';
@@ -104,9 +103,8 @@ const { DEFAULTS } = await loadMod('settings-store.ts', SRC_URL),
 const UI = await loadMod('line-ui.ts');
 const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let plan: (q: PlanRequest) => Promise<PlanResponse> = async () => {
-    throw new Error('nothing is asked for');
-  },
-  chooses = true;
+  throw new Error('nothing is asked for');
+};
 const layer = { isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing };
 const { journeyEl } = installSheetMocks(body, el, {
   'map.ts': {
@@ -182,7 +180,6 @@ const { journeyEl } = installSheetMocks(body, el, {
       ok: () => true,
       uicOf: () => null,
       walk: () => new Promise(nothing),
-      has: (f: string) => f !== 'choose' || chooses,
       failure: (e: { reason?: string }) => e.reason ?? 'down',
       plan: (q: object) => plan(create(PlanRequestSchema, q)),
     },
@@ -255,7 +252,6 @@ const viaOf = (vias: End[] | undefined) =>
 /** Asks as the website does, and gives what it was given: `answer` stands for the engine. */
 export async function plans(x: Example, answer: (q: PlanRequest) => Promise<PlanResponse>): Promise<Options | null> {
   clock = seconds(x.now) * 1000;
-  chooses = x.engine !== 'old';
   Object.keys(prefs).forEach((k) => delete prefs[k]);
   Object.assign(prefs, DEFAULTS, x.settings);
   if (prefs.stepFree) Object.assign(prefs, { fewerStairs: true, noEscalators: true }); // (apps/web/src/settings.ts: effective)

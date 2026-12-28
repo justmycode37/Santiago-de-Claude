@@ -10,7 +10,7 @@ import {
   changesText,
   joinRow,
   leavePhrase,
-  outside,
+  outsideText,
   rowSpares,
   spanOf,
   stepsOf,
@@ -44,7 +44,7 @@ export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number;
   return { text: o.phrase, kind: o.secs < -45 ? 'gone' : o.phrase ? 'soon' : '' };
 }
 export function connectionRow(conn: Journey, now: number): HTMLElement {
-  const { extraChangeMin, lessOutside } = SETTINGS.prefs(),
+  const out = outsideText(conn),
     rides = conn.parts.filter(isRide),
     first = rides[0],
     steps = stepsOf(conn),
@@ -94,9 +94,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     notes.alert
       ? h('span', 'jt-note ' + notes.alert.severity, kIcon('alert', 15), h('span', null, notes.alert.text))
       : null,
-    lessOutside
-      ? h('span', 'jt-note', kIcon('temp', 15), h('span', null, `${Math.round(outside(conn).secs / 60)} min outside`))
-      : null,
+    out ? h('span', 'jt-note', kIcon('temp', 15), h('span', null, out)) : null,
   );
   if (conn !== journey.conn || document.documentElement.hasAttribute('data-list')) return row; // (said only in the sheet over the map)
   row.setAttribute('aria-current', 'true');

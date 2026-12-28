@@ -30,6 +30,7 @@ import {
 import type { PlaceSearchResult } from '../../apps/web/src/places.ts';
 import { fmtDist, platformKey } from '../../apps/web/src/util.ts';
 import {
+  ENGINE_URL,
   die,
   fold,
   groupBy,
@@ -85,7 +86,7 @@ const HERE = new URL('./', import.meta.url),
   SRC = new URL('apps/web/src/', ROOT),
   APP = new URL('app/', SRC);
 const JUDGED = new URL('judged.jsonl', HERE),
-  LIVE = 'https://kante.omniroute.app',
+  LIVE = ENGINE_URL,
   args = process.argv.slice(2);
 const has = (f: string) => args.includes(f),
   o = (k: string, d = '') => opt(k, d, args),
@@ -111,7 +112,12 @@ const BASELINE = new URL(
     HERE,
   ),
   baseName = baseOf(BASELINE);
-const readAnswers = (p: string) => (fs.existsSync(p) ? readJson<Record<string, Answer>>(p) : {});
+/** An engine's answer is kept by what was asked, not by where the engine was then. */
+const keptAs = (key: string) => key.replace(/^https?:\/\/[^/]+(?=\/api\/(meta|search|reverse)\b)/, '');
+const readAnswers = (p: string) =>
+  Object.fromEntries(
+    Object.entries(fs.existsSync(p) ? readJson<Record<string, Answer>>(p) : {}).map(([k, a]) => [keptAs(k), a]),
+  );
 function makeStore(file: URL) {
   const fp = fileURLToPath(file),
     re = new RegExp(
@@ -307,7 +313,7 @@ const searchKey = (q: SearchRequest, digits: number) => {
   if (q.tags.length) p.set('tags', q.tags.join(','));
   if (q.within) p.set('within', JSON.stringify(toJson(BBoxSchema, q.within)));
   if (q.radiusM != null) p.set('radius_m', String(q.radiusM));
-  return `${KANTE}/api/search?${p}`;
+  return `/api/search?${p}`;
 };
 const engine = kanteClient(KANTE, UA, netFetch),
   freshened = new Set<string>();
@@ -356,16 +362,16 @@ const engineSearch = (q: SearchRequest, digits: number) =>
   ) as Promise<SearchResponse | null>;
 const engineReverse = (pos: LngLat) =>
   engineAnswer(
-    `${KANTE}/api/reverse?lat=${pos[1].toFixed(6)}&lon=${pos[0].toFixed(6)}`,
+    `/api/reverse?lat=${pos[1].toFixed(6)}&lon=${pos[0].toFixed(6)}`,
     PlaceSchema,
     (b) => fromJson(PlaceSchema, (b as { pb: JsonValue }).pb),
     () => engine.reverse(create(ReverseRequestSchema, { pos: coord(pos) })),
   ) as Promise<Place | null>;
 const engineMeta = () =>
   engineAnswer(
-    `${KANTE}/api/meta`,
+    '/api/meta',
     MetaSchema,
-    (b: any) => (b.pb ? fromJson(MetaSchema, b.pb) : create(MetaSchema, { features: b.features || [] })),
+    (b: any) => (b.pb ? fromJson(MetaSchema, b.pb) : create(MetaSchema)),
     () => engine.getMeta({}),
   ) as Promise<Meta | null>;
 const frame = (flag: number, b: Uint8Array) =>
@@ -523,14 +529,7 @@ async function finish() {
           st.dirty = true;
         }
     };
-    if (IS_LIVE)
-      prune(
-        store,
-        (k) =>
-          used.has(k) ||
-          (!PHOTON && k.startsWith('https://photon.komoot.io/')) ||
-          (!IS_LIVE && k.startsWith(`${LIVE}/`)),
-      );
+    if (IS_LIVE) prune(store, (k) => used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')));
     if (engineStore !== store) prune(engineStore, (k) => used.has(k));
   }
   saveAnswers();
@@ -617,7 +616,6 @@ function suiteGate(
 }
 if (!PAGE_SUITE) {
   const cases = loadCases<KindCase | PinCase>(`cases-${SUITE}.json`, (c) => !!gFilter?.includes((c as KindCase).label));
-  const features = (await engineMeta())?.features ?? null;
   if (SUITE === 'kinds') {
     type Info = [number, number, number, number];
     type Item = {
@@ -646,7 +644,6 @@ if (!PAGE_SUITE) {
       xs.length,
     ];
     const cats = new Map(places.CATEGORIES.map((c) => [c.label, c])),
-      canTags = !!features?.includes('search-tags'),
       kCases = cases as KindCase[];
     const item = (p: PlaceSearchResult): Item => ({
       id: p.id,
@@ -690,13 +687,10 @@ if (!PAGE_SUITE) {
       let cand: Item[] | null = null,
         candShown: Item[] = [],
         candPool: Item[] = [];
-      if (canTags) {
-        const mine = await qSearch('engine').catch(() => null);
-        if (mine) {
-          const nearest = places.nearestPool(mine.results, c.at, 30);
-          if (places.PlaceSearch.wantsDetails(nearest)) await places.PlaceSearch.enrich(nearest).catch(() => nearest);
-          [cand, candPool, candShown] = [mine.results.map(item), nearest.map(item), rank(nearest, 10).map(item)];
-        }
+      const mine = await qSearch('engine').catch(() => null);
+      if (mine) {
+        const nearest = places.nearestPool(mine.results, c.at, 30);
+        [cand, candPool, candShown] = [mine.results.map(item), nearest.map(item), rank(nearest, 10).map(item)];
       }
       const rec = (xs: Item[], p: Item[]) =>
         xs.length ? xs.filter((x) => p.some((y) => same(x, y))).length / xs.length : null;
@@ -731,10 +725,6 @@ if (!PAGE_SUITE) {
     });
     await finish();
     console.log(`\n${kCases.length} pairs (kind × place)${missNote()}, engine ${KANTE}`);
-    if (!canTags)
-      console.log(
-        `The engine cannot search by kind of place (GetMeta features lack "search-tags"${features ? '' : ': no meta recorded'}): the candidate is not available there.`,
-      );
     const sumInfo = (xs: Info[]) =>
       xs.reduce<Info>((a, x) => [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]], [0, 0, 0, 0]);
     const fmtInfo = (x: Info, sep = ' ') => [0, 1, 2].map((j) => pct(x[3] ? x[j] / x[3] : null)).join(sep);
@@ -743,10 +733,9 @@ if (!PAGE_SUITE) {
     const row = (name: string, list: KindCase[]) => {
       const xs = list.map((c) => scores[c.id]),
         ref = `${sPct(xs, (x) => !x.ref)} ${m1(xs, (x) => x.ref).padStart(5)}  ${info(xs, 'refInfo')}`;
-      const cand = canTags
-        ? `${mPct(xs, (x) => x.recall)} ${mPct(xs, (x) => x.recallShown)} ${mPct(xs, (x) => x.pool)} ${mPct(xs, (x) => x.near5)} ` +
-          `${sPct(xs, (x) => !x.cand)} ${m1(xs, (x) => x.cand).padStart(5)}  ${info(xs, 'candInfo')}`
-        : '   not available here';
+      const cand =
+        `${mPct(xs, (x) => x.recall)} ${mPct(xs, (x) => x.recallShown)} ${mPct(xs, (x) => x.pool)} ${mPct(xs, (x) => x.near5)} ` +
+        `${sPct(xs, (x) => !x.cand)} ${m1(xs, (x) => x.cand).padStart(5)}  ${info(xs, 'candInfo')}`;
       return `${name.slice(0, 22).padEnd(22)}${String(list.length).padStart(4)} │ ${ref} │ ${cand}`;
     };
     printSections(
@@ -762,36 +751,34 @@ if (!PAGE_SUITE) {
       ],
       row,
     );
-    if (canTags) {
-      const bothRef = sumInfo(kCases.map((c) => scores[c.id].both?.[0]).filter((x): x is Info => !!x));
-      const bothCand = sumInfo(kCases.map((c) => scores[c.id].both?.[1]).filter((x): x is Info => !!x));
+    const bothRef = sumInfo(kCases.map((c) => scores[c.id].both?.[0]).filter((x): x is Info => !!x));
+    const bothCand = sumInfo(kCases.map((c) => scores[c.id].both?.[1]).filter((x): x is Info => !!x));
+    console.log(
+      `\nOf the ${bothRef[3]} places both list (the app's 30 nearest that enrich() looked up), ` +
+        `photo / hours / website: before ${fmtInfo(bothRef, ' / ')}, now ${fmtInfo(bothCand, ' / ')}`,
+    );
+    const UTILITY = /^(Cash machines|Toilets|Drinking water|Parking|Charging stations|Bike rental|Petrol stations)$/;
+    console.log(`\n${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first before  first now`);
+    for (const [name, list] of [
+      ['utility kinds', kCases.filter((c) => UTILITY.test(c.label))],
+      ['other kinds', kCases.filter((c) => !UTILITY.test(c.label))],
+      ['all', kCases],
+    ] as [string, KindCase[]][]) {
+      const xs = list.map((c) => scores[c.id]),
+        both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
+      const q = (f: (x: KindScore) => number, w: number) =>
+        String(Math.round(quantile(both.map(f), 0.5) || 0)).padStart(w);
       console.log(
-        `\nOf the ${bothRef[3]} places both list (the app's 30 nearest that enrich() looked up), ` +
-          `photo / hours / website: before ${fmtInfo(bothRef, ' / ')}, now ${fmtInfo(bothCand, ' / ')}`,
+        `${name.padEnd(22)}${String(list.length).padStart(4)}  ${m1(xs, (x) => x.unnamed).padStart(7)} ${m1(xs, (x) => x.unnamed5).padStart(9)} ` +
+          `${mPct(xs, (x) => x.near5)} ${mPct(xs, (x) => x.near5named).padStart(10)} ${mPct(xs, (x) => x.pool)} ${q((x) => x.firstRef!, 12)} ${q((x) => x.firstCand!, 10)}`,
       );
-      const UTILITY = /^(Cash machines|Toilets|Drinking water|Parking|Charging stations|Bike rental|Petrol stations)$/;
-      console.log(`\n${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first before  first now`);
-      for (const [name, list] of [
-        ['utility kinds', kCases.filter((c) => UTILITY.test(c.label))],
-        ['other kinds', kCases.filter((c) => !UTILITY.test(c.label))],
-        ['all', kCases],
-      ] as [string, KindCase[]][]) {
-        const xs = list.map((c) => scores[c.id]),
-          both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
-        const q = (f: (x: KindScore) => number, w: number) =>
-          String(Math.round(quantile(both.map(f), 0.5) || 0)).padStart(w);
-        console.log(
-          `${name.padEnd(22)}${String(list.length).padStart(4)}  ${m1(xs, (x) => x.unnamed).padStart(7)} ${m1(xs, (x) => x.unnamed5).padStart(9)} ` +
-            `${mPct(xs, (x) => x.near5)} ${mPct(xs, (x) => x.near5named).padStart(10)} ${mPct(xs, (x) => x.pool)} ${q((x) => x.firstRef!, 12)} ${q((x) => x.firstCand!, 10)}`,
-        );
-      }
     }
     process.exit(
       suiteGate(
         'kinds',
         kCases.map((c) => c.id),
         scores,
-        canTags ? 'recall' : null,
+        'recall',
         (s) => (s as KindScore).recall,
       ),
     );
@@ -806,19 +793,11 @@ if (!PAGE_SUITE) {
   };
   const core = (label: string) => fold(label.replace(/^Near /, '')),
     streetOf = (label: string) => core(label).replace(/\s+\d+\s*\p{L}?$/u, '');
-  const engineLabel = (p: Place | null, at: LngLat) =>
-    !p?.name
-      ? null
-      : (p.distM ?? (p.kind === PlaceKind.COORD ? 0 : distM(at, ll(p.pos)))) > 80
-        ? `Near ${p.name}`
-        : p.name;
   const scores: Record<string, PinScore> = {},
     pCases = cases as PinCase[];
   await eachParallel(pCases, async (c) => {
     const r = (await places.PlaceSearch.reverse(c.at, { via: 'photon' }).catch(() => null))?.title ?? null;
-    const cand = features?.includes('reverse-poi')
-      ? ((await places.PlaceSearch.reverse(c.at, { via: 'engine' }).catch(() => null))?.title ?? null)
-      : engineLabel(await engineReverse(c.at), c.at);
+    const cand = (await places.PlaceSearch.reverse(c.at, { via: 'engine' }).catch(() => null))?.title ?? null;
     const names = (l: string | null) => (c.poi && l ? core(l) === fold(c.poi.name) : null);
     scores[c.id] = {
       ref: r,
@@ -830,10 +809,7 @@ if (!PAGE_SUITE) {
     };
   });
   await finish();
-  console.log(
-    `\n${pCases.length} pins${missNote()}, engine ${KANTE}\nThe engine ${features?.includes('reverse-poi') ? 'has' : 'lacks'} "reverse-poi"` +
-      ` (a named place under the pin first, dist_m)${features ? '' : ' (no meta recorded)'}.`,
-  );
+  console.log(`\n${pCases.length} pins${missNote()}, engine ${KANTE}`);
   const row = (name: string, list: PinCase[], xs = list.map((c) => scores[c.id])) =>
     `${name.padEnd(10)}${String(list.length).padStart(5)} │ ${sPct(xs, (x) => x.exact)} ${sPct(xs, (x) => x.same)} │ ` +
     `${sPct(xs, (x) => !x.ref)} ${sPct(xs, (x) => !x.cand)} │ ` +

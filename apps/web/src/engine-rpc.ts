@@ -363,10 +363,5 @@ function until(signal?: AbortSignal) {
   signal?.addEventListener('abort', stop, { once: true });
   return { signal: c.signal, stop, over: () => signal?.removeEventListener('abort', stop) };
 }
-/** Features that are the server's alone. */
-const SERVERS = new Set(['stream', 'due', 'match', 'identify', 'formation', 'formation-stops', 'search-tags']);
-/** What the server said of itself last, less what only it can do. */
-function without(meta: Uint8Array) {
-  const m = fromBinary(MetaSchema, meta);
-  return Object.assign(m, { features: m.features.filter((f) => !SERVERS.has(f)), realtime: undefined });
-}
+/** What the server said of itself last, less its live data. */
+const without = (meta: Uint8Array) => Object.assign(fromBinary(MetaSchema, meta), { realtime: undefined });

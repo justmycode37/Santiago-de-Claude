@@ -13,6 +13,7 @@ One shared engine, and an app of its own for each platform around it.
 | `shared/server.json` | The address of the one server all of them ask |
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |
+| `shared/server.json` | The address of our server, once for all three apps |
 | `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |
 | `shared/example-fares/` | The same for what travelling costs: trips, and which ticket or travelcard is cheapest. [More](../shared/example-fares/README.md) |
 | `shared/ar-cases/` | What the AR camera read on signs and vehicles, and what follows from it. [More](../shared/ar-cases/README.md) |

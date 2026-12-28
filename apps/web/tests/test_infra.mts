@@ -648,7 +648,7 @@ group('Repo checks, dev server, bundle hashing & osm_pbf.py');
 test('external host allowlist, i18n dictionaries & bar-targets', () => {
   const ALLOWED = new Set(
     (
-      'kante.omniroute.app vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com routing.openstreetmap.de ' +
+      'vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com ' +
       'photon.komoot.io api.openstreetmap.org www.wikidata.org api3.geo.admin.ch wmts.geo.admin.ch transport.opendata.ch liftradar.eu www.w3.org www.openstreetmap.org ' +
       'www.swisstopo.admin.ch mapterhorn.com commons.wikimedia.org creativecommons.org api.panoramax.xyz www.mapillary.com github.com www.sbb.ch www.stadt-zuerich.ch ' +
       'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'

@@ -6,17 +6,16 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 
 ## Summary
 
-| | At the audit's start | Now (this branch) | When the live engine lists every feature |
-|---|---:|---:|---:|
-| Fixed hosts a visitor's browser calls, besides the engine | 35 (16 in the code, 6 in Scan's photos, 13 in the event cards) | 13 (LiftRadar added, December 2026) | 7 (swisstopo's two, Mapterhorn, Commons' two, Google Translate, LiftRadar) |
-| Lift companies', resorts' and Switzerland Tourism's hosts of the piste maps' pictures (`data/ski/maps.json`), only when **Piste map** is tapped | 0 | 49 (77 pictures) | the same |
-| Hosts in OpenStreetMap's `image=` links passed on | about 270 | about 140 that still load (OpenStreetCam dropped) | the same: dropping them would lose about 300 photos |
-| Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 | 1 |
-| Hosts the data builds call besides opentransportdata.swiss, Geofabrik and swisstopo | Overpass (4), OSM API, Hugging Face, ckan.opendata.swiss, 29 official sources, Scan's photo sources | official sources 19, Scan's photo sources (Commons, Wikidata, Mapillary, Panoramax) | the same |
+| | At the audit's start | Now |
+|---|---:|---:|
+| Fixed hosts a visitor's browser calls, besides the engine | 35 (16 in the code, 6 in Scan's photos, 13 in the event cards) | 12: swisstopo's two, Mapterhorn, Commons' two, Google Translate, LiftRadar and the five below |
+| Lift companies', resorts' and Switzerland Tourism's hosts of the piste maps' pictures (`data/ski/maps.json`), only when **Piste map** is tapped | 0 | 49 (77 pictures) |
+| Hosts in OpenStreetMap's `image=` links passed on | about 270 | about 140 that still load (OpenStreetCam dropped); dropping them would lose about 300 photos |
+| Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 |
+| Hosts the data builds call besides opentransportdata.swiss, Geofabrik and swisstopo | Overpass (4), OSM API, Hugging Face, ckan.opendata.swiss, 29 official sources, Scan's photo sources | official sources 19, Scan's photo sources (Commons, Wikidata, Mapillary, Panoramax) |
 
-The six that go last are the app's fallbacks for an engine without a feature (OSRM foot, Photon, OSM API, Wikidata,
-swisstopo search) and transport.opendata.ch, which goes when fares come from the engine and its formations match
-(see "Order of work"). The engine side is in place; each fallback is deleted once the deployed engine lists its feature.
+Four of the five answer only while the engine does not: Photon, the OSM API, Wikidata and swisstopo search find places then.
+The fifth, transport.opendata.ch, goes when fares come from the engine and its formations match (see "Order of work").
 
 `apps/web/tests/test_infra.mts` (part of `npm test`) keeps the browser's list honest: every host the app's code names is
 either one it contacts, with the reason, or a link or credit, and a host on neither list fails the tests. Hosts that
@@ -26,7 +25,7 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 
 | Service | Used for | Where | Verdict |
 |---|---|---|---|
-| Kante engine `kante.omniroute.app` (ours, Cloudflare tunnel) | journeys, walks, live, departures, search, formation | `apps/web/src/engine.ts` | **Keep**: the core |
+| Kante engine (ours; its address is the one in `shared/server.json`) | journeys, walks, live, departures, search, formation | `apps/web/src/engine.ts` | **Keep**: the core |
 | swisstopo vector tiles `vectortiles.geo.admin.ch` | base map, satellite, road/rail lines for live vehicles | `apps/web/src/map-style.ts`, `apps/web/src/app/live-vehicles.ts` | **Keep** |
 | swisstopo `wmts.geo.admin.ch` (native Android terrain view) | [swisstopo XYZ tiles](https://docs.geo.admin.ch/visualize-data/xyz.html) for the 3D base (`ch.swisstopo.swisstlm3d-karte-farbe.3d`), National Map (`ch.swisstopo.pixelkarte-farbe`) or aerial imagery (`ch.swisstopo.swissimage`) over Mapterhorn heights | `apps/android/app/src/main/kotlin/app/omniroute/santiago/terrain/` | Only while the terrain view is open. Tile indices describe the viewed area. Routes and the position marker are drawn on the device. |
 | Mapterhorn `tiles.mapterhorn.com` | terrain for the tilted map | `apps/web/src/app/terrain.ts` | **Keep**: swisstopo has no terrain tile set to switch to (its style has no DEM source; `ch.swisstopo.terrain.3d` answers 404) |
@@ -36,14 +35,14 @@ only data names (the map style's, Scan's photos) are listed in the table below b
 | Panoramax instances (`panoramax.openstreetmap.fr`, `panoramax.multimodall.com`, `images.panoramax.basi.re`, `panoramax.mapcomplete.org`), data.sbb.ch | Scan: the picture of the closest reference photo | `apps/web/src/stopvision.ts` `refLinks()` | **Self-hosted** (December 2026): a 112 × 84 WebP copy of each Panoramax photo (CC BY-SA 4.0, credit and licence shown as before), `data/stop-images/thumbs/`, made by `tools/build_stop_images.py --thumbs`; 2,064 copies, 3.8 MB, loaded one at a time when a result shows one. SBB's 20 station photos are no longer a source (each of those stations has 8-9 Commons photos). The links to the photos' pages stay ([scan.md](scan.md#the-photo-shown-with-a-result)) |
 | LiftRadar `liftradar.eu` | whether each ski lift is open (infosnow's data, CC BY 4.0, credited on the lift's card), only with the ski add-on's Lift busyness switch on (off by default) or after a tap on Check which lifts are open in Ski day | `apps/web/src/extensions/ski/index.ts` | **Keep** (December 2026): the only open source of Swiss lift status the browser may call (any origin allowed); read at most once an hour per ski area, as it asks. No source of queue lengths exists, so the waits are estimated in the app ([ski.md](ski.md#lift-busyness-appswebsrcextensionsskiroutets)) |
 | transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) for trains the engine has no forecast for; a train's coaches (`/v1/formation`, by trip id) where the engine's formation request has none or cannot ask | `apps/web/src/app/journey-actions.ts`, `apps/web/src/train-formation.ts` | **Keep**, smaller: occupancy now comes from the engine where it has one (see "Measurement: occupancy" below); the station board only fills in the rest, which today is TPF's trains. Formations: the same Train Formation Service with transport.opendata.ch's own key, read from its stop-based view; the engine asked only `formations_full`, which answers 400 where the service's two sources do not both have a train, and so missed 181 of 2,173 trains on 2026-12-09 (half of SOB's and TPF's). The engine now asks the stop-based view for those; once that is deployed and `tools/cli-checks.mts formation-parity` shows no misses against it, this fallback can go ([train-formation.md](train-formation.md#measurement-the-engine-against-transportopendatach)). Fares: no replacement usable today (see "Fares" below) |
-| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `apps/web/src/app/search-places.ts`, Android `search/SwisstopoSearch.kt` | Native Android first shows matches from bundled data if the engine fails. **Search with swisstopo** sends the query and language only when tapped. **Consolidated** into engine search (December 2026): when GetMeta lists `search-register` and `search-names` the app asks only the engine, and swisstopo only when the engine's search does not answer ([measured below](#measurement-the-app-on-the-engine)). Engines without them (the deployed one today) keep swisstopo |
+| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `apps/web/src/app/search-places.ts`, Android `search/SwisstopoSearch.kt` | Native Android first shows matches from bundled data if the engine fails. **Search with swisstopo** sends the query and language only when tapped. **Consolidated** into engine search (December 2026): the website asks swisstopo only when the engine's search does not answer ([measured below](#measurement-the-app-on-the-engine)) |
 | swisstopo `api3.geo.admin.ch`, `wmts.geo.admin.ch` (hiking add-on) | SchweizMobil's hiking routes (`ch.astra.wanderland`: in view, by name, one route's line), a route's height profile (`profile.json`), the routes as map tiles | `apps/web/src/extensions/hiking/index.ts` | **Keep**: only while the add-on is on and its sheet or a hike is open; free under the FSDI terms with the credit shown on the sheet ([hiking.md](hiking.md)) |
-| Photon `photon.komoot.io` | places by name and by kind, a dropped pin's label | `apps/web/src/places.ts` | **Consolidated** into engine search (December 2026): with `search-tags` a search by name or kind is the engine's `Search` (by tag, `near`, `radius_m` or `within`), with `reverse-poi` a pin's label its `Reverse` ([measured below](#measurement-the-app-on-the-engine)). Photon stays for engines without those features (the deployed one today) and when the engine's call fails |
+| Photon `photon.komoot.io` | places by name and by kind, a dropped pin's label | `apps/web/src/places.ts` | **Consolidated** into engine search (December 2026): a search by name or kind is the engine's `Search` (by tag, `near`, `radius_m` or `within`), a pin's label its `Reverse` ([measured below](#measurement-the-app-on-the-engine)). Photon is asked when the engine does not answer (the one in the browser knows no places by kind), and for a pin the engine knows nothing near |
 | OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `apps/web/src/places.ts` `enrich()` | **Consolidated**: goes with Photon. The engine's places carry the same details and enrich()'s score (`prominence`), so a list from the engine asks it nothing; it is asked only for Photon's results |
 | Overpass `overpass-api.de` | fallback when the OSM API call fails | `apps/web/src/places.ts` `enrich()` | **Removed** (December 2026): a type whose OSM API request fails is left without details, as for any other failed source |
-| Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `apps/web/src/places.ts` `wikidataImages()`, `fillPhotos()` in `apps/web/src/app/search-places.ts` | **Consolidated**: resolved at engine build time (`image`, `logo`). With `search-pictures` (every picture fetched when the index was built) the app takes the engine's pictures as they are and asks Wikidata nothing; without it, it asks Wikidata for the engine's places that have an item and no picture, as before |
+| Wikidata `www.wikidata.org` | photo (P18) of Photon's results | `apps/web/src/places.ts` `wikidataImages()` | **Consolidated**: the engine has pictures and logos from its build (`image`, `logo`), and the app takes them as they are. Asked only for Photon's results, as the OSM API |
 | OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `apps/web/src/app/routing.ts` `routeRide()` | **Removed** (December 2026): the deployed engine sends shapes for every ride (`engine/rust/crates/shapes`). Measured first on the live engine: 479 plans (random station pairs at seven times of day, and random points within ten cities), 2,597 journeys, 7,792 ride legs, none without its way. A ride sent without one is now drawn through its stops |
-| OSRM foot `routing.openstreetmap.de/routed-foot` | walks the engine has no path for | `apps/web/src/app/routing.ts` `footWalk()` | **Not asked once the engine lists `walks-abroad`** (December 2026; the code stays as the fallback for an engine without the maps of the countries around: one from before them, or one whose border maps could not be fetched): the engine's network covers Liechtenstein and the land round the stops abroad (`engine/docs/CROSS-BORDER.md`), and an end with no way within 250 m, or only on a piece of the network no stop is on, now walks to the nearest way within 1 km (`engine/docs/WALK-ENDS.md`, "Off an island"). Measured on 1 150 plans (400 between addresses in Switzerland, 300 from pins near stops abroad, 150 to stations abroad, 300 from pins in Swiss towns; about 30 000 walks): walks with no path 18 before, 0 after, so none that OSRM routes plausibly and the engine does not; every walk routed before unchanged (29 580), and PlanWalk on 100 walks unchanged. A walk still without a path is the straight line with the engine's time. A request gives up after 8 s, and only an answer is kept for the visit: a network error, a 429 or a 5xx is asked again the next time (`apps/web/tests/test_walkrefine.mts` 34) |
+| OSRM foot `routing.openstreetmap.de/routed-foot` | walks the engine has no path for | `apps/web/src/app/routing.ts` `footWalk()` | **Removed** (December 2026): the engine's network covers Liechtenstein and the land round the stops abroad (`engine/docs/CROSS-BORDER.md`), and an end with no way within 250 m, or only on a piece of the network no stop is on, walks to the nearest way within 1 km (`engine/docs/WALK-ENDS.md`, "Off an island"). Measured on 1 150 plans (400 between addresses in Switzerland, 300 from pins near stops abroad, 150 to stations abroad, 300 from pins in Swiss towns; about 30 000 walks): walks with no path 18 before, 0 after, so none that OSRM routes plausibly and the engine does not. A walk still without a path is the straight line with the engine's time |
 | unpkg | three.js | `index.html`, `apps/web/station3d-solid.html` import maps | **Self-hosted**: `three-<hash>/`, the import maps written by the build (as MapLibre) |
 | jsDelivr | onnxruntime-web; Tesseract.js and its language data | `apps/web/src/util.ts`, `apps/web/src/stopvision.ts` | **Self-hosted**: `ort-<hash>/` (Tesseract.js is gone: row below) |
 | Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR and Scan) | `data/stop-images/index.js`, `apps/web/src/ppocr.ts` | **Removed**: self-hosted under `models/hf/`; the build downloads them from the repository's release `models` (`apps/web/scripts/models.mts`, SHA-256 checked, cached by the deploy), so not even the build asks Hugging Face |
@@ -197,7 +196,7 @@ postcodes, and swissNAMES3D. "Before" is the engine as it was, built from the sa
 | **all** | **63.8** | **79.2** | **89.7** | **84.0** |
 
 No case ranks worse than before. The page without swisstopo is now at least as good as today's page in every group,
-so the call can go once the app uses the engine's answers when GetMeta lists `search-names` and `search-register`.
+so the app asks the engine alone while it answers.
 
 ## Measurement: official portals vs OpenStreetMap
 
@@ -393,25 +392,23 @@ live engine 75.4 %): 83.8 % of 420 pins on buildings (88.6 %), 93.3 % of 30 in L
 a named place (10 %), which both name 80 % of the time. Of the house pins labelled differently, most are a neighbouring
 house: in 34 the two are within 5 m of each other's distance, the engine's house is nearer in 12 and Photon's in 19,
 and in 30 Photon gave only the street. The building register's outbuilding numbers ("Schürmattstrasse 21.1") are
-named as the house's number by the engine itself (the app strips them too, for an engine built before).
+named as the house's number by the engine itself.
 
 
 ## Guards: the engine never loses a feature silently
 
-The app's fallbacks above (OSRM foot, Photon and the OSM API, Wikidata, swisstopo search) are asked only while the
-engine does not list the feature that replaces them. Before they can be deleted, a feature must not go missing
-unnoticed: `deploy/deploy.sh` does not switch to a release whose `kante features` lacks one the running engine lists
-(the deploy fails with an error; [deploy/README.md](../deploy/README.md#features)), on the two-minute deploys and the
-nightly `deploy.sh --refresh-data` alike; on the host the maps of the countries around must be cut (`KANTE_REQUIRE_BORDER`, an
-error rather than a warning), and every build fetches the Wikidata items new in the map first, so a map refresh does
-not lose `search-pictures`. Losing `search-pictures` alone is a warning, not a refusal: it depends on Wikidata
-answering at build time (an outage, or a refusal without `KANTE_WIKIDATA_UA`, would otherwise hold up every
-timetable release), and the app asks Wikidata for the pictures meanwhile, so before that fallback is deleted the
-release would need to keep the pictures it had.
+The app takes every feature of the engine for granted: Photon, the OSM API, Wikidata and swisstopo search only answer while the
+server does not. So a feature must not go missing unnoticed: `deploy/deploy.sh` does not switch to a release whose `kante features`
+lacks one the running engine lists (the deploy fails with an error; [deploy/README.md](../deploy/README.md#features)), on the
+deploys and the nightly `deploy.sh --refresh-data` alike; on the host the maps of the countries around must be cut
+(`KANTE_REQUIRE_BORDER`, an error rather than a warning), and every build fetches the Wikidata items new in the map first.
+Losing `search-pictures` alone is a warning, not a refusal: it depends on Wikidata answering at build time (an outage, or a
+refusal without `KANTE_WIKIDATA_UA`, would otherwise hold up every timetable release), and places then have fewer pictures
+until the next build.
 
 ## Order of work
 
-1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
+1. **Deletions, no quality change**: BRouter + OSRM; the Overpass fallback; the browser formation path; Google
    Places if nobody needs it.
 2. **Self-host the CDN files** (three.js, onnxruntime-web, Tesseract.js, DINOv2, PP-OCR) with the site, keeping the
    SHA-256 checks. Removes unpkg, jsDelivr and Hugging Face. Done: `docs/development.md`, "Libraries and models";
@@ -421,17 +418,18 @@ release would need to keep the pictures it had.
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon --group place,category`
    (against `baseline-photon.json`), `--suite kinds` (category lists) and `--suite reverse` (pin labels), each with
    `--kante <the new engine> --fresh --check`; the references were recorded on 2026-12-09
-   ([tools/search-eval](../tools/search-eval/README.md)). Done in the app (December 2026), behind `search-tags` and
-   `reverse-poi`; the Overpass fallback is gone ([measured above](#measurement-the-app-on-the-engine)).
+   ([tools/search-eval](../tools/search-eval/README.md)). Done in the app (December 2026):
+   they are asked only while the engine does not answer; the Overpass fallback is gone ([measured above](#measurement-the-app-on-the-engine)).
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval` and
    `search-eval --suite li`. Liechtenstein needs an input of its own: the engine's OpenStreetMap extract (Geofabrik's
    Switzerland) holds only a strip of it along the Rhine (75 of its about 12,600 addresses, none of its villages),
-   and the building address register is Switzerland's. Done in the app (December 2026), behind `search-register` and
-   `search-names`; an engine that reads Geofabrik's Liechtenstein as well scores the `li` suite above today's page.
+   and the building address register is Switzerland's. Done in the app (December 2026):
+   swisstopo is asked only while the engine does not answer. With Geofabrik's Liechtenstein read as well, the engine scores the
+   `li` suite above the page before.
 5. **Measured swaps**: PP-OCR for stop signs (done: `tools/scan-ocr-bench/`; Tesseract.js is gone);
    occupancy from opentransportdata.swiss into the engine (done; transport.opendata.ch's station board stays for
    TPF's trains, see "Measurement: occupancy"); the walk network with a border buffer is done, and OSRM foot is
-   no longer asked by an engine that lists `walks-abroad` (row above).
+   gone (row above).
 6. **Build tools** (done): Overpass and the OSM API replaced by the Geofabrik extracts in every build
    (`build_platforms.py`, `build_stop_images.py`, `tools/lib.mts`, `build-line-colors.mts`, `build_station3d.py`,
    `build_station_layouts.py`), with the regions around the border where a build reaches beyond it.

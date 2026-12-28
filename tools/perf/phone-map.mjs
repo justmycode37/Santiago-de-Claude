@@ -17,6 +17,7 @@ import {
   cacheRead,
   cacheWrite,
   CHROME_EXE,
+  ENGINE,
   cli,
   kb,
   loadChromium,
@@ -52,7 +53,7 @@ const KINDS = [
   [/stations3d/, 'station models'],
   [/\/map-places\/|\/ski\/|\/mtb\//, 'add-ons'],
   [/\/three-|station-view|station3d-solid/, '3D view'],
-  [/platforms|shelter/, 'platforms'],
+  [/platforms/, 'platforms'],
 ];
 const kindOf = (u) => (/\/fonts\//.test(u) ? 'fonts' : (KINDS.find(([re]) => re.test(u))?.[1] ?? 'app'));
 const list = (s) => s.split(',').filter(Boolean);
@@ -271,7 +272,7 @@ function startServers({ dist, ask, dir }) {
     '3d.geo.admin.ch',
     'api3.geo.admin.ch',
     'tiles.mapterhorn.com',
-    'kante.omniroute.app',
+    ENGINE.hostname,
     'photon.komoot.io',
     'other.invalid',
   ];
@@ -364,7 +365,7 @@ function startServers({ dist, ask, dir }) {
         (q, r) => void serve(q, r).catch(() => r.stream.destroy()),
       )
       .on('sessionError', () => {})
-      .listen(443, `127.0.1.${i + 1}`),
+      .listen(Number((h === ENGINE.hostname && ENGINE.port) || 443), `127.0.1.${i + 1}`),
   );
   const spki = crypto
     .createHash('sha256')

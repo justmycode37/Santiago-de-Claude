@@ -1183,29 +1183,14 @@ export async function startJourney(
   if (join) joinPlanned();
   const from = journey.origin.ll,
     asked = journey.origin.query || journey.query,
-    via0 = journey.via;
-  const planVia = (v: typeof via0) =>
-    join
-      ? joinPlans(from, r, join.friend)
-      : on
-        ? planAboard(on, r, v)
-        : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
-  const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
-  if (early) {
-    early.catch(() => {});
-    await KANTE.ready(true);
-    if (stale()) return;
-  }
-  const noVia =
-    !!journey.via &&
-    KANTE.ok() &&
-    (!KANTE.has('via') ||
-      !(KANTE.has('via_place') || viasOf(journey.via).every((v) => !!v.kanteId?.startsWith('st:'))));
-  if (noVia) showToast("Via stops aren't available right now");
-  const via = noVia ? null : journey.via;
+    via = journey.via;
   try {
     startPlatforms();
-    const planned = early && via === via0 && (KANTE.has('via_place') || !KANTE.ok()) ? early : planVia(via);
+    const planned = join
+      ? joinPlans(from, r, join.friend)
+      : on
+        ? planAboard(on, r, via)
+        : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, via);
     warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;

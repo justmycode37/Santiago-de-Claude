@@ -25,6 +25,7 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
+  chosen,
   APP_URL,
   SRC_URL,
   check,
@@ -161,7 +162,6 @@ const any: unknown = new Proxy(function () {}, {
 });
 const REAL = new Set(
   [
-    'choose-here.ts',
     'app/pill.ts',
     'app/tracking.ts',
     'app/journey-steps.ts',
@@ -196,10 +196,7 @@ const REAL = new Set(
 
 let clock = Math.floor(Date.now() / 60000) * 60000,
   renders = 0,
-  metaKnown = true,
-  metaComes = false,
-  askedBeforeMeta = 0,
-  features = ['via', 'via_place'];
+  metaKnown = true;
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
@@ -266,8 +263,7 @@ const given: Record<string, Record<string, unknown>> = {
       onMeta: nothing,
       base: 'https://engine.test',
       ok: () => metaKnown,
-      ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
-      has: (f: string) => metaKnown && features.includes(f),
+      ready: async () => null,
       plan: async (b: PlanBody) => {
         bodies.push(structuredClone(b));
         if (
@@ -278,7 +274,7 @@ const given: Record<string, Record<string, unknown>> = {
             reason: 'refused',
             code: 3,
           });
-        return typeof answer === 'function' ? answer(b as never) : answer;
+        return chosen(await (typeof answer === 'function' ? answer(b as never) : answer), b as never);
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       available: () => true,
@@ -290,11 +286,7 @@ const given: Record<string, Record<string, unknown>> = {
       walk: () => Promise.reject(new Error('down')),
     },
   },
-  '../outside.ts': {
-    loadShelter: async () => null,
-    outside: () => ({ cost: 0 }),
-    pickLessOutside: (_l: unknown, best: unknown) => best,
-  },
+  '../outside.ts': { outside: () => null },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': {
     KANTE_LIVE: {
@@ -1013,35 +1005,15 @@ group('6-12: Shared/saved links, via left out, nearby ends & setVia');
   );
 }
 
-group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & unknown meta');
+group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no answer to GetMeta yet');
 {
   const t13 = fresh();
-  prefs.lessOutside = true;
   answer = fromHere(at(203, 0), [t13]);
   resetLogs();
   const lo = await J.plans(at(203, 0), DEST, null, undefined, via());
-  prefs.lessOutside = false;
-  const ok13a =
-    bodies.length === 4 &&
-    bodies.filter((b) => b.via?.length).length === 2 &&
-    bodies.filter((b) => !b.via?.length).length === 2;
-  check(ok13a && LEFT_OUT(lo), '13a. plan & companion refused');
-
-  const dep0 = fresh();
-  prefs.lessOutside = true;
-  refuseVia = (b) => b.options?.maxWalkMin === 8;
-  answer = (b: { options?: { maxWalkMin?: number } }) =>
-    b.options?.maxWalkMin === 8 ? fromHere(O, [dep0 + 3000]) : plan([dep0]);
-  resetLogs();
-  const lo2 = (await J.plans(O, DEST, null, undefined, via())) as {
-    list: { id: string; viaLeftOut?: boolean }[];
-  } | null;
-  prefs.lessOutside = false;
-  refuseVia = false;
-  const sig13b = lo2?.list.map((j) => `${j.id}:${!!j.viaLeftOut}`).join(' ');
   check(
-    bodies.length === 3 && LEFT_OUT(lo2) && sig13b === `j${dep0}:false p${dep0 + 3000}:true`,
-    '13b. companion alone refused',
+    bodies.map((b) => !!b.via?.length).join() === 'true,false' && LEFT_OUT(lo),
+    '13a. a via too close: planned without it',
   );
 
   await planFrom(O, [fresh()], { earlier: 'e1' });
@@ -1189,23 +1161,9 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   metaKnown = true;
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(
-    stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]' && !said.some((x) => x.includes('Via stops')),
-    '18. unknown meta still sends via',
+    stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]',
+    '18. the via is sent before GetMeta has answered',
   );
-
-  metaComes = true;
-  const late = async (has: string[]) => {
-    fresh();
-    [metaKnown, features, said.length] = [false, has, 0];
-    await planFrom(O, [nowSec()]);
-    return `${askedBeforeMeta} ${bodies.map((b) => (!b.via ? 'none' : b.via[0].place ? 'place' : 'station')).join(' ')}${said.some((x) => x.includes('Via stops')) ? ' said' : ''}`;
-  };
-  const got = [await late(['via', 'via_place']), await late(['via']), await late([])].join(' | ');
-  check(
-    got === '1 place | 1 place none said | 1 place none said',
-    `19. via plan sent beside GetMeta, asked again without via if the engine has none: ${got}`,
-  );
-  [metaComes, features] = [false, ['via', 'via_place']];
 }
 
 group('24: Replan without an answer of the engine keeps the journey followed');

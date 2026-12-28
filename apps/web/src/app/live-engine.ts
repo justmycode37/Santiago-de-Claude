@@ -246,7 +246,7 @@ export function liveStale(now: number): string | null {
 }
 export function start() {
   kanteConnect();
-  KANTE?.onMeta(() => vehUpdate()); // however the features were asked for: the vehicles wait for them
+  KANTE?.onMeta(() => vehUpdate()); // (whoever asked for it: the vehicles wait for it)
   addEventListener('offline', () => journey.conn && renderHead());
   addEventListener(
     'online',
