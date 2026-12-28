@@ -54,6 +54,12 @@ export interface SightReading {
   endsBefore?: number | null;
 }
 
+export interface SightTracks {
+  visibleUntil: number | null;
+  tracks: { id: number; index: number; reason?: string; answer?: SightReading; frames?: number; until?: number }[];
+  gyro: { on: boolean; better: number; worse: number };
+}
+
 let cameras = 0;
 /** One camera's stops, country and departures are kept until `close`. */
 export function openSight(ask: Rules) {
@@ -79,6 +85,18 @@ export function openSight(ask: Rules) {
     display: (texts: SightText[], vehicle: SightBox, score: number, others: SightBox[]) =>
       q<SightDisplay>('display', { texts, vehicle, score, others }),
     compare: (seen: SightDisplay) => q<SightReading>('compare', seen),
+    // The display board changes much less often than the detections or the text.
+    board: (at: number, departures: SightDeparture[], before: string[] = []) =>
+      q<SightTracks & { displays: (string | null)[] }>('departures', { at, departures, wanted: 0, before }),
+    frame: (
+      at: number,
+      dets: { box: SightBox; score: number }[],
+      shift: { dx: number; dy: number } | null,
+      pan: number | null,
+    ) => q<SightTracks>('frame', { at, dets, shift, pan }),
+    words: (at: number, capturedAt: number, texts: SightText[], remember: boolean) =>
+      q<SightTracks>('words', { at, capturedAt, texts, remember }),
+    target: (at: number) => q<{ index: number | null }>('target', { at, road: true }).index,
     close: () => void q('forget', {}),
   };
 }

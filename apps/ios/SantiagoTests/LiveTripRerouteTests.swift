@@ -3,8 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Walk rerouting of apps/web/tests/test_walk_nav.mts, part A: noise, a parallel street, no way there, the engine down, late answers,
-/// a change with a moved platform, coarse GPS, missed rides, and where a step was left.
+/// Walking guidance as seen by the traveller. The rules and timing boundaries are tested in guidance.rs.
 final class LiveTripRerouteTests: XCTestCase {
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
@@ -58,14 +57,16 @@ final class LiveTripRerouteTests: XCTestCase {
         T.en(m.f.trip.steps[i].lines[0][0])
     }
 
-    func testNoiseAsksForNothing() {
-        var m = town(), s: [Traveller.Shown] = (0 ..< 16).map { m.fix(Double($0) * 6.5, 0, NOW + Double($0) * 5) },
-            t = NOW + 100 / 1.3
-        for p in [(105.0, 40.0), (106, 1), (110, 50), (111, 52)] { t += 1; s.append(m.fix(p.0, p.1, t)) }
-        for k in 0 ..< 22 { t += 1; s.append(m.fix(112 + Double(k) * 1.3, 0, t)) }
-        XCTAssertTrue(m.asked.isEmpty)
-        XCTAssertFalse(s.contains { $0.off || $0.isOff })
-    }
+    #if !os(iOS)
+        func testWithoutLocalRulesTheWalkStaysAndOffRouteIsShown() {
+            Rules.$isShut.withValue(true) {
+                var m = town()
+                let w = walkOff(&m, upTo: 56)
+                XCTAssertTrue(m.asked.isEmpty)
+                XCTAssertEqual(w.out.last?.isOff, true)
+            }
+        }
+    #endif
 
     func testAnotherStreetIsTakenAsTheWay() throws {
         var m = town()
@@ -105,21 +106,6 @@ final class LiveTripRerouteTests: XCTestCase {
         let on = (0 ..< 45).map { m.fix(60 + Double($0) * 1.3, 58, w.t + Double($0) + 1) }
         XCTAssertGreaterThanOrEqual(m.asked.count, 2)
         XCTAssertTrue(on.allSatisfy(\.isOff), "not taken back while asking again")
-    }
-
-    func testTheEngineDownIsAskedAgainAfterHalfAMinute() {
-        var m = town { _ in .down }
-        let w = walkOff(&m, upTo: 56)
-        XCTAssertEqual(m.asked.count, 1)
-        XCTAssertEqual(w.out.last?.isOff, true)
-        for k in 0 ..< 40 { m.fix(60 + Double(k) * 1.3, 58, w.t + Double(k) + 1) }
-        XCTAssertEqual(m.asked.count, 2)
-        XCTAssertEqual(m.asked[1].at - m.asked[0].at, 31, accuracy: 1.01)
-        m = town()
-        let v = walkOff(&m, upTo: 50)
-        for k in 0 ..< 25 { m.fix(60 - Double(k + 1) * 2, 50, v.t + Double(k) + 1) }
-        XCTAssertGreaterThanOrEqual(m.asked.count, 2)
-        XCTAssertGreaterThanOrEqual(m.asked[1].at - m.asked[0].at, 10)
     }
 
     func testAnAnswerThatComesTooLateIsLeftOut() {
@@ -234,19 +220,6 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertEqual(m.f.trip.steps[1].reroute?.eta, eta)
     }
 
-    func testSparseFixesOffTheWayAreOffTheRoute() {
-        var m = town()
-        for k in 0 ..< 10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
-        let s = (0 ..< 4).map { m.fix(60 + 15 * Double($0), 60, NOW + 60 / 1.3 + 12 * Double($0 + 1)) }
-        XCTAssertTrue(m.asked.isEmpty)
-        XCTAssertTrue(s[2].isOff && s[3].isOff)
-        m = town()
-        for k in 0 ..< 10 { m.fix(Double(k) * 6.5, 0, NOW + Double(k) * 5) }
-        let t = NOW + 60 / 1.3, u = [(38.0, 10.0), (46, 11), (46.5, 12), (47, 13)].map { m.fix(60, $0.0, t + $0.1) }
-        XCTAssertEqual(m.asked.count, 1)
-        XCTAssertFalse(u.contains(where: \.isOff))
-    }
-
     func testAWalkToTheDestinationGetsItsArrivalFromTheNewWay() throws {
         var m = Traveller(
             [T.walk(.direct, [at(0, 0), at(100, 0), at(200, 0), at(300, 0)], dep: NOW, seconds: 230)],
@@ -265,39 +238,6 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertEqual(s.says?.metres ?? 0, 210, accuracy: 1)
         XCTAssertEqual(s.says?.title, "Walk to Kunsthaus")
         XCTAssertEqual(try XCTUnwrap(m.f.trip.steps[0].reroute).eta, m.now + 210 / 1.3, accuracy: 2)
-    }
-
-    func testOnCoarseGPS() {
-        var seed = 3.0
-        func wob() -> Double {
-            seed = (seed * 16807)
-                .truncatingRemainder(dividingBy: 2_147_483_647); return (seed / 2_147_483_647 - 0.5) * 30
-        }
-        func box(_ m: inout Traveller, _ acc: Double) -> [Traveller.Shown] {
-            var way: [(Double, Double)] = (0 ..< 47).map { (Double($0) * 1.3, 0.0) }
-            way += (0 ..< 47).map { (60.0, Double($0) * 1.3) }
-            way += (0 ..< 62).map { (60.0 + Double($0) * 1.3, 60.0) }
-            return way.enumerated().map { k, p in let e = p.0 + wob(); return m.fix(
-                e,
-                p.1 + wob(),
-                NOW + Double(k + 1),
-                acc: acc
-            ) }
-        }
-        var m = town()
-        XCTAssertFalse(box(&m, 45).contains(where: \.isOff))
-        XCTAssertEqual(m.asked.count, 1)
-        XCTAssertGreaterThan(T.en(m.asked[0].ask.from).n, 35)
-        m = town()
-        let drift = (0 ..< 154).map { k -> Traveller.Shown in
-            let e = Double(k) * 1.3 + wob(), n: Double = k > 50 && k < 75 ? 50 * sin(Double(k - 50) / 25 * .pi) : 0
-            return m.fix(e, n + wob(), NOW + Double(k + 1), acc: 45)
-        }
-        XCTAssertTrue(m.asked.isEmpty)
-        XCTAssertFalse(drift.contains(where: \.isOff))
-        m = town()
-        XCTAssertFalse(box(&m, 80).contains(where: \.isOff))
-        XCTAssertTrue(m.asked.isEmpty)
     }
 
     func testWhenABusHasGoneWithoutThem() {

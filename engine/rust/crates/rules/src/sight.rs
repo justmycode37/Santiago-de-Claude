@@ -30,3 +30,21 @@ pub fn answer(q: Question) -> Result<Value, String> {
     let mut door = door.lock().unwrap_or_else(PoisonError::into_inner);
     door.ask(&q.ask, with.as_bytes())
 }
+
+#[test]
+fn forgetting_one_camera_cannot_clear_or_reuse_anothers_tracks() {
+    use serde_json::json;
+    let call = |camera: u32, ask: &str, with: Value| {
+        answer(serde_json::from_value(json!({"camera":camera,"ask":ask,"with":with})).unwrap()).unwrap()
+    };
+    let target = || json!({"at":1.1,"road":true});
+    for id in [910, 911] {
+        call(id, "frame", json!({"at":1,"dets":[{"box":[0,0,1,1],"score":1}]}));
+    }
+    call(910, "forget", json!({}));
+    assert_eq!(call(910, "target", target()), json!({"index":null}));
+    assert_eq!(call(911, "target", target()), json!({"index":0}));
+    for id in [910, 911] {
+        call(id, "forget", json!({}));
+    }
+}

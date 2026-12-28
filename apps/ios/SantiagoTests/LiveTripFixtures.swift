@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import XCTest
 @testable import Santiago
 
 /// Made-up streets and lines in metres about a point in Bern, and a traveller on them whose fixes and engine answers are played in.
@@ -137,6 +138,8 @@ struct Traveller {
         extraMin: Int = 0,
         elsewhere: Bool = false
     ) {
+        // The traveller replays walking fixes through the same local rules as the phone.
+        XCTAssertNoThrow(try RulesDoor.open())
         let t = JourneyTimeline(Journey(Fx.journey("j", legs)), destination: name, via: via, extraMin: extraMin)
         var options = TripFollower.Options(walkKmh: 4.68, extraMin: extraMin)
         options.plan.walkSpeed = 1.3
@@ -225,7 +228,7 @@ struct Traveller {
     mutating func refineWalks() {
         let due = f.walkRequests(watch.due(f.trip), now: now)
         for d in due { asked.append((
-            WalkAsk(step: d.step, version: f.version, from: d.request.from.pos.coordinate, fromKm: 0,
+            WalkAsk(step: d.step, run: f.reroute.run, id: 0, from: d.request.from.pos.coordinate, fromKm: 0,
                     request: d.request),
             now
         )) }

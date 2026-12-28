@@ -65,7 +65,10 @@ final class DisplayMatcherTests: XCTestCase {
         XCTAssertEqual(now.claim.key, said.claim.key)
         let nine = try XCTUnwrap(m.says(frames(m, "9", "Wabern", 1)[0]))
         XCTAssertNotEqual(nine.claim.key, said.claim.key)
-        XCTAssertTrue(nine.claim.agrees(with: said.claim), "one of the two")
+        XCTAssertTrue(
+            try XCTUnwrap(nine.claim.other).displays.isSubset(of: XCTUnwrap(said.claim.other).displays),
+            "one of the two"
+        )
     }
 
     func testShortTurnIsNamed() {
@@ -94,5 +97,50 @@ final class DisplayMatcherTests: XCTestCase {
         let m = matcher(ruti, [ruti]), r = frames(m, "10", "Ostermundigen Rüti", 3)
         XCTAssertEqual(m.decide(Array(r.prefix(2)), lastSeen: 0.5, now: 0.5).state, .unknown)
         XCTAssertEqual(m.decide(r, lastSeen: 1, now: 1).state, .match)
+    }
+}
+
+/// What one picture shows on one vehicle. `at`: seconds.
+nonisolated struct DisplayReading: Sendable {
+    var frameID: String
+    var at: Double
+    /// The text on its display.
+    var seen: Sight.Display
+}
+
+/// The display bench already knows which photographs show the same vehicle.
+nonisolated extension DisplayMatcher {
+    func read(_ texts: [SeenText], detection d: VehicleDetection, others: [TextBox], at: Double,
+              frameID: String) -> DisplayReading?
+    {
+        let seen: Sight.Display? = sight.ask(
+            "display",
+            Sight.Vehicle(texts: texts, vehicle: d.box, score: d.score, others: others)
+        )
+        guard let seen, !seen.texts.isEmpty else { return nil }
+        return DisplayReading(frameID: frameID, at: at, seen: seen)
+    }
+    func shows(_ r: DisplayReading) -> Sight.Shown? {
+        sight.ask("compare", r.seen)
+    }
+    func says(_ r: DisplayReading) -> (claim: VehicleDecision, sure: Double)? {
+        guard let s = shows(r), let claim = decision(s, frames: 1) else { return nil }
+        return (claim, s.sure)
+    }
+    struct Picture: Encodable { var at: Double, seen: Sight.Display }
+    struct Window: Encodable { var at: Double, pictures: [Picture] }
+    struct Consensus: Decodable { var answer: Sight.Shown?, frames: Int? }
+    func decide(_ readings: [DisplayReading], lastSeen: Double, now: Double) -> VehicleDecision {
+        guard now >= lastSeen, now - lastSeen < 0.8 else { return VehicleDecision(.unknown, "track_stale") }
+        var frames = Set<String>()
+        let window = Window(
+            at: now,
+            pictures: readings.filter { frames.insert($0.frameID).inserted }.map { Picture(at: $0.at, seen: $0.seen) }
+        )
+        let answer: Consensus? = sight.ask("consensus", window)
+        return answer?.answer.flatMap { decision($0, frames: answer?.frames ?? 0) } ?? VehicleDecision(
+            .unknown,
+            "display_unreadable"
+        )
     }
 }

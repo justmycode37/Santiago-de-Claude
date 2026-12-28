@@ -1,4 +1,4 @@
-import { KANTE, type KanteAsk, type KanteFloorChange } from '../engine.ts';
+import { KANTE, type KanteAsk } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import {
   applyLiveTimes,
@@ -8,13 +8,13 @@ import {
   spareOf,
   splitLine,
   type JourneyChangeStep,
-  type JourneyStep,
   type JourneyWalkStep,
   type WalkedPiece,
 } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat, walkCourse } from './location.ts';
-import { distKm, lengthKm } from '../geo.ts';
-import { newWalkRev, walkGoal, type RoutedWalk, type WalkEnd } from './routing.ts';
+import { cumOf, distKm, lengthKm, projectOnto } from '../geo.ts';
+import { loadRules, rulesNow } from '../rules.ts';
+import { newWalkRev, walkGoal, type WalkEnd } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
 import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
@@ -24,155 +24,96 @@ import { nowMs, toNow } from '../now.ts';
 import { coord, type Walk, type WalkRequestSchema } from '../kante-api.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
-interface Candidate {
-  st: FootStep;
-  lines: LngLat[][];
-  n: number;
-  firstAt: number;
-  firstLL: LngLat;
-  firstD: number;
-  lastAt: number;
-  farN: number;
-  farAt: number;
-  fromKm: number;
+interface Decision {
+  state: string;
+  id: number;
+  fromKm: number | null;
+  hold: boolean;
+  take: boolean;
 }
-interface Flight {
+interface Run {
+  steps: typeof journey.steps;
   st: FootStep;
   rev: number | undefined;
   lines: LngLat[][];
-  at: number;
-  from: LngLat;
-  fromKm: number;
+  state?: string;
 }
-const LIM = { maxAcc: 60, coarseAcc: 30, holdMs: 15000, flightMs: 10000, endM: 30 },
-  WAIT = { taken: 10000, refused: 20000, down: 30000, movedMs: 5000, movedM: 30 };
-const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
-const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
-const R_EMPTY = {
-  lastOn: null as { st: FootStep; km: number; at: number; v: number } | null,
-  cand: null as Candidate | null,
-  offSince: 0,
-  flight: null as Flight | null,
-  waitUntil: 0,
-  waitFor: '' as '' | 'taken' | 'refused' | 'down',
-  refusedAt: null as { ll: LngLat; at: number } | null,
-};
-const R = { steps: null as JourneyStep[] | null, ...R_EMPTY, etaKey: '' };
+let run: Run | undefined,
+  lastEta = '';
+function decide(walk: Run, step: number, event: object) {
+  const rules = rulesNow();
+  if (!rules) {
+    void loadRules().catch(() => {});
+    return;
+  }
+  const out = rules<Decision>('guidance', {
+    state: walk.state,
+    step,
+    version: tracking.geoVersion,
+    now: Date.now(),
+    event,
+  });
+  walk.state = out.state;
+  return out;
+}
 const gpsAcc = () => Math.max(takenFix()?.acc ?? userAccuracy, userAccuracy);
-const enterTol = (acc: number) => Math.max(20, acc) + 12;
-const isFoot = (st: JourneyStep | undefined): st is FootStep => !!st && (st.type === 'walk' || st.type === 'change');
 const walkedKm = (st: FootStep) => (st.walked || []).reduce((sum, pc) => sum + lengthKm(pc.coords), 0);
 const lastEnd = (st: FootStep): WalkEnd => (st.ends?.at(-1) || [])[1] || {};
-const movedOn = (p: LngLat) =>
-  R.waitFor === 'refused' &&
-  !!R.refusedAt &&
-  Date.now() - R.refusedAt.at >= WAIT.movedMs &&
-  distKm(R.refusedAt.ll, p) * 1000 >= WAIT.movedM;
-const mayAsk = (p: LngLat) => !R.flight && (Date.now() >= R.waitUntil || movedOn(p));
 const etaKey = (st: FootStep) =>
   `${Math.floor(st.reroute!.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`;
 export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number): boolean {
-  if (R.steps !== journey.steps) Object.assign(R, R_EMPTY, { steps: journey.steps });
   const st = journey.steps[s.i],
-    p = userLngLat;
-  const drop = (forSt: FootStep | null) => {
-    Object.assign(R, { cand: null, offSince: 0 });
-    return holding(forSt, p);
-  };
-  if (!p || !isFoot(st)) return drop(null);
+    p = userLngLat,
+    t = tracking.track;
+  if (!p || !st || (st.type !== 'walk' && st.type !== 'change')) {
+    run = undefined;
+    return false;
+  }
   if (st.reroute && fresh) followEta(st, s, fixAt);
   else if (fresh) st.got = there(st, Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000, toNow(fixAt));
-  const ok = eligible(st, s, p);
-  if (ok !== true) return ok ? holding(st, p) : drop(st);
-  const acc = gpsAcc(),
-    coarse = acc > LIM.coarseAcc,
-    C = coarse ? CONFIRM_COARSE : CONFIRM,
-    done = walkedKm(st),
-    near = nearestOnLine(st.lines.flat(), p);
-  if (near.d <= Math.max(15, acc)) {
-    Object.assign(R, {
-      lastOn: { st, km: done + near.km, at: fixAt, v: tracking.geoVersion },
-      cand: null,
-      offSince: 0,
-      flight: null,
-    });
-    return holding(st, p);
-  }
-  if (near.d <= enterTol(acc) || !fresh) return holding(st, p);
-  R.offSince ||= Date.now();
-  let c = R.cand;
-  if (!c || c.st !== st || c.lines !== st.lines || fixAt - c.lastAt > C.gapMs) {
-    const on = R.lastOn,
-      fromKm =
-        on && on.st === st && on.v === tracking.geoVersion && fixAt - on.at < 60000 && on.km <= done + near.km
-          ? on.km
-          : done + near.km;
-    c = R.cand = {
-      st,
-      lines: st.lines,
-      n: 0,
-      firstAt: fixAt,
-      firstLL: p,
-      firstD: near.d,
-      lastAt: fixAt,
-      farN: 0,
-      farAt: fixAt,
-      fromKm,
-    };
-  }
-  Object.assign(c, {
-    n: c.n + 1,
-    lastAt: fixAt,
-    farN: near.d > tol ? c.farN + 1 : 0,
-    ...(near.d > tol && !c.farN && { farAt: fixAt }),
-  });
-  const movedM = coarse ? Math.max(CONFIRM_COARSE.movedM, CONFIRM_COARSE.movedAcc * acc) : CONFIRM.movedM;
-  const sure =
-    (c.farN >= C.farN && fixAt - c.farAt >= C.farMs) ||
-    (c.n >= C.n &&
-      fixAt - c.firstAt >= C.ms &&
-      distKm(c.firstLL, p) * 1000 >= movedM &&
-      (!coarse || near.d >= c.firstD - CONFIRM_COARSE.backM));
-  if (sure && mayAsk(p)) ask(st, c, p);
-  return holding(st, p);
-}
-function holding(st: FootStep | null, p: LngLat | null) {
-  if (!st || tracking.track?.off) return false;
-  if (R.flight) return R.flight.st === st && Date.now() - R.flight.at < LIM.flightMs;
-  return (
-    !!R.cand &&
-    R.cand.st === st &&
-    !!R.offSince &&
-    Date.now() - R.offSince < LIM.holdMs &&
-    (R.waitFor === 'taken' || Date.now() >= R.waitUntil || (!!p && movedOn(p)))
-  );
-}
-function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
-  const t = tracking.track;
   if (
     s.guess ||
     t?.arrived ||
     t?.missed ||
     tracking.arrivedAt === journey.steps ||
-    fixAge() > 20000 ||
-    !st.lines.length ||
     st._modelDrawn ||
     (st._askFor === st.lines && st._netFor !== st.lines) ||
-    !(st.walks || []).some((w) => w?.net && !w.approx) ||
-    (tripLayout().lens[s.i] - s.kmIn) * 1000 <= LIM.endM ||
-    distKm(p, st.lines.at(-1)!.at(-1)!) * 1000 <= LIM.endM
-  )
+    !st.walks?.some((w) => w?.net && !w.approx)
+  ) {
+    run = undefined;
     return false;
-  return gpsAcc() > 0 && gpsAcc() <= LIM.maxAcc ? true : 'coarse';
+  }
+  const line = st.lines.flat(),
+    near = projectOnto(line, cumOf(line), p);
+  if (!near) return false;
+  if (!run || run.steps !== journey.steps || run.st !== st || run.lines !== st.lines || run.rev !== st.walkRev)
+    run = { steps: journey.steps, st, lines: st.lines, rev: st.walkRev };
+  const levels = st.walks.flatMap((w, k) => w?.levels ?? st.lines[k].map(() => null)),
+    under = levels.length === line.length && Math.min(levels[near.i] ?? 0, levels[near.i + 1] ?? 0) < 0;
+  const out = decide(run, s.i, {
+    fix: {
+      at: fixAt,
+      fresh,
+      p,
+      acc: gpsAcc(),
+      under,
+      d: near.d,
+      km: walkedKm(st) + near.km,
+      tol,
+      endM: Math.min(tripLayout().lens[s.i] - s.kmIn, distKm(p, line.at(-1)!)) * 1000,
+      off: !!t?.off,
+    },
+  });
+  if (out?.fromKm != null) ask(run, out.id, out.fromKm, p);
+  return out?.hold ?? false;
 }
-function ask(st: FootStep, c: Candidate, p: LngLat) {
+function ask(walk: Run, id: number, fromKm: number, p: LngLat) {
+  const { st } = walk;
   const now = nowMs(),
     goal = walkGoal(st, st.lines.at(-1)!.at(-1)!),
     to = lastEnd(st),
     { limitS } = rerouteAsk(st, now);
-  const f: Flight = { st, rev: st.walkRev, lines: st.lines, at: Date.now(), from: p, fromKm: c.fromKm },
-    deg = walkCourse(fixTime());
-  Object.assign(R, { flight: f, cand: null });
+  const deg = walkCourse(fixTime());
   const body: KanteAsk<typeof WalkRequestSchema> = {
     from: { pos: coord(p), ...(deg != null && { heading: Math.round(deg) }) },
     to: { pos: coord(goal), ...(to.quay && { quay: to.quay }), ...(to.exact && { exact: true }) },
@@ -181,8 +122,8 @@ function ask(st: FootStep, c: Candidate, p: LngLat) {
     ...(limitS != null && { limitS }),
   };
   KANTE.walk(body).then(
-    (w) => settle(f, w),
-    (e) => settle(f, undefined, e),
+    (w) => settle(walk, id, fromKm, w),
+    (e) => settle(walk, id, fromKm, undefined, e),
   );
 }
 export function rerouteAsk(st: FootStep, now = nowMs()): { time: number; limitS: number | null } {
@@ -194,42 +135,44 @@ export function rerouteAsk(st: FootStep, now = nowMs()): { time: number; limitS:
     limitS: dep != null ? Math.max(0, Math.round((dep - now) / 1000 - extra)) : null,
   };
 }
-function wait(waitFor: 'down' | 'refused', ll?: LngLat) {
-  const now = Date.now();
-  Object.assign(R, { waitUntil: now + WAIT[waitFor], waitFor, ...(ll && { refusedAt: { ll, at: now } }) });
-  scheduleProgress();
-}
-const current = (f: Flight, t = tracking.track, i = journey.steps.indexOf(f.st)) =>
-  i >= 0 &&
-  R.steps === journey.steps &&
-  f.st.walkRev === f.rev &&
-  f.st.lines === f.lines &&
-  !!t &&
-  t.i === i &&
-  !t.arrived &&
-  !t.missed &&
-  tracking.arrivedAt !== journey.steps &&
-  fixAge() < 20000 &&
-  !!userLngLat;
-function settle(f: Flight, w?: Walk, err?: unknown) {
-  if (R.flight !== f) return;
-  R.flight = null;
-  if (!w)
-    return wait(
-      KANTE.failure(err) === 'refused' ? 'refused' : 'down',
-      KANTE.failure(err) === 'refused' ? f.from : undefined,
-    );
-  const r = KanteJourney.routed(w);
-  if (!current(f) || !(gpsAcc() > 0 && gpsAcc() <= LIM.maxAcc)) return scheduleProgress();
-  if (!r || r.approx || r.noPath || (r.approxTo != null && r.approxTo > 0)) return wait('refused', f.from);
-  return nearestOnLine(r.coords, userLngLat!).d > enterTol(gpsAcc()) ? scheduleProgress() : apply(f, r);
-}
-function apply(f: Flight, r: RoutedWalk & { floors: KanteFloorChange[] }) {
-  const st = f.st,
+function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) {
+  if (run !== walk) return;
+  const { st } = walk,
     i = journey.steps.indexOf(st),
-    walked = cutPieces(st, f.fromKm),
+    t = tracking.track;
+  if (
+    i < 0 ||
+    walk.steps !== journey.steps ||
+    st.lines !== walk.lines ||
+    !t ||
+    t.i !== i ||
+    t.arrived ||
+    t.missed ||
+    tracking.arrivedAt === journey.steps ||
+    !userLngLat
+  ) {
+    run = undefined;
+    return scheduleProgress();
+  }
+  const reply = { id, at: fixTime(), acc: gpsAcc() };
+  if (st.walkRev !== walk.rev) {
+    // A newer request for the same line supersedes this answer. Keep fixes measured on that line.
+    walk.rev = st.walkRev;
+    decide(walk, i, { reply: { ...reply, result: 'drop' } });
+    return scheduleProgress();
+  }
+  const r = w && KanteJourney.routed(w);
+  if (!r || r.approx || r.noPath || (r.approxTo ?? 0) > 0) {
+    const result = w || KANTE.failure(err) === 'refused' ? 'refused' : 'down';
+    decide(walk, i, { reply: { ...reply, result } });
+    return scheduleProgress();
+  }
+  const near = nearestOnLine(r.coords, userLngLat!),
+    walked = cutPieces(st, fromKm),
     left = walked.at(-1)?.coords.at(-1) || st.lines[0][0];
   if (distKm(left, r.coords[0]) > 0.001) walked.push({ coords: [left, r.coords[0]], guess: true });
+  const kmIn = walked.reduce((km, pc) => km + lengthKm(pc.coords), near.km);
+  if (!decide(walk, i, { reply: { ...reply, result: 'way', d: near.d, km: kmIn } })?.take) return scheduleProgress();
   Object.assign(st, {
     walked,
     lines: [r.coords],
@@ -241,9 +184,9 @@ function apply(f: Flight, r: RoutedWalk & { floors: KanteFloorChange[] }) {
   });
   newWalkRev(st).done();
   tracking.geoVersion++;
-  const near = nearestOnLine(r.coords, userLngLat!),
-    kmIn = walkedKm(st) + near.km,
-    { guess: _, walkedKmIn: __, aside: ___, ...base } = tracking.track!;
+  walk.lines = st.lines;
+  walk.rev = st.walkRev;
+  const { guess: _, walkedKmIn: __, aside: ___, ...base } = tracking.track!;
   tracking.track = {
     ...base,
     i,
@@ -254,13 +197,6 @@ function apply(f: Flight, r: RoutedWalk & { floors: KanteFloorChange[] }) {
     offCount: 0,
     off: false,
   } as TrackState;
-  Object.assign(R, {
-    lastOn: { st, km: kmIn, at: fixTime(), v: tracking.geoVersion },
-    waitUntil: Date.now() + WAIT.taken,
-    waitFor: 'taken',
-    refusedAt: null,
-    offSince: 0,
-  });
   rerouteTimes(st, near.km);
   if (sheet.focus?.step === i) sheet.focus = null;
   journey.routeKey = '';
@@ -304,7 +240,7 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
     st.type === 'change' ? { walkMin: min } : { min },
   );
   applyLiveTimes(journey.steps);
-  R.etaKey = etaKey(st);
+  lastEta = etaKey(st);
 }
 const there = (st: FootStep, leftM: number, at: number, g = st.got, end = footEnd(st)): FootStep['got'] =>
   !end ||
@@ -320,7 +256,7 @@ function followEta(st: FootStep, s: TripSnap, fixAt: number) {
   st.got = there(st, left, at);
   applyLiveTimes(journey.steps);
   const k = etaKey(st);
-  if (k === R.etaKey) return;
-  R.etaKey = k;
+  if (k === lastEta) return;
+  lastEta = k;
   queueSheet(true);
 }
