@@ -579,6 +579,22 @@ pub mod motion {
         (d / len).clamp(0.0, 1.0)
     }
 
+    /// Seconds after its timetabled time a train leaves at the earliest: the published time is when its doors close, and forecasts without a delay repeat it.
+    pub fn earliest(mode: Option<Mode>, m: &Motion) -> i64 {
+        match mode { Some(Mode::Rail) if m.dwell >= 45 => 45, Some(Mode::Rail) => 30, _ => 0 }
+    }
+
+    /// Departures nobody has measured yet are no earlier than `earliest` after their timetabled time; what comes after them keeps its order.
+    pub fn leave(served: &mut [(usize, i64, i64)], earliest: i64, aimed_dep: impl Fn(usize) -> Option<i64>, fixed_dep: impl Fn(usize) -> bool) {
+        if earliest <= 0 { return; }
+        for k in 0..served.len().saturating_sub(1) {
+            if fixed_dep(k) { continue; }
+            if let Some(a) = aimed_dep(k) { served[k].2 = served[k].2.max(a + earliest); }
+            served[k + 1].1 = served[k + 1].1.max(served[k].2);
+            served[k + 1].2 = served[k + 1].2.max(served[k + 1].1);
+        }
+    }
+
     pub fn fit(
         served: &mut [(usize, i64, i64)], m: &Motion, from: i64, until: i64,
         mut len: impl FnMut(usize) -> Option<f32>, fixed_dep: impl Fn(usize) -> bool, fixed_arr: impl Fn(usize) -> bool,
@@ -630,6 +646,24 @@ pub mod motion {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_train_leaves_after_its_time() {
+            let (long, regional) = (of(Some(Mode::Rail), "IC").unwrap(), of(Some(Mode::Rail), "S").unwrap());
+            assert_eq!((earliest(Some(Mode::Rail), &long), earliest(Some(Mode::Rail), &regional)), (45, 30));
+            assert_eq!(earliest(Some(Mode::Tram), &of(Some(Mode::Tram), "T").unwrap()), 0);
+            let aimed = |k: usize| [Some(0), Some(300), None][k];
+            // on time: moved; the first one is measured: it stays
+            let mut s = vec![(0, 0, 10), (3, 240, 300), (4, 600, 600)];
+            leave(&mut s, 30, aimed, |k| k == 0);
+            assert_eq!(s, [(0, 0, 10), (3, 240, 330), (4, 600, 600)]);
+            // a forecast that is later than that stays, and nothing arrives before it left
+            let mut s = vec![(0, 0, 20), (3, 25, 400), (4, 410, 410)];
+            leave(&mut s, 30, aimed, |_| false);
+            assert_eq!(s, [(0, 0, 30), (3, 30, 400), (4, 410, 410)]);
+            leave(&mut s, 0, |_| Some(9000), |_| false);
+            assert_eq!(s[1].2, 400);
+        }
 
         #[test]
         fn profile_and_fit_preserve_physics() {

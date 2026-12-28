@@ -266,6 +266,9 @@ fn served_at(app: &App, run: &Run, now: i64) -> Vec<(usize, i64, i64)> {
         let idx: Vec<usize> = served.iter().map(|s| s.0).collect();
         let whole = run.pattern.is_some() && app.shapes.is_some() && run.calls.iter().all(|c| c.planned.is_none());
         let (from, until) = if whole { (i64::MIN, i64::MAX) } else { (now - 900, now + 900) };
+        crate::motion::leave(
+            &mut served, crate::motion::earliest(run.mode, &m), |k| run.calls[idx[k]].aimed_dep, |k| run.facts.measured(idx[k], OBSERVED_DEP),
+        );
         crate::motion::fit(
             &mut served, &m, from, until, |k| Some(hop_len(app, run, idx[k], idx[k + 1])),
             |k| run.facts.measured(idx[k], OBSERVED_DEP), |k| run.facts.measured(idx[k], OBSERVED_ARR),
