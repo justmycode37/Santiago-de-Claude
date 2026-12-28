@@ -6,6 +6,7 @@ import kante.v1.ChangeStop
 import kante.v1.Compass
 import kante.v1.Journey
 import kante.v1.Leg
+import kante.v1.PlaceRef
 import kante.v1.Quay
 import kante.v1.RideLeg
 import kante.v1.StopCall
@@ -16,6 +17,7 @@ import kante.v1.OtherWay
 import kante.v1.QuayAccess
 import kante.v1.QuaySide
 import kante.v1.SideOf
+import kante.v1.Via
 import kante.v1.WalkDoor
 import kante.v1.WalkStep
 import kante.v1.WalkKind

@@ -110,7 +110,7 @@ class StationTransfersTest {
         assertEquals(listOf(AlertKind.ALERT_KIND_MISSED_CONNECTION), late.kinds())
         // Another platform than planned
         val moved = change(gap = 40, seconds = 35).toBuilder().apply {
-            setLegs(2, getLegs(2).toBuilder().apply { rideBuilder.fromBuilder.setPlannedLabel("2") })
+            setLegs(2, Leg.newBuilder().setRide(getLegs(2).ride.toBuilder().setFrom(getLegs(2).ride.from.toBuilder().setPlannedLabel("2"))))
         }.build()
         assertTrue(stations.refine(moved, plain).change().missed)
         // The engine has no walk here at all

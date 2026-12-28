@@ -56,6 +56,8 @@ import kante.v1.WalkPoint
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
 import org.junit.After
+import java.io.File
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -187,6 +189,17 @@ class FollowSheetTest {
         val unbounded = computeFollowLayoutPolicy(412f, Float.POSITIVE_INFINITY, fontScale = 1f, hasUrgentHeaderAction = false)
         assertEquals(FollowDetentMode.FULL, unbounded.detent)
         assertFalse(unbounded.pinFooter)
+    }
+
+    @Test
+    fun placesTheAppNamedItselfAreSaidInTheTravellersLanguage() {
+        val root = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }.first { File(it, "src/i18n/de.json").isFile }
+        val website = JSONObject(File(root, "src/i18n/de.json").readText())
+        val app = TranslationAssets.immediateOfflineDictionary("de")
+        val de = { text: String -> website.optString(text).ifEmpty { TranslateRules.resolveTranslation(text, app) ?: text } }
+        for (name in listOf("Your location", "Dropped pin", "Map centre", "Start of hike", "End of hike"))
+            assertNotEquals("$name is still English", name, shownName(name, de))
+        assertEquals("a real name is nobody's to translate", "Central", shownName("Central", de))
     }
 
     @Test
