@@ -49,7 +49,7 @@ The whole app on an iPhone 16 Pro Max, measured with the scene `engine-bench` (t
 | | Whole app |
 | --- | --- |
 | without the engine | 452 to 474 MB, of it the map's graphics 260 to 289 MB |
-| after each of the ten trips | 766 to 829 MB (before `kante_open` and `kante_rest`: 768 to 904 MB in three runs) |
+| after each of the ten trips | 766 to 829 MB (before `kante_open` and `kante_rest`: 724 to 904 MB in two runs) |
 | at most | 833 MB |
 | in a pause | 663 MB |
 | engine closed | 470 MB |
