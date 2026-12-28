@@ -200,12 +200,64 @@ struct TrainRunTests {
         #expect(VehicleHop(v, t: 10_300).likely(v).dep == 10_018)
     }
 
-    /// A hop of a minute does not become one of forty seconds.
+    /// A hop gets no shorter than nine tenths of what it was told, however short it is: what it leaves later it arrives later.
     @Test func aShortHopStaysOne() {
-        var v = vehicle("IC", seen: nil)
-        v.arr = 10_080
-        let h = VehicleHop(v, t: 10_000).likely(v)
-        #expect(h.arr - h.dep >= 0.9 * 80 - 10.01 && h.arr <= 10_080)
+        for category in ["IC", "S"] {
+            for seconds in [5, 17, 24, 60, 80, 150, 300] as [UInt32] {
+                var v = vehicle(category, seen: nil)
+                v.arr = v.dep + seconds
+                v.onward.to.latE7 = 471_000_000
+                (v.onward.nextSeq, v.onward.dep, v.onward.arr) = (6, v.arr, v.arr + seconds)
+                let h = VehicleHop(v, t: 10_000).likely(v), least = 0.9 * Double(seconds) - 0.001
+                #expect(h.arr - h.dep >= least, "\(category), \(seconds) s")
+                #expect(h.onward!.arr - h.onward!.dep >= least, "\(category), \(seconds) s")
+                // (and is no later than it left later)
+                #expect(h.arr - Double(v.arr) <= h.dep - Double(v.dep))
+            }
+        }
+    }
+
+    /// Over many short hops a train keeps its nine tenths on each, is at every stop before it leaves it, and is never seen to go back: with the engine of today, and with one that moves departures itself,
+    /// by much or by little.
+    @Test func aChainOfShortHopsHoldsTogether() throws {
+        for category in ["IC", "S"] {
+            for (stand, held) in [(0, nil), (10, nil), (0, 30), (10, 30), (0, 5), (10, 5)] as [(UInt32, UInt32?)] {
+                var at: UInt32 = 10_000, times: [(dep: UInt32, arr: UInt32)] = []
+                for n in [17, 24, 40, 21, 65, 30, 18, 90, 25] as [UInt32] { times.append((at, at + n)); at += n + stand }
+                func place(_ k: Int) -> Kante_V1_Coord { .with { ($0.latE7, $0.lonE7) = (469_000_000 + Int32(k) * 50_000, 75_000_000) } }
+                let answers = times.indices.map { k in
+                    var v = vehicle(category, seen: nil)
+                    (v.from, v.to, v.nextSeq) = (place(k), place(k + 1), UInt32(k + 1))
+                    (v.dep, v.arr) = times[k]
+                    if let held { v.forecastDep = v.dep - held }
+                    if k + 1 < times.count {
+                        (v.onward.to, v.onward.nextSeq, v.onward.dep, v.onward.arr) = (place(k + 2), UInt32(k + 2), times[k + 1].dep, times[k + 1].arr)
+                        if let held { v.onward.forecastDep = times[k + 1].dep - held }
+                    }
+                    return v
+                }
+                var runs = TrainRuns()
+                let hops = answers.map { runs.run(VehicleHop($0, t: Double($0.dep)).likely($0)) }
+                for (k, h) in hops.enumerated() {
+                    #expect(h.arr - h.dep >= 0.9 * Double(times[k].arr - times[k].dep) - 0.001)
+                    guard k + 1 < hops.count else { continue }
+                    #expect(h.onward!.dep >= h.arr && h.onward!.arr - h.onward!.dep >= 0.9 * Double(times[k + 1].arr - times[k + 1].dep) - 0.001)
+                    // (the answer after it has it leave when this one said)
+                    #expect(hops[k + 1].dep >= h.arr && abs(hops[k + 1].dep - h.onward!.dep) < 0.001, "\(category), \(stand), hop \(k)")
+                }
+                // as it is drawn, with the answer there is at the time
+                let paths = HopPaths()
+                var shown: VehicleMotion.Shown?, most = 0.0
+                for i in 0..<Int((hops.last!.arr - 10_000 + 30) * 4) {
+                    let t = 10_000 + Double(i) / 4, k = times.lastIndex { Double($0.dep) <= t } ?? 0
+                    shown = VehicleMotion.show(shown, answer: hops[k], at: t, dt: 0.25, paths: paths)
+                    let on = try #require(shown).coordinate.latitude
+                    #expect(on >= most - 1e-9, "\(category), \(stand), at \(t)")
+                    most = max(most, on)
+                }
+                #expect(abs(most - place(times.count).coordinate.latitude) < 1e-6)
+            }
+        }
     }
 
     /// The engine tells the second that has begun: the clock is up to one behind after one answer, and next to none after some.

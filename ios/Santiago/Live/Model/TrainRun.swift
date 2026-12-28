@@ -208,13 +208,14 @@ nonisolated struct TrainRuns {
             return max(arr, min(dep + TrainRun.least(m), arr + (arr - dep) * Self.longer))
         }
         var v = v
+        let stands = v.onward.map { max(0, $0.dep - v.arr) } ?? 0
         if !v.standing, let w = v.way {
             v.arr = arrives(w, v.dep, v.arr)
             v.way = run(w, seconds: v.arr - v.dep)
         }
         if var o = v.onward {
-            // (where it is late it stands for some seconds at least)
-            if v.isLikely, !v.standing { o.dep = max(o.dep, v.arr + 20) }
+            // (where that has it leave before it is there it stands as long as it was to, 20 s at most, and is as much later at the stop after it)
+            if v.isLikely, !v.standing, case let later = v.arr + min(20, stands) - o.dep, later > 0 { o.dep += later; o.arr += later }
             o.arr = max(arrives(o.way, o.dep, o.arr), o.dep + 1)
             o.way = run(o.way, seconds: o.arr - o.dep)
             v.onward = o

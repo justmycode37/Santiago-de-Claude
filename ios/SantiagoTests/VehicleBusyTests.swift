@@ -176,19 +176,23 @@ struct VehicleBusyTests {
     /// For measuring: the times the app makes of single vehicles, `<name>.rows` in a folder (seconds of the answer, the length and the message of each), written beside them as `<name>.out`: when each
     /// leaves and arrives, and does on the hop after it.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SANTIAGO_TIMES"] != nil)) func tellsTimes() async throws {
-        for folder in ProcessInfo.processInfo.environment["SANTIAGO_TIMES"]!.split(separator: ",").map({ URL(fileURLWithPath: String($0)) }) {
-            for f in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where f.pathExtension == "rows" {
-                let raw = try Data(contentsOf: f), tracks = try #require(BusyStation.tracks), ways = TrackWays(facts: { _ in BusyStation.facts }) { tracks }
-                var hops: [VehicleHop] = [], i = 0, out = Data()
-                while i + 12 <= raw.count {
-                    let t = raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: Double.self) }, n = Int(raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i + 8, as: UInt32.self) }), v = try Kante_V1_Vehicle(serializedBytes: raw.subdata(in: i + 12..<i + 12 + n))
-                    hops.append(VehicleHop(v, t: t).likely(v))
-                    i += 12 + n
-                }
-                for k in stride(from: 0, to: hops.count, by: 200) { for h in await ways.lay(Array(hops[k..<min(hops.count, k + 200)])) { for x in [h.dep, h.arr, h.onward?.dep ?? 0, h.onward?.arr ?? 0] { withUnsafeBytes(of: x) { out.append(contentsOf: $0) } } } }
-                try out.write(to: f.deletingPathExtension().appendingPathExtension("out"))
-            }
+        let folders = ProcessInfo.processInfo.environment["SANTIAGO_TIMES"]!.split(separator: ",").map { URL(fileURLWithPath: String($0)) }
+        let files = try folders.flatMap { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil).filter { $0.pathExtension == "rows" } }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            for f in files { g.addTask { try await Self.tellTimes(f) } }
+            try await g.waitForAll()
         }
+    }
+    @concurrent private nonisolated static func tellTimes(_ f: URL) async throws {
+        let raw = try Data(contentsOf: f), tracks = try #require(BusyStation.tracks), ways = TrackWays(facts: { _ in BusyStation.facts }) { tracks }
+        var hops: [VehicleHop] = [], i = 0, out = Data()
+        while i + 12 <= raw.count {
+            let t = raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: Double.self) }, n = Int(raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i + 8, as: UInt32.self) }), v = try Kante_V1_Vehicle(serializedBytes: raw.subdata(in: i + 12..<i + 12 + n))
+            hops.append(VehicleHop(v, t: t).likely(v))
+            i += 12 + n
+        }
+        for k in stride(from: 0, to: hops.count, by: 200) { for h in await ways.lay(Array(hops[k..<min(hops.count, k + 200)])) { for x in [h.dep, h.arr, h.onward?.dep ?? 0, h.onward?.arr ?? 0] { withUnsafeBytes(of: x) { out.append(contentsOf: $0) } } } }
+        try out.write(to: f.deletingPathExtension().appendingPathExtension("out"))
     }
 
     /// For measuring: how long the first trains of an answer wait for their tracks, and those of the next answer.

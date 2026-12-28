@@ -17,7 +17,8 @@ nonisolated extension VehicleHop {
         func left(_ dep: Double, _ forecast: Double?) -> Double { max(dep, (forecast ?? dep) + by.dep) }
         func moved(_ dep: Double, _ arr: Double, _ forecast: Double?, isLeft: Bool) -> (Double, Double) {
             let d = isLeft ? dep : left(dep, forecast)
-            return (d, max(arr + by.arr, min(arr, d + (arr - dep) * Self.shorter), d + 1))
+            // (what a short one leaves later it arrives later, by a little less: before it leaves again)
+            return (d, max(arr + by.arr, d + (arr - dep) * Self.shorter, d + 1))
         }
         var out = self
         out.isLikely = true
