@@ -257,7 +257,8 @@ await testAsync('the server has its full time once the browser has no answer', (
     const ctl = new AbortController();
     void code(client.reverse({}, { signal: ctl.signal })).then((c) => out.push(c));
     await pass(2500);
-    deepEq([out, took()], [[], ['Reverse', 'Reverse']]);
+    // (nor by the timetable)
+    deepEq([out, took()], [[], ['Reverse', 'Reverse,Reverse alone']]);
     ctl.abort();
     await pass(1);
     eq(out[0], 'Canceled');
