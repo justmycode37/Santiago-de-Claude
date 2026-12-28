@@ -244,6 +244,16 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
 The engine knows vehicles from their times, not from GPS, and the ways it sends are OpenStreetMap's middle lines. So that no two lie
 in each other:
 
+- **On the drawn rails** (`TrackMatch`): the engine's ways are rounded to a metre and are OpenStreetMap's, the drawn rails are the survey's (swisstopo's tiles lie within 0.4 m of `rails.bin`). So a train was 0.3 m beside its rails
+  mostly, over a metre on 4 % of the open line, up to 13 m where a line was moved and up to 40 m in tunnels. The whole way of every train, tram, metro and rack railway is laid on the survey's lines, all at once: the nearest ones
+  that lead on into each other (a look every 20 m, for trams 10). To go over to another track without points costs as much as 300 m beside it, in tunnels far more, so a way that wanders between two tracks stays on one. Where a corner
+  is cut off or an older line shown, the survey's goes on if it is as long. A track more than 3 m aside in the open is taken to be another one: where the survey lacks one of two, both directions would else go along the same. Where only
+  two lines meet they are one track, however sharp a tram's curve is drawn there. On no track (abroad, a newer line) the engine's way stays with all of its points and comes over softly within 60 m or more. Each place is as far along as before,
+  so times and speeds stay; where that would let a train hurry or crawl (over a quarter off its pace, as where the engine cuts off a corner in a tunnel) it goes evenly over 150 m before and after (`TrackNet.even`). Heights, the followed journey's line and what a vehicle waits for go by the same line. (A ride that comes without its stops' places on its way is laid between its two ends: `TrackNet.lay`.) A way goes on from the end of the one before it and keeps that beginning when it is the way behind, so that the rear coaches stay on their track. The line of a journey is held back until its tracks are read (a tenth of a second on a Mac), for 6 s at most
+  (`JourneyMapDrawing.waiting`), so that it does not go aside once it is there. Each way is laid once for all that go along it (`TrackNet.Matched`), away from the main thread: 0.2 ms in the median, 11 ms
+  for 90 km on a Mac, kept while it is used and gone with the survey. The marks where trams halt are moved onto the rails too (`VehicleBodies`).
+  Trams, metros and rack railways that stand at their line's end lie on the tracks beyond it as trains do (`HopWayData.beyond`), not straight on from the way's last metres. To look at one: the picture `world-ride:46.8364,9.5460,18,60,330,rail`, whose camera
+  goes along with the nearest vehicle of a kind.
 - **On the right track** (`TrackNet`, `TrackWays`): the engine lays a train on its line's usual track, whatever its platform is that day. The day's boarding points are right, so the train is led over the
   surveyed tracks (swissTLM3D, `rails.bin`, whose lines meet at the points) from the platform's own track to where it is on the engine's way again, 700 m to 2 km from the stop, never back and never
   sideways. The track is chosen once for the way it comes on and the one it goes on, so it leaves from where it stood. Where tracks lie under others it is the one as high as the line's usual one. If it is
@@ -263,13 +273,14 @@ in each other:
   At the border in Chiasso and Iselle the survey ends, not the track (`TrackNet.abroad`): of the 354 ends of tracks near a railway stop these are the only ones that are no end for its trains.
 - **Which track a platform is at** (`PlatformTracks`, `platform-tracks.bin`): the nearest one is not always it. Bern's point for platform 3 lies on platform 4's track, so an IC 61 stood in the way of
   the S 3, which then was held back and lost most of its coaches. OpenStreetMap says which track has which number; where that is another one than the nearest, or not clearly it (6070 points, with those of the sectors), the file names the line of `rails.bin`
-  (`python3 ios/scripts/make-platform-tracks.py <answer>…`, see its head; run it after `make-rails.py`). Points that stand for two tracks ("41/42") have both: two trains at one get a side each (`TrackWays.berth`).
+  (`python3 ios/scripts/make-platform-tracks.py <answer>…`, see its head; run it after `make-rails.py` and with a new `platforms.bin`: a test tells when it is of another one). Points that stand for two tracks ("41/42") have both: two trains at one get a side each (`TrackWays.berth`).
   Between stations a train keeps to the left track where there are two (`TrackNet.route`): the one on the right counts 1.4 times as long.
-- **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
+- **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. A funicular without a loop in `FunicularTracks` is laid on the survey's line as trains are
+  (it was up to 8 m beside it), on funiculars' and rack railways' lines only; the last metres into a station that the survey does not have stay the engine's.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
-  catches up; of three that wait in a ring one goes. Of two trains at one platform the one that leaves first is in front. Two whose ways cross in front of a station: the one that is there first goes, the other
-  one waits before that place, as at a signal. Trains whose tracks are at different heights in the survey do not meet (3.5 m). Only pairs whose surrounding boxes touch are compared, and along a way boxes round
+  catches up; of three that wait in a ring one goes. Of two trains at one platform the one that leaves first is in front. Two whose ways cross in front of a station (over less than
+  120 m, from one side of the other to its other): the one that is there first goes, the other one waits before that place, as at a signal. On the open line, where both directions are often drawn on one line, none waits for one that comes. Trains whose tracks are at different heights in the survey do not meet (3.5 m). Only pairs whose surrounding boxes touch are compared, and along a way boxes round
   each eight stretches leave out what is further off than the nearest: the result is the same as when all of it is measured.
 - **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
   by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right. In 3D buses go over to their bridge's deck as well ([map-3d.md](map-3d.md), "Beside their way").
@@ -294,20 +305,14 @@ while an S 3 still stands at it; coaches were left out for 411 s in all; no trai
 The engine has no positions of trains: nobody publishes them for Switzerland. It has a forecast for each stop, and, a minute or two after it happened, the measured time. What the app makes of that:
 
 - **How it runs between two stops** (`TrainRun`): as fast as the line allows. `rail-speeds.bin` has the speed limits of OpenStreetMap for the tracks of `rails.bin` (68 % of the network;
-  `python3 ios/scripts/make-rail-speeds.py <answer>`), the usual ones stand in for the rest; a train speeds up with the power it has, brakes for a slower stretch, and leaves that only with its last coach. The run is
+  `python3 ios/scripts/make-rail-speeds.py <answer>`). Where more than 300 m are not known, or not sent, it goes as on most lines there, and faster or slower as its time wants it; a train speeds up with the power it has, brakes for a slower stretch, and leaves that only with its last coach. The run is
   stretched to the seconds the engine gives the hop. Checked with a phone in a real IC 8 out of Thun: 212 m gone between two moments where the engine's formula had 361 m, this one is within 25 m.
-- **When it leaves and comes** (`LikelyTimes`): forecasts lean to one side. Measured at 14 stations on 28 Dec 2026 (735 departures, 757 arrivals, one morning) long-distance trains left 21 s after their last forecast and came 24 s before it,
-  regional ones 14 s after and 8 s before (medians). So a time that is not measured is moved by 18 and 22 s, or 12 and 6 s; never so that a hop is quicker than the line allows. A measured time stays.
+- **When it leaves and comes** (`LikelyTimes`): forecasts lean to one side, so a time that is not measured is moved: long-distance trains leave 18 s later and come 22 s earlier, regional ones 12 and 6 s. A hop gets no shorter
+  than nine tenths of what it was, and where that leaves less than any train takes for so many metres it comes later again, by a tenth of the hop at most. That hangs on nothing the picture has: the time does not change as the map is moved.
+  A measured time stays.
+- **An engine that moves them itself** says what the forecast was (`Vehicle.forecast_dep`): the app reckons from that and takes the later of the two, so no departure is moved twice. One that says nothing has moved nothing.
+- **The ride under way** keeps the engine's times, on the map too: its progress, "Get off" and the Live Activity go by them (`likely(_:isRidden:)`).
 - **The engine's clock** (`EngineClock`): its answers tell whole seconds, so each is up to one behind; the latest of the last ones counts.
-
-| Off by, on average | Forecast as it was | As it is shown | Half of them under |
-|---|---|---|---|
-| Long distance, departure | 32 s | 24 s | 18 s |
-| Long distance, arrival | 42 s | 36 s | 26 s |
-| Regional, departure | 23 s | 20 s | 16 s |
-| Regional, arrival | 21 s | 20 s | 15 s |
-
-The last three quarters of an hour of it, which nothing was fitted to, come out the same (31 → 26, 39 → 37, 22 → 20, 21 → 20 s).
 
 What is left is how each driver drives and how long the doors stay open: no forecast has that. What an answer says is two to three minutes old on average (`LiveInfo.age_s`), and a departure is known one to two minutes after it.
 Nearer than some 20 s only a position gets: the phone's own on a train somebody is in, or the operators' own data, which are not public.
@@ -369,8 +374,7 @@ Tilted, the world in 3D takes over (`map-3d.md`).
 
 Not here:
 
-- **The journey through tunnels** on the flat map (dashed line, portals of ride tunnels): a ride is drawn in one style from end to end there; its vehicle shows where it is in a
-  tunnel (see Vehicles). Tilted, it has both ([Lines](map-3d.md#lines)). A *walk* below ground is fainter, with its portals: the engine knows its levels.
+- **Signs at the mouths of tunnels**, for rides and walks: the line alone says that it goes underground. A ride is a hollow line there, on the flat map as in 3D ([Lines](map-3d.md#lines)), a *walk* is fainter: the engine knows its levels.
 - **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## The ground and its engine

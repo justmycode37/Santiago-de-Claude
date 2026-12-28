@@ -287,9 +287,9 @@ final class LiveVehiclesStore {
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
         let hops = list.map { VehicleHop($0, t: t).likely($0, isRidden: $0.tripKey == mineKey || watched?.contains($0.tripKey) == true) }
-        guard hops.contains(where: { $0.mode == .rail }) else { return show(list, hops) }
-        // A train goes over the points to its platform from the first moment it is seen. The others do not wait for that when the map has none yet.
-        if vehicles.isEmpty, case let others = zip(list, hops).filter({ $1.mode != .rail }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }
+        guard hops.contains(where: { TrackNet.lays($0.mode) }) else { return show(list, hops) }
+        // What runs on rails is on the drawn ones, and a train goes over the points to its platform, from the first moment it is seen. The others do not wait for that when the map has none yet.
+        if vehicles.isEmpty, case let others = zip(list, hops).filter({ !TrackNet.lays($1.mode) }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }
         let laid = await ways.lay(hops)
         guard id == generation, !Task.isCancelled else { return }
         show(list, laid)
