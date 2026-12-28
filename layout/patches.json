@@ -783,6 +783,12 @@
    "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/engine/scripts/fetch-data.sh\" --occupancy \\\n"
   ]
  ],
+ "deploy/units/kante-due-archive.service": [
+  [
+   "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/livemap/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n",
+   "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/engine/tools/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n"
+  ]
+ ],
  "docs/development.md": [
   [
    "npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, and that the copies of the shared data are up to date\n",
