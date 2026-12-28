@@ -1273,14 +1273,20 @@ mod tests {
         let mut late = TripLive::from_delays(&[420; 2], &[420; 2]);
         (late.observed_pos, late.first_live) = (0, 0);
         s.app.live.write().view = Some(Arc::new(Late(late)));
-        // (another one that is no longer known does not spoil it, and a trip comes once)
+        // (one with a trip that is no longer known gets the news of the other, and a trip comes once, however its day is written)
         let mut gone = held.clone();
         if let Some(pb::held_leg::Kind::Ride(r)) = &mut gone.legs.last_mut().unwrap().kind {
             r.trip_id = "gone".into();
         }
-        let now = s.refresh(ask(vec![held.clone(), gone, held.clone()])).await.unwrap().into_inner();
-        assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 3);
-        assert_eq!((&now.said[1], &now.said[2]), (&pb::JourneySaid::default(), &now.said[0]));
+        let mut again = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut again.legs[0].kind {
+            r.service_date = r.service_date.replace('-', "");
+        }
+        let unsaid = pb::HeldJourney { said: None, ..held.clone() };
+        let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
+        assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
+        assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));
+        assert_eq!(now.said[3], pb::JourneySaid::default());
         let (was, is) = (&first.said[0], &now.said[0]);
         assert_eq!((is.leave, is.arrive, is.late_min), (was.leave + 420, was.arrive, Some(7)));
         assert_eq!(is.changes[0].spare_s, was.changes[0].spare_s.map(|s| s - 420));

@@ -304,7 +304,8 @@ tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example
 **A trip that is open** is brought up to date with one question, `Refresh` (feature "refresh"): the app sends the rides and walks as they came with the journey (which
 trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said`, and gets every trip once, as `GetTrip` answers it, and a new
 `said` for each journey. The walk at the start moves with its ride since the journey was planned, never later for a cancelled one; what follows a ride moves with its arrival.
-`hold()` in `said.rs` shows what is sent. An answer with `realtime` false is the timetable alone: the app keeps the delay known last, as with `GetTrip`. Without a connection
+`hold()` in `said.rs` shows what is sent, and with it goes what the app knows last (`last…`, `said`): that stands for a ride that is over, a trip nobody knows any more, and one with
+only the timetable left where a delay was known. Such a trip is not in the answer, and the others get their news all the same. Without a connection
 the last `said` stands, and "Leave in" runs on, as it is `leave` less the phone's clock.
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should

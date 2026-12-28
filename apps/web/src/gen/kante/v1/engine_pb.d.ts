@@ -1057,14 +1057,14 @@ export declare const RefreshRequestSchema: GenMessage<RefreshRequest>;
  */
 export declare type HeldJourney = Message<"kante.v1.HeldJourney"> & {
   /**
-   * As they came with the journey; those of a ride one takes instead for that ride.
+   * As they came with the journey. Of a vehicle one takes in place of the one planned: its trip and stops, but dep and arr are still those planned.
    *
    * @generated from field: repeated kante.v1.HeldLeg legs = 1;
    */
   legs: HeldLeg[];
 
   /**
-   * As it came with the journey: the stays asked for are in it.
+   * Always: the last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
    *
    * @generated from field: kante.v1.JourneySaid said = 2;
    */
@@ -1132,7 +1132,7 @@ export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
   toSeq: number;
 
   /**
-   * from.dep and to.arr as they came with the journey: the walks before and after move with them.
+   * from.dep and to.arr as they came with the journey, always: the walks before and after move by how far these have moved.
    *
    * @generated from field: optional uint32 dep = 5;
    */
@@ -1144,6 +1144,8 @@ export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
   arr?: number | undefined;
 
   /**
+   * As they came with the journey too. onboard: it was planned from on board (PlanRequest.onboard), not that the phone has noticed it now.
+   *
    * @generated from field: bool stay_on_board = 7;
    */
   stayOnBoard: boolean;
@@ -1152,6 +1154,23 @@ export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
    * @generated from field: bool onboard = 8;
    */
   onboard: boolean;
+
+  /**
+   * Once the trip has been asked for again: from.dep and to.arr as known last, and when that was. A ride that was over then is not asked for again.
+   *
+   * @generated from field: optional uint32 last_dep = 9;
+   */
+  lastDep?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 last_arr = 10;
+   */
+  lastArr?: number | undefined;
+
+  /**
+   * @generated from field: optional uint32 last_at = 11;
+   */
+  lastAt?: number | undefined;
 };
 
 /**
@@ -1203,21 +1222,22 @@ export declare const HeldWalkSchema: GenMessage<HeldWalk>;
  */
 export declare type RefreshResponse = Message<"kante.v1.RefreshResponse"> & {
   /**
-   * Without those that are unknown (by now).
+   * Those there is news of. Not in it: a ride that is over, a trip that is unknown by now, and one with only the timetable left where a delay was known.
+   * For these what is known last stands, on the screen and in said.
    *
    * @generated from field: repeated kante.v1.Trip trips = 1;
    */
   trips: Trip[];
 
   /**
-   * One for each journey asked for, in their order. With leave 0 and nothing in it: a trip of the journey is unknown.
+   * One for each journey asked for, in their order. With leave 0 and nothing in it: not a journey, or asked for without said (one from an older server).
    *
    * @generated from field: repeated kante.v1.JourneySaid said = 2;
    */
   said: JourneySaid[];
 
   /**
-   * false: this is the timetable alone. A delay known from before says more.
+   * false: there is no live data at all at the moment.
    *
    * @generated from field: bool realtime = 3;
    */
@@ -2840,6 +2860,13 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
    * @generated from field: kante.v1.SaidChange first = 8;
    */
   first?: SaidChange | undefined;
+
+  /**
+   * How long one asked to stay where the walk at the end begins, at a place on the way.
+   *
+   * @generated from field: uint32 stay_s = 9;
+   */
+  stayS: number;
 };
 
 /**

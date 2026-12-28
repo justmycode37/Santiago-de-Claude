@@ -580,10 +580,13 @@ class HeldLeg(_message.Message):
     def __init__(self, ride: _Optional[_Union[HeldRide, _Mapping]] = ..., walk: _Optional[_Union[HeldWalk, _Mapping]] = ...) -> None: ...
 
 class HeldRide(_message.Message):
-    __slots__ = ["arr", "dep", "from_seq", "onboard", "service_date", "stay_on_board", "to_seq", "trip_id"]
+    __slots__ = ["arr", "dep", "from_seq", "last_arr", "last_at", "last_dep", "onboard", "service_date", "stay_on_board", "to_seq", "trip_id"]
     ARR_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
     FROM_SEQ_FIELD_NUMBER: _ClassVar[int]
+    LAST_ARR_FIELD_NUMBER: _ClassVar[int]
+    LAST_AT_FIELD_NUMBER: _ClassVar[int]
+    LAST_DEP_FIELD_NUMBER: _ClassVar[int]
     ONBOARD_FIELD_NUMBER: _ClassVar[int]
     SERVICE_DATE_FIELD_NUMBER: _ClassVar[int]
     STAY_ON_BOARD_FIELD_NUMBER: _ClassVar[int]
@@ -592,12 +595,15 @@ class HeldRide(_message.Message):
     arr: int
     dep: int
     from_seq: int
+    last_arr: int
+    last_at: int
+    last_dep: int
     onboard: bool
     service_date: str
     stay_on_board: bool
     to_seq: int
     trip_id: str
-    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., stay_on_board: bool = ..., onboard: bool = ...) -> None: ...
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., from_seq: _Optional[int] = ..., to_seq: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., stay_on_board: bool = ..., onboard: bool = ..., last_dep: _Optional[int] = ..., last_arr: _Optional[int] = ..., last_at: _Optional[int] = ...) -> None: ...
 
 class HeldWalk(_message.Message):
     __slots__ = ["dep", "distance_m", "door", "duration_s", "kind"]
@@ -734,7 +740,7 @@ class JourneyAlert(_message.Message):
     def __init__(self, severity: _Optional[_Union[AlertSeverity, str]] = ..., kind: _Optional[_Union[AlertKind, str]] = ..., leg: _Optional[int] = ..., text: _Optional[str] = ...) -> None: ...
 
 class JourneySaid(_message.Message):
-    __slots__ = ["arrive", "be_there", "changes", "first", "free_at", "late_min", "leave", "rides"]
+    __slots__ = ["arrive", "be_there", "changes", "first", "free_at", "late_min", "leave", "rides", "stay_s"]
     ARRIVE_FIELD_NUMBER: _ClassVar[int]
     BE_THERE_FIELD_NUMBER: _ClassVar[int]
     CHANGES_FIELD_NUMBER: _ClassVar[int]
@@ -743,6 +749,7 @@ class JourneySaid(_message.Message):
     LATE_MIN_FIELD_NUMBER: _ClassVar[int]
     LEAVE_FIELD_NUMBER: _ClassVar[int]
     RIDES_FIELD_NUMBER: _ClassVar[int]
+    STAY_S_FIELD_NUMBER: _ClassVar[int]
     arrive: int
     be_there: int
     changes: _containers.RepeatedCompositeFieldContainer[SaidChange]
@@ -751,7 +758,8 @@ class JourneySaid(_message.Message):
     late_min: int
     leave: int
     rides: _containers.RepeatedCompositeFieldContainer[SaidRide]
-    def __init__(self, leave: _Optional[int] = ..., be_there: _Optional[int] = ..., arrive: _Optional[int] = ..., free_at: _Optional[int] = ..., late_min: _Optional[int] = ..., rides: _Optional[_Iterable[_Union[SaidRide, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[SaidChange, _Mapping]]] = ..., first: _Optional[_Union[SaidChange, _Mapping]] = ...) -> None: ...
+    stay_s: int
+    def __init__(self, leave: _Optional[int] = ..., be_there: _Optional[int] = ..., arrive: _Optional[int] = ..., free_at: _Optional[int] = ..., late_min: _Optional[int] = ..., rides: _Optional[_Iterable[_Union[SaidRide, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[SaidChange, _Mapping]]] = ..., first: _Optional[_Union[SaidChange, _Mapping]] = ..., stay_s: _Optional[int] = ...) -> None: ...
 
 class Leg(_message.Message):
     __slots__ = ["ride", "walk"]

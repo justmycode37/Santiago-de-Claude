@@ -487,23 +487,40 @@ pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
 
 pub fn refresh(
     _: &App,
-    r: pb::RefreshRequest,
+    mut r: pb::RefreshRequest,
 ) -> Result<impl FnOnce(&App) -> pb::RefreshResponse + Send + 'static, Status> {
     let t = at_opt(r.t)?;
     if r.journeys.iter().map(|j| j.legs.len().max(1)).sum::<usize>() > MAX_HELD_LEGS {
         return Err(Status::invalid_argument(format!("at most {MAX_HELD_LEGS} legs at once")));
     }
+    // (the same trip is found again however its day is written)
+    for l in r.journeys.iter_mut().flat_map(|j| &mut j.legs) {
+        if let Some(pb::held_leg::Kind::Ride(h)) = &mut l.kind {
+            h.service_date = time::parse_date(&h.service_date).map_or_else(String::new, time::fmt_date);
+        }
+    }
     Ok(move |app: &App| {
-        // (all by one state of the live data)
-        let live = app.live_view();
+        // (all by one state of the live data, at one moment)
+        let (live, t) = (app.live_view(), t.or_else(|| Some(Moment::now())));
         let mut trips: Vec<pb::Trip> = Vec::new();
         for l in r.journeys.iter().flat_map(|j| &j.legs) {
             let Some(pb::held_leg::Kind::Ride(h)) = &l.kind else { continue };
-            if !trips.iter().any(|t| t.trip_id == h.trip_id && t.service_date == h.service_date) {
+            if !said::is_over(h) && !trips.iter().any(|t| t.trip_id == h.trip_id && t.service_date == h.service_date) {
                 trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
             }
         }
         let said = r.journeys.iter().map(|j| said::held(j, &trips).unwrap_or_default()).collect();
+        let news: Vec<(&str, &str)> = r
+            .journeys
+            .iter()
+            .flat_map(|j| j.legs.iter().enumerate().map(move |(i, l)| (j, i, l)))
+            .filter_map(|(j, i, l)| match &l.kind {
+                Some(pb::held_leg::Kind::Ride(h)) => said::news(j, i, h, &trips).map(|_| h),
+                _ => None,
+            })
+            .map(|h| (h.trip_id.as_str(), h.service_date.as_str()))
+            .collect();
+        trips.retain(|t| news.contains(&(t.trip_id.as_str(), t.service_date.as_str())));
         pb::RefreshResponse { trips, said, realtime: live.is_some() }
     })
 }
