@@ -1435,6 +1435,13 @@ export declare type Vehicle = Message<"kante.v1.Vehicle"> & {
    * @generated from field: kante.v1.HopWay behind = 20;
    */
   behind?: HopWay | undefined;
+
+  /**
+   * The forecast, where dep is later than that because a train leaves some time after its timetabled one.
+   *
+   * @generated from field: optional uint32 forecast_dep = 21;
+   */
+  forecastDep?: number | undefined;
 };
 
 /**
@@ -1471,6 +1478,13 @@ export declare type Onward = Message<"kante.v1.Onward"> & {
    * @generated from field: kante.v1.HopWay way = 5;
    */
   way?: HopWay | undefined;
+
+  /**
+   * As in Vehicle.
+   *
+   * @generated from field: optional uint32 forecast_dep = 6;
+   */
+  forecastDep?: number | undefined;
 };
 
 /**

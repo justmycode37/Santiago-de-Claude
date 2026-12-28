@@ -119,7 +119,9 @@ nonisolated final class VehicleLayout {
     private var waits: [String: Wait] = [:]
     /// Metres to the right each is to give way to those that come towards it.
     private var asides: [String: Double] = [:]
-    private var cuts: [String: Cut] = [:]
+    private(set) var cuts: [String: Cut] = [:]
+    /// Since when one goes away from behind another one to where its times have it.
+    private var passing: [String: Double] = [:]
     /// How far back those start that have just come into view.
     private var fresh: [String: Double] = [:]
     /// Whether a bus in view is going over to its deck or back, which a standing one does as well: frame by frame.
@@ -130,7 +132,9 @@ nonisolated final class VehicleLayout {
 
     private static let roomM = 3.0, moveUp = 6.0, glideUpS = 3.0, lookM = 400.0, brake = 1.2, accel = 1.2
     /// How often is looked who is in whose way (s), and how fast one gives way to the side (m/s).
-    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0
+    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0, levelM = 3.5, crossM = 120.0
+    /// One that would wait further behind its times than so many metres does not: what stands in its way is not really there. It fades out and in again where its times have it.
+    private static let mostBack = 500.0
     /// Seconds in which a bus goes over to its deck when the map is tilted, and back when it is laid flat.
     private static let pullS = 0.5
 
@@ -141,6 +145,7 @@ nonisolated final class VehicleLayout {
         stepped = stepped.filter { keys.contains($0.key) }
         held = held.filter { keys.contains($0.key) }
         laid = laid.filter { keys.contains($0.key) }
+        passing = passing.filter { keys.contains($0.key) }
         order = order.filter { pair, _ in pair.split(separator: "\n").allSatisfy { keys.contains(String($0)) } }
     }
 
@@ -211,19 +216,26 @@ nonisolated final class VehicleLayout {
         // (a map at rest is drawn four times a second: the first step is no longer than those that follow)
         let ease = (isEasing ? dt : min(dt, 0.05)) / Self.pullS
         isEasing = false
-        return items.compactMap { P in
+        return items.compactMap { item in
+            var P = item
             let id = P.v.id
             var back = fresh[id] ?? 0, u = P.s.speed
             if let h = was[id] {
                 let (r, ahead) = waits[id].map { ($0.room, $0.speed) } ?? (.infinity, 0)
                 let gone = max(0, u * dt + h.inset - P.inset), v = dt > 0 ? gone / dt : u
+                // (one that waits for none and lies where its times have it goes along with them, also as they make good what it was behind: that is quicker than one sets off that was held up)
+                let accel = waits[id] == nil && h.back < 1 ? VehicleMotion.accelMax : Self.accel
                 let free = !r.isFinite ? Double.infinity : r < 0 ? 0 : ahead + (2 * Self.brake * 0.8 * max(0, r - 0.5)).squareRoot()
-                u = max(0, h.speed + min(max(min(v + min(Self.moveUp, h.back / Self.glideUpS), free) - h.speed, -Self.brake * 2 * dt), Self.accel * dt))
+                u = max(0, h.speed + min(max(min(v + min(Self.moveUp, h.back / Self.glideUpS), free) - h.speed, -Self.brake * 2 * dt), accel * dt))
                 let left = h.back + gone - u * dt
                 back = max(0, left)
                 if left <= 0 { u = v }
                 waits[id]?.room += (ahead - u) * dt
             }
+            if back > Self.mostBack, passing[id] == nil, P.s.change == nil { passing[id] = clock }
+            if let since = passing[id], clock - since >= VehicleMotion.changeS / 2 { (back, u) = (0, P.s.speed) }
+            P.s = passes(id, P.s, clock)
+            if P.s.change == nil { passing[id] = nil }
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
             var now = Held(back: back, speed: u, inset: P.inset, aside: aside, len: P.len)
             if P.v.make.road || P.v.make.hangs {
@@ -252,6 +264,14 @@ nonisolated final class VehicleLayout {
         }
     }
 
+    /// One that goes away from behind another one, as much of it as is seen then.
+    private func passes(_ id: String, _ s: VehicleMotion.Shown, _ now: Double) -> VehicleMotion.Shown {
+        guard s.change == nil, let since = passing[id], now - since < VehicleMotion.changeS else { return s }
+        var s = s
+        s.change = max(0, now - since)
+        return s
+    }
+
     /// Whether one still lies as it was laid.
     private func lies(_ l: Laid, _ P: Item, _ now: Held, slack: Double) -> Bool {
         // (first what tells most of them apart, and costs nothing)
@@ -265,7 +285,7 @@ nonisolated final class VehicleLayout {
 
     /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
     func again(_ p: Placed, decks: Decks? = nil) -> Placed {
-        guard let s = shown[p.vehicle.id] else { return p }
+        guard let s = shown[p.vehicle.id].map({ passes(p.vehicle.id, $0, time(p.vehicle.id)) }) else { return p }
         let lie = bodies.lie(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0)
         goesOn(p.vehicle, lie, decks)
         return lay(p.vehicle, s, on: lie, speed: p.speed, time(p.vehicle.id))
@@ -351,10 +371,16 @@ nonisolated final class VehicleLayout {
 
     /// Who waits for whom: metres from its front to where the other lies in its way, that one's speed, and since when that holds.
     /// Metres not shown at its ends, and when that was last needed.
-    private struct Cut { var rear: Double; var front: Double; var at: Double }
+    struct Cut { var rear: Double; var front: Double; var at: Double; var by = "" }
     private struct Wait { var room: Double; var speed: Double; var front: String }
 
     private static func kind(_ v: MapVehicle) -> Int { v.make.road ? 1 : v.hop.mode == .rail ? 2 : v.hop.mode == .tram ? 3 : 4 + v.hop.mode.rawValue }
+
+    /// When a train leaves the stop it is at or near; nil: that is not known.
+    private static func leaves(_ P: Item) -> Double? {
+        let h = P.s.hop
+        return h.standing ? h.onward?.dep ?? h.dep : P.s.f < 0.5 ? h.dep : h.onward?.dep
+    }
 
     /// The two cars of a funicular beside each other in their loop: the survey has some loops narrower than two cars are, so each goes over to its own side, the right one, by half of what is missing:
     /// never further than one sees, and softly, as it looks a little ahead and back.
@@ -395,6 +421,9 @@ nonisolated final class VehicleLayout {
     /// Looks at the vehicles near each other, along the ways they really take: round curves, over switches and crossings. Of two
     /// in the same place the later one waits; two that come towards each other on one line each keep to their left (rails) or
     /// right (roads).
+    /// Whether one goes over the other's track from one side to the other, as over points, and does not lie along it: a short piece, on which the other one is first to its one side and then to its other.
+    private static func crosses(_ c: VehicleTrack.Contact) -> Bool { c.to - c.from < crossM && c.right.upperBound - c.right.lowerBound > 2 }
+
     private func meet(_ items: [Item]) {
         waits = [:]
         asides = [:]
@@ -418,7 +447,7 @@ nonisolated final class VehicleLayout {
             if w.room < waits[r.v.id]?.room ?? .infinity { waits[r.v.id] = w }
         }
         /// What of a long train lies in another is not shown: how many coaches it has is not known anyway.
-        func shorten(_ A: Item, _ a: VehicleTrack.Contact?, _ B: Item?, _ b: VehicleTrack.Contact?) {
+        func shorten(_ A: Item, _ a: VehicleTrack.Contact?, _ B: Item?, _ b: VehicleTrack.Contact?, by: String) {
             var best: (id: String, cut: Cut, share: Double)?
             for case let (P?, c?) in [(Optional(A), a), (B, b)] where P.v.hop.mode == .rail && held[P.v.id] != nil && c.from < P.len - 1 {
                 let front = P.len - c.from, rear = min(c.to, P.len), least = min(front, rear), share = least / P.len
@@ -426,12 +455,14 @@ nonisolated final class VehicleLayout {
             }
             guard let best else { return }
             let was = cuts[best.id]
-            cuts[best.id] = Cut(rear: max(best.cut.rear, was?.rear ?? 0), front: max(best.cut.front, was?.front ?? 0), at: metAt)
+            cuts[best.id] = Cut(rear: max(best.cut.rear, was?.rear ?? 0), front: max(best.cut.front, was?.front ?? 0), at: metAt, by: by)
         }
         for (i, j) in VehicleTrack.close(tracks.map { ($0.kind, $0.track) }) {
             guard let m = tracks[i].track.meeting(tracks[j].track), let c = m.a ?? m.b else { continue }
-            // (one under the ground and one above it do not meet)
-            if tracks[i].kind > 1, let tunnels {
+            // (one under the ground and one above it do not meet, nor two at other heights there)
+            if tracks[i].kind > 1, let x = tracks[i].ride?.sea(at: tracks[i].rear + (m.a?.from ?? m.b?.there ?? 0)), let y = tracks[j].ride?.sea(at: tracks[j].rear + (m.a?.there ?? m.b?.from ?? 0)) {
+                if abs(x - y) > Self.levelM { continue }
+            } else if tracks[i].kind > 1, let tunnels {
                 func isUnder(_ n: Int, _ s: Double) -> Bool {
                     let (t, P) = (tracks[n].track, items[tracks[n].n])
                     func place(_ s: Double) -> CLLocationCoordinate2D { let p = t.at(s); return .init(latitude: zero.latitude + p.y / ky, longitude: zero.longitude + p.x / kx) }
@@ -446,12 +477,26 @@ nonisolated final class VehicleLayout {
             let side = m.a != nil || c.turn < 0 ? c.right : -c.right.upperBound ... -c.right.lowerBound
             let toRight = apart + side.upperBound, toLeft = apart - side.lowerBound
             let goesRight = abs(toRight - toLeft) < 0.8 ? A.v.make.road : toRight < toLeft, by = (goesRight ? toRight : -toLeft) / 2
+            // Two trains whose ways cross where they come towards each other, in front of a station: the one that is there first goes, the other one waits before that place, as at a signal. (Where they do
+            // not part again none of them could go on.) On the open line both directions are often drawn on one line, or it has a single track: there none waits.
+            if c.deep, c.turn < -0.85, tracks[i].kind == 2, [m.a, m.b].allSatisfy({ $0.map(Self.crosses) ?? true }) {
+                let key = a < b ? "\(a)\n\(b)" : "\(b)\n\(a)", x = m.a.map { $0.from - A.len }, y = m.b.map { $0.from - B.len }
+                var front: String?
+                if m.ahead, let p = m.a, let q = m.b, let x, let y {
+                    if p.to < tracks[i].track.reach - 1, q.to < tracks[j].track.reach - 1 { front = order[key] ?? (x / max(A.s.speed, 1) <= y / max(B.s.speed, 1) ? a : b) }
+                } else if let x, y == nil, x > 0 { front = b } else if let y, x == nil, y > 0 { front = a }
+                if let front {
+                    kept[key] = front
+                    if front == b, let x { wait(A, for: B, x, c.turn) } else if front == a, let y { wait(B, for: A, y, c.turn) }
+                    continue
+                }
+            }
             if !c.deep || c.turn < -0.85 {
                 if abs(by) <= Self.asideM {
                     if abs(by) > abs(asides[a] ?? 0) { asides[a] = by }
                     if abs(by) > abs(asides[b] ?? 0) { asides[b] = c.turn < 0 ? by : -by }
                 } else if !m.ahead {
-                    shorten(A, m.a, B, m.b)
+                    shorten(A, m.a, B, m.b, by: a + " " + b)
                 }
                 continue
             }
@@ -465,10 +510,12 @@ nonisolated final class VehicleLayout {
                 else if m.ahead { front = x / max(A.s.speed, 1) <= y / max(B.s.speed, 1) ? a : b }
                 else { front = x >= y ? b : a } // (the one that is the shorter way out of it goes back)
                 if !m.ahead, abs(x - y) > (A.len + B.len) / 4 { front = x >= y ? b : a }
+                // (two trains at one platform, one after the other: the one that leaves first is in front, however long the other is)
+                else if !m.ahead, c.turn > 0.5, A.v.make.rail, let p = Self.leaves(A), let q = Self.leaves(B), abs(p - q) > 5 { front = p < q ? a : b }
             default: continue
             }
             kept[key] = front
-            if front == b { if let x { wait(A, for: B, x, c.turn); shorten(A, m.a, nil, nil) } } else if let y { wait(B, for: A, y, c.turn); shorten(B, m.b, nil, nil) }
+            if front == b { if let x { wait(A, for: B, x, c.turn); shorten(A, m.a, nil, nil, by: b) } } else if let y { wait(B, for: A, y, c.turn); shorten(B, m.b, nil, nil, by: a) }
         }
         order = kept
         // three that wait for each other in a ring: one of them goes

@@ -7,6 +7,8 @@ import simd
 nonisolated struct RideTrack: Sendable {
     /// Every `WayHeights.step` metres: the place, where it goes there, and the survey's height; not a number where no track is known.
     let places: [CLLocationCoordinate2D], toward: [SIMD2<Double>], sea: [Double], kinds: [RailTracks.Kind]
+    /// The survey's point it lies after (`RailTracks.Spot`); −1: on no track.
+    let points: [Int32]
     let mode: Kante_V1_Mode
     /// Metres.
     let length: Double
@@ -17,9 +19,9 @@ nonisolated struct RideTrack: Sendable {
         self.init(path.line, mode, tracks, tunnels)
     }
 
-    init?(_ line: LiveLine, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil) {
+    init?(_ line: LiveLine, _ mode: Kante_V1_Mode, _ tracks: RailTracks?, _ tunnels: RailTunnels? = nil, step: Double = WayHeights.step) {
         guard line.points.count > 1, line.lengthKm > 0, line.lengthKm < 400 else { return nil }
-        let step = WayHeights.step, length = line.lengthKm * 1000, n = Int((length / step).rounded(.up)) + 1
+        let length = line.lengthKm * 1000, n = Int((length / step).rounded(.up)) + 1
         var k = 1, places: [CLLocationCoordinate2D] = [], toward: [SIMD2<Double>] = []
         for i in 0..<n {
             let km = min(length, Double(i) * step) / 1000
@@ -30,8 +32,8 @@ nonisolated struct RideTrack: Sendable {
         // (from the place before to the one after: a corner of the drawn line has no direction of its own)
         for i in 0..<n { let d = LiveGeo.xy(places[min(n - 1, i + 1)], from: places[max(0, i - 1)]); toward.append(SIMD2(d.x, d.y)) }
         (self.places, self.toward, self.mode, self.length) = (places, toward, mode, length)
-        guard let tracks, Self.runsOnRails(mode) else { (sea, kinds) = ([Double](repeating: .nan, count: n), [RailTracks.Kind](repeating: [], count: n)); return }
-        (sea, kinds) = Self.match(places, toward, mode, tracks, tunnels)
+        guard let tracks, Self.runsOnRails(mode) else { (sea, kinds, points) = ([Double](repeating: .nan, count: n), [RailTracks.Kind](repeating: [], count: n), [Int32](repeating: -1, count: n)); return }
+        (sea, kinds, points) = Self.match(places, toward, mode, tracks, tunnels, step)
     }
 
     /// How far beside its way a track may lie, metres: in a long tunnel two maps may be tens of metres apart.
@@ -40,7 +42,7 @@ nonisolated struct RideTrack: Sendable {
     private static let none = 14.0, change = 1.0, climb = 30.0
 
     /// The tracks it is on, all of the way at once: the nearest ones that make one line. A train that goes under others is not on theirs, though they lie nearer for some metres.
-    private static func match(_ places: [CLLocationCoordinate2D], _ toward: [SIMD2<Double>], _ mode: Kante_V1_Mode, _ tracks: RailTracks, _ tunnels: RailTunnels?) -> ([Double], [RailTracks.Kind]) {
+    private static func match(_ places: [CLLocationCoordinate2D], _ toward: [SIMD2<Double>], _ mode: Kante_V1_Mode, _ tracks: RailTracks, _ tunnels: RailTunnels?, _ step: Double) -> ([Double], [RailTracks.Kind], [Int32]) {
         struct State {
             var spot: RailTracks.Spot?, cost: Double, from: Int32
             /// The height it was last at, and at which place: to be on no track for a while is no way down to another one.
@@ -60,7 +62,7 @@ nonisolated struct RideTrack: Sendable {
                     if let s, let last = states[j].last {
                         // (what is steeper than any railway is a step)
                         let steep = s.kind.contains(.funicular) ? 1.2 : s.kind.contains(.rack) ? 0.6 : 0.15
-                        c += climb * max(0, abs(s.sea - last.sea) - steep * WayHeights.step * Double(i - last.at))
+                        c += climb * max(0, abs(s.sea - last.sea) - steep * step * Double(i - last.at))
                     }
                     if let was = states[j].spot, let s { c += was.line == s.line ? 0 : change } else if (states[j].spot == nil) != (s == nil) { c += 2 }
                     if c < best { (best, back) = (c, Int32(j)) }
@@ -75,11 +77,11 @@ nonisolated struct RideTrack: Sendable {
             add(nil, none)
             ranges.append(first..<states.count)
         }
-        var sea = [Double](repeating: .nan, count: places.count), kinds = [RailTracks.Kind](repeating: [], count: places.count)
-        guard let end = ranges.last?.min(by: { states[$0].cost < states[$1].cost }) else { return (sea, kinds) }
+        var sea = [Double](repeating: .nan, count: places.count), kinds = [RailTracks.Kind](repeating: [], count: places.count), points = [Int32](repeating: -1, count: places.count)
+        guard let end = ranges.last?.min(by: { states[$0].cost < states[$1].cost }) else { return (sea, kinds, points) }
         var at = end
         for i in places.indices.reversed() {
-            if let s = states[at].spot { (sea[i], kinds[i]) = (s.sea, s.kind) }
+            if let s = states[at].spot { (sea[i], kinds[i], points[i]) = (s.sea, s.kind, s.point) }
             at = Int(states[at].from)
         }
         // Where a funicular's way goes on beyond the end of the survey, the nearest place of the track is that end: no height of its own.
@@ -106,7 +108,7 @@ nonisolated struct RideTrack: Sendable {
             }
             i = j
         }
-        return (sea, kinds)
+        return (sea, kinds, points)
     }
 }
 
