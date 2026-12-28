@@ -194,7 +194,7 @@ internal class EngineSides(
                             return event.here.answer
                         }
                         isAtWork = false
-                        if (event.here is Here.NoLive) isSpare = true
+                        if (event.here is Here.NoLive) isSpare = !isLiveOnly
                         if (event.here is Here.Servers) isOnlyServers = true
                         if (!isAsked) askServer()
                     }
