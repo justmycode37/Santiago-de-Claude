@@ -80,7 +80,7 @@ enum ReplayApp {
     private static func level(_ p: StationProgress, _ model: Station3D.Model) -> Double? {
         p.floor.map(model.levels.number)
     }
-    /// The vehicle's own tracker knows whether it goes with them (`TrackingStore.rides`).
+    /// The vehicle's own tracker knows whether it goes with them (`TripFollower.hear`).
     static func rides(_ f: inout TripFollower, _ tracker: OwnTracker, now: Double) {
         f.hear(tracker, now: now)
     }
