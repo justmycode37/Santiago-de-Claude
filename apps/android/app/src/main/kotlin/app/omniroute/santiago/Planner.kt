@@ -15,6 +15,7 @@ import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
+import app.omniroute.santiago.journeys.FlexiblePlanningUnavailable
 import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.closeJoinPreview
@@ -279,6 +280,11 @@ constructor(
     var destination by mutableStateOf<Place?>(null)
     var onboard by mutableStateOf<OnboardRef?>(null)
     var onLine by mutableStateOf("")
+    var windowS by mutableStateOf(0)
+    private var tripPreferences by mutableStateOf<Preferences?>(null)
+    val routePreferences: Preferences
+        get() = tripPreferences?.let { settings.prefs.withPriorities(it) } ?: settings.prefs
+
     var time by mutableStateOf<Int?>(null)
     var arriveBy by mutableStateOf(false)
     var plan by mutableStateOf<PlanResponse?>(null)
@@ -665,6 +671,17 @@ constructor(
         time = state.time.takeIf { state.hasTime() }
         arriveBy = time != null && state.arriveBy
         lastRequest = state.request.takeIf { state.hasRequest() }
+        val choice = state.request.choose
+        windowS = choice.windowS
+        tripPreferences =
+            if (choice.strictWalk)
+                settings.prefs.copy(
+                    lessWalking = choice.lessWalking,
+                    avoidHills = choice.flatter,
+                    fewerChanges = choice.fewerChanges,
+                    lessOutside = choice.lessOutside,
+                )
+            else null
         val vias = lastRequest?.viaList.orEmpty()
         val end = destination ?: state.plannedTo.takeIf { state.hasPlannedTo() }
         sharedVias = end?.let { it to vias }
@@ -887,10 +904,11 @@ constructor(
         route()
     }
 
-    fun applyTravelPreferences(next: Preferences) {
-        val replan =
-            destination != null && !editingGuidance && (next.options() to next.lessOutside) != routingPreferences()
-        settings.update(next)
+    fun applyTravelPreferences(next: Preferences, save: Boolean = true) {
+        val replan = next != routePreferences && destination != null && !editingGuidance
+        val defaults = if (save) next else next.withPriorities(settings.prefs)
+        tripPreferences = next.takeIf { it != defaults }
+        if (defaults != settings.prefs) settings.update(defaults)
         if (replan) {
             clearForPlan(destination)
             route()
@@ -1125,6 +1143,8 @@ constructor(
         origin = null
         onboard = null
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         if (shouldRestore) restoreRouteReturnViewport()
     }
@@ -1597,6 +1617,8 @@ constructor(
             origin = saved.origin
             onboard = null
             time = null
+            windowS = 0
+            tripPreferences = null
             arriveBy = false
         }
         choose(place, search?.start == true, search?.role, localOnly = true)
@@ -1759,6 +1781,8 @@ constructor(
         onLine = label
         origin = null
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         if (destination != null) route() else search(false)
     }
@@ -1797,6 +1821,8 @@ constructor(
         destination = request.to.endpoint(state.to)
         tripEnds = TripEnds(origin, destination, false)
         time = null
+        windowS = 0
+        tripPreferences = null
         arriveBy = false
         route(custom = request.options.takeIf { request.hasOptions() })
     }
@@ -1846,7 +1872,8 @@ constructor(
         tappedTime = TappedTime(seconds, arrive, guidance)
     }
 
-    fun updateTime(seconds: Int?, arrive: Boolean) {
+    fun updateTime(seconds: Int?, arrive: Boolean, span: Int = 0) {
+        windowS = if (seconds == null) 0 else span
         if (panel == Panel.Time)
             tappedTime?.guidance?.let { query ->
                 origin = query.from
@@ -1898,7 +1925,8 @@ constructor(
             return
         }
         val cacheOnly = ride != null || !publicEnds
-        val options = custom ?: settings.prefs.options()
+        val prefs = routePreferences
+        val options = custom ?: prefs.options()
         val request =
             PlanRequest.newBuilder()
                 .apply {
@@ -1912,6 +1940,17 @@ constructor(
                     setOptions(options)
                     if (ride == null) addAllVia(viasTo(to))
                     this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
+                    if (ride == null && shared == null) {
+                        setChoose(
+                            kante.v1.Choose.newBuilder()
+                                .setWindowS(if (this@Planner.time == null) 0 else this@Planner.windowS)
+                                .setLessWalking(prefs.lessWalking)
+                                .setLessOutside(prefs.lessOutside)
+                                .setFlatter(prefs.avoidHills)
+                                .setFewerChanges(prefs.fewerChanges)
+                                .setStrictWalk(true),
+                        )
+                    }
                 }
                 .build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.
@@ -1943,7 +1982,6 @@ constructor(
                 local.closedReason.value == LocalEngine.ClosedReason.None
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
         planJob = viewModelScope.launch {
-            val prefs = settings.prefs
             try {
                 var openWaits = 0
                 var footpathRetries = 0
@@ -1997,7 +2035,10 @@ constructor(
                 val pick = chosen ?: preferredJourney(result, arriveBy)
                 active = pick
                 if (pick == null) {
-                    planError = "No connections found"
+                    planError =
+                        if (windowS > 0)
+                            "No journeys in this range. Try a wider time range or change your walking limit."
+                        else "No connections found"
                     refreshCoverage()
                 } else {
                     moveRouteFit()
@@ -2033,7 +2074,7 @@ constructor(
                     client.planJourneys(
                         request.toBuilder().setPage(cursor).build(),
                         cacheOnly = cacheOnly,
-                        lessOutside = settings.prefs.lessOutside,
+                        lessOutside = routePreferences.lessOutside,
                         shown = current.choice,
                         context = getApplication(),
                     )
@@ -2163,7 +2204,7 @@ constructor(
         if (rows.realtime || !isGuessed || !rows.choice.hasWanted() || rows.choice.wanted != old.id) return false
         val result =
             try {
-                client.planJourneys(request, settings.prefs.lessOutside, ridesOf(old), context = getApplication())
+                client.planJourneys(request, routePreferences.lessOutside, ridesOf(old), context = getApplication())
             } catch (_: IOException) {
                 return false
             }
@@ -2293,6 +2334,8 @@ constructor(
         sharedVias = trip.to to trip.vias
         tripEnds = if (library.findTrip(trip) != null) TripEnds(origin, destination, false) else null
         onboard = null
+        windowS = 0
+        tripPreferences = null
         time = trip.at
         arriveBy = trip.arriveBy
         route(trip)
@@ -2494,6 +2537,7 @@ internal fun LocalEngine.ClosedReason.readable(): String? =
     }
 
 internal fun IOException.readable(): String {
+    if (this is FlexiblePlanningUnavailable) return "This engine does not support flexible journeys yet."
     val kante = this as? KanteException
     kante?.closedReason?.readable()?.let {
         return it

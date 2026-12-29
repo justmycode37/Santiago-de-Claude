@@ -5,7 +5,6 @@ import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.transfers.stationTransfers
 import kante.v1.Choice
-import kante.v1.Choose
 import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceRef
@@ -16,6 +15,8 @@ import kante.v1.WalkKind
 import kante.v1.Wanted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal class FlexiblePlanningUnavailable : java.io.IOException()
 
 /**
  * The engine chooses which journeys are shown, in what order and which one first, alike in every app
@@ -34,6 +35,9 @@ suspend fun KanteClient.planJourneys(
         val local = cacheOnly || request.viaList.any { !it.place.id.startsWith("st:") }
         val query = choosing(request.forPlanning(local), lessOutside, wanted, shown)
         val answer = (if (local) cachedPlan(query) else plan(query)).asked(request.viaList)
+        val c = request.choose
+        if ((c.windowS > 0 || c.lessWalking || c.fewerChanges || c.flatter) && !answer.choice.ranked)
+            throw FlexiblePlanningUnavailable()
         context?.let { stationTransfers(it, if (local) null else this@planJourneys) }?.refine(answer, request.options)
             ?: answer
     }
@@ -76,7 +80,7 @@ internal fun choosing(
     wanted: String? = null,
     shown: Choice? = null,
 ): PlanRequest {
-    val choose = Choose.newBuilder().setLessOutside(lessOutside)
+    val choose = request.choose.toBuilder().setLessOutside(lessOutside)
     if (shown != null) choose.setShown(shown)
     if (wanted != null) choose.setWanted(Wanted.newBuilder().setRides(wanted))
     return request.toBuilder().setChoose(choose).build()

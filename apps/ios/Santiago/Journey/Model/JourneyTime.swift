@@ -164,6 +164,9 @@ nonisolated extension SwissTime {
 nonisolated struct JourneyTimeQuery: Codable, Equatable, Sendable {
     var arriveBy = false
     var date: Date?
+    var windowS: UInt32?
+
+    var start: Date? { date?.addingTimeInterval(arriveBy ? -Double(windowS ?? 0) : 0) }
 
     var isNow: Bool { date == nil }
 
@@ -177,6 +180,13 @@ nonisolated struct JourneyTimeQuery: Codable, Equatable, Sendable {
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
         guard let date else { return String(localized: "Leave now") }
+        if let windowS, let start {
+            let end = start.addingTimeInterval(Double(windowS))
+            let day = SwissTime.calendar.isDate(start, inSameDayAs: AppClock.now) ? "" : " " + SwissTime.dayLabel(start)
+            let next = SwissTime.calendar.isDate(start, inSameDayAs: end) ? "" : " +1"
+            let times = SwissTime.clock(start.kanteSeconds) + "–" + SwissTime.clock(end.kanteSeconds) + next + day
+            return (arriveBy ? String(localized: "Arrive") : String(localized: "Leave")) + " " + times
+        }
         let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date, inSentence: true),
             when = day == SwissTime.dayLabel(
                 AppClock.now,

@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// Where you are inside one station (station3d.ts `INDOORNAV`): the filter fed with GPS, the compass, steps, air
@@ -122,14 +123,18 @@ actor IndoorSession {
         changed = true
     }
 
+    /// You say which level you are on; `near`: where you were taken to be until then, which is wrong by the level and not by far else.
+    func here(level: Double, near c: CLLocationCoordinate2D?) {
+        here(level: level, xy: c.map(model.toLocal), within: 50)
+    }
     /// You say where you are.
-    func here(level: Double, xy: Station3D.XY? = nil) {
+    func here(level: Double, xy: Station3D.XY? = nil, within: Double = 15) {
         guard !graph.levels.isEmpty else { return }
         filter.prior(
             li: graph.index(ofLevel: level) ?? graph.floor(of: level),
             x: xy?.x,
             y: xy?.y,
-            r: xy == nil ? 60 : 15
+            r: xy == nil ? 60 : within
         )
         live = true; changed = true; isTold = true; isPlaced = true
     }

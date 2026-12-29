@@ -53,6 +53,8 @@ internal data class Preferences(
     val flatterChanges: Boolean = true,
     val extraChangeMin: Int = 0,
     val maxWalkMin: Int = 20,
+    val lessWalking: Boolean = false,
+    val fewerChanges: Boolean = false,
     val lessOutside: Boolean = false,
     val modes: Set<String> = transportModes.keys,
     val liveVehicles: Boolean = false,
@@ -73,6 +75,16 @@ internal data class Preferences(
 ) {
     val needsStepFree
         get() = stepFree || wheelchair
+
+    // Route priorities can change for one trip. Accessibility and limits always follow Settings.
+    fun withPriorities(other: Preferences) =
+        copy(
+            lessWalking = other.lessWalking,
+            fewerChanges = other.fewerChanges,
+            lessOutside = other.lessOutside,
+            avoidHills = other.avoidHills,
+            ignoreHills = other.ignoreHills,
+        )
 
     // Match apps/web/src/engine-journey.ts. A transfer with a lift, or at a slower
     // walking speed, needs at least a minute in hand in addition to the walk.
@@ -105,6 +117,7 @@ internal data class Preferences(
     fun encode(onTopOf: JSONObject = JSONObject()): JSONObject = onTopOf.apply {
         put("walkKmh", walkKmh).put("stepFree", stepFree).put("wheelchair", wheelchair)
         put("fewerStairs", fewerStairs).put("noEscalators", noEscalators).put("autoSpeed", autoSpeed)
+        put("lessWalking", lessWalking).put("fewerChanges", fewerChanges)
         put("avoidHills", avoidHills).put("ignoreHills", ignoreHills).put("flatterChanges", flatterChanges)
         put("extraChangeMin", extraChangeMin).put("maxWalkMin", maxWalkMin).put("lessOutside", lessOutside)
         put("modes", if (modes == transportModes.keys) JSONObject.NULL else JSONArray(modes))
@@ -135,6 +148,8 @@ internal data class Preferences(
                     flatterChanges = optBoolean("flatterChanges", true),
                     extraChangeMin = changes,
                     maxWalkMin = optInt("maxWalkMin").takeIf { it in 5..60 } ?: 20,
+                    lessWalking = optBoolean("lessWalking"),
+                    fewerChanges = optBoolean("fewerChanges"),
                     lessOutside = optBoolean("lessOutside"),
                     modes =
                         selected

@@ -103,14 +103,14 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
 
 nonisolated extension TripFollower {
     /// The rides from the one they are on, as the notice at their stop needs them.
-    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnRide.isAt`)
+    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnTracker.stands`)
     func getOffs(wanted: Bool, stands: (id: String, seq: Int)? = nil, now: Double) -> [GetOffNow.Look] {
         let t = track, from = t.map { $0.off ? 0 : $0.i } ?? lastSeen?.i ?? 0
         return trip.steps.enumerated().compactMap { i, st in
             guard st.kind == .ride, let n = st.ride, let t1 = st.t1 else { return nil }
             let r = trip.rides[n], on = activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
             let isPast = t?.arrived == true || i < from
-            let isAtStop = on.map { comesIn($0, now: now) } == true ||
+            let isAtStop = on.map { comesIn($0, now: now) || standsThere($0, now: now) } == true ||
                 stands.map { s in s.seq == Int(r.to.seq) && !isPast && r.legs.last
                     .map { "\($0.tripID)|\($0.serviceDate)" == s.id } == true
                 } == true
@@ -119,7 +119,7 @@ nonisolated extension TripFollower {
                 stop: r.to.stopName,
                 line: LiveNews.name(r.line),
                 arrives: max(t1, comesAt(i) ?? t1, on.flatMap { halts($0, now: now) } ?? t1),
-                isAhead: wanted && !isPast && !hasLeftWithout(i) && r.trouble() == nil,
+                isAhead: wanted && !isPast && !hasLeftWithout(i) && trouble(ofRide: n) == nil,
                 wasOn: wanted && isPast && riding.contains(n) && hasGotOffThere(i, now: now),
                 isThere: isAtStop,
                 isFar: !isAtStop && on.map { isFar($0, now: now) } == true
@@ -147,6 +147,14 @@ nonisolated extension TripFollower {
         guard kms.count == r.stops.count, let last = r.lastDepartureIndex, let arr = r.to.live(arrival: true),
               let dep = r.stops[last].live(arrival: false), arr > dep, kms[end] > kms[last] else { return nil }
         return min(60, (kms[end] - kms[last]) * 1000 / (arr - dep))
+    }
+    /// The vehicle's own tracker does not know: a train that stands within its own length of their stop from its time on, for some seconds, is there. (In its last coach they are far behind the stop's point.)
+    private func standsThere(_ t: TrackState, now: Double) -> Bool {
+        guard !isTracked, ride(t.i).mode == .rail, isMeasured(t, now: now), !isFar(t, now: now),
+              let t1 = trip.steps[t.i].t1, now >= t1, let last = recent.last, last.time >= now * 1000 - 5000,
+              (layout.lens[t.i] - ridingPlace(t, now: now).kmIn) * 1000 < 200 else { return false }
+        let stood = recent.reversed().prefix { $0.speed.map { $0 < 0.5 } == true }
+        return stood.last.map { last.time - $0.time >= 8000 } == true
     }
     /// By a fix of this moment the vehicle is about to halt at their stop: some ten seconds from there, braking as they do.
     private func comesIn(_ t: TrackState, now: Double) -> Bool {

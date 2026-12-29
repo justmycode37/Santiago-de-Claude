@@ -16,14 +16,15 @@ import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped, ramp } from './terrain.ts';
 import * as buildings from './buildings.ts';
-import { journey } from './state.ts';
+import { journey, tracking } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { transitView } from './journey-map.ts';
+import { DONE_OPACITY, TUNNEL_OPACITY, W, transitView } from './journey-map.ts';
 import { colorsOnMap, journeyRailParts, lineColor } from './journey-steps.ts';
+import { densifyPortals, runMesh, splitRun } from '../tunnel-ride.ts';
 import { TILTED } from './vehicle-3d.ts';
 import { startBridgeLayer } from './bridge-layer.ts';
-import { clamp, metresPerPixel } from '../geo.ts';
+import { clamp, cumOf, metresPerPixel } from '../geo.ts';
 import { lookIs13 } from '../shell/look.ts';
 
 export type Rgba = [number, number, number, number];
@@ -31,10 +32,15 @@ type Drawable = {
   origin: LngLat;
   base: () => number;
   mesh: LineMesh;
+  depths?: Float32Array;
+  tunnel?: boolean;
   tint?: [kind: number, color: Rgba][];
   dots?: boolean;
 };
-type Held = Drawable & { gpu: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer } | null; matrix: Float32Array };
+type Held = Drawable & {
+  gpu: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; depths?: WebGLBuffer } | null;
+  matrix: Float32Array;
+};
 export const LAYER = 'xray';
 const FLAT = 3,
   FADE_END = 12,
@@ -68,12 +74,14 @@ const lerp = (zoom: number, z0: number, v0: number, z1: number, v1: number) =>
 const LINE_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_near, u_fade, u_px, u_width[${KINDS}], u_soft[${KINDS}]; uniform vec4 u_color[${KINDS}];
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_prev; layout(location = 2) in vec3 a_a;
-layout(location = 3) in vec3 a_b; layout(location = 4) in vec3 a_next; layout(location = 5) in float a_kind; out float v_across, v_core, v_along; out vec4 v_color;
+layout(location = 3) in vec3 a_b; layout(location = 4) in vec3 a_next; layout(location = 5) in float a_kind; layout(location = 6) in vec2 a_deep;
+out float v_across, v_core, v_along, v_deep, v_half, v_total, v_edge; out vec4 v_color;
 vec2 screen(vec4 c) { return c.xy / c.w * u_half; }
 void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0), cp = u_matrix * vec4(a_prev, 1.0), cn = u_matrix * vec4(a_next, 1.0);
+  float da = a_deep.x, db = a_deep.y;
   if (ca.w < u_near && cb.w < u_near) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  if (ca.w < u_near) { ca = mix(ca, cb, (u_near - ca.w) / (cb.w - ca.w)); cp = ca; }
-  if (cb.w < u_near) { cb = mix(cb, ca, (u_near - cb.w) / (ca.w - cb.w)); cn = cb; }
+  if (ca.w < u_near) { float t = (u_near - ca.w) / (cb.w - ca.w); ca = mix(ca, cb, t); da = mix(da, db, t); cp = ca; }
+  if (cb.w < u_near) { float t = (u_near - cb.w) / (ca.w - cb.w); cb = mix(cb, ca, t); db = mix(db, da, t); cn = cb; }
   if (cp.w < u_near) cp = ca; if (cn.w < u_near) cn = cb;
   vec2 sa = screen(ca), sb = screen(cb), along = sb - sa, dir = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0); bool atA = a_corner.x < 0.5;
   vec2 other = atA ? sa - screen(cp) : screen(cn) - sb, tangent = normalize((length(other) > 1e-3 ? normalize(other) : dir) + dir + vec2(1e-6, 0.0));
@@ -81,10 +89,19 @@ void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0
   if (mitre > 2.0) { normal = vec2(-dir.y, dir.x); mitre = 1.0; }
   int k = int(a_kind + 0.5); float half_w = 0.5 * u_width[k] * u_px, total = half_w + u_soft[k] * u_px; vec4 c = atA ? ca : cb;
   gl_Position = vec4(c.xy + (normal * a_corner.y * total * mitre) / u_half * c.w, 0.0, c.w);
-  v_along = a_corner.x * 2.0 - 1.0; v_across = a_corner.y; v_core = half_w / total; v_color = u_color[k]; v_color.a *= u_fade; }`;
+  v_along = a_corner.x * 2.0 - 1.0; v_across = a_corner.y; v_core = half_w / total; v_half = half_w; v_total = total;
+  v_deep = atA ? da : db; v_edge = k == ${KIND.walkCasing} ? 1.0 : 0.0; v_color = u_color[k]; v_color.a *= u_fade; }`;
 const LINE_FS = `#version 300 es
-precision mediump float; uniform float u_round; in float v_across, v_core, v_along; in vec4 v_color; out vec4 fragColor;
-void main() { float d = u_round > 0.5 ? length(vec2(v_across, v_along)) : abs(v_across), a = v_color.a * max(1.0 - smoothstep(v_core - 0.08, v_core + 0.08, d), 0.25 * (1.0 - smoothstep(v_core, 1.0, d)));
+precision mediump float; uniform float u_round, u_tunnel, u_pale; in float v_across, v_core, v_along, v_deep, v_half, v_total, v_edge; in vec4 v_color; out vec4 fragColor;
+void main() { float d = u_round > 0.5 ? length(vec2(v_across, v_along)) : abs(v_across); float a;
+  if (u_tunnel > 0.5) {
+    float dist_px = d * v_total, feather = v_edge > 0.5 ? 0.0 : 0.5;
+    float rim = clamp((v_half + 0.5 - dist_px) / (1.0 + v_deep * v_half * feather), 0.0, 1.0);
+    float tone = v_edge > 0.5 ? (1.0 - v_deep) : mix(1.0, u_pale, v_deep);
+    a = v_color.a * tone * rim;
+  } else {
+    a = v_color.a * max(1.0 - smoothstep(v_core - 0.08, v_core + 0.08, d), 0.25 * (1.0 - smoothstep(v_core, 1.0, d)));
+  }
   fragColor = vec4(v_color.rgb * a, a); }`;
 let gl: WebGL2RenderingContext | null = null,
   lineProg: buildings.Program | null = null,
@@ -94,7 +111,10 @@ const widths = new Float32Array(KINDS),
   softs = new Float32Array(KINDS),
   tinted = new Float32Array(KINDS * 4);
 const free = (d: Held) => (
-  gl && d.gpu && (gl.deleteVertexArray(d.gpu.vao), gl.deleteBuffer(d.gpu.buffer)), void (d.gpu = null)
+  gl &&
+    d.gpu &&
+    (gl.deleteVertexArray(d.gpu.vao), gl.deleteBuffer(d.gpu.buffer), d.gpu.depths && gl.deleteBuffer(d.gpu.depths)),
+  void (d.gpu = null)
 );
 const syncShown = () =>
   buildings.setVisible(LAYER, !!held.size && !(map.getPitch() <= FLAT && [...held.values()].every((d) => d.gpu)));
@@ -117,6 +137,8 @@ function setup(g: WebGL2RenderingContext): boolean {
       'u_width',
       'u_soft',
       'u_round',
+      'u_tunnel',
+      'u_pale',
     ]);
     corners = buildings.makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
@@ -125,21 +147,27 @@ function setup(g: WebGL2RenderingContext): boolean {
     return false;
   }
 }
-const upload = (g: WebGL2RenderingContext, d: Held, buffer = buildings.makeBuf(g, d.mesh.lines)) => ({
-  buffer,
-  vao: buildings.makeVao(g, [
-    [corners!, 0, 2, g.FLOAT, 0, 0],
-    ...(
-      [
-        [1, 3, 0],
-        [2, 3, 3],
-        [3, 3, 6],
-        [4, 3, 9],
-        [5, 1, 12],
-      ] as const
-    ).map(([l, s, o]) => [buffer, l, s, g.FLOAT, 52, o * 4, 1] as const),
-  ]),
-});
+const upload = (g: WebGL2RenderingContext, d: Held) => {
+  const buffer = buildings.makeBuf(g, d.mesh.lines),
+    depths = d.depths ? buildings.makeBuf(g, d.depths) : undefined;
+  return {
+    buffer,
+    ...(depths && { depths }),
+    vao: buildings.makeVao(g, [
+      [corners!, 0, 2, g.FLOAT, 0, 0],
+      ...(
+        [
+          [1, 3, 0],
+          [2, 3, 3],
+          [3, 3, 6],
+          [4, 3, 9],
+          [5, 1, 12],
+        ] as const
+      ).map(([l, s, o]) => [buffer, l, s, g.FLOAT, 52, o * 4, 1] as const),
+      ...(depths ? ([[depths, 6, 2, g.FLOAT, 8, 0, 1]] as const) : []),
+    ]),
+  };
+};
 const xrayCustomLayer: maplibregl.CustomLayerInterface = {
   id: LAYER,
   type: 'custom',
@@ -191,10 +219,18 @@ const xrayCustomLayer: maplibregl.CustomLayerInterface = {
       }
       g.uniformMatrix4fv(u.u_matrix, false, d.matrix);
       g.uniform1f(u.u_round, d.dots ? 1 : 0);
+      g.uniform1f(u.u_tunnel, d.tunnel ? 1 : 0);
+      g.uniform1f(u.u_pale, TUNNEL_OPACITY);
+      widths[KIND.walkUnder] = d.tunnel
+        ? lerp(zoom, 10, W.ride[0], 17, W.ride[1])
+        : lerp(zoom, 10, 3.5, 17, look13 ? 6 : 8);
+      widths[KIND.walkCasing] = d.tunnel ? lerp(zoom, 10, W.edge[0], 17, W.edge[1]) : lerp(zoom, 10, 5, 17, 10.5);
+      g.uniform1fv(u.u_width, widths);
       if (d.tint)
         tinted.set(colorsNow()),
           d.tint.forEach(([k, [r, gr, bl, a]]) => tinted.set([r / 255, gr / 255, bl / 255, a], k * 4));
       g.uniform4fv(u.u_color, d.tint ? tinted : colorsNow());
+      if (!d.depths) g.vertexAttrib2f(6, 0, 0);
       g.bindVertexArray(d.gpu!.vao);
       g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, d.mesh.lines.length / 13);
     }
@@ -439,21 +475,33 @@ function buildWalk() {
 function buildRide() {
   const on = !transitView && SETTINGS.prefs().stations3dMap && map.getPitch() > TILTED && !!map.terrain,
     dark = currentTheme() === 'dark';
-  const stretches: { coords: LngLat[]; openStart: boolean; openEnd: boolean; step: number; color: string }[] = [];
-  for (const [i, st] of on ? journey.steps.entries() : [])
-    if (st.type === 'ride')
-      journeyRailParts.get(st.path)?.forEach(
-        (part, k, parts) =>
-          part.under &&
-          part.coords.length > 1 &&
-          stretches.push({
-            coords: part.coords,
-            openStart: !(k > 0 && part.portal),
-            openEnd: !(k < parts.length - 1 && parts[k + 1].portal),
-            step: i,
-            color: lineColor(st.s.line).bg,
-          }),
-      );
+  const stretches: {
+    coords: LngLat[];
+    fromPortal: boolean;
+    toPortal: boolean;
+    done: number;
+    step: number;
+    color: string;
+  }[] = [];
+  const p = tracking.hooks?.journeyProgress?.() ?? null;
+  for (const [i, st] of on ? journey.steps.entries() : []) {
+    if (st.type !== 'ride') continue;
+    let km = 0;
+    journeyRailParts.get(st.path)?.forEach((part, k, parts) => {
+      const len = cumOf(part.coords).at(-1)!,
+        ridden = !p || i > p.i ? 0 : i < p.i ? len : clamp((p.walkedKmIn ?? p.kmIn) - km, 0, len);
+      km += len;
+      if (part.under && part.coords.length > 1)
+        stretches.push({
+          coords: part.coords,
+          fromPortal: part.portal,
+          toPortal: !!parts[k + 1]?.portal,
+          done: len > 0 ? (ridden >= len ? 1 : Math.round(ridden * 100) / 100 / len) : 0, // (every 10 m)
+          step: i,
+          color: lineColor(st.s.line).bg,
+        });
+    });
+  }
   const key: unknown[] = [
     on,
     dark,
@@ -463,36 +511,44 @@ function buildRide() {
     ...stretches.flatMap((s) => [
       s.coords,
       s.color,
+      s.fromPortal,
+      s.toPortal,
+      s.done,
       Math.round(ground(s.coords[0]) ?? 0),
       Math.round(ground(s.coords[s.coords.length - 1]) ?? 0),
     ]),
   ];
   if (sameKey(key, rideKey)) return;
   rideKey = key;
-  rideDrawn = clearExtra('ride-depth:', stretches.length, rideDrawn);
-  stretches.forEach((s, i) => {
+  let drawn = 0;
+  for (const s of stretches) {
     const outline = colorsOnMap(s.color),
       edge = dark ? outline.dedge : outline.edge,
-      bare = edge.length > 7 ? 0 : 0.8,
+      active = journey.overview || journey.step === s.step,
+      dim = active ? 1 : 0.4,
+      bare = edge.length > 7 ? 0 : active ? 1 : 0.5,
       [er, eg, eb] = rgb(edge.slice(0, 7)),
       [r, g, bl] = rgb(s.color);
-    const { pts, z } = tunnelLine(s.coords, s.openStart, s.openEnd, ground, 40),
+    const { pts, z } = tunnelLine(s.coords, !s.fromPortal, !s.toPortal, ground, 40),
       origin = s.coords[0];
     const base = ground(origin) ?? z.find((v) => v != null) ?? 0,
       xyz = pts.map((p, j) => [...mercatorMetres(origin, p), (z[j] ?? base) - base]);
-    const b = new MeshBuilder(),
-      dim = journey.overview || journey.step === s.step ? 1 : 0.45;
-    [KIND.walkCasing, KIND.walkUnder].forEach((k) => b.path(xyz, false, k));
-    setDrawable('ride-depth:' + i, {
-      origin,
-      base: () => base,
-      mesh: b.build(),
-      tint: [
-        [KIND.walkCasing, [er, eg, eb, bare * dim]],
-        [KIND.walkUnder, [r, g, bl, 0.85 * dim]],
-      ],
+    splitRun(densifyPortals(xyz, s.fromPortal, s.toPortal), s.done).forEach((run, half) => {
+      if (!run) return;
+      const strength = half === 0 ? DONE_OPACITY : 1;
+      setDrawable('ride-depth:' + drawn++, {
+        origin,
+        base: () => base,
+        ...runMesh(run, bare > 0),
+        tunnel: true,
+        tint: [
+          [KIND.walkCasing, [er, eg, eb, bare * strength]],
+          [KIND.walkUnder, [r, g, bl, dim * strength]],
+        ],
+      });
     });
-  });
+  }
+  rideDrawn = clearExtra('ride-depth:', drawn, rideDrawn);
 }
 export function start() {
   const onStyle = () => (

@@ -102,8 +102,9 @@ final class LastWayStore {
 
     /// The engine on this device has opened: what had no answer without it is asked for now.
     func engineOpened() {
-        if asks.here.last == nil, asks.here.none == nil { asks.here.forget() }
-        if asks.there.last == nil, asks.there.none == nil { asks.there.forget() }
+        // (what is being asked just now waits for it by itself)
+        asks.here.engineOpened()
+        asks.there.engineOpened()
         look()
     }
 
@@ -218,7 +219,12 @@ final class LastWayStore {
         let settings = app.settings.settings, to = home.p.at
         guard let turn = self[keyPath: slot].ask(
             from: from,
-            key: .init(date: date, home: to, options: settings.planOptions, lessOutside: settings.lessOutside),
+            key: .init(
+                date: date,
+                home: to,
+                options: settings.planOptions,
+                preferences: settings.routePreferences
+            ),
             now: s
         ) else { return }
         guard online() else { self[keyPath: slot].answered(turn, .failed(isDown: true)); return }
@@ -232,14 +238,15 @@ final class LastWayStore {
                     toKanteID: id,
                     date: date,
                     options: settings.planOptions,
-                    lessOutside: settings.lessOutside
+                    preferences: settings.routePreferences
                 )
                 // (near enough to walk home: no last way)
                 answer = found.walk.map { $0.durationS <= most } == true ? .walk : .found(found.last.map { LastWay(
                     $0,
                     from: from,
                     to: to,
-                    asked: s
+                    asked: s,
+                    avoidsStairs: settings.planOptions.stairs != .ok
                 ) })
             } catch { answer = .failed(isDown: [.down, .notYet].contains((error as? KanteError)?.reason)) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
@@ -280,7 +287,7 @@ private struct LastWayRoot: ViewModifier {
         content
             .environment(store)
             .task(id: isOn) { if isOn { await store.run() } }
-            .onChange(of: app.engine.opened) { if isOn { store.engineOpened() } }
+            .onChange(of: app.engine.news) { if isOn { store.engineOpened() } }
             .task(id: needsPlace) { if needsPlace { await app.location.keepFixGood(for: "last-way-home") } }
     }
 }

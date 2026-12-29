@@ -4,6 +4,7 @@ import SwiftUI
 /// leave and how long, from when to when, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel
+    var comparison = ""
     /// It is the one on the map above the list: the map's symbol says so, and nothing else.
     var isOnMap = false
     /// The time scale of the ways to meet, shared by the rows.
@@ -38,6 +39,7 @@ struct JourneyRow: View {
             .opacity(pale)
             Group {
                 if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
+                if !comparison.isEmpty { Text(verbatim: comparison).font(.subheadline).foregroundStyle(.secondary) }
                 JourneyRowNotes(row: row)
             }
             .opacity(pale)

@@ -30,6 +30,13 @@ final class PlaceSetTests: XCTestCase {
             }
             defer { change { $0.atOnce -= 1 } }
             try await Task.sleep(for: .milliseconds(2))
+            if s.isSparing, !r.allowsConstrainedNetworkAccess {
+                throw URLError(
+                    .notConnectedToInternet,
+                    userInfo: [NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained
+                        .rawValue]
+                )
+            }
             if s.off.contains(name) { throw URLError(.timedOut) }
             if name == "index.json" {
                 let list = (0 ..< tiles)
@@ -114,5 +121,50 @@ final class PlaceSetTests: XCTestCase {
         XCTAssertEqual(b.version, "v2")
         let left = try? FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         XCTAssertEqual(left, ["index.json", "v2"])
+    }
+
+    func testInLowDataModeItIsHeldBack() async {
+        let site = Site(tiles: 4), a = store(site)
+        site.change { $0.isSparing = true }
+        await a.loadSet(rounds: 1, pause: .zero)
+        XCTAssertEqual(a.setState, .heldBack)
+        site.change { $0.isSparing = false }
+        await a.loadSet(rounds: 1, pause: .zero)
+        XCTAssertEqual(a.setState, .whole)
+    }
+
+    func testWhatIsHereIsUsedWithoutANetwork() async {
+        let site = Site(tiles: 4)
+        await store(site).loadSet(pause: .zero)
+        site.change { ($0.asked, $0.off) = ([], ["index.json"]) }
+        let b = store(site)
+        await b.lookOnDevice()
+        XCTAssertEqual(b.setState, .whole)
+        XCTAssertEqual(site.now.asked, [])
+        await b.loadSet(rounds: 1, pause: .zero)
+        XCTAssertEqual(b.setState, .whole)
+    }
+
+    /// Where nothing can be written nothing is said to be here.
+    func testWithoutRoomItIsNotWhole() async throws {
+        try Data().write(to: folder) // (a file where the folder should be)
+        let a = store(Site(tiles: 4))
+        await a.loadSet(rounds: 1, pause: .zero)
+        XCTAssertEqual(a.setState, .failed)
+        await a.lookOnDevice()
+        XCTAssertEqual(a.setState, .failed)
+    }
+
+    func testANewBuildThatCannotBeKeptLeavesTheOldOne() async throws {
+        let site = Site(tiles: 4)
+        await store(site).loadSet(pause: .zero)
+        try Data().write(to: folder.appending(path: "v2"))
+        site.change { $0.version = "v2" }
+        let b = store(site)
+        await b.loadSet(rounds: 1, pause: .zero)
+        XCTAssertEqual(b.version, "v1")
+        XCTAssertEqual(b.setState, .whole)
+        await b.loadBox(third, onlyKept: true)
+        XCTAssertEqual(b.loaded(in: third).flatMap(\.self).count, 1)
     }
 }

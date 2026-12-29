@@ -14,6 +14,8 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
     var way: OutsideWay?
     /// "As of 17:20", where that has to be said.
     var asOf: String?
+    /// The time of that alone.
+    var asOfTime: String?
     var id: OutsideLink { link }
 
     init(_ p: OutsidePlace, isSet: Bool = true) {
@@ -50,15 +52,48 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
             var p = p
             guard p.isSet, let known = ways[id], let next = known.next(now) else { return p }
             p.way = next
-            if now - known.asked >= OutsideWays.freshS { p.asOf = OutsideWords.fill(
-                state.words.asOf,
-                OutsideClock.hm(Date(timeIntervalSince1970: known.asked))
-            ) }
+            if now - known.asked >= OutsideWays.freshS {
+                let time = OutsideClock.hm(Date(timeIntervalSince1970: known.asked))
+                (p.asOf, p.asOfTime) = (OutsideWords.fill(state.words.asOf, time), time)
+            }
             return p
         }
     }
 
-    func spoken(_ w: OutsideWords) -> String {
+    /// Under the way: as of when, and how sure it is; from where, while it is new.
+    /// - Parameter isShort: there is one line: the age alone ("≈" says the rest)
+    func foot(_ w: OutsideWords, isShort: Bool = false) -> String? {
+        let note = way?.note(w)
+        let all: [String?] = asOf == nil ? [note, way?.ride?.stop] : [asOf, isShort ? nil : note]
+        let there = all.compactMap(\.self)
+        return there.isEmpty ? nil : there.joined(separator: " · ")
+    }
+    /// It has the name of a stop.
+    var isFootPrivate: Bool { asOf == nil && way?.ride != nil }
+
+    /// Beside the date: "Home 17:31, S15"; "Home ≈ 17:31 · As of 17:20".
+    var line: String {
+        guard let way, let r = way.ride else { return title }
+        let leave = "\(title) \(way.about)\(OutsideClock.hm(Date(timeIntervalSince1970: way.leave)))"
+        return asOf.map { "\(leave) · \($0)" } ?? "\(leave), \(r.line.label)"
+    }
+
+    /// What VoiceOver says: what the widget shows.
+    /// - Parameter isLocked: the names are hidden
+    func spoken(_ w: OutsideWords, isLocked: Bool = false) -> String {
+        if isLocked {
+            let all: [String?] = [
+                isPrivate ? nil : title,
+                way.map { way in
+                    way.ride == nil ? w.walk :
+                        "\(w.leaveAt) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave)))"
+                },
+                way?.ride.map { "\(w.mode($0.line.mode)) \($0.line.label)" },
+                way?.note(w),
+                asOf
+            ]
+            return all.compactMap(\.self).joined(separator: ", ")
+        }
         guard let way else { return isSet || detail.isEmpty ? title : "\(title), \(detail)" }
         let ride = way.ride
             .map { r in
@@ -69,6 +104,7 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
             way.ride == nil ? w.walk : "\(w.leaveAt) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave)))",
             ride,
             "\(w.arrival) \(OutsideClock.hm(Date(timeIntervalSince1970: way.arrive)))",
+            way.note(w),
             asOf
         ]
         .compactMap(\.self).joined(separator: ", ")
@@ -153,6 +189,13 @@ nonisolated extension OutsideState {
 }
 
 private extension OutsideWay {
+    nonisolated func note(_ w: OutsideWords) -> String? {
+        let all = [guess == true ? w.walkEstimated : nil, unchecked == true ? w.stairsUnchecked : nil]
+            .compactMap(\.self)
+        return all.isEmpty ? nil : all.joined(separator: " · ")
+    }
+    /// Where there is no room for the words.
+    nonisolated var about: String { guess == true || unchecked == true ? "≈ " : "" }
     func badge(_ w: OutsideWords) -> TripNow.Badge? {
         ride.map { TripNow.Badge($0.line, word: w.mode($0.line.mode)) }
     }
@@ -173,7 +216,7 @@ private struct WayClock: View {
     var body: some View {
         if way.ride == nil {
             HStack(alignment: .firstTextBaseline, spacing: size * 0.1) {
-                Text(verbatim: "\(Int(((way.arrive - way.leave) / 60).rounded(.up)))").font(.system(
+                Text(verbatim: "\(way.about)\(Int(((way.arrive - way.leave) / 60).rounded(.up)))").font(.system(
                     size: size,
                     weight: .semibold
                 )).monospacedDigit()
@@ -186,6 +229,7 @@ private struct WayClock: View {
 
 /// One place: when to leave for it, and with what; else the place alone, and a tap plans the way.
 struct PlaceSmall: View {
+    @Environment(\.redactionReasons) private var hidden
     let place: PlaceShown
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -221,11 +265,10 @@ struct PlaceSmall: View {
                 }
                 .font(.callout).monospacedDigit()
                 .padding(.top, 2)
-                if let foot = place.asOf ?? way.ride?
-                    .stop
-                {
-                    Text(verbatim: foot).font(.footnote).foregroundStyle(ink.quiet).lineLimit(1)
-                        .minimumScaleFactor(0.75).privacySensitive().padding(
+                if let foot = place.foot(words) {
+                    Text(verbatim: foot).font(.footnote).foregroundStyle(ink.quiet)
+                        .lineLimit(way.about.isEmpty ? 1 : 2)
+                        .minimumScaleFactor(0.75).privacySensitive(place.isFootPrivate).padding(
                             .top,
                             3
                         )
@@ -246,13 +289,14 @@ struct PlaceSmall: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: place.spoken(words)))
+        .accessibilityLabel(Text(verbatim: place.spoken(words, isLocked: hidden.contains(.privacy))))
         .accessibilityHint(Text(verbatim: words.plans))
     }
 }
 
 /// Two places below each other, or up to four that were chosen; each its own link.
 struct PlacesWide: View {
+    @Environment(\.redactionReasons) private var hidden
     let places: [PlaceShown]
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -269,7 +313,7 @@ struct PlacesWide: View {
                     alignment: .leading
                 ).contentShape(Rectangle()) }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: p.spoken(words)))
+                    .accessibilityLabel(Text(verbatim: p.spoken(words, isLocked: hidden.contains(.privacy))))
                     .accessibilityHint(Text(verbatim: words.plans))
                     .accessibilityAddTraits(.isLink)
             }
@@ -322,9 +366,14 @@ struct PlacesWide: View {
     @ViewBuilder private func with(_ way: OutsideWay, _ p: PlaceShown, hasStop: Bool) -> some View {
         HStack(spacing: 7) {
             if let badge = way.badge(words) { TripBadge(badge: badge, isCompact: true) }
-            else { Text(verbatim: words.walk) }
+            else {
+                Text(verbatim: words.walk).fixedSize()
+                if hasStop, let note = way.note(words) { FittedLine(text: note, size: 15) }
+            }
             if let r = way.ride {
-                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).monospacedDigit().fixedSize()
+                Text(verbatim: (hasStop && p.asOf == nil ? "" : way.about) + OutsideClock
+                    .hm(Date(timeIntervalSince1970: r.dep)))
+                    .monospacedDigit().fixedSize()
                 if r
                     .late >
                     0
@@ -332,7 +381,15 @@ struct PlacesWide: View {
                     Text(verbatim: "+\(r.late)").fontWeight(.semibold).monospacedDigit().foregroundStyle(ink.alert)
                         .fixedSize()
                 }
-                if hasStop { FittedLine(text: r.stop, size: 15).privacySensitive() }
+                if hasStop {
+                    // (beside its age there is room for the stop alone)
+                    FittedLine(
+                        text: [p.asOf == nil ? way.note(words) : nil, r.stop].compactMap(\.self)
+                            .joined(separator: " · "),
+                        size: 15
+                    )
+                    .privacySensitive()
+                }
             }
             if hasStop {
                 Spacer(minLength: 0)
@@ -343,7 +400,13 @@ struct PlacesWide: View {
                         Text(verbatim: "\(words.arrival) \(there)").fixedSize(); Text(verbatim: there).fixedSize()
                     }
                 }
-                .monospacedDigit().lineLimit(1).layoutPriority(-1)
+                .monospacedDigit().lineLimit(1).layoutPriority(p.asOf == nil ? -1 : 1)
+            } else if let old = p.asOfTime {
+                HStack(spacing: 2) {
+                    Image(systemName: "clock.arrow.circlepath")
+                    Text(verbatim: old)
+                }
+                .font(.footnote).monospacedDigit().fixedSize()
             }
         }
         .foregroundStyle(ink.quiet)
@@ -352,18 +415,24 @@ struct PlacesWide: View {
 
 /// The Lock Screen: one place.
 struct PlaceCircle: View {
+    @Environment(\.redactionReasons) private var hidden
     let place: PlaceShown
     let words: OutsideWords
     var body: some View {
         if let way = place.way, way.ride != nil { LockCircle(
             until: Date(timeIntervalSince1970: way.leave),
-            label: way.ride?.line.label ?? "",
-            words: words
-        ) } else { Image(symbol: place.symbol).font(.title3) }
+            label: way.about + (way.ride?.line.label ?? ""),
+            words: words,
+            age: place.asOf.map { ($0, place.asOfTime ?? "") }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: place.spoken(words, isLocked: hidden.contains(.privacy))))
+        } else { Image(symbol: place.symbol).font(.title3) }
     }
 }
 
 struct PlaceRectangle: View {
+    @Environment(\.redactionReasons) private var hidden
     let place: PlaceShown
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -384,12 +453,14 @@ struct PlaceRectangle: View {
                 if let r = way.ride {
                     HStack(spacing: 5) {
                         Text(verbatim: r.line.label).fontWeight(.bold).fixedSize()
-                        Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).monospacedDigit()
-                            .fixedSize()
-                        FittedLine(text: place.asOf ?? r.stop, size: 13, grows: false).foregroundStyle(ink.quiet)
-                            .privacySensitive()
+                        Text(verbatim: way.about + OutsideClock.hm(Date(timeIntervalSince1970: r.dep)))
+                            .monospacedDigit().fixedSize()
+                        FittedLine(text: place.foot(words, isShort: true) ?? r.stop, size: 13, grows: false)
+                            .foregroundStyle(ink.quiet).privacySensitive(place.isFootPrivate)
                     }
                     .font(.system(size: 13))
+                } else if let foot = place.foot(words, isShort: true) {
+                    FittedLine(text: foot, size: 13, grows: false).foregroundStyle(ink.quiet)
                 }
             } else {
                 Text(verbatim: place.isSet ? words.plans : place.detail).font(.system(size: 13))
@@ -398,7 +469,7 @@ struct PlaceRectangle: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: place.spoken(words)))
+        .accessibilityLabel(Text(verbatim: place.spoken(words, isLocked: hidden.contains(.privacy))))
     }
 }
 
@@ -408,15 +479,7 @@ struct PlaceLine: View {
     let words: OutsideWords
     var body: some View {
         Label {
-            if let way = place.way,
-               let r = way
-                   .ride
-            {
-                Text(
-                    verbatim: "\(place.title) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave))), \(r.line.label)"
-                )
-                .privacySensitive(place.isPrivate)
-            } else { Text(verbatim: place.title).privacySensitive(place.isPrivate) }
+            Text(verbatim: place.line).hiddenName(place.isPrivate)
         } icon: { Image(symbol: place.symbol) }
     }
 }

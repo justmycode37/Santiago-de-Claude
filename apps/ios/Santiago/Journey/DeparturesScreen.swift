@@ -12,6 +12,10 @@ final class DeparturesModel {
     private(set) var stop: PlatformStop?
     /// Set where the last answer did not come, or nobody has asked for a while: the board is from then.
     private(set) var staleSince: Date?
+    /// The last answer had no live data.
+    private(set) var isTimetable = false
+    /// Why there is no board: the engine on this device, which alone is asked, is not ready.
+    private(set) var stand: EngineStand?
     /// It in words, under the board.
     var staleNote: String? { staleSince.map { Self.staleNote(since: $0, isOnline: isOnline) } }
     static func staleNote(since t: Date, isOnline: Bool) -> String {
@@ -55,6 +59,7 @@ final class DeparturesModel {
     private func resolve(_ place: AppPlace) async throws -> String? {
         if let id = place.kanteID, id.hasPrefix("st:") { return id }
         if let id = Station.id(uic: place.id) { return id }
+        if place.isNearest { return nil }
         var r = Kante_V1_SearchRequest()
         r.q = place.name
         r.near = Kante_V1_Coord(place.coordinate)
@@ -81,11 +86,16 @@ final class DeparturesModel {
             if board.isEmpty,
                let recent = await boards
                    .recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
-            let fresh = try await boards.load(stationID, at: boardStop, edges: edges)
+            var local: DepartureBoardLoader.Ask?
+            if place.isNearest { local = { [kante] r in try await kante.nearbyDepartures(r) } }
+            let fresh = try await boards.load(stationID, at: boardStop, edges: edges, by: local)
+            let isLive = await boards.info(stationID)?.realtime ?? true
             if Task.isCancelled { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
+            (isTimetable, stand) = (!isLive && !fresh.isEmpty, nil)
         } catch {
             if Task.isCancelled || error is CancellationError { return }
+            stand = place.isNearest ? (error as? KanteError)?.stand : nil
             // (an old board stays where there is one)
             if phase == .loaded { staleSince = askedAt }
             else if !isOnline {
@@ -160,7 +170,9 @@ struct DeparturesScreen: View {
                 if let note = model.staleNote { QuietLine(
                     text: Text(line: note),
                     symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash"
-                ).padding(.vertical, 10) }
+                ).padding(.vertical, 10) } else if model.isTimetable, model.phase == .loaded {
+                    QuietLine(text: Text("By the timetable, no live data"), symbol: "clock").padding(.vertical, 10)
+                }
                 if model.edge == nil { alsoNear }
             }
             .padding(.horizontal, 20)
@@ -191,7 +203,8 @@ struct DeparturesScreen: View {
     private var turn: BoardTurn {
         BoardTurn(
             stop: stop.id,
-            round: round,
+            // (asked at once when the engine that is waited for has opened)
+            round: round + (stop.isNearest ? app.engine.opened : 0),
             isOnline: model.isOnline,
             isLookedAt: isLive && app.isLookedAt(page, route, search),
             isInBackground: scene == .background
@@ -306,8 +319,12 @@ struct DeparturesScreen: View {
                 .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28)
                 .accessibilityElement(children: .combine)
         case .failed(let why):
-            SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
+            if model.isOnline, let stand = model.stand,
+               let now = app.engine.now(stand) { EngineNote(stand: now) } else
+            {
+                SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                    Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
+                }
             }
         case .loaded:
             let board = DepartureList(model.board, edge: model.edge, now: now, limit: limit)
@@ -346,7 +363,7 @@ struct DeparturesScreen: View {
         if !near.isEmpty {
             SheetHeading("Also near")
             ForEach(near) { s in
-                Button { app.open(.departures(s.place())) } label: {
+                Button { app.open(.departures(stop.isNearest ? s.place().asNearest() : s.place())) } label: {
                     HStack(spacing: 12) {
                         Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).rowSymbol()
                         Text(verbatim: s.name).multilineTextAlignment(.leading)

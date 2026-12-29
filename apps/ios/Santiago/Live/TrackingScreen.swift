@@ -471,7 +471,7 @@ private struct LevelHere: View {
         let levels = app.map.levels
         if tracking.stationKey != nil, levels.station?.key == tracking.stationKey, levels.isByHand,
            let floor = levels.station?.floor(levels.level), floor.id != tracking.stationLevel ?? levels.here,
-           floor.id != tracking.told?.level
+           floor.id != tracking.justTold
         {
             Button {
                 Haptics.play(.select)

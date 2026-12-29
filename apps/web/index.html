@@ -416,8 +416,10 @@
       <button type="button" data-mode="dep">Depart at</button>
       <button type="button" data-mode="arr">Arrive by</button>
     </div>
-    <label class="t-field"><span>Date</span><input type="date" id="tDate" /></label>
-    <label class="t-field"><span>Time</span><input type="time" id="tTime" /></label>
+    <label class="t-field"><span>Date</span><input type="date" id="tDate" required /></label>
+    <label class="t-field"><span id="tStartLabel">Time</span><input type="time" id="tTime" required /></label>
+    <label class="t-field" id="tEndRow" hidden><span id="tEndLabel">Until</span><input type="time" id="tEnd" required /></label>
+    <label class="t-range"><span>Time range</span><input class="switch" type="checkbox" role="switch" id="tRange" /></label>
     <div class="t-actions">
       <button class="t-btn secondary" id="tNow" type="button">Leave now</button>
       <button class="t-btn primary" id="tDone" type="button">Search</button>
@@ -488,6 +490,14 @@
             <option value="stepFree">Step-free</option>
             <option value="wheelchair">Wheelchair accessible</option>
           </select>
+        </label>
+        <label class="set-row">
+          <span class="set-text"><b>Less walking</b></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="lessWalking" />
+        </label>
+        <label class="set-row">
+          <span class="set-text"><b>Fewer changes</b></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="fewerChanges" />
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg></span>

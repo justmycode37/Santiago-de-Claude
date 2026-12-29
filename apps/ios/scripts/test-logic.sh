@@ -71,7 +71,7 @@ ok=0
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # `LocalEngine` measures who answers first, the app or the server, in tenths of a second: among 779 others it lost against its own clock.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
-one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
+one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|OutsideBoard|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 # (xctests <log>: a run in which nothing matches says no number)
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$1" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
@@ -79,6 +79,9 @@ both() {
   local ok=0 ran all which again others extra=(-Xswiftc -O)
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
+  elif [[ "$(swift --version)" == *"swiftlang-6.3.3.1.3 "* ]]; then
+    # Xcode 26.6 crashes in EarlyPerfInliner on WhenUnlocked.deinit (#767). Use SwiftPM's debug build on this compiler.
+    extra=()
   fi
   # (one build at a time on this Mac, as in scripts/dev.sh)
   lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests ${extra[@]+"${extra[@]}"} || return

@@ -146,6 +146,36 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(when(-66), .arrived(t + 65 * min))
     }
 
+    /// A ride that does not run, or left out their stop, has not left.
+    func testWhatIsOffHasNotLeft() {
+        func says(_ minutes: Double, _ ride: Int, _ change: (inout Kante_V1_RideLeg) -> Void) -> SavedSays {
+            let s = saved()
+            var api = plan(s).journey.api
+            let legs = api.legs.indices.filter { if case .ride? = api.legs[$0].kind { true } else { false } }
+            change(&api.legs[legs[ride]].ride)
+            return SavedSays(
+                s,
+                timeline: JourneyTimeline(Journey(SaidStandIn.said(api)), destination: "Zürich HB"),
+                now: t + minutes * min
+            )
+        }
+        for change: (inout Kante_V1_RideLeg) -> Void in [{ $0.cancelled = true }, { $0.from.skipped = true }] {
+            // (also after it should have arrived in Olten)
+            for m in [-5.0, 1, 20, 40] {
+                let v = says(m, 0, change)
+                XCTAssertEqual(v.stage, .ahead, "\(m)")
+                XCTAssertNotNil(v.off, "\(m)")
+                XCTAssertEqual(v.when(now: t + m * min), .at(t, day: nil), "\(m)")
+            }
+        }
+        let later = says(50, 1) { $0.cancelled = true }
+        XCTAssertEqual(later.off, .ride(.cancelled, later.rides[1]), "its time has passed, it never ran")
+        XCTAssertEqual(later.when(now: t + 50 * min), .left(t))
+        let past = says(28, 0) { $0.to.skipped = true }
+        XCTAssertEqual(past.stage, .gone)
+        XCTAssertNil(past.off, "where they got off is behind them")
+    }
+
     func testMissedChangeWasHiddenWhenTheTrainsDidNotOverlap() async throws {
         var s = kept()
         let e = Engine(), now = Date(timeIntervalSince1970: t - 600)
@@ -243,7 +273,21 @@ final class SavedCardTests: XCTestCase {
 
     // MARK: Asked and changed (the store)
 
+    private actor Gate {
+        private var isOpen = false, waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async {
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+        func open() {
+            isOpen = true
+            for w in waiting { w.resume() }
+            waiting = []
+        }
+    }
+
     private nonisolated final class Engine: @unchecked Sendable {
+        /// Holds back the answers to what is asked from now on.
+        var gate: Gate?
         private let lock = NSLock()
         private var _asked: [[Kante_V1_HeldJourney]] = [], _plans: [Kante_V1_PlanRequest] = []
         var asked: [[Kante_V1_HeldJourney]] { lock.withLock { _asked } }
@@ -275,7 +319,9 @@ final class SavedCardTests: XCTestCase {
                 XCTFail("A saved card used the online journey refresh")
                 throw KanteError(reason: .private)
             }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
+                let gate = self.gate
                 self.lock.withLock { self._asked.append(q) }
+                await gate?.wait()
                 if let failure = self.failure { throw failure }
                 return self.response ?? Self.live(q[0])
             })
@@ -475,6 +521,36 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
     }
 
+    /// It is being tried again as the engine opens: that answer counts, and nothing is asked twice.
+    func testWhatIsUnderWayIsNotAskedAgainWhenTheEngineOpens() async {
+        let e = Engine(), gate = Gate(), now = Date(timeIntervalSince1970: t - 60)
+        var list = [kept()], secs = 0.0, saves = 0
+        let store = SavedCardStore(
+            list: { _ in list },
+            keep: { _, new in list = [new]; saves += 1 },
+            engine: e.engine,
+            now: { now },
+            secs: { secs }
+        )
+        e.failure = KanteError(reason: .notYet)
+        await store.refresh()
+        XCTAssertEqual([e.asked.count, store.waiting.count], [1, 1])
+        (e.failure, e.gate, secs) = (nil, gate, 3)
+        let again = Task { await store.refresh() }
+        for _ in 0 ..< 10_000 where e.asked.count < 2 { await Task.yield() }
+        XCTAssertEqual(e.asked.count, 2)
+        let underWay = store.engineOpened()
+        XCTAssertEqual(underWay, [list[0].id])
+        await store.refresh(but: underWay)
+        XCTAssertEqual(e.asked.count, 2)
+        await gate.open()
+        await again.value
+        XCTAssertEqual([saves, store.waiting.count], [1, 0])
+        XCTAssertEqual(store.engineOpened(), [])
+        await store.refresh()
+        XCTAssertEqual(e.asked.count, 2)
+    }
+
     func testOnlyWhatIsOnShowIsAskedAndSeldom() async throws {
         let d = try XCTUnwrap(UserDefaults(suiteName: "saved-card-tests"))
         d.removePersistentDomain(forName: "saved-card-tests")
@@ -511,6 +587,18 @@ final class SavedCardTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.waiting.count, 0)
         XCTAssertEqual(store.cards(now: now)[0].says.rides.map(\.label), ["IC 8", "107"])
+        // the engine opens: no answer just before is no reason to wait, and it is asked once
+        engine.failure = KanteError(reason: .notYet)
+        await store.refresh(all: true)
+        engine.failure = nil
+        let asked = engine.asked.count
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked)
+        store.engineOpened()
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked + 4)
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked + 4)
         // pinned, it stands on top, also the next time
         store.pin("3", true)
         XCTAssertEqual(store.placed(now: now).above.map(\.saved.id), ["3"])
