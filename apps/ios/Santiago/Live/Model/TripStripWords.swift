@@ -13,7 +13,8 @@ nonisolated extension Guidance {
             }
             more = [
                 movedText,
-                metres.map(JourneyTimeline.distance),
+                // (where nobody knows how far it still is: what to look for)
+                metres.map(JourneyTimeline.distance) ?? (action == .walk ? cue : nil),
                 leaves,
                 stopsText,
                 arrivesAt.map(Self.clock),

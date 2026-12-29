@@ -68,7 +68,7 @@ the graph's line. `cargo run --release -p kante-ways --example shapes` writes bo
 - `StationSceneTests` taps while a build is held back. It runs on the Mac too: `scripts/test-logic.sh --filter StationSceneTests`.
 - `scripts/station3d-fixture.mjs` writes the made-up station of `Station3DTests`.
 - Scenes: `station-bern`, `station-zurich`, `station-walk`, `station-tram`, `station-firstperson`, `station-layout`,
-  `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`,
+  `station-way:<uic>,<from>,<to>` (any two platforms), `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`,
   `words` (all that can stand under a coach).
 
 ## Different from the web

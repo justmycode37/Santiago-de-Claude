@@ -23,6 +23,9 @@ pub(super) struct Question {
     /// The platform their last ride has just brought them to, from its end back along the line.
     #[serde(default)]
     came: Vec<Point>,
+    /// Where the walk to it ends: a stop's platform reaches from there to where the ride begins.
+    #[serde(default)]
+    walk_end: Option<Point>,
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
     left: f64,
     climbs: bool,
@@ -79,6 +82,8 @@ const CLIMBS: f64 = 25.;
 const BEHIND: f64 = 200.;
 const BESIDE: f64 = 30.;
 const CORE: f64 = 60.;
+/// Further than this from where the ride begins a walk ends somewhere else (m).
+const ONE_STOP: f64 = 120.;
 /// Slower than this (m/s) nobody walks, faster than that somebody does.
 const STANDS: f64 = 0.5;
 const WALKS: f64 = 0.8;
@@ -104,7 +109,7 @@ fn metres(o: Point, p: Point) -> (f64, f64) {
 }
 
 /// The platform's line, from behind the place to as far as it goes on.
-struct Axis(Vec<(f64, f64)>);
+struct Axis(Vec<(f64, f64)>, Option<(f64, f64)>);
 
 /// How far beside the platform's line, on which side (left is above 0), and how far from the place along it.
 #[derive(Clone, Copy)]
@@ -116,7 +121,10 @@ struct On {
 
 impl Axis {
     fn new(q: &Question) -> Option<Self> {
-        Self::through(*q.axis.first()?, &q.axis, q.rail)
+        let o = *q.axis.first()?;
+        let mut axis = Self::through(o, &q.axis, q.rail)?;
+        axis.1 = q.walk_end.filter(|_| !q.rail).map(|p| metres(o, p)).filter(|p| p.0.hypot(p.1) <= ONE_STOP);
+        Some(axis)
     }
 
     /// In metres from `o`.
@@ -132,7 +140,7 @@ impl Axis {
             let back = if rail { BEHIND } else { BESIDE };
             pts.insert(0, (first.0 - to.0 / l * back, first.1 - to.1 / l * back));
         }
-        Some(Self(pts))
+        Some(Self(pts, None))
     }
 
     fn on(&self, (x, y): (f64, f64)) -> On {
@@ -158,6 +166,10 @@ impl Axis {
                 }
             }
             s += l;
+        }
+        if let Some((ex, ey)) = self.1 {
+            let t = ((x * ex + y * ey) / (ex * ex + ey * ey).max(1.)).clamp(0., 1.);
+            best.d = best.d.min((x - t * ex).hypot(y - t * ey));
         }
         best
     }
@@ -349,6 +361,17 @@ mod tests {
             let s = Phone::new(json!({"rail": false, "left": 40.})).stands(x, y, 9., 12., None, 60);
             assert!(s.is_some_and(|s| s <= 45), "{x} {y}: {s:?}");
         }
+    }
+
+    /// The walk ends at one end of the stop's platform and the ride begins at the other.
+    #[test]
+    fn a_stop_reaches_from_the_walks_end_to_where_the_ride_begins() {
+        let stands = |more: Value, y| Phone::new(more).stands(-60., y, 6., 12., None, 60);
+        let long = json!({"rail": false, "left": 40., "walkEnd": at(-90., 0.)});
+        assert!(stands(long.clone(), 14.).is_some_and(|s| s <= 20));
+        assert_eq!(stands(long, 45.), None, "across the street");
+        assert_eq!(stands(json!({"rail": false, "left": 40.}), 14.), None, "nobody knows that it is one platform");
+        assert_eq!(stands(json!({"rail": false, "left": 40., "walkEnd": at(-200., 0.)}), 14.), None, "another stop");
     }
 
     #[test]

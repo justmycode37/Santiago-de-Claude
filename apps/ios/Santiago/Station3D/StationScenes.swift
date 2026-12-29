@@ -46,6 +46,20 @@
                     how
                 )
             },
+            // any way from platform to platform: "station-way:8503000,7,43", and after it how the view starts
+            "station-way": { app, all in
+                let x = all.split(separator: ",").map(String.init)
+                guard x.count > 2 else { return }
+                open(
+                    app,
+                    Station3DRequest(
+                        stationID: x[0],
+                        from: .platform(uic: x[0], ref: x[1]),
+                        to: .platform(uic: x[0], ref: x[2])
+                    ),
+                    x.dropFirst(3).joined(separator: ",")
+                )
+            },
             // from a train to a tram at its stop
             "station-tram": { app, how in
                 var tram = StationTrain(

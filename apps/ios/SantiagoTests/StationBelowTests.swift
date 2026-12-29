@@ -45,7 +45,10 @@ nonisolated struct StationBelowTests {
         let session = IndoorSession(m, day: "2026-12-28",
                                     options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: UInt32(seed + 1)))
         let first = shown[0], compassOff = 25 * rnd.gauss(), high = 1 + 0.1 * rnd.gauss()
-        await session.start(level: first.level, at: first.xy, key: "walk 1")
+        // (WALK_KNOWN=1: it is known to some metres where they got off)
+        let off = all[0].p, isKnown = ProcessInfo.processInfo.environment["WALK_KNOWN"] != nil
+        await session.start(level: first.level, at: isKnown ? .init(off.x + 8, off.y) : first.xy, within: isKnown ? 12 : nil,
+                            key: "walk 1")
         // (the fix before the tunnel, half a kilometre back)
         var fix = LiveFix(coordinate: m.toCoordinate(.init(first.x + 420, first.y)), accuracy: 53, time: -20_000)
         // the few places it hops among, and when the next one comes
@@ -139,6 +142,22 @@ nonisolated struct StationBelowTests {
         s.seconds = all.last!.t
         s.ends = progress.floor == m.levels.floor(of: walk.pts.last!.level)
         return s
+    }
+
+    /// Where they got off is known to some metres: they are looked for there, not all along the platform.
+    @Test func whoGotOffHereBeginsHere() async throws {
+        let m = try LevelTests.model("zurich").0, g = R.prepare(m),
+            stop = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == "43" }),
+            ends = g.stopNodes[stop].map { g.nodes[$0] }.sorted { $0.x < $1.x }, at = try #require(ends.first)
+        func sigma(_ within: Double?) async -> (off: Double, sigma: Double) {
+            let s = IndoorSession(m, day: "2026-12-28", options: .init(baroSigma: 0.7, stairsStep: 0.36, seed: 3))
+            await s.start(level: at.level, at: at.xy, within: within, key: "walk 1")
+            let e = await s.reading(for: m.key, now: 0)!.estimate
+            return (hypot(e.x - at.x, e.y - at.y), e.sigma)
+        }
+        let known = await sigma(12), unknown = await sigma(nil)
+        #expect(known.off < 20 && known.sigma < 25, "\(known)")
+        #expect(unknown.sigma > 2 * known.sigma, "\(unknown)")
     }
 
     /// The ways out to the street: the end of the way to one of the model's stops out there, else its exits.

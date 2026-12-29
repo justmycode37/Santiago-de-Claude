@@ -46,7 +46,7 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
 - **Below ground a fix comes through the roof.** The walk stays on the station's way there whatever GPS says, also without any for a quarter of an hour: no "off the route", no way through the street above
   (`TripFollower.isBelow`). They are out with two fixes of 12 m or better by the part of the way in the street, or three anywhere (`comesOut`).
-- **What is said** there is the next change of floor in the way's own words ("Take the escalator up to level −2"). Metres are left out while nobody has seen how far along it they are.
+- **What is said** there is the next change of floor in the way's own words ("Take the escalator up to level −2"). Metres are left out while nobody has seen how far along it they are; the strip then says the change of floor in their place.
 - **They know better**: who looks at another level by hand is offered "I'm on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on from there.
 - Widgets and the kept trip hear of a new way at most every 10 s.
 
@@ -67,7 +67,7 @@ platform's own length is not known: the known edges are single points.
 
 Who stands on the platform or at the stop of their next ride is told to wait, not to walk or to hurry; the line ends, and no other way is asked for. One answer says so for all of it, also before the
 planned start: `TripFollower.isAtBoarding`, by the rule `boarding` in Rust (`engine/rust/crates/rules/src/boarding.rs`).
-They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres. They are not while another platform is nearer, with the station's model
+They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres, and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer, with the station's model
 seeing them on another level, or still on the platform their train brought them to. One fix that hops does not have them leave: that takes 8 s more than 60 m off, or two fixes more than 100 m off.
 
 ## On the screen

@@ -9,7 +9,8 @@ nonisolated struct BoardingPlace: Sendable {
     struct Fix: Encodable { var at: Double, p: [Double], acc: Double, speed: Double? }
     struct Question: Encodable {
         var state: String? = nil, key: String, now: Double
-        var axis: [[Double]], rail: Bool, others: [[Double]], came: [[Double]], left: Double, climbs: Bool, onPlatform: Bool,
+        var axis: [[Double]], rail: Bool, others: [[Double]], came: [[Double]], walkEnd: [Double]?,
+            left: Double, climbs: Bool, onPlatform: Bool,
             elsewhere: Bool, fix: Fix?
     }
     private struct Answer: Decodable { var state: String, there: Bool }
@@ -61,6 +62,7 @@ nonisolated extension TripFollower {
             rail: isRail,
             others: (otherEdges[n] ?? []).filter { $0.key != PlatformPack.platformKey(quay.label) }.map { at($0.coordinate) },
             came: arrival(before: r).map(at),
+            walkEnd: r > 0 && trip.steps[r - 1].isFoot ? layout.steps[r - 1].line.points.last.map(at) : nil,
             left: s.i == r ? (hasWalked(to: r) ? 0 : layout.lens[r - 1] * 1000) : max(0, layout.lens[s.i] - s.kmIn) * 1000 + s.d,
             climbs: s.i != r && st.climbs(from: s.kmIn - walkedKm(s.i)),
             onPlatform: match?.isThere == true,

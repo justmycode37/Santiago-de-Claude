@@ -15,8 +15,19 @@ nonisolated struct StationAsk: Hashable, Sendable {
     var whole: Kante_V1_WalkRequest
     /// It ends at a place, not at a ride: the last metres to it are asked for however short (its door).
     var toPlace: Bool
+    /// It begins at a place, not at a ride.
+    var fromPlace = false
     /// Where the words of its directions come from: another language, another answer.
     var words = AppText.bundle.bundlePath
+
+    /// Where the street part begins and ends: the engine's own ends of the walk, but for a stop whose ride the journey has at another place, further off than this (m).
+    static let samePlaceM = 5.0
+    var start: Kante_V1_PlaceRef { fromPlace ? whole.from : Self.place(of: from, whole.from) }
+    var goal: Kante_V1_PlaceRef { toPlace ? whole.to : Self.place(of: to, whole.to) }
+    private static func place(of p: Station3DPoint, _ engines: Kante_V1_PlaceRef) -> Kante_V1_PlaceRef {
+        guard let c = p.coordinate, GuidanceMath.distance(c, engines.pos.coordinate) > samePlaceM else { return engines }
+        return .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
+    }
 }
 
 nonisolated extension JourneyStations {
@@ -37,7 +48,8 @@ nonisolated extension JourneyStations {
             to: ends.to,
             prefs: prefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
             whole: whole,
-            toPlace: st.kind == .walk && (st.isFinal || st.via == .to)
+            toPlace: st.kind == .walk && (st.isFinal || st.via == .to),
+            fromPlace: st.prevRide == nil || st.via == .from
         )
     }
 }
@@ -63,14 +75,18 @@ nonisolated struct StationWay: Sendable {
         {
             .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
         }
-        if !inside.startsAtPlatform, GuidanceMath.distance(ask.whole.from.pos.coordinate, first) >= joinM {
+        // (the engine's walk may lead to another place of the same stop than the one the way inside goes to: the street would go on from there, and back to it)
+        let start = ask.start, goal = ask.goal
+        if !inside.startsAtPlatform, GuidanceMath.distance(start.pos.coordinate, first) >= joinM {
             var r = ask.whole
+            r.from = start
             r.to = edge(first)
             guard let w = try? await street(r) else { return nil }
             way.before = w
         }
-        if !inside.endsAtPlatform, ask.toPlace || GuidanceMath.distance(last, ask.whole.to.pos.coordinate) >= joinM {
+        if !inside.endsAtPlatform, ask.toPlace || GuidanceMath.distance(last, goal.pos.coordinate) >= joinM {
             var r = ask.whole
+            r.to = goal
             r.from = edge(last)
             guard let w = try? await street(r) else { return nil }
             way.after = w

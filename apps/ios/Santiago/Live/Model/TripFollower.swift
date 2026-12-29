@@ -535,7 +535,8 @@ nonisolated struct TripFollower: Sendable {
     /// Where the trip shows them: by GPS, else by the clock.
     func progress(now: Double) -> StepPlace? {
         if let t = activeTrack(now: now) { return ridingPlace(t, now: now) }
-        return timeProgress(now: now).map { StepPlace(i: $0.i, kmIn: $0.kmIn) }
+        // (off their way the clock knows nothing of the detours they have made: those are behind them all the same)
+        return timeProgress(now: now).map { StepPlace(i: $0.i, kmIn: min(max($0.kmIn, walkedKm($0.i)), layout.lens[$0.i])) }
     }
 
     /// How far along the whole trip they are, 0…1, for the bar.

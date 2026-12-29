@@ -181,6 +181,26 @@ final class StationWayTests: XCTestCase {
         }
     }
 
+    /// The engine's walk ends at one end of the stop, the ride begins at the other: the street part leads to the ride, and not past it and back.
+    func testTheStreetEndsWhereTheRideBegins() async throws {
+        let t = timeline(platform: "9"), street = Street()
+        var q = try ask(t)
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(south(90)); $0.quay = "other" }
+        let found = await StationWay.find(q, stations: stations) { await street.walk($0, approximate: false) }
+        XCTAssertNotNil(found)
+        XCTAssertLessThan(GuidanceMath.distance(q.goal.pos.coordinate, try XCTUnwrap(q.to.coordinate)), 0.1)
+        XCTAssertFalse(q.goal.hasQuay)
+        let asked = await street.asked
+        XCTAssertFalse(asked.contains { GuidanceMath.distance($0.to.pos.coordinate, south(90)) < 1 })
+        // (one and the same place: the engine's own, with its platform)
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(q.to.coordinate!); $0.quay = "own" }
+        XCTAssertEqual(q.goal.quay, "own")
+        // (a door, a place on the map: where the engine says)
+        q.toPlace = true
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(south(90)) }
+        XCTAssertEqual(q.goal, q.whole.to)
+    }
+
     /// With no answer for the street the engine's own walk is the better one; a street without a way is a guess, the station is not.
     func testTheStreet() async throws {
         let t = timeline(),
