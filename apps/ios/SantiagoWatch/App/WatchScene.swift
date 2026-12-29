@@ -16,6 +16,7 @@
             case "ways": if let p = model.place(OutsidePlace.home) { model.path = [.ways(p)] }
             case "way": model.path = [.way(.sample(now: now))]
             case "search": model.path = [.search]
+            case let s where s.hasPrefix("faces:"): FaceScenes.show(String(s.dropFirst(6)))
             default: break
             }
         }

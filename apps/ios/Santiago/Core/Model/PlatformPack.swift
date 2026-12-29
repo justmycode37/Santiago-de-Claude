@@ -308,13 +308,31 @@ actor PlatformStore {
     func pack() async -> PlatformPack? {
         if let task { return await task.value }
         let t = Task.detached(priority: .userInitiated) { () -> PlatformPack? in
-            guard let url = Bundle.main.url(forResource: "platforms", withExtension: "bin")
-                ?? Bundle.main.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops"),
-                let zipped = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+            guard let url = Self.resourceURL(),
+                  let zipped = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
             return Self.unpack(zipped)
         }
         task = t
         return await t.value
+    }
+
+    /// Locates `platforms.bin` in `bundle`, or in the containing `.app` bundle when running inside an `.appex`
+    /// extension so the watch extension does not have to carry a duplicate 475 KB copy.
+    nonisolated static func resourceURL(in bundle: Bundle = .main) -> URL? {
+        var bundles = [bundle]
+        if bundle.bundleURL.pathExtension == "appex",
+           let parent = Bundle(url: bundle.bundleURL.deletingLastPathComponent().deletingLastPathComponent())
+        {
+            bundles.append(parent)
+        }
+        for b in bundles {
+            if let url = b.url(forResource: "platforms", withExtension: "bin")
+                ?? b.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops")
+            {
+                return url
+            }
+        }
+        return nil
     }
 
     /// The gzipped file → the pack.

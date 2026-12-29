@@ -71,6 +71,7 @@ targets:
         excludes: [SantiagoWidgets.entitlements]
       - path: SantiagoShared
         type: syncedFolder
+        excludes: [Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/WatchFaces.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Views/WatchFaceViews.swift] # (watch-only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
@@ -108,7 +109,7 @@ targets:
         excludes: [SantiagoShare.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift, Model/OutsidePlan.swift, Model/NearStops.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/WatchNews.swift, Model/WatchWords.swift, Model/WatchTripRules.swift, Model/OutsidePlan.swift, Model/NearStops.swift, Model/WatchFaces.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
@@ -188,6 +189,10 @@ targets:
         group: SantiagoExtensions
       - path: SantiagoWidgets/Departures/DeparturesWidget.swift
         group: SantiagoExtensions
+      - path: SantiagoWidgets/Places/PlacesWidget.swift
+        group: SantiagoExtensions
+      - path: SantiagoWidgets/Controls/Controls.swift
+        group: SantiagoExtensions
       - path: SantiagoShared
         type: syncedFolder
         excludes: [TripActivity.swift]
@@ -204,9 +209,6 @@ targets:
       - path: Santiago/Resources/Assets.xcassets
         group: SantiagoExtensions
       - path: Santiago/Resources/Data/Journey/journey-line-colors.json
-        group: SantiagoExtensions
-        buildPhase: resources
-      - path: Santiago/Resources/Data/Stops/platforms.bin
         group: SantiagoExtensions
         buildPhase: resources
     settings:

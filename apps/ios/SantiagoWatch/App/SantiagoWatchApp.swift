@@ -1,11 +1,18 @@
 import SwiftUI
+import WidgetKit
 
 /// Santiago on the wrist (docs/watch.md): the trip, the next departures, the ways to the saved places. It asks the engine itself and works without the
 /// iPhone near.
 @main
 struct SantiagoWatchApp: App {
-    @State private var model = WatchModel()
+    @State private var model: WatchModel
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let model = WatchModel()
+        _model = State(initialValue: model)
+        OutsideActions.open = { model.open($0) }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -14,8 +21,12 @@ struct SantiagoWatchApp: App {
                 .environment(\.layoutDirection, model.state.isRightToLeft ? .rightToLeft : .leftToRight)
                 .tint(Palette.accent)
                 .onOpenURL { model.open($0) }
+                .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in
+                    model.open(.journey(OutsideJourney.followed))
+                }
             #if DEBUG
                 .task { WatchScene.run(model) }
+                .overlay { FaceSceneHost() }
             #endif
         }
         .onChange(of: phase, initial: true) { _, now in

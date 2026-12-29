@@ -386,6 +386,9 @@ struct TripClock: View {
     let size: CGFloat
     var weight = Font.Weight.semibold
     @Environment(\.shownAt) private var at
+    #if os(watchOS)
+        @Environment(\.isLuminanceReduced) private var isDimmed
+    #endif
 
     var body: some View {
         clock.accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: now.untilText ?? ""))
@@ -396,8 +399,28 @@ struct TripClock: View {
         case .none: EmptyView()
         case .time(let t): Text(verbatim: t).font(.system(size: size, weight: weight)).monospacedDigit().lineLimit(1)
             .fixedSize()
-        case .seconds(let r): RunningClock(range: r, size: size, weight: weight)
-        case .minutes(let r): MinutesClock(range: r, unit: unit, size: size, weight: weight)
+        case .seconds(let r):
+            #if os(watchOS)
+                if isDimmed {
+                    Text(verbatim: now.untilText ?? "").font(.system(size: size, weight: weight)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
+                } else {
+                    RunningClock(range: r, size: size, weight: weight)
+                }
+            #else
+                RunningClock(range: r, size: size, weight: weight)
+            #endif
+        case .minutes(let r):
+            #if os(watchOS)
+                if isDimmed {
+                    Text(verbatim: now.untilText ?? "").font(.system(size: size, weight: weight)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
+                } else {
+                    MinutesClock(range: r, unit: unit, size: size, weight: weight)
+                }
+            #else
+                MinutesClock(range: r, unit: unit, size: size, weight: weight)
+            #endif
         }
     }
 }
