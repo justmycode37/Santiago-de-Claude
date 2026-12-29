@@ -36,11 +36,22 @@ impl Stations {
     pub fn new(index: &str, read: impl Fn(&str) -> Result<String> + Send + Sync + 'static) -> Result<Self> {
         let (_, data) = index.split_once("window.STATION3D_INDEX = ").context("missing station index")?;
         let index: FxHashMap<String, String> = serde_json::from_str(data.trim().trim_end_matches(';'))?;
+        ensure!(!index.is_empty(), "empty station index");
         ensure!(
             index.values().all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')),
             "invalid station model name"
         );
         Ok(Self { index, read: Box::new(read), recent: Mutex::default() })
+    }
+
+    /// Validate each distinct model for the build, without populating the journey cache.
+    pub fn for_each_model(&self, mut write: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+        for key in self.index.values().collect::<std::collections::BTreeSet<_>>() {
+            let data = (self.read)(key).with_context(|| format!("read {key}.js"))?;
+            Model::read(key, &data).with_context(|| format!("invalid station graph {key}.js"))?;
+            write(key, &data)?;
+        }
+        Ok(())
     }
 
     // Parallel journeys share one load. Reading, decoding and routing never hold the cache lock.
@@ -273,6 +284,7 @@ impl Model {
                 }
             }
         }
+        ensure!(m["graph"]["edges"][0].is_object(), "missing station edges");
         let graph = Station::new(&m).map_err(anyhow::Error::msg)?;
         Ok(Self { graph, origin, tracks })
     }
