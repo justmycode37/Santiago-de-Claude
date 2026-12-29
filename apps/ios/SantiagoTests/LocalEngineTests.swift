@@ -261,6 +261,12 @@ struct LocalEngineTests {
                 )
             }
         }.value
+        // (the lines are loaded all or not at all)
+        w.write("\(own)/shapes/0.bin")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -9000 * 86400)],
+            ofItemAtPath: w.file("\(own)/shapes/0.bin").path
+        )
         // (the oldest is used now)
         w.change { $0.wants = ["ground/4000"] }
         _ = await e.ask("Plan", Data(), alone: false)
@@ -268,6 +274,7 @@ struct LocalEngineTests {
         await Self.until { !w.has("\(own)/ground/3499.bin") }
         #expect(try FileManager.default.contentsOfDirectory(atPath: w.file("\(own)/ground").path).count == 3500)
         #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
+        #expect(w.has("\(own)/shapes/0.bin"))
     }
 
     @Test(arguments: [true, false]) func whoHasNoServerDoesNotWaitForThePageToBeDrawn(opens: Bool) async {
