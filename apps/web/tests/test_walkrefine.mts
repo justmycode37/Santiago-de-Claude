@@ -45,6 +45,7 @@ import {
   rideLeg,
   settle,
   stubExports,
+  deepEq,
   test,
   testAsync,
   walkLeg,
@@ -118,11 +119,15 @@ type FakeModel = {
     blocked?: boolean;
     length: number;
     seconds: number;
+    laid?: boolean;
   };
+  /** The way over the floors, where it is known. */
+  laid?: XYL[];
 };
 type AppPage = {
   asked: { body: WalkReq; d: Deferred<FakeEngineWalk>; publicWalk: boolean }[];
   station: Deferred<FakeModel>[];
+  solids: { key: string; d: Deferred<object> }[];
   plan: { key: string } | null;
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
@@ -206,8 +211,14 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     '../station3d.ts',
     ['indoor'],
     {
-      Station3D: { loadData: () => pushD<FakeModel>((d) => page.station.push(d)), preload: nothing, on: () => nothing },
+      Station3D: {
+        loadData: () => pushD<FakeModel>((d) => page.station.push(d)),
+        loadSolid: (key: string) => pushD<object>((d) => page.solids.push({ key, d })),
+        preload: nothing,
+        on: () => nothing,
+      },
       stationRouter: () => ({
+        shape: async (m: FakeModel) => !!m.laid && !!(m.route = { ...m.route, points: m.laid, laid: true }),
         z: (_m: FakeModel, l: number) => l * 4.5,
         route: (m: FakeModel) => m.route,
         toLngLat: (_m: FakeModel, p: LngLat) => p,
@@ -248,6 +259,7 @@ const J = { ...KJ, routed: (leg: FakeEngineWalk): FakeRouted | null => KJ.routed
 function app(planKey?: string): AppPage {
   page = {
     asked: [],
+    solids: [],
     station: [],
     plan: planKey ? { key: planKey } : null,
     planned: null,
@@ -671,6 +683,62 @@ await testAsync('Private platform transfers stay local, including a late station
     eq(await late, null);
     eq([nSt(), nAsk()], [0, 0]);
   });
+});
+
+await testAsync('the way over the floors: what it is fetched for, and what is still open when it comes', async () => {
+  const D: LngLat = [7.44, 46.955];
+  type Asked = FakeStep & { _askFor?: object; _netFor?: object };
+  const begin = async (options: object, more: object = {}, net?: object) => {
+    const st = initStep([chStep([[A, B]])], 'bern') as Asked,
+      m = Object.assign(model([A, C], false), { laid: [A, D, C].map(([x, y]): XYL => [x, y, 0]) });
+    S.journey.options = { request: options };
+    R.forgetStationWalks();
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: net });
+    const went = async (street: () => Promise<unknown>) => {
+      R.refineWalks(1);
+      if (page.station.length) await done(page.station.at(-1)!, m); // (the first is from initStep)
+      for (let k = 0; k < 20 && !nAsk(); k++) await settle();
+      await street();
+      await settle();
+    };
+    return { st, went, globals: { window: { STATION3D: { bern: m }, ...more } } };
+  };
+  const fetched = async (options: object, more?: object, net?: object) => {
+    const { went, globals } = await begin(options, more, net);
+    await withGlobals(globals, () => went(() => answer(0, 90)));
+    return page.solids.length;
+  };
+  deepEq(
+    [
+      await fetched({ publicTrip: true }),
+      await fetched({ publicTrip: false }),
+      await fetched({ publicTrip: false }, { STATION3D_SOLID: { bern: {} } }),
+      await fetched({ publicTrip: true }, {}, { saveData: true }),
+      await fetched({ publicTrip: true }, {}, { effectiveType: '3g' }),
+      await fetched({ publicTrip: true }, {}, { effectiveType: '4g' }),
+    ],
+    [1, 0, 1, 0, 0, 1],
+  );
+  for (const isAnswered of [true, false]) {
+    const { st, went, globals } = await begin({ publicTrip: true });
+    await withGlobals(globals, async () => {
+      await went(() => (isAnswered ? answer(0, 90) : rejA(0)));
+      eq(st.lines![0].length, 2);
+      await done(page.solids[0].d, {});
+      await settle();
+    });
+    eq(st.lines![0].length, 3, 'laid over the floors');
+    eq(st._netFor === st.lines, isAnswered);
+    eq(st._askFor === undefined, !isAnswered, 'the street part is asked for again');
+  }
+  const { st, went, globals } = await begin({ publicTrip: true });
+  await withGlobals(globals, async () => {
+    await went(() => answer(0, 90));
+    R.newWalkRev(st);
+    await done(page.solids[0].d, {});
+    await settle();
+  });
+  eq(st.lines![0].length, 2, 'too late: the walk is being asked for anew');
 });
 
 await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & model 404 fallback', async () => {

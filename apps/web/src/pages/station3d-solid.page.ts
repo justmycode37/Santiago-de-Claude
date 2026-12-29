@@ -48,9 +48,11 @@ const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l),
 const key = await window.SOLID_READY.catch((e) =>
   fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e),
 );
-const [{ open }] = await Promise.all([load(import.meta.url, () => import('../station3d-solid.ts')), loadRules()]).catch(
-  (e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e),
-);
+// (without the rules there are no ways through the station; it can still be looked at)
+const [{ open }] = await Promise.all([
+  load(import.meta.url, () => import('../station3d-solid.ts')),
+  loadRules().catch(() => undefined),
+]).catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
 const model = window.STATION3D![key],
   solid = window.STATION3D_SOLID![key];
 const end1 = (t: string): StationRouteEndpoint | null => {

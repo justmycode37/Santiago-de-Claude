@@ -1,3 +1,4 @@
+import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
 import { lineDrawn } from './quick-line.ts';
 import { refreshOverlays } from './overlays.ts';
@@ -258,6 +259,7 @@ async function layWalk(
   try {
     const model = window.STATION3D?.[plan.key];
     if (!model) return null;
+    if (!window.STATION3D_SOLID?.[plan.key] && (!journey.options?.request?.publicTrip || sparesData())) return null;
     const solid = await Station3D.loadSolid(plan.key);
     await stationRouter()!.shape(model, solid, plan.from, plan.to, prefs);
     const route = st.lines === lines && stationRouter()!.route(model, plan.from, plan.to, prefs);
@@ -324,6 +326,7 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
   const first = st.walkRev == null;
   st._modelDrawn = false;
   const current = newWalkRev(st),
+    rev = st.walkRev,
     asked = st.lines,
     lines = st.lines || [];
   const commit = (
@@ -356,9 +359,10 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
       const drawn = st.lines;
       if (!st._modelDrawn || drawn !== res.lines) return;
       task(layWalk(st, plan), (laid) => {
-        if (!laid || st.lines !== drawn || !journey.steps.includes(st)) return;
+        if (!laid || st.walkRev !== rev || st.lines !== drawn || !journey.steps.includes(st)) return;
         Object.assign(st, laid);
-        current.done();
+        // (a part on the street without an answer is asked for again)
+        (laid.walks.every(answered) ? current.done : current.retry)();
         queueSheet(true);
       });
     });
