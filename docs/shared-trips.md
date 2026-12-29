@@ -71,9 +71,14 @@ is known by its rides has one: the engine leaves the whole map aside and puts to
 the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
 is not told like this.
 
-Such an answer has no live data (`PlanResponse.realtime`). While it is on show the apps ask for it again every half a minute, quietly, and put the first answer with live data in its
-place: the walks are then the real ones, and there are others to choose from. Not while the trip is being followed.
+Such an answer has no live data (`PlanResponse.realtime`). While the trip is open and the traveller is not following it, the apps can ask again
+for the same rides. The first live answer replaces the estimated walks and adds other connections. The original privacy restrictions apply on every retry.
+Saved trips and requests with private locations stay on the device. A public station link may ask the server by station ID.
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 
-A saved journey's card asks `GetTrip` with a ride's name as `id` and no date: the answer says in `from_seq` and `to_seq` where one gets on and off.
+The Now card keeps a local copy of the journey, including its walks. Each time the card needs news, the app asks
+the local engine to `Refresh` the whole journey. The engine's `said` covers cancellations, skipped stops and missed
+connections, including the time needed to walk between platforms. If a timetable update has changed the trip IDs,
+the app can use the ride names in the bookmark to find the same journey again. Only the requested match counts.
+Without a match, the written bookmark remains available. The local copy never becomes part of the shared link.

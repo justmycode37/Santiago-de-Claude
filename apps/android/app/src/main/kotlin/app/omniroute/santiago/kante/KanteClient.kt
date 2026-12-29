@@ -10,13 +10,18 @@ import java.util.concurrent.TimeUnit
 import kante.v1.*
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -95,12 +100,77 @@ internal constructor(
     suspend fun search(request: SearchRequest): SearchResponse =
         unary("Search", request, SearchResponse.parser(), 3_000)
 
-    suspend fun reverse(request: ReverseRequest): Place = unary("Reverse", request, Place.parser(), 3_000)
+    suspend fun reverse(request: ReverseRequest): Place =
+        if (!request.hasPos() && request.station.startsWith("st:")) unary("Reverse", request, Place.parser(), 3_000)
+        else cached("CachedReverse", request, Place.parser())
 
-    /** (through several places it takes the server many searches) */
+    private val PlanRequest.timeoutMs: Long
+        get() = if (viaCount > 1) 30_000L else 15_000L
+
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
     suspend fun plan(request: PlanRequest): PlanResponse =
-        unary("Plan", request, PlanResponse.parser(), if (request.viaCount > 1) 30_000 else 15_000).held()
+        unary("Plan", request, PlanResponse.parser(), request.timeoutMs).held()
+
+    /** Ask immediately so the engine can wake or decline. Opening has its own limit, as in sides.rs. */
+    private suspend fun LocalEngine.planLocally(
+        method: String,
+        request: PlanRequest,
+    ): LocalEngine.Answer = coroutineScope {
+        val answer = async { ask(method, request.toByteArray(), alone = true) }
+        val timeout = async {
+            val opened = withTimeoutOrNull(15_000) { state.first { it == LocalEngine.State.Open } }
+            if (opened != null) delay(request.timeoutMs)
+            LocalEngine.Answer.None
+        }
+        try {
+            select<LocalEngine.Answer> {
+                answer.onAwait { it }
+                timeout.onAwait { it }
+            }
+        } finally {
+            answer.cancel()
+            timeout.cancel()
+        }
+    }
+
+    /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
+    private suspend fun <T : MessageLite> cached(
+        method: String,
+        request: MessageLite,
+        parser: Parser<T>,
+        liveOnly: Boolean = false,
+    ): T {
+        val local = sides?.local ?: throw KanteException(14, "No local timetable.")
+        val answer =
+            if (request is PlanRequest) local.planLocally(method, request)
+            else withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
+        if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
+        if (answer !is LocalEngine.Answer.Done || liveOnly && !answer.isLive)
+            throw KanteException(14, "No cached answer.")
+        return parser.parseFrom(answer.data)
+    }
+
+    internal suspend fun cachedPlan(request: PlanRequest): PlanResponse =
+        cached("CachedPlan", request, PlanResponse.parser()).held()
+
+    internal suspend fun cachedWalk(request: WalkRequest): Walk = cached("CachedWalk", request, Walk.parser())
+
+    internal suspend fun cachedVehicles(request: VehiclesRequest): VehiclesResponse =
+        cached("CachedVehicles", request, VehiclesResponse.parser())
+
+    internal suspend fun cachedRefresh(journeys: List<HeldJourney>): RefreshResponse =
+        cached(
+            "CachedRefresh",
+            RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
+            RefreshResponse.parser(),
+            liveOnly = true,
+        )
+
+    internal suspend fun cachedDepartures(request: DeparturesRequest): DeparturesResponse =
+        cached("CachedDepartures", request, DeparturesResponse.parser())
+
+    internal suspend fun cachedTrip(request: TripRequest, liveOnly: Boolean = false): Trip =
+        cached("CachedGetTrip", request, Trip.parser(), liveOnly)
 
     suspend fun planWalk(request: WalkRequest): Walk = unary("PlanWalk", request, Walk.parser())
 
@@ -137,12 +207,10 @@ internal constructor(
     fun streamVehicles(request: StreamVehiclesRequest): Flow<VehiclesResponse> =
         call("StreamVehicles", request, VehiclesResponse.parser(), streaming = true)
 
-    suspend fun due(request: DueRequest): DueResponse = unary("Due", request, DueResponse.parser(), 6_000)
+    suspend fun due(request: DueRequest): DueResponse = cached("CachedDue", request, DueResponse.parser())
 
     suspend fun identify(request: IdentifyRequest): IdentifyResponse =
-        unary("Identify", request, IdentifyResponse.parser())
-
-    suspend fun match(request: MatchRequest): MatchResponse = unary("Match", request, MatchResponse.parser())
+        cached("CachedIdentify", request, IdentifyResponse.parser())
 
     private suspend fun <T : MessageLite> unary(
         method: String,

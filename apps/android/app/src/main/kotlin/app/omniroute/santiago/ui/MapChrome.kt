@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DirectionsTransit
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -121,6 +123,8 @@ internal fun shouldShowNorthButton(
 internal enum class CornerMenuSlot {
     Nearby,
     Saved,
+    Now,
+    Explore,
     Events,
     Addons,
     Settings,
@@ -134,6 +138,8 @@ internal enum class CornerMenuSlot {
 internal fun cornerMenuSlots(eventsEnabled: Boolean, placesEnabled: Boolean): List<CornerMenuSlot> = buildList {
     add(CornerMenuSlot.Nearby)
     add(CornerMenuSlot.Saved)
+    add(CornerMenuSlot.Now)
+    add(CornerMenuSlot.Explore)
     if (eventsEnabled || placesEnabled) add(CornerMenuSlot.Events)
     add(CornerMenuSlot.Addons)
     add(CornerMenuSlot.Settings)
@@ -365,6 +371,22 @@ internal fun MapCornerMenu(
     val collapsedLabel = tr("Collapsed")
     val savedCount = model.library.places.size
     val entries = slots.map { slot ->
+        fun page(label: String, icon: ImageVector? = null, res: Int = 0, panel: () -> Panel) =
+            CornerMenuEntry(
+                slot = slot,
+                labelText = label,
+                accessibilityLabel = label,
+                iconRes = res,
+                vector = icon,
+                active = false,
+                toggleSelected = null,
+                stateDesc = null,
+                onClick = {
+                    onExpandedChange(false)
+                    model.push(panel())
+                },
+            )
+
         when (slot) {
             CornerMenuSlot.Nearby -> {
                 val label = tr("Nearby departures")
@@ -399,6 +421,8 @@ internal fun MapCornerMenu(
                     },
                 )
             }
+            CornerMenuSlot.Now -> page(tr("Now"), Icons.Outlined.Schedule) { Panel.Now }
+            CornerMenuSlot.Explore -> page(tr("Explore"), Icons.Outlined.Explore) { Panel.Explore() }
             CornerMenuSlot.Events -> {
                 val name = overlayLabel ?: "Events and places"
                 CornerMenuEntry(
@@ -415,38 +439,8 @@ internal fun MapCornerMenu(
                     },
                 )
             }
-            CornerMenuSlot.Addons -> {
-                val label = tr("Add-ons")
-                CornerMenuEntry(
-                    slot = slot,
-                    labelText = label,
-                    accessibilityLabel = label,
-                    iconRes = R.drawable.chrome_addons,
-                    active = false,
-                    toggleSelected = null,
-                    stateDesc = null,
-                    onClick = {
-                        onExpandedChange(false)
-                        model.push(Panel.Addons)
-                    },
-                )
-            }
-            CornerMenuSlot.Settings -> {
-                val label = tr("Settings")
-                CornerMenuEntry(
-                    slot = slot,
-                    labelText = label,
-                    accessibilityLabel = label,
-                    iconRes = R.drawable.chrome_settings,
-                    active = false,
-                    toggleSelected = null,
-                    stateDesc = null,
-                    onClick = {
-                        onExpandedChange(false)
-                        model.push(Panel.Settings)
-                    },
-                )
-            }
+            CornerMenuSlot.Addons -> page(tr("Add-ons"), res = R.drawable.chrome_addons) { Panel.Addons }
+            CornerMenuSlot.Settings -> page(tr("Settings"), res = R.drawable.chrome_settings) { Panel.Settings }
             CornerMenuSlot.Views -> {
                 val label = tr("Views")
                 CornerMenuEntry(
@@ -1274,6 +1268,20 @@ internal fun Menu(model: Planner, modifier: Modifier = Modifier) {
                 badge = savedCountBadge(savedCount),
                 stateText = savedStateDescription(savedCount, tr("Saved places: {1}")),
                 onClick = { open(Panel.Saved) },
+            )
+            MenuActionRow(
+                label = tr("Now"),
+                palette = palette,
+                iconBg = palette.navy,
+                iconVector = Icons.Outlined.Schedule,
+                onClick = { open(Panel.Now) },
+            )
+            MenuActionRow(
+                label = tr("Explore"),
+                palette = palette,
+                iconBg = palette.navy,
+                iconVector = Icons.Outlined.Explore,
+                onClick = { open(Panel.Explore()) },
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = palette.hair)
 

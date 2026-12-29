@@ -30,7 +30,7 @@ nonisolated enum EngineTask {
     /// Nothing, until something happens or it is so late (-1: no such time).
     case wait(till: Int64)
     case more
-    case get(UInt64, path: String, etag: String, pauseS: Double)
+    case get(UInt64, path: String, etag: String, pauseS: Double, diskOnly: Bool = false)
     case drop(String), note(Data), room
     case said(UInt64, LocalEngine.Answer)
     case state(LocalEngine.State)
@@ -104,7 +104,8 @@ nonisolated enum EngineTask {
             case KANTE_MORE: return .more
             case KANTE_GET:
                 let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
-                return .get(t.id, path: String(parts[0]), etag: String(parts.last!), pauseS: Double(t.ms) / 1000)
+                return .get(t.id, path: String(parts[0]), etag: String(parts.last!), pauseS: Double(t.ms) / 1000,
+                            diskOnly: t.code == 1)
             case KANTE_DROP: return .drop(text)
             case KANTE_NOTE: return .note(data)
             case KANTE_ROOM: return .room

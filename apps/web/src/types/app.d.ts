@@ -49,9 +49,6 @@ declare global {
   var EARLY_PLATFORMS: Promise<Response> | null | undefined;
   var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
   var BUILD: { commit: string; committed: string; repo: string } | undefined;
-  interface Window {
-    __openAppLink?: (hash: string) => void;
-  }
 
   type StopImagesSource = 'commons' | 'panoramax' | 'mapillary';
   type StopImagesProvenance = 'wd' | 'osm' | 'cat' | 'mly' | 'pnx' | 'geo';
@@ -70,7 +67,6 @@ declare global {
     s?: Record<string, StopImagesPhoto[]>;
     d?: Record<string, StopImagesLines[]>;
   }
-  var STOP_IMAGES_TILE: (key: string, data: StopImagesTile) => void;
   interface StopImagesIndex {
     v: number;
     date: string;

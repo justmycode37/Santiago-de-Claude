@@ -111,7 +111,6 @@ internal object HikingGlyphs {
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
     const val Edit = "M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"
     const val Flag = "M5 21V4M5 4.5h12l-2.5 4L17 12.5H5"
-    const val ExternalLink = "M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"
     const val Refresh = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val Alert = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 8v4.5M12 16h.01"
 
@@ -127,7 +126,6 @@ internal object HikingGlyphs {
             Trash,
             Edit,
             Flag,
-            ExternalLink,
             Refresh,
             Alert,
         )
@@ -690,19 +688,34 @@ internal fun HikeStatsRow(
     stats: HikeStats,
     heightsStatus: HeightsStatus,
     modifier: Modifier = Modifier,
+    progress: HikeProgress? = null,
 ) {
     val placeholder = if (heightsStatus == HeightsStatus.LOADING) "…" else "–"
-    val distValue = String.format(Locale.US, "%.1f km", stats.distanceKm)
-    val upValue = stats.climb?.let { "${it.up} m" } ?: placeholder
-    val downValue = stats.climb?.let { "${it.down} m" } ?: placeholder
-    val timeValue = if (heightsStatus == HeightsStatus.LOADING) "…" else formatDuration(stats.walkingMinutes)
+    val remaining = progress?.left != null
+    val climb = if (remaining) progress.climb else stats.climb
+    val distValue = String.format(Locale.getDefault(), "%.1f km", progress?.left ?: stats.distanceKm)
+    val upValue = climb?.let { "${it.up} m" } ?: placeholder
+    val downValue = climb?.let { "${it.down} m" } ?: placeholder
+    val timeValue =
+        when {
+            remaining -> progress.arrival ?: placeholder
+            heightsStatus == HeightsStatus.LOADING -> "…"
+            else -> formatDuration(stats.walkingMinutes)
+        }
 
     val loadingWord = tr("Loading…")
     val unavailableWord = tr("Not available")
-    val distanceLabel = tr("Distance")
-    val upLabel = tr("Up")
-    val downLabel = tr("Down")
-    val timeLabel = tr("Walking time")
+    val distanceLabel = tr(if (remaining) "Still to go" else "Distance")
+    val upLabel = tr(if (remaining) "Still up" else "Up")
+    val downLabel = tr(if (remaining) "Still down" else "Down")
+    val timeLabel =
+        tr(
+            when {
+                !remaining -> "Walking time"
+                progress.reverse -> "At the start"
+                else -> "Arrival"
+            },
+        )
     val spokenOf = { label: String, value: String ->
         spokenStatLine(label, value, loadingWord, unavailableWord)
     }
@@ -798,6 +811,8 @@ internal fun ElevationProfileChart(
     heights: List<Double>,
     distanceKm: Double,
     modifier: Modifier = Modifier,
+    position: Float? = null,
+    fractions: List<Float>? = null,
     /**
      * The scrubbed place as a 0..1 fraction of the trail's length, null when the scrub is cleared or the chart leaves.
      */
@@ -826,7 +841,7 @@ internal fun ElevationProfileChart(
     val hi = range.second
     val span = remember(lo, hi) { max(hi - lo, 50.0) }
     val chartHeight = profileChartHeightDp(density.fontScale).dp
-    val geometry = remember(heights, lo, span, rtl) { CachedProfileGeometry() }
+    val geometry = remember(heights, fractions, lo, span, rtl) { CachedProfileGeometry() }
     val curveStroke =
         remember(density) {
             Stroke(
@@ -839,7 +854,20 @@ internal fun ElevationProfileChart(
     // Unboxed Float state (NaN = not scrubbing) avoids autoboxing on 120 Hz touch drag frames.
     var scrubFraction by remember(heights) { mutableFloatStateOf(Float.NaN) }
     val isScrubbing = scrubFraction.isFinite()
-    val activeIdx = if (isScrubbing) nearestFiniteHeightIndex(heights, scrubFraction) else -1
+    fun sampleAt(fraction: Float): Int {
+        if (fractions == null) return nearestFiniteHeightIndex(heights, fraction)
+        var best = -1
+        var distance = Float.POSITIVE_INFINITY
+        for (i in heights.indices) {
+            val d = kotlin.math.abs(fractions[i] - fraction)
+            if (heights[i].isFinite() && d < distance) {
+                best = i
+                distance = d
+            }
+        }
+        return best
+    }
+    val activeIdx = if (isScrubbing) sampleAt(scrubFraction) else -1
     val activeEle = if (activeIdx >= 0) heights[activeIdx] else Double.NaN
     val activeKm = if (isScrubbing) (scrubFraction.toDouble() * distanceKm).coerceAtLeast(0.0) else 0.0
 
@@ -959,7 +987,7 @@ internal fun ElevationProfileChart(
                     for (i in heights.indices) {
                         val v = heights[i]
                         if (!v.isFinite()) continue
-                        val x = profileXForFraction(i / denom, w, rtl)
+                        val x = profileXForFraction(fractions?.get(i) ?: (i / denom), w, rtl)
                         val norm = ((v - lo) / span).toFloat().coerceIn(0f, 1f)
                         val y = pad + plotH * (1f - norm)
                         if (!started) {
@@ -988,12 +1016,12 @@ internal fun ElevationProfileChart(
                 drawPath(path = geometry.areaPath, color = palette.trailArea)
                 drawPath(path = geometry.linePath, color = palette.trailCurve, style = curveStroke)
 
-                val frac = scrubFraction
+                val frac = if (scrubFraction.isFinite()) scrubFraction else position ?: Float.NaN
                 if (frac.isFinite()) {
-                    val idx = nearestFiniteHeightIndex(heights, frac)
+                    val idx = sampleAt(frac)
                     if (idx >= 0) {
                         val ele = heights[idx]
-                        val x = profileXForFraction(idx / denom, w, rtl)
+                        val x = profileXForFraction(fractions?.get(idx) ?: (idx / denom), w, rtl)
                         val norm = ((ele - lo) / span).toFloat().coerceIn(0f, 1f)
                         val y = pad + plotH * (1f - norm)
                         drawLine(

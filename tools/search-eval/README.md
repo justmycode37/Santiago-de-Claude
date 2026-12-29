@@ -81,9 +81,9 @@ app does today.
   no name (**unnamed**, **unnamed/5**); and the median distance to the first place listed, for the utility kinds
   (cash machines, toilets, car parks, …) and the others apart.
 - **`reverse`**: about 500 dropped pins: 450 a few metres off an address (Switzerland, and 30 in Liechtenstein) and
-  50 right on a named place. The reference is `PlaceSearch.reverse()` (Photon: a named place within 30 m, else the
-  house or street, "Near …" beyond 80 m; `via: 'photon'`); the candidate is the same call with `via: 'engine'`, the
-  engine's `Reverse` with that rule applied to its answer and `dist_m`. Scored: the share of the same label (**exact**) and of the same place or street ("Near" and
+  50 right on a named place. The reference uses recorded Photon answers for those test pins. A named place within
+  30 m takes precedence over the house or street. Labels beyond 80 m begin with “Near”. The candidate applies
+  the app's pin label formatter to the recorded engine answer. The comparison measures the share of the same label (**exact**) and of the same place or street ("Near" and
   house numbers aside), how often each **says nothing**, and on the named places how often each names it. `--show
   <n>` lists pins labelled differently.
 

@@ -37,10 +37,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.CachedPlanSession
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
-import com.google.protobuf.MessageLite
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Line
@@ -53,11 +52,6 @@ import kante.v1.VehiclesResponse
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,54 +90,27 @@ class PlacesSheetTest {
         model = null
         host?.pause()?.stop()?.destroy()
         host = null
+        assertFalse("Vehicle locations must stay on the device", "Vehicles" in cache.remoteCalls)
     }
 
-    private fun grpcResponse(req: okhttp3.Request, body: MessageLite): Response {
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) {
-            frame.writeByte(flag).writeInt(data.size).write(data)
+    private val cache = CachedPlanSession(LocalEngine.Answer.None)
+
+    private fun serveVehicles(fail: AtomicBoolean, calls: AtomicInteger, vararg vehicles: Vehicle) {
+        cache.vehicles = {
+            calls.incrementAndGet()
+            if (fail.get()) LocalEngine.Answer.None
+            else {
+                val body =
+                    VehiclesResponse.newBuilder()
+                        .setT((System.currentTimeMillis() / 1000L).toInt())
+                        .addAllVehicles(vehicles.asList())
+                        .build()
+                LocalEngine.Answer.Done(body.toByteArray(), true)
+            }
         }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        return Response.Builder()
-            .request(req)
-            .protocol(Protocol.HTTP_2)
-            .code(200)
-            .message("OK")
-            .header("Content-Type", "application/grpc-web+proto")
-            .body(frame.readByteArray().toResponseBody())
-            .build()
     }
-
-    private fun fakeClient(
-        failVehicles: AtomicBoolean = AtomicBoolean(false),
-        vehicleCalls: AtomicInteger = AtomicInteger(0),
-        vehicles: () -> List<Vehicle> = { emptyList() },
-    ): KanteClient =
-        KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        when (val name = req.url.pathSegments.last()) {
-                            "Vehicles" -> {
-                                vehicleCalls.incrementAndGet()
-                                if (failVehicles.get()) throw IOException("offline")
-                                val body =
-                                    VehiclesResponse.newBuilder()
-                                        .setT((System.currentTimeMillis() / 1000L).toInt())
-                                        .addAllVehicles(vehicles())
-                                        .build()
-                                grpcResponse(req, body)
-                            }
-                            else -> throw IOException("No fixture for $name")
-                        }
-                    }
-                    .build(),
-        )
 
     private fun launch(
-        client: KanteClient = fakeClient(),
         direction: LayoutDirection = LayoutDirection.Ltr,
         fontScale: Float = 1f,
         lifecycleOwner: LifecycleOwner? = null,
@@ -154,7 +121,7 @@ class PlacesSheetTest {
         val activity = controller.get()
         activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         val planner =
-            Planner(activity.application, client).apply {
+            Planner(activity.application, runBlocking { cache.offlineClient(activity.cacheDir) }).apply {
                 ready = true
                 center = bernCoord
                 settings.completeIntro()
@@ -334,9 +301,9 @@ class PlacesSheetTest {
 
         val owner = ControllableLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
+        serveVehicles(failVehicles, vehicleCalls, ic1, tram9)
         val planner =
             launch(
-                client = fakeClient(failVehicles, vehicleCalls) { listOf(ic1, tram9) },
                 lifecycleOwner = owner,
             ) {
                 OnboardSheet(it, Modifier.fillMaxSize())
@@ -400,8 +367,8 @@ class PlacesSheetTest {
 
         val owner = ControllableLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
+        serveVehicles(failVehicles, vehicleCalls, s3)
         launch(
-            client = fakeClient(failVehicles, vehicleCalls) { listOf(s3) },
             lifecycleOwner = owner,
         ) {
             OnboardSheet(it, Modifier.fillMaxSize())

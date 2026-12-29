@@ -66,7 +66,6 @@ Show events || Anlässe zeigen || Afficher les événements || Mostra eventi
 Show places || Orte zeigen || Afficher les lieux || Mostra luoghi
 Show events and places || Events und Orte anzeigen || Afficher événements et lieux || Mostra eventi e luoghi
 You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Sie sehen Anlässe zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Anlässe. || Vous voyez les événements correspondant à chaque option activée, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi.
-Open the web version included in the app. || Die in der App enthaltene Webversion öffnen. || Ouvrir la version web incluse dans l’application. || Apri la versione web inclusa nell’app.
 Dev || Entwicklung || Développement || Sviluppo
 Liquid Glass || Liquid Glass || Liquid Glass || Liquid Glass
 Experimental translucent glass look for map controls and panels. || Experimenteller lichtdurchlässiger Glas-Look für Karten-Bedienelemente und Ansichten. || Aspect de verre translucide expérimental pour les commandes et panneaux de la carte. || Aspetto in vetro traslucido sperimentale per i controlli e i pannelli della mappa.
@@ -131,9 +130,6 @@ Retry || Erneut versuchen || Réessayer || Riprova
 Map || Karte || Carte || Mappa
 Map. Drag with two fingers to move. Pinch to zoom. || Karte. Zum Verschieben mit zwei Fingern ziehen. Zum Zoomen die Finger spreizen oder zusammenführen. || Carte. Faites glisser deux doigts pour vous déplacer. Écartez-les ou rapprochez-les pour zoomer. || Mappa. Trascina con due dita per spostarti. Allarga o avvicina le dita per ingrandire o ridurre.
 Could not load the map. Check your connection. || Die Karte konnte nicht geladen werden. Verbindung prüfen. || La carte n’a pas pu être chargée. Vérifiez votre connexion. || Impossibile caricare la mappa. Verifica la connessione.
-Opening the classic map… || Klassische Karte wird geöffnet… || Ouverture de la carte classique… || Apertura della mappa classica…
-The classic map could not start. Please try again. || Die klassische Karte konnte nicht geöffnet werden. Versuche es erneut. || Impossible d’ouvrir la carte classique. Veuillez réessayer. || Impossibile aprire la mappa classica. Riprova.
-Classic map || Klassische Karte || Carte classique || Mappa classica
 Saved places: {1} || Gespeicherte Orte: {1} || Lieux enregistrés : {1} || Luoghi salvati: {1}
 Choose when to leave or arrive || Abfahrts- oder Ankunftszeit wählen || Choisir quand partir ou arriver || Scegli quando partire o arrivare
 Edit the departure time || Abfahrtszeit ändern || Modifier l’heure de départ || Modifica l’ora di partenza
@@ -159,7 +155,6 @@ Undo || Rückgängig || Annuler || Annulla
 Choose a date within the current timetable. || Ein Datum innerhalb des aktuellen Fahrplans wählen. || Choisissez une date dans l’horaire actuel. || Scegli una data compresa nell’orario attuale.
 Choose a starting point or enable location in Android settings. || Einen Startpunkt wählen oder den Standort in den Android-Einstellungen aktivieren. || Choisissez un point de départ ou activez la localisation dans les réglages Android. || Scegli un punto di partenza o attiva la posizione nelle impostazioni di Android.
 Could not reach the journey planner. Check your connection. || Der Verbindungsplaner ist nicht erreichbar. Verbindung prüfen. || Le planificateur de trajets est inaccessible. Vérifiez votre connexion. || Impossibile raggiungere il pianificatore di viaggi. Verifica la connessione.
-Could not read earlier settings. They are still on this device. || Frühere Einstellungen konnten nicht gelesen werden. Sie sind weiterhin auf diesem Gerät. || Les réglages précédents n’ont pas pu être lus. Ils sont toujours sur cet appareil. || Impossibile leggere le impostazioni precedenti. Sono ancora su questo dispositivo.
 Could not save this journey. You can keep up to {1} at a time. || Diese Verbindung konnte nicht gespeichert werden. Es sind höchstens {1} gleichzeitig möglich. || Ce trajet n’a pas pu être enregistré. Vous pouvez en garder {1} au maximum. || Impossibile salvare questo viaggio. Puoi conservarne al massimo {1} alla volta.
 Could not save this place. || Dieser Ort konnte nicht gespeichert werden. || Ce lieu n’a pas pu être enregistré. || Impossibile salvare questo luogo.
 You can save up to {1} places. || Du kannst höchstens {1} Orte speichern. || Vous pouvez enregistrer jusqu’à {1} lieux. || Puoi salvare fino a {1} luoghi.
@@ -168,9 +163,9 @@ That connection is no longer available. Here are the alternatives. || Diese Verb
 No connections found. Check the stops and travel options. || Keine Verbindungen gefunden. Haltestellen und Reiseoptionen prüfen. || Aucune correspondance trouvée. Vérifiez les arrêts et les options de voyage. || Nessun collegamento trovato. Controlla le fermate e le opzioni di viaggio.
 This stop or journey is no longer available. || Diese Haltestelle oder Verbindung ist nicht mehr verfügbar. || Cet arrêt ou ce trajet n’est plus disponible. || Questa fermata o questo viaggio non è più disponibile.
 The journey planner is busy. Try again in a moment. || Der Verbindungsplaner ist ausgelastet. Gleich nochmals versuchen. || Le planificateur de trajets est occupé. Réessayez dans un instant. || Il pianificatore di viaggi è occupato. Riprova tra un attimo.
+This link is unavailable || Dieser Link ist nicht verfügbar || Ce lien est indisponible || Link non disponibile
 No app can open this link || Keine App kann diesen Link öffnen || Aucune application ne peut ouvrir ce lien || Nessuna app può aprire questo link
 No place found in what was shared. || Im Geteilten wurde kein Ort gefunden. || Aucun lieu trouvé dans ce qui a été partagé. || Nessun luogo trovato in ciò che è stato condiviso.
-Settings could not be synchronized. Saved data is still on this device. || Die Einstellungen konnten nicht synchronisiert werden. Gespeicherte Daten sind weiterhin auf diesem Gerät. || Les réglages n’ont pas pu être synchronisés. Les données enregistrées sont toujours sur cet appareil. || Impossibile sincronizzare le impostazioni. I dati salvati sono ancora su questo dispositivo.
 Sharing is unavailable || Teilen ist nicht verfügbar || Le partage n’est pas disponible || La condivisione non è disponibile
 You can scan a stop sign without GPS. Tap the stop name. || Du kannst das Schild auch ohne GPS lesen. Tippe auf den Haltestellennamen. || Vous pouvez lire le panneau sans GPS. Touchez le nom de l’arrêt. || Puoi leggere il cartello senza GPS. Tocca il nome della fermata.
 No location fix yet. Try again outdoors or choose a starting point. || Noch kein Standort. Versuche es draussen erneut oder wähle einen Startpunkt. || Position indisponible. Réessayez à l’extérieur ou choisissez un point de départ. || Posizione non ancora disponibile. Riprova all’aperto o scegli un punto di partenza.

@@ -224,7 +224,13 @@ internal class LocalEngine(private val parts: Parts) {
         own.launch {
             val got =
                 try {
-                    if (place(task.path) == null) parts.get(task.path, task.pauseMs, task.etag) else piece(task)
+                    val file = place(task.path)
+                    when {
+                        // A private lookup cannot start or join a download, even for a path we do not keep.
+                        task.diskOnly -> file?.let { onDisk(it) } ?: EngineFile(0, ByteArray(0))
+                        file == null -> parts.get(task.path, task.pauseMs, task.etag)
+                        else -> piece(task, file)
+                    }
                 } catch (e: Exception) {
                     // (not which file: that tells where one is)
                     parts.log("A file did not come: ${e.javaClass.simpleName}")
@@ -235,14 +241,16 @@ internal class LocalEngine(private val parts: Parts) {
         }
     }
 
+    private suspend fun onDisk(at: File): EngineFile? =
+        withContext(Dispatchers.IO) { kept(at) }?.let { EngineFile(200, it) }
+
     /** What is on its way for one is there for the next as well, and is kept also when nobody waits any more. */
-    private suspend fun piece(task: EngineTask.Get): EngineFile {
-        val at = place(task.path)!!
+    private suspend fun piece(task: EngineTask.Get, at: File): EngineFile {
         val load =
             coming.getOrPut(task.path) {
                 own.async {
                     try {
-                        withContext(Dispatchers.IO) { kept(at) }?.let { EngineFile(200, it) }
+                        onDisk(at)
                             ?: parts.get(task.path, task.pauseMs, null).also {
                                 if (it.code == 200) withContext(Dispatchers.IO) { keep(at, it.data) }
                             }

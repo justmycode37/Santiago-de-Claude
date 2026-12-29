@@ -148,6 +148,28 @@ fn read_end(from: &mut Digits) -> Option<End> {
     Some(End { lat: degrees(LAT), lon: degrees(LON), ..End::default() })
 }
 
+/// The part after the preview host, or just a fragment on the website for a walk between pins.
+/// Only station IDs may reach the preview server. With points, preview the public rides and
+/// keep the complete short key in the fragment, which browsers omit from HTTP requests.
+pub fn send(trip: &Trip) -> Option<String> {
+    let key = write(trip)?;
+    let station = |e: &End| e.id.as_deref().is_some_and(|id| id.starts_with("st:"));
+    if station(&trip.from) && station(&trip.to) && trip.via.iter().all(|v| station(&v.end)) {
+        return Some(format!("/j/{key}"));
+    }
+    let rides = Ride::read(trip.rides.as_deref()?)?;
+    let (Some(first), Some(last)) = (rides.first(), rides.last()) else {
+        return Some(format!("#{key}"));
+    };
+    let public = Trip {
+        from: End { id: Some(first.from.clone()), ..End::default() },
+        to: End { id: Some(last.to.clone()), ..End::default() },
+        via: vec![],
+        ..trip.clone()
+    };
+    Some(format!("/j/{}#{key}", write(&public)?))
+}
+
 /// The trip as the end of a link, after the "#": letters and digits alone, which no messenger cuts off or takes for something else. None: it cannot be said.
 pub fn write(trip: &Trip) -> Option<String> {
     let rides = Ride::read(trip.rides.as_deref()?)?;

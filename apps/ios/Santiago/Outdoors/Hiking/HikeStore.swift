@@ -62,7 +62,7 @@ final class HikeStore {
     /// The app may know exactly where you are (`know`).
     @ObservationIgnored private var mayKnow = true
     /// The trail of the hike shown and the walk along it so far. Only in memory; kept when the page is closed, for when it is opened again.
-    @ObservationIgnored private var trek: (hike: Hike, line: HikeLine, walk: HikeWalk?)?
+    @ObservationIgnored private var trek: HikeWalk?
     /// The walking speed of Settings, and the time.
     @ObservationIgnored var walkKmh: () -> Double = { Settings().walkKmh }
     @ObservationIgnored var now: () -> Date = { AppClock.now }
@@ -270,46 +270,37 @@ final class HikeStore {
     }
 
     private func setOut(on hike: Hike) {
-        if trek?.hike.id != hike.id || trek?.hike.points != hike.points { (trek, isAround) = (
-            HikeLine(hike).map { (hike, $0, nil) },
-            false
-        ) }
-        if mayKnow { for fix in recentFixes() { step(fix) } }
-        look(at: now())
+        if trek?.hike != hike {
+            trek = HikeWalk(hike)
+            isAround = false
+        }
+        look(at: now(), recent: mayKnow ? recentFixes() : [])
     }
 
     /// Whether the app may know exactly where you are. Not any more, the walk is forgotten too, as the position is (`LocationService.forget`).
     func know(_ may: Bool) {
         mayKnow = may
         guard !may else { return }
-        trek?.walk = nil
+        trek?.forget()
         (underway, isAround) = (nil, false)
     }
 
     /// Every fix, also those that come with the phone locked while a journey is followed.
     func position(_ fix: LiveFix) {
         guard mayKnow, shown != nil, trek != nil else { return }
-        step(fix)
-        look(at: now())
-    }
-
-    private func step(_ fix: LiveFix) {
-        guard let t = trek else { return }
-        trek?.walk = HikeWalk.follow(t.line, t.walk, fix)
-        let around = t.line.isAround(fix.coordinate)
-        if around != isAround { isAround = around }
+        look(at: now(), fix: fix)
     }
 
     /// The time goes on, also where no fix comes: the arrival moves, or it is no longer known where you are. Says whether a fix is missing.
-    @discardableResult func look(at time: Date) -> Bool {
+    @discardableResult func look(at time: Date, recent: [LiveFix] = [], fix: LiveFix? = nil) -> Bool {
         var next: HikeNow?
-        if shown != nil, let t = trek, let walk = t.walk { next = .of(
-            t.line,
-            walk,
-            profile: profile,
-            walkKmh: walkKmh(),
-            now: time
-        ) }
+        if mayKnow, shown != nil {
+            if let last = fix ?? recent.last {
+                let around = trek?.isAround(last.coordinate) == true
+                if around != isAround { isAround = around }
+            }
+            next = trek?.update(recent: recent, fix: fix, profile: profile, walkKmh: walkKmh(), now: time)
+        }
         if next != underway { underway = next }
         return next == .waiting
     }

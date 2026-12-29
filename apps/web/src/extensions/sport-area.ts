@@ -1,4 +1,5 @@
 import { map } from '../app/map.ts';
+import { publicMap } from '../app/search-map.ts';
 import { addMapTap, platformPopup } from '../app/platforms.ts';
 import {
   journey,
@@ -25,6 +26,7 @@ import { sameEnds, showDestinationJourney } from '../app/trip-ends.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
+import { publicPoint, publicRoute } from '../public-points.ts';
 import { hereLately, onceHere } from '../app/location.ts';
 import { overDraped } from '../app/terrain.ts';
 import {
@@ -442,8 +444,6 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   let areas: AreaInfo[] = [];
   const loaded = new Map<string, A>(),
     loading = new Map<string, Promise<A | null>>(),
-    askedAreas = new Set<string>(),
-    tried = new Set<string>(),
     welcomed = new Set<string>();
   const freshState = () => ({
     shownIds: '',
@@ -522,6 +522,8 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     onTop = () => !!s.layer && LAYERS.top() === s.layer.kind;
   const areasAtHere = (p: LL, m = 0) => cfg.areasAt(areas, loaded, p, m),
     nearAreas = (p: LL) => areasAtHere(p, MARGIN);
+  // An area file depends on one point. A station ID on a shared link cannot vouch for its coordinates.
+  const catalogPoint = (p: LL) => publicRoute(p, p);
   const areasFor = (end: End) => {
     const list = nearAreas(end.ll),
       tapped = end.area ? areas.find((a) => a.id === end.area) : undefined;
@@ -601,10 +603,14 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
             )
             .finally(() => {
               if (loading.get(areaId) === p) loading.delete(areaId);
+              if (s.here && !sig.aborted && loaded.has(areaId)) {
+                welcome(s.here);
+                cfg.onAreaLoaded?.();
+              }
             });
           return loading.set(areaId, p).get(areaId)!;
         })());
-  async function showAreasInView() {
+  async function showAreasInView(selected?: string) {
     const req = ++s.viewReq;
     if (map.getZoom() < 9.5) return;
     const v = map.getBounds(),
@@ -612,10 +618,12 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     const ids = areas
       .filter((a) => a.b[0] < box[2] && a.b[2] > box[0] && a.b[1] < box[3] && a.b[3] > box[1])
       .map((a) => a.id);
-    await Promise.all(ids.map(loadArea));
+    // A sign or Explore selects one public area. A GPS or trip fit may only redisplay loaded areas.
+    const requested = publicMap() ? ids : ids.filter((x) => x === selected);
+    await Promise.all(requested.map(loadArea));
     if (req !== s.viewReq || sig.aborted) return;
     const have = ids.filter((x) => loaded.has(x));
-    cfg.onViewAreas?.(have);
+    cfg.onViewAreas?.(requested.filter((x) => loaded.has(x)));
     if (have.join() === s.shownIds) return;
     Object.assign(s, { shownIds: have.join(), areaFC: fc(have.flatMap((x) => featuresOf(x, loaded.get(x)!))) });
     setSrc(id, s.areaFC);
@@ -762,7 +770,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       take(d, 16, () => {
         if (isPlace) {
           const pl = a.places[i],
-            end: End = { title: pl.n, ll: pl.c, area: areaId };
+            end: End = { title: pl.n, ll: publicPoint(pl.c), area: areaId };
           return showCard(
             pl.c,
             pl.n,
@@ -779,8 +787,10 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
           [l.n ? `${kind} · ` : '', nameSpan(shortName(a.n))],
           [
             ...(cfg.liftExtra?.(areaId, a, i) || []),
-            goButton(`${verb} to this lift`, { title: name, ll: l.c[0], area: areaId }),
-            cardBtn('Start at its top', false, () => startAt(liftTopEnd(areaId, cfg.liftNames, l, l.c.at(-1)!))),
+            goButton(`${verb} to this lift`, { title: name, ll: publicPoint(l.c[0]), area: areaId }),
+            cardBtn('Start at its top', false, () =>
+              startAt(liftTopEnd(areaId, cfg.liftNames, l, publicPoint(l.c.at(-1)!))),
+            ),
           ],
           !!l.n,
         );
@@ -806,6 +816,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
             [e, n],
           ],
           { padding: { top: 90, bottom: 170, left: map.getPadding().left ? 0 : 24, right: 24 }, maxZoom: 14 },
+          { sport: id, sportArea: area.id },
         );
       });
     return best;
@@ -849,14 +860,17 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       named = areasFor(s.dest),
       tapped = s.dest.area ? areas.find((a) => a.id === s.dest!.area) : undefined;
     s.fitPending ||= fit;
-    await Promise.all([!s.start && new Promise<void>(onceHere), ...named.map((a) => loadArea(a.id))]);
+    // Only the destination selects these files. A saved place or dropped pin stays local.
+    const files = catalogPoint(s.dest.ll) ? named.map((a) => loadArea(a.id)) : [];
+    await Promise.all([!s.start && new Promise<void>(onceHere), ...files]);
     const stale = () => tripGone() || req !== s.planReq || !s.dest || !s.layer;
     if (stale()) return;
     if (!named.length) return fail(`That place is not in a ${noun} area.`);
     const you = hereLately(),
       { near, lost } = loadedThere(named, (a) => loaded.has(a.id), nearAreas(s.dest.ll), tapped);
     if (cfg.beforePlan) {
-      await cfg.beforePlan(near, s.start?.ll ?? you);
+      // The lift-status request selects resorts by the start as well.
+      await cfg.beforePlan(near, s.start && publicRoute(s.start.ll, s.dest.ll) ? s.start.ll : null);
       if (stale()) return;
     }
     const before = s.fitPending ? undefined : s.options[s.chosen]?.hardest,
@@ -1106,9 +1120,10 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
         kIcon('right', 16, 'ob-go'),
       ),
     );
-  const loadMissing = <V>(c: AreaInfo[], o: JourneyOptions, cache: WeakMap<JourneyOptions, V | null>) => {
+  const loadMissing = <V>(c: AreaInfo[], at: LL, o: JourneyOptions, cache: WeakMap<JourneyOptions, V | null>) => {
     const missing = c.filter((a) => !loaded.has(a.id));
     if (!missing.length) return false;
+    if (!catalogPoint(at)) return true;
     Promise.all(missing.map((a) => loadArea(a.id))).then((got) => {
       if (got.includes(null)) cache.set(o, null);
     });
@@ -1128,7 +1143,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       pos = stop?.quay ? ll(stop.quay.pos) : null;
     if (!c.length || c.some((a) => inBox(to.lngLat, a.b, MARGIN)) || viasOf(journey.via).some((v) => viaOnLifts(o, v)))
       return void s.downs.set(o, null);
-    if (!stop || !pos || loadMissing(c, o, s.downs)) return;
+    if (!stop || !pos || loadMissing(c, origin.ll, o, s.downs)) return;
     const sp = curSpeed();
     const hit = c
       .map((a) => [a.id, cfg.routeOptions(loaded.get(a.id)!, origin.ll, pos, true, a.id, sp).at(-1)] as const)
@@ -1196,7 +1211,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   function planThere({ origin, dest: to, query, options: o }: JourneyTrip, at: number) {
     const c = nearAreas(to.lngLat),
       m = s.theres;
-    if (loadMissing(c, o, m)) return;
+    if (loadMissing(c, to.lngLat, o, m)) return;
     const direct = firstIn(o, at, ok),
       last = direct?.c.parts.at(-1);
     if (
@@ -1387,24 +1402,12 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     Object.assign(s, { cands: [], planReq: s.planReq + 1, dest: null, start: null, from: null, options: [] });
     setRouteLine();
   }
-  function ask(list: AreaInfo[]): boolean {
-    for (const a of list)
-      if (!loaded.has(a.id) && !askedAreas.has(a.id)) {
-        askedAreas.add(a.id);
-        loadArea(a.id).then(() => {
-          if (sig.aborted) return;
-          tried.add(a.id);
-          if (!s.here) return;
-          welcome(s.here);
-          cfg.onAreaLoaded?.();
-        });
-      }
-    return list.every((a) => loaded.has(a.id) || tried.has(a.id));
-  }
+  // GPS can use an area already on the device, never choose a download by its ID.
+  const ask = (list: AreaInfo[]) => list.every((a) => !loading.has(a.id));
   function welcome(p: LL) {
     const c = areasAtHere(p),
       a = c[0];
-    if (!a || !ask(c) || welcomed.has(a.id)) return;
+    if (!a || !loaded.has(a.id) || !ask(c) || welcomed.has(a.id)) return;
     welcomed.add(a.id);
     showToast([{ asIs: `${shortName(a.n)}:` }, `${ski ? 'runs' : 'bike trails'} and lifts are on the map.`], 5000);
   }
@@ -1440,7 +1443,13 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const removeTap = addMapTap(tap);
   mapOn(ctx, map, [
     ['styledata', ensure],
-    ['moveend', () => (signs13(), void showAreasInView())],
+    [
+      'moveend',
+      (e?: { sport?: string; sportArea?: string }) => {
+        signs13();
+        void showAreasInView(e?.sport === id ? e.sportArea : undefined);
+      },
+    ],
   ]);
   ctx.listen(document, 'focusin', (e) => {
     if (e.target instanceof HTMLInputElement && !s.panel?.contains(e.target)) bodyCls.remove(OVER);
@@ -1532,7 +1541,6 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   });
   ctx.contribute('position', (fix) => {
     s.here = fix.ll;
-    ask(nearAreas(fix.ll));
     welcome(fix.ll);
     record(fix);
     cfg.onPosition?.(fix.ll);

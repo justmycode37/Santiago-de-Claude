@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -14,9 +13,9 @@ import app.omniroute.santiago.sharing.readTrip
 import java.text.Normalizer
 import java.util.UUID
 import kante.v1.Coord
+import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlaceRef
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -42,6 +41,21 @@ internal data class SavedPlace(
 }
 
 internal data class SavedTrip(val id: String, val trip: SharedTrip, val dep: Int, val arr: Int, val time: Long)
+
+private fun close(a: Coord, b: Coord) = abs(a.lat - b.lat) < 0.0001 && abs(a.lon - b.lon) < 0.0001
+
+/** The order and duration of every stay matter. A station and a pin at its entrance are distinct stops. */
+internal fun SharedTrip.sameVias(other: SharedTrip): Boolean =
+    vias.size == other.vias.size &&
+        vias.indices.all { i ->
+            val a = vias[i]
+            val b = other.vias[i]
+            when {
+                a.stayS != b.stayS -> false
+                a.place.id.startsWith("st:") || b.place.id.startsWith("st:") -> a.place.id == b.place.id
+                else -> close(a.place.pos, b.place.pos)
+            }
+        }
 
 internal data class Recent(
     val id: String,
@@ -166,7 +180,7 @@ internal fun stableDetail(value: String) =
  * Read and write the same compact v1 records as saved-places.ts, saved-journeys.ts and search-history.ts. In
  * particular, a saved place's private alias must never become the name sent to the engine.
  */
-internal class Library(private val storage: WebStorage) {
+internal class Library(private val storage: NativeStorage) {
     private val placesKey = "saved-places-v1"
     private val tripsKey = "saved-journeys-v1"
     private val recentsKey = "search-history-v1"
@@ -234,7 +248,7 @@ internal class Library(private val storage: WebStorage) {
     fun prepareRecents(scope: CoroutineScope) {
         val rows = cachedRecents.values
         if (rows.isEmpty()) return
-        // No writes here. A subsequent edit, clear or Classic import replaces the
+        // No writes here. A subsequent edit, clear or reload replaces the
         // map, so a late worker cannot bring back a deleted record.
         scope.launch(Dispatchers.Default) { rows.forEach { it.json } }
     }
@@ -251,6 +265,7 @@ internal class Library(private val storage: WebStorage) {
                 .distinctBy { it.id }
                 .sortedBy { it.dep }
                 .take(MAX_TRIPS)
+        storage.cards.keep(trips)
     }
 
     fun savePlace(place: Place, role: String, name: String = ""): Boolean {
@@ -295,17 +310,11 @@ internal class Library(private val storage: WebStorage) {
 
     fun findTrip(trip: SharedTrip): SavedTrip? = trips.find {
         val old = it.trip
-        fun same(a: PlaceRef, b: PlaceRef) =
-            if (a.hasId() && a.id.startsWith("st:") && a.id == b.id) true
-            else abs(a.pos.lat - b.pos.lat) < 0.0001 && abs(a.pos.lon - b.pos.lon) < 0.0001
-        old.rides == trip.rides &&
-            same(old.from.asRef(), trip.from.asRef()) &&
-            same(old.to.asRef(), trip.to.asRef()) &&
-            old.vias.size == trip.vias.size &&
-            old.vias.zip(trip.vias).all { (a, b) -> a.stayS == b.stayS && same(a.place, b.place) }
+        fun same(a: Place, b: Place) = (a.id.startsWith("st:") && a.id == b.id) || close(a.pos, b.pos)
+        old.rides == trip.rides && same(old.from, trip.from) && same(old.to, trip.to) && old.sameVias(trip)
     }
 
-    fun saveTrip(trip: SharedTrip, dep: Int, arr: Int): Boolean {
+    fun saveTrip(trip: SharedTrip, dep: Int, arr: Int, journey: Journey? = null): Boolean {
         refreshTrips()
         if (
             trip.rides.isNullOrEmpty() ||
@@ -314,14 +323,26 @@ internal class Library(private val storage: WebStorage) {
                 findTrip(trip) != null
         )
             return false
-        saveTrips(trips + SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis()))
+        val saved = SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis())
+        saveTrips(trips + saved)
+        if (journey != null) storage.cards.write(saved, saved.snapshot(journey, EngineClock.nowS()))
         return true
     }
 
     /** [old] was opened, and its rides have other names by now: [now]. */
-    fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int) {
-        val id = findTrip(old)?.id ?: return
-        saveTrips(trips.map { if (it.id == id) it.copy(trip = now, dep = dep, arr = arr) else it })
+    fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int, journey: Journey? = null) {
+        val saved = findTrip(old)?.copy(trip = now, dep = dep, arr = arr) ?: return
+        saveTrips(trips.map { if (it.id == saved.id) saved else it })
+        storage.cards.write(saved, journey?.let { saved.snapshot(it, EngineClock.nowS()) })
+    }
+
+    suspend fun card(saved: SavedTrip) = storage.cards.read(saved)
+
+    /** A confirmed miss clears only the snapshot. A late result must never change a replacement bookmark. */
+    fun updateCard(saved: SavedTrip, card: SavedCard?) {
+        if (saved !in trips) return
+        storage.cards.write(saved, card)
+        if (card != null) extendTrip(saved.id, card.journey.said.arrive)
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */
@@ -331,7 +352,10 @@ internal class Library(private val storage: WebStorage) {
         saveTrips(trips.map { if (it.id == id) it.copy(arr = arrival) else it })
     }
 
-    fun removeTrip(id: String) = saveTrips(trips.filterNot { it.id == id })
+    fun removeTrip(id: String) {
+        saveTrips(trips.filterNot { it.id == id })
+        storage.cards.keep(trips)
+    }
 
     private fun saveTrips(updated: List<SavedTrip>) {
         trips = updated.sortedBy { it.dep }

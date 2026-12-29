@@ -156,7 +156,6 @@ class SportsSheetUiTest {
                     c = c,
                     onDirections = { directionsTo = it },
                     onLink = {},
-                    onWeb = {},
                     onClose = {},
                 )
             }

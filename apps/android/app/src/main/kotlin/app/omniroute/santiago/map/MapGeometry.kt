@@ -41,6 +41,7 @@ internal data class RouteInput(
     val labels: SignText,
     val profiles: List<StationProfile> = emptyList(),
     val tunnels: TunnelNetwork? = null,
+    val friend: Journey? = null,
 )
 
 internal fun Coord.usable() = lat in -85.0..85.0 && lon in -180.0..180.0 && (latE7 != 0 || lonE7 != 0)
@@ -168,6 +169,19 @@ private class Features {
 internal fun routeShapes(input: RouteInput): Shapes {
     val features = Features()
     val trip = input.trip
+    // Render only their rides, with no second set of platform labels or private walks. Keeping both lines
+    // in ROUTE includes their part in a single camera fit and removes it when the preview closes.
+    if (trip == null && input.journey != null) {
+        input.friend?.legsList?.forEach { leg ->
+            if (leg.hasRide())
+                with(leg.ride) {
+                    val points =
+                        ridePath(path, geometry)
+                            ?: (listOf(from) + intermediateList + to).filter { !it.skipped }.map { it.quay.pos }
+                    features.line(points, "kind" to "friend")
+                }
+        }
+    }
     if (trip != null) {
         features.ride(trip.line, trip.headsign, trip.path, trip.geometry, trip.callsList, input, 1.0)
     } else
@@ -188,6 +202,11 @@ internal fun routeShapes(input: RouteInput): Shapes {
     return features.finish()
 }
 
+private fun ridePath(path: String, geometry: String): List<Coord>? {
+    fun decoded(value: String) = decodePath(value).takeIf { line -> line.size > 1 && line.all { it.usable() } }
+    return decoded(path) ?: decoded(geometry)
+}
+
 private fun Features.ride(
     service: Line,
     headsign: String,
@@ -200,8 +219,7 @@ private fun Features.ride(
     val colors = lineColors(service, headsign)
     val color = if (input.dark) colors.dline else colors.line
     val stops = calls.filter { !it.skipped && it.quay.pos.usable() }
-    fun decoded(value: String) = decodePath(value).takeIf { line -> line.size > 1 && line.all { it.usable() } }
-    val coords = decoded(path) ?: decoded(geometry)
+    val coords = ridePath(path, geometry)
     // A straight connector between stops contains no evidence of the actual track travelled.
     val parts = if (coords != null && service.mode.onRails()) input.tunnels?.ride(coords).orEmpty() else emptyList()
     if (parts.isEmpty()) {

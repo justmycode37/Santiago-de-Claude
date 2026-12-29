@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What the phone says while the app is out of sight (apps/web/tests/test_app_journey.mts, trip-reminders).
+/// What the iPhone schedules while following a trip and how live updates change those reminders.
 final class LiveTripRemindersTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()

@@ -192,7 +192,6 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     {
       showToast: (text: unknown, _ms: number, a?: ToastAct | ToastAct[] | null, gone?: () => void) =>
         toasts.push({ text, acts: !a ? [] : Array.isArray(a) ? a : [a], gone }),
-      appSettingsAction: () => null,
     },
   ],
   [
@@ -3161,7 +3160,7 @@ await testAsync('a change at the same platform: at the next train already, howev
 });
 
 group('Walk start cues (apps/web/src/walk-start.ts)');
-test('busExit, continuingStraight & hillStart', () => {
+test('busExit, continuingStraight', () => {
   const origin: LngLat = [7.43223, 46.9376],
     north = (m: number) => offset(origin, 0, m);
   const edge = { ll: origin, level: null, ref: 'B', key: 'B', bearing: 359, recordedBearing: true };
@@ -3246,9 +3245,16 @@ test('busExit, continuingStraight & hillStart', () => {
       !continuingStraight({ ...path, coords: [origin, north(21), offset(origin, 25, 21)] }, 16, fixes, now),
     'continuingStraight',
   );
-
+});
+test('hillStart samples the local map and only asks for streets on a hill', () => {
+  const origin: LngLat = [7.43223, 46.9376],
+    north = (m: number) => offset(origin, 0, m);
   const street = { a: north(-25), b: north(100), separated: false },
-    hill = { net: true, coords: [origin, north(22), north(100)] };
+    hill: Parameters<typeof hillStart>[0] = {
+      net: true,
+      coords: [origin, north(22), north(100)],
+      facts: { stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, approximate: false },
+    };
   const { toXY } = localFrame(origin),
     rise = (p: LngLat) => toXY(p)[1] * 0.1;
   eq(
@@ -3262,24 +3268,44 @@ test('busExit, continuingStraight & hillStart', () => {
     ],
     ['Walk uphill', 'Walk downhill'],
   );
-  const badHills: [
-    Parameters<typeof hillStart>[0],
-    Parameters<typeof hillStart>[1],
-    Parameters<typeof hillStart>[2],
-  ][] = [
-    [hill, (p) => rise(p) * 0.7, () => [street]],
-    [hill, (p) => toXY(p)[0] * 0.2, () => [street]],
-    [hill, (p) => Math.abs(rise(p)), () => [street]],
-    [hill, (p) => Math.min(rise(p), 1), () => [street]],
-    [hill, () => NaN, () => [street]],
-    [hill, rise, () => []],
-    [hill, rise, () => [{ ...street, separated: true }]],
-    [hill, rise, () => [street, { ...street, a: north(12), b: offset(origin, 20, 12) }]],
-    [{ ...hill, approxTo: 1 }, rise, () => [street]],
-    [{ ...hill, levels: [0, 1, 1] }, rise, () => [street]],
-    [{ ...hill, coords: [origin, north(12), offset(origin, 80, 12)] }, rise, () => [street]],
-  ];
-  for (const [h, f, st] of badHills) eq(hillStart(h, f, st), null);
+  eq(
+    hillStart(hill, rise, () => [{ ...street, separated: true }]),
+    null,
+  );
+  const unexpected = (): never => {
+    throw new Error('unexpected map read');
+  };
+  eq(
+    hillStart(hill, () => NaN, unexpected),
+    null,
+  );
+  eq(hillStart({ ...hill, approxTo: 1 }, unexpected, unexpected), null);
+
+  const map = stubs.find(([file]) => file === 'map.ts')![2]!.map as { style?: unknown };
+  const tile = (z: number, data: object) => {
+    const canonical = { z, x: Math.floor(G.mercX(origin[0]) * 2 ** z), y: Math.floor(G.mercY(origin[1]) * 2 ** z) };
+    return { getRenderableIds: () => [0], getTileByID: () => ({ tileID: { canonical, overscaledZ: 16 }, ...data }) };
+  };
+  const grade = (metres: number, at: number) => TR.walkingGrade(hill, { ll: origin, acc: 4, t: 0 }, at, metres);
+  eq(grade(0, 0), null);
+  map.style = {
+    projection: {},
+    tileManagers: {
+      'terrain-dem': tile(13, { dem: { dim: 512, sampleBilinear: (_x: number, y: number) => 600 - y } }),
+      'base_v1.0.0': tile(14, {
+        querySourceFeatures: (out: object[]) =>
+          out.push({
+            properties: { class: 'minor' },
+            geometry: { type: 'LineString', coordinates: [street.a, street.b] },
+          }),
+      }),
+    },
+  };
+  try {
+    eq([grade(0, 0), grade(12, 0), grade(0, 21000)], ['Walk uphill', null, null]);
+  } finally {
+    delete map.style;
+  }
 });
 
 finish('walk_nav');

@@ -20,18 +20,12 @@ Could not save the file || Die Datei konnte nicht gespeichert werden || Le fichi
 High contrast || Hoher Kontrast || Contraste élevé || Contrasto elevato
 Not enough memory to scan || Nicht genug Speicher zum Scannen || Mémoire insuffisante pour scanner || Memoria insufficiente per la scansione
 Open settings || Einstellungen öffnen || Ouvrir les réglages || Apri le impostazioni
-Open web version || Webversion öffnen || Ouvrir la version web || Apri la versione web
-Open the web version || Die Webversion öffnen || Ouvrir la version web || Apri la versione web
-Open web view || Webansicht öffnen || Ouvrir la vue web || Apri la vista web
-Open in web view || In der Webansicht öffnen || Ouvrir dans la vue web || Apri nella vista web
-Web version || Webversion || Version web || Versione web
 Pictures stay on your phone. || Bilder bleiben auf deinem Telefon. || Les images restent sur votre téléphone. || Le immagini restano sul tuo telefono.
 Point the camera at a stop sign or vehicle display. Pictures stay on your phone. || Kamera auf eine Haltestellentafel oder eine Fahrzeuganzeige richten. Bilder bleiben auf deinem Telefon. || Dirigez la caméra vers un panneau d’arrêt ou un écran de véhicule. Les images restent sur votre téléphone. || Punta la fotocamera su un cartello di fermata o sul display di un veicolo. Le immagini restano sul tuo telefono.
 Read vehicle displays || Fahrzeuganzeigen lesen || Lire les écrans des véhicules || Leggi i display dei veicoli
 Reduce motion || Weniger Bewegung || Réduire les animations || Riduci i movimenti
 Save last {1} s || Letzte {1} s speichern || Enregistrer les {1} dernières s || Salva ultimi {1} s
 Timings, boxes and label decisions only. Pictures, text and locations stay out of the file. || Nur Zeitwerte, Rahmen und Beschriftungsentscheide. Bilder, Texte und Standorte sind nicht in der Datei. || Uniquement les durées, les cadres et les décisions d’étiquetage. Images, textes et positions ne figurent pas dans le fichier. || Solo tempi, riquadri e decisioni sulle etichette. Immagini, testi e posizioni restano fuori dal file.
-Try again or open Scan in the web version. || Erneut versuchen oder den Scan in der Webversion öffnen. || Réessayez ou ouvrez le scan dans la version web. || Riprova o apri la scansione nella versione web.
 No camera readings yet || Noch keine Kameraerkennung || Aucune lecture de la caméra pour l’instant || Nessuna lettura della fotocamera finora
 Use sign || Tafel verwenden || Utiliser le panneau || Usa il cartello
 Station sign || Bahnhofstafel || Panneau de gare || Cartello di stazione

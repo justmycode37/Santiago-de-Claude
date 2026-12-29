@@ -79,7 +79,7 @@ final class TrackingStore {
     /// The trip as it was started: a new way is planned from this, whatever is on the timetable page meanwhile.
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
-    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip)?
+    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip?)?
     /// One that goes on by itself: whether they are on it at all say the first good fixes (`checks`), for at a start nobody knows yet where they are.
     @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
     @ObservationIgnored private var checks: KeptTrip.Check?
@@ -226,7 +226,9 @@ final class TrackingStore {
 
     /// Starts following a journey (the one followed already goes on as it was).
     func start(journeyID id: String) {
-        guard !follows(id), let j = app.journeys.journey(id: id), let t = app.journeys.timelines[j.id] else { return }
+        guard !follows(id), let j = app.journeys.journey(id: id), var t = app.journeys.timelines[j.id] else { return }
+        // Keep the permission of this result when the page changes. IDs alone can also name a private timeline.
+        if resumed?.id == id || !j.allowsPublicRefresh || j.held != t.journey.held { t.keepPrivate() }
         stop()
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self
@@ -234,7 +236,7 @@ final class TrackingStore {
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
         if !reminders.isDenied { feel.remember(t, alarms: reminders.rules, now: now) }
         reminders.run(reminders.rules.dropSnoozed(of: t))
-        own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
+        own = (resumed?.id == id ? resumed?.trip : nil) ?? app.journeys.followed(id)
         resumed = nil
         begin(
             TripFollower(t, options: walking, destination: own?.to.coordinate,
@@ -370,7 +372,7 @@ final class TrackingStore {
         guard var t = await Self.timeline(of: k) else { return nil }
         let at = now
         if let q = t.question(now: at, isFollowed: true) {
-            t.take(try? await engine.refresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
+            t.take(try? await engine.cachedRefresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
         }
         guard t.end > now else { return nil }
         var k = k
@@ -424,7 +426,7 @@ final class TrackingStore {
             isResuming = false
             switch found {
             case .found(let j):
-                resumed = k.trip.map { (j.id, $0) }
+                resumed = (j.id, k.trip)
                 if automatically, !wantsAnotherWay { unchecked = (j.id, k) }
                 // Whatever is open by now, also what was opened in the meantime, stays in front, and the strip over it says that the journey goes on.
                 if automatically, !wantsAnotherWay, !(app.path + app.mapPath).isEmpty { return start(journeyID: j.id) }
@@ -545,7 +547,11 @@ final class TrackingStore {
         keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
         var g = f.guidance(now: now, edges: edges)
-        if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(of: w.way, "\(journeyID)|\(w.step)", app.map.world) }
+        if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(
+            of: w.way,
+            "\(journeyID)|\(w.step)|\(f.version)",
+            app.map.world
+        ) }
         let at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
         set(\.wantsReplan, g?.replan == true)
@@ -699,10 +705,11 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = EngineClock.instant + .seconds(JourneyTimeline.pollS)
         network.asked(at: EngineClock.instant)
-        let engine = engine, at = now
+        let refresh = f.trip.journey.allowsPublicRefresh ? engine.publicRefresh : engine.cachedRefresh
+        let at = now
         guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
         run("trips") { [weak self] isMine in
-            let answer = try? await engine.refresh([q.journey])
+            let answer = try? await refresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
             if answer != nil { network.answered() }
@@ -965,6 +972,7 @@ final class TrackingStore {
 
     /// The walk from where they are, off the way.
     private func walk(_ ask: WalkAsk) {
+        follower?.trip.keepPrivate()
         let engine = engine
         run("walk", isLater: true) { [weak self] isMine in
             var walk: Kante_V1_Walk?, refused = false
@@ -1038,7 +1046,7 @@ final class TrackingStore {
 
     private func look(_ l: RideWatch.Look, _ isMine: () -> Bool) async {
         let engine = engine
-        guard let around = try? await app.kante.vehicles(.with { $0.bbox = OnboardModel.box(
+        guard let around = try? await app.kante.cachedVehicles(.with { $0.bbox = OnboardModel.box(
             around: l.center,
             half: l.half
         ).proto }), isMine() else {
@@ -1049,7 +1057,7 @@ final class TrackingStore {
         near = near.filter { at - $0.value.at <= 60 }
         let keys = picks.vehicles.map { (id: $0.tripID, date: $0.serviceDate, key: $0.tripKey) }
             .filter { near[$0.key] == nil }
-        let got = await Self.all(keys) { k in try? await engine.trip(.with { $0.id = k.id; $0.date = k.date }) }
+        let got = await Self.all(keys) { k in try? await engine.cachedTrip(.with { $0.id = k.id; $0.date = k.date }) }
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
         let trips = picks.vehicles.compactMap { near[$0.tripKey] }
@@ -1077,7 +1085,8 @@ final class TrackingStore {
             if wasReplanning { await self?.app.journeys.settled() }
             guard isMine() else { return }
             var p = o.proposal
-            if let fresh = try? await engine.liveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
+            if let fresh = try? await engine
+                .cachedLiveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
                let self
             { (
                 p.trip,
@@ -1234,7 +1243,7 @@ final class TrackingStore {
         let journeys = app.journeys, asked = Date(timeIntervalSince1970: now)
         var offer: JourneyStore.OnboardOffer?, refusal: String?
         do {
-            let t = try await engine.trip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
+            let t = try await engine.cachedTrip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
             guard isMine() else { return false }
             offer = try await journeys.planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: next)
         } catch { refusal = JourneyPlanner.viaRefusal(error) }
@@ -1258,7 +1267,8 @@ final class TrackingStore {
     ///   - trip: what is left of the trip; nil: as it was
     ///   - isAhead: it has not begun, and leaves from where it did
     func goOn(_ id: String, for trip: FollowedTrip? = nil, isAhead: Bool = false) {
-        guard let f = follower, let t = app.journeys.timelines[id] else { return }
+        guard let f = follower, var t = app.journeys.timelines[id] else { return }
+        t.keepPrivate()
         if let trip { own = app.journeys.named(trip) }
         feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))

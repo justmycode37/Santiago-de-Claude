@@ -99,6 +99,13 @@ iPhone app and the native Android app do so.
 `engine/tools/compare/compare.py fastest` checks all this on random trips against SBB's planner
 ([how](../engine/tools/compare/README.md#does-it-find-the-fastest-journey)).
 
+### Walking to the first platform
+
+For a public station selected on the map, a client can send the station ID with `Plan.from.exact` set.
+The engine starts at the station's published position and includes the walk to the boarding platform.
+An ordinary station ID starts on the platform. The destination and intermediate stations keep their usual meaning.
+A saved place or a current position instead stays in the device's local session.
+
 ## Via a station or a place: `setVia()` (`apps/web/src/app/trip-ends.ts`)
 
 As the SBB app's "Via": with a destination chosen, **+ Via** under the fields (beside the time) opens a row between
@@ -481,7 +488,8 @@ Update the times?" (the same line to the same stop with other stops between, the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
-What decides is the pure `apps/web/src/app/ride-detect.ts` (tested on made-up tracks: `apps/web/tests/test_live_transit.mts`), on the
+All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
+([example tracks](../engine/rust/crates/rules/src/ride/tests.rs)). They compare the
 fixes of the last two minutes since the last gap of more than 30 s and since you last stood still for 45 s (waiting
 at the stop), each within 60 m:
 
@@ -517,8 +525,8 @@ tapped. Then:
 1. **Which vehicle.** The vehicles around you (`Vehicles`, a box of 3 to 8 km across by your speed), those
    whose way passes within 800 m of you, and the trips of up to twelve, nearest first and those going your way before
    the others (`ride-near.ts`). The fixes of the last two and a half minutes are kept from the start (`recentFixList()`
-   in `location.ts`), so a tap made while riding has them. `rank()` in `ride-detect.ts` orders the trips: those moving
-   with you (the same `match()` as above) come before all others; then the rest by the newest fix alone (`nearby()`,
+   in `location.ts`), so a tap made while riding has them. The same Rust rules order the trips: those moving
+   with you (the same test as above) come before all others; then the rest by the newest fix alone (`nearby()`,
    at most 90 s old and 400 m out): within 800 m of the trip's way (twice the fix's accuracy when that is more), its
    vehicle within 7 minutes of you by its live times. Lower comes first: the seconds between you and its vehicle, half
    a second for every metre off its way, a twentieth of a second for every metre its vehicle is from you, and its
@@ -652,50 +660,18 @@ Start. Settings › Walking and accessibility › "Vibrate before your stop" (on
 Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
 which Start is.
 
-**Reminders with the screen off** (`apps/web/src/app/trip-reminders.ts`; the Android app only, whose `Remind` plugin sets an
-alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this). They are in
-the app's language (`say()` there): the texts are asked for ahead, without the names and times, which are put in after and so
-never translated; one whose translation is not there yet is in English. The lock screen's line is the page's own, as translated.
+**Reminders with the screen off** are scheduled by the native apps. The website can vibrate while the
+journey is visible. It does not schedule alarms or post trip notifications.
 
-- **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
-  offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
-  leave · Leave now for the IC 6 at 22:34 from Bern". It is for that one departure (the same line an hour later is
-  another trip), moves with the live times while the app is open, and goes with the journey, another trip planned,
-  or once you press Start. The first tap asks for Android's permission to notify; refused, a note says where to allow
-  it.
-- **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
-  off, another app), a notification two minutes before each ride still ahead reaches your stop (not once you have
-  arrived, nor for a ride cancelled or no longer stopping there, nor for one arriving within those two minutes: the app has buzzed for it). They
-  follow the live times polled meanwhile: a ride's arrival moved more than 30 s sets its notification again (one now
-  arriving within the two minutes, or already past, before it came: at once), a ride cancelled, missed or behind you
-  takes its notification back, and one no longer cancelled gets it again (at once, should it be that close). One that
-  has come stays, and a ride skipped as the screen went off stays without one. "Update route" while out of sight
-  gives each new ride its own. What is set is kept, so an app Android starts again meanwhile still moves and takes
-  them back. Back in sight, they are taken back: the app buzzes itself then. They are booked
-  without a dialog (none could be answered then), so Start asks for the permission to notify.
-- What is set is kept (`reminders`), so an app that Android ended in the background, started again, can still take
-  its alarms back.
-- **Trip on the lock screen**: while you follow a trip, a quiet notification (no sound, no buzz) titled with where
-  you are going and when you arrive ("Thun · 22:55"), its text the journey's live line ("At Platform 1 · IC 6 in
-  2 min"). It follows the line as it changes and goes when the journey ends or you close it; it also lapses on its own
-  10 minutes after the arrival. Settings → "Trip on the lock screen" turns it off (the row shows in the app only).
-  It has a "Stop following" button, which stops following without opening the app. On Android 16 from its later
-  releases it is a Live Update: a chip in the status bar says how long until what comes next, the next ride leaving
-  or, on one, your stop ("4 min"; an hour or more off, the time), from `chipText()` in `trip-reminders.ts`.
-- **A change while you are not looking**: while you follow a trip the live times are asked for every 30 s, out of
-  sight too (`livePoll()` in `live-engine.ts`; not for a journey only on show). With "Trip on the lock screen" on and
-  the app out of sight, a ride still ahead that is cancelled ("Ride cancelled · The 8 at 05:50 from Thun is
-  cancelled. Open the app for another way.") or leaves from another platform than the one shown when you last looked
-  ("Platform changed · The S1 at 05:10 from Bern leaves from Platform 12, not 7.") comes as a notification with sound,
-  in the *Trip reminders* channel. So does a stop of yours a ride leaves out ("Stop skipped · The S1 at 05:10 from Bern no
-  longer stops at Thun. Open the app for another way."), the one to get off also while you ride. It is one notification: a later change is added to it (each ride by its latest
-  change, "Ride cancelled" while one is; a ride no longer cancelled is taken out of it at once, and the notification goes
-  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then) or the journey is no longer followed. A ride behind you
-  or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
-  ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
-  cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or
-  opened again out of sight are noted before its first poll (`seeRides()`). Tested in `apps/web/tests/test_app_journey.mts`;
-  a real change could not be made on the emulator.
+- **Android.** The departure bell in `DepartureReminder.kt` is set for one minute before it is time to leave.
+  While following a trip, `FollowService` can show progress and alert you to changes. With get-off alerts
+  enabled, `FollowAlarm` books an alarm for each eligible exit, normally two minutes before the last known
+  arrival and never before boarding. The live alert and the alarm share a record so you are alerted only once.
+  See [Android tracking](../apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/TRACKING.md#get-off-alerts)
+  and the [background policy](android-parity.md#background-policy).
+- **iPhone.** `TripReminders` decides which alerts are due and `ReminderCenter` books them with iOS.
+  `TripNowMaker.swift` prepares the current step for the Live Activity. See [iPhone reminders](../apps/ios/docs/live.md#reminders-what-is-promised)
+  and the [Live Activity](../apps/ios/docs/live.md#the-live-activity).
 
 ## Departure boards: `apps/web/src/engine-departures.ts` (`KANTE_BOARD`)
 
@@ -707,14 +683,14 @@ stop nearest to you at a station is often its bus stop, not its trains. They sit
 and the map flies the stop to the upper part of the screen so its card opens under it. It is the way to a
 board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in. The dot beside the
 name shows what stops there (the mode's icon), and a railway's whole stop is a Station.
-In the Android app, a long press on its icon offers the same as **Departures near you** (`#go=departures`, main.ts):
-it waits up to 5 s for your position, then opens the board (without one, the stop nearest to the map's centre).
+A long press on the Android app icon offers **Departures near you** (`#go=departures`). The website also
+handles this link in `apps/web/src/app-boot.ts`, using the map's centre if it has no position.
 
 **A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
 without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
 (`openBoardById()`), and for a stop found elsewhere by the stop nearest to it. Small, in the grey line, so the name
 keeps its room beside ☆ and ↖ (`withBoard()` in `apps/web/src/app/search-pins.ts`). Not shown while setting Home or Work.
-A board opened from the search, the widget or this chip stays put when your first position of the visit comes in
+A board opened from the search, a link or this chip stays put when your first position of the visit comes in
 (the map used to jump to you, the card left behind: `viewChosen()` in `apps/web/src/app/location.ts`); so does a map you have
 dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
 
@@ -724,9 +700,9 @@ tap, at any zoom, before its dots show: the map's `poi` layers give the stop's U
 nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
 first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
 
-**A board closes when a trip's start or destination is picked** (from the search, the map, an event): it would stand
-over the trip at a stop the map has left (`closeBoard()` in `apps/web/src/app/platforms.ts`, from `apps/web/src/app/trip-ends.ts`). A
-trip opened again after a reload leaves it, so a board the widget opened in the meantime stays.
+**A board closes when a trip's start or destination is picked** from search, the map or an event
+(`closeBoard()` in `apps/web/src/app/platforms.ts`, called from `apps/web/src/app/trip-ends.ts`).
+Restoring a trip after a reload leaves the current board open.
 
 **A departure on any board is a button:** a tap follows that vehicle on the map, as a ride of a journey does
 (`followDeparture()` in `apps/web/src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start at …" before
@@ -748,13 +724,10 @@ search card, is moved down, as far as the bottom lets it; its list then scrolls 
 stand still, and runs as the card first loads too. A board redrawn with a fresh answer keeps the focus where it was.
 Tested in the APK at Bern.
 
-**On the home screen (the Android app):** a whole stop's card has a button that puts its departures on the home
-screen as a widget (`apps/web/src/app/platforms.ts`; the launcher asks where). A widget added from the launcher's list
-shows the stop whose card was opened last. The widget asks the engine itself, so it needs the engine's id of the
-stop (`KANTE_BOARD.stationId()`) and the engine's address from the page; a tap on it opens the stop's card in the
-app (`#go=board&id=<UIC>`, `openBoardById()`). The button sends the card's departures too (as the widget keeps them:
-the badge's text, today's platform, the planned one when it changed): the launcher's dialog shows this stop's widget
-with them, and the new widget has them at once. How it asks and when: the wrapper's README (`BoardWidget.java`).
+**On the Android home screen.** The stop card asks the launcher to pin a departures widget for that stop
+(`SystemActions.kt`, `pinBoard`). A widget added from the launcher's list uses the last stop the app recorded.
+`BoardWidget.java` requests departures from the engine. Tapping the widget opens the stop in the app
+(`#go=board&id=<UIC>`).
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `data/stops/platforms.js` it leaves from. A departure whose boarding point the
@@ -783,7 +756,7 @@ you are (or a start you pick, when your location is off or is their start) onto 
 to where they get off, also those before they get on, it asks the engine for the latest way there, checks the walk to
 the platform (at least a minute to spare), and goes on with their rides from there.
 
-- **What is offered** (`rankWays()`): the latest departure, then each earlier one that gains at least as much time
+- **What is offered** ([Rust join rules](../engine/rust/crates/rules/src/join.rs)): the latest departure, then each earlier one that gains at least as much time
   together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
   meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
   together costs five minutes or more.
@@ -831,8 +804,8 @@ start and asks where to (`swapEnds()` in `apps/web/src/app/trip-ends.ts`).
 (`placeView.directions` in `apps/web/src/app/state.ts`, set by `apps/web/src/app/place-sheet.ts` while a card is open); with no card it
 opens the two fields.
 
-Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
-button to them), at start as from "Show my location" (`sayBlocked()`).
+When location is blocked, `sayBlocked()` points to Safari's location settings on iOS and the browser's
+site settings elsewhere. The same message appears at startup and from "Show my location".
 
 ## The last way home: `lastConnection()` (`apps/web/src/last-connection.ts`), `apps/web/src/app/last-way-home.ts`
 
@@ -886,11 +859,10 @@ A "Leave now" list whose departures have all left (the phone was locked meanwhil
 back, from where you are then (`replanGone()` in `apps/web/src/app/pill.ts`). Not with a time picked, nor a trip followed, shared,
 joined or marked on board; without a position (`hereNow()`) or an answer the list stays.
 
-A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
-no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
-it was at 00:05", then each ride with its times, line, stops and platforms (`apps/web/src/app/journey-actions.ts`). The copy is
-made as the page goes out of sight (the moment Android may end it), and again at each live change while out of
-sight; it is kept while the trip waits to be planned again (for your position first) and goes when the journey is
+If a reloaded tab cannot plan its journey because the connection or engine is down, it shows the last copy under
+the message. "Your journey as it was at 00:05" lists each ride with its times, line, stops and platforms
+(`apps/web/src/app/journey-actions.ts`). The page saves the copy when it goes out of sight and at each live change
+while hidden. It is kept while the trip waits to be planned again (for your position first) and goes when the journey is
 closed. It is shown only for the trip this visit opened again from its history entry (not a new trip to the same
 place), and not for a journey that ended over half an hour ago or was seen over 12 hours ago
 (`apps/web/tests/test_app_journey.mts`). Once the journey is planned again, the live one replaces it, and the copy is not

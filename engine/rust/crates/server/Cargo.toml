@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 kante-answer.workspace = true
+kante-share.workspace = true
 kante-client.workspace = true
 kante-core.workspace = true
 kante-gtfs.workspace = true
@@ -39,13 +40,14 @@ prost = "0.14"
 tonic = { version = "0.14", default-features = false, features = ["codegen", "router"] }
 tonic-prost = "0.14"
 tonic-web = "0.14"
+resvg = { version = "0.51.0", default-features = false, features = ["text"] }
+usvg = { version = "0.51.0", default-features = false, features = ["fontdb"] }
 
 [build-dependencies]
 tonic-prost-build = { version = "0.14", default-features = false }
 protox = "0.10"
 
 [dev-dependencies]
-kante-share.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.saying
@@ -26,7 +27,6 @@ import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.Trip
 import kante.v1.TripRequest
-import kante.v1.VehiclesRequest
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -58,8 +58,8 @@ import kotlinx.coroutines.launch
  * Beyond the first pass (docs/android-tracking.md has the detail):
  * - Coarse fixes are steadied by a GpsFilter before they reach the tracker (the web's gps-filter.ts).
  * - Another vehicle than planned: the fixes are matched against the planned rides and the vehicles around you
- *   (Vehicles + GetTrip). Two answers in a row naming one trip make a [RideOffer] in the state, with the journey from
- *   on board it already planned: acceptRideOffer() follows it, dismissRideOffer() leaves that vehicle alone.
+ *   (CachedVehicles + GetTrip). Two answers in a row naming one trip make a [RideOffer] in the state, with the journey
+ *   from on board it already planned: acceptRideOffer() follows it, dismissRideOffer() leaves that vehicle alone.
  * - "Adjust to how I walk" (preferences(autoSpeed = true)): the walking pace is measured from the fixes and reported
  *   with [onSpeed]; nothing but each stretch's day, seconds and metres is kept.
  * - preferences() supplies alert settings and the routing options for all replans, including walks.
@@ -285,12 +285,29 @@ object Follow {
      * Follow `journey` from `from` to `to` (the names shown). Replaces any trip followed before. Ask for location (and
      * on Android 13+ notification) permission first: without location it follows by the timetable alone.
      */
-    fun start(context: Context, journey: Journey, from: String, to: String, options: PlanOptions? = null) {
+    fun start(
+        context: Context,
+        journey: Journey,
+        from: String,
+        to: String,
+        options: PlanOptions? = null,
+        publicRequest: Boolean = false,
+    ) {
         val app = context.applicationContext
         loadPrefs(app)
         session?.close()
         FollowNotifications.cancelAlerts(app)
-        val s = Session(app, journey, from, to, System.currentTimeMillis(), arrived = false, options = options)
+        val s =
+            Session(
+                app,
+                journey,
+                from,
+                to,
+                System.currentTimeMillis(),
+                arrived = false,
+                options = options,
+                publicRequest = publicRequest,
+            )
         session = s
         serviceFailed = false
         save(app, s)
@@ -359,6 +376,7 @@ object Follow {
                     started,
                     arrived = p.getBoolean("arrived", false),
                     options = FollowRouting.decode(p.getString("options", null)),
+                    publicRequest = p.getBoolean("publicRequest", false),
                     alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
                 )
             // over: 30 min after its end. A journey without times (nothing to say when it ends) is let go 6 h after it
@@ -555,6 +573,7 @@ object Follow {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString("journey", Base64.encodeToString(s.journey.toByteArray(), Base64.NO_WRAP))
+            .putBoolean("publicRequest", s.publicRequest)
             .putString("from", s.from)
             .putString("to", s.to)
             .putLong("startedAt", s.startedAt)
@@ -585,6 +604,7 @@ object Follow {
         val startedAt: Long,
         arrived: Boolean,
         options: PlanOptions?,
+        var publicRequest: Boolean,
         val alarmKey: String = UUID.randomUUID().toString(),
     ) {
         var routing = FollowRouting(options ?: routingDefaults ?: PlanOptions.getDefaultInstance())
@@ -846,7 +866,7 @@ object Follow {
                         now - o.heldAtMs > OFFER_KEEP_MS
                 if (gone) offer = null
             }
-            if (offer == null && !c.settled) lookAround(fixes, now)
+            if (offer == null && !c.settled) c.detection?.let(::lookAround)
             val p = c.proposal
             if (p != null && offer == null && offerJob?.isActive != true) propose(p, now)
         }
@@ -864,26 +884,17 @@ object Follow {
             recompute()
         }
 
-        /** The vehicles around you and their trips, asked at most every 20 s (less often while none of them fits). */
-        private fun lookAround(fixes: List<Fix>, now: Long) {
+        /** The GPS box and the trips selected by it stay on this device. */
+        private fun lookAround(detection: RideDetect.Detection) {
             if (near.busy || EngineClock.elapsedMs() < near.next || (!serviceOn && !visible) || offline) return
-            val win = RideDetect.recentFixes(fixes, now)
-            val z = win.lastOrNull() ?: return
+            val z = detection.window.last()
             near.idle = if (near.hit) 0 else near.idle + 1
             near.hit = false
             near.busy = true
-            val speed = speedOf(win) ?: 0.0
-            val heading = NearbyTrips.headingOf(win)
+            val speed = speedOf(detection.window) ?: 0.0
             nearbyJob = scope.launch {
                 try {
-                    val res =
-                        kante()
-                            .vehicles(
-                                VehiclesRequest.newBuilder()
-                                    .setBbox(NearbyTrips.boxAround(z.ll, NearbyTrips.halfFor(speed)))
-                                    .build(),
-                            )
-                    val picked = NearbyTrips.picks(z.ll, heading, res.vehiclesList, MAX_NEAR)
+                    val picked = routing.nearby(kante(), z.ll, speed, detection.heading, MAX_NEAR)
                     val got =
                         picked.picks.map { p -> async { tripOf(p.tripId, p.serviceDate) } }.awaitAll().filterNotNull()
                     if (closed) return@launch
@@ -912,7 +923,7 @@ object Follow {
                 return it.first
             }
             return try {
-                val t = kante().getTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
+                val t = kante().cachedTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
                 tripCache[key] = t to EngineClock.elapsedMs()
                 while (tripCache.size > 30) tripCache.remove(tripCache.keys.first())
                 t
@@ -930,10 +941,10 @@ object Follow {
             val key = p.cand.key
             val trip = tripCache[key]?.first ?: return
             val snapshot = routing
-            val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now, p.match.lastSeq) ?: return
             offerJob = scope.launch {
                 try {
-                    val plan = refineTransfers(app, kante().plan(req), snapshot.options)
+                    val answer = snapshot.alternative(kante(), journey, trip, p.match, now) ?: return@launch
+                    val plan = refineTransfers(app, answer, snapshot.options)
                     val j = OnboardJourney.pick(plan, trip, p.match.lastSeq)
                     if (closed || routing !== snapshot || tracker.arrivedForGood) return@launch
                     val at = timetableNow()
@@ -1023,7 +1034,13 @@ object Follow {
             }
             val answer =
                 try {
-                    askRefresh(listOf(journey), seen, now, kante()::refresh)
+                    val client = kante()
+                    askRefresh(
+                        listOf(journey),
+                        seen,
+                        now,
+                        if (publicRequest) client::refresh else client::cachedRefresh,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1033,7 +1050,7 @@ object Follow {
             val at = timetableNow()
             if (answer != null) {
                 answer.trips.forEach { (key, t) -> trips[key] = LiveTrip(t.trip, at) }
-                if (answer.realtime) liveAt = at
+                if (answer.freshFor(journey, now)) liveAt = at
                 offline = false
             }
             val previous = journey
@@ -1088,7 +1105,15 @@ object Follow {
             transferJob = scope.launch {
                 val result =
                     try {
-                        refineTransfers(app, source, snapshot.options, kante(), allowInsert = false, firstLeg = first)
+                        refineTransfers(
+                            app,
+                            source,
+                            snapshot.options,
+                            kante(),
+                            allowInsert = false,
+                            firstLeg = first,
+                            localOnly = !publicRequest,
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -1122,13 +1147,12 @@ object Follow {
 
         private fun reroute(a: WalkRerouter.Ask) {
             val snapshot = routing
-            val req = snapshot.walk(a, timetableNow())
             walkJob?.cancel()
             walkJob = scope.launch {
                 var refused = false
                 val w =
                     try {
-                        kante().planWalk(req)
+                        snapshot.detour(kante(), a, timetableNow())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: KanteException) {
@@ -1147,18 +1171,21 @@ object Follow {
         private fun applyReroute(i: Int, w: kante.v1.Walk, r: Reroute) {
             val old = journey.legsList[i].walk
             val leg = Leg.newBuilder().setWalk(w.toBuilder().setKind(old.kind).setDep(old.dep)).build()
-            journey = journey.toBuilder().setLegs(i, leg).build()
+            // The replacement walk starts at a GPS fix, even on a previously public trip.
+            publicRequest = false
+            // Refresh must keep the scheduled walk metrics even on a journey assembled on this phone.
+            journey = journey.held().toBuilder().setLegs(i, leg).build()
             walked += i
             movedWalks.remove(i)
             reroutes[i] = r
             rebuild(geometry = true)
+            save(app, this)
             val st = model.steps[i] as? FootStep ?: return
             val f = fix ?: return
             val own = st.line.subList(st.walkedPoints, st.line.size)
             val near = Geo.projectOnto(own, Geo.cumKm(own), f.ll) ?: return
             val kmIn = st.cum[st.walkedPoints] + near.km
             tracker.rebase(model, Snap(i, kmIn, model.km0[i] + kmIn, near.d, near.d))
-            save(app, this)
             if (transfersDue) refreshTransfers()
         }
 

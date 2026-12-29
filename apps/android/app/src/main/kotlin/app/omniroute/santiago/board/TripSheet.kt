@@ -115,10 +115,11 @@ fun TripSheet(
     onCoaches: ((BoardingCoaches?) -> Unit)? = null,
     /** Ask transport.opendata.ch (public, keyless) where the engine has no coach order or crowding forecast. */
     publicData: Boolean = true,
+    localOnly: Boolean = false,
     onFollowVehicle: ((Trip) -> Unit)? = null,
 ) {
-    val dataSource = remember(client) { KanteBoardDataSource(client) }
-    val publicSource = remember(publicData) { if (publicData) OpendataTrainSource() else null }
+    val dataSource = remember(client, localOnly) { KanteBoardDataSource(client, localOnly) }
+    val publicSource = remember(publicData, localOnly) { if (publicData && !localOnly) OpendataTrainSource() else null }
     internalTripSheet(
         dataSource = dataSource,
         publicSource = publicSource,

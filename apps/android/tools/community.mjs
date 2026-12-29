@@ -6,8 +6,7 @@
 //
 // Reads (all under `root`): data/events/swiss-workshops.js, data/events/bern-events.js, data/events/community-programmes.js and the `listings` array of
 // apps/web/src/extensions/events/index.ts, the same lists apps/web/src/extensions/events/index.ts builds its cards from. Writes the file
-// above, and copies into <assets>/public/ any event picture (data/event-images/…) and the data/map-places/ tiles that the
-// release copy of dist/ did not bring. Throws, and writes nothing, when the data is not what the app expects.
+// above, and copies the referenced event pictures (data/event-images/…) and place tiles into <assets>/public/.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -123,8 +122,11 @@ export function bundleCommunity(root, assets) {
       delete event.image;
     }
   }
-  // the tiles the place layers read (normally already there with the rest of dist/)
-  copyIfMissing(path.join(root, 'data/map-places'), path.join(pub, 'map-places'));
+  const places = path.join(root, 'data/map-places');
+  const { tiles } = JSON.parse(fs.readFileSync(path.join(places, 'index.json'), 'utf8'));
+  fs.mkdirSync(path.join(pub, 'map-places'), { recursive: true });
+  for (const name of ['index.json', ...tiles.map(([key]) => `${key}.c.json`)])
+    fs.copyFileSync(path.join(places, name), path.join(pub, 'map-places', name));
 
   const file = path.join(assets, 'community', 'events.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });

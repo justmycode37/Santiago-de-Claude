@@ -1,9 +1,7 @@
 import Foundation
 
-// What the phone says while the app is out of sight (apps/web/src/app/trip-reminders.ts): time to leave, get off at the next stop, a ride
-// cancelled, a stop left out or another platform. This works out which notification is due when and what it says;
-// `ReminderCenter` hands them to iOS. The alarms are booked ahead, so they come even when the app gets no time to run; what
-// the app hears while it follows the trip moves them.
+// TripReminders decides when to notify the traveller and what to say. ReminderCenter schedules the
+// notifications with iOS so they can arrive while the app is suspended. Live updates can move them.
 
 /// A local notification.
 nonisolated struct TripNotice: Sendable, Equatable {
@@ -49,6 +47,11 @@ nonisolated struct TripReminders: Sendable, Equatable {
         var departs: Double?
         /// The journey as it was when this was set, for its live times: apart from the list and from what is open, which are on another trip soon.
         var kept: KeptJourney?
+        /// Permission belongs to the plan just booked. Restoring a notification always starts private.
+        var allowsPublicRefresh = false
+        private enum CodingKeys: String, CodingKey {
+            case trip, at, body, journey, isAuto, isSnoozed, trouble, troubled, departs, kept
+        }
 
         /// When the notification comes.
         var comes: Double { isSnoozed == true ? at : at - TripReminders.leaveLead }
@@ -252,7 +255,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
             journey: journey,
             isAuto: isAuto,
             departs: Self.departs(t),
-            kept: KeptJourney(t)
+            kept: KeptJourney(t),
+            allowsPublicRefresh: t.journey.allowsPublicRefresh
         )
         return [.book(n)]
     }
