@@ -125,7 +125,8 @@ test('its place makes the times, and the engine’s own are what the next ones b
   eq([ride.live[0].trip.calls[2].arr, ride.stops[2].arr, ride.live[0].at], [T0 / 1000 + 260, T0 / 1000 + 260, 1]);
   eq(correctTimes([ride]), false, 'no news');
   own.times = { id: 'b', isSeen: true, times: [{ seq: 2, arr: 0, dep: null }] };
-  eq(correctTimes([ride]), false, 'not of another vehicle');
+  eq(correctTimes([ride]), true, 'those of another vehicle are none of this ride');
+  eq(ride.live[0].trip.calls[2].arr, T0 / 1000 + 200, 'the engine’s hold again');
   eq(trip.calls[2].arr, T0 / 1000 + 200, 'the answer stays as it was');
 });
 test('the engine’s own times hold again once its place makes none, and are what the engine is asked with', () => {
