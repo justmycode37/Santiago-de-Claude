@@ -338,6 +338,11 @@ class GlassFootprintsTest {
         assertEquals(12.0, open.top, 0.03)
         assertEquals(4.0, open.minY, 0.05)
 
+        // In the street only what lies mostly over the platforms goes.
+        val street = GlassFootprints.of(emptyList(), levelCut = bernFrame to listOf(passage), cutIsPit = false)
+        val beside = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, street)!!
+        assertEquals(0, beside.hiddenPieces)
+
         val closed = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, GlassFootprints.EMPTY)!!
         assertEquals(0, closed.hiddenPieces)
         assertEquals(20.0, closed.top, 0.03)

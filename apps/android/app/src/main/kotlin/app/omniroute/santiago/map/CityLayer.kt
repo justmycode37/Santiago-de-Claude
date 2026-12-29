@@ -127,6 +127,7 @@ internal class CityLayer(context: Context) {
     private var linesJob: Job? = null
     private var stationMeshes: List<StationMesh> = emptyList()
     private var levelCut: Pair<StationFrame, List<List<XY>>>? = null
+    private var cutIsPit = false
     private var stationsJob: Job? = null
     private var appliedHole: CityHole? = null
     private var filterBase: Expression? = null
@@ -244,6 +245,7 @@ internal class CityLayer(context: Context) {
         val nextCut = active?.let { it.scene.frame to it.floor.field.outlineRings }
         if (levelCut?.first !== nextCut?.first || levelCut?.second !== nextCut?.second) {
             levelCut = nextCut
+            cutIsPit = active?.floor?.underground == true
             rebuildFootprints()
         }
         repaint()
@@ -252,6 +254,7 @@ internal class CityLayer(context: Context) {
     private fun rebuildFootprints() {
         val snap = stationMeshes
         val cut = levelCut
+        val isPit = cutIsPit
         stationsJob?.cancel()
         stationsJob = null
         if (snap.isEmpty() && cut == null) {
@@ -264,7 +267,7 @@ internal class CityLayer(context: Context) {
         stationsJob = scope.launch {
             val built =
                 withContext(Dispatchers.Default) {
-                    GlassFootprints.of(snap, cut) { ensureActive() }
+                    GlassFootprints.of(snap, cut, isPit) { ensureActive() }
                 }
             if (released || !sameStations(snap, stationMeshes) || levelCut !== cut) return@launch
             shared.glass = GlassSnapshot(version, built)

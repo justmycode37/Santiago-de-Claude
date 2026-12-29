@@ -182,13 +182,18 @@ internal class LevelField(
 
             val dilateR = max(1, ceil((if (underground) 3.0 else 1.5) / cell).toInt())
             val erodeR = max(1, ceil((if (underground) 1.5 else 0.8) / cell).toInt())
-            var closed = morph(morph(cutGrid, nx, ny, dilateR, true, true), nx, ny, dilateR, false, true)
-            closed = morph(morph(closed, nx, ny, erodeR, true, false), nx, ny, erodeR, false, false)
+            fun close(grid: FloatArray): FloatArray {
+                val wide = morph(morph(grid, nx, ny, dilateR, true, true), nx, ny, dilateR, false, true)
+                return morph(morph(wide, nx, ny, erodeR, true, false), nx, ny, erodeR, false, false)
+            }
+            val closed = close(cutGrid)
+            // In the street the tracks of the trams run round whole blocks: these are not the station's to take away.
+            val outlined = if (underground) closed else close(floorGrid)
 
             // Smooth contours for pit rim & 2D cut outline.
             val tol = max(1.1, cell * 1.25)
             val rawRings =
-                marchingRings(closed, nx, ny, 0.5f).mapNotNull { gRing ->
+                marchingRings(outlined, nx, ny, 0.5f).mapNotNull { gRing ->
                     val world = gRing.map { p -> XY(x0 + (p.x + 0.5) * cell, y0 + (p.y + 0.5) * cell) }
                     val smoothed = smoothClosedRing(simplifyClosedRing(world, tol), iterations = 2)
                     if (smoothed.size >= 3 && abs(signedArea(smoothed)) >= MIN_OUTLINE_AREA) {

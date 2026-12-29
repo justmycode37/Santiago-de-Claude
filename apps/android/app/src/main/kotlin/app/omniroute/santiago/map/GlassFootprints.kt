@@ -121,6 +121,8 @@ private constructor(
         fun of(
             meshes: List<StationMesh>,
             levelCut: Pair<StationFrame, List<List<XY>>>? = null,
+            /** Under the ground one looks down into a pit: whatever reaches over it goes. */
+            cutIsPit: Boolean = true,
             check: () -> Unit = {},
         ): GlassFootprints {
             if (meshes.isEmpty() && levelCut == null) return EMPTY
@@ -131,12 +133,12 @@ private constructor(
             }
             if (levelCut != null) {
                 check()
-                extractCut(levelCut.first, levelCut.second)?.let(built::add)
+                extractCut(levelCut.first, levelCut.second, cutIsPit)?.let(built::add)
             }
             return if (built.isEmpty()) EMPTY else GlassFootprints(built.toTypedArray())
         }
 
-        private fun extractCut(frame: StationFrame, rings: List<List<XY>>): StationFootprint? {
+        private fun extractCut(frame: StationFrame, rings: List<List<XY>>, isPit: Boolean): StationFootprint? {
             if (rings.isEmpty() || !frame.x.isFinite() || !frame.y.isFinite()) return null
             val shapes = ArrayList<PlateShape>(rings.size)
             var stMinX = Double.POSITIVE_INFINITY
@@ -178,7 +180,7 @@ private constructor(
                 maxY = stMaxY + SEAM_EPS,
                 plates = shapes.toTypedArray(),
                 roofs = null,
-                isCut = true,
+                isCut = isPit,
             )
         }
 
@@ -419,7 +421,7 @@ internal class StationFootprint(
     private val maxY: Double,
     private val plates: Array<PlateShape>,
     private val roofs: RoofGrid?,
-    /** The outline of a station's opened level: a building over it goes as a whole, not only what lies over it. */
+    /** The outline of a station's opened pit: a building over it goes as a whole, not only what lies over it. */
     val isCut: Boolean = false,
 ) {
     fun touchesMercBox(west: Double, south: Double, east: Double, north: Double): Boolean =
