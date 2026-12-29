@@ -12,9 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.NO_MAP_RUNTIME
-import app.omniroute.santiago.storage.WebStorage
-import app.omniroute.santiago.storage.sharedKeys
-import kotlinx.coroutines.runBlocking
+import app.omniroute.santiago.storage.NativeStorage
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -29,7 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Cold and warm starts through the manifest Activity. The prior origin's data is seeded at the WebView read boundary.
+ * Cold and warm starts through the manifest Activity.
  * The host JVM has no Android MapLibre shared object, so this exercises the real missing-renderer fallback instead of
  * changing the app or substituting a map.
  */
@@ -63,10 +61,8 @@ class LauncherTest {
     }
 
     private fun launch(saved: Map<String, String>, intent: Intent? = null) {
-        val storage = WebStorage(app)
-        val snapshot = sharedKeys.associateWith { saved[it] }
-        runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
-        assertFalse(storage.needsImport)
+        val storage = NativeStorage(app)
+        saved.forEach { (key, value) -> storage[key] = value }
         assertEquals(saved["app-settings"], storage["app-settings"])
         val launcher = app.packageManager.getLaunchIntentForPackage(app.packageName)
         assertEquals(ComponentName(app, MainActivity::class.java), launcher?.component)
@@ -86,8 +82,8 @@ class LauncherTest {
     }
 
     private fun state() =
-        "Seen=${model.settings.onboarded}, import=${model.storage.needsImport}, " +
-            listOf("app-settings", "app-language", "lastLocation", "theme", "event-preferences", "onboarding")
+        "Seen=${model.settings.onboarded}, " +
+            listOf("app-settings", "app-language", "lastLocation", "theme", "onboarding")
                 .associateWith { model.storage[it] }
                 .toString()
 
@@ -117,9 +113,7 @@ class LauncherTest {
 
     @Test
     fun coldLaunchBecomesReadyDuringOnCreateWithoutSpinnerFrame() {
-        val storage = WebStorage(app)
-        val snapshot = sharedKeys.associateWith { if (it == "onboarding") "done" else null }
-        runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
+        NativeStorage(app)["onboarding"] = "done"
         val launcher = app.packageManager.getLaunchIntentForPackage(app.packageName)!!
         host = Robolectric.buildActivity(MainActivity::class.java, launcher).create()
         assertTrue("Cold start should finish initialization synchronously before the first frame", model.ready)
@@ -127,14 +121,20 @@ class LauncherTest {
     }
 
     @Test
-    fun upgradeKeepsPreferencesAndNoMapRuntimeDoesNotBlockSearchOrTimetables() {
-        launch(mapOf("app-settings" to """{"walkKmh":4.7,"wheelchair":true}""", "theme" to "dark"))
+    fun savedPreferencesLoadAndNoMapRuntimeDoesNotBlockSearchOrTimetables() {
+        launch(
+            mapOf(
+                "onboarding" to "done",
+                "app-settings" to """{"walkKmh":4.7,"wheelchair":true}""",
+                "theme" to "dark",
+            ),
+        )
         await { model.mapError == NO_MAP_RUNTIME }
         assertTrue(model.settings.prefs.wheelchair)
         assertEquals("dark", model.settings.theme)
         assertNull(model.panel)
         ui.onNodeWithText("Search places").assertIsDisplayed()
-        ui.onNodeWithText("Classic map").assertIsDisplayed()
+        ui.onAllNodesWithText("Classic map", useUnmergedTree = true).assertCountEquals(0)
         ui.onNodeWithText("Search places").performClick()
         ui.onNodeWithText("Saved").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }

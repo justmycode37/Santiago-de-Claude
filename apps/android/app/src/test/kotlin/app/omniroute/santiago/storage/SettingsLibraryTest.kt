@@ -12,6 +12,7 @@ import app.omniroute.santiago.hiking.FileHikeStore
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -26,14 +27,11 @@ class SettingsLibraryTest {
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
-    private val base
-        get() = sharedKeys.associateWith { null as String? }
-
     private val places = """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","ll":[7.44,46.95]}}]}"""
 
     @Test
     fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         db["saved-places-v1"] = places
         db["onboarding"] = "done"
         db["app-language"] = "de"
@@ -58,25 +56,27 @@ class SettingsLibraryTest {
     }
 
     @Test
-    fun startedIntroStaysUnfinishedAndOldEventTagsCarryOver() {
-        val db = WebStorage(app)
+    fun onlyCompletingIntroMarksItFinishedAndKeepsExistingChoices() {
+        val db = NativeStorage(app)
         db["onboarding"] = "started"
         db["lastLocation"] = "[7.44,46.95]"
         assertFalse(Settings(db).apply { load() }.onboarded)
         db["onboarding"] = null
-        db["event-preferences"] = """["women","language","junk"]"""
         val settings = Settings(db).apply { load() }
-        assertTrue(settings.onboarded)
-        assertTrue(settings.prefs.women && settings.prefs.newcomer)
-        assertFalse(settings.prefs.lowVision)
-        // Once settings exist, the old tags are not read again (as on the web).
-        db["app-settings"] = Preferences().encode().toString()
-        assertFalse(Settings(db).apply { load() }.prefs.women)
+        assertFalse(settings.onboarded)
+        settings.chooseLanguage("it")
+        settings.addon("ski", true)
+        settings.addon("events", false)
+        settings.completeIntro()
+        val reloaded = Settings(NativeStorage(app)).apply { load() }
+        assertTrue(reloaded.onboarded)
+        assertEquals("it", reloaded.language)
+        assertEquals(mapOf("ski" to true, "events" to false), reloaded.addons)
     }
 
     @Test
     fun unreadableUpcomingJourneysSurviveEditsOfOtherJourneys() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val future = System.currentTimeMillis() / 1000 + 86_400
         db["saved-journeys-v1"] =
             JSONObject()
@@ -105,7 +105,7 @@ class SettingsLibraryTest {
 
     @Test
     fun aDelayedJourneyExtendsItsExpiryWithoutChangingWhatWasBooked() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val library = Library(db).apply { load() }
         val journey =
@@ -133,65 +133,38 @@ class SettingsLibraryTest {
     }
 
     @Test
-    fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {
-        val db = WebStorage(app)
-        val legacy = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
-        val web = base + (LEGACY_MTB_HISTORY to legacy)
-        assertTrue(db.reconcile(web, false) { error("read only") })
-        val history = JSONObject(SportsStore.of(app).history(Sport.BIKE)!!)
-        assertTrue(history.getJSONObject("2026-07-01").has("down2:-10"))
-        var sent: Map<String, String?>? = null
-        assertTrue(
-            db.reconcile(web, true) {
-                sent = it
-                true
-            },
-        )
-        assertNull(sent)
-        // Deleting the rides natively clears both keys, so they cannot return.
-        SportsStore.of(app).setHistory(Sport.BIKE, null)
-        assertTrue(
-            db.reconcile(web, true) {
-                sent = it
-                true
-            },
-        )
-        assertEquals(mapOf("ext:mtb:history2" to null, LEGACY_MTB_HISTORY to null), sent)
+    fun sportsMeasurementsAndTrackingStayInTheirOwnStore() {
+        val sports = SportsStore.of(app)
+        val history = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
+        sports.setHistory(Sport.BIKE, history)
+        sports.setBikePreset(2)
+        sports.setTracking(Sport.SKI, true)
+        Settings(NativeStorage(app)).apply { load() }.reset()
+        val reloaded = SportsStore.of(app)
+        assertEquals(history, reloaded.history(Sport.BIKE))
+        assertEquals(2, reloaded.bikePreset())
+        assertTrue(reloaded.tracking(Sport.SKI))
+        reloaded.setHistory(Sport.BIKE, null)
+        assertNull(sports.history(Sport.BIKE))
     }
 
     @Test
-    fun oneMalformedHikeDoesNotBlockTheOthers() = runBlocking {
-        val db = WebStorage(app)
+    fun oneMalformedHikeDoesNotBlockTheOthers() {
         val hikes =
             """[{"name":"Bern","stretch":"","id":"g:b1","points":[[7.4,46.9],[7.5,47.1]]},
             {"name":"Broken","stretch":"","id":"g:x","points":[[999,999]]}]"""
-        assertTrue(db.reconcile(base + (HIKES_KEY to hikes), false) { error("read only") })
+        File(app.filesDir, FileHikeStore.STORE_FILE_NAME).writeText(hikes)
         assertEquals(listOf("Bern"), FileHikeStore(app).load().map { it.name })
-        assertFalse(db.needsImport)
     }
 
     @Test
-    fun permanentlyUnreadableRecordStopsCostingEveryLaunchButKeepsTheRest() = runBlocking {
-        val db = WebStorage(app)
-        val web = base + mapOf(HIKES_KEY to "[{\"id\"", "app-language" to "fr")
-        repeat(3) {
-            assertTrue(db.needsImport)
-            assertFalse(db.reconcile(web, false) { error("read only") })
-        }
-        assertFalse(db.needsImport)
-        assertEquals("fr", db["app-language"])
-        // The Classic value was only read, never cleared, so a later visit retries it.
-        assertTrue(FileHikeStore(app).load().isEmpty())
-    }
-
-    @Test
-    fun communityLayersSyncClassicMapHiddenAndSurviveBroadFilterUpdates() = runBlocking {
+    fun communityLayersPersistAndSurviveBroadFilterUpdates() = runBlocking {
         app.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         val community = CommunityEngine.of(app).settings
         community.setFilters(EventFilters(kinds = setOf("sport"), languageCourses = true))
         community.awaitPersisted()
 
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val initialHidden = communityGroupKeys() - setOf("events", "health")
         db["app-settings"] =
             Preferences(lowVision = true).encode().put("mapHidden", org.json.JSONArray(initialHidden)).toString()
@@ -208,14 +181,14 @@ class SettingsLibraryTest {
             community.filters(),
         )
 
-        // Rapid layer toggles update both observable state and Classic mapHidden in order.
+        // Rapid layer toggles update both observable state and the saved hidden layers in order.
         settings.toggleCommunityLayer(app, "toilets")
         settings.toggleCommunityLayer(app, "water")
         settings.toggleCommunityLayer(app, "toilets")
         settings.toggleCommunityLayer(app, "health")
         assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
 
-        // Updating Classic-shared broad event filters must not clobber layer toggles.
+        // Updating broad event filters must not clobber layer toggles.
         settings.update(settings.prefs.copy(newcomer = true, freeFood = true))
         assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
 

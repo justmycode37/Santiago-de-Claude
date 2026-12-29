@@ -19,11 +19,10 @@ import app.omniroute.santiago.map.CameraState
 import app.omniroute.santiago.map.shouldReleaseRouteFit
 import app.omniroute.santiago.map.usable
 import app.omniroute.santiago.sharing.buildShare
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.storage.TaskStore
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.storage.savePage
-import app.omniroute.santiago.storage.sharedKeys
 import app.omniroute.santiago.system.Fix
 import com.google.protobuf.MessageLite
 import java.io.IOException
@@ -173,9 +172,8 @@ class RouteViewportRestoreTest {
 
     private fun seedStorage(values: Map<String, String>) {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
-        val storage = WebStorage(app)
-        val snapshot = sharedKeys.associateWith { values[it] }
-        runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
+        val storage = NativeStorage(app)
+        values.forEach { (key, value) -> storage[key] = value }
     }
 
     private fun awaitPlanDone(planner: Planner = model, expectPlan: Boolean = true) {

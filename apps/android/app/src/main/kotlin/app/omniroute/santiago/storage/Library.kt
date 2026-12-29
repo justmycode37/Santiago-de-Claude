@@ -165,7 +165,7 @@ internal fun stableDetail(value: String) =
  * Read and write the same compact v1 records as saved-places.ts, saved-journeys.ts and search-history.ts. In
  * particular, a saved place's private alias must never become the name sent to the engine.
  */
-internal class Library(private val storage: WebStorage) {
+internal class Library(private val storage: NativeStorage) {
     private val placesKey = "saved-places-v1"
     private val tripsKey = "saved-journeys-v1"
     private val recentsKey = "search-history-v1"
@@ -233,14 +233,12 @@ internal class Library(private val storage: WebStorage) {
     fun prepareRecents(scope: CoroutineScope) {
         val rows = cachedRecents.values
         if (rows.isEmpty()) return
-        // No writes here. A subsequent edit, clear or Classic import replaces the
+        // No writes here. A subsequent edit, clear or reload replaces the
         // map, so a late worker cannot bring back a deleted record.
         scope.launch(Dispatchers.Default) { rows.forEach { it.json } }
     }
 
-    // Upcoming journeys this version cannot read (for example one saved by a
-    // newer Classic). They are not shown, but saving or removing another
-    // journey must not erase them from the shared list.
+    // Preserve unreadable upcoming journeys when saving or removing another trip.
     private var unreadTrips: List<JSONObject> = emptyList()
 
     fun refreshTrips(now: Long = EngineClock.nowMs()) {

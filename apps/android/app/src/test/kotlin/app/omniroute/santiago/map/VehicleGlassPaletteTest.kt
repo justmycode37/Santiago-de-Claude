@@ -25,8 +25,8 @@ import app.omniroute.santiago.rendering.glass.GlassOptics
 import app.omniroute.santiago.rendering.glass.GlassStyle
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.LiquidGlassPolicy
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.ProvideLiquidGlassPreference
@@ -161,7 +161,7 @@ class VehicleGlassPaletteTest {
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         SystemSettings.Global.putFloat(activity.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        val settings = Settings(WebStorage(activity)).apply { load() }
+        val settings = Settings(NativeStorage(activity)).apply { load() }
 
         val line =
             Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setOperator("BERNMOBIL").setName("9").build()

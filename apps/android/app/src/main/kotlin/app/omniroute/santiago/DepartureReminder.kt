@@ -145,8 +145,7 @@ private fun Context.keep(item: DepartureBell) {
         .apply()
 }
 
-internal fun Context.isReminderSet(trip: SharedJourney, journey: Journey? = null): Boolean {
-    if (journey != null && DepartureBridge.matches(this, trip, journey)) return true
+internal fun Context.isReminderSet(trip: SharedJourney): Boolean {
     val kept = keptDeparture() ?: return false
     return !kept.delivered && kept.fireMs > System.currentTimeMillis() && sameDeparture(kept.trip, trip)
 }
@@ -180,15 +179,8 @@ private fun Context.cancelBell(saved: DepartureBell) {
 
 /** Backing out of a plan removes its alert. A new plan to the same destination can keep it. */
 internal fun Context.forgetDeparture(destination: String? = null, otherDestinations: Boolean = false): Boolean {
-    if (DepartureBridge.forget(this, destination, otherDestinations)) return true
     val saved = keptDeparture() ?: return false
     if (destination != null && (saved.trip.to.title == destination) == otherDestinations) return false
-    if (!saved.delivered) DepartureBridge.nativeEdited(this)
-    return forgetNativeDeparture()
-}
-
-internal fun Context.forgetNativeDeparture(): Boolean {
-    val saved = keptDeparture() ?: return false
     cancelBell(saved)
     bellPrefs.edit().clear().apply()
     return true
@@ -230,13 +222,12 @@ private fun Context.setBell(next: DepartureBell, previous: DepartureBell?): Deli
         }
     }
     keep(next)
-    DepartureBridge.nativeEdited(this)
     if (previous != null && previous.token != next.token) cancelBell(previous)
     return if (exact) Delivery.EXACT else Delivery.APPROXIMATE
 }
 
 internal fun Context.toggleReminder(action: Effect.Reminder): String {
-    if (isReminderSet(action.trip, action.journey)) {
+    if (isReminderSet(action.trip)) {
         forgetDeparture()
         return "Reminder cancelled"
     }
@@ -276,9 +267,8 @@ internal fun Context.syncDeparture(
     journey: Journey,
     onCancelled: () -> Unit = {},
 ): Boolean {
-    val previous = keptDeparture()
-    val fromClassic = DepartureBridge.matches(this, trip, journey)
-    if (!fromClassic && (previous == null || previous.delivered || !sameDeparture(previous.trip, trip))) return false
+    val previous = keptDeparture() ?: return false
+    if (previous.delivered || !sameDeparture(previous.trip, trip)) return false
     val now = System.currentTimeMillis()
     if (journey.boardingCancelled()) {
         val removed = forgetDeparture()
@@ -286,9 +276,7 @@ internal fun Context.syncDeparture(
         return removed
     }
     val item = departureFor(trip, journey)
-    if (fromClassic) {
-        if (!DepartureBridge.timeChanged(this, item)) return false
-    } else if (previous == null || previous.fireMs <= now || !previous.changed(item)) return false
+    if (previous.fireMs <= now || !previous.changed(item)) return false
     if (EngineClock.onPhone(item.leaveMs) <= now) return forgetDeparture()
     return when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {
         Delivery.EXACT,
