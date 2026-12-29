@@ -24,6 +24,23 @@ nonisolated struct WatchNews: Codable, Equatable, Sendable {
     static let key = "news.v1"
 }
 
+/// The two apps are not always of the same version: what the other one does not know yet, or no longer, is left out, and the rest is still read.
+nonisolated extension WatchNews {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            at: try c.decode(Double.self, forKey: .at),
+            state: try c.decode(OutsideState.self, forKey: .state),
+            words: OutsideState.filled(.own, try? c.decode([String: String].self, forKey: .words)),
+            spots: (try? c.decode([String: WatchSpot].self, forKey: .spots)) ?? [:],
+            journeys: (try? c.decode([OutsideJourney].self, forKey: .journeys)) ?? [],
+            stops: (try? c.decode([OutsideStop].self, forKey: .stops)) ?? [],
+            options: (try? c.decode(Data.self, forKey: .options)) ?? Data(),
+            trip: try? c.decode(WatchTrip.self, forKey: .trip)
+        )
+    }
+}
+
 /// Where a saved place is.
 nonisolated struct WatchSpot: Codable, Hashable, Sendable {
     var latitude: Double
@@ -38,6 +55,8 @@ nonisolated struct WatchTrip: Codable, Equatable, Sendable {
     var at: Double
     var now: TripNow
     var words: TripNowWords
+    /// When following it began, by the same clock: of two trips the one that was started last counts, and an "End" from the watch is only for what was followed by then.
+    var since: Double?
 }
 
 /// What the watch asks of the iPhone.
@@ -53,6 +72,8 @@ nonisolated enum WatchAsk: Codable, Equatable, Sendable {
 /// How the two put it into a message: one entry, so that what a later version adds does not disturb.
 nonisolated enum WatchParcel {
     static let news = "news", trip = "trip", ask = "ask"
+    /// When it was asked (Unix seconds), beside what may arrive much later (`transferUserInfo`): "End" is not for a trip that was begun after it.
+    static let at = "at"
     static func pack<T: Encodable>(_ value: T, as key: String) -> [String: Any] {
         (try? JSONEncoder().encode(value)).map { [key: $0] } ?? [:]
     }

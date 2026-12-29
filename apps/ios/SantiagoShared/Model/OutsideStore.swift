@@ -69,7 +69,7 @@ nonisolated extension OutsideState {
     }
 
     /// The texts of today's version, with those that were written in place of its own.
-    private static func filled<T: Codable>(_ own: T, _ written: [String: String]?) -> T {
+    static func filled<T: Codable>(_ own: T, _ written: [String: String]?) -> T {
         guard let written, let data = try? JSONEncoder().encode(own), let all = try? JSONDecoder().decode(
                   [String: String].self,
                   from: data

@@ -10,6 +10,7 @@ final class AppParts {
     let search = SearchStore()
     let lastWay: LastWayStore
     let now: NowHome
+    let watch: WatchTeller
 
     init() {
         CrashListener.shared.listen()
@@ -18,7 +19,11 @@ final class AppParts {
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)
         now = NowHome(app: app, search: search)
-        live.tracking.tellOutside = { OutsideJourneys.shared.follow($0) }
+        watch = WatchTeller(app: app, tracking: live.tracking, search: search)
+        live.tracking.tellOutside = { [watch] in
+            OutsideJourneys.shared.follow($0)
+            watch.follow($0)
+        }
         AppRouter.shared.openFollowed = { [live] in live.openTracking() }
     }
 }
