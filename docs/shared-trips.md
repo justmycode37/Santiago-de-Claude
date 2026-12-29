@@ -71,6 +71,9 @@ is known by its rides has one: the engine leaves the whole map aside and puts to
 the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
 is not told like this.
 
+Such an answer has no live data (`PlanResponse.realtime`). While it is on show the apps ask for it again every half a minute, quietly, and put the first answer with live data in its
+place: the walks are then the real ones, and there are others to choose from. Not while the trip is being followed.
+
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 
 A saved journey's card asks `GetTrip` with a ride's name as `id` and no date: the answer says in `from_seq` and `to_seq` where one gets on and off.

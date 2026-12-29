@@ -94,6 +94,8 @@ export interface JourneyOptions {
   changes?: WantedChange[];
   earlier: boolean;
   later: boolean;
+  /** With live data, so by the server. Without, the walks may be guessed (docs/shared-trips.md#without-the-map). */
+  realtime?: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
   request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
@@ -427,6 +429,9 @@ async function plans(
 ): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, undefined, via);
   if (!body) return null;
+  return planned(body, want, via);
+}
+async function planned(body: PlanBody, want?: { rides: string }, via?: ViaAsk): Promise<JourneyOptions | null> {
   const choose: Choose = {
     lessOutside: !!SETTINGS.prefs().lessOutside,
     ...(want && { wanted: { rides: want.rides } }),
@@ -444,6 +449,7 @@ async function plans(
       best,
       shared: want ? of(choice.wanted) : undefined,
       changes: choice.changes,
+      realtime: res.realtime,
       via,
       earlier: !!res.earlier,
       later: !!res.later,
@@ -451,6 +457,8 @@ async function plans(
     }
   );
 }
+/** The same question once more, for the rides as `conn` has them now. */
+const again = (o: JourneyOptions, conn: Journey) => planned(o.request.body, { rides: ridesOf(conn) }, o.via);
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o?.request,
     page = r?.[dir];
@@ -642,6 +650,7 @@ function prepare(from: Likely | null, to: Likely | null) {
 export const KanteJourney = {
   line: lineOf,
   plans,
+  again,
   prepare,
   more,
   onboard,
