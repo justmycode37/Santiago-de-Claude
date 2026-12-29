@@ -47,6 +47,9 @@ The table records the original scope. Line counts are from 28 December 2026, bef
    vehicles and trips selected by position. For walking, Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
    for the wrong walk. The app still measures distance to the line, obtains fixes and requests a new walk. Keeping coordinates
    out of all those transport requests is tracked in #778.
+   Saved journey cards ask for all rides and walks together. The same Rust answer supplies delays, cancellations and
+   changes to all three apps. A replacement timetable must match the requested rides exactly. The apps still track
+   which rides have new observations and when to retry a missing update.
 6. **AR camera.** `kante-sight` matches signs and displays, follows detections across frames and connects delayed text reads to
    the right vehicle. The [recordings](../shared/ar-cases/README.md) exercise the same Rust code for all three apps.
    Capture, text recognition, sensors, drawing and the final boarding decision stay in the apps.
