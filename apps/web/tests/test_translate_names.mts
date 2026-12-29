@@ -763,6 +763,23 @@ if (isEntry(import.meta.url)) {
     dirs.length === 2 && dirs[1].text === 'Arrive at' && dirs[1].name === VIA,
     `the walk's last direction: "${dirs[1]?.text}" + the name (${dirs[1]?.name})`,
   );
+  const toTrack = (approx: boolean) => {
+    const st = steps[0] as unknown as { walks: object[] };
+    return SC.walkDirections({
+      ...st,
+      _dirsV: undefined,
+      via: undefined,
+      final: false,
+      floors: undefined,
+      walked: undefined,
+      nextRide: { ...steps.find((s) => s.type === 'ride'), depAt: { edge: { level: -3 } } },
+      walks: st.walks.map((w) => ({ ...w, approx })),
+    }).filter((d) => /level/.test(d.text)).length;
+  };
+  check(
+    toTrack(false) === 1 && toTrack(true) === 0,
+    `no stairs are made up for a walk that is only estimated (${toTrack(false)}, ${toTrack(true)})`,
+  );
   S.sheet.focus = { step: 0, dir: 1 };
   SC.renderHead(true);
   await wait();

@@ -13,6 +13,15 @@ import okhttp3.RequestBody
 import okhttp3.Response
 import okio.BufferedSink
 
+/** The code of a [KanteException] where the engine in the app is not ready yet (gRPC: aborted, try again). */
+internal const val NOT_READY = 10
+
+/**
+ * The same, of the app's own: only the footpaths for few stairs and none are missing; they are on their way, or not.
+ */
+internal const val PATHS_NOT_READY = 1010
+internal const val NO_PATHS = 1014
+
 /** gRPC status code. A refused request (e.g. no route) does not mean the engine is down. */
 class KanteException(
     val code: Int,

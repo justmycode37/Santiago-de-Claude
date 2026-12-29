@@ -4,6 +4,7 @@ import { Mode } from './gen/kante/v1/engine_api.js';
 export * from './gen/kante/v1/engine_api.js';
 export type * from './gen/kante/v1/engine_pb.js';
 export const CODE = {
+  Aborted: 10,
   DeadlineExceeded: 4,
   FailedPrecondition: 9,
   Internal: 13,
@@ -14,6 +15,8 @@ export const CODE = {
   Unavailable: 14,
   Unimplemented: 12,
 } as const satisfies Record<string, Code>;
+/** Said of a private question that lacks only the footpaths for few stairs and none. */
+export const NO_PATHS = 'the paths without stairs are missing';
 export const REQUEST_HEADERS: Readonly<Record<string, string>> = {
   'content-type': 'application/grpc-web+proto',
   'x-grpc-web': '1',

@@ -39,6 +39,16 @@ nonisolated struct LevelStep: Sendable {
         var level: Double, place: CLLocationCoordinate2D
         /// They wait at a platform: nobody counts their steps there.
         var isWaiting = false
+        /// To so many metres the place is known; nil: only which platform it is.
+        var within: Double?
+
+        /// They got off a vehicle right here (as well as is known where along it they sat): their walk begins there, not somewhere along the platform.
+        mutating func gotOff(at p: CLLocationCoordinate2D, within m: Double) {
+            guard !isWaiting, m.isFinite, m < Self.vague else { return }
+            (place, within, key) = (p, m, key + " off")
+        }
+        /// Known no better than this (m) a place says no more than the platform.
+        static let vague = 60.0
     }
 
     /// Metres before the station from which a walk is the station's, and after it until which it still is.

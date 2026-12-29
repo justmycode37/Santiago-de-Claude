@@ -79,7 +79,12 @@ fn opened(shown: &Value, s: &pb::JourneySaid) -> Vec<String> {
     };
     check("changes".into(), s.changes.len().into(), steps("change").len().into());
     for (n, (c, step)) in s.changes.iter().zip(steps("change")).enumerate() {
-        check(format!("change {}", n + 1), spare(c).into(), step["spare"].clone());
+        // (whether a walk is only estimated is the app's to know: the time is the same)
+        let must = step["spare"].as_str().map(|s| {
+            let sure = s.strip_prefix("About ").and_then(|s| s.strip_suffix(" — the walk is estimated"));
+            sure.unwrap_or(s)
+        });
+        check(format!("change {}", n + 1), spare(c).into(), must.into());
     }
     check("rides".into(), s.rides.len().into(), steps("ride").len().into());
     for (n, (r, step)) in s.rides.iter().zip(steps("ride")).enumerate() {

@@ -27,6 +27,10 @@ nonisolated struct LocalFrame: Sendable, Equatable {
         SIMD2(Self.x(p.longitude) - x, y - Self.y(p.latitude)) /
             metre
     }
+    /// The same place in the metres of another one, without the way over its latitude: that is a shift and a scale.
+    func metres(_ m: SIMD2<Double>, in other: LocalFrame) -> SIMD2<Double> {
+        SIMD2(x - other.x + m.x * metre, other.y - y + m.y * metre) / other.metre
+    }
     func place(_ m: SIMD2<Double>) -> CLLocationCoordinate2D {
         CLLocationCoordinate2D(
             latitude: atan(sinh(.pi * (1 - 2 * (y - m.y * metre)))) * 180 / .pi,

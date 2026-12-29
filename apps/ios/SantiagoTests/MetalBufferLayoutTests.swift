@@ -33,7 +33,9 @@ import Testing
         check(GroundShader.Head.self, metalSize: 96, "GroundShader.Head")
         check(GroundShader.Level.self, metalSize: 24, "GroundShader.Level / GroundLevel")
         check(LandPlace.self, metalSize: 64, "LandPlace")
-        check(LineLook.self, metalSize: 64, "LineLook")
+        // (a colour, eight numbers, the paper and the ends)
+        check(LineLook.self, metalSize: 80, "LineLook / Look")
+        check(LineShader.Corner.self, metalSize: 28, "LineShader.Corner / Corner")
 
         // Also compile the Metal shader sources to enforce every C++ static_assert(sizeof(...) == ...).
         if let device = MTLCreateSystemDefaultDevice() {
@@ -42,6 +44,7 @@ import Testing
             _ = try device.makeLibrary(source: WorldShaders.common + WorldShaders.compose, options: options)
             _ = try device.makeLibrary(source: WorldShaders.common + NameShader.source, options: options)
             _ = try device.makeLibrary(source: WorldShaders.common + LandmarkShader.source, options: options)
+            _ = try device.makeLibrary(source: WorldShaders.common + LineShader.source, options: options)
         }
     }
 }

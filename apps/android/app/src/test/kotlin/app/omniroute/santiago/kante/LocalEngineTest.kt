@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import app.omniroute.santiago.kante.LocalEngine.Answer
 import app.omniroute.santiago.kante.LocalEngine.State
+import app.omniroute.santiago.readable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -239,7 +240,7 @@ class LocalEngineTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun privatePlanGetsItsFullBudgetAfterOpeningAndMoreTimeForSeveralVias() = runTest {
+    fun privatePlanWaitsForTheOpeningAndThenAMinute() = runTest {
         val w = world()
         w.replies = mapOf("CachedPlan" to Answer.Done(NONE, false))
         val engine =
@@ -254,7 +255,7 @@ class LocalEngineTest {
             )
         val client = KanteClient(sides = EngineSides(engine))
         launch {
-            delay(10_000)
+            delay(20_000)
             engine.isInFront(true)
         }
         val direct = PlanRequest.getDefaultInstance()
@@ -262,17 +263,43 @@ class LocalEngineTest {
         val several = direct.toBuilder().addVia(via).addVia(via).build()
         w.queueMs = 14_000
         client.cachedPlan(direct)
-        assertEquals(24_000L, testScheduler.currentTime)
+        assertEquals(34_000L, testScheduler.currentTime)
         w.queueMs = 29_000
         client.cachedPlan(several)
-        assertEquals(53_000L, testScheduler.currentTime)
+        assertEquals(63_000L, testScheduler.currentTime)
 
-        w.queueMs = 40_000
+        w.queueMs = 70_000
         assertEquals(14, refusal { client.cachedPlan(direct) }.code)
-        assertEquals(68_000L, testScheduler.currentTime)
+        assertEquals(123_000L, testScheduler.currentTime)
         assertEquals(14, refusal { client.cachedPlan(several) }.code)
-        assertEquals(98_000L, testScheduler.currentTime)
+        assertEquals(183_000L, testScheduler.currentTime)
         assertTrue(w.loaded.isEmpty())
+
+        w.queueMs = 0
+        w.replies = mapOf("CachedPlan" to Answer.Later)
+        val later = refusal { client.cachedPlan(direct) }
+        assertEquals(NOT_READY, later.code)
+        assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
+        // Only the footpaths without stairs are missing.
+        for ((answer, said) in
+            listOf(Answer.PathsLater to "are still loading", Answer.PathsHeld to "could not be loaded")) {
+            w.replies = mapOf("CachedPlan" to answer)
+            val e = refusal { client.cachedPlan(direct) }
+            assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeKeptIsReportedAsSuch() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        // (a file is where its folder should be)
+        File(w.own, RELEASE).apply { parentFile!!.mkdirs() }.writeText("")
+        w.says += EngineTask.Paths(LocalEngine.Paths.Loading)
+        w.wants = listOf("footpaths/few")
+        e.said("Plan")
+        assertEquals(listOf("footpaths/few 507 file"), w.got.toList())
+        assertTrue(e.isReady)
     }
 
     @Test
@@ -328,6 +355,9 @@ class LocalEngineTest {
         for (n in 0..4_000) {
             File(ground, "$n.bin").apply { writeText("") }.setLastModified(now - (n + 2) * 86_400_000L)
         }
+        // (the lines are loaded all or not at all)
+        val line = File(w.own, "$RELEASE/shapes/0.bin").apply { parentFile!!.mkdirs() }
+        line.apply { writeText("") }.setLastModified(now - 9_000 * 86_400_000L)
         // (the oldest is used now)
         w.wants = listOf("ground/4000")
         e.said("Plan")
@@ -335,6 +365,7 @@ class LocalEngineTest {
         until { ground.list()!!.size == 3_500 }
         assertTrue(File(ground, "4000.bin").exists() && File(ground, "0.bin").exists())
         assertFalse(File(ground, "3999.bin").exists())
+        assertTrue(line.exists())
     }
 
     @Test
@@ -666,6 +697,9 @@ class LocalEngineTest {
                 is Answer.Done -> String(answer.data).also { assertEquals(it.endsWith(" live"), answer.isLive) }
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
+                Answer.Later -> "later"
+                Answer.PathsLater -> "paths later"
+                Answer.PathsHeld -> "no paths"
                 Answer.Servers -> "the server's"
             }
     }

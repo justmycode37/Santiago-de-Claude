@@ -13,6 +13,8 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var asked: JourneyTimeQuery?
     /// All of it as it was followed, with the lines of its walks: it goes on with that, also without a network; nil in one kept before there was this.
     var plan: KeptJourney?
+    /// Which of its rides they were on, missed or got off too early; nil in one kept before there was this.
+    var outcome: TripOutcome?
 
     static let key = "santiago.followed"
 

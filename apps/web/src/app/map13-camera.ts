@@ -3,7 +3,7 @@
 import { LngLat, type CameraOptions } from 'maplibre-gl';
 import type { Ll } from '../geo.ts';
 import { flagKey } from '../store.ts';
-import { followCamOn } from './follow-cam.ts';
+import { followCamOn, onDoubleTap, toggleMapTilt } from './follow-cam.ts';
 import { map } from './map.ts';
 import * as TURN from './map13-turn.ts';
 import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from './map13-tilt.ts';
@@ -81,5 +81,10 @@ export function start() {
     setFlat(left === null);
   });
   map.on('moveend', () => setTimeout(settle));
+  // (from far away the map lies flat in 3D too: there a double tap goes nearer)
+  onDoubleTap({
+    tilts: () => followCamOn() || pitchAt(map.getZoom(), USUAL) > 1,
+    tilt: () => (followCamOn() ? toggleMapTilt() : set3D(flat)),
+  });
   map.jumpTo({ pitch: 0 });
 }

@@ -13,6 +13,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Widgets for the next trip and saved places | yes | no | Departure boards opened from public stations. Camera and nearby results stay local, so those boards cannot pin a widget that refreshes online. |
 | Trip in the calendar | yes | yes | no |
 | "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
+| A station's level open in a pit on the map, with a picker | yes | yes | Only in the 3D stations add-on (#874) |
 | Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
 | "Open now" as a button on a list of places | yes | no | Only by typing it |
 | Order and symbols for saved places | yes | no | no |
@@ -80,7 +81,7 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Setti
 
 - Native uses the platform `LocationManager` with no Play services. The visible map prefers the fused provider on Android 12 and later and otherwise GPS and network. Approximate permission is accepted.
 - The service asks for fused, otherwise GPS when precise and network at five seconds or slower. `FixPolicy` rejects stale or out-of-order samples and the visible map drops fixes older than two minutes.
-- Plans from GPS or saved places, including later pages and private walking routes, use the [engine in the app](../apps/android/docs/engine.md). The engine downloads the pieces of the map it lacks. A missing local answer does not make the server plan the trip. Vehicle lookups around the phone use the same local session. The map itself loads tiles for the visible area.
+- Plans from GPS or saved places, including later pages and private walking routes, use the [engine in the app](../apps/android/docs/engine.md). A missing local answer cannot trigger a server retry or a route-specific download. Vehicle lookups around the phone use the same local session. The map itself loads tiles for the visible area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
 - Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 

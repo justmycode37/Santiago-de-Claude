@@ -319,6 +319,8 @@ export const BOARD_S = 30,
 export interface NearbyBoard {
   departures: BoardDeparture[];
   at: number;
+  /** Of the last visit: never as a fresh one. */
+  isKept?: boolean;
 }
 export type BoardShown =
   | { is: 'loading' }
@@ -336,7 +338,7 @@ export const boardNext = (b: NearbyBoard, now: number) => [
 export function boardShown(b: NearbyBoard | null | undefined, failed: boolean, now: number): BoardShown {
   const lacking: BoardShown = failed ? { is: 'unavailable' } : { is: 'loading' };
   if (!b) return lacking;
-  const old = failed || Math.abs(now - b.at) > BOARD_S + BOARD_LATE_S,
+  const old = failed || !!b.isKept || Math.abs(now - b.at) > BOARD_S + BOARD_LATE_S,
     list = boardNext(b, now);
   if (list.length) return { is: 'departures', list, asOf: old ? b.at : null };
   // (an old board that has run out says nothing about what leaves now)

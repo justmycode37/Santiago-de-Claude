@@ -35,7 +35,7 @@ done
 # (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
 for f in "$S"/World/*/*.swift; do case "$f" in */Model/* | */WorldLayer.swift | */WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
 # (stores that need neither the app's model nor a screen)
-for f in Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore; do
+for f in Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
@@ -71,7 +71,7 @@ ok=0
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # `LocalEngine` measures who answers first, the app or the server, in tenths of a second: among 779 others it lost against its own clock.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
-one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
+one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|OutsideBoard|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
 # (xctests <log>: a run in which nothing matches says no number)
 xctests() { grep -aEo "Executed [0-9]+ tests?" "$1" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {

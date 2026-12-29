@@ -8,6 +8,9 @@ nonisolated struct OutsideWay: Codable, Hashable, Sendable {
     var arrive: Double
     /// The first ride; nil: on foot all the way.
     var ride: Ride?
+    /// As `NowOption`: a walk of it is only estimated, or was not checked for stairs.
+    var guess: Bool?
+    var unchecked: Bool?
 
     struct Ride: Codable, Hashable, Sendable {
         var dep: Double
@@ -37,7 +40,9 @@ nonisolated struct OutsideWays: Codable, Hashable, Sendable {
         guard now - asked < Self.maxS else { return nil }
         return ways.map { w in w.ride == nil && w.leave < now ? OutsideWay(
             leave: now,
-            arrive: now + w.arrive - w.leave
+            arrive: now + w.arrive - w.leave,
+            guess: w.guess,
+            unchecked: w.unchecked
         ) : w }
             .filter { $0.leave >= now - OutsideJourney.grace }.min { ($0.arrive, -$0.leave) < ($1.arrive, -$1.leave) }
     }

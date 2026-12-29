@@ -19,6 +19,13 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    lines: usize,
+    /// It has footpaths for few stairs, too.
+    paths: bool,
+    /// Nothing more can be kept; the app does not notice.
+    is_full: bool,
+    is_silent: bool,
+    bad: Option<&'static str>,
     prepared: Option<Vec<u8>>,
     /// The trip asked for is known by its rides.
     is_known: bool,
@@ -26,6 +33,9 @@ struct World {
     /// What it unpacked is there.
     kept: Vec<String>,
     is_base_bad: bool,
+    /// Only that of this release is.
+    bad_release: Option<&'static str>,
+    is_over: bool,
     works: i64,
     clock: Option<i64>,
     opened: usize,
@@ -38,6 +48,8 @@ type Shared = Rc<RefCell<World>>;
 struct Fake {
     w: Shared,
     has: Vec<String>,
+    /// What this question wanted already.
+    was: Vec<String>,
     live: bool,
     broken: bool,
 }
@@ -59,8 +71,18 @@ impl Core for Fake {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
         let mut w = self.w.borrow_mut();
+        let is_unseen = method == UNSEEN || method == BARE;
         let method = cached_method(method).unwrap_or(method);
-        let missing: Vec<String> = w.wants.iter().map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
+        let missing: Vec<String> = w
+            .wants
+            .iter()
+            .map(|n| n.to_string())
+            .filter(|n| !self.has.contains(n) && !(is_unseen && n.starts_with(LINES)))
+            .collect();
+        if !missing.is_empty() && missing.iter().all(|m| self.was.contains(m)) {
+            return Err(Fault::Failed("did not help".into()));
+        }
+        self.was = missing.clone();
         Ok(if missing.is_empty() {
             if method == "Prepare" {
                 w.prepared = Some(request.to_vec());
@@ -77,8 +99,22 @@ impl Core for Fake {
         let live = if self.live { " live" } else { "" };
         Ok(self.w.borrow().is_known.then(|| format!("roughly{live}").into_bytes()))
     }
+    fn estimate(&mut self, _: &[u8], lines: bool) -> Result<Answer, Fault> {
+        self.used()?;
+        self.was.clear();
+        let w = self.w.borrow();
+        let is_set = |n: &&&str| n.starts_with(PATHS) || lines && n.starts_with(LINES);
+        let missing: Vec<String> =
+            w.wants.iter().filter(is_set).map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
+        let live = if self.live { " live" } else { "" };
+        Ok(if missing.is_empty() {
+            Answer::Done(format!("estimated {}{live}", self.has.join(",")).into_bytes())
+        } else {
+            Answer::Wants(missing)
+        })
+    }
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
-        if data == Some(b"bad") {
+        if data == Some(b"bad") || self.w.borrow().bad == Some(name) {
             return Err(Fault::Failed("bad".into()));
         }
         self.has.push(name.into());
@@ -97,11 +133,23 @@ impl Core for Fake {
         let mut w = self.w.borrow_mut();
         w.misused += self.broken as usize;
         w.given_up += 1;
+        self.was.clear();
     }
     fn rest(&mut self) -> Result<(), Fault> {
         self.w.borrow_mut().rested += 1;
         self.used()
     }
+    fn set(&self) -> Vec<String> {
+        let w = self.w.borrow();
+        let paths = ["footpaths/step-free", "footpaths/few"].iter().filter(|_| w.paths).map(|p| p.to_string());
+        paths.chain((0..w.lines).map(|n| format!("shapes/{n}"))).collect()
+    }
+    fn is_over(&self) -> bool {
+        self.w.borrow().is_over
+    }
+}
+fn is_of_set(path: &str) -> bool {
+    path.contains(LINES) || path.contains(PATHS)
 }
 struct From(Shared);
 impl Source for From {
@@ -111,15 +159,15 @@ impl Source for From {
         if base.is_none() && !w.kept.iter().any(|k| k == release) {
             return Ok(None);
         }
-        if w.is_base_bad {
+        if w.is_base_bad || w.bad_release == Some(release) {
             return Err(Fault::Failed("bad".into()));
         }
         w.kept = vec![release.into()];
         w.opened += 1;
-        Ok(Some(Fake { w: self.0.clone(), has: Vec::new(), live: false, broken: false }))
+        Ok(Some(Fake { w: self.0.clone(), has: Vec::new(), was: Vec::new(), live: false, broken: false }))
     }
-    fn forget(&mut self, _: &str) {
-        self.0.borrow_mut().kept.clear();
+    fn forget(&mut self, release: &str) {
+        self.0.borrow_mut().kept.retain(|k| k != release);
     }
 }
 
@@ -131,8 +179,12 @@ struct App {
     ids: u64,
     /// When what comes: a file by its number.
     coming: Vec<(i64, u64, u32, Vec<u8>)>,
+    /// The timetable on its way, and when it comes.
+    base: Option<(String, i64)>,
     asked: Vec<String>,
     disk: Vec<String>,
+    /// The lines that are on their way, by the number of the file.
+    landing: BTreeMap<u64, String>,
     said: BTreeMap<u64, (i64, Said)>,
     state: Vec<State>,
     /// It could not be opened, or was closed again.
@@ -140,6 +192,7 @@ struct App {
     dropped: Vec<String>,
     noted: Vec<String>,
     quiet: usize,
+    paths: Vec<Paths>,
 }
 impl App {
     fn new(sleeps: bool) -> App {
@@ -154,11 +207,18 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            lines: 0,
+            paths: false,
+            is_full: false,
+            is_silent: false,
+            bad: None,
             prepared: None,
             is_known: false,
             breaks: false,
             kept: vec![],
             is_base_bad: false,
+            bad_release: None,
+            is_over: false,
             works: 0,
             clock: None,
             opened: 0,
@@ -174,14 +234,17 @@ impl App {
             t,
             ids: 0,
             coming: vec![],
+            base: None,
             asked: vec![],
             disk: vec![],
+            landing: BTreeMap::new(),
             said: BTreeMap::new(),
             state: vec![],
             failed: 0,
             dropped: vec![],
             noted: vec![],
             quiet: 0,
+            paths: vec![],
         }
     }
     fn open() -> App {
@@ -231,6 +294,10 @@ impl App {
                     let hit = self.disk.contains(&path);
                     self.coming.push((self.t + 1, id, if hit { 200 } else { 0 }, vec![]));
                 }
+                // (what is kept is not asked for, as in all three apps)
+                Do::Get { id, path, .. } if is_of_set(&path) && self.disk.contains(&path) => {
+                    self.coming.push((self.t + 1, id, 200, b"file".to_vec()));
+                }
                 Do::Get { id, path, etag, .. } => {
                     let w = self.w.borrow();
                     let (status, data) = match w.says.get(&path) {
@@ -240,7 +307,20 @@ impl App {
                         None if path == "live/now" && etag == w.etag => (304, vec![]),
                         None => (200, b"file".to_vec()),
                     };
-                    self.coming.push((self.t + w.takes.get(&path).unwrap_or(&10), id, status, data));
+                    let mut till = self.t + w.takes.get(&path).unwrap_or(&10);
+                    if path.ends_with("base.bin") {
+                        // (not fetched twice)
+                        if let Some((_, t)) = self.base.as_ref().filter(|b| b.0 == path && b.1 > self.t) {
+                            self.coming.push((*t, id, status, data));
+                            continue;
+                        }
+                        till = till.max(self.t + 1);
+                        self.base = Some((path.clone(), till));
+                    }
+                    self.coming.push((till, id, status, data));
+                    if is_of_set(&path) {
+                        self.landing.insert(id, path.clone());
+                    }
                     self.asked.push(path);
                 }
                 Do::Room => {
@@ -250,9 +330,13 @@ impl App {
                 Do::Answer(id, said) => assert!(self.said.insert(id, (self.t, said)).is_none(), "answered twice"),
                 Do::State(State::Closed) if self.state.last().is_none_or(|&s| s == State::Closed) => self.failed += 1,
                 Do::State(s) => self.state.push(s),
-                Do::Drop(path) => self.dropped.push(path),
+                Do::Drop(path) => {
+                    self.disk.retain(|p| *p != path);
+                    self.dropped.push(path);
+                }
                 Do::Note(what) => self.noted.push(what),
                 Do::Quiet => self.quiet += 1,
+                Do::Paths(p) => self.paths.push(p),
                 Do::Tidy(_) | Do::Log(_) => {}
             }
         }
@@ -268,8 +352,16 @@ impl App {
             assert!(till.is_none_or(|x| x > self.t) || !self.coming.is_empty(), "it waits for what has been");
             self.t = self.t.max(t);
             if let Some(n) = self.coming.iter().position(|c| c.0 <= self.t) {
-                let (came, id, status, data) = self.coming.swap_remove(n);
+                let (came, id, mut status, data) = self.coming.swap_remove(n);
                 let etag = self.w.borrow().etag;
+                if let Some(path) = self.landing.remove(&id).filter(|_| status == 200) {
+                    let (is_full, is_silent) = (self.w.borrow().is_full, self.w.borrow().is_silent);
+                    match is_full {
+                        false => self.disk.push(path),
+                        true if is_silent => {}
+                        true => status = NOT_KEPT,
+                    }
+                }
                 self.s.got(id, status, data, etag, 5_000, came, self.t);
             }
         }
@@ -289,7 +381,7 @@ impl App {
     fn told(&self, id: u64, t: i64) -> (String, i64) {
         let Some((at, said)) = self.said.get(&id) else { return ("nothing yet".into(), 0) };
         let text = match said {
-            Said::Done { data, live } => {
+            Said::Done { data, live, .. } => {
                 let text = String::from_utf8(data.clone()).unwrap();
                 assert_eq!(text.ends_with(" live"), *live);
                 text
@@ -304,19 +396,67 @@ fn release(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn preparing_a_trip_loads_what_it_will_need() {
+fn preparing_a_trip_never_downloads_live_data_or_missing_pieces() {
+    use kante_answer::pb::{plan_request::Start, Coord, PlaceRef, PlanRequest};
+    use prost::Message;
+
+    let place = PlaceRef { pos: Some(Coord { lat_e7: 470_123_456, lon_e7: 80_123_456 }), ..Default::default() };
+    let here = PlanRequest { start: Some(Start::From(place.clone())), ..Default::default() }.encode_to_vec();
+    let found = PlanRequest { to: Some(place), ..Default::default() }.encode_to_vec();
     let mut a = App::open();
     a.asked.clear();
     a.w().wants = vec!["ground/1"];
-    a.s.prepare(vec![7], false, a.t);
+    a.s.prepare(here, false, a.t);
     a.run(100);
-    assert_eq!(a.asked, ["live/now", "client/00000000000000aa/ground/1.bin"]);
-    assert_eq!(a.w().prepared, Some(vec![7]));
-    assert!(a.said.is_empty());
-    // The trip itself finds it there.
-    a.asked.clear();
-    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/1 live");
     assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 1);
+    assert!(a.said.is_empty());
+
+    // A search result can also be a personal place, even when it can wake the engine.
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 2);
+
+    // An explicit trip loads the piece. The next search can use it even when live data is old.
+    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    a.asked.clear();
+    a.run(LIVE);
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(found));
+}
+
+#[test]
+fn preparing_a_trip_can_wake_only_with_the_kept_timetable() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.run(SLEEP);
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(vec![]));
+
+    a.run(SLEEP);
+    a.w().kept.clear();
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.answer("Plan", false).0, "Plan  live");
+    assert_eq!(a.times("base.bin"), 1);
+}
+
+#[test]
+fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.w().breaks = true;
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Closed);
 }
 
 const CACHED: [(&str, &str); 10] = [
@@ -333,56 +473,756 @@ const CACHED: [(&str, &str); 10] = [
 ];
 
 #[test]
-fn a_question_of_this_device_fetches_what_it_lacks() {
+fn private_questions_reopen_kept_files_and_fetch_only_common_live_data() {
     for (method, core) in CACHED {
-        let mut a = App::open();
-        a.asked.clear();
-        a.w().wants = vec!["ground/1", "live/profiles", "occupancy/20451"];
-        assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles,occupancy/20451 live"));
-        let ground = format!("client/{A}/ground/1.bin");
-        assert_eq!(a.asked, ["live/now", ground.as_str(), "live/profiles", "live/occupancy/20451"]);
-        // Once is enough.
-        a.asked.clear();
-        assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles,occupancy/20451 live"));
-        assert!(a.asked.is_empty(), "{:?}", a.asked);
-        // It is never handed to the server, also when it is too large.
-        a.w().wants = vec![kante_search::near::ELSEWHERE];
-        assert_eq!(a.answer(method, true).0, "None");
+        check_cached(method, core);
+    }
+}
+
+fn check_cached(method: &str, core: &str) {
+    let mut closed = App::new(true);
+    assert_eq!(closed.answer(method, true).0, "Later");
+    assert!(closed.asked.is_empty());
+    let mut a = App::open();
+    a.asked.clear();
+    assert_eq!(a.answer(method, false).0, format!("{core}  live"));
+    let without = if core == "Plan" { "estimated  live" } else { "None" };
+    a.w().wants = vec![kante_search::near::ELSEWHERE];
+    assert_eq!(a.answer(method, true).0, without);
+    a.w().wants = vec!["ground/1"];
+    assert_eq!(a.answer(method, true).0, without);
+    let id = a.ask(method, true);
+    a.s.cancel(id, a.t);
+    a.run(SLEEP + CHECK);
+    assert!(!a.said.contains_key(&id));
+    assert_eq!(a.w().given_up, if core == "Plan" { 0 } else { 2 });
+    assert!(a.w().prepared.is_none());
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.asked, ["live/now"]);
+    a.asked.clear();
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    a.w().wants.push("live/profiles");
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles live"));
+    assert_eq!(a.asked, ["live/now", "live/profiles"]);
+    assert_eq!(a.is(), State::Open);
+    a.run(SLEEP + CHECK);
+    a.w().kept.clear();
+    a.asked.clear();
+    assert_eq!(a.answer(method, true).0, "None");
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    a.w().wants.pop();
+    assert_eq!(a.answer(core, false).0, format!("{core} ground/1 live"));
+    a.asked.clear();
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
+    assert!(a.asked.is_empty());
+}
+
+fn line(release: &str, n: usize) -> String {
+    format!("client/{release}/shapes/{n}.bin")
+}
+/// With the lines cut in `all` pieces, of which the question wants one. `more`: what else is so when it opens.
+fn with_lines(all: usize, piece: &'static str, more: impl FnOnce(&mut App)) -> App {
+    let mut a = App::new(true);
+    a.w().lines = all;
+    a.w().wants = vec![piece];
+    more(&mut a);
+    a.s.front(true, a.t);
+    a.until_open();
+    a
+}
+impl App {
+    fn until_open(&mut self) {
+        for _ in 0..100 {
+            if self.state.last() == Some(&State::Open) {
+                return;
+            }
+            self.run(1);
+        }
+        panic!("not open");
+    }
+    /// The lines that the server was asked for since the last time.
+    fn lines_asked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.asked).into_iter().filter(|p| p.contains(LINES)).collect()
     }
 }
 
 #[test]
-fn a_question_of_this_device_waits_for_the_first_timetable() {
-    for (method, core) in CACHED {
-        // Right after the start of a new app: not even which timetable it is is known.
+fn all_the_lines_are_loaded_whatever_is_asked_and_kept() {
+    let questions = ["CachedVehicles", "CachedPlan", "CachedGetTrip", "Prepare", ""];
+    // Whatever is kept already, also when it is just the piece that is wanted.
+    for kept in [vec![], vec![0], vec![5], vec![0, 1, 2, 3, 4, 5], vec![0, 1, 2, 3, 4, 6]] {
+        let asked = |piece: &'static str, method: &str| {
+            let mut a = with_lines(7, piece, |a| a.disk = kept.iter().map(|&n| line(A, n)).collect());
+            match method {
+                "" => {}
+                PREPARE => a.s.prepare(vec![], true, a.t),
+                _ => _ = a.ask(method, true),
+            }
+            a.run(1_000);
+            let is_line = piece.starts_with(LINES);
+            assert_eq!(a.answer("CachedVehicles", true).0.starts_with(&format!("Vehicles {piece}")), is_line);
+            a.lines_asked()
+        };
+        let missing: Vec<_> = (0..7).filter(|n| !kept.contains(n)).map(|n| line(A, n)).collect();
+        for method in questions {
+            assert_eq!(asked("shapes/0", method), missing);
+            assert_eq!(asked("shapes/5", method), missing);
+            assert_eq!(asked("ground/1", method), missing);
+        }
+    }
+}
+
+#[test]
+fn lines_that_failed_go_on_with_any_question_and_not_at_once() {
+    let asked = |then: &'static str| {
+        let mut a = with_lines(20, "shapes/18", |a| _ = a.w().says.insert(line(A, 5), (503, "")));
+        assert_eq!(a.answer("CachedVehicles", true).0, "Later");
+        let few = a.lines_asked();
+        assert!(few.len() < 12, "{few:?}");
+        assert_eq!(a.answer("CachedVehicles", true).0, "Later");
+        assert!(a.lines_asked().is_empty());
+        a.w().says.clear();
+        a.run(NO_SET);
+        // (one that misses nothing, or wants none of them, brings the same)
+        a.w().wants = vec![then];
+        a.disk.push(format!("client/{A}/ground/1.bin"));
+        a.answer("CachedVehicles", true);
+        a.lines_asked()
+    };
+    assert_eq!(asked("shapes/18")[0], line(A, 5));
+    assert_eq!(asked("shapes/18"), asked("shapes/0"));
+    assert_eq!(asked("shapes/18"), asked("ground/1"));
+}
+
+#[test]
+fn lines_that_cannot_be_kept_are_loaded_once() {
+    let mut a = with_lines(7, "shapes/3", |a| (a.w().is_full, a.w().is_silent) = (true, true));
+    a.run(1_000);
+    // (it looks as if they had been cleared: once more, and no more)
+    for n in 0..5 {
+        assert_eq!(a.answer("CachedVehicles", true).0, if n == 0 { "Later" } else { "None" });
+        a.run(NO_SET);
+    }
+    assert_eq!(a.lines_asked().len(), 14);
+    // Where the app says so it stops with the first ones, and they are not noted as whole.
+    let mut a = with_lines(7, "shapes/3", |a| a.w().is_full = true);
+    a.run(1_000);
+    for _ in 0..5 {
+        a.answer("CachedVehicles", true);
+        a.run(NO_SET);
+    }
+    assert_eq!(a.lines_asked().len(), SET_AT_ONCE);
+    assert!(!a.noted.iter().any(|n| n.contains(WHOLE)));
+}
+
+/// Four are on their way: one cannot be kept, another one does not come. It waits for as long as the first of them has to, whichever is told first.
+#[test]
+fn of_several_failures_the_longest_pause_counts() {
+    for is_full_first in [true, false] {
         let mut a = App::new(true);
-        a.w().wants = vec!["ground/1"];
+        a.w().lines = 7;
         a.s.front(true, a.t);
-        assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
-        assert_eq!((a.times("release.json"), a.times("base.bin"), a.times("ground/1")), (1, 1, 1));
-        // There is no server and nothing is kept: it is told so, and does not wait for ever.
+        a.until_open();
+        let ways: Vec<u64> = std::mem::take(&mut a.landing).into_keys().collect();
+        a.coming.clear();
+        assert_eq!(ways.len(), SET_AT_ONCE);
+        let mut said = [(ways[0], NOT_KEPT), (ways[1], 0)];
+        if !is_full_first {
+            said.reverse();
+        }
+        for (id, status) in said {
+            a.s.got(id, status, vec![], "", 0, a.t, a.t);
+            a.t += 1_000;
+        }
+        for &id in &ways[2..] {
+            a.s.got(id, 200, vec![], "", 0, a.t, a.t);
+        }
+        a.asked.clear();
+        while a.t < 1_000_000 + CHECK - NO_SET {
+            a.s.again(true, a.t);
+            a.answer("CachedVehicles", true);
+            a.run(NO_SET);
+        }
+        assert!(a.lines_asked().is_empty(), "{is_full_first}");
+        a.run(2 * NO_SET);
+        a.answer("CachedVehicles", true);
+        assert_eq!(a.lines_asked().len(), 7, "{is_full_first}");
+    }
+}
+
+#[test]
+fn no_lines_in_the_background() {
+    let mut a = with_lines(9, "shapes/8", |_| {});
+    a.ask("CachedVehicles", true);
+    a.run(12);
+    a.s.front(false, a.t);
+    let few = a.lines_asked();
+    assert!(!few.is_empty() && few.len() < 9, "{few:?}");
+    for _ in 0..3 {
+        assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+        a.run(NO_SET);
+    }
+    assert!(a.lines_asked().is_empty());
+    // It goes on in front, by itself.
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert!((0..9).all(|n| a.disk.contains(&line(A, n))), "{:?}", a.disk);
+}
+
+#[test]
+fn a_line_that_is_no_good_takes_the_others_with_it() {
+    let all: Vec<_> = (0..5).map(|n| line(A, n)).collect();
+    let mut a = with_lines(5, "shapes/3", |a| {
+        a.disk = (0..5).map(|n| line(A, n)).collect();
+        a.w().bad = Some("shapes/3");
+    });
+    assert_eq!(a.answer("CachedVehicles", true).0, "Later");
+    assert_eq!(a.dropped, all);
+    // (and not again and again, if it does not get better)
+    for _ in 0..5 {
+        a.answer("CachedVehicles", true);
+        a.run(NO_SET);
+    }
+    assert_eq!(a.lines_asked(), all);
+}
+
+#[test]
+fn the_lines_of_the_next_release_do_not_wait_for_those_of_the_old_one() {
+    let mut a = with_lines(9, "shapes/8", |a| {
+        for n in 0..9 {
+            a.w().takes.insert(line(A, n), 20_000);
+            a.w().says.insert(line(A, n), (404, ""));
+        }
+    });
+    a.run(1);
+    assert_eq!(a.lines_asked().len(), SET_AT_ONCE);
+    a.t += CHECK;
+    a.w().release = release(B);
+    a.s.front(true, a.t);
+    a.run(200);
+    let asked = a.lines_asked();
+    assert_eq!(
+        asked.iter().filter(|p| p.contains(B)).cloned().collect::<Vec<_>>(),
+        (0..9).map(|n| line(B, n)).collect::<Vec<_>>()
+    );
+    a.run(25_000);
+    assert_eq!(a.answer("CachedVehicles", true).0, "Vehicles shapes/8 live");
+}
+
+/// Another start does not read all of it again. Where the system took it away, all of it comes again, not the piece that is missed.
+#[test]
+fn a_set_that_is_whole_is_noted() {
+    let mut a = with_lines(6, "shapes/2", |a| a.w().paths = true);
+    a.run(1_000);
+    assert_eq!(a.asked.iter().filter(|p| is_of_set(p)).count(), 8);
+    let noted = a.noted.last().unwrap().clone();
+    assert!(noted.contains(WHOLE) && read_release(noted.as_bytes()) == Some((2, A.into())), "{noted}");
+    for (is_there, times) in [(true, 0), (false, 8)] {
+        let mut b = App::with(true, Some(&noted), false);
+        (b.w().lines, b.w().paths, b.w().wants) = (6, true, vec!["shapes/2"]);
+        b.disk = if is_there { a.disk.clone() } else { vec![] };
+        b.s.front(true, b.t);
+        b.run(1_000);
+        assert_eq!(b.asked.iter().filter(|p| is_of_set(p)).count(), 0);
+        b.answer("CachedVehicles", true);
+        assert_eq!(b.answer("CachedVehicles", true).0, "Vehicles shapes/2 live");
+        assert_eq!(b.asked.iter().filter(|p| is_of_set(p)).count(), times);
+    }
+}
+
+#[test]
+fn a_trip_does_not_wait_for_the_lines() {
+    let slow = |a: &mut App| (0..6).for_each(|n| _ = a.w().takes.insert(line(A, n), 20_000));
+    let mut a = with_lines(6, "shapes/2", slow);
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    a.w().wants = vec!["ground/1", "shapes/2"];
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/1 live");
+    // (guessed only where the map is missing)
+    a.w().wants = vec!["ground/2", "shapes/2"];
+    assert_eq!(a.answer("CachedPlan", true).0, "estimated ground/1 live");
+    a.run(60_000);
+    assert_eq!(a.answer("CachedPlan", true).0, "estimated shapes/2 live");
+    assert_eq!(a.times("ground"), 0);
+}
+
+#[test]
+fn stairs_are_never_guessed() {
+    let paths = ["footpaths/step-free", "footpaths/few"];
+    let file = |name: &str| format!("client/{A}/{name}.bin");
+    for name in paths {
         let mut a = App::new(true);
+        (a.w().paths, a.w().lines) = (true, 6);
+        for name in paths {
+            a.w().takes.insert(file(name), 9_000);
+        }
+        a.s.front(true, a.t);
+        a.until_open();
+        a.w().wants = vec!["ground/1", name];
+        let (t, id) = (a.t, a.ask("CachedPlan", true));
+        a.run(5_000);
+        assert_eq!(a.told(id, t).0, "nothing yet");
+        // (nobody else waits for it)
+        a.w().wants.clear();
+        assert_eq!(a.answer("CachedDepartures", true).0, "Departures  live");
+        a.w().wants = vec!["ground/1", name];
+        a.run(9_000);
+        assert_eq!(a.told(id, t).0, format!("estimated {name} live"));
+        // Both, in the same order, whichever is wanted; and no piece of the map.
+        let asked: Vec<_> =
+            a.asked.iter().filter(|p| p.contains("client/") && !p.contains("release")).take(3).collect();
+        assert_eq!(asked, [&format!("client/{A}/base.bin"), &file(paths[0]), &file(paths[1])]);
+        assert_eq!(a.times("ground"), 0);
+    }
+    // They do not come: not ready yet, when its time is up. It is tried again meanwhile.
+    let mut a = App::new(true);
+    a.w().paths = true;
+    a.w().says.insert(file(paths[1]), (503, ""));
+    a.s.front(true, a.t);
+    a.until_open();
+    a.w().wants = vec![paths[1]];
+    let (t, id) = (a.t, a.ask("CachedPlan", true));
+    a.run(70_000);
+    assert_eq!(a.told(id, t), ("PathsHeld".into(), TRIP_WAITS));
+    assert_eq!(a.times(paths[1]), 4);
+    // They cannot be kept: there is no answer, and they are not loaded again and again.
+    for is_silent in [true, false] {
+        let mut a = App::new(true);
+        (a.w().paths, a.w().is_full, a.w().is_silent) = (true, true, is_silent);
+        a.s.front(true, a.t);
+        a.run(1_000);
+        a.w().wants = vec![paths[0]];
+        for _ in 0..3 {
+            assert_eq!(a.answer("CachedPlan", true).0, "PathsHeld");
+            a.run(NO_SET);
+        }
+        // (what is not told of a full disk looks as if it had been cleared: once more, and no more)
+        let times = if is_silent { 4 } else { 2 };
+        assert_eq!((a.times("footpaths/"), a.paths.last()), (times, Some(&Paths::Held)));
+        // There is room again when the app comes back.
+        a.w().is_full = false;
+        a.s.front(false, a.t);
+        a.s.front(true, a.t);
+        a.run(1_000);
+        if !is_silent {
+            assert_eq!(a.paths.last(), Some(&Paths::There));
+            assert_eq!(a.answer("CachedPlan", true).0, "Plan footpaths/step-free live");
+        }
+    }
+}
+
+/// The system cleared what the app kept while that was suspended.
+#[test]
+fn a_set_that_was_cleared_is_loaded_again() {
+    for method in ["CachedPlan", "CachedWalk"] {
+        let mut a = App::new(true);
+        (a.w().paths, a.w().lines) = (true, 3);
+        a.s.front(true, a.t);
+        a.run(1_000);
+        a.w().wants = vec!["footpaths/step-free"];
+        let first: Vec<_> = a.asked.iter().filter(|p| is_of_set(p)).cloned().collect();
+        assert_eq!((first.len(), a.noted.last().unwrap().contains(WHOLE)), (5, true));
+        for is_first in [true, false] {
+            a.s.front(false, a.t);
+            a.disk.clear();
+            a.w().kept.clear();
+            (a.asked, a.noted, a.paths) = (vec![], vec![], vec![]);
+            a.s.front(true, a.t);
+            a.run(1_000);
+            let said = a.answer(method, true).0;
+            let again: Vec<_> = a.asked.iter().filter(|p| is_of_set(p)).cloned().collect();
+            if is_first {
+                // The trip waits for them; whatever else is asked again.
+                let is_trip = method == "CachedPlan";
+                assert_eq!(said, if is_trip { "Plan footpaths/step-free live" } else { "PathsLater" });
+                assert!(a.answer(method, true).0.ends_with(" footpaths/step-free live"));
+                assert_eq!((&again, a.paths.last()), (&first, Some(&Paths::There)));
+                assert!(a.noted.iter().any(|n| !n.contains(WHOLE)) && a.noted.last().unwrap().contains(WHOLE));
+            } else {
+                // Not again and again.
+                assert_eq!((said.as_str(), again.len(), a.paths.last()), ("PathsHeld", 0, Some(&Paths::Held)));
+            }
+        }
+    }
+}
+
+#[test]
+fn it_says_when_the_footpaths_are_there() {
+    let files = ["footpaths/step-free", "footpaths/few"].map(|n| format!("client/{A}/{n}.bin"));
+    // One that is slow, and one that fails at first.
+    let mut a = App::new(true);
+    (a.w().paths, a.w().lines) = (true, 3);
+    a.w().takes.insert(files[0].clone(), 70_000);
+    a.s.front(true, a.t);
+    a.until_open();
+    a.w().wants = vec!["footpaths/step-free"];
+    let (t, id) = (a.t, a.ask("CachedPlan", true));
+    a.run(60_000);
+    assert_eq!((a.told(id, t), a.paths.as_slice()), (("PathsLater".into(), TRIP_WAITS), [Paths::Loading].as_slice()));
+    a.run(20_000);
+    assert_eq!((a.paths.as_slice(), a.times("step-free")), ([Paths::Loading, Paths::There].as_slice(), 1));
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan footpaths/step-free live");
+    let noted = a.noted.last().unwrap().clone();
+
+    let mut a = App::new(true);
+    a.w().paths = true;
+    a.w().says.insert(files[1].clone(), (0, ""));
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!(a.paths, [Paths::Loading, Paths::Held]);
+    // It goes on by itself when there is a connection again.
+    a.w().says.clear();
+    a.s.again(true, a.t);
+    a.run(1_000);
+    assert_eq!(a.paths[2..], [Paths::Loading, Paths::There]);
+    // Another start has them from the beginning.
+    let mut a = App::with(true, Some(&noted), false);
+    (a.w().paths, a.w().lines) = (true, 3);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!((a.paths, a.asked.iter().filter(|p| is_of_set(p)).count()), (vec![Paths::There], 0));
+}
+
+/// It came just as the question looked for it: whichever is told first.
+#[test]
+fn a_footpath_file_that_comes_while_it_is_looked_for() {
+    for is_first in [true, false] {
+        let mut a = App::new(true);
+        a.w().paths = true;
+        a.s.front(true, a.t);
+        a.w().wants = vec!["footpaths/step-free"];
+        let id = a.ask("CachedPlan", true);
+        let (mut came, mut missed) = (vec![], None);
+        while missed.is_none() {
+            match a.s.next(a.t) {
+                Do::Room => a.s.room(true, true),
+                Do::Get { id, kept_only: true, .. } => missed = Some(id),
+                Do::Get { id, path, .. } if is_of_set(&path) => came.push((id, path)),
+                Do::Get { id, path, .. } if path.ends_with(".json") => {
+                    a.s.got(id, 200, release(A), "", 0, a.t, a.t);
+                }
+                Do::Get { id, .. } => a.s.got(id, 200, b"file".to_vec(), "", 0, a.t, a.t),
+                Do::Wait(_) => panic!("it does not look for it"),
+                _ => {}
+            }
+        }
+        let miss = |a: &mut App| a.s.got(missed.unwrap(), 0, vec![], "", 0, a.t, a.t);
+        if !is_first {
+            miss(&mut a);
+        }
+        for (id, path) in came {
+            a.disk.push(path);
+            a.s.got(id, 200, vec![], "", 0, a.t, a.t);
+        }
+        if is_first {
+            miss(&mut a);
+        }
+        a.run(1_000);
+        assert_eq!(a.told(id, 0).0, "Plan footpaths/step-free live", "{is_first}");
+    }
+}
+
+#[test]
+fn no_live_data_and_live_data_that_is_late() {
+    let late = |a: &App, id: u64| matches!(a.said[&id].1, Said::Done { live: false, late: true, .. });
+    for method in ["CachedDepartures", "CachedGetTrip"] {
+        // (it is waited for as with held rides)
+        for (takes, status, is_live, is_late) in
+            [(4_000, 200, true, false), (8_000, 200, false, true), (10, 503, false, true), (10, 404, false, false)]
+        {
+            let mut a = App::open();
+            a.w().takes.insert("live/now".into(), takes);
+            a.w().says.insert("live/now".into(), (status, "file"));
+            let (t, id) = (a.t, a.ask(method, true));
+            a.run(4_600);
+            let (said, after) = a.told(id, t);
+            // By the timetable at least, always.
+            assert!(said.starts_with(&method["Cached".len()..]) && after <= HELD, "{said} {after}");
+            assert_eq!((said.ends_with(" live"), late(&a, id)), (is_live, is_late), "{takes} {status}");
+        }
+    }
+    // Of another timetable: there is none for this one.
+    let mut a = App::open();
+    a.w().says.insert("live/now".into(), (200, "other"));
+    let id = a.ask("CachedDepartures", true);
+    a.run(1_000);
+    assert!(!late(&a, id) && a.told(id, 0).0 == "Departures ");
+}
+
+#[test]
+fn personal_questions_keep_live_data_new() {
+    let mut a = App::open();
+    a.answer("CachedDepartures", true);
+    a.run(LIVE);
+    assert_eq!(a.answer("CachedDepartures", true), ("Departures  live".into(), 0));
+    assert_eq!(a.times("live/now"), 2);
+    a.answer("CachedPlan", true);
+    assert_eq!(a.times("live/now"), 2);
+}
+
+/// Whatever kept it closed: back in front it looks again, and says how it is.
+#[test]
+fn back_in_front_it_says_in_each_case_how_it_is() {
+    type Cause = (&'static str, fn(&mut World), fn(&mut World), bool);
+    let causes: [Cause; 6] = [
+        ("storage", |w| w.room = (true, false), |w| w.room = MB_FREE, true),
+        ("memory", |w| w.room = (false, true), |w| w.room = MB_FREE, true),
+        (
+            "format",
+            |w| w.release = br#"{"format":3,"release":"00000000000000aa"}"#.to_vec(),
+            |w| w.release = release(A),
+            true,
+        ),
+        ("none", |w| _ = w.says.insert("client/release.json".into(), (404, "")), |w| w.says.clear(), true),
+        // (the same bad file is not loaded each time)
+        ("bad", |w| w.is_base_bad = true, |w| w.is_base_bad = false, false),
+        ("bad, another", |w| w.is_base_bad = true, |w| (w.is_base_bad, w.release) = (false, release(B)), true),
+    ];
+    for (name, cause, over, opens) in causes {
+        let mut a = App::new(true);
+        cause(&mut a.w());
+        a.s.front(true, a.t);
+        a.run(8_000);
+        let back = |a: &mut App| {
+            a.s.front(false, a.t);
+            a.run(1_000);
+            a.failed = 0;
+            a.s.front(true, a.t);
+            let id = a.ask("CachedPlan", true);
+            a.run(8_000);
+            (a.failed > 0, a.told(id, 0).0)
+        };
+        let (is_said, said) = back(&mut a);
+        assert!(is_said && ["None", "Later"].contains(&said.as_str()) && a.state.is_empty(), "{name}: {said}");
+        over(&mut a.w());
+        let (is_said, said) = back(&mut a);
+        assert_eq!((is_said, said.as_str()), if opens { (false, "Plan  live") } else { (true, "None") }, "{name}");
+        assert!(a.times("base.bin") <= 2, "{name}");
+        // After a while also that.
+        a.run(CHECK);
+        let (_, said) = back(&mut a);
+        assert_eq!(said, "Plan  live", "{name}");
+    }
+    // Broken twice.
+    let mut a = App::open();
+    a.w().breaks = true;
+    a.answer("Plan", true);
+    a.answer("Plan", true);
+    a.run(1_000);
+    a.w().breaks = false;
+    assert_eq!(a.is(), State::Closed);
+    for _ in 0..2 {
+        a.s.front(false, a.t);
+        a.run(0);
+        a.failed = 0;
+        a.s.front(true, a.t);
+        assert_eq!(a.answer("CachedPlan", true).0, "None");
+        assert_eq!((a.failed, a.is()), (1, State::Closed));
+        // (also without a connection)
         a.w().is_off = true;
+    }
+    a.w().is_off = false;
+    a.run(CHECK);
+    a.s.front(false, a.t);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!(a.is(), State::Open);
+}
+
+/// The server got another release while the app loaded the timetable of the one before.
+#[test]
+fn a_timetable_that_is_gone_is_looked_up_once_more() {
+    let base = format!("client/{A}/base.bin");
+    let mut a = App::new(true);
+    a.w().says.insert(base.clone(), (404, ""));
+    a.w().takes.insert(base.clone(), 5_000);
+    a.s.front(true, a.t);
+    let id = a.ask("CachedPlan", true);
+    a.run(1_000);
+    a.w().release = release(B);
+    a.run(5_000);
+    assert_eq!((a.failed, a.state.as_slice(), a.told(id, 0).0.as_str()), (0, [State::Open].as_slice(), "Plan  live"));
+    assert_eq!((a.times("release.json"), a.times(A), a.times(B)), (2, 1, 1));
+    // It is still the same one: it is tried once more, and then said.
+    let mut a = App::new(true);
+    a.w().says.insert(base, (404, ""));
+    a.s.front(true, a.t);
+    let id = a.ask("CachedPlan", true);
+    a.run(1_000);
+    assert_eq!((a.failed, a.state.len(), a.told(id, 0).0.as_str()), (1, 0, "Later"));
+    assert_eq!((a.times("release.json"), a.times("base.bin")), (2, 2));
+}
+
+#[test]
+fn back_in_front_the_app_hears_that_the_timetable_is_loading() {
+    for (status, opens) in [(200, true), (0, false)] {
+        let mut a = App::new(true);
+        let base = format!("client/{A}/base.bin");
+        a.w().takes.insert(base.clone(), 60_000);
+        a.w().says.insert(base, (status, "file"));
         a.s.front(true, a.t);
-        assert_eq!(a.answer(method, true).0, "None");
-        // Nobody looks at the app.
-        assert_eq!(App::new(true).answer(method, true).0, "None");
+        a.run(1_000);
+        a.s.front(false, a.t);
+        a.run(1_000);
+        a.s.front(true, a.t);
+        let mut is_told = false;
+        for _ in 0..20 {
+            match a.s.next(a.t) {
+                Do::Room => a.s.room(true, true),
+                Do::Get { id, path, .. } if path.ends_with("base.bin") => {
+                    is_told = true;
+                    a.coming.push((a.base.as_ref().unwrap().1, id, status, b"file".to_vec()));
+                }
+                Do::Get { id, .. } => a.s.got(id, 200, release(A), "", 0, a.t, a.t),
+                Do::Wait(_) => break,
+                _ => {}
+            }
+        }
+        assert!(is_told);
+        a.failed = 0;
+        a.run(60_000);
+        assert_eq!((a.state.contains(&State::Open), a.failed, a.times("base.bin")), (opens, !opens as usize, 1));
+    }
+}
+
+/// The newest release is no good: the one of before goes on meanwhile, where it is still here and not over.
+#[test]
+fn the_timetable_of_before_goes_on_while_a_newer_one_is_no_good() {
+    let base = |r: &str| format!("client/{r}/base.bin");
+    // (unpacked; only its file; nothing of it; over)
+    for (is_unpacked, is_file, is_over) in
+        [(true, false, false), (false, true, false), (false, false, false), (true, true, true)]
+    {
+        let goes_on = (is_unpacked || is_file) && !is_over;
+        let mut a = App::open();
+        if !is_unpacked {
+            a.w().kept.clear();
+        }
+        if is_file {
+            a.disk.push(base(A));
+        }
+        (a.w().release, a.w().bad_release, a.w().is_over) = (release(B), Some(B), is_over);
+        a.run(CHECK);
+        a.ask("Plan", false);
+        a.run(5_000);
+        for _ in 0..3 {
+            let about = format!("{is_unpacked} {is_file} {is_over}");
+            assert_eq!(a.is(), if goes_on { State::Open } else { State::Closed }, "{about}");
+            assert_eq!(a.answer("CachedPlan", true).0, if goes_on { "Plan  live" } else { "None" }, "{about}");
+            // B is not loaded again and again, and A not at all.
+            assert_eq!((a.times(&base(B)), a.times(&base(A))), (1, 1), "{about}");
+            a.s.front(false, a.t);
+            a.run(1_000);
+            a.failed = 0;
+            a.s.front(true, a.t);
+            a.run(5_000);
+            assert_eq!(a.failed, !goes_on as usize, "{about}");
+        }
+        assert_eq!(a.dropped, [base(B)]);
+        // Nothing of A was tidied away, and another start begins with it.
+        assert!(!a.noted.iter().any(|n| n.contains(B)));
+        // After a while the newer one is tried again.
+        a.w().bad_release = None;
+        a.run(CHECK);
+        a.s.front(false, a.t);
+        a.s.front(true, a.t);
+        a.run(5_000);
+        assert_eq!((a.is(), a.s.release.as_deref(), a.times(&base(B))), (State::Open, Some(B), 2));
+    }
+    // Another start, with A noted: it is not said that it is closed.
+    let mut a = App::with(true, Some(std::str::from_utf8(&release(A)).unwrap()), false);
+    (a.w().release, a.w().bad_release, a.w().kept) = (release(B), Some(B), vec![A.into()]);
+    a.s.front(true, a.t);
+    a.run(5_000);
+    assert_eq!((a.is(), a.s.release.as_deref(), a.failed), (State::Open, Some(A), 0));
+    // It sleeps and wakes as ever.
+    a.run(SLEEP);
+    a.answer("CachedPlan", true);
+    assert_eq!((a.is(), a.failed, a.times(&base(B))), (State::Open, 0, 1));
+}
+
+#[test]
+fn a_slow_connection_gets_the_timetable_too() {
+    let mut a = App::new(true);
+    a.w().takes.insert(format!("client/{A}/base.bin"), 20 * 60_000);
+    a.s.front(true, a.t);
+    a.run(21 * 60_000);
+    assert_eq!((a.is(), a.times("base.bin")), (State::Open, 1));
+    // The app says when nothing came for a while.
+    let mut a = App::new(true);
+    a.w().says.insert(format!("client/{A}/base.bin"), (0, ""));
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!((a.failed, a.state.len()), (1, 0));
+}
+
+/// The first minute after the app was installed.
+#[test]
+fn a_private_question_waits_for_the_timetable() {
+    let mut a = App::new(true);
+    a.w().takes.insert("client/release.json".into(), 3_000);
+    a.w().takes.insert(format!("client/{A}/base.bin"), 20_000);
+    a.w().wants = vec!["ground/1"];
+    a.s.front(true, a.t);
+    let (t, trip, other) = (a.t, a.ask("CachedPlan", true), a.ask("CachedRefresh", true));
+    a.run(1_000);
+    assert!(a.said.is_empty());
+    a.run(30_000);
+    assert_eq!(a.told(trip, t).0, "estimated  live");
+    assert_eq!(a.told(other, t), ("Later".into(), WAITS));
+    // It takes longer than anybody waits.
+    let mut a = App::new(true);
+    a.w().takes.insert(format!("client/{A}/base.bin"), 100_000);
+    a.s.front(true, a.t);
+    let (t, trip) = (a.t, a.ask("CachedPlan", true));
+    a.run(101_000);
+    assert_eq!((a.told(trip, t), a.is()), (("Later".into(), TRIP_WAITS), State::Open));
+    // There is no connection: later, at once from the second time on.
+    let mut a = App::new(true);
+    a.w().is_off = true;
+    a.s.front(true, a.t);
+    assert_eq!(a.answer("CachedPlan", true).0, "Later");
+    assert_eq!(a.answer("CachedPlan", true), ("Later".into(), 0));
+    // The server has nothing for this program, or there is no room: that does not pass.
+    let mut a = App::new(true);
+    a.w().release = br#"{"format":3,"release":"00000000000000aa"}"#.to_vec();
+    a.s.front(true, a.t);
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    for room in [(true, false), (false, true)] {
+        let mut a = App::new(true);
+        a.w().room = room;
+        a.s.front(true, a.t);
+        assert_eq!(a.answer("CachedPlan", true).0, "None");
     }
 }
 
 #[test]
-fn a_question_of_this_device_loads_a_timetable_that_is_gone_or_broke() {
-    for (method, core) in CACHED {
+fn a_trip_goes_without_the_map_but_not_without_what_else_there_is() {
+    let mut a = App::open();
+    a.asked.clear();
+    // A kept piece that is no good, and learned times that do not come.
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    (a.w().wants, a.w().bad) = (vec!["ground/1"], Some("ground/1"));
+    assert_eq!(a.answer("CachedPlan", true).0, "estimated  live");
+    assert_eq!(a.dropped, [format!("client/{A}/ground/1.bin")]);
+    a.w().bad = None;
+    a.disk.push(format!("client/{A}/ground/2.bin"));
+    a.w().wants = vec!["ground/2", "live/profiles"];
+    a.w().says.insert("live/profiles".into(), (503, ""));
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/2,live/profiles live");
+    assert_eq!(a.times("ground"), 0);
+}
+
+#[test]
+fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
+    for (method, _) in CACHED {
         let mut a = App::open();
-        a.run(SLEEP);
-        a.w().kept.clear();
-        assert_eq!(a.answer(method, true).0, format!("{core}  live"));
-        assert_eq!(a.times("base.bin"), 2);
+        a.asked.clear();
         a.w().breaks = true;
-        assert_eq!(a.answer(method, true).0, "None");
-        a.w().breaks = false;
-        assert_eq!(a.answer(method, true).0, format!("{core}  live"));
-        assert_eq!(a.times("base.bin"), 3);
+        assert_eq!(a.answer(method, true).0, "Later");
+        assert_eq!(a.asked, ["live/now"]);
+        assert_eq!(a.is(), State::Closed);
     }
 }
 
@@ -481,15 +1321,15 @@ fn without_a_server_live_data_is_not_waited_for_long() {
 }
 
 #[test]
-fn a_saved_trip_whose_map_cannot_be_had_is_told_by_its_rides() {
+fn a_private_trip_without_the_map_is_estimated_and_a_walk_is_not() {
     let mut a = App::open();
-    a.w().is_known = true;
-    a.w().says.insert(format!("client/{A}/ground/1.bin"), (503, ""));
-    for wants in [vec!["ground/1"], vec![kante_search::near::ELSEWHERE]] {
+    a.asked.clear();
+    for wants in [vec!["ground/1"], vec!["near/3", "ground/2"], vec![kante_search::near::ELSEWHERE]] {
         a.w().wants = wants;
-        assert_eq!(a.answer("CachedPlan", false).0, "roughly live");
+        assert_eq!(a.answer("CachedPlan", false).0, "estimated  live");
         assert_eq!(a.answer("CachedWalk", false).0, "None");
     }
+    assert_eq!(a.asked, ["live/now"]);
 }
 
 #[test]
@@ -628,14 +1468,6 @@ fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine
     assert_eq!(a.is(), State::Closed);
     assert!(a.s.core.is_none());
     a.asked.clear();
-    // It takes the map that is there, and loads none.
-    a.w().wants = vec!["ground/1"];
-    assert_eq!(a.answer("CachedRefresh", true).0, "None");
-    assert_eq!(a.times("ground"), 0);
-    a.disk.push(format!("client/{A}/ground/1.bin"));
-    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh ground/1 live");
-    a.w().wants.clear();
-    a.asked.clear();
     a.w().kept.clear();
     assert_eq!(a.answer("CachedRefresh", true).0, "None");
     assert!(a.asked.is_empty());
@@ -644,6 +1476,64 @@ fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine
     a.s.memory_is_short(a.t);
     assert_eq!(a.answer("CachedRefresh", true).0, "None");
     assert!(a.asked.is_empty());
+}
+
+#[test]
+fn a_locked_phone_hears_of_delays_though_it_cannot_read_the_lines() {
+    let mut a = with_lines(3, "shapes/1", |_| {});
+    a.s.front(false, a.t);
+    a.lines_asked();
+    for _ in 0..3 {
+        assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+        a.run(30_000);
+    }
+    assert!(a.lines_asked().is_empty());
+    // In front they are wanted.
+    a.s.front(true, a.t);
+    a.run(100);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh shapes/1 live");
+}
+
+#[test]
+fn held_rides_wait_for_live_data_that_is_slow() {
+    for is_locked in [true, false] {
+        for (takes, live) in [(650, " live"), (1_500, " live"), (3_500, " live"), (8_000, "")] {
+            let mut a = App::open();
+            a.run(61_000);
+            a.w().takes.insert("live/now".into(), takes);
+            if is_locked {
+                a.s.front(false, a.t);
+            }
+            let (t, id) = (a.t, a.ask("CachedRefresh", true));
+            a.run(10_000);
+            let (said, after) = a.told(id, t);
+            assert_eq!(said, format!("Refresh {live}"), "locked {is_locked}, {takes} ms");
+            assert!(after <= HELD, "{after}");
+        }
+    }
+}
+
+#[test]
+fn locked_while_it_opens_or_short_of_memory_held_rides_are_heard_of_later() {
+    let noted = r#"{"format":2,"release":"00000000000000aa"}"#;
+    let mut a = App::with(true, Some(noted), false);
+    a.w().kept = vec![A.into()];
+    a.s.front(true, a.t);
+    a.s.front(false, a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+    a.s.memory_is_short(a.t);
+    a.s.memory_is_short(a.t);
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    a.run(SHORT);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh  live");
+    assert_eq!((a.is(), a.times("base.bin")), (State::Closed, 0));
+    // Where there was no timetable yet none is loaded.
+    let mut a = App::new(true);
+    a.s.front(true, a.t);
+    a.s.front(false, a.t);
+    a.run(1_000);
+    assert_eq!(a.answer("CachedRefresh", true).0, "Later");
+    assert_eq!(a.times("base.bin"), 0);
 }
 
 #[test]
@@ -754,7 +1644,8 @@ fn a_server_that_has_nothing_is_not_asked_all_the_time() {
             a.run(100_000);
             a.s.front(false, a.t);
         }
-        assert_eq!((a.asked.len(), a.w().opened), (1, 0));
+        // (once each time that the app comes to the front)
+        assert_eq!((a.asked.len(), a.w().opened), (5, 0));
         a.run(30 * 60_000);
         a.w().says.clear();
         a.s.front(true, a.t);
@@ -1156,6 +2047,7 @@ fn whatever_happens() {
             x % n
         };
         let mut a = App::new(dice(2) == 0);
+        (a.w().lines, a.w().paths) = (6, dice(2) == 0);
         a.s.front(true, a.t);
         let mut asked = Vec::new();
         for _ in 0..40 {
@@ -1171,14 +2063,25 @@ fn whatever_happens() {
                 7 => a.w().room = (dice(4) > 0, dice(4) > 0),
                 8 => {
                     let says = [(404, ""), (503, ""), (200, "bad"), (200, "other"), (0, "")][dice(5) as usize];
-                    let path =
-                        ["live/now", "client/00000000000000aa/ground/1.bin", "client/release.json"][dice(3) as usize];
+                    let path = [
+                        "live/now",
+                        "client/00000000000000aa/ground/1.bin",
+                        "client/release.json",
+                        "client/00000000000000aa/footpaths/few.bin",
+                    ][dice(4) as usize];
                     a.w().says.insert(path.into(), says);
                 }
                 9 => a.w().says.clear(),
                 10 => {
-                    a.w().wants =
-                        [vec![], vec!["ground/1"], vec!["live/profiles"], vec!["server"]][dice(4) as usize].clone()
+                    a.w().wants = [
+                        vec![],
+                        vec!["ground/1"],
+                        vec!["live/profiles"],
+                        vec!["server"],
+                        vec!["shapes/4"],
+                        vec!["footpaths/few", "ground/1"],
+                    ][dice(6) as usize]
+                        .clone()
                 }
                 11 => a.s.prepare(vec![], dice(2) == 0, a.t),
                 12 if !asked.is_empty() => {
@@ -1190,6 +2093,7 @@ fn whatever_happens() {
                     a.w().takes.insert("client/00000000000000aa/ground/1.bin".into(), takes);
                     a.w().takes.insert("live/now".into(), takes);
                 }
+                15 => asked.push(a.ask(["CachedRefresh", "CachedVehicles", "CachedPlan"][dice(3) as usize], true)),
                 _ => asked.push(a.ask("Plan", dice(3) == 0)),
             }
             a.run([0, 0, 5, 300, 2_000, 30_000, 70_000][dice(7) as usize]);

@@ -63,6 +63,8 @@ final class AppModel {
     let settings: SettingsStore
     let location: LocationService
     let kante: KanteClient
+    /// Whether the engine in the app can answer.
+    let engine: EngineStanding
 
     /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
     @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self, stations: stations)
@@ -166,6 +168,7 @@ final class AppModel {
         self.stations = stations
         self.location = location
         self.kante = kante
+        engine = EngineStanding(kante.sides?.local)
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
         if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
         // (until there is a `MapPage` to say so)

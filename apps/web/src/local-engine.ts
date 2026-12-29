@@ -8,6 +8,10 @@ export interface Task {
   ms?: number;
   text: string;
   etag: string;
+  /**
+   * Of a refusal. With `none`: `Later`, not ready yet and worth asking again; `PathsLater`, only the footpaths for few stairs and none are still to come;
+   * `PathsHeld`, those are missing and are not being loaded now. With `done`: `Late` where the live data did not come in time, or the server did not answer.
+   */
   code: string;
   live: boolean;
   /** Where it is closed: worth another try before long. */
