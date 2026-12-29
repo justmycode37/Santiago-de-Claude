@@ -13,6 +13,7 @@ import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { decodeRailData, encodeRailTileRaw, partitionRailLines, RAIL_TILE_Z } from '../src/rail-tracks.ts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
@@ -106,7 +107,7 @@ const WORKERS = {
   yolox: 'src/yolox-worker.ts',
 } as const;
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
-const at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\//.test(rel) ? ROOT : WEB, rel),
+const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
 /** The engine's program for the browser (engine/client/build.sh). Personal routes require it even when online. */
 const PROGRAM = 'engine/client/program/kante_client',
@@ -182,6 +183,11 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
+  [
+    'platform-tracks.bin',
+    '__PLATFORM_TRACKS__',
+    ['apps/ios/Santiago/Resources/Data/Map/platform-tracks.bin'],
+  ],
   ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
   [
     'station-layout-index.js',
@@ -215,7 +221,27 @@ const dirFiles = (rel: string, re: RegExp) =>
         .sort()
         .map((f) => `${rel}/${f}`)
     : [];
-const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string>][] = [
+function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
+  const out = new Map<string, string | Uint8Array>();
+  const raw = decodeRailData(new Uint8Array(readBin(files[0])));
+  if (!raw) throw new Error(`${files[0]}: invalid rails.bin`);
+  const parts = partitionRailLines(raw, RAIL_TILE_Z);
+  const keys = [...parts.keys()].sort();
+  out.set('index.json', JSON.stringify({ z: RAIL_TILE_Z, tiles: keys }));
+  for (const key of keys) {
+    const payload = encodeRailTileRaw(raw, parts.get(key)!);
+    const deflated = zlib.deflateRawSync(payload, { level: 6 });
+    const buf = new Uint8Array(12 + deflated.length);
+    buf.set([0x53, 0x4e, 0x52, 0x54], 0);
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(4, 1, true);
+    dv.setUint32(8, payload.length, true);
+    buf.set(deflated, 12);
+    out.set(`${key}.bin`, buf);
+  }
+  return out;
+}
+const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string | Uint8Array>][] = [
   [
     'stations3d/layouts',
     '__STATION_LAYOUTS__',
@@ -237,6 +263,7 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     () => dirFiles('shared/i18n', /^[a-z]{2}\.json$/),
     (files) => new Map(files.map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))])),
   ],
+  ['rails', '__RAILS_DIR__', () => ['apps/ios/Santiago/Resources/Data/Map/rails.bin'], railTileFiles],
 ];
 const output = (release: boolean) =>
   ({ target: 'esnext', charset: 'utf8', logLevel: 'silent', minify: release }) as const;

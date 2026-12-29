@@ -16,6 +16,7 @@ import {
   Mode,
   ll,
   modeWord,
+  sameCoord,
   type BBox,
   type Line,
   type LiveInfo,
@@ -23,11 +24,20 @@ import {
   type Vehicle,
   type VehiclesResponse,
 } from '../kante-api.ts';
-import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
+import {
+  KANTE_LIVE,
+  oneAtATime,
+  tramStopMark,
+  type KanteJourneyLike,
+  type KanteShownVehicle,
+  type LaidHopWay,
+  type LaidOnward,
+  type LaidWay,
+} from '../live.ts';
 import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, makeOf, mergeAnswer, repaintDue, type Make } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
-import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
+import type { LinesAnswer, LinesAsk, RailVehicleAsk, RailWayAnswer, RailWayAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import {
@@ -56,13 +66,18 @@ import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
 import type { Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
-export interface LiveVehicle extends Vehicle {
+export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
+  way?: LaidHopWay;
+  behind?: LaidHopWay;
+  onward?: LaidOnward;
+  laidPoint?: LngLat | null;
   line: Line;
   t: number;
   j: KanteJourneyLike;
   info: LiveInfo | null;
   missed?: number;
 }
+type RailApplied = { behind: LaidWay | null; way: LaidWay | null; onward: LaidWay | null; point: LngLat | null };
 type Pt = { x: number; y: number };
 type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; old: number };
 type Laid = { pts: LngLat[] | null; cum: number[]; tunnel: Uint8Array | null; complete: boolean };
@@ -76,9 +91,14 @@ type LiveVehicleProps = {
   live: boolean;
 };
 declare const __LINES_WORKER__: string | undefined;
+declare const __RAILS_DIR__: string | undefined;
+declare const __PLATFORM_TRACKS__: string | undefined;
 const VEH_MIN_ZOOM = 14,
   BODY_MIN_ZOOM = 15,
-  VEH_DIM_MS = 45000;
+  VEH_DIM_MS = 45000,
+  RAIL_TILE_Z = 10,
+  RAIL_TILE_KEEP = 6;
+const RAIL_LAY_MODES = new Set([Mode.RAIL, Mode.TRAM, Mode.METRO, Mode.RACK, Mode.FUNICULAR]);
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const NOSES = {
@@ -88,9 +108,11 @@ const NOSES = {
 };
 let layout = new VehicleLayout<LiveVehicle>();
 const vehKey = VehicleLayout.key,
-  tileState = new Map<string, number>();
-const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() },
+  tileState = new Map<string, number>(),
+  railTileState = new Map<string, number>(),
+  railLaidCache = new Map<string, { sig: string; ver: number; out: RailApplied }>(),
   shades = new Map<string, string>();
+const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() };
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(),
   vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
@@ -107,6 +129,12 @@ let vehReq = 0,
   vehMode = '',
   tileGen = 0,
   layGen = 0,
+  railTileGen = 0,
+  railTileVer = 0,
+  railLayGen = 0,
+  railReady = false,
+  railTilted = false,
+  railChanging = false,
   linesFrom = 0,
   cssW = 0,
   cssH = 0,
@@ -198,6 +226,113 @@ function forgetTiles(keep: string[] = []) {
   for (const [k, v] of tileState) if ((v === Infinity || v === -1) && !keep.includes(k)) tileState.delete(k);
 }
 setLaying();
+const unpackPts = (a: Float64Array): LngLat[] =>
+  Array.from({ length: a.length / 2 }, (_, k) => [a[2 * k], a[2 * k + 1]] as LngLat);
+const unpackRailWay = (w: RailWayAnswer | null): LaidWay | null =>
+  w
+    ? {
+        pts: unpackPts(w.pts),
+        cum: Array.from(w.cum),
+        tunnel: w.tunnel,
+        sideFrom: w.sideFrom,
+        sideTo: w.sideTo,
+        beyond: w.beyond
+          ? {
+              start: unpackPts(w.beyond.start),
+              end: unpackPts(w.beyond.end),
+              before: w.beyond.before,
+              after: w.beyond.after,
+            }
+          : null,
+      }
+    : null;
+const waySig = (w: LaidHopWay | undefined) => (w?.path ? `${w.path}@${w.span?.start ?? 0}:${w.span?.end ?? 1}` : '');
+const railSig = (v: LiveVehicle) =>
+  `${v.line.mode}|${v.from?.lonE7 ?? ''},${v.from?.latE7 ?? ''}|${v.to?.lonE7 ?? ''},${v.to?.latE7 ?? ''}|${v.point?.lonE7 ?? ''},${v.point?.latE7 ?? ''}|${waySig(v.behind)}|${waySig(v.way)}|${waySig(v.onward?.way)}`;
+function applyRail(v: LiveVehicle, out: RailApplied): LiveVehicle {
+  if (!out.behind && !out.way && !out.onward && !out.point) return v;
+  return {
+    ...v,
+    behind: out.behind && v.behind ? { ...v.behind, laid: out.behind } : v.behind,
+    way: out.way && v.way ? { ...v.way, laid: out.way } : v.way,
+    onward: out.onward && v.onward?.way ? { ...v.onward, way: { ...v.onward.way, laid: out.onward } } : v.onward,
+    laidPoint: out.point ?? v.laidPoint,
+  };
+}
+const railTilesWanted = () =>
+  !!worker &&
+  typeof __RAILS_DIR__ === 'string' &&
+  !!vehBox &&
+  map.getPitch() > TILTED &&
+  map.getZoom() >= BRIDGE_ZOOM;
+function railTilesForView() {
+  if (!railTilesWanted()) return;
+  const now = performance.now(),
+    [w, s, e, n] = boundsBox(),
+    padded: KanteBbox = [w - 0.02, s - 0.015, e + 0.02, n + 0.015];
+  const want = tilesInBox(padded, RAIL_TILE_Z).map((t) => t.replace('/', '-')),
+    [cx, cy] = tileKey(map.getCenter().toArray() as LngLat, RAIL_TILE_Z).split('/').map(Number);
+  const dist = (t: string) => {
+    const [x, y] = t.split('-').map(Number);
+    return (x - cx) ** 2 + (y - cy) ** 2;
+  };
+  const all = new Set(want);
+  for (const [k, st] of railTileState) if (st === Infinity || st === -1) all.add(k);
+  const keep = [...all].sort((a, b) => dist(a) - dist(b)).slice(0, Math.max(want.length, RAIL_TILE_KEEP));
+  const keepSet = new Set(keep);
+  const ask = want.filter((t) => {
+    const st = railTileState.get(t);
+    return st == null || (st > 0 && st !== Infinity && now - st > 30000);
+  });
+  let evicted = false;
+  for (const k of railTileState.keys()) {
+    if (!keepSet.has(k)) {
+      railTileState.delete(k);
+      evicted = true;
+    }
+  }
+  if (!ask.length && !evicted) return;
+  for (const t of ask) railTileState.set(t, -1);
+  worker!.postMessage({
+    type: 'railTiles',
+    dirUrl: new URL(__RAILS_DIR__!, document.baseURI).href,
+    platformsUrl: typeof __PLATFORM_TRACKS__ === 'string' ? new URL(__PLATFORM_TRACKS__, document.baseURI).href : '',
+    tiles: ask,
+    keep,
+    gen: ++railTileGen,
+  } satisfies LinesAsk);
+}
+const toRailWayAsk = (w: LaidHopWay | undefined): RailWayAsk | null =>
+  w?.path ? { text: w.path, start: w.span?.start ?? 0, end: w.span?.end ?? 1 } : null;
+function layRailNow() {
+  if (!worker || !railReady || !vehList.length || map.getPitch() <= TILTED || map.getZoom() < BRIDGE_ZOOM) return;
+  const asks: RailVehicleAsk[] = [];
+  let need = false;
+  for (const v of vehList) {
+    if (!RAIL_LAY_MODES.has(v.line.mode)) continue;
+    const key = vehKey(v),
+      sig = railSig(v),
+      hit = railLaidCache.get(key);
+    if (!hit || hit.sig !== sig || hit.ver !== railTileVer) need = true;
+    asks.push({
+      key,
+      sig,
+      mode: v.line.mode,
+      from: ll(v.from),
+      to: ll(v.to),
+      dep: v.dep,
+      arr: v.arr,
+      t: v.t ?? null,
+      standing: sameCoord(v.from, v.to),
+      point: v.point ? ll(v.point) : null,
+      behind: toRailWayAsk(v.behind),
+      way: toRailWayAsk(v.way),
+      onward: v.onward ? { dep: v.onward.dep, way: toRailWayAsk(v.onward.way) } : null,
+    });
+  }
+  if (!need || !asks.length) return;
+  worker.postMessage({ type: 'layRail', gen: ++railLayGen, tNow: vehNow(), vehicles: asks } satisfies LinesAsk);
+}
 if (worker)
   Object.assign(worker, {
     onmessage: ({ data: m }: MessageEvent<LinesAnswer>) => {
@@ -209,6 +344,42 @@ if (worker)
         ] as const)
           for (const t of list) tileState.set(t, val);
         if (m.done.length) linesCame();
+      } else if (m.type === 'railTiles') {
+        for (const [list, val] of [
+          [m.done, Infinity],
+          [m.failed, performance.now()],
+        ] as const)
+          for (const t of list) if (railTileState.has(t)) railTileState.set(t, val);
+        railReady = m.ready;
+        if (m.ready && m.done.length) {
+          railTileVer++;
+          layRailNow();
+        }
+      } else if (m.type === 'laidRail') {
+        if (m.gen < railLayGen || !m.results.length) return;
+        if (railLaidCache.size > 1000) railLaidCache.clear();
+        const byKey = new Map<string, { sig: string; out: RailApplied }>();
+        for (const r of m.results) {
+          const out: RailApplied = {
+            behind: unpackRailWay(r.behind),
+            way: unpackRailWay(r.way),
+            onward: unpackRailWay(r.onward),
+            point: r.point,
+          };
+          railLaidCache.set(r.key, { sig: r.sig, ver: railTileVer, out });
+          byKey.set(r.key, { sig: r.sig, out });
+        }
+        let changed = false;
+        vehList = vehList.map((v) => {
+          const hit = byKey.get(vehKey(v));
+          if (!hit || hit.sig !== railSig(v)) return v;
+          changed = true;
+          return applyRail(v, hit.out);
+        });
+        if (changed) {
+          paintLoop();
+          if (isSolid()) map.triggerRepaint();
+        }
       } else if (m.gen !== layGen && !m.complete) laid[m.kind].get(m.path) === 'asked' && laid[m.kind].delete(m.path);
       else
         laid[m.kind].set(m.path, {
@@ -222,7 +393,14 @@ if (worker)
     },
     onerror: () =>
       !(worker = null) &&
-      [forgetTiles, () => Object.values(laid).forEach((m) => m.clear()), setLaying, linesForView].forEach((fn) => fn()),
+      [
+        forgetTiles,
+        () => railTileState.clear(),
+        () => (railReady = false),
+        () => Object.values(laid).forEach((m) => m.clear()),
+        setLaying,
+        linesForView,
+      ].forEach((fn) => fn()),
   });
 function linesCame() {
   layGen++;
@@ -365,6 +543,7 @@ export function vehUpdate() {
   [vehMode, vehBox] = [mode, KANTE_LIVE.padBbox(view, trips || line || one ? 0.3 : 0.35)];
   if (!KANTE_LIVE.bboxOk(vehBox)) return void (vehBox = null);
   linesForView();
+  railTilesForView();
   const bbox = KANTE_LIVE.bboxOf(vehBox);
   if (!publicView || CLOCK.simulated()) vehPoll(bbox, vehReq, publicView);
   else void vehStream(bbox, vehReq);
@@ -442,6 +621,15 @@ function vehSet(data: VehiclesResponse) {
       }),
     ),
   );
+  if (railReady && map.getPitch() > TILTED && map.getZoom() >= BRIDGE_ZOOM) {
+    vehList = vehList.map((v) => {
+      if (!RAIL_LAY_MODES.has(v.line.mode)) return v;
+      const hit = railLaidCache.get(vehKey(v));
+      return hit && hit.sig === railSig(v) ? applyRail(v, hit.out) : v;
+    });
+  }
+  railTilesForView();
+  layRailNow();
   for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
 }
 const look13 = lookIs13();
@@ -518,7 +706,7 @@ function loopFrame(t: number) {
 /** Half a point further, or thirty times a second at most: the map is drawn anew for it. */
 function driveOn(t: number) {
   const px = (fastest / metresPerPixel(map.getCenter().lat, map.getZoom())) * (map.getPitch() > TILTED ? 2 : 1),
-    soon = !!focusKey || !!solid?.tunnels.moving || !!solid?.rooms.moving;
+    soon = !!focusKey || railChanging || !!solid?.tunnels.moving || !!solid?.rooms.moving;
   if (t - paintedAt >= (soon ? 0 : px <= 0 ? 1000 : clamp(500 / px, 1000 / 30, 250)) - 4)
     (paintedAt = t), map.triggerRepaint();
 }
@@ -662,36 +850,38 @@ function drive() {
   if (!zero || distKm(zero, c) > 2) zero = c;
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   roofsLeft = map.areTilesLoaded() ? ROOFS_A_FRAME : 1;
-  const place = layer.round(zero),
-    coaches = placed.flatMap((P, i) => {
-      const { v, make, k } = P,
-        lc = lineColor(v.j),
-        aside = !!focusKey && k !== focusKey;
-      return layer.coachesOf(
-        {
-          key: k,
-          make,
-          cars: P.cars,
-          at: P.s.ll,
-          tunnel: P.tunnel,
-          heights: heights[i],
-          colour: dark ? lc.dline : lc.bg,
-          there: aside ? 0.25 : old ? 0.5 : 1,
-          aside,
-          tram: v.line.mode === Mode.TRAM,
-        },
-        place,
-        layer.drawnWidth(make, zoom, pxPerM),
-        tunnels.of(
-          k,
-          P.cars
-            ? make.road || v.line.mode === Mode.TRAM
-              ? P.tunnel
-              : P.tunnel.map((t, j) => t || underRoof(P.cars![j]))
-            : [false],
-        ),
-      );
-    });
+  const place = layer.round(zero);
+  railChanging = false;
+  const coaches = placed.flatMap((P, i) => {
+    const { v, s, make, k } = P,
+      lc = lineColor(v.j),
+      aside = !!focusKey && k !== focusKey;
+    if (s.change != null) railChanging = true;
+    return layer.coachesOf(
+      {
+        key: k,
+        make,
+        cars: P.cars,
+        at: s.ll,
+        tunnel: P.tunnel,
+        heights: heights[i],
+        colour: dark ? lc.dline : lc.bg,
+        there: (aside ? 0.25 : old ? 0.5 : 1) * (s.strength ?? 1),
+        aside,
+        tram: v.line.mode === Mode.TRAM,
+      },
+      place,
+      layer.drawnWidth(make, zoom, pxPerM),
+      tunnels.of(
+        k,
+        P.cars
+          ? make.road || v.line.mode === Mode.TRAM
+            ? P.tunnel
+            : P.tunnel.map((t, j) => t || underRoof(P.cars![j]))
+          : [false],
+      ),
+    );
+  });
   drove = { at: now, placed, heights };
   return { zero, coaches, rise: v3 ? Math.max(0.02, layer.riseAt(map.getPitch())) : 0.02 };
 }
@@ -828,7 +1018,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
     drawn.add(k);
     fastest = Math.max(fastest, P.u);
-    ctx.globalAlpha = alphaOf(k, live, 0.55);
+    ctx.globalAlpha = alphaOf(k, live, 0.55) * (s.strength ?? 1);
     if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
     let centre = project(s.ll),
       top = W / 2;
@@ -1256,7 +1446,22 @@ export function start() {
     sized = false;
   };
   for (const [ev, fn] of [
-    ['moveend', () => [vehUpdate, linesForView, () => vehList.length && badgesLater()].forEach((f) => f())],
+    [
+      'moveend',
+      () => [vehUpdate, linesForView, railTilesForView, layRailNow, () => vehList.length && badgesLater()].forEach((f) => f()),
+    ],
+    [
+      'pitch',
+      () => {
+        const tilted = map.getPitch() > TILTED;
+        if (tilted === railTilted) return;
+        railTilted = tilted;
+        if (tilted) {
+          railTilesForView();
+          layRailNow();
+        }
+      },
+    ],
     ['render', paintWithMap],
     ['resize', unsized],
     ['idle', askStations],

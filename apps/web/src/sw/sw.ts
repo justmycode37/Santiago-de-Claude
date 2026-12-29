@@ -34,7 +34,7 @@ const STORES: Store[] = (
     ['code', 300, Infinity],
     ['libs', 24, Infinity],
     ['data', 2000, Infinity],
-    ['big-data', 10, Infinity],
+    ['big-data', 20, Infinity],
     ['thumbs', 300, Infinity],
     ['page', 1, 0],
   ] as const
@@ -49,7 +49,7 @@ const OWN_STORES: [RegExp, Store][] = [
   [/\/app-rest-[0-9a-f]{10}\.css$/, CODE],
   [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS],
-  [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA],
+  [/-[0-9a-f]{10}\/[\w.%-]+\.(?:json|bin)$/, DATA],
   [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [
