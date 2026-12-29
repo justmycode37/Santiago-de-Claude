@@ -62,8 +62,10 @@ const saved = (
 const asked: PB.HeldJourney[][] = [],
   plans: PB.PlanRequest[] = [];
 let refresh = async () => create(PB.RefreshResponseSchema, { realtime: true }),
-  planned = create(PB.PlanResponseSchema);
+  planned = create(PB.PlanResponseSchema),
+  unavailable = false;
 const engine = {
+  failure: () => 'offline',
   refresh(held: PB.HeldJourney[], remote = false) {
     assert(!remote, 'private refresh');
     asked.push(held);
@@ -71,6 +73,7 @@ const engine = {
   },
   async plan(body: PB.PlanRequest, remote = false) {
     assert(!remote, 'private plan');
+    if (unavailable) throw new Error('offline');
     plans.push(body);
     return planned;
   },
@@ -333,6 +336,13 @@ await testAsync('a reissued trip ID is recovered once by wanted, never best or a
         journeys: [trip('different'), trip('reissued')],
         choice: { best: 'different', wanted: found ? 'reissued' : undefined },
       });
+      unavailable = true;
+      try {
+        await card.refresh(T - 700, current).catch((error: Error) => eq(error.message, 'offline'));
+        assert(card.available, 'a temporary failure must not consume the exact renewal');
+      } finally {
+        unavailable = false;
+      }
       await card.refresh(T - 600, current);
       eq(card.available, found, 'only an exact replacement can be refreshed again');
       eq(SAVED_JOURNEYS.KEY.get()[0].snapshot, found ? snapshot(trip('reissued')) : s.snapshot);

@@ -64,11 +64,11 @@ export function savedTimes(s: SavedJourney) {
       } catch (e) {
         if ((e as KanteError)?.code !== CODE.NotFound || !current()) throw e;
         if (retried) return void (plan = null);
-        retried = true;
         // A timetable may reissue trip IDs. Only the engine's wanted journey is the one saved.
         const j = s.j,
           options = await KanteJourney.plans(j.from.lngLat, j.to, sharedQuery(j), { rides: j.rides }, j.via);
         if (!current()) return;
+        retried = true;
         if (!options?.shared || !saidWith(rides(options.shared)[0])?.leave) return void (plan = null);
         plan = { conn: options.shared, station: plan.station };
       } finally {

@@ -699,8 +699,14 @@ final class JourneyStore {
     /// The page is on this trip: the journeys it shows, or is asking for, go there from the same start.
     private func isOnPage(_ t: FollowedTrip) -> Bool {
         // (one from where they are starts, until that is known, where they were: `put`)
-        app.to.map { JourneyEnd($0) } == t
-            .to && (t.startsHere && app.from == nil || app.from.map { JourneyEnd($0) } == t.from)
+        // Restoring an end drops permission for remote searches. It still names the same place.
+        func matches(_ place: AppPlace?, _ end: JourneyEnd?) -> Bool {
+            guard let place, let end else { return place == nil && end == nil }
+            var shown = JourneyEnd(place)
+            shown.isPublicStation = end.isPublicStation
+            return shown == end
+        }
+        return matches(app.to, t.to) && (t.startsHere && app.from == nil || matches(app.from, t.from))
     }
     /// The page's trip goes somewhere else than the followed one, or there from another place than that or where they are. By its ends: the followed
     /// journey itself may be missing from the list (it has left, a setting has changed), or still be on it while another trip is asked for.

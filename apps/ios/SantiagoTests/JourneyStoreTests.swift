@@ -962,6 +962,10 @@ final class JourneyStoreTests: XCTestCase {
             await plan()
             let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
             XCTAssertEqual(store.asked(for: own), asked)
+            var publicTrip = own
+            publicTrip.to.isPublicStation = true
+            app.to = publicTrip.to.place
+            XCTAssertEqual(store.asked(for: publicTrip), asked)
             let deadline = store.deadline
             let k = KeptTrip(
                 journey: store.keepable(t, of: own),
