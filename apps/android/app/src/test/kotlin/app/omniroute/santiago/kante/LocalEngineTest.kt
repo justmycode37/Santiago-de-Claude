@@ -328,6 +328,9 @@ class LocalEngineTest {
         for (n in 0..4_000) {
             File(ground, "$n.bin").apply { writeText("") }.setLastModified(now - (n + 2) * 86_400_000L)
         }
+        // (the lines are loaded all or not at all)
+        val line = File(w.own, "$RELEASE/shapes/0.bin").apply { parentFile!!.mkdirs() }
+        line.apply { writeText("") }.setLastModified(now - 9_000 * 86_400_000L)
         // (the oldest is used now)
         w.wants = listOf("ground/4000")
         e.said("Plan")
@@ -335,6 +338,7 @@ class LocalEngineTest {
         until { ground.list()!!.size == 3_500 }
         assertTrue(File(ground, "4000.bin").exists() && File(ground, "0.bin").exists())
         assertFalse(File(ground, "3999.bin").exists())
+        assertTrue(line.exists())
     }
 
     @Test

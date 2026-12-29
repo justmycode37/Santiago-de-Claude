@@ -75,6 +75,9 @@ first place in the list of a search (`apps/web/src/app/ahead.ts`).
 | `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards, 2 to 3 MB for a new trip |
 | `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
 
+The lines (`shapes/…`, 66 pieces, 13 MB) are also loaded as one set: a question that only takes what is kept fetches no piece
+of its own, so where one is missing all of them come, always in the same order, and stay until the next release.
+
 The files are kept in Cache Storage (`docs/storage.md`) until the next release. A change to what is in them needs
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
 
