@@ -30,7 +30,12 @@ struct SavedJourneyCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // (two names, not one as on the other cards)
-                        Text(verbatim: card.saved.ends(isRoomy: isRoomy)).font(.headline).lineLimit(isRoomy ? 2 : 4)
+                        Group {
+                            if isRoomy {
+                                Text(verbatim: card.saved.ends).lineLimit(2).minimumScaleFactor(0.75)
+                            } else { TwoEnds(names: card.saved.endNames) }
+                        }
+                        .font(.headline)
                         if card.isPinned, !isLarge { CardPin() }
                     }
                     detail
@@ -246,5 +251,65 @@ struct RiddenLines: View {
                 DelayText(minutes: late)
             }
         }
+    }
+}
+
+/// "Bern → Zürich HB" with large text, on as many lines as it takes. The arrow never has a line to itself: it stands with the second name, or where that is too long for it with the first;
+/// where both are, the letters are a little smaller. (Not at the accessibility sizes: there the title has the whole card, and large letters are what is wanted.)
+struct TwoEnds: View {
+    let names: [String]
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if names.count < 2 { Text(verbatim: names.first ?? "").lineLimit(4) } else {
+            ViewThatFits(in: .horizontal) {
+                withSecond
+                withFirst
+                if !size.isAccessibilitySize {
+                    withSecond.dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    withFirst.dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    withSecond.dynamicTypeSize(...DynamicTypeSize.large)
+                    withFirst.dynamicTypeSize(...DynamicTypeSize.large)
+                }
+                Text(line: "\(names[0])\u{A0}→ \(names[1])").lineLimit(4)
+            }
+        }
+    }
+
+    private var withSecond: some View {
+        let word = names[1].split(separator: " ").first.map(String.init) ?? names[1]
+        return title("\(names[0]) →\u{A0}\(names[1])", holds: "→\u{A0}\(word)")
+    }
+    private var withFirst: some View {
+        let word = names[0].split(separator: " ").last.map(String.init) ?? names[0]
+        return title("\(names[0])\u{A0}→ \(names[1])", holds: "\(word)\u{A0}→")
+    }
+    /// - Parameter holds: what has to stand on one line
+    private func title(_ text: String, holds: String) -> some View {
+        AsWideAs {
+            Text(line: holds).lineLimit(1).hidden().accessibilityHidden(true)
+            Text(line: text).lineLimit(4)
+        }
+    }
+}
+
+/// The second view; asked how wide it would like to be it answers with the width of the first, which is not seen.
+private struct AsWideAs: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard proposal.width == nil else { return subviews[1].sizeThatFits(proposal) }
+        let width = subviews[0].sizeThatFits(.unspecified).width.rounded(.up)
+        return CGSize(width: width, height: subviews[1].sizeThatFits(.init(width: width, height: nil)).height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for s in subviews { s.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+    func explicitAlignment(
+        of guide: VerticalAlignment,
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGFloat? {
+        subviews[1].dimensions(in: ProposedViewSize(bounds.size))[explicit: guide].map { bounds.minY + $0 }
     }
 }

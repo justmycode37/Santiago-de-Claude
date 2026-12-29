@@ -30,7 +30,7 @@ final class SearchStoreTests: XCTestCase {
         clock.stop(for: self)
     }
 
-    private func panMap() {
+    private func panMap(by longitude: Double = 0.001) {
         let map = app.map
         var v = MapViewport(center: spot, region: .init(center: spot, latitudinalMeters: 900, longitudinalMeters: 900),
                             bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
@@ -39,7 +39,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertFalse(store.context.publicMap)
         map.gesture(.pan)
         XCTAssertFalse(store.context.publicMap)
-        v.center.longitude += 0.001
+        v.center.longitude += longitude
         v.region.center = v.center
         map.settled(v)
         XCTAssertTrue(store.context.publicMap)
@@ -435,6 +435,24 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
+    /// Pan to a different centre for each case so a cached answer cannot bypass the gate.
+    private func startBarSearch(_ bars: SearchCategory, inView: Bool = false, offset: Int = 0) async -> Gate {
+        let gate = Gate()
+        engine.asked = []
+        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
+            "poi:3",
+            "Bar A",
+            "Bar",
+            lon: 7.449
+        ) { $0.tag = "amenity:bar" }] }
+        panMap(by: 0.008 + Double(offset) * 0.001)
+        store.load(bars, inView: inView)
+        await eventually { self.engine.asked.contains { !$0.tags.isEmpty } || self.store.list?.loading == false }
+        XCTAssertTrue(engine.asked.contains { !$0.tags.isEmpty })
+        XCTAssertEqual(store.list?.loading, true)
+        return gate
+    }
+
     /// A category is looked for, and they go elsewhere meanwhile: its places come into the list, and nothing else moves.
     func testALateListLeavesThemWhereTheyWent() async throws {
         let bars = try XCTUnwrap(SearchCategories.byKey("bars")),
@@ -447,20 +465,13 @@ final class SearchStoreTests: XCTestCase {
                 ("a tap on the map", { self.store.pickOnMap(.saved(.home)) }),
                 ("nowhere", {})
             ]
-            for (what, leave) in ways {
-                let gate = Gate()
-                engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
-                    "poi:3",
-                    "Bar A",
-                    "Bar",
-                    lon: 7.449
-                ) { $0.tag = "amenity:bar" }] }
+            for (offset, way) in ways.enumerated() {
+                let (what, leave) = way
                 store.leaveSearch()
                 app.page = .map
                 app.popToRoot()
                 if inView { _ = showList() }
-                store.load(bars, inView: inView)
-                XCTAssertEqual(store.list?.loading, true)
+                let gate = await startBarSearch(bars, inView: inView, offset: offset)
                 app.detent = .large
                 leave()
                 let (page, path, isTyping, detent, moves) = (
@@ -486,15 +497,9 @@ final class SearchStoreTests: XCTestCase {
 
     /// The place opened from the list of before keeps its pin alone.
     func testALateListLeavesTheOpenCardItsPin() async throws {
-        let gate = Gate(), bars = try XCTUnwrap(SearchCategories.byKey("bars"))
-        engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
-            "poi:3",
-            "Bar A",
-            "Bar",
-            lon: 7.449
-        ) { $0.tag = "amenity:bar" }] }
+        let bars = try XCTUnwrap(SearchCategories.byKey("bars"))
         app.page = .map
-        store.load(bars)
+        let gate = await startBarSearch(bars)
         let other = place("Other", 7.46)
         app.open(.place(other.appPlace))
         store.cardOpened(other)

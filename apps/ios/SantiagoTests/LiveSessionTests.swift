@@ -481,8 +481,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(told, [nil], "left off, and not wanted any more")
     }
 
-    /// The longest of the first railway tunnels, ridden from end to end: the flat map neither looks for it nor moves the sign of the platform.
-    func testOnlyTheWorldIn3DLooksForTunnels() async throws {
+    /// The longest of the first railway tunnels, ridden from end to end: both maps know it, and only the world in 3D moves the sign of the platform.
+    func testBothMapsKnowARidesTunnelsAndOnlyTheWorldMovesItsSign() async throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt") ?? Bundle.main.url(
             forResource: "rail-tunnels",
             withExtension: "txt",
@@ -529,13 +529,12 @@ final class LiveSessionTests: XCTestCase {
             host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count }
         }
         await until("its platform is on the map") { sign() != nil }
-        await turns()
+        await until("the tunnel is found") { tunnels() > 0 }
         XCTAssertEqual(sign(), .stops)
-        XCTAssertEqual(tunnels(), 0)
         host.world = MapHostTests.World("world")
         app.map.setCamera(zoom: 15.2, duration: 0)
-        await until("the tunnel is found") { tunnels() > 0 }
-        XCTAssertEqual(sign(), .pins)
+        await until("the sign makes room") { sign() == .pins }
+        XCTAssertGreaterThan(tunnels(), 0)
         app.map.remove(layer)
     }
 
