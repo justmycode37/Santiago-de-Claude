@@ -64,7 +64,7 @@ A personal question (`Cached…`) that is asked while the release is checked or 
 | footpaths on their way | all that is missing are the two files for few stairs and none: ask again in a moment | `code` 2 | `code` "PathsLater" |
 | footpaths missing | the same, but they are not being loaded now: that failed, or there is no room | `code` 3 | `code` "PathsHeld" |
 
-While it is open the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
+While it is open or asleep the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
 `Task` "paths" with "Held", "Loading" or "There". With "there" a trip is worth asking for again.
 
 The website asks a plan again by itself for up to a minute, then says what is still loading.

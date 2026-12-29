@@ -78,7 +78,7 @@ final class OwnVehicle {
     }
     @ObservationIgnored private let steps = StepWatch()
     /// Where the vehicle they are in stands, or has just stood.
-    var stands: (id: String, seq: Int)? { tracker.ride.flatMap { r in r.isAt.map { (r.id, $0.seq) } } }
+    var stands: (id: String, seq: Int)? { tracker.ride.flatMap { r in r.isSurelyAt.map { (r.id, $0.seq) } } }
     /// Time goes by, also out of sight and where no fix comes: below ground its stop comes near by its times alone, and the steps are to be heard from then on.
     func goOn() {
         guard tracker.ride != nil else { return }

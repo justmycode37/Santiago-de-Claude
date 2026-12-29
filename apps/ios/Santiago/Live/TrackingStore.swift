@@ -512,15 +512,11 @@ final class TrackingStore {
             leftOff = k
         }
     }
-    /// The step of the ride whose vehicle goes with them in it, by its own tracker.
-    private func rides() -> Int? {
-        live.own.isUnderWay ? live.own.id.flatMap { follower?.step(riding: $0) } : nil
-    }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
         // (its time as the trip's clock has it)
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
-        follower?.underWay = rides()
+        follower?.hear(live.own.tracker, now: now)
         if let ask = follower?.note(fix, now: now) { walk(ask) }
     }
 
@@ -528,7 +524,7 @@ final class TrackingStore {
     func tick() {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
-        follower!.underWay = rides()
+        follower!.hear(live.own.tracker, now: now)
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
         let t = EngineClock.instant
@@ -895,7 +891,7 @@ final class TrackingStore {
     }
     /// The trip's lines are others now: looks where they are on them, and tells everybody.
     private func relaid() {
-        follower?.underWay = rides()
+        follower?.hear(live.own.tracker, now: now)
         if let ask = follower?.follow(now: now) { walk(ask) }
         update(isNews: true)
     }
