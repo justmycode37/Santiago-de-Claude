@@ -5,7 +5,7 @@ until switched off; the setting is `lessOutside`), the journey shown first is th
 for little more time, and every journey says how many minutes of it are outside. It changes no route the engine
 finds: it asks for more of them and chooses among them differently.
 
-What it is worth was measured before it was built: [engine/tools/outside/RESULTS.md](../engine/tools/outside/RESULTS.md)
+What it is worth was measured before it was built: engine/tools/outside/RESULTS.md
 (3 000 trips replayed against the measured times of November and December 2026: 29 % less time outside for 1.8
 minutes later, on average).
 

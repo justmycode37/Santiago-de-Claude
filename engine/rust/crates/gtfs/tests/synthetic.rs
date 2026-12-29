@@ -1,7 +1,7 @@
 //! End-to-end synthetic feed test covering stop/station grouping, atlas join, calendars, patterns, frequencies, transfers, repairs, errors.
 
 use kante_core::{time::parse_date, *};
-use kante_gtfs::{import, import_with_report, verify, ImportOptions};
+use kante_gtfs::{import, verify, ImportOptions};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -108,32 +108,8 @@ fn imports_synthetic_feed() {
     });
     write_zip(&dir.join("gtfs.zip"), &feed());
     write_atlas(&dir);
-    let (tt, rep) = import_with_report(&opts(&dir, Some(dir.clone()), 300)).unwrap();
+    let tt = import(&opts(&dir, Some(dir.clone()), 300)).unwrap();
     verify(&tt).unwrap();
-    assert_eq!(
-        (rep.agencies, rep.routes, rep.trip_rows, rep.stop_rows, rep.stop_time_rows, rep.stop_times_resorted),
-        (1, 3, 12, 12, 25, true)
-    );
-    assert_eq!(
-        [
-            rep.trips_unknown_route,
-            rep.trips_unknown_service,
-            rep.trips_without_stop_times,
-            rep.trips_single_stop,
-            rep.stop_times_unknown_trip,
-            rep.stop_times_unknown_stop,
-            rep.routes_unknown_agency,
-            rep.calendar_dates_out_of_range,
-            rep.services_only_in_calendar_dates,
-            rep.transfers_type2_unknown_stop,
-            rep.transfers_type2_not_a_stop,
-            rep.transfers_type2_duplicates,
-            rep.transfers_type2_trip_specific,
-            rep.trip_specific_longer,
-            rep.transfers_type1,
-        ],
-        [1; 15]
-    );
     assert_eq!(
         (tt.feed_version.as_str(), tt.start_date, tt.n_days, tt.agencies.len(), tt.agencies[0].name.as_str()),
         ("v-test", parse_date("20260101").unwrap(), 31, 2, "Test \"Bahn\" AG")
@@ -148,14 +124,13 @@ fn imports_synthetic_feed() {
     );
     assert_eq!(
         (
-            rep.stations_without_stops,
             tt.stations[0].didok,
             tt.stations[3].didok,
             tt.stations[0].gtfs_id.as_str(),
             tt.stations[3].gtfs_id.as_str(),
             tt.stops.len()
         ),
-        (1, 8500001, 0, "P1", "L1", 7)
+        (8500001, 0, "P1", "L1", 7)
     );
     let stop = |id: &str| tt.stops.iter().position(|s| s.gtfs_id == id).unwrap() as u32;
     let st_of = |id: &str| &tt.stops[stop(id) as usize];
@@ -208,14 +183,8 @@ fn imports_synthetic_feed() {
     }
     let p1 = tt.trips[t1 as usize].pattern;
     assert_eq!(
-        (
-            rep.trip_rows_active(&tt, d("20260105")),
-            tt.day_index(d("20260110")).trips.len(),
-            tt.trips[t2 as usize].pattern,
-            t2,
-            tt.patterns[p1 as usize].n_trips
-        ),
-        (8, 2, p1, t1 + 1, 2)
+        (tt.day_index(d("20260110")).trips.len(), tt.trips[t2 as usize].pattern, t2, tt.patterns[p1 as usize].n_trips),
+        (2, p1, t1 + 1, 2)
     );
     assert!(
         tt.trip_line(t1).name == "S1"
@@ -247,18 +216,12 @@ fn imports_synthetic_feed() {
         tt.trip_times(t12).to_vec(),
         [hm(9, 0), hm(9, 0), hm(9, 10), hm(9, 10), hm(9, 20), hm(9, 20), hm(9, 20), hm(9, 20)]
     );
-    assert_eq!(
-        (tt.pattern_flags(tt.trips[t12 as usize].pattern)[0], rep.times_interpolated, rep.times_clamped),
-        (FLAG_PICKUP_ON_REQUEST, 2, 1)
-    );
+    assert_eq!(tt.pattern_flags(tt.trips[t12 as usize].pattern)[0], FLAG_PICKUP_ON_REQUEST);
     assert!((0..tt.trips.len() as u32).all(|t| tt.trip_gtfs_id(t) != "t6"));
     let freq: Vec<u32> =
         (0..tt.trips.len() as u32).filter(|&t| tt.trips[t as usize].flags & TRIP_FREQUENCY != 0).collect();
     let want: Vec<i32> = (0..13).map(|k| hm(8, 0) + k * 300).chain([hm(10, 0), hm(10, 15), hm(10, 30)]).collect();
-    assert_eq!(
-        (freq.len(), rep.frequency_templates, rep.frequency_trips_materialised, rep.frequency_unknown_trip),
-        (16, 1, 16, 1)
-    );
+    assert_eq!(freq.len(), 16);
     assert!(freq.iter().map(|&t| tt.dep(t, 0)).eq(want) && freq.iter().all(|&t| tt.arr(t, 1) - tt.dep(t, 0) == 240));
     assert!(freq
         .windows(2)
@@ -278,14 +241,8 @@ fn imports_synthetic_feed() {
         ([0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION], 0, 0, TRIP_FREQUENCY)
     );
     assert_eq!(
-        (
-            tt.continuations.len(),
-            tt.continuations[0].from,
-            tt.continuations[0].to,
-            tt.continuations_from(t1).len(),
-            rep.continuations_unknown_trip
-        ),
-        (1, t1, t7, 1, 2)
+        (tt.continuations.len(), tt.continuations[0].from, tt.continuations[0].to, tt.continuations_from(t1).len(),),
+        (1, t1, t7, 1)
     );
     assert!(
         tt.service_active(tt.continuations[0].service, d("20260105"))

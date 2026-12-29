@@ -1,11 +1,11 @@
 //! The data an answer is made from (`App`), place/quay builders, and cached stop-reach searches.
 
-use crate::places::Places;
 use crate::{pb, wire};
 use kante_core::geo::{grid::FrozenGrid, BBox, CellGrid, LatLon};
 use kante_core::{time::Secs, *};
 use kante_link::ends::{self, End};
 use kante_raptor::Router;
+use kante_search::SearchIndex;
 use kante_walk::{WalkCost, WalkRouter};
 use parking_lot::{Mutex, RwLock};
 use rustc_hash::FxHashMap;
@@ -37,27 +37,17 @@ impl PointGrid {
 pub struct LiveState {
     pub view: Option<Arc<dyn LiveView>>,
     pub meta: pb::RealtimeMeta,
-    /// When each feed's data is from (`FeedState::as_of`).
     pub siri_at: Option<i64>,
     pub gtfs_at: Option<i64>,
 }
 
 pub struct StopLinks {
     pub links: kante_core::flat::Arr<FlatStopLink>,
-    pub side_strings: kante_core::flat::Strs,
 }
 impl StopLinks {
     #[inline]
     pub fn get(&self, s: StopIdx) -> Option<&FlatStopLink> {
         self.links.get(s as usize).filter(|l| l.matched != LinkMatch::None)
-    }
-    #[inline]
-    pub fn side_street(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_street as usize).unwrap_or("")
-    }
-    #[inline]
-    pub fn side_place(&self, l: &FlatStopLink) -> &str {
-        self.side_strings.get(l.side_place as usize).unwrap_or("")
     }
 }
 
@@ -65,29 +55,23 @@ pub struct App {
     pub tt: Arc<Timetable>,
     pub router: Router,
     pub walk: Option<WalkRouter>,
-    /// `None`: all of the data is loaded. Else see `Ground`: an answer made while it is `short` is not to be used.
-    pub ground: Option<Arc<Ground>>,
     pub links: Option<StopLinks>,
     pub fp_normal: Footpaths,
     pub fp_step_free: Footpaths,
     pub fp_few: Footpaths,
-    pub search: Option<Box<dyn Places>>,
+    pub search: Option<SearchIndex>,
     pub stop_grid: PointGrid,
     ids: Ids,
     pub station_norm: Vec<String>,
     pub live: RwLock<LiveState>,
-    pub profiles: RwLock<crate::profiles::Profiles>,
     pub occupancy: RwLock<Arc<crate::occupancy::Forecast>>,
     pub walk_bbox: BBox,
     pub walks_abroad: bool,
-    pub doors: Option<kante_link::doors::DoorIndex>,
     pub shapes: Option<kante_shapes::Shapes>,
-    pub stations: Option<crate::stations::Stations>,
     pub reaches: Mutex<ReachCache>,
     pub last_time: std::sync::OnceLock<Secs>,
 }
 
-/// The timetable's stations and stops in the order of their ids, to find them by it without a second copy of all the ids.
 struct Ids {
     stations: Vec<StationIdx>,
     stops: Vec<StopIdx>,
@@ -122,7 +106,6 @@ pub struct Endpoint {
 pub struct Reach {
     pub stops: Vec<(StopIdx, Secs)>,
     pub end: End,
-    pub via: FxHashMap<StopIdx, &'static str>,
 }
 
 #[derive(PartialEq, Clone)]
@@ -136,167 +119,49 @@ struct ReachKey {
 }
 
 fn reach_key(ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> ReachKey {
-    ReachKey {
-        pos: ep.pos,
-        station: ep.station,
-        name: ep.place.name.clone(),
-        profile: WalkProfile { at: None, ..*profile },
-        max_s,
-        to_here,
-    }
+    ReachKey { pos: ep.pos, station: ep.station, name: ep.place.name.clone(), profile: *profile, max_s, to_here }
 }
 
 const REACHES_KEPT: usize = 128;
-const WARM_PER_KEY: usize = 4;
 
 #[derive(Default)]
 pub struct ReachCache {
-    kept: VecDeque<(ReachKey, Arc<[u32]>, Arc<Reach>)>,
-    deps: VecDeque<(ReachKey, Arc<[u32]>)>,
-    warm: Vec<Warm>,
-}
-struct Warm {
-    key: ReachKey,
-    closed: Arc<[u32]>,
-    deps: Arc<[u32]>,
-    reach: Arc<Reach>,
-}
-
-fn alike(a: &[u32], b: &[u32], deps: &[u32]) -> bool {
-    deps.iter().all(|h| a.binary_search(h).is_ok() == b.binary_search(h).is_ok())
-}
-fn push_lru<T>(q: &mut VecDeque<T>, v: T) {
-    if q.len() >= REACHES_KEPT {
-        q.pop_front();
-    }
-    q.push_back(v);
-}
-
-/// Where the ways, the doors and the ways' hours of one network are in another.
-pub struct Moved<'a> {
-    pub edge: &'a dyn Fn(u32) -> Option<u32>,
-    pub door: &'a dyn Fn(u32) -> Option<u32>,
-    pub hours: &'a dyn Fn(u32) -> Option<u32>,
+    kept: VecDeque<(ReachKey, Arc<Reach>)>,
+    warm: Vec<(ReachKey, Arc<Reach>)>,
 }
 
 impl ReachCache {
-    /// Another network, in which all that these reaches passed is the same: those stay that end on ways it has.
-    pub fn move_to(&mut self, to: &Moved) {
-        let all = |h: &[u32]| h.iter().map(|&h| (to.hours)(h)).collect::<Option<Arc<[u32]>>>();
-        self.deps.retain_mut(|(_, d)| all(d).map(|new| *d = new).is_some());
-        let deps = &self.deps;
-        self.kept.retain_mut(|(key, closed, r)| {
-            let mut new = Reach { stops: r.stops.clone(), end: r.end.clone(), via: r.via.clone() };
-            let here = new.end.joins.iter_mut().all(|j| {
-                let (edge, door) = ((to.edge)(j.snap.edge), j.door.map(to.door));
-                j.snap.edge = edge.unwrap_or_default();
-                j.door = door.flatten();
-                edge.is_some() && door != Some(None)
-            });
-            (*closed, *r) = (closed.iter().filter_map(|&h| (to.hours)(h)).collect(), Arc::new(new));
-            here && deps.iter().any(|(k, _)| k == key)
-        });
-        self.warm.clear();
-    }
-    fn get(&mut self, key: &ReachKey, closed: &[u32], deps: Option<&[u32]>) -> Option<Arc<Reach>> {
-        if let Some(i) = self
-            .kept
-            .iter()
-            .rposition(|(k, c, _)| k == key && (**c == *closed || deps.is_some_and(|d| alike(c, closed, d))))
-        {
-            let hit = self.kept.remove(i)?;
-            let r = hit.2.clone();
-            self.kept.push_back(hit);
-            return Some(r);
+    fn get(&mut self, key: &ReachKey, warm: bool) -> Option<Arc<Reach>> {
+        if let Some((_, r)) = self.warm.iter().find(|(k, _)| k == key) {
+            return Some(r.clone());
         }
-        self.warm.iter().find(|w| w.key == *key && alike(&w.closed, closed, &w.deps)).map(|w| w.reach.clone())
+        if warm {
+            return None;
+        }
+        let i = self.kept.iter().rposition(|(k, _)| k == key)?;
+        let hit = self.kept.remove(i)?;
+        let r = hit.1.clone();
+        self.kept.push_back(hit);
+        Some(r)
     }
-    fn warm_for(&self, key: &ReachKey, closed: &[u32]) -> bool {
-        self.warm.iter().any(|w| w.key == *key && alike(&w.closed, closed, &w.deps))
-    }
-    pub fn warm_size(&self) -> (usize, usize) {
-        use std::mem::size_of;
-        let bytes = self.warm.iter().map(|w| {
-            let r = &w.reach;
-            size_of::<Reach>()
-                + (w.closed.len() + w.deps.len()) * 4
-                + r.stops.capacity() * size_of::<(StopIdx, Secs)>()
-                + r.end.joins.capacity() * size_of::<ends::Join>()
-                + r.via.capacity() * (size_of::<(StopIdx, &str)>() + 1)
-        });
-        (self.warm.len(), bytes.sum())
-    }
-    fn put_warm(&mut self, key: ReachKey, closed: Arc<[u32]>, deps: Arc<[u32]>, reach: Arc<Reach>) {
-        if self.warm.iter().filter(|w| w.key == key).count() >= WARM_PER_KEY {
-            if let Some(i) = self.warm.iter().position(|w| w.key == key) {
-                self.warm.remove(i);
+    fn store(&mut self, key: ReachKey, r: Arc<Reach>, warm: bool) {
+        if warm {
+            if !self.warm.iter().any(|(k, _)| *k == key) {
+                self.warm.push((key, r));
             }
+            return;
         }
-        self.warm.push(Warm { key, closed, deps, reach });
-    }
-    fn deps(&self, key: &ReachKey) -> Option<Arc<[u32]>> {
-        self.warm
-            .iter()
-            .find(|w| w.key == *key)
-            .map(|w| &w.deps)
-            .or_else(|| self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d))
-            .cloned()
-    }
-    fn put_deps(&mut self, key: ReachKey, deps: Arc<[u32]>) {
-        match self.deps.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, d)) => *d = deps,
-            None => push_lru(&mut self.deps, (key, deps)),
-        }
-    }
-    fn put(&mut self, key: ReachKey, closed: Arc<[u32]>, r: Arc<Reach>) {
-        if let Some(i) = self.kept.iter().position(|(k, c, _)| *k == key && *c == closed) {
+        if let Some(i) = self.kept.iter().position(|(k, _)| *k == key) {
             self.kept.remove(i);
         }
-        push_lru(&mut self.kept, (key, closed, r));
-    }
-    fn lookup(&mut self, key: &ReachKey, closed: &[u32], warm: bool) -> (Option<Arc<Reach>>, Option<Arc<[u32]>>) {
-        let d = self.deps(key);
-        let hit = if warm {
-            self.warm_for(key, closed).then(|| self.get(key, closed, None).unwrap())
-        } else {
-            self.get(key, closed, None).or_else(|| d.as_deref().and_then(|d| self.get(key, closed, Some(d))))
-        };
-        (hit, d)
-    }
-    fn store(
-        &mut self,
-        key: ReachKey,
-        closed: Arc<[u32]>,
-        deps: Arc<[u32]>,
-        r: Arc<Reach>,
-        put_deps: bool,
-        warm: bool,
-    ) {
-        if warm {
-            self.put_warm(key, closed, deps, r);
-        } else {
-            if put_deps {
-                self.put_deps(key.clone(), deps);
-            }
-            self.put(key, closed, r);
+        if self.kept.len() >= REACHES_KEPT {
+            self.kept.pop_front();
         }
+        self.kept.push_back((key, r));
     }
 }
 
 pub const ACCESS_BUFFER_S: Secs = 30;
-const AHEAD_M: f32 = 1500.0;
-const SIDE_WORDS: [&str; 8] =
-    ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
-const SIDE_COMPASS: [pb::Compass; 8] = [
-    pb::Compass::N,
-    pb::Compass::Ne,
-    pb::Compass::E,
-    pb::Compass::Se,
-    pb::Compass::S,
-    pb::Compass::Sw,
-    pb::Compass::W,
-    pb::Compass::Nw,
-];
 const MODE_ORDER: [Mode; 11] = [
     Mode::Rail,
     Mode::Metro,
@@ -320,18 +185,15 @@ pub fn level_f(l: Level2) -> Option<f32> {
 fn in_area(lat: f64, lon: f64) -> bool {
     (40.0..=52.0).contains(&lat) && (0.0..=20.0).contains(&lon)
 }
+
 impl App {
-    /// Stations and rides alone: no walking network, places or live data yet.
     pub fn new(tt: Arc<Timetable>, router: Router, with_sloids: bool) -> App {
         App {
             router,
             walk: None,
-            ground: None,
             links: None,
             search: None,
-            doors: None,
             shapes: None,
-            stations: None,
             fp_normal: Footpaths::default(),
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
@@ -339,7 +201,6 @@ impl App {
             ids: Ids::new(&tt, with_sloids),
             station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
             live: RwLock::new(LiveState { view: None, meta: Default::default(), siri_at: None, gtfs_at: None }),
-            profiles: Default::default(),
             occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             walks_abroad: false,
@@ -349,7 +210,6 @@ impl App {
         }
     }
 
-    /// For tests: a timetable alone.
     pub fn bare(tt: Timetable) -> App {
         let tt = Arc::new(tt);
         Self::new(tt.clone(), Router::new(tt), false)
@@ -391,35 +251,17 @@ impl App {
         self.live.read().view.clone()
     }
     pub fn footpaths_for(&self, p: &WalkProfile) -> &Footpaths {
-        let (paths, name) = match p.stairs {
-            StairsPref::Never => (&self.fp_step_free, "step-free"),
-            StairsPref::Ok if p.escalators && !p.wheelchair => return &self.fp_normal,
-            _ => (&self.fp_few, "few"),
-        };
-        let Some(ground) = self.ground.as_ref().filter(|_| paths.off.is_empty()) else { return paths };
-        ground.want(format!("footpaths/{name}"));
-        &self.fp_normal
+        match p.stairs {
+            StairsPref::Never => &self.fp_step_free,
+            StairsPref::Ok if p.escalators && !p.wheelchair => &self.fp_normal,
+            _ => &self.fp_few,
+        }
     }
     pub fn link(&self, s: StopIdx) -> Option<&FlatStopLink> {
         self.links.as_ref().and_then(|l| l.get(s))
     }
-    /// Where a boarding point joins the walking network.
     pub fn snap(&self, s: StopIdx) -> Option<Snap> {
-        let snap = self.link(s)?.snap();
-        if let Some(ground) = self.ground.as_ref().filter(|_| snap.edge == u32::MAX) {
-            ground.covers(&BBox { min: snap.pos, max: snap.pos });
-            return None;
-        }
-        Some(snap)
-    }
-    pub fn short(&self) -> bool {
-        self.ground.as_ref().is_some_and(|g| g.short())
-    }
-    /// Has a part of the map that is about to be needed loaded at once, not piece by piece.
-    pub fn ahead(&self, area: BBox) {
-        if let Some(g) = &self.ground {
-            g.covers(&area);
-        }
+        Some(self.link(s)?.snap())
     }
     pub fn station_end(&self, st: StationIdx) -> Endpoint {
         Endpoint { place: self.station_place(st), pos: self.tt.stations[st as usize].pos, station: Some(st) }
@@ -467,32 +309,6 @@ impl App {
             _ if !stop.label.is_empty() => pb::QuayNoun::Bay,
             _ => pb::QuayNoun::Edge,
         };
-        let link = self.link(s);
-        let side = link.and_then(|l| {
-            let links = self.links.as_ref()?;
-            if l.side_side > 7 || l.side_ref_kind > 2 || (noun == pb::QuayNoun::Track && !stop.label.is_empty()) {
-                return None;
-            }
-            let (of, generic) = match l.side_ref_kind {
-                0 => (pb::SideOf::Road, "the road"),
-                1 => (pb::SideOf::TramTrack, "the tram tracks"),
-                _ => (pb::SideOf::RailTrack, "the tracks"),
-            };
-            let (word, street, place) = (SIDE_WORDS[l.side_side as usize], links.side_street(l), links.side_place(l));
-            let text = if !street.is_empty() {
-                format!("{word} side of {street}")
-            } else if !place.is_empty() {
-                format!("on {place}, {word} side of {generic}")
-            } else {
-                format!("{word} side of {generic}")
-            };
-            Some(pb::QuaySide {
-                street: if street.is_empty() { place } else { street }.to_string(),
-                side: SIDE_COMPASS[l.side_side as usize] as i32,
-                of: of as i32,
-                text,
-            })
-        });
         let precision = match stop.precision {
             Precision::Edge => pb::QuayPrecision::Edge,
             Precision::EdgeAtStation => pb::QuayPrecision::EdgeAtStation,
@@ -515,8 +331,8 @@ impl App {
             noun: noun as i32,
             pos: Some(wire::ll_of(stop.pos)),
             precision: precision as i32,
-            level: link.and_then(|l| level_f(l.level)),
-            side,
+            level: self.link(s).and_then(|l| level_f(l.level)),
+            side: None,
             access: access as i32,
             modes: modes_pb(stop.modes),
         }
@@ -528,11 +344,7 @@ impl App {
                 return Ok(self.station_end(self.station_by_id(st).ok_or_else(|| format!("unknown station {id}"))?));
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
-                if let Some(hit) = self
-                    .search
-                    .as_ref()
-                    .and_then(|s| s.resolve(id, r.lat.zip(r.lon).map(|(a, b)| LatLon::from_deg(a, b))))
-                {
+                if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id)) {
                     let pos = match (r.lat, r.lon) {
                         (Some(lat), Some(lon)) if in_area(lat, lon) => LatLon::from_deg(lat, lon),
                         _ => hit.pos,
@@ -556,14 +368,12 @@ impl App {
             .filter(|n| !n.is_empty())
             .or_else(|| rev.as_ref().map(|h| h.name.clone()))
             .unwrap_or_else(|| "Pinned location".into());
-        let tag = rev.as_ref().map(|h| h.tag.clone()).filter(|t| !t.is_empty());
         let place = pb::Place {
             id: format!("coord:{lat:.6},{lon:.6}"),
             kind: pb::PlaceKind::Coord as i32,
             name,
             detail: rev.map(|h| h.detail).filter(|d| !d.is_empty()),
             pos: Some(wire::ll(lat, lon)),
-            tag,
             ..Default::default()
         };
         Ok((Endpoint { place, pos, station: None }, dist))
@@ -592,15 +402,15 @@ impl App {
             dist_m,
             icon: Some(hit.icon.clone()),
             category: opt(&hit.category),
-            info: hit.info.as_deref().cloned().map(Into::into),
-            prominence: hit.prominence.map(u32::from),
-            tag: opt(&hit.tag),
+            info: None,
+            prominence: None,
+            tag: None,
         }
     }
 
-    pub fn place_end(&self, pos: LatLon, profile: &WalkProfile, name: Option<&str>) -> End {
+    pub fn place_end(&self, pos: LatLon, profile: &WalkProfile) -> End {
         match self.walk.as_ref() {
-            Some(walk) => End::place_at(walk, self.doors.as_ref(), pos, profile, name),
+            Some(walk) => End::place(walk, pos, profile),
             None => End::exact(pos, None),
         }
     }
@@ -613,32 +423,13 @@ impl App {
         to_here: bool,
         warm: bool,
     ) -> (Arc<Reach>, usize) {
-        let (key, closed) = (
-            reach_key(ep, profile, max_s, to_here),
-            self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at)),
-        );
-        let (hit, deps) = self.reaches.lock().lookup(&key, &closed, warm);
-        if let Some(r) = hit {
+        let key = reach_key(ep, profile, max_s, to_here);
+        if let Some(r) = self.reaches.lock().get(&key, warm) {
             return (r, 0);
         }
-        let deps = deps.filter(|_| self.ground.is_none()); // (of a part of the map there may be more by now)
-        let (had, (search, best, near, end)) = (deps.is_some(), self.reach_ends(ep, profile, max_s, to_here));
-        let (r, found) = match deps {
-            Some(d) => {
-                (Arc::new(Reach { end: end.clone(), ..self.reach_now_from(ep, &search, best, &near, &end, max_s) }), d)
-            }
-            None => {
-                let (r, found) = rayon::join(
-                    || self.reach_now_from(ep, &search, best, &near, &end, max_s),
-                    || self.reach_hours_from(&search, &near, &end, max_s),
-                );
-                (Arc::new(Reach { end, ..r }), found.into())
-            }
-        };
-        // (one that passed what is not loaded yet is no good)
-        if !self.short() {
-            self.reaches.lock().store(key, closed, found, r.clone(), !had, warm);
-        }
+        let (search, best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+        let r = Arc::new(Reach { end: end.clone(), ..self.reach_now_from(ep, &search, best, &near, &end, max_s) });
+        self.reaches.lock().store(key, r.clone(), warm);
         (r, 1)
     }
 
@@ -660,12 +451,10 @@ impl App {
             return (r.clone(), r, n);
         }
         let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
-        let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
-        let ((hit_n, d_near), (hit_f, d_far)) = {
+        let (hit_n, hit_f) = {
             let mut c = self.reaches.lock();
-            (c.lookup(&k_near, &closed, warm), c.lookup(&k_far, &closed, warm))
+            (c.get(&k_near, warm), c.get(&k_far, warm))
         };
-        let (d_near, d_far) = if self.ground.is_some() { (None, None) } else { (d_near, d_far) };
         match (hit_n, hit_f) {
             (Some(rn), Some(rf)) => (rn, rf, 0),
             (Some(rn), None) => {
@@ -678,24 +467,11 @@ impl App {
             }
             (None, None) => {
                 let (search, best, near_far, end) = self.reach_ends(ep, profile, far, to_here);
-                let ((rn, rf), found) = rayon::join(
-                    || self.reach_now_pair(ep, &search, best, &near_far, &end, reach, far),
-                    || {
-                        (d_near.is_none() || d_far.is_none())
-                            .then(|| self.reach_hours_from(&search, &near_far, &end, far))
-                    },
-                );
-                let found: Option<Arc<[u32]>> = found.map(Into::into);
-                let (deps_n, deps_f) = (
-                    d_near.or_else(|| found.clone()).unwrap_or_else(|| Arc::from([])),
-                    d_far.or(found).unwrap_or_else(|| Arc::from([])),
-                );
+                let (rn, rf) = self.reach_now_pair(ep, &search, best, &near_far, &end, reach, far);
                 let (rn, rf) = (Arc::new(Reach { end: end.clone(), ..rn }), Arc::new(Reach { end, ..rf }));
-                if !self.short() {
-                    let mut c = self.reaches.lock();
-                    c.store(k_near, closed.clone(), deps_n, rn.clone(), true, warm);
-                    c.store(k_far, closed, deps_f, rf.clone(), true, warm);
-                }
+                let mut c = self.reaches.lock();
+                c.store(k_near, rn.clone(), warm);
+                c.store(k_far, rf.clone(), warm);
                 (rn, rf, 2)
             }
         }
@@ -738,22 +514,12 @@ impl App {
                 near.push(s);
             }
         });
-        self.ahead(BBox::around(ep.pos, radius.min(AHEAD_M)));
         let end = match (ep.station, self.walk.as_ref()) {
-            (Some(_), Some(walk)) => End::station(walk, self.doors.as_ref(), ep.pos, &search),
-            (None, Some(walk)) => {
-                End::place_at(walk, self.doors.as_ref(), ep.pos, &search, Some(ep.place.name.as_str()))
-            }
+            (Some(_), Some(walk)) => End::station(walk, ep.pos, &search),
+            (None, Some(walk)) => End::place(walk, ep.pos, &search),
             _ => End::exact(ep.pos, None),
         };
         (search, best, near, end)
-    }
-
-    fn reach_hours_from(&self, profile: &WalkProfile, near: &[StopIdx], end: &End, max_s: Secs) -> Vec<u32> {
-        let Some(walk) = self.walk.as_ref() else { return Vec::new() };
-        let froms: Vec<_> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
-        let targets: Vec<_> = near.iter().filter_map(|&s| self.snap(s)).collect();
-        walk.hours_within(&froms, &targets, profile, max_s as f32)
     }
 
     fn reach_now_from(
@@ -819,43 +585,41 @@ impl App {
             }
             si += is_short as usize;
         }
-        let mut doubts: Vec<u8> = end.joins.iter().map(|j| j.doubt).collect();
-        doubts.sort_unstable();
-        doubts.dedup();
-        let index0: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == doubts[0]).collect();
-        let src0: Vec<_> =
-            index0.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
-        let raw0_far = walk.many_to_many_raw(&src0, &targets_far, profile, far as f32);
-        let raw0_short: Vec<_> = short_in_far.iter().map(|&k| raw0_far[k]).collect();
+        let src: Vec<_> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
+        let raw_far = walk.many_to_many_raw(&src, &targets_far, profile, far as f32);
+        let raw_short: Vec<_> = short_in_far.iter().map(|&k| raw_far[k]).collect();
+        let pick = |targets: &[Snap],
+                    raw: &[Option<(usize, WalkCost, f32)>],
+                    limit_s: f32|
+         -> Vec<Option<(WalkCost, usize)>> {
+            let speed = profile.speed_mps.max(0.05);
+            let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
+            let mut out: Vec<_> = raw
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let (k, c, _) = (*r)?;
+                    let c = WalkCost { var_m: c.var_m + targets[i].dist_m, fix_s: c.fix_s };
+                    within(c).then_some((c, k))
+                })
+                .collect();
+            let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
+            if !left.is_empty() {
+                let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
+                for (j, r) in walk.quickest_many(&src, &sub, profile, limit_s).into_iter().enumerate() {
+                    if let Some((k, c)) = r {
+                        let c = WalkCost { var_m: c.var_m + sub[j].dist_m, fix_s: c.fix_s };
+                        if within(c) {
+                            out[left[j]] = Some((c, k));
+                        }
+                    }
+                }
+            }
+            out
+        };
         let (costs_short, costs_far) = rayon::join(
-            || {
-                finish_reach_from_raw0(
-                    walk,
-                    end,
-                    &doubts,
-                    &index0,
-                    &src0,
-                    &targets_short,
-                    &raw0_short,
-                    profile,
-                    reach as f32,
-                    (reach - ACCESS_BUFFER_S).max(0) as f32,
-                )
-            },
-            || {
-                finish_reach_from_raw0(
-                    walk,
-                    end,
-                    &doubts,
-                    &index0,
-                    &src0,
-                    &targets_far,
-                    &raw0_far,
-                    profile,
-                    far as f32,
-                    (far - ACCESS_BUFFER_S).max(0) as f32,
-                )
-            },
+            || pick(&targets_short, &raw_short, (reach - ACCESS_BUFFER_S).max(0) as f32),
+            || pick(&targets_far, &raw_far, (far - ACCESS_BUFFER_S).max(0) as f32),
         );
         (
             self.finish_reach(ep, profile, best.clone(), &near_short, end, &idx_short, costs_short, reach),
@@ -876,14 +640,12 @@ impl App {
         max_s: Secs,
     ) -> Reach {
         let (speed, mut routed) = (profile.speed_mps, vec![false; near.len()]);
-        let mut via: FxHashMap<StopIdx, &'static str> = best.keys().map(|&s| (s, "station")).collect();
         for (k, c) in costs.into_iter().enumerate() {
-            if let Some((c, j)) = c {
+            if let Some((c, _)) = c {
                 let (i, secs) = (idx[k], walk_secs(c.var_m, c.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S);
                 routed[i] = true;
                 if secs <= max_s {
                     best.insert(near[i], secs);
-                    via.insert(near[i], if end.joins[j].door.is_some() { "door" } else { "point" });
                 }
             }
         }
@@ -896,106 +658,12 @@ impl App {
             let secs = (d * 1.35 / speed).ceil() as Secs + ACCESS_BUFFER_S;
             if secs <= max_s {
                 best.insert(s, secs);
-                via.insert(s, "line");
             }
         }
         let mut stops: Vec<_> = best.into_iter().collect();
         stops.sort_unstable();
-        Reach { stops, end: End::default(), via }
+        Reach { stops, end: End::default() }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn finish_reach_from_raw0(
-    walk: &WalkRouter,
-    end: &End,
-    doubts: &[u8],
-    index0: &[usize],
-    src0: &[(Snap, f32, f32)],
-    targets: &[Snap],
-    raw0: &[Option<(usize, WalkCost, f32)>],
-    profile: &WalkProfile,
-    max_s: f32,
-    limit_s: f32,
-) -> Vec<Option<(WalkCost, usize)>> {
-    use rayon::prelude::*;
-    const PREFER_AT_MOST: usize = 8;
-    let speed = profile.speed_mps.max(0.05);
-    let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
-    let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
-    let (mut out, mut won_by) = (vec![None; targets.len()], vec![None; targets.len()]);
-    for (i, r) in raw0.iter().enumerate() {
-        if let Some((k, c, _)) = *r {
-            won_by[i] = Some(k);
-            let c = with_target(c, &targets[i]);
-            if within(c) {
-                out[i] = Some((c, index0[k]));
-            }
-        }
-    }
-    let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
-    if !left.is_empty() {
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        let quick: Vec<_> = walk
-            .quickest_many(src0, &sub, profile, limit_s)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(j, r)| {
-                let (k, c) = r?;
-                let c = with_target(c, &sub[j]);
-                within(c).then_some((left[j], c, k))
-            })
-            .collect();
-        let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
-        let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
-        if !pref.is_empty() && src0.len() > 1 {
-            let mut ks: Vec<usize> = (0..src0.len()).collect();
-            ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y)));
-            ks.truncate(PREFER_AT_MOST);
-            ks.sort_unstable();
-            let runs: Vec<_> = ks
-                .par_iter()
-                .map(|&k| {
-                    let idxs: Vec<usize> =
-                        pref.iter().enumerate().filter(|&(_, &i)| won_by[i] != Some(k)).map(|(j, _)| j).collect();
-                    let sub_k: Vec<Snap> = idxs.iter().map(|&j| targets[pref[j]]).collect();
-                    let run = if idxs.is_empty() {
-                        Vec::new()
-                    } else {
-                        walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_k, profile, max_s)
-                    };
-                    (idxs, run)
-                })
-                .collect();
-            for (k, (idxs, run)) in ks.into_iter().zip(runs) {
-                for (j, r) in idxs.into_iter().zip(run) {
-                    if let Some((_, c, gen)) = r {
-                        let c = with_target(c, &targets[pref[j]]);
-                        if within(c) && best[j].is_none_or(|b| gen < b.0) {
-                            best[j] = Some((gen, c, k));
-                        }
-                    }
-                }
-            }
-        }
-        for (i, c, k) in quick {
-            let (c, k) = pref.iter().position(|&p| p == i).and_then(|j| best[j]).map(|b| (b.1, b.2)).unwrap_or((c, k));
-            out[i] = Some((c, index0[k]));
-        }
-    }
-    for &lv in &doubts[1..] {
-        let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
-        if left.is_empty() {
-            break;
-        }
-        let lv_index: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == lv).collect();
-        let lv_end = End { joins: lv_index.iter().map(|&k| end.joins[k]).collect(), ..end.clone() };
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        for (j, r) in ends::reach_costs(walk, &lv_end, &sub, profile, max_s, limit_s).into_iter().enumerate() {
-            out[left[j]] = r.map(|(c, k)| (c, lv_index[k]));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1013,9 +681,8 @@ mod tests {
         }
     }
     fn reach(n: u32) -> Arc<Reach> {
-        Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
+        Arc::new(Reach { stops: vec![(n, 60)], end: End::default() })
     }
-    const NONE: &[u32] = &[];
 
     #[test]
     fn address_coordinate_clamped_to_area() {
@@ -1028,7 +695,7 @@ mod tests {
         let ix = kante_search::build_from_raw(&tt, &raw);
         let id = ix.reverse(house).expect("the house").id;
         let mut app = App::bare(tt);
-        app.search = Some(Box::new(ix));
+        app.search = Some(ix);
         let at = |lat: f64, lon: f64| {
             app.resolve(&wire::PlaceRef { id: Some(id.clone()), lat: Some(lat), lon: Some(lon), ..Default::default() })
                 .unwrap()
@@ -1050,46 +717,16 @@ mod tests {
     }
 
     #[test]
-    fn reach_cache_eviction_deps_and_warm() {
+    fn reach_cache_eviction_and_warm() {
         let (mut c, r) = (ReachCache::default(), reach(1));
-        c.put(key(1), NONE.into(), r.clone());
-        assert!(Arc::ptr_eq(&c.get(&key(1), NONE, None).unwrap(), &r));
-        assert!(c.get(&key(2), NONE, None).is_none() && c.get(&key(1), &[7], None).is_none());
-
-        let mut c = ReachCache::default();
-        c.put(key(1), Arc::from([3, 7]), r.clone());
-        assert!(Arc::ptr_eq(&c.get(&key(1), &[7], Some(&[7, 8])).unwrap(), &r));
-        for (k, cl, d) in [(1, &[7, 9][..], &[7, 9][..]), (1, NONE, &[7]), (2, &[3, 7], &[])] {
-            assert!(c.get(&key(k), cl, Some(d)).is_none());
+        c.store(key(1), r.clone(), false);
+        assert!(Arc::ptr_eq(&c.get(&key(1), false).unwrap(), &r));
+        assert!(c.get(&key(2), false).is_none());
+        c.store(key(10), r.clone(), true);
+        for n in 0..REACHES_KEPT as i32 + 1 {
+            c.store(key(100 + n), reach(n as u32), false);
         }
-        c.put_deps(key(1), Arc::from([7, 8]));
-        assert_eq!((c.deps(&key(1)).as_deref(), c.deps(&key(2))), (Some(&[7, 8][..]), None));
-
-        let mut c = ReachCache::default();
-        c.put_warm(key(1), Arc::from([3]), Arc::from([3, 4]), r.clone());
-        assert!(Arc::ptr_eq(&c.get(&key(1), &[3, 9], None).unwrap(), &r));
-        assert!(c.warm_for(&key(1), &[3]) && !c.warm_for(&key(1), &[3, 4]) && !c.warm_for(&key(2), &[3]));
-        assert_eq!((c.deps(&key(1)).as_deref(), c.get(&key(1), &[4], None).is_none()), (Some(&[3, 4][..]), true));
-        for n in 10..10 + REACHES_KEPT as i32 + 1 {
-            c.put(key(n), NONE.into(), reach(0));
-        }
-        assert!(Arc::ptr_eq(&c.get(&key(1), &[3], None).unwrap(), &r));
-        for n in 0..WARM_PER_KEY as u32 {
-            c.put_warm(key(1), Arc::from([100 + n]), Arc::from([3, 4, 100 + n]), reach(n));
-        }
-        assert!(c.warm.len() == WARM_PER_KEY && !c.warm_for(&key(1), &[3]));
-
-        let mut c = ReachCache::default();
-        for n in 0..REACHES_KEPT as i32 {
-            c.put(key(n), NONE.into(), reach(n as u32));
-        }
-        assert!(c.get(&key(0), NONE, None).is_some());
-        c.put(key(-1), NONE.into(), reach(0));
-        assert!(
-            c.kept.len() == REACHES_KEPT
-                && c.get(&key(0), NONE, None).is_some()
-                && c.get(&key(1), NONE, None).is_none()
-                && c.get(&key(-1), NONE, None).is_some()
-        );
+        assert!(Arc::ptr_eq(&c.get(&key(10), false).unwrap(), &r));
+        assert!(c.get(&key(100), false).is_none() && c.get(&key(101), false).is_some());
     }
 }

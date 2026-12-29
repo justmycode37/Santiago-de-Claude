@@ -5,28 +5,8 @@ Share makes the link on the device. It needs no upload, account or stored trip. 
 
 `https://samuelserver.tail41f314.ts.net:10000/j/Jsru3aQDnx5`
 
-## Who sees what
-
-- A chat service fetching a preview, or a browser opening the link, sends the path to the [engine](../shared/server.json).
-  The [preview handler](../engine/rust/crates/server/src/preview.rs) matches the rides against the current timetable.
-  It returns Open Graph tags with station names, scheduled times in Swiss local time and lines. If a ride is missing,
-  it leaves out the times. If a station is unknown, it still offers a link to Santiago.
-- The picture in the preview is `/j/<key>.png`, 1200 × 630, drawn by [`card.rs`](../engine/rust/crates/server/src/card.rs) as the
-  apps draw a trip: when each ride leaves and from where, its line in its [colour](line-colours.md), and when one arrives.
-  With more than four rides the changes are only counted. A trip on foot, or one whose rides are gone, has the app's icon.
-  `CARDS=<folder> cargo test -p kante-server card` writes examples.
-- A browser continues to the website with the short key after `#`. The native apps can read a path directly.
-  All three resolve the names and plan the trip as described below. A fresh server can do this with the timetable
-  and map alone. It needs no old share records. A browser still needs the preview host to be reachable.
-- For a trip with any coordinates, only the public rides go in the path. The complete key, including points and stays,
-  goes after `#`. The browser uses that key when opening the app. The preview request omits it. A walk with a point
-  has no rides to preview and links straight to the website with a fragment.
-- Anyone with the complete URL can read it, including any coordinates. The chat service that receives the message
-  has that URL too. A preview request can happen before anyone taps the link.
-
-## Older links
-
-The website's own short fragments, such as `https://justmycode37.github.io/Santiago-de-Claude/#Jsru3aQDnx5`, open as before in all three apps. The address bar shows that form.
+What comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
+([`engine/rust/crates/share`](../engine/rust/crates/share/src/lib.rs)), and all three apps ask the rules on the device for it.
 
 ## How a ride is named
 

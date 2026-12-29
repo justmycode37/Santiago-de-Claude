@@ -2,17 +2,13 @@
 
 use crate::moment::Moment;
 use crate::plan::restore::Wanted;
-use crate::{identify, liveapi, pb, said, wire, App, Status};
+use crate::{liveapi, pb, said, wire, App, Status};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::{time, *};
 use kante_share::Ride;
 use std::sync::OnceLock;
 
 const NIGHT_AFTER_S: i32 = 6 * 3600;
-const TAG_LIMIT: usize = 40;
-const TAG_RADIUS_M: u32 = 1_500;
-const TAG_RADIUS_MAX_M: u32 = 25_000;
-const MAX_TAGS: usize = 24;
 /// Of all the journeys brought up to date at once.
 const MAX_HELD_LEGS: usize = 100;
 /// Rides of one journey to be found again: more than any has.
@@ -315,44 +311,14 @@ fn in_timetable(tt: &Timetable, t: Moment) -> Result<(), Status> {
 // Each checks what it is asked, which is quick, and gives back the work itself, which may take a while: a server does
 // that part on a thread of its own once it is the request's turn.
 
-fn at(t: u32) -> Result<Moment, Status> {
-    Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
-}
 fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
-    t.map(at).transpose()
+    t.map(|v| Moment::try_from(i64::from(v)).map_err(|e| Status::invalid_argument(e.to_string()))).transpose()
 }
 
 pub fn search(app: &App, r: pb::SearchRequest) -> Result<pb::SearchResponse, Status> {
     let (within, near) = (r.within.map(|b| bbox_of(Some(b))).transpose()?, r.near.and_then(coord_of));
     if !r.tags.is_empty() {
-        let idx = app.search.as_ref().filter(|s| s.has_tags()).ok_or_else(|| {
-            Status::invalid_argument(
-                "this engine's search index has no places by kind (no \"search-tags\" in its features)",
-            )
-        })?;
-        if r.tags.len() > MAX_TAGS {
-            return Err(Status::invalid_argument(format!("at most {MAX_TAGS} tags")));
-        }
-        let tags: Vec<&str> = r.tags.iter().map(String::as_str).map(str::trim).collect();
-        if let Some(t) =
-            tags.iter().find(|t| t.len() > 80 || t.split_once(':').is_none_or(|(k, v)| k.is_empty() || v.is_empty()))
-        {
-            return Err(Status::invalid_argument(format!("a tag is key:value (\"amenity:pharmacy\"), not {t:?}")));
-        }
-        let from = near
-            .or_else(|| within.as_ref().map(middle))
-            .ok_or_else(|| Status::invalid_argument("a search by tags needs near or within"))?;
-        let (limit, radius, named) = (
-            r.limit.map_or(10, |n| n as usize).clamp(1, TAG_LIMIT),
-            r.radius_m.unwrap_or(TAG_RADIUS_M).clamp(1, TAG_RADIUS_MAX_M) as f32,
-            r.named.unwrap_or(0).min(TAG_LIMIT as u32) as usize,
-        );
-        let results = idx
-            .search_tags_named(&tags, &r.q, from, within, radius, limit, named)
-            .iter()
-            .map(|h| app.hit_place(h, near))
-            .collect();
-        return Ok(pb::SearchResponse { results });
+        return Err(Status::invalid_argument("search by tags is not supported"));
     }
     let limit = r.limit.map_or(10, |n| n as usize).clamp(1, 30);
     let results = match (&app.search, within) {
@@ -391,13 +357,11 @@ pub fn reverse(app: &App, r: pb::ReverseRequest) -> Result<pb::Place, Status> {
     Ok(end.place)
 }
 
-/// The trips asked for, and a second search beside them where the request asks to choose among them.
+/// A validated journey planning request.
 pub struct Plan {
     req: pb::PlanRequest,
-    second: Option<pb::PlanRequest>,
     time: Option<Moment>,
     page: Option<crate::plan::Page>,
-    /// Looked up with the trips.
     wanted: OnceLock<Option<Wanted>>,
 }
 
@@ -424,47 +388,19 @@ impl Plan {
         if let Some(why) = crate::choose::refused(&req) {
             return Err(Status::invalid_argument(why));
         }
-        Ok(Plan { second: crate::choose::closer(&req), req, time, page, wanted: OnceLock::new() })
-    }
-    /// Not all of it is asked yet: what is there already is made ready.
-    pub fn prepare(app: &App, req: &pb::PlanRequest) -> Result<(), Status> {
-        app.prepare(req, at_opt(req.time)?);
-        Ok(())
+        Ok(Plan { req, time, page, wanted: OnceLock::new() })
     }
     pub fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
         let wanted = self.wanted.get_or_init(|| {
-            // (on foot, and what nobody can read: no rides)
             let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
             let near = rides.windows(2).all(|r| r[1].dep.checked_sub(r[0].dep).is_some_and(|s| s <= MAX_APART_S));
             (near && (1..=MAX_WANTED).contains(&rides.len())).then(|| app.wanted(&rides))
         });
         app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
     }
-    pub fn has_second(&self) -> bool {
-        self.second.is_some()
-    }
-    /// More trips to choose among. If this search fails, the list is only shorter.
-    pub fn second(&self, app: &App) -> Vec<pb::Journey> {
-        self.second
-            .as_ref()
-            .and_then(|q| app.plan(q, self.time, None, None).ok())
-            .map(|r| r.journeys)
-            .unwrap_or_default()
-    }
-    /// Only the journey that is asked for by its rides, if they still run: for an engine without the map, whose walks are guessed
-    /// (`Walk.approximate`). They do for a trip somebody already has, not to choose one by.
-    pub fn known(&self, app: &App) -> Option<pb::PlanResponse> {
-        let mut res = self.answer(self.trips(app).ok()?, Vec::new());
-        let choice = res.choice.as_mut()?;
-        let id = choice.wanted.clone()?;
-        choice.offers.retain(|o| o.id == id);
-        res.journeys.retain(|j| j.id == id);
-        (res.walk_only, res.earlier, res.later) = (None, None, None);
-        (!res.journeys.is_empty()).then_some(res)
-    }
-    pub fn answer(&self, trips: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
+    pub fn answer(&self, trips: pb::PlanResponse) -> pb::PlanResponse {
         if self.req.choose.is_some() {
-            crate::choose::choose(&self.req, trips, besides, self.wanted.get().and_then(Option::as_ref))
+            crate::choose::choose(&self.req, trips, self.wanted.get().and_then(Option::as_ref))
         } else {
             trips
         }
@@ -477,29 +413,6 @@ pub fn plan_walk(
 ) -> Result<impl FnOnce(&App) -> Result<pb::Walk, Status> + Send + 'static, Status> {
     let time = at_opt(r.time)?;
     Ok(move |app: &App| app.walk_direct(&r, time).map_err(Status::invalid_argument))
-}
-
-pub fn reach(
-    _: &App,
-    r: pb::ReachRequest,
-) -> Result<impl FnOnce(&App) -> Result<pb::ReachResponse, Status> + Send + 'static, Status> {
-    let (from, options): (wire::PlaceRef, wire::PlanOptions) =
-        (r.from.map(Into::into).unwrap_or_default(), wire::options(r.options.as_ref()));
-    Ok(move |app: &App| {
-        let (profile, ep) =
-            (crate::plan::profile_from(&options), app.resolve(&from).map_err(Status::invalid_argument)?);
-        let reach = app.reach(&ep, &profile, (options.max_walk_min.clamp(1.0, 90.0) * 60.0) as time::Secs, false);
-        let stops = reach
-            .stops
-            .iter()
-            .map(|&(s, secs)| pb::ReachStop {
-                quay_id: app.tt.stops[s as usize].gtfs_id.clone(),
-                secs,
-                via: wire::reach_via(reach.via.get(&s).copied().unwrap_or("")),
-            })
-            .collect();
-        Ok(pb::ReachResponse { stops })
-    })
 }
 
 pub fn departures(
@@ -589,86 +502,4 @@ pub fn vehicles(
 ) -> Result<impl FnOnce(&App) -> pb::VehiclesResponse + Send + 'static, Status> {
     let (bbox, t) = (vehicle_box(r.bbox)?, at_opt(r.t)?.unwrap_or_else(Moment::now).unix());
     Ok(move |app: &App| liveapi::vehicles(app, &bbox, t))
-}
-
-pub fn due(app: &App, r: pb::DueRequest) -> Result<impl FnOnce(&App) -> pb::DueResponse + Send + 'static, Status> {
-    use pb::due_request::At;
-    let t = at_opt(r.t)?.unwrap_or_else(Moment::now).unix();
-    let stops = match r.at {
-        Some(At::Quay(q)) => {
-            Some(app.quays_of(&q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))?
-        }
-        Some(At::Station(id)) => app.tt.stations
-            [liveapi::station_of(app, &id).ok_or_else(|| Status::invalid_argument("unknown station"))? as usize]
-            .stops
-            .clone(),
-        Some(At::Near(c)) => {
-            let here = coord_of(c).ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
-            let rad = r.radius.filter(|x| x.is_finite()).unwrap_or(150.0).clamp(10.0, 400.0);
-            let mut v = Vec::new();
-            app.stop_grid.around(here, rad, |s| {
-                if app.tt.stops[s as usize].pos.dist_m(&here) <= rad {
-                    v.push(s);
-                }
-            });
-            v
-        }
-        None => return Err(Status::invalid_argument("quay, station or lat+lon is required")),
-    };
-    let to =
-        r.to.as_deref()
-            .map(|id| liveapi::station_of(app, id).ok_or_else(|| Status::invalid_argument("unknown station in to")))
-            .transpose()?;
-    let q = liveapi::DueQuery {
-        stops,
-        t,
-        before: r.before.map_or(120, i64::from).clamp(0, 3600),
-        after: r.after.map_or(900, i64::from).clamp(0, 7200),
-        limit: r.limit.map_or(30, |n| n as usize).clamp(1, 200),
-        to,
-    };
-    Ok(move |app: &App| liveapi::due(app, &q))
-}
-
-pub fn identify(
-    app: &App,
-    r: pb::IdentifyRequest,
-) -> Result<impl FnOnce(&App) -> pb::IdentifyResponse + Send + 'static, Status> {
-    let pos = coord_of(r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?)
-        .ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
-    if r.line.len() > 40 || r.headsign.len() > 200 {
-        return Err(Status::invalid_argument("line or headsign too long"));
-    }
-    let stops = r
-        .quay
-        .as_deref()
-        .map(|q| {
-            Some(app.quays_of(q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))
-        })
-        .transpose()?;
-    let q = identify::IdentifyQuery {
-        pos,
-        t: at_opt(r.t)?.unwrap_or_else(Moment::now).unix(),
-        line: r.line,
-        headsign: r.headsign,
-        bearing: r.bearing.filter(|b| b.is_finite()).map(|b| b.rem_euclid(360.0)),
-        radius: r.radius.filter(|x| x.is_finite()).unwrap_or(120.0).clamp(20.0, 400.0),
-        stops,
-    };
-    Ok(move |app: &App| identify::identify(app, &q))
-}
-
-pub fn match_trip(
-    app: &App,
-    r: pb::MatchRequest,
-) -> Result<impl FnOnce(&App) -> pb::MatchResponse + Send + 'static, Status> {
-    let (dep, arr) = (at(r.dep)?.unix(), at_opt(r.arr)?.map(Moment::unix));
-    let from = liveapi::station_of(app, &r.from).ok_or_else(|| Status::invalid_argument("unknown station"))?;
-    let to =
-        r.to.as_deref()
-            .map(|t| liveapi::station_of(app, t).ok_or_else(|| Status::invalid_argument("unknown station")))
-            .transpose()?;
-    Ok(move |app: &App| {
-        liveapi::match_trip(app, &liveapi::MatchQuery { from, dep, to, arr, line: &r.line, number: &r.number })
-    })
 }

@@ -90,26 +90,22 @@ fn samples_match_the_timetable() {
         let m = matcher.apply(&tt, js.iter().find(|j| j.journey_ref == jref).unwrap()).unwrap();
         assert_eq!(m.method, MatchMethod::JourneyId);
         let stops = tt.pattern_stops(tt.trips[m.trip as usize].pattern);
-        let (p, planned, current) = m
-            .platform_changes
+        let &(p, quay) = m
+            .live
+            .quay_changes()
             .iter()
-            .find(|c| tt.stations[tt.stops[stops[c.0 as usize] as usize].station as usize].name == "Bern")
+            .find(|&&(p, _)| tt.stations[tt.stops[stops[p as usize] as usize].station as usize].name == "Bern")
             .unwrap();
-        let quay = m.live.quay_at(*p as usize);
         assert_eq!(
             (
-                planned.as_str(),
-                current.as_str(),
+                tt.stops[stops[p as usize] as usize].label.as_str(),
                 quay != NONE,
                 tt.stops[quay as usize].label.as_str(),
                 tt.stops[quay as usize].station
             ),
-            (from, to, true, to, tt.stops[stops[*p as usize] as usize].station)
+            (from, true, to, tt.stops[stops[p as usize] as usize].station)
         );
-        assert_eq!(
-            (snap.trip(m.date, m.trip).unwrap().quay_at(*p as usize), snap.platform_changes(m.date, m.trip).len()),
-            (quay, m.platform_changes.len())
-        );
+        assert_eq!(snap.trip(m.date, m.trip).unwrap().quay_at(p as usize), quay);
     }
     let mut by_ref = std::collections::HashMap::new();
     parse_gtfs_rt(&pb, |j| {

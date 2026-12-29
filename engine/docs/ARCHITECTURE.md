@@ -49,8 +49,8 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `rust/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
 | `rust/crates/answer` | Every answer of the API but the server's own calls: the planner's rules, live data, what is said of a trip. Used by both below |
 | `rust/crates/server` | `kante` binary: `kante build`, `kante serve`, `kante client` |
-| `rust/crates/client` | The same answers in the browser, over pieces of the map ([`client/README.md`](../client/README.md)) |
-| `rust/crates/rules` | The door through which the website and the phones ask the small rules on the device ([README](../rust/crates/rules/README.md)) |
+| `rust/crates/client` | The same answers in the browser, over pieces of the map (`client/README.md`) |
+| `rust/crates/rules` | The door through which the website and the phones ask the small rules on the device (README) |
 | `rust/crates/fares` | Which ticket or travelcard is cheapest, from the trips somebody made. Stands alone ([`docs/fares.md`](../../docs/fares.md)) |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/URL` or `dem/swissaltiregio.tif` (optional: the terrain model, for hills; the build keeps the heights the walks read in `dem/terrain.bin`, see [FOOTPRINT.md](FOOTPRINT.md)) |

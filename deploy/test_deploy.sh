@@ -22,25 +22,23 @@ source <(sed -n \
   '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p;
    /^recover_attempt()/,/^}/p; /^healthy()/,/^}/p; /^meta_field()/p; /^roll_back()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
-# shellcheck disable=SC1090
-source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
 declare -F lost_features features_kept attempt_write end_attempt recover_attempt \
-  roll_back pack_release unpack_release cannot_cut border >/dev/null
+  roll_back pack_release unpack_release >/dev/null
 
-# --- has_fetch, which decides what is fetched before a build, looks at the repository's own script
+# --- has_fetch
 source <(sed -n '/^has_fetch()/p' deploy/deploy.sh)
-check "deploy.sh finds engine/scripts/fetch-data.sh" has_fetch '^border()'
+check "deploy.sh finds engine/scripts/fetch-data.sh" has_fetch '^register_ok()'
 
 # --- lost_features
 while IFS='|' read -r desc a b allow want; do
   check "$desc" [ "$(lost_features "$a" "$b" "$allow" | tr '\n' ' ')" == "$want" ]
 done <<'EOF'
-nothing lost|match,due,walks-abroad|walks-abroad,match,due,search-tags||
-one lost|match,walks-abroad,search-pictures|match,search-pictures||walks-abroad 
+nothing lost|choose,via,search-names|search-names,choose,via,occupancy||
+one lost|choose,via,search-names|choose,via||search-names 
 two lost, one a line|a,b,c|b||a c 
 a feature allowed to go is not lost|a,b,c|b|c|a 
 allowed, comma- or space-separated|a,b,c|b|a, c|
-no prefix matches (search-tags is not search)|search-tags|search-tagsx|search|search-tags 
+no prefix matches (search-names is not search)|search-names|search-namesx|search|search-names 
 EOF
 
 # --- features_kept
@@ -75,39 +73,26 @@ fk_case() {
   [[ -n ${8:-} ]] && chk_lost "  state matches" "$8"
   return 0
 }
-F_ALL=match,due,walks-abroad,search-pictures
-fk_case "match,station-graphs" "" "" "echo features=match" 1 \
-  "station routing cannot silently disappear" \
-  "ERROR: 0123456 lacks features the running engine lists: station-graphs. Not switching"
-fk_case "$F_ALL" "" "" "echo features=$F_ALL,search-tags" 0 \
+F_ALL=choose,via,search-names,search-register
+fk_case "$F_ALL" "" "" "echo features=$F_ALL,occupancy" 0 \
   "a release with every feature (and one more) is switched to" "0123456 lists every feature"
-fk_case "$F_ALL" "" "" "echo features=match,due,search-tags" 1 \
-  "a release without walks-abroad and search-pictures is not switched to" \
-  "ERROR: 0123456 lacks features the running engine lists: search-pictures walks-abroad. Not switching" \
-  "0123456 not switched to: it lacks search-pictures walks-abroad"
-fk_case "$F_ALL" "" "" "echo features=match,due,walks-abroad,search-tags" 0 \
-  "a release without search-pictures alone (Wikidata down) is switched to" \
-  "warning: 0123456 lacks search-pictures, which the running engine lists. Switching to it all the same" \
-  "0123456 switched to without search-pictures (a warning"
-fk_case "$F_ALL" "" "" "echo features=match,walks-abroad,search-tags" 1 \
-  "a release without search-pictures and due is not switched to" \
-  "ERROR: 0123456 lacks features the running engine lists: due search-pictures. Not switching"
-fk_case "$F_ALL" "" "walks-abroad search-pictures" "echo features=match,due,search-tags" 0 \
+fk_case "$F_ALL" "" "" "echo features=choose,via,occupancy" 1 \
+  "a release lacking features is not switched to" \
+  "ERROR: 0123456 lacks features the running engine lists: search-names search-register. Not switching" \
+  "0123456 not switched to: it lacks search-names search-register"
+fk_case "$F_ALL" "" "search-names search-register" "echo features=choose,via,occupancy" 0 \
   "unless KANTE_ALLOW_LOST_FEATURES names them"
-fk_case "$F_ALL" today "" "echo features=match,due,search-tags" 0 \
+fk_case "$F_ALL" today "" "echo features=choose,via" 0 \
   "a running engine whose timetable ends today: switched to all the same" \
   "ERROR: 0123456 lacks .*Switching to it all the same: the running engine's timetable ends" \
-  "switched to without search-pictures walks-abroad"
+  "switched to without search-names search-register"
 fk_case "" "" "" "" 0 "a running engine that does not answer: nothing to lose"
-fk_case match "" "" "exit 1" 1 "a release whose data does not load is not switched to" "data does not load"
-fk_case match "" "" "echo nothing" 1 "  nor one that prints no features"
+fk_case choose "" "" "exit 1" 1 "a release whose data does not load is not switched to" "data does not load"
+fk_case choose "" "" "echo nothing" 1 "  nor one that prints no features"
 unset KANTE_ALLOW_LOST_FEATURES
 running_features=$F_ALL
 running_valid_to=2099-12-31
-new_features 'echo features=match,due,walks-abroad,search-tags'
-kept
-check "  search-pictures warning has no ERROR" eval '! grep -q ERROR "$tmp/log"'
-new_features "echo features=$F_ALL,search-tags"
+new_features "echo features=$F_ALL,occupancy"
 echo old >"$ROOT/state/lost-features"
 kept
 check "  clears prior refusal state" [ ! -e "$ROOT/state/lost-features" ]
@@ -123,18 +108,18 @@ if [[ -L $ROOT/current ]]; then
     sleep() { :; }
     systemctl() { echo 3; }
     meta() { printf '%s\n' trips=5 "valid_from=$from" valid_to=2099-12-31 "commit=$runs"; }
-    engine_search() { echo results=1; }
-    curl() { [[ $* == *release.json ]] && echo "$manifest" || [[ $* == */client/0a1b/base.bin ]]; }
+    engine_search() { echo "results=$found"; }
+    curl() { ((health_ok)) && [[ $* == */health ]]; }
   }
   is_healthy() {
-    from=${1:-2020-01-01} runs=${2:-abc} manifest=${3-'{"format":2,"release":"0a1b","trips":"ff"}'}
+    from=${1:-2020-01-01} runs=${2:-abc} found=${3:-1} health_ok=${4:-1}
     healthy
   }
-  check "healthy: the new release, its timetable and files" is_healthy
+  check "healthy: the new release, its timetable, search and /health" is_healthy
   check "not healthy: another release answers" eval '! is_healthy "" def'
   check "not healthy: its timetable has not begun" eval '! is_healthy 2099-01-01'
-  check "not healthy: no list of files" eval '! is_healthy "" "" ""'
-  check "not healthy: the list names files that are not there" eval '! is_healthy "" "" "{\"release\":\"0a1c\"}"'
+  check "not healthy: search returns no results" eval '! is_healthy "" "" 0'
+  check "not healthy: /health fails" eval '! is_healthy "" "" 1 0'
   unset -f sleep systemctl meta engine_search curl
   rm -rf "$ROOT/current" "$ROOT/releases/now"
 else
@@ -219,7 +204,6 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" \
     -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
 
-  # --- roll_back
   : >"$tmp/log"
   mkdir -p "$old_rel" "$new_rel"
   ln -sfn "$new_rel" "$ROOT/current"
@@ -305,27 +289,10 @@ line=$(awk '/^ *want=.*KANTE_GTFS_DATASET/ { on = 1 } on { print } on && /}$/ { 
 check "deploy.sh --refresh-data wants the dataset config.env names" \
   [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 
-# --- border()
-RAW=$tmp/raw
-UA=test
-BORDER_REGIONS=()
-mkdir -p "$RAW/gtfs"
-border_rc() { (border) >/dev/null 2>"$tmp/err" && echo 0 || echo $?; }
-chk_border() {
-  check "$1" [ "$(KANTE_REQUIRE_BORDER=$2 border_rc)" == "$3" ]
-  if [[ -n ${4:-} ]]; then
-    check "  that says so" grep -q "$4" "$tmp/err"
-  fi
-}
-export KANTE_BIN=$tmp/no-such-kante
-chk_border "no binary, on a development machine: a warning" "" 0 "warning: no kante binary"
-chk_border "no binary, on the host (KANTE_REQUIRE_BORDER): an error" 1 1 "error: no kante binary"
-printf '#!/bin/sh\n' >"$tmp/kante" && chmod +x "$tmp/kante"
-export KANTE_BIN=$tmp/kante
-chk_border "no timetable, on a development machine: a warning" "" 0 "warning: no timetable"
-chk_border "no timetable, on the host: an error" 1 1 "error: no timetable"
-echo zip >"$RAW/gtfs/gtfs.zip"
-chk_border "a binary and a timetable (no regions to fetch): fine on the host" 1 0
+# --- cmd_status exits 0 when healthy and no lost-features file exists
+mkdir -p "$tmp/status-root/state"
+check "cmd_status exits 0 with no lost-features file" eval \
+  '(source deploy/deploy.sh; ROOT="$tmp/status-root"; engine_meta() { printf "valid_from=2026-01-01\nvalid_to=2026-12-31\ntrips=100\nrealtime_enabled=true\nrealtime_trips=5\nrealtime_error=\nfeatures=extras,via\n"; }; cur_rel() { echo ""; }; cmd_status >/dev/null)'
 
 if ((fails)); then
   echo "$fails failed"

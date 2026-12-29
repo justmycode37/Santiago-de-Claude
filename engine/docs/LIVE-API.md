@@ -200,7 +200,7 @@ slightly worse (3,323,611 hops, 9.85 s all day, 9.89 s hourly). The Bern distanc
 33.3 to 33.6 m. The engine therefore keeps the all-day profiles on weekends. Giving the all-day median the
 weight of five extra hourly samples also left weekend tram and rail arrivals worse than all day alone
 (9.52 to 9.61 s and 11.72 to 11.74 s). These windows cover ordinary November service.
-[Archive and method](../tools/measure/IST-DATEN.md).
+Archive and method.
 
 What that means along the track or road: take 66 directed station pairs with a shaped hop in the Bern area
 (`Vehicles` for the box 7.39,46.92 – 7.48,46.98, 29 Nov), and replay the held-out runs of the same mode between them.
@@ -216,7 +216,7 @@ distances from the start at the same instant, only while the measured run is sti
 These metres measure the contribution from timing. Each pair uses the sampled route's length and vehicle category.
 The archive has no intermediate GPS fixes, platform stopping marks or signal waits to check either trajectory
 against. The later rows also contain proportionally more long hops.
-[Replay by age and mode](../tools/accuracy/forecast_error.py).
+Replay by age and mode.
 
 For stops further ahead, on 29 Nov six sets of live Bern-area trip answers were compared with later measured
 arrivals. Take the first prediction within ten minutes of a call, only if a later answer names that very arrival as
@@ -229,7 +229,7 @@ these calls had the operator's congestion or inaccurate flag. In a separate comp
 of the very next arrival after a measured departure, only nine calls had a matching profile. All nine departures were over 90 s old at
 the time of asking. On these the feed, all-day and hourly arrivals were off by 30.0, 37.0 and 37.1 s respectively.
 This small Sunday sample leaves stale feeds, unobserved trips and vehicle standing positions uncalibrated.
-[Matched calls](../tools/accuracy/bern-forecasts.csv).
+Matched calls.
 
 To replay the timing benchmark from its reduced daily files:
 

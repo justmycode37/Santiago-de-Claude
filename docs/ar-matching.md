@@ -103,7 +103,7 @@ They send one batch per detection or OCR result. Drawing reuses the last answer.
 
 ## How the apps call it
 
-Through the one door to all shared rules ([`crates/rules`](../engine/rust/crates/rules/README.md)): `{"sight": {"camera": 1, "ask": "sign", "with": {…}}}`. `camera` is a number the app
+Through the one door to all shared rules (`crates/rules`): `{"sight": {"camera": 1, "ask": "sign", "with": {…}}}`. `camera` is a number the app
 chooses. For each of them it keeps what is made ready once (stops, country, departures), so a picture brings only its text; `forget` frees that. Two cameras can be asked at the same time.
 A text is `[text, how sure, x, y, width, height]`, a box `[x, y, width, height]`: shares of the picture from the top left. Positions are longitude, latitude.
 What is counted ("stop", "edge", a departure) is its place in the list the app gave, from 0.
