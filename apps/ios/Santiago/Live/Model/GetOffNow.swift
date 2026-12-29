@@ -103,7 +103,7 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
 
 nonisolated extension TripFollower {
     /// The rides from the one they are on, as the notice at their stop needs them.
-    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnRide.isAt`)
+    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnRide.isSurelyAt`)
     func getOffs(wanted: Bool, stands: (id: String, seq: Int)? = nil, now: Double) -> [GetOffNow.Look] {
         let t = track, from = t.map { $0.off ? 0 : $0.i } ?? lastSeen?.i ?? 0
         return trip.steps.enumerated().compactMap { i, st in

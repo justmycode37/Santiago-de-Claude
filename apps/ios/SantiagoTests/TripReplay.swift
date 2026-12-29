@@ -377,7 +377,7 @@ struct TripReplay {
         (x.dot, x.fix) = (ReplayApp.place(tracker, t) ?? place(t), fix?.coordinate)
         if let fix { (x.accuracy, x.fixAge) = (fix.accuracy, t - fix.time / 1000) }
         if !x.isOver, let f = m?.f, let g = f.guidance(now: t) {
-            let now = TripNow(f, g, now: t)
+            let now = TripNow(f, ReplayApp.card(g, f, reminders, now: t), now: t)
             (x.title, x.action, x.isEstimated, x.metres, x.hurry) = (
                 g.title,
                 g.action,

@@ -96,8 +96,14 @@ final class GetOffNowTests: XCTestCase {
             XCTAssertLessThan(fire, m.now + 290, "nor long after")
         }
         XCTAssertLessThan(times, 30, "not every few seconds")
-        let said = ride(&m, &r, from: 7000, to: 11990, 20)
-        XCTAssertEqual(said.filter { $0 == "now at once" }.count, 1)
+        let said = ride(&m, &r, from: 7000, to: 11990, 20), there = m.now + 0.5
+        // (it comes by the second it is booked for, or is said at once: either way it is there, some seconds before the train is, and once)
+        let came = r.offs.rides.values.first?.came
+        XCTAssertLessThanOrEqual(said.count { $0 == "now at once" }, 1)
+        XCTAssertGreaterThan(there - (came ?? there), 3)
+        XCTAssertLessThan(there - (came ?? 0), 15)
+        XCTAssertFalse(ride(&m, &r, from: 11990, to: 12000, 2).contains { $0.hasPrefix("now") }, "not again")
+        XCTAssertEqual(r.offs.rides.values.first?.came ?? came, came)
     }
 
     /// Held at the lights 300 m before the stop, past its time: not there, and once where it halts.
@@ -126,7 +132,8 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0 + 1050
         var said = ride(&m, &r, from: 2900, to: 3400, 10)
         for k in 1 ... 40 { m.fix(3400, 10 * Double(k), m.now + 1.5, speed: 1.4); said += look(&r, m) }
-        XCTAssertEqual(m.f.track?.i, 1)
+        // (they walk home to the door itself: they have arrived)
+        XCTAssertEqual(m.says?.action, .arrived)
         XCTAssertFalse(said.contains("now at once"), "\(said)")
         XCTAssertNil(r.offs.rides.values.first?.came)
     }
@@ -138,7 +145,8 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0 + 700
         m.live(state: .observed, observed: 1)
         m.fix(-80, 0, t0 + 705, speed: 0)
-        XCTAssertNotNil(m.f.track?.missed)
+        // (80 m from its line they may be off their way: it is gone for them all the same)
+        XCTAssertTrue(m.f.hasLeftWithout(0))
         _ = look(&r, m)
         XCTAssertTrue(r.offs.ids.isEmpty)
         for t in stride(from: 710.0, to: 1300, by: 10) {

@@ -122,8 +122,7 @@ import Testing
     /// It waits at a light 60 m before the stop where they get off.
     @Test func theTramHaltsAtALightBeforeTheStop() async {
         let (trip, r) = await walkRideWalk(halts: [(30 + 450 * 4 - 60, 40)])
-        // (it stands 60 m before the stop: that is taken for the stop)
-        judge("light", trip, r, open: [.nowEarly])
+        judge("light", trip, r)
     }
 
     /// The S-Bahn goes into a tunnel, its last stop is below ground and there is no fix, up and to a tram.
@@ -178,8 +177,7 @@ import Testing
             foot(.access, way, start, to: s), s.leg, foot(.transfer, up, s.comes, from: s, to: t), t.leg,
             foot(.egress, [place(t, 4), home], t.comes, from: t),
         ], to: "Home", pin: home, lengths: [s.id: 150, t.id: 36])
-        // (at the end of a line without a fix the steps do not take them out of the train: `OwnRide.goOn`)
-        judge("underground", trip, await trip.replay(plan), open: [.stillAboard, .dotAway])
+        judge("underground", trip, await trip.replay(plan))
     }
 
     /// From one platform of Bern to another, through the passage below: the station's ways lead, by the phone's motion.
@@ -256,7 +254,8 @@ import Testing
             r.models = [model.key: model]
             r.motion = { await walk.reading($0, $1) }
             r.climbs = { await walk.session.climbs(at: $0, now: $1) }
-        }, open: [.titleFlips, .hurryThere])
+            // (up on the platform, but the station still has them on the stairs for some seconds)
+        }, open: [.hurryThere])
     }
 
     /// They get off a stop too soon and walk the rest.
@@ -284,7 +283,7 @@ import Testing
             pin: home,
             lengths: [r.id: 36]
         )
-        judge("early", trip, await trip.replay(plan), open: [.stillAboard, .titleFlips, .noticeWrong])
+        judge("early", trip, await trip.replay(plan))
     }
 
     /// The tram goes as they come round the corner; they take the next one, eight minutes later.
@@ -310,7 +309,7 @@ import Testing
         trip.ride(next, 0)
         trip.stand(until: trip.t + 40, .elsewhere)
         let all = await trip.replay(plan(r, [foot(.access, way, trip.start, to: r)]))
-        judge("missed", trip, all, open: [.aboardNot, .titleFlips])
+        judge("missed", trip, all)
     }
 
     /// They wait at the end of a long platform, far from the point the engine has for it.
@@ -348,7 +347,7 @@ import Testing
             pin: home,
             lengths: [r.id: 200]
         )
-        judge("platform", trip, await trip.replay(plan), open: [.walkAboard])
+        judge("platform", trip, await trip.replay(plan))
     }
 
     /// Between high houses: fixes of 15 to 30 m, a slow tram, and the trip ends at its stop.
@@ -367,7 +366,7 @@ import Testing
             pin: b,
             lengths: [r.id: 36]
         )
-        judge("houses", trip, await trip.replay(plan), open: [.titleFlips])
+        judge("houses", trip, await trip.replay(plan))
     }
 
     // MARK: One's own
