@@ -263,7 +263,7 @@ class OpenSharedTripTest {
         }
         fun isGuessed() = requireNotNull(model.active).getLegs(0).walk.approximate
         answer = offer(walked(true)).wanted("a")
-        model.openLink(fragment())
+        model.openLink(key())
         model.settle()
         assertTrue(isGuessed())
         again()
