@@ -316,8 +316,7 @@ internal class LocalEngine(private val parts: Parts) {
         // (what the app left half written when it ended)
         files.filter { it.extension == "new" && it.lastModified() < old }.forEach { it.delete() }
         // (the lines are few, and are loaded all or not at all)
-        val pieces =
-            files.filter { it.extension == "bin" && it.name != "base.bin" && it.parentFile?.name != "shapes" }
+        val pieces = files.filter { it.extension == "bin" && it.name != "base.bin" && it.parentFile?.name != "shapes" }
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
         pieces
