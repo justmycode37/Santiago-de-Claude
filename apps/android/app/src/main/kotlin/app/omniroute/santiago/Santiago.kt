@@ -1655,6 +1655,10 @@ private fun MapWorkspace(
                         onMenuExpandedChange = { controls.menu = it },
                         availableHeight = controlsHeight,
                         liveBackdrop = !LocalLiquidGlassEnabled.current || buttonsWhole,
+                        levelsProvider = { mapState.levels },
+                        onToggleLevels = { mapState.toggleLevelsExpanded() },
+                        onChooseLevel = { mapState.chooseLevel(it) },
+                        onCloseLevels = { mapState.closeLevelsExpanded() },
                     )
                 }
             val activeSatellite = controls.preview ?: model.satellite
@@ -1932,6 +1936,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
     val panel = target.panel
     when (panel) {
         Panel.Menu -> Menu(model, content)
+        Panel.Stations3d -> Stations3dSheet(model, content)
         Panel.Nearby -> NearbySheet(model, content)
         Panel.Onboard -> OnboardSheet(model, content)
         Panel.Time -> Unit // TravelTimeOverlay

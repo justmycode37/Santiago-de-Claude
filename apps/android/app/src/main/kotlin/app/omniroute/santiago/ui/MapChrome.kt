@@ -94,6 +94,7 @@ import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
+import app.omniroute.santiago.map.levels.LevelPickerState
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.glass.AnalyticalSpring
@@ -575,6 +576,13 @@ internal fun MapCornerMenu(
                                             onExpandedChange(false)
                                             model.openTerrain()
                                         }
+                                        Stations3dViewAction(
+                                            palette,
+                                            enabled = expanded && viewsOpen,
+                                        ) {
+                                            onExpandedChange(false)
+                                            model.push(Panel.Stations3d)
+                                        }
                                     }
                                 }
                             } else {
@@ -725,6 +733,18 @@ internal fun MapCornerMenu(
                                 ) {
                                     onExpandedChange(false)
                                     model.openTerrain()
+                                }
+                                ViewPickOption(
+                                    tr("Stations in 3D"),
+                                    false,
+                                    expanded,
+                                    palette,
+                                    pickFade.fillMaxWidth(),
+                                    maxLines = 2,
+                                    minHeight = 48.dp,
+                                ) {
+                                    onExpandedChange(false)
+                                    model.push(Panel.Stations3d)
                                 }
                             }
                         }
@@ -989,6 +1009,35 @@ internal fun TerrainViewAction(
     }
 }
 
+/** Open the searchable list of 3D stations from the Views pill without adding a permanent map button. */
+@Composable
+internal fun Stations3dViewAction(
+    palette: ChromePalette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val label = tr("Stations in 3D")
+    Box(
+        modifier =
+            modifier
+                .widthIn(min = 44.dp)
+                .heightIn(min = 44.dp)
+                .clip(CircleShape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+                .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.chrome_topic_stations3d),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = palette.accentInk,
+        )
+    }
+}
+
 /** Exact web `#locateBtn` (44dp circle, paper-plane arrow SVG, filled accentInk when centered, pulsing while busy). */
 @Composable
 internal fun MapLocateButton(
@@ -1091,6 +1140,10 @@ internal fun MapButtons(
     showMenuButton: Boolean = true,
     availableHeight: Dp = Dp.Unspecified,
     liveBackdrop: Boolean = true,
+    levelsProvider: (() -> LevelPickerState?)? = null,
+    onToggleLevels: () -> Unit = {},
+    onChooseLevel: (Double?) -> Unit = {},
+    onCloseLevels: () -> Unit = {},
 ) {
     if (room <= 0) return
     if (availableHeight != Dp.Unspecified && availableHeight <= 0.dp) return
@@ -1108,6 +1161,7 @@ internal fun MapButtons(
     }
     val expanded = if (showCornerMenu) (menuExpanded ?: localMenuExpanded) else false
     fun setExpanded(next: Boolean) {
+        if (next) onCloseLevels()
         localMenuExpanded = next
         onMenuExpandedChange?.invoke(next)
     }
@@ -1158,6 +1212,7 @@ internal fun MapButtons(
                 CollapsedControlsLayout.Vertical -> {
                     val locateTop = if (showCornerMenu) 54.dp else 0.dp
                     val northTop = locateTop + if (showLocate) 54.dp else 0.dp
+                    val levelsTop = northTop + if (showNorth) 54.dp else 0.dp
                     if (showLocate) {
                         Box(Modifier.padding(top = locateTop).then(controlsModifier)) {
                             MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
@@ -1167,6 +1222,23 @@ internal fun MapButtons(
                         Box(Modifier.padding(top = northTop).then(controlsModifier)) {
                             MapNorthButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
                         }
+                    }
+                    if (levelsProvider != null) {
+                        MapLevelsSlot(
+                            levelsProvider = levelsProvider,
+                            onToggle = {
+                                if (expanded) setExpanded(false)
+                                onToggleLevels()
+                            },
+                            onChoose = onChooseLevel,
+                            onClose = onCloseLevels,
+                            availableHeight =
+                                effectiveHeight?.let { (it - levelsTop).coerceAtLeast(110.dp) } ?: Dp.Unspecified,
+                            availableWidth = boundedWidth,
+                            enabled = !expanded,
+                            liveBackdrop = controlsSettled,
+                            modifier = Modifier.padding(top = levelsTop).then(controlsModifier),
+                        )
                     }
                 }
                 CollapsedControlsLayout.TwoRows -> {
@@ -1180,6 +1252,23 @@ internal fun MapButtons(
                         if (showLocate)
                             MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
                     }
+                    if (levelsProvider != null) {
+                        MapLevelsSlot(
+                            levelsProvider = levelsProvider,
+                            onToggle = {
+                                if (expanded) setExpanded(false)
+                                onToggleLevels()
+                            },
+                            onChoose = onChooseLevel,
+                            onClose = onCloseLevels,
+                            availableHeight =
+                                effectiveHeight?.let { (it - 108.dp).coerceAtLeast(96.dp) } ?: Dp.Unspecified,
+                            availableWidth = boundedWidth,
+                            enabled = !expanded,
+                            liveBackdrop = controlsSettled,
+                            modifier = Modifier.padding(top = 108.dp).then(controlsModifier),
+                        )
+                    }
                 }
                 CollapsedControlsLayout.SingleRow -> {
                     Row(
@@ -1191,6 +1280,23 @@ internal fun MapButtons(
                             MapNorthButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
                         if (showLocate)
                             MapLocateButton(model = model, enabled = !expanded, liveBackdrop = controlsSettled)
+                    }
+                    if (levelsProvider != null) {
+                        MapLevelsSlot(
+                            levelsProvider = levelsProvider,
+                            onToggle = {
+                                if (expanded) setExpanded(false)
+                                onToggleLevels()
+                            },
+                            onChoose = onChooseLevel,
+                            onClose = onCloseLevels,
+                            availableHeight =
+                                effectiveHeight?.let { (it - 54.dp).coerceAtLeast(96.dp) } ?: Dp.Unspecified,
+                            availableWidth = boundedWidth,
+                            enabled = !expanded,
+                            liveBackdrop = controlsSettled,
+                            modifier = Modifier.padding(top = 54.dp).then(controlsModifier),
+                        )
                     }
                 }
             }
@@ -1347,6 +1453,13 @@ internal fun Menu(model: Planner, modifier: Modifier = Modifier) {
                 iconBg = palette.navy,
                 iconRes = R.drawable.chrome_topic_buildings3d,
                 onToggle = { settings.update(prefs.copy(buildings3d = !prefs.buildings3d)) },
+            )
+            MenuActionRow(
+                label = tr("Stations in 3D"),
+                palette = palette,
+                iconBg = palette.navy,
+                iconRes = R.drawable.chrome_topic_stations3d,
+                onClick = { open(Panel.Stations3d) },
             )
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = palette.hair)

@@ -124,6 +124,8 @@ internal sealed interface Panel {
 
     data object Menu : Panel
 
+    data object Stations3d : Panel
+
     data object Intro : Panel
 
     data object FollowRide : Panel
@@ -150,7 +152,10 @@ internal class PanelStack : AbstractMutableList<Panel>(), RandomAccess {
                 element is Panel.Board || element is Panel.TripInfo || element == Panel.Details -> .57f
                 element == Panel.FollowRide -> .32f
                 element is Panel.Addon -> .53f
-                element == Panel.Results || element == Panel.Nearby || element == Panel.Onboard -> .52f
+                element == Panel.Results ||
+                    element == Panel.Nearby ||
+                    element == Panel.Onboard ||
+                    element == Panel.Stations3d -> .52f
                 else -> .45f
             }
         visits.add(index, Visit(element, initial))
@@ -1204,6 +1209,12 @@ constructor(
         revealOnly: Boolean = false,
     ) {
         moveInternal(point, level, direction, pitch, fit, animate, revealOnly, markViewportKnown = true)
+    }
+
+    /** Closes the station list and flies the tilted map straight to a 3D station so its level picker appears. */
+    fun showStationOnMap(pos: Coord) {
+        home()
+        move(point = pos, level = 16.8, direction = 0.0, pitch = 45.0, animate = true)
     }
 
     private fun moveInternal(
