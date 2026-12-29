@@ -42,7 +42,6 @@ message SessionSnapshot {
     string wanted_rides = 28; // The empty string explicitly requests a walk.
     kante.v1.PlanOptions custom_options = 29;
   }
-  string sent_timetable = 30; // Rides shown offline after the link’s places have been resolved.
 }
 
 message SessionPage {

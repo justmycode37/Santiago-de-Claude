@@ -42,7 +42,7 @@ export function linkPage(href: string, appUrl?: unknown): string {
     return href;
   }
 }
-const senders = (title: string) => title === 'Your location' || title === 'Map centre';
+export const senders = (title: string) => title === 'Your location' || title === 'Map centre';
 /** `s` for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead, if given. */
 export const namedForAll = (s: SharedJourney, board?: JourneyDest, alight?: JourneyDest): SharedJourney => ({
   ...s,
@@ -67,17 +67,21 @@ export interface LinkTrip {
 }
 const linkEnd = ({ kanteId: id, lngLat: [lon, lat] }: JourneyDest): LinkEnd =>
   id?.startsWith('st:') ? { id } : { lat, lon };
-export const linkTrip = (s: SharedJourney) => ({
-  from: linkEnd(s.from),
-  to: linkEnd(s.to),
-  via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
-  rides: s.rides,
-  at: Math.floor(s.at),
-});
-/** The short address for restoring a trip from the timetable. */
+/** What stands after the "#" of its link. Null: it cannot be said in one, or the rules are not loaded. */
 export const linkOf = (s: SharedJourney): string | null =>
-  rulesNow()?.('share', { write: { trip: linkTrip(s) } }) ?? null;
-export const isLink = (hash: string) => /^#(j1[.]|r=|(?!settings$)[0-9A-Za-z]{6,}$)/.test(hash);
+  rulesNow()?.('share', {
+    write: {
+      trip: {
+        from: linkEnd(s.from),
+        to: linkEnd(s.to),
+        via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
+        rides: s.rides,
+        at: Math.floor(s.at),
+      },
+    },
+  }) ?? null;
+/** A shared trip is nothing but letters and digits, as few other addresses are. */
+export const isLink = (hash: string) => /^#(r=|(?!settings$)[0-9A-Za-z]{6,}$)/.test(hash);
 export const withoutDistance = (sub: string | undefined): string | undefined =>
   sub == null
     ? sub

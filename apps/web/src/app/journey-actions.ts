@@ -1,4 +1,3 @@
-import { timetableLink } from '../sent-timetable.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
@@ -31,6 +30,8 @@ import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import {
   linkPage,
+  chainVias,
+  senders,
   namedForAll,
   linkOf,
   viasOf,
@@ -45,7 +46,7 @@ import { fareWords } from './fare-words.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
-import { followOpened, longLink, stepLayer } from './journey-nav.ts';
+import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import { Mode, ll, type StopCall } from '../kante-api.ts';
@@ -232,20 +233,35 @@ export function shownJourney(): SharedJourney | null {
       }
     : null;
 }
-/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. On foot all the way: when one sets out. */
+/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), or from the via on that walk. On foot all the way: when one sets out. */
 export function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(),
     first = rides[0],
     last = rides.at(-1),
     vias = viasOf(s.via),
     at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
+  const isHost = (v: JourneyVia | undefined, c: StopCall | undefined) =>
+    !!v?.kanteId && v.kanteId === c?.quay?.stationId;
   const v0 = at(vias[0]),
     v1 = at(vias.at(-1));
-  const stop = (c: StopCall | undefined, viaThere: boolean) =>
-    viaThere || vias.some((v) => !!v.kanteId && v.kanteId === c?.quay?.stationId) ? undefined : stopEnd(c);
-  const board = stop(first?.s.from, v0 != null && v0 < journey.steps.indexOf(first)),
-    alight = stop(last?.s.to, v1 != null && v1 > journey.steps.indexOf(last!));
-  const out = namedForAll(s, board, alight),
+  // (a via on the walk to the first stop, or that stop, is where it begins: the rides are the same. Likewise at the end)
+  const early =
+      !!first &&
+      senders(s.from.title) &&
+      (isHost(vias[0], first.s.from) || (v0 != null && v0 < journey.steps.indexOf(first))),
+    late =
+      !!last &&
+      senders(s.to.title) &&
+      vias.length > Number(early) &&
+      (isHost(vias.at(-1), last.s.to) || (v1 != null && v1 > journey.steps.indexOf(last)));
+  const placeOf = ({ stayS: _, next: __, ...place }: JourneyVia): JourneyDest => place;
+  const board = early ? placeOf(vias[0]) : stopEnd(first?.s.from),
+    alight = late ? placeOf(vias.at(-1)!) : stopEnd(last?.s.to);
+  const out = namedForAll(
+      { ...s, via: chainVias(vias.slice(Number(early), vias.length - Number(late))) ?? undefined },
+      board,
+      alight,
+    ),
     off = !!board && out.from === board,
     on = !!alight && out.to === alight;
   const when = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
@@ -271,7 +287,7 @@ export async function shareJourney() {
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`;
     if (!rulesNow()) await loadRules().catch(() => {});
-    const url = shareUrl(shared, (conn ? timetableLink(shared, conn.legs) : longLink()) || undefined);
+    const url = shareUrl(shared);
     sharing = false;
     try {
       if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });
@@ -298,7 +314,8 @@ async function copyText(text: string) {
   if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
 /** Its link, which says all of it: nothing is kept of it anywhere. Null: `linkOf`. */
-export function shareUrl(s: SharedJourney, hash = linkOf(s)): string | null {
+export function shareUrl(s: SharedJourney): string | null {
+  const hash = linkOf(s);
   return hash && Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();

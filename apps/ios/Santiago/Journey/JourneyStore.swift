@@ -108,8 +108,6 @@ final class JourneyStore {
 
     /// The journey of the link that was opened, while its trip is the one on show.
     private(set) var shared: SharedJourney?
-    /// The timetable in that link, for where the trip cannot be looked up.
-    private(set) var sent: [SentRide] = []
     /// The link's journey is not offered: its own trip's others are, behind "See available routes".
     private(set) var isSharedMissing = false
     private(set) var join: Join?
@@ -323,7 +321,7 @@ final class JourneyStore {
     /// Another journey than the link's is chosen: from now on it is a trip like any other.
     private func leaveLink(for journey: Journey) {
         guard join == nil, restoring == nil else { return }
-        if shared?.rides != journey.ridesKey { (shared, sent, isSharedMissing, linkKey) = (nil, [], false, nil) }
+        if shared?.rides != journey.ridesKey { (shared, isSharedMissing, linkKey) = (nil, false, nil) }
     }
 
     // MARK: Pins
@@ -785,7 +783,7 @@ final class JourneyStore {
     }
 
     private func forgetLink() {
-        (shared, sent, isSharedMissing, join, restoring, linkKey) = (nil, [], false, nil, nil, nil)
+        (shared, isSharedMissing, join, restoring, linkKey) = (nil, false, nil, nil, nil)
     }
 
     private func dropPage() {
@@ -1498,7 +1496,7 @@ final class JourneyStore {
         // (the names of its places are not known yet, and the trip before is over)
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
         let started = generation
-        (link, sent) = (url, SentRide.all(in: url))
+        link = url
         self.isAutomatic = isAutomatic
         if !isAgain { app.path = [.journeys] }
         phase = .loading
@@ -1507,7 +1505,7 @@ final class JourneyStore {
             try Task.checkCancellation()
             guard started == generation else { return true }
             guard let s else { noLink(); return true }
-            if trip.rides != nil { open(shared: s, sent: sent, isAgain: isAgain, isAutomatic: isAutomatic) } else {
+            if trip.rides != nil { open(shared: s, isAgain: isAgain, isAutomatic: isAutomatic) } else {
                 self.trip(s)
                 plan(keepSelection: false, back: nil, isAutomatic: isAutomatic)
                 say(SharedJourney.Message.older, nil)
@@ -1523,7 +1521,7 @@ final class JourneyStore {
         return true
     }
     private func closeLink() {
-        (phase, link, sent) = (.idle, nil, [])
+        (phase, link) = (.idle, nil)
         for page in AppPage.allCases where app.paths[page] == [.journeys] { app.paths[page] = [] }
     }
     private func noLink() {
@@ -1534,10 +1532,10 @@ final class JourneyStore {
     func open(shared s: SharedJourney) {
         open(shared: s, isAgain: false, isAutomatic: false)
     }
-    private func open(shared s: SharedJourney, sent: [SentRide] = [], isAgain: Bool, isAutomatic: Bool) {
+    private func open(shared s: SharedJourney, isAgain: Bool, isAutomatic: Bool) {
         forgetLink()
         trip(s)
-        (shared, self.sent) = (s, sent)
+        shared = s
         linkKey = tripKey
         if !isAgain { app.path = [.journeys] }
         plan(keepSelection: false, back: nil, isAutomatic: isAutomatic)
@@ -1827,14 +1825,14 @@ final class JourneyStore {
     }
     /// - Parameter followed: the trip it is for, where it is the one under way
     func share(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> ShareItems {
-        share(t.forAll(shown(t, of: followed)), with: t.journey.api.legs.compactMap(\.rideLeg).map(SentRide.init))
+        share(t.forAll(shown(t, of: followed)))
     }
     /// The same for the journey of the link that was opened, when it is not offered any more.
     func shareShared() -> ShareItems? {
-        shared.map { share($0.namedForAll(), with: sent) }
+        shared.map { share($0.namedForAll()) }
     }
-    private func share(_ s: SharedJourney, with rides: [SentRide]) -> ShareItems {
-        ShareItems(text: s.shareText(now: now()), link: s.link(with: rides))
+    private func share(_ s: SharedJourney) -> ShareItems {
+        ShareItems(text: s.shareText(now: now()), link: s.link)
     }
 
     /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain. Where the network failed it is asked for again the next

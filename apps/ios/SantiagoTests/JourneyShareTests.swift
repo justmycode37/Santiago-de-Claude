@@ -90,13 +90,16 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertFalse(all.arriveBy)
     }
 
-    func testAViaAtTheFirstStopKeepsTheStart() {
+    func testAViaAtTheFirstStopIsWhereALinkBegins() {
         let via = JourneyVia(
             place: JourneyEnd(title: "Bern", latitude: 46.96, longitude: 7.44, kanteID: "st:Parentch:1:sloid:7000"),
-            stayS: 0
+            stayS: 600
         )
-        let t = timeline(via: via), s = t.shown(from: me, to: home, arriveBy: false)
-        XCTAssertEqual(t.forAll(s).from.title, "Shared start")
+        let t = timeline(via: via), s = t.shown(from: me, to: home, arriveBy: false), all = t.forAll(s)
+        XCTAssertEqual(all.from, via.place)
+        XCTAssertNil(all.via)
+        XCTAssertEqual(all.rides, s.rides)
+        XCTAssertEqual(t.forAll(t.shown(from: home, to: home, arriveBy: false)).via, via, "a start of their own stays")
         XCTAssertEqual(t.toKeep(s).journey.from.title, "Your location")
     }
 

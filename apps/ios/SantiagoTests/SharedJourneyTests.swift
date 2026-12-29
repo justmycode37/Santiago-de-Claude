@@ -68,7 +68,7 @@ final class SharedJourneyTests: XCTestCase {
         for (n, link) in Self.golden.enumerated() {
             let last = [218, 7000, 8590][n], rides = Self.rides.prefix(n + 1)
             let s = with(full) { $0.to = Self.end(last); $0.rides = rides.joined(separator: " ") }
-            XCTAssertEqual(s.link(), url(link), "written without asking anybody")
+            XCTAssertEqual(s.link, url(link), "written without asking anybody")
             let trip = try XCTUnwrap(LinkTrip(link: url(link), now: Self.now)), places = Places()
             XCTAssertEqual(trip.at, Self.dep - 60)
             let read = try await trip.journey(places.answer), found = try XCTUnwrap(read)
@@ -78,37 +78,8 @@ final class SharedJourneyTests: XCTestCase {
                 found.rideKeys.map { $0.split(separator: "|").prefix(3) },
                 rides.map { $0.split(separator: "|").prefix(3) }
             )
-            XCTAssertEqual(found.link(), url(link), "and written again as it was")
+            XCTAssertEqual(found.link, url(link), "and written again as it was")
         }
-    }
-
-    func testALinkWithTheTimetable() throws {
-        try RulesDoor.open()
-        let link = url("j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO")
-        XCTAssertTrue(SharedJourney.isLink(link))
-        XCTAssertEqual(LinkTrip(link: link, now: Self.now)?.rides, Self.rides[0])
-        let sent = SentRide.all(in: link), ride = try XCTUnwrap(sent.first)
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertEqual(
-            ride.shown,
-            .init(
-                dep: "13:45",
-                line: "IC8",
-                from: "Zürich HB",
-                fromAt: "Platform 4",
-                arr: "14:15",
-                to: "Olten",
-                toAt: "Platform 7"
-            )
-        )
-        XCTAssertEqual(SentRide.title(sent, now: Self.now), "The timetable as it was shared · Tomorrow")
-        let s = with(full) {
-            ($0.from.title, $0.to, $0.rides) = ("Zürich HB", Self.end(218), Self.rides[0]); $0.to.title = "Olten"
-        }
-        XCTAssertEqual(s.link(with: sent), link, "and it is written the same again")
-        let other = with(s) { $0.rides = Self.rides[1] }
-        XCTAssertEqual(other.link(with: sent), other.link(), "a timetable of other rides stays out")
-        XCTAssertEqual(SentRide.all(in: url(Self.golden[0])), [])
     }
 
     func testALinkWithViasAndPoints() async throws {
@@ -117,7 +88,7 @@ final class SharedJourneyTests: XCTestCase {
         let s = with(full) {
             $0.from = JourneyEnd(title: "Home", latitude: 47.3779, longitude: 8.5402); $0.via = .chain([olten, pin])
         }
-        let places = Places(), link = try XCTUnwrap(s.link())
+        let places = Places(), link = try XCTUnwrap(s.link)
         XCTAssertFalse(link.absoluteString.contains("Home"))
         let read = try await LinkTrip(link: link, now: Self.now)?.journey(places.answer), found = try XCTUnwrap(read)
         XCTAssertEqual(found.from.title, "Kramgasse 12")
@@ -138,7 +109,7 @@ final class SharedJourneyTests: XCTestCase {
 
     func testAJourneyOnFootSaysWhenItLeaves() throws {
         try RulesDoor.open()
-        let link = try XCTUnwrap(with(full) { $0.to = Self.end(218); $0.rides = "" }.link())
+        let link = try XCTUnwrap(with(full) { $0.to = Self.end(218); $0.rides = "" }.link)
         let trip = try XCTUnwrap(LinkTrip(link: link, now: Self.now))
         XCTAssertEqual(trip.rides, "")
         XCTAssertEqual(trip.at, Self.dep - 60)
@@ -154,7 +125,7 @@ final class SharedJourneyTests: XCTestCase {
         let nameless = try await trip.journey { _ in .init() }
         XCTAssertNil(nameless, "a station without a name is none")
         let far = with(full) { $0.from = JourneyEnd(title: "New York", latitude: 40.7, longitude: -74) }
-        XCTAssertNil(far.link(), "a link cannot say it")
+        XCTAssertNil(far.link, "a link cannot say it")
     }
 
     func testAnOldLinkHasItsNamesAndNoRides() async throws {
