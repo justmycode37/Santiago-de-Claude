@@ -18,6 +18,8 @@ nonisolated struct OwnTracker: Sendable {
     var isDoubtful: Bool { core.isDoubtful }
     var isLooking: Bool { core.isLooking }
     var gotOff: GotOff? { core.gotOff }
+    var gotOffEarly: (id: String, t: Double)? { core.gotOffEarly }
+    func isAboard(at now: Double) -> Bool { core.isAboard(at: now) }
     var debugSaid: String { core.debugSaid }
     func isGoing(at now: Double) -> Bool { core.isGoing(at: now) }
     func isUnderWay(at now: Double) -> Bool { core.isUnderWay(at: now) }
@@ -27,7 +29,11 @@ nonisolated struct OwnTracker: Sendable {
 
     mutating func times(at now: Double) -> [OwnRide.Times] { log.now(now); return core.times(at: now) }
     mutating func show(at now: Double) -> OwnRide.Now? { log.now(now); return core.show(at: now) }
-    mutating func walks(at now: Double) -> Bool { log.add(now, .walks); return core.walks(at: now) }
+    mutating func walks(at now: Double, steps: Int? = nil, isProven: Bool = false) -> Bool {
+        log.add(now, .walks(steps, isProven))
+        return core.walks(at: now, steps: steps, isProven: isProven)
+    }
+    func stands(at now: Double) -> (id: String, seq: Int)? { core.stands(at: now) }
     mutating func know(_ all: [Near], at now: Double) { log.add(now, .know(all)); core.know(all, at: now) }
     mutating func plan(_ p: Plan?) { log.add(nil, .plan(p)); core.plan(p) }
     mutating func step(_ n: Int, up: Double? = nil, at t: Double) { log.add(t, .step(n, up)); core.step(n, up: up, at: t) }
@@ -50,7 +56,7 @@ nonisolated struct OwnTracker: Sendable {
 
 final nonisolated class GoldenLog: @unchecked Sendable {
     struct Shown { var seq: Int, share: Double }
-    enum What { case know([OwnCore.Near]), plan(OwnCore.Plan?), fix(LiveFix, [String: Shown]), step(Int, Double?), walks }
+    enum What { case know([OwnCore.Near]), plan(OwnCore.Plan?), fix(LiveFix, [String: Shown]), step(Int, Double?), walks(Int?, Bool) }
     static let folder = ProcessInfo.processInfo.environment["OWN_GOLDEN"]
     private var events: [(t: Double, what: What)] = [], last = -Double.infinity, until = -Double.infinity
     private var paths: [String] = [], pathAt: [String: Int] = [:], hops: [String] = [], hopAt: [String: Int] = [:]
@@ -140,7 +146,7 @@ final nonisolated class GoldenLog: @unchecked Sendable {
         case let .plan(p?): return "{\"plan\":{\"id\":\(s(p.id)),\"hops\":[\(p.hops.map { "\(hop($0))" }.joined(separator: ","))],\"length\":\(s(p.length)),\"isLive\":\(p.isLive),\"follows\":\(s(p.follows)),\"isSure\":\(p.isSure),\"from\":\(s(p.from)),\"to\":\(s(p.to))}}"
         case let .fix(f, shown): return "{\"fix\":[[\(s(f.coordinate.latitude)),\(s(f.coordinate.longitude)),\(s(f.accuracy)),\(s(f.time)),\(s(f.speed)),\(s(f.course)),\(s(f.speedAccuracy))],{\(shown.sorted { $0.key < $1.key }.map { "\(s($0.key)):[\($0.value.seq),\(s($0.value.share))]" }.joined(separator: ","))}]}"
         case let .step(n, up): return "{\"step\":[\(n),\(s(up))]}"
-        case .walks: return "{\"walks\":null}"
+        case let .walks(n, isProven): return "{\"walks\":[\(s(n)),\(isProven)]}"
         }
     }
 
@@ -150,6 +156,7 @@ final nonisolated class GoldenLog: @unchecked Sendable {
         let flags: [(String, Bool)] = [
             ("t", a.trial != nil), ("s", a.isSure(at: t)), ("l", a.isLooking), ("g", a.isGoing(at: t)),
             ("v", a.ride?.isSeen(t) == true), ("u", a.isUnderWay(at: t)), ("x", a.isNearExit(at: t)), ("d", a.isDoubtful),
+            ("h", a.stands(at: t) != nil), ("b", a.isAboard(at: t)), ("e", a.gotOffEarly != nil),
         ]
         return "\(a.ride?.id ?? "-") \(flags.filter(\.1).map(\.0).joined()) w\(a.ride?.waits.map { "\($0.seq)" } ?? "") r\(a.rival?.id ?? "") \(a.out.map { "\($0)" } ?? "") \(a.gotOff.map { "\($0.seq)@\(Int($0.t.rounded()))" } ?? "")"
     }
@@ -169,7 +176,7 @@ final nonisolated class GoldenLog: @unchecked Sendable {
                     a.take(f, shown: { shown[$0].map { ($0.seq, $0.share) } }, dot: dot)
                     if a.ride == nil { dot = f.coordinate }
                 case let .step(n, up): a.step(n, up: up, at: at)
-                case .walks: _ = a.walks(at: at)
+                case let .walks(n, isProven): _ = a.walks(at: at, steps: n, isProven: isProven)
                 }
             }
             let on = a.show(at: t)
