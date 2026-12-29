@@ -144,11 +144,6 @@ internal constructor(
 
     suspend fun match(request: MatchRequest): MatchResponse = unary("Match", request, MatchResponse.parser())
 
-    suspend fun saveShare(request: SharedJourney): SaveShareResponse =
-        unary("SaveShare", request, SaveShareResponse.parser(), 2_500)
-
-    suspend fun getShare(request: GetShareRequest): SharedJourney = unary("GetShare", request, SharedJourney.parser())
-
     private suspend fun <T : MessageLite> unary(
         method: String,
         request: MessageLite,

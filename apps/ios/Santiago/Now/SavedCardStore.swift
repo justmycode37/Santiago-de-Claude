@@ -87,7 +87,7 @@ final class SavedCardStore {
         var open = Set(due.map(\.saved.id))
         await withTaskGroup(of: NowAnswer<[SavedRide?]>.self) { group in
             for c in due {
-                let id = c.saved.id, asks = SavedRide.asks(c.saved.j.rides), trip = trip
+                let id = c.saved.id, asks = c.saved.j.rideKeys, trip = trip
                 group.addTask {
                     do { return NowAnswer(id: id, result: .success(try await Self.rides(asks, trip))) } catch {
                         return NowAnswer(
@@ -116,12 +116,12 @@ final class SavedCardStore {
 
     /// A journey's rides, one after the other: there are two or three. One the engine does not know, as it is too far ahead, is none to ask for again at once.
     private nonisolated static func rides(
-        _ asks: [SavedRide.Ask],
+        _ asks: [String],
         _ trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     ) async throws -> [SavedRide?] {
         var out: [SavedRide?] = []
         for ask in asks {
-            do { out.append(SavedRide(try await trip(.with { ($0.id, $0.date) = (ask.trip, ask.date) }), ask)) }
+            do { out.append(SavedRide(try await trip(.with { $0.id = ask }))) }
             catch let e as KanteError where e.reason == .refused { out.append(nil) }
         }
         return out

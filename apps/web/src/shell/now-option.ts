@@ -15,7 +15,7 @@ import {
 import { rideTrouble } from '../app/ride-trouble.ts';
 import type { Trip } from '../kante-api.ts';
 import type { NowOption } from './now-rules.ts';
-import type { RideAsk, SavedRide } from './now-saved-rules.ts';
+import type { SavedRide } from './now-saved-rules.ts';
 /** A journey of the engine; null for one that cannot be made (cancelled, a stop that is left out, a change that is missed). */
 export function optionOf(j: Journey): NowOption | null {
   const rides = j.parts.filter(isRide),
@@ -37,9 +37,9 @@ export function optionOf(j: Journey): NowOption | null {
   };
 }
 /** A ride as its vehicle's trip has it now; null where that does not make its two stops. */
-export function rideOf(t: Trip, { from, to }: RideAsk): SavedRide | null {
-  const a = t.calls.find((c) => c.seq === from),
-    b = t.calls.find((c) => c.seq === to),
+export function rideOf(t: Trip): SavedRide | null {
+  const a = t.calls.find((c) => c.seq === t.fromSeq),
+    b = t.calls.find((c) => c.seq === t.toSeq),
     dep = liveMs(a, 'dep'),
     arr = liveMs(b, 'arr');
   if (!a || !b || dep == null || arr == null) return null;

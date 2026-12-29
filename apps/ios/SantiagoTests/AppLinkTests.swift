@@ -51,9 +51,15 @@ struct AppLinkTests {
     }
 
     @Test func aSharedJourneyStaysOne() {
-        for s in [SharedJourney.webApp + "#r=abc", "santiago://open#r=abc"] {
+        for s in [
+            SharedJourney.webApp + "#r=abc",
+            SharedJourney.webApp + "#Jsru3aQDnx5",
+            "santiago://open#Jsru3aQDnx5"
+        ] {
             #expect(link(s) == .journey(URL(string: s)!))
         }
+        #expect(link(SharedJourney.webApp + "#hikes") == .hikes, "the app's own words are none")
+        #expect(link("https://example.org/#Jsru3aQDnx5") == nil && link("\(OwnServer.address)/s/Ab3dE6fG9h") == nil)
     }
 
     /// What the add-ons share: the web's addresses, and the app's own.
@@ -89,7 +95,6 @@ struct AppLinkTests {
             #expect(link(start + "#skiday/zermatt/2027-01-16") == .skiDay("zermatt", day: "2027-01-16"))
             #expect(link(start + "#skiday/a%2Fb") == .skiDay("a/b", day: nil))
             for none in [
-                "#skiday",
                 "#skiday/",
                 "#skiday/zermatt/",
                 "#skiday/zermatt/soon",
@@ -112,7 +117,7 @@ struct AppLinkTests {
                 link(start + first) == .settings(.first),
                 "\(first)"
             ) }
-            #expect(link(start + "#settingsx") == nil)
+            #expect(link(start + "#set") == nil)
         }
         #expect(AppLink.settings(.first).addon == nil && !AppLink.settings(.first).needsPosition(
             hasHome: true,

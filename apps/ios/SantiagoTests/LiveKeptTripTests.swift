@@ -70,7 +70,7 @@ final class LiveKeptTripTests: XCTestCase {
                 latitude: T.at(0, 0).latitude,
                 longitude: T.at(0, 0).longitude
             ), to: JourneyEnd(title: "Home", latitude: T.at(4300, 200).latitude, longitude: T.at(4300, 200).longitude),
-            arriveBy: false, at: Int(start), rides: "x"),
+            arriveBy: false, at: Int(start), rides: "st:x"),
             end: t.end,
             plan: KeptJourney(t, withLive: true)
         )
@@ -156,7 +156,7 @@ final class LiveKeptTripTests: XCTestCase {
         defer { centre.removeObserver(watch) }
         let end = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5)
         let k = KeptTrip(
-            journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "a@b"),
+            journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "st:a|1|st:b|1"),
             end: start + 900
         )
         // the app goes to the background
@@ -188,7 +188,7 @@ final class LiveKeptTripTests: XCTestCase {
         XCTAssertNil(KeptTrip(defaults))
         let end = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5)
         let k = KeptTrip(
-            journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "a@b"),
+            journey: SharedJourney(from: end, to: end, arriveBy: false, at: Int(start), rides: "st:a|1|st:b|1"),
             end: start + 900
         )
         k.keep(defaults)
@@ -222,7 +222,7 @@ final class LiveKeptTripTests: XCTestCase {
             longitude: 7.4
         )
         let trip = FollowedTrip(from: pin, startsHere: true, to: home, via: JourneyVia(place: pin, stayS: 900))
-        let journey = SharedJourney(from: pin, to: home, arriveBy: false, at: Int(start), rides: "a@b")
+        let journey = SharedJourney(from: pin, to: home, arriveBy: false, at: Int(start), rides: "st:a|1|st:b|1")
         let k = KeptTrip(journey: journey, end: start + 900, trip: trip), data = try JSONEncoder().encode(k)
         XCTAssertEqual(try JSONDecoder().decode(KeptTrip.self, from: data), k)
         for asked in [JourneyTimeQuery(), JourneyTimeQuery(arriveBy: true, date: Date(timeIntervalSince1970: start))] {

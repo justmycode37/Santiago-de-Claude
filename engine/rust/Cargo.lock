@@ -672,6 +672,7 @@ dependencies = [
  "kante-raptor",
  "kante-search",
  "kante-shapes",
+ "kante-share",
  "kante-walk",
  "parking_lot",
  "prost",
@@ -817,6 +818,7 @@ name = "kante-rules"
 version = "0.1.0"
 dependencies = [
  "kante-fares",
+ "kante-share",
  "kante-sight",
  "kante-ways",
  "serde",
@@ -859,6 +861,7 @@ dependencies = [
  "kante-rt",
  "kante-search",
  "kante-shapes",
+ "kante-share",
  "kante-walk",
  "libc",
  "parking_lot",
@@ -888,6 +891,13 @@ dependencies = [
  "osmpbf",
  "rayon",
  "rustc-hash",
+ "serde",
+]
+
+[[package]]
+name = "kante-share"
+version = "0.1.0"
+dependencies = [
  "serde",
 ]
 

@@ -136,10 +136,6 @@ struct JourneyDetailScreen: View {
                     symbol: "house"
                 )
             }
-            if store.shared == nil, store.sharedBySender != nil { QuietLine(
-                text: Text(verbatim: JourneyTimeline.senderNote),
-                symbol: "person.2"
-            ) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -273,10 +269,6 @@ private struct JourneyHead: View {
                 text: Text(line: stale.text),
                 symbol: stale.isOffline ? "wifi.slash" : "clock.arrow.circlepath"
             ) }
-            if shared != nil, store.sharedBySender != nil { QuietLine(
-                text: Text(verbatim: JourneyTimeline.senderNote),
-                symbol: "info.circle"
-            ) }
         }
     }
 
@@ -319,7 +311,7 @@ private struct JourneyActions: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.page) private var page
 
-    @State private var share: JourneySharing.Share?
+    @State private var share: ShareItems?
     @State private var event: JourneyEvent?
     @State private var showFares = false
     /// An iPhone that shows everything larger: 320 points across.
@@ -371,7 +363,7 @@ private struct JourneyActions: View {
             RoundGlassButton("ticket", label: "Get a ticket for this journey on sbb.ch") { openURL(ticket) }
         }
         if !keepsInMenu {
-            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt).disabled(share != nil)
+            RoundGlassButton("square.and.arrow.up", label: "Share journey", action: shareIt)
             if store.draft != nil {
                 RoundGlassButton(
                     store.isSaved ? "bookmark.fill" : "bookmark",
@@ -416,7 +408,7 @@ private struct JourneyActions: View {
     }
 
     private func shareIt() {
-        share = .init { await store.share(journey) }
+        share = store.share(journey)
     }
     private func start() {
         tracking.open(journey)

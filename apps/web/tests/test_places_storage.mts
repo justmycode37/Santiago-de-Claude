@@ -1733,8 +1733,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
       J.list(t)
         .map((e) => e.j.rides)
         .join(', '),
-    ic1 = jtrip('ic|1'),
-    ic2 = jtrip('ic|2');
+    ic1 = jtrip('st:ic|1'),
+    ic2 = jtrip('st:ic|2');
   const nearJ = {
     ...ic2,
     from: { ...JBERN, title: 'Your location', lngLat: [7.43912, 46.94902] as [number, number], kanteId: undefined },
@@ -1765,13 +1765,13 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     ) &&
       (fresh(),
       J.count(JT0) === 0 &&
-        jadd('ic|1', 3 * HOUR) &&
-        jadd('ic|2') &&
-        jadd('ic|3', 2 * HOUR, JBAS) &&
-        jrides() === 'ic|2, ic|3, ic|1' &&
-        jf(jtrip('ic|3', 2 * HOUR, JBAS))?.dep === JS0 + 2 * HOUR &&
-        !jf(jtrip('ic|3', 2 * HOUR)) &&
-        !jadd('ic|2') &&
+        jadd('st:ic|1', 3 * HOUR) &&
+        jadd('st:ic|2') &&
+        jadd('st:ic|3', 2 * HOUR, JBAS) &&
+        jrides() === 'st:ic|2, st:ic|3, st:ic|1' &&
+        jf(jtrip('st:ic|3', 2 * HOUR, JBAS))?.dep === JS0 + 2 * HOUR &&
+        !jf(jtrip('st:ic|3', 2 * HOUR)) &&
+        !jadd('st:ic|2') &&
         J.count(JT0) === 3 &&
         jf(nearJ) !== null &&
         jf(quay) !== null &&
@@ -1791,9 +1791,9 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
       jf({ ...vPlace, via: { ...vPlace.via, stayS: 300 } }) === null &&
       jf({ ...via(300), via: { title: 'Dropped pin', lngLat: MID.lngLat, stayS: 300 } }) === null &&
       jf({ ...via(300), via: { ...MID, lngLat: [7.9085, 47.3525], stayS: 300 } }) !== null &&
-      J.remove(jf(jtrip('ic|1', 3 * HOUR))!.id, JT0) &&
+      J.remove(jf(jtrip('st:ic|1', 3 * HOUR))!.id, JT0) &&
       J.remove('nope', JT0) &&
-      jf(jtrip('ic|1', 3 * HOUR)) === null &&
+      jf(jtrip('st:ic|1', 3 * HOUR)) === null &&
       (fresh(), jadd1(ic1, JT0 + 0.25) && Number.isSafeInteger(J.list(JT0)[0]?.t) && !J.list(JT0)[0]?.id.includes('.')),
     'S blocked & J CRUD/via',
   );
@@ -1810,42 +1810,38 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     ['tab1', 'tab2'].map((t) => import(new URL('saved-places.ts?' + t, SRC_URL).href)),
   );
   t1.SAVED_JOURNEYS.add(ic1, JS0 + HOUR, JS0 + 2 * HOUR, JT0);
-  t2.SAVED_JOURNEYS.add(jtrip('ic|2', 2 * HOUR), JS0 + 2 * HOUR, JS0 + 3 * HOUR, JT0);
+  t2.SAVED_JOURNEYS.add(jtrip('st:ic|2', 2 * HOUR), JS0 + 2 * HOUR, JS0 + 3 * HOUR, JT0);
   const jids = J.list(JT0).map((e) => e.id);
   const expOk =
     extOk &&
     jids.length === 2 &&
     jids[0] !== jids[1] &&
     (fresh(),
-    !jadd('ic|0', -3 * HOUR) &&
-      jadd('ic|1', -HOUR / 2) &&
-      jadd('ic|2', -2 * HOUR) &&
-      jadd('ic|3') &&
-      jrides() === 'ic|2, ic|1, ic|3' &&
-      jrides(JT0 + HOUR * 1000) === 'ic|1, ic|3' &&
+    !jadd('st:ic|0', -3 * HOUR) &&
+      jadd('st:ic|1', -HOUR / 2) &&
+      jadd('st:ic|2', -2 * HOUR) &&
+      jadd('st:ic|3') &&
+      jrides() === 'st:ic|2, st:ic|1, st:ic|3' &&
+      jrides(JT0 + HOUR * 1000) === 'st:ic|1, st:ic|3' &&
       J.gone({ arr: JS0 - S.KEEP_AFTER_S }, JT0) &&
       !J.gone({ arr: JS0 - S.KEEP_AFTER_S + 60 }, JT0));
   fresh();
-  for (let i = 0; i < S.MAX_JOURNEYS; i++) jadd(`ic|${i}`, HOUR + i * 60);
-  const maxJ = J.count(JT0) === S.MAX_JOURNEYS && !jadd('ic|more'),
+  for (let i = 0; i < S.MAX_JOURNEYS; i++) jadd(`st:ic|${i}`, HOUR + i * 60);
+  const maxJ = J.count(JT0) === S.MAX_JOURNEYS && !jadd('st:ic|more'),
     js = fresh();
   const keepJ =
-    jadd1({ ...ic1, options: { walkSpeed: 1.2 }, core: 'ic|1' }) &&
-    H.record({ k: 'p', p: hp('Bern', JBERN.lngLat) }, JT0) &&
-    H.clear() &&
-    J.count(JT0) === 1;
+    jadd1({ ...ic1 }) && H.record({ k: 'p', p: hp('Bern', JBERN.lngLat) }, JT0) && H.clear() && J.count(JT0) === 1;
   const parsedJ = reload(J.KEY.name, js),
     [readJ] = J.list(JT0);
   assert(
     expOk &&
       maxJ &&
       keepJ &&
-      readJ?.j.description === 'ic|1 · IC 8\n…' &&
-      readJ.j.options?.walkSpeed === 1.2 &&
+      readJ?.j.description === 'st:ic|1 · IC 8\n…' &&
       readJ.arr === JS0 + 2 * HOUR &&
       parsedJ.v === 1 &&
       Object.keys(parsedJ.items[0]).sort().join() === 'arr,dep,id,j,t' &&
-      (H.rememberWhen(() => false), jadd('ic|2', 2 * HOUR) && J.count(JT0) === 2),
+      (H.rememberWhen(() => false), jadd('st:ic|2', 2 * HOUR) && J.count(JT0) === 2),
     'J tabs/reload',
   );
   const okJ = { id: 'a', j: ic1, dep: JS0 + HOUR, arr: JS0 + 2 * HOUR, t: JT0 };
@@ -1855,25 +1851,25 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
       okJ,
       { ...okJ, id: 'b' },
       { ...okJ, id: 'c', j: { ...ic2, rides: '' } },
-      { ...okJ, id: 'd', j: { ...jtrip('ic|3'), description: undefined } },
-      { ...okJ, id: 'e', j: { ...jtrip('ic|4'), from: { title: 'x', lngLat: [999, 46] } } },
-      { ...okJ, id: 'f', j: 'ic|5' },
-      { ...okJ, id: 'g', j: jtrip('ic|6'), arr: JS0 },
-      { ...okJ, id: 'h', j: jtrip('ic|7'), dep: 'soon' },
-      { ...okJ, id: '', j: jtrip('ic|8') },
-      { ...okJ, id: 'i', j: jtrip('ic|9'), arr: 1e16 },
-      { ...okJ, id: 'j', j: jtrip('ic|10'), dep: JS0 + 0.5 },
-      { ...okJ, id: 'k', j: jtrip('ic|11'), t: Infinity },
+      { ...okJ, id: 'd', j: { ...jtrip('st:ic|3'), description: undefined } },
+      { ...okJ, id: 'e', j: { ...jtrip('st:ic|4'), from: { title: 'x', lngLat: [999, 46] } } },
+      { ...okJ, id: 'f', j: 'st:ic|5' },
+      { ...okJ, id: 'g', j: jtrip('st:ic|6'), arr: JS0 },
+      { ...okJ, id: 'h', j: jtrip('st:ic|7'), dep: 'soon' },
+      { ...okJ, id: '', j: jtrip('st:ic|8') },
+      { ...okJ, id: 'i', j: jtrip('st:ic|9'), arr: 1e16 },
+      { ...okJ, id: 'j', j: jtrip('st:ic|10'), dep: JS0 + 0.5 },
+      { ...okJ, id: 'k', j: jtrip('st:ic|11'), t: Infinity },
       null,
       7,
     ],
-    () => eq(jrides(), 'ic|1'),
-    () => assert(!J.list(JT0).length && jadd('ic|1') && J.count(JT0) === 1, 'corrupt J'),
+    () => eq(jrides(), 'st:ic|1'),
+    () => assert(!J.list(JT0).length && jadd('st:ic|1') && J.count(JT0) === 1, 'corrupt J'),
   );
   const OLTEN = { ...MID, stayS: 600 },
     jViaOk =
       (fresh(), jadd1({ ...ic1, via: OLTEN }) && JSON.stringify(J.list(JT0)[0]?.j.via) === JSON.stringify(OLTEN)) &&
-      noStore(() => !jadd('ic|1') && !J.list(JT0).length && jf(ic1) === null);
+      noStore(() => !jadd('st:ic|1') && !J.list(JT0).length && jf(ic1) === null);
   const RT0 = (fresh(), Date.now() - 60 * MIN),
     labels = () =>
       S.recentShortcuts()

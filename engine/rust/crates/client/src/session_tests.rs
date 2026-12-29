@@ -500,8 +500,17 @@ fn another_start_needs_no_server() {
     let mut a = App::with(true, Some(r#"{"release": "00000000000000aa", "feed":"x", "format":2}"#), false);
     (a.w().is_off, a.w().kept) = (true, vec![A.into()]);
     a.s.front(true, a.t);
+    // Who asks before it is open waits for it, if there is no server to ask.
+    let (one, other) = (a.ask("Plan", true), a.ask("Plan", false));
     a.run(10);
-    assert_eq!(a.is(), State::Open);
+    assert_eq!((a.is(), a.told(one, a.t).0, a.told(other, a.t).0), (State::Open, "Plan ".into(), "None".into()));
+    // It does not open: he is told so.
+    let mut a = App::with(true, Some(r#"{"format":2,"release":"00000000000000aa"}"#), false);
+    a.w().is_off = true;
+    a.s.front(true, a.t);
+    let one = a.ask("Plan", true);
+    a.run(1_000);
+    assert_eq!((a.state.len(), a.told(one, a.t).0), (0, "None".into()));
     // Nothing of another format, or that is none.
     for noted in [r#"{"format":1,"release":"00000000000000aa"}"#, r#"{"format":2,"release":"../../etc"}"#, "<html>", ""]
     {

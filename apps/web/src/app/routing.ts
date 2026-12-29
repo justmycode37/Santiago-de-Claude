@@ -407,7 +407,6 @@ export function endJourney(keepPlan?: boolean) {
     dest: null,
     origin: null,
     shared: null,
-    sharedBySender: null,
     options: null,
     join: null,
     list: false,
