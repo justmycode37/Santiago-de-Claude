@@ -13,6 +13,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Widgets for the next trip and saved places | yes | no | Departure boards opened from public stations. Camera and nearby results stay local, so those boards cannot pin a widget that refreshes online. |
 | Trip in the calendar | yes | yes | no |
 | "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
+| A station's level open in a pit on the map, with a picker | yes | yes | Only in the 3D stations add-on (#874) |
 | Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
 | "Open now" as a button on a list of places | yes | no | Only by typing it |
 | Order and symbols for saved places | yes | no | no |

@@ -61,6 +61,7 @@ import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import {
   ACCESS,
+  NEW_WAY_UNKNOWN,
   continuesAs,
   earlyText,
   headwayText,
@@ -1664,6 +1665,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   const unknown =
     st.walks && !said.some((a) => a.severity > AlertSeverity.INFO) ? stairsUnknown(st.walks, SETTINGS.prefs()) : null;
   return [
+    st.newWay && st.walkEst ? qLine(true, 'alert', NEW_WAY_UNKNOWN) : null,
     official ? qLine(!spare || spare.easy, !spare || spare.easy ? 'alert' : null, official) : null,
     wait ? qLine(false, w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', sp(null, wait)) : null,
     early ? qLine(false, null, `Leave by ${fmtTime(st.t0)} ${early}`) : null,

@@ -76,6 +76,7 @@ What the first page needs comes first; the rest waits until it is seen or the pa
   18, 20, 22, 24, 26, 28, 30). The curve lies within 0.1 px on the iPhone's; without `corner-shape` it is the plain radius.
   Capsules and circles keep their `border-radius`.
 - **Type**: `font: 600 var(--type-20);` gives the iPhone's size and line height (34, 28, 22, 20, 17, 15, 13, 12).
+- **The levels of a station on the map**, their picker and the list behind "Stations in 3D": [station-levels-web.md](station-levels-web.md).
 - **The 3D station view**: what is drawn in `apps/web/src/station3d-colours.ts` (the iPhone's `StationLook.swift`), its sheet and signs at the end of `apps/web/styles/station-view.css`.
 - **Greys**: `--l-tile`, `--l-quiet`, `--l-chosen`, `--l-line`, `--l-small` (second text), `--l-faint` (third), `--l-fill`,
   `--l-fill-soft`. Red `--l-alert` and orange `--l-warn` only for late, cancelled, tight.
