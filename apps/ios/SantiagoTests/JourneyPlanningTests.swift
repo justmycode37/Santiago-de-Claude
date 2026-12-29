@@ -161,6 +161,25 @@ final class JourneyPlanningTests: XCTestCase {
 
     // MARK: The request
 
+    func testPublicStationTripKeepsTheBoardingWalkAndEveryViaWithoutSendingCoordinates() {
+        let point = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
+        func via(_ name: String, _ id: String, _ stay: Int) -> JourneyVia {
+            var end = JourneyEnd(title: name, at: point, kanteID: id)
+            end.isPublicStation = true
+            return JourneyVia(place: end, stayS: stay)
+        }
+        let r = JourneyPlanning.request(
+            from: point, fromStation: "st:Bern", to: point, toKanteID: "st:Thun",
+            at: nil, arriveBy: false, options: .init(),
+            via: .chain([via("Münsingen", "st:M", 60), via("Kiesen", "st:K", 120)])
+        )
+        let places = [r.from] + r.via.map(\.place) + [r.to]
+        XCTAssertEqual(places.map(\.id), ["st:Bern", "st:M", "st:K", "st:Thun"])
+        XCTAssertEqual(places.map(\.exact), [true, false, false, false])
+        XCTAssertEqual(r.via.map(\.stayS), [60, 120])
+        XCTAssertFalse(places.contains(where: \.hasPos))
+    }
+
     func testTheRequestSendsAStationByItsIdAndTheTimeAsGiven() {
         var o = Kante_V1_PlanOptions(); o.walkSpeed = 1.3
         let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), there = CLLocationCoordinate2D(

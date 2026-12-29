@@ -90,11 +90,11 @@ internal fun Panel.savePage(sheetFraction: Float = 0f): SessionPage? {
             Panel.Time -> Type.TIME
             Panel.Options -> Type.OPTIONS
             is Panel.Board -> {
-                page.setPlace(station).setPlatform(filter.orEmpty())
+                page.setPlace(station).setPlatform(filter.orEmpty()).setLocalOnly(localOnly)
                 Type.BOARD
             }
             is Panel.TripInfo -> {
-                page.setTrip(request).setPlatform(quayId.orEmpty())
+                page.setTrip(request).setPlatform(quayId.orEmpty()).setLocalOnly(localOnly)
                 Type.TRIP
             }
             is Panel.Info -> {
@@ -119,8 +119,8 @@ internal fun SessionPage.restorePage(): Panel? =
         Type.MENU -> Panel.Menu
         Type.TIME -> Panel.Time
         Type.OPTIONS -> Panel.Options
-        Type.BOARD -> if (hasPlace()) Panel.Board(place, platform.takeIf { it.isNotBlank() }) else null
-        Type.TRIP -> if (hasTrip()) Panel.TripInfo(trip, platform.takeIf { it.isNotBlank() }) else null
+        Type.BOARD -> if (hasPlace()) Panel.Board(place, platform.takeIf { it.isNotBlank() }, localOnly) else null
+        Type.TRIP -> if (hasTrip()) Panel.TripInfo(trip, platform.takeIf { it.isNotBlank() }, localOnly) else null
         Type.PLACE -> if (hasPlace()) Panel.Info(place) else null
         else -> null
     }

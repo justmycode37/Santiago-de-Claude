@@ -253,7 +253,7 @@ class SheetTransitionRegressionTest {
         ui.waitForIdle()
         ui.onNode(hasContentDescription("More") and hasAnyAncestor(hasTestTag(SHEET_SURFACE_TAG))).performClick()
         ui.waitForIdle()
-        ui.onNodeWithText("Classic map").assertExists()
+        ui.onNodeWithText("Date and time").assertExists()
 
         ui.mainClock.autoAdvance = false
         try {
@@ -273,7 +273,7 @@ class SheetTransitionRegressionTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty(),
             )
-            ui.onAllNodesWithText("Classic map", useUnmergedTree = true).assertCountEquals(0)
+            ui.onAllNodesWithText("Date and time", useUnmergedTree = true).assertCountEquals(0)
             ui.onAllNodesWithContentDescription("Close journey", useUnmergedTree = false).assertCountEquals(0)
 
             ui.mainClock.advanceTimeBy(240L)

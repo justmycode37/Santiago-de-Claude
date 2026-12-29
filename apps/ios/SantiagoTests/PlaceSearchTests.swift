@@ -239,9 +239,11 @@ final class PlaceSearchTests: XCTestCase {
         )
         XCTAssertEqual([near, off, studio], ["Kramgasse 12", "Near Bärenpark", "Studio 2.1"])
         XCTAssertTrue(web.asked.isEmpty)
-        // it knows nothing there: Photon is asked
+        // A missing address must not send a private pin to Photon.
         let abroad = try await title(9.175, 47.66)
-        XCTAssertNotEqual(abroad, "Pinned location")
+        XCTAssertNil(abroad)
+        XCTAssertTrue(web.asked.isEmpty)
+        _ = try await places.reverse(LatLon(lat: 47.66, lon: 9.175), publicMap: true)
         XCTAssertTrue(web.has("photon"))
     }
 

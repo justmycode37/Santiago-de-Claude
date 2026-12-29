@@ -56,7 +56,7 @@ class CornerMenuMotionTest {
     private lateinit var model: Planner
 
     /** Fan-out order with no add-on; Views is the farthest slot. */
-    private val entries = listOf("Nearby departures", "Saved", "Add-ons", "Settings", "Views")
+    private val entries = listOf("Nearby departures", "Saved", "Now", "Explore", "Add-ons", "Settings", "Views")
 
     @Before
     fun setup() {
@@ -313,7 +313,9 @@ class CornerMenuMotionTest {
         val closed = checkNotNull(centreY("More"))
         tap("More")
         frames(6)
-        assertEquals(closed + entries.size * 54f, checkNotNull(centreY("Views")), 0.5f)
+        entries.forEachIndexed { index, entry ->
+            assertEquals(entry, closed + (index + 1) * 54f, checkNotNull(centreY(entry)), 0.5f)
+        }
         tap("More")
         frames(6)
         assertNull(centreY("Views"))

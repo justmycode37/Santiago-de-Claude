@@ -37,7 +37,7 @@ final class SavedJourneyStore {
             remove(e.id, now: now)
             return nil
         }
-        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now)) else {
+        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now), plan: d.plan) else {
             return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog
                 .Message.failed
         }
@@ -67,6 +67,13 @@ final class SavedJourneyStore {
     /// A saved journey was found with a ride at another minute.
     func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
         log.renew(j, d)
+        save()
+    }
+
+    /// A reply belongs only to the copy that asked for it.
+    func update(_ saved: SavedJourney, with new: SavedJourney) {
+        guard let i = log.items.firstIndex(of: saved) else { return }
+        log.items[i] = new
         save()
     }
 

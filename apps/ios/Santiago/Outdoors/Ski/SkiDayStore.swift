@@ -30,8 +30,6 @@ final class SkiDayStore {
         var trip: SkiDay.Trip
         /// nil: on foot.
         var journey: JourneyTimeline?
-        /// On foot, and longer than you want to walk.
-        var isFar: Bool
         var home = Home.unasked
         var id: Int { valley.lift }
 
@@ -75,12 +73,17 @@ final class SkiDayStore {
     private(set) var isMissingSome = false
 
     /// What the choices were planned for.
-    private struct Plan { var start: JourneyEnd, day: String, by: Date, isSoonest: Bool, asked: Date }
+    private struct Plan {
+        var start: JourneyEnd, day: String, by: Date, asked: Date
+        var comparison: SkiDay.Comparison
+        var isSoonest: Bool { comparison.soonest }
+    }
     private var plan: Plan?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var checking: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
     @ObservationIgnored private var number = 0
+    @ObservationIgnored private var lastRanking: (open: [Bool?], picks: [SkiDay.Pick])?
     private let lifts: LiftStates
     private let services: Services
     private let now: () -> Date
@@ -190,6 +193,7 @@ final class SkiDayStore {
 
     private func compare(soonest: Bool = false, after delay: Duration = .zero) {
         stop()
+        lastRanking = nil
         (phase, choices, picked, plan, isMissingSome) = (.comparing, [], nil, nil, false)
         let asked = number
         task = Task { [weak self] in
@@ -236,34 +240,49 @@ final class SkiDayStore {
         // (beside the plans, for as long as a way waits for them)
         let states = Task { [lifts] in await lifts.dayReady(area) }
         let asks = (by > now ? stations : []).map { v in
-            Task { () -> Result<Choice?, any Error> in
-                do { return .success(try await way(
-                    to: v,
-                    in: area,
-                    from: start,
-                    query,
-                    morning: morning,
-                    by: by,
-                    soonest: soonest
-                )) } catch { return .failure(error) }
+            Task { () -> Result<PlanResult?, any Error> in
+                do { return .success(try await services.plan(start, Self.end(v), query)) }
+                catch { return .failure(error) }
             }
         }
-        var all: [Choice] = [], errors: [any Error] = []
+        var offers: [SkiDay.Offer] = [], journeys: [Int: [Journey]] = [:], errors: [any Error] = []
         await withTaskCancellationHandler {
-            for ask in asks {
+            for (v, ask) in zip(stations, asks) {
                 switch await ask.value {
-                case .success(let c): if let c { all.append(c) }
+                case .success(let result):
+                    guard let result else { continue }
+                    let going = result.list.filter { $0.canBeMade && !$0.isWalkOnly }
+                    journeys[v.lift] = going
+                    offers.append(SkiDay.Offer(
+                        lift: v.lift,
+                        km: v.km,
+                        trips: going
+                            .map { SkiDay.Trip(dep: Double($0.dep), arr: Double($0.arr), changes: $0.transfers) },
+                        walk: result.walk?.durationS
+                    ))
                 case .failure(let e): errors.append(e)
                 }
             }
-            if !all.isEmpty { await states.value }
+            if !offers.isEmpty { await states.value }
         } onCancel: {
             asks.forEach { $0.cancel() }
         }
         guard asked == number else { return }
 
-        // (a walk that is too long is offered only where nothing else is)
-        let near = all.filter { !$0.isFar }, list = near.isEmpty ? all : near
+        let comparison = SkiDay.Comparison(
+            lifts: area.lifts.map { SkiDay.Lift($0) },
+            offers: offers,
+            from: Int(morning.timeIntervalSince1970.rounded(.up)),
+            by: Int(by.timeIntervalSince1970),
+            longest: services.maxWalkMin() * 60,
+            soonest: soonest
+        )
+        let list = comparison.ranked().compactMap { pick -> Choice? in
+            guard let v = stations.first(where: { $0.lift == pick.lift }),
+                  let going = journeys[v.lift] else { return nil }
+            let journey = pick.index.map { JourneyTimeline(going[$0], destination: Self.name(v)) }
+            return Choice(valley: v, trip: pick.trip, journey: journey)
+        }
         guard !list.isEmpty else {
             phase = if errors.contains(where: { ($0 as? KanteError)?.isOutsideTimetable == true }) {
                 .failed(String(localized: "There is no timetable for that day yet."), canRetry: false)
@@ -278,40 +297,11 @@ final class SkiDayStore {
         }
         (choices, plan, isMissingSome) = (
             list,
-            Plan(start: start, day: day, by: by, isSoonest: soonest, asked: now),
+            Plan(start: start, day: day, by: by, asked: now, comparison: comparison),
             !errors.isEmpty
         )
         phase = .ready
         lookUpHome()
-    }
-
-    private func way(
-        to v: SkiDay.Valley,
-        in area: SportArea,
-        from start: JourneyEnd,
-        _ query: JourneyTimeQuery,
-        morning: Date,
-        by: Date,
-        soonest: Bool
-    ) async throws -> Choice? {
-        let to = Self.end(v), longest = Double(services.maxWalkMin()) * 60
-        guard let r = try await services.plan(start, to, query) else { return nil }
-        let going = r.list.filter { $0.canBeMade && !$0.isWalkOnly },
-            walkS = r.walk.map { Double($0.durationS) }
-        let trips = going.map { SkiDay.Trip(dep: Double($0.dep), arr: Double($0.arr), changes: $0.transfers) }
-        guard let best = SkiDay.pick(
-            trips,
-            walkS: walkS.flatMap { going.isEmpty || $0 <= longest ? $0 : nil },
-            from: morning.timeIntervalSince1970,
-            by: by.timeIntervalSince1970,
-            soonest: soonest
-        ) else { return nil }
-        return Choice(
-            valley: v,
-            trip: best.trip,
-            journey: best.index.map { JourneyTimeline(going[$0], destination: to.title) },
-            isFar: best.index == nil && best.trip.arr - best.trip.dep > longest
-        )
     }
 
     @concurrent private nonisolated static func valleys(
@@ -329,23 +319,26 @@ final class SkiDayStore {
 
     // MARK: The answer
 
-    /// The best first; those whose lift is closed today come last.
+    /// A new lift report can reorder the same choices, including their answers about the way home.
+    private var reported: [SkiDay.Pick]? {
+        let now = now()
+        guard let plan, plan.day == SwissTime.date(now), let s = lifts.dayStatus(areaID) else { return nil }
+        let open = SkiDay.openToday(s, now: now)
+        if lastRanking?.open != open { lastRanking = (open, plan.comparison.ranked(open: open)) }
+        return lastRanking?.picks
+    }
+
     var ranked: [Choice] {
-        guard let plan else { return [] }
-        func order(_ list: [Choice]) -> [Choice] {
-            SkiDay
-                .ranked(list, soonest: plan.isSoonest) { ($0.valley, $0.trip) }
-        }
-        return order(choices.filter { closedAsOf($0) == nil }) + order(choices.filter { closedAsOf($0) != nil })
+        guard let reported else { return choices }
+        return reported.compactMap { pick in choices.first { $0.id == pick.lift } }
     }
     /// The one on show.
     var chosen: Choice? { picked.flatMap { id in choices.first { $0.id == id } } ?? ranked.first }
 
     /// Its lift is known to be closed on the day that is planned: since when that is known.
     func closedAsOf(_ c: Choice) -> LiftRadar.Time? {
-        guard let area, let plan, plan.day == SwissTime.date(now()), let s = lifts.dayStatus(areaID),
-              s.at.indices.contains(c.valley.lift),
-              SkiDay.isShut(area, c.valley, open: SkiDay.openToday(s, now: now())) else { return nil }
+        guard let s = lifts.dayStatus(areaID), reported?.contains(where: { $0.lift == c.id && $0.shut }) == true
+        else { return nil }
         return s.time(ofLift: c.valley.lift)
     }
 

@@ -426,12 +426,13 @@ nonisolated extension TripFollower {
     /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of apps/web/src/app/tracking.ts). - Parameter g: what is said now: no other hint is
     func hillWalk(_ g: Guidance?, now: Double) -> (step: Int, way: WalkParts)? {
         guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false,
-              let t = activeTrack(now: now), !t.snap.guess, t.kmIn < 0.012 else { return nil }
+              let t = activeTrack(now: now), !t.snap.guess else { return nil }
         let st = trip.steps[t.i]
         guard st.isFoot, st.reroute == nil, st.lines.count == 1, let way = st.parts, WalkCues.mayTellHill(
             way,
             at: recent.last,
-            now: now * 1000
+            now: now * 1000,
+            metres: t.kmIn * 1000
         ) else { return nil }
         return (t.i, way)
     }

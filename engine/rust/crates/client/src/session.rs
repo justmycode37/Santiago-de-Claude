@@ -33,7 +33,26 @@ const SHORT: i64 = 60_000;
 /// It broke twice within this: closed for `CHECK`.
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
+const PREPARE: &str = "Prepare";
 const NEVER: i64 = i64::MIN / 2;
+
+// A fix, a saved place or the first search result can select a revealing piece of the map.
+pub(super) fn cached_method(method: &str) -> Option<&str> {
+    match method {
+        "CachedPlan" => Some(TRIP),
+        "CachedWalk" => Some("PlanWalk"),
+        "CachedVehicles" => Some("Vehicles"),
+        "CachedRefresh" => Some("Refresh"),
+        "CachedDue" => Some("Due"),
+        "CachedMatch" => Some("Match"),
+        "CachedGetTrip" => Some("GetTrip"),
+        "CachedDepartures" => Some("Departures"),
+        "CachedIdentify" => Some("Identify"),
+        "CachedReverse" => Some("Reverse"),
+        PREPARE => Some(PREPARE),
+        _ => None,
+    }
+}
 
 pub enum Fault {
     Failed(String),
@@ -99,6 +118,8 @@ pub enum Do {
         path: String,
         etag: String,
         pause: i64,
+        /// Read storage only. On a miss report status 0, never contact the server.
+        kept_only: bool,
     },
     /// A kept file that is no good is to go.
     Drop(String),
@@ -160,6 +181,7 @@ enum For {
     Live { had: bool },
     Base(String),
     File(String),
+    Kept(String),
 }
 struct Get {
     id: u64,
@@ -196,6 +218,13 @@ enum Opening {
     Now(String, Option<Vec<u8>>, bool),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visibility {
+    Inactive,
+    Foreground,
+    Background,
+}
+
 pub struct Session<S: Source> {
     source: S,
     rules: Rules,
@@ -203,7 +232,7 @@ pub struct Session<S: Source> {
     out: VecDeque<Do>,
     core: Option<S::Core>,
     state: State,
-    is_front: bool,
+    visibility: Visibility,
     /// What it is of, or was when it was open last (perhaps at another start).
     release: Option<String>,
     checked: i64,
@@ -262,7 +291,7 @@ impl<S: Source> Session<S> {
             out: VecDeque::new(),
             core: None,
             state: if is_there { State::Asleep } else { State::Closed },
-            is_front: false,
+            visibility: Visibility::Inactive,
             // (whether there is a newer one is found out a minute later)
             checked: if is_there { now - CHECK + HINT } else { NEVER },
             release: noted,
@@ -290,10 +319,13 @@ impl<S: Source> Session<S> {
     pub fn front(&mut self, on: bool, now: i64) {
         self.now = now;
         if !on {
-            self.is_front = false;
+            if self.visibility == Visibility::Foreground {
+                self.visibility =
+                    if self.state == State::Closed { Visibility::Inactive } else { Visibility::Background };
+            }
             return self.close();
         }
-        if !std::mem::replace(&mut self.is_front, true) {
+        if std::mem::replace(&mut self.visibility, Visibility::Foreground) != Visibility::Foreground {
             (self.short, self.busy) = (NEVER, now);
         }
         // (not asked each time what a server has that has nothing for it)
@@ -325,7 +357,11 @@ impl<S: Source> Session<S> {
             (true, true) => 0,
         };
         let is_at_it = self.is_at_it();
-        if self.is_front && self.state == State::Closed && !is_at_it && now - self.checked > pause {
+        if self.visibility == Visibility::Foreground
+            && self.state == State::Closed
+            && !is_at_it
+            && now - self.checked > pause
+        {
             self.check();
         }
     }
@@ -334,7 +370,7 @@ impl<S: Source> Session<S> {
     pub fn memory_is_short(&mut self, now: i64) {
         self.now = now;
         if now - std::mem::replace(&mut self.short, now) < SHORT {
-            self.is_front = false;
+            self.visibility = Visibility::Inactive;
             return self.close();
         }
         if self.core.is_none() {
@@ -351,24 +387,39 @@ impl<S: Source> Session<S> {
     /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
-        // (without the server it is worth waiting until it is open)
-        if self.state == State::Closed && !(alone && self.is_at_it()) {
+        // While locked, wake only for held rides. Never open a new timetable or accept a planner request.
+        if self.visibility == Visibility::Background {
+            if method != "CachedRefresh" || !self.may_open || self.release.is_none() {
+                return self.out.push_back(Do::Answer(id, Said::None));
+            }
+            if self.state == State::Closed {
+                self.set(State::Asleep);
+            }
+        }
+        let cached = cached_method(method).is_some();
+        // A private question can wake a kept timetable or wait for one already opening.
+        if cached {
+            if self.state == State::Closed && !self.is_at_it() {
+                return self.out.push_back(Do::Answer(id, Said::None));
+            }
+        } else if self.state == State::Closed && !(alone && self.is_at_it()) {
             self.again(false, now);
             return self.out.push_back(Do::Answer(id, Said::None));
-        }
-        self.nothing_ahead();
-        if now - self.checked > CHECK {
-            self.check();
-        }
-        self.want_live();
-        if method == TRIP && self.left.as_ref() == Some(&request) {
-            self.left = None;
+        } else {
+            self.nothing_ahead();
+            if now - self.checked > CHECK {
+                self.check();
+            }
+            self.want_live();
+            if method == TRIP && self.left.as_ref() == Some(&request) {
+                self.left = None;
+            }
         }
         self.line.push_back(Question {
             id,
             method: method.into(),
             request,
-            alone,
+            alone: alone || cached,
             rough: false,
             ahead: false,
             asked: now,
@@ -377,15 +428,21 @@ impl<S: Source> Session<S> {
         });
     }
 
-    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
+    /// Prepare a possible trip using only local data. `wakes` allows reopening a timetable still on the device.
     pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: i64) {
         self.now = now;
-        if self.state == State::Closed || self.state == State::Asleep && !wakes {
+        if self.visibility == Visibility::Background
+            || self.state == State::Closed
+            || self.state == State::Asleep && !wakes
+        {
             return;
         }
         self.nothing_ahead();
-        self.want_live();
-        self.line.push_back(Question::ahead("Prepare", request, now));
+        self.line.push_back(Question::ahead(PREPARE, request, now));
+    }
+
+    fn current_method(&self) -> Option<&str> {
+        self.work.as_ref().or(self.line.front()).map(|q| q.method.as_str())
     }
 
     /// Nobody waits for this answer any more: there is none. (What is on its way for it still comes, and is kept. Of a trip also the rest is loaded: `left`.)
@@ -445,7 +502,8 @@ impl<S: Source> Session<S> {
                 }
                 _ => {}
             },
-            For::File(path) => {
+            For::Kept(_) if self.current_method().and_then(cached_method).is_none() => return,
+            For::File(path) | For::Kept(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
                     self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
@@ -491,6 +549,10 @@ impl<S: Source> Session<S> {
     /// At most one call of the engine. False: there is nothing to do now.
     fn work_on(&mut self) -> bool {
         if self.work.is_none() {
+            if self.visibility == Visibility::Background && self.line.is_empty() && self.state != State::Closed {
+                self.close();
+                return true;
+            }
             if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !self.is_at_it() {
                 self.wanted = self.release.clone();
             }
@@ -585,6 +647,7 @@ impl<S: Source> Session<S> {
 
     /// It is not to be relied on any more, nor is what it unpacked: a new one, unless that happens again and again.
     fn is_broken(&mut self) {
+        let cached = self.current_method().and_then(cached_method).is_some();
         self.log("It broke");
         let release = self.release.clone();
         self.core = None;
@@ -593,15 +656,16 @@ impl<S: Source> Session<S> {
         self.source.forget(&release);
         if self.now - std::mem::replace(&mut self.broke, self.now) < BREAKS {
             (self.may_open, self.checked) = (false, self.now);
-        } else {
+        } else if !cached {
             self.wanted = Some(release);
         }
     }
 
     fn get(&mut self, what: For, path: String, etag: String, pause: i64, within: i64) {
         self.ids += 1;
+        let kept_only = matches!(what, For::Kept(_));
         self.gets.push(Get { id: self.ids, what, till: self.now + within });
-        self.out.push_back(Do::Get { id: self.ids, path, etag, pause });
+        self.out.push_back(Do::Get { id: self.ids, path, etag, pause, kept_only });
     }
     fn is_checking(&self) -> bool {
         self.gets.iter().any(|g| g.what == For::Release)
@@ -619,7 +683,7 @@ impl<S: Source> Session<S> {
         }
     }
     fn got_release(&mut self, status: u32, data: &[u8]) {
-        if !self.is_front {
+        if self.visibility != Visibility::Foreground {
             return;
         }
         // (what is no release is the page of a network that wants a sign-in)
@@ -702,6 +766,13 @@ impl<S: Source> Session<S> {
                     self.out.push_back(Do::Drop(format!("client/{release}/base.bin")));
                     (self.may_open, self.checked) = (false, self.now);
                     self.not_open("the timetable is no good");
+                    return true;
+                }
+                _ if self.state == State::Asleep && self.current_method().and_then(cached_method).is_some() => {
+                    // The kept timetable is gone. Stay asleep until an actual question needs it.
+                    if let Some(q) = self.line.pop_front().filter(|q| !q.ahead) {
+                        self.out.push_back(Do::Answer(q.id, Said::None));
+                    }
                     return true;
                 }
                 _ => self.source.forget(&release),
@@ -822,7 +893,9 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                self.want_live();
+                if self.line[n].method != PREPARE {
+                    self.want_live();
+                }
                 let q = &self.line[n];
                 if self.is_live_on_its_way() && !(q.alone && self.now - q.asked >= ALONE) {
                     n += 1;
@@ -857,10 +930,12 @@ impl<S: Source> Session<S> {
     /// Asks for the files that the question still waits for. False: they are all here.
     fn fetch(&mut self) -> bool {
         let Some(q) = &self.work else { return false };
+        let private = cached_method(&q.method).is_some();
         let missing: Vec<_> = q.files.iter().filter(|f| f.1.is_none()).map(|f| self.path(&f.0)).collect();
         // (what is still on its way for others does not count)
         for path in missing.iter().take(FILES_AT_ONCE) {
-            let what = For::File(path.clone());
+            let what =
+                if private && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
             if self.gets.iter().any(|g| g.what == what) {
                 continue;
             }
@@ -871,7 +946,10 @@ impl<S: Source> Session<S> {
 
     /// The server is away, and the map that a trip takes cannot be had: it is asked for without.
     fn goes_without(&mut self) -> bool {
-        let Some(q) = self.work.as_mut().filter(|q| q.alone && !q.ahead && q.method == TRIP) else { return false };
+        let Some(q) = self.work.as_mut() else { return false };
+        if !q.alone || q.ahead || cached_method(&q.method).unwrap_or(&q.method) != TRIP {
+            return false;
+        }
         (q.rough, q.files) = (true, Vec::new());
         true
     }
@@ -902,14 +980,20 @@ impl<S: Source> Session<S> {
             };
             return self.answer_work(said);
         }
+        let cached = cached_method(&q.method).is_some();
         let said = match core.ask(&q.method, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
+            Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => {
                 if self.goes_without() {
                     return;
                 }
-                Said::Servers
+                if cached {
+                    Said::None
+                } else {
+                    Said::Servers
+                }
             }
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;

@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.KanteClient
 import java.util.Base64
 import kante.v1.Choose
 import kante.v1.Coord
@@ -8,7 +9,9 @@ import kante.v1.OnboardRef
 import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
+import kante.v1.PlanResponse
 import kante.v1.Trip
+import kante.v1.VehiclesRequest
 import kante.v1.WalkRequest
 
 /**
@@ -18,6 +21,27 @@ import kante.v1.WalkRequest
  */
 internal class FollowRouting(val options: PlanOptions) {
     fun updated(next: PlanOptions) = if (next == options) this else FollowRouting(next)
+
+    // Automatic requests carry a fix, a search area derived from it or the person's destination.
+    // A cache miss must propagate to the caller's existing retry policy without a server attempt.
+    suspend fun nearby(client: KanteClient, here: LL, speed: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
+        val box = NearbyTrips.boxAround(here, NearbyTrips.halfFor(speed))
+        val vehicles = client.cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build())
+        return NearbyTrips.picks(here, heading, vehicles.vehiclesList, limit)
+    }
+
+    suspend fun alternative(
+        client: KanteClient,
+        journey: Journey,
+        trip: Trip,
+        match: RideDetect.Match,
+        now: Long,
+    ): PlanResponse? {
+        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq) ?: return null
+        return client.cachedPlan(request)
+    }
+
+    suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.cachedWalk(walk(ask, now))
 
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())

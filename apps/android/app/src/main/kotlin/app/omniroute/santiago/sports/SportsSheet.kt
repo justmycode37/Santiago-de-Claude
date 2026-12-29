@@ -119,7 +119,6 @@ private class SheetHeightState(initialPx: Float) {
  * @param onRoutes the lines to draw (replaces the last): empty when nothing is to be drawn, and called with none when
  *   the sheet leaves.
  * @param onDirections journeys to a place of the area (a restaurant, a lift's station, the end of a route).
- * @param onWeb the person asked for the web app's version of this add-on.
  * @param userLocation where you are; a route starts there when you are in the area.
  * @param mapTap taps on the map while the sheet is up: pick a point for a route, pick what is there, or open the area
  *   there.
@@ -143,7 +142,6 @@ fun SportsSheet(
     onRoutes: (List<MapTrail>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: () -> Unit,
     modifier: Modifier = Modifier,
     userLocation: Coord? = null,
     mapTap: SportsMapTap? = null,
@@ -155,6 +153,7 @@ fun SportsSheet(
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
     memory: SportsSheetMemory? = null,
+    skiDay: SkiDayHost? = null,
 ) {
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
@@ -172,6 +171,12 @@ fun SportsSheet(
                 .also { c -> memory?.take(sport)?.let(c::restore) }
         }
     val mem by rememberUpdatedState(memory)
+    LaunchedEffect(controller) {
+        val (area, draft) = memory?.pendingDay ?: return@LaunchedEffect
+        memory.pendingDay = null
+        controller.openArea(area)
+        controller.skiDay = draft
+    }
     LaunchedEffect(deviceFix) { deviceFix?.let { controller.speed?.take(it) } }
     LaunchedEffect(trip?.id) {
         val t = trip ?: return@LaunchedEffect
@@ -197,7 +202,6 @@ fun SportsSheet(
     val ends by rememberUpdatedState(onEnds)
     val directions by rememberUpdatedState(onDirections)
     val closeRef by rememberUpdatedState(onClose)
-    val webRef by rememberUpdatedState(onWeb)
     val transportRef by rememberUpdatedState(onTransport)
     val heightRef by rememberUpdatedState(onHeight)
 
@@ -210,7 +214,6 @@ fun SportsSheet(
             }
         }
     val stableClose = remember { { closeRef() } }
-    val stableWeb = remember { { webRef() } }
     val hasTransport = onTransport != null
     val stableTransport: (() -> Unit)? =
         remember(hasTransport) {
@@ -308,7 +311,7 @@ fun SportsSheet(
         }
 
         // an area or a route asked for is worth more room than the list of areas needs at peek
-        LaunchedEffect(controller.open != null, controller.planning) {
+        LaunchedEffect(controller.open != null, controller.planning, controller.skiDay != null) {
             if (detent == 0 && (controller.open != null || controller.planning)) {
                 detent = 1
                 sheetHeight.settleTo(detents[1], scope, reduced)
@@ -408,7 +411,6 @@ fun SportsSheet(
                                     centerLon = centerLon,
                                     centerLat = centerLat,
                                     view = viewBox,
-                                    onWeb = stableWeb,
                                     onClose = stableClose,
                                     onTransport = stableTransport,
                                     transportTime = transportTime,
@@ -417,9 +419,10 @@ fun SportsSheet(
                             SportsView.AREA ->
                                 AreaScreen(
                                     c = controller,
+                                    dayHost = skiDay,
+                                    nearby = userLocation,
                                     onDirections = stableDirections,
                                     onLink = stableOpenLink,
-                                    onWeb = stableWeb,
                                     onClose = stableClose,
                                     onTransport = stableTransport,
                                     transportTime = transportTime,
@@ -429,7 +432,6 @@ fun SportsSheet(
                                 RouteScreen(
                                     c = controller,
                                     onDirections = stableDirections,
-                                    onWeb = stableWeb,
                                     onClose = stableClose,
                                     onTransport = stableTransport,
                                     transportTime = transportTime,

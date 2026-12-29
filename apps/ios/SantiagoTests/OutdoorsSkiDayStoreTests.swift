@@ -6,6 +6,10 @@ import XCTest
 /// What Ski day asks for, and what its page says of the answers (apps/web/src/extensions/ski/day-sheet.ts).
 @MainActor
 final class OutdoorsSkiDayStoreTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let id = "hoch-ybrig"
     private static let area: SportArea = {
         let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()

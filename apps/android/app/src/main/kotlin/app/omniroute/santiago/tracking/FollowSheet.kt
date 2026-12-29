@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -119,7 +120,9 @@ import app.omniroute.santiago.ui.santiagoColors
 import kante.v1.Walk
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Honors both Compose `LocalReducedMotion` overrides and Android's system animator scale. */
 @Composable internal fun rememberFollowReducedMotion(): Boolean = LocalReducedMotion.current || reduceJourneyMotion()
@@ -147,6 +150,7 @@ fun FollowSheet(
     onAcceptOffer: () -> Unit = {},
     /** "No": Follow.dismissRideOffer(). */
     onDismissOffer: () -> Unit = {},
+    hillMap: HillMap? = null,
     accessNotice: @Composable () -> Unit = {},
 ) {
     val reducedMotion = rememberFollowReducedMotion()
@@ -166,10 +170,23 @@ fun FollowSheet(
 
     val needsReroute = state.needsRerouteAction()
     val offer = state.rideOffer?.takeIf { !state.arrived }
-    val headline =
+    val ordinary =
         remember(state, now, language, translator) {
             buildGuidanceHeadline(state, now, language, translator)
         }
+    val hill =
+        if (hillMap != null && state.walk?.atHillStart == true && ordinary is GuidanceHeadline.Walking) {
+            val walk = state.journey.getLegs(state.legIndex).walk
+            key(walk, hillMap) {
+                val word by
+                    produceState<String?>(null) {
+                        value =
+                            withContext(Dispatchers.Default) { runCatching { hillStart(walk, hillMap) }.getOrNull() }
+                    }
+                word?.let { translator(it) }
+            }
+        } else null
+    val headline = ordinary.withHill(hill)
     val status =
         remember(state, language, translator) {
             buildStatusSummary(state, translator, language)
@@ -177,7 +194,7 @@ fun FollowSheet(
     val parts = remember(state.journey) { state.journey.parts() }
     val fontScale = LocalDensity.current.fontScale
 
-    FollowTransitionAnnouncer(state = state, language = language, tr = translator)
+    FollowTransitionAnnouncer(state = state, language = language, tr = translator, hill = hill)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -374,6 +391,7 @@ fun FollowSheet(
 @Composable
 private fun FollowTransitionAnnouncer(
     state: FollowState,
+    hill: String?,
     language: String,
     tr: (String) -> String,
 ) {
@@ -381,13 +399,13 @@ private fun FollowTransitionAnnouncer(
     var lastKey by remember { mutableStateOf<String?>(null) }
     var spoken by remember { mutableStateOf("") }
 
-    LaunchedEffect(key) {
+    LaunchedEffect(key, hill) {
         val previous = lastKey
         lastKey = key
-        if (previous == null || previous == key) return@LaunchedEffect
-        val message = discreteAnnouncementText(state, language, tr).orEmpty()
-        if (message.isBlank()) return@LaunchedEffect
         spoken = ""
+        if (previous == null || (previous == key && hill == null)) return@LaunchedEffect
+        val message = listOfNotNull(hill, discreteAnnouncementText(state, language, tr)).joinToString(" · ")
+        if (message.isBlank()) return@LaunchedEffect
         delay(100)
         spoken = message
         delay(6_000)

@@ -1,6 +1,6 @@
 // Pure Geolocation state, GPS filtering, and permission recovery (MapLibre-free).
 // location.ts attaches map markers, accuracy halo, and heading beam on top once MapLibre loads.
-import { appSettingsAction, showToast } from '../toast.ts';
+import { showToast } from '../toast.ts';
 import { YOU_MS, journey } from './state.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
@@ -62,7 +62,6 @@ export const geoS = {
   lastRealPos: null as PositionFix | null,
   newestAt: 0,
   permDenied: false,
-  settingsOpened: false,
   silentProbe: false,
 };
 
@@ -89,7 +88,6 @@ export function resetGeoCore() {
     lastRealPos: null,
     newestAt: 0,
     permDenied: false,
-    settingsOpened: false,
     silentProbe: false,
   });
 }
@@ -179,7 +177,6 @@ export function onPosition(pos: PositionFix) {
       failed: false,
       permDenied: false,
       silentProbe: false,
-      settingsOpened: false,
       lastRealPos: pos,
     });
     if (dead) restartWatch();
@@ -224,24 +221,11 @@ export function onPosition(pos: PositionFix) {
 
 const isIos = () =>
   /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const inApp = () =>
-  !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
 export const blockedText = () =>
-  inApp()
-    ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
-    : isIos()
-      ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
-      : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.';
-export const sayBlocked = () =>
-  showToast(
-    blockedText(),
-    8000,
-    inApp()
-      ? appSettingsAction(() => {
-          geoS.settingsOpened = true;
-        })
-      : null,
-  );
+  isIos()
+    ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
+    : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.';
+export const sayBlocked = () => showToast(blockedText(), 8000);
 export const recoverWatch = (silent = false) =>
   void (
     (geoS.failed || geoS.permDenied) &&
@@ -270,12 +254,10 @@ export function startGeoCore() {
       () =>
         document.visibilityState === 'visible' &&
         geoS.permDenied &&
-        (geoS.settingsOpened
-          ? ((geoS.settingsOpened = false), recoverWatch(true))
-          : navigator.permissions?.query?.({ name: 'geolocation' as PermissionName }).then(
-              (st) => st.state === 'granted' && geoS.permDenied && recoverWatch(true),
-              () => {},
-            )),
+        navigator.permissions?.query?.({ name: 'geolocation' }).then(
+          (st) => st.state === 'granted' && geoS.permDenied && recoverWatch(true),
+          () => {},
+        ),
     );
   }
 }

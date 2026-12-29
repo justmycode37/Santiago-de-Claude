@@ -50,9 +50,8 @@ final class LiveOnboardModelTests: XCTestCase {
     }
 
     func ranked(track: Bool, distM: Double?) -> RideRanked {
-        let c = RideCandidate(key: "k", line: "9", path: LiveLine([]), stops: [])
-        return RideRanked(
-            cand: c,
+        RideRanked(
+            index: 0,
             match: RideMatch(key: "k", score: 0, boardSeq: 1, lastSeq: 1, nextSeq: 2, km: 0),
             score: 0,
             track: track,

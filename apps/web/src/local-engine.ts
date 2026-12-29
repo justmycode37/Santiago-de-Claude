@@ -38,6 +38,8 @@ export interface Got {
 }
 export interface App {
   get(path: string, pauseMs: number, etag: string): Promise<Got>;
+  /** Disk only. An absent reader or a failed read is a miss, never a reason to call get. */
+  kept?(path: string): Promise<Got>;
   /** Everything else that a `Task` may say: answers, what is to be kept, whether it is open. */
   told(task: Task): void;
   /** What went wrong is of the program: it is not to be used any more. */
@@ -56,7 +58,7 @@ export const steadyClock = () => {
   };
 };
 
-export function runEngine(session: Session, { get, told, crashed, clock = steadyClock() }: App) {
+export function runEngine(session: Session, { get, kept, told, crashed, clock = steadyClock() }: App) {
   let timer: ReturnType<typeof setTimeout> | undefined,
     isGoing = false,
     isOver = false;
@@ -64,6 +66,10 @@ export function runEngine(session: Session, { get, told, crashed, clock = steady
   const later = new MessageChannel();
   later.port1.onmessage = () => ((isGoing = false), say(() => {}));
   const goOn = () => isGoing || ((isGoing = true), later.port2.postMessage(0));
+  async function read(kind: 'kept' | 'get', path: string, ms: number | undefined, etag: string): Promise<Got> {
+    if (kind === 'kept') return kept ? kept(path) : { status: 0 };
+    return get(path, ms!, etag);
+  }
   function go() {
     clearTimeout(timer);
     while (!isOver) {
@@ -73,8 +79,8 @@ export function runEngine(session: Session, { get, told, crashed, clock = steady
       else if (kind === 'wait') {
         if (ms != null) timer = setTimeout(say, ms - clock(), () => {});
       } else if (kind === 'room') session.room(true, true);
-      else if (kind === 'get')
-        void get(text, ms!, etag)
+      else if (kind === 'get' || kind === 'kept')
+        void read(kind, text, ms, etag)
           .catch((): Got => ({ status: 0 }))
           .then(({ status, data = new Uint8Array(), etag = '', date = 0, came = clock() }) =>
             say(() => session.got(id, status, data, etag, date, came, clock())),

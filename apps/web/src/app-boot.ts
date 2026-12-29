@@ -25,7 +25,6 @@ import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { openRecent } from './app/search-history-ui.ts';
-import * as tripReminders from './app/trip-reminders.ts';
 import * as journeyActions from './app/journey-actions.ts';
 import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
 import * as home from './app/home.ts';
@@ -39,8 +38,7 @@ import { inputs } from './app/search.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { LAYERS } from './layers.ts';
 import { CLOCK, nowMs } from './now.ts';
-import { SEARCH_HISTORY } from './search-history.ts';
-import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
+import { recentOf } from './saved-places.ts';
 import { load, reloadNote } from './lazy.ts';
 import { EXTENSIONS, startExtensions } from './extensions/runtime.ts';
 import { root } from './theme.ts';
@@ -56,19 +54,8 @@ declare global {
     showDestinationJourney: typeof tripEnds.showDestinationJourney;
   }
 }
-type CapGlobal = {
-  Capacitor?: {
-    isNativePlatform?(): boolean;
-    Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } };
-  };
-};
 Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJourney });
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const cap = () => (window as unknown as CapGlobal).Capacitor;
-const onHide = (fn: () => void) =>
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') fn();
-  });
 KANTE.onTimetableOnly(() => showToast('No connection to the server: times by the timetable, without delays', 7000));
 function startMapControls() {
   const locateBtn = byId('locateBtn'),
@@ -157,29 +144,6 @@ function startMapControls() {
   devStop.addEventListener('click', () => CLOCK.stop());
   CLOCK.onChange(() => wasSim && !CLOCK.simulated() && window.location.reload());
   showClock();
-}
-function startRecentShortcuts() {
-  const plugin = () => cap()?.Plugins?.AppBridge;
-  if (!plugin()?.shortcuts) return;
-  let given = '',
-    soon: ReturnType<typeof setTimeout> | undefined;
-  const give = () => {
-    const p = plugin(),
-      items = recentShortcuts(),
-      key = JSON.stringify(items);
-    if (!p?.shortcuts || key === given) return;
-    given = key;
-    p.shortcuts({ items }).catch(() => {
-      if (given === key) given = '';
-    });
-  };
-  const giveSoon = () => (clearTimeout(soon), (soon = setTimeout(give, 2000)));
-  give();
-  onHide(() => (clearTimeout(soon), give()));
-  [SEARCH_HISTORY.KEY, SAVED_PLACES.KEY].forEach((k) => k.onChange(giveSoon));
-  SETTINGS.onChange((patch) => {
-    if ('searchHistory' in patch) giveSoon();
-  });
 }
 function openShared(shared: Shared) {
   const place = sharedPlace(shared),
@@ -323,12 +287,8 @@ export function bootApp(look13: boolean, swNewer = false) {
     liveVehicles,
     sheet,
     sheetContent,
-    tripReminders,
     journeyActions,
   ].forEach((m) => m.start());
-  addEventListener('app:stop-following', () => {
-    if (journeyNav.followLayer.isOpen()) journeyNav.followLayer.close();
-  });
   [
     () => pill.start(),
     keepResultsAboveKeyboard,
@@ -337,7 +297,6 @@ export function bootApp(look13: boolean, swNewer = false) {
     startMapControls,
     () => savedPlaces.start(),
     () => lastWayHome.start(),
-    startRecentShortcuts,
     startAddonsLazy,
   ].forEach((fn) => fn());
   startExtensions(overlays.firstView);
@@ -395,9 +354,6 @@ export function bootApp(look13: boolean, swNewer = false) {
     }
     return [];
   });
-  window.__openAppLink = (h: string) => {
-    if (h && h !== '#') ([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h);
-  };
   keepLookSettings(look13);
   if (look13) KANTE.load();
   if (swNewer) updates.workerSaysNewer();
@@ -406,5 +362,4 @@ export function bootApp(look13: boolean, swNewer = false) {
       'message',
       (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer(),
     );
-  root.dataset.appReady = '';
 }

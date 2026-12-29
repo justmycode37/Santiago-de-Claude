@@ -18,9 +18,10 @@ import app.omniroute.santiago.journeys.JourneyResults
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.sharing.viaOf
@@ -28,7 +29,6 @@ import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.transfers.StationTransfers
 import app.omniroute.santiago.transfers.StreetRequests
 import app.omniroute.santiago.ui.SantiagoTheme
-import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -37,13 +37,7 @@ import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.PlanRequest
-import kante.v1.PlanResponse
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -71,6 +65,9 @@ class ExampleTripsTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
+    private var reply: LocalEngine.Answer = LocalEngine.Answer.None
+    private val cache = CachedPlanSession { reply }
+    private val client by lazy { runBlocking { cache.offlineClient(host.get().cacheDir) } }
     private val language = Locale.getDefault()
 
     @Before
@@ -133,11 +130,13 @@ class ExampleTripsTest {
             throw AssertionError(
                 "the app asks the engine something else than what is stored:\n$asked\nstored:\n${x.asked.first()}",
             )
+        reply =
+            x.refused?.let { LocalEngine.Answer.Refused(it.getInt("code"), it.getString("message")) }
+                ?: LocalEngine.Answer.Done(x.answers[stored].toByteArray(), false)
         var plan =
             try {
                 runBlocking {
-                    client(x.refused) { x.answers.getOrNull(stored) }
-                        .planJourneys(asked.toBuilder().clearChoose().build(), prefs.lessOutside)
+                    client.planJourneys(asked.toBuilder().clearChoose().build(), prefs.lessOutside, cacheOnly = true)
                 }
             } catch (e: KanteException) {
                 if (x.refused?.getInt("code") != e.code || e.message != x.refused.getString("message")) throw e
@@ -238,19 +237,15 @@ class ExampleTripsTest {
 
     /** What the app asks for these places, this time and these settings. */
     private fun question(x: ExampleTrip): PlanRequest {
-        var asked: PlanRequest? = null
-        val model =
-            Planner(
-                host.get().application,
-                client(JSONObject("""{"code":3,"message":"only asked"}""")) {
-                    asked = it
-                    null
-                },
-            )
+        reply = LocalEngine.Answer.Refused(3, "only asked")
+        cache.queries.clear()
+        val model = Planner(host.get().application, client)
         model.ready = true
         model.storage["app-settings"] = (x.json.optJSONObject("settings") ?: JSONObject()).toString()
         model.settings.load()
-        model.origin = place(x.json.getJSONObject("from"))
+        // The recorded questions start at an exact pin, even when it lies at a station.
+        model.origin =
+            place(x.json.getJSONObject("from")).toBuilder().clearId().setKind(PlaceKind.PLACE_KIND_COORD).build()
         model.destination = place(x.json.getJSONObject("to"))
         val by = x.json.optString("arrive")
         model.time = ExampleTrip.seconds(by.ifEmpty { x.json.getString("leave") })
@@ -267,9 +262,10 @@ class ExampleTripsTest {
         model.route()
         ui.waitUntil(12_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            asked != null && !model.loading
+            !model.loading
         }
-        return asked!!
+        assertTrue("An exact pin left the device", "Plan" !in cache.remoteCalls)
+        return cache.queries.single()
     }
 
     private fun place(end: JSONObject): Place =
@@ -281,39 +277,6 @@ class ExampleTripsTest {
                 .apply { if (end.has("id")) setId(end.getString("id")).setKind(PlaceKind.PLACE_KIND_STATION) }
                 .build()
         }
-
-    /** The app's own client; [answer] stands for the server, which refuses where there is none. */
-    private fun client(refused: JSONObject? = null, answer: (PlanRequest) -> PlanResponse?) =
-        KanteClient(
-            http =
-                OkHttpClient.Builder()
-                    .addInterceptor { chain ->
-                        val req = chain.request()
-                        if (req.url.pathSegments.last() != "Plan") throw IOException("not asked for in this test")
-                        val body =
-                            Buffer().also {
-                                req.body!!.writeTo(it)
-                                it.skip(5)
-                            }
-                        val reply: MessageLite? = answer(PlanRequest.parseFrom(body.readByteArray()))
-                        val frame = Buffer()
-                        if (reply != null) frame.writeByte(0).writeInt(reply.serializedSize).write(reply.toByteArray())
-                        val status =
-                            if (reply != null) "grpc-status: 0\r\n"
-                            else
-                                "grpc-status: ${refused!!.getInt("code")}\r\ngrpc-message: ${refused.getString("message")}\r\n"
-                        frame.writeByte(128).writeInt(status.length).write(status.toByteArray())
-                        Response.Builder()
-                            .request(req)
-                            .protocol(Protocol.HTTP_2)
-                            .code(200)
-                            .message("OK")
-                            .header("Content-Type", "application/grpc-web+proto")
-                            .body(frame.readByteArray().toResponseBody())
-                            .build()
-                    }
-                    .build(),
-        )
 
     /** The app's clock, in milliseconds: it stands still at the example's time; null: this computer's. */
     private var clock: Long? = null

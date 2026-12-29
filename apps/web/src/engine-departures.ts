@@ -139,26 +139,29 @@ function recent(uic: string | number, st: KanteBoardStop, edge?: number | null):
 const noStation = (e: unknown) =>
   KANTE.failure(e) === 'refused' &&
   ((e as KanteError).code === CODE.NotFound || /unknown station/.test((e as KanteError).message));
-async function load(uic: string | number, st: KanteBoardStop, edge?: number | null) {
+async function load(uic: string | number, st: KanteBoardStop, edge?: number | null, nearby = false) {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
-  const id = KANTE.stationIdOf(uic);
-  if (!id || stationOf.get(id) === null) return [];
+  const id = KANTE.stationIdOf(uic),
+    client = nearby ? KANTE.cached : KANTE;
+  // A station absent from the local timetable can still be known to the server.
+  if (!id || (!nearby && stationOf.get(id) === null)) return [];
+  const known = !nearby && stationOf.get(id);
   let data: DeparturesResponse | null = null;
-  for (const station of stationOf.has(id) ? [stationOf.get(id)!] : [id, id.replace('Parent', '')]) {
+  for (const station of known ? [known] : [id, id.replace('Parent', '')]) {
     try {
-      data = await KANTE.departures({
+      data = await client.departures({
         at: { case: 'station', value: station },
         limit: LIMIT,
         ...(edge != null && { topUp: FEW }),
       });
-      stationOf.set(id, station);
+      if (!nearby) stationOf.set(id, station);
       break;
     } catch (e) {
       if (!noStation(e)) throw e;
     }
   }
   if (!data) {
-    stationOf.set(id, null);
+    if (!nearby) stationOf.set(id, null);
     return [];
   }
   putCapped(recentStops, id, { at: Date.now(), data: { ...data, departures: [...data.departures] } });
@@ -170,7 +173,8 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
 }
 const stationId = (uic: string | number): string | null =>
   ((id) => (id ? (stationOf.has(id) ? stationOf.get(id)! : id) : null))(KANTE?.stationIdOf(uic));
-export const KANTE_BOARD = { load, recent, toBoard, edgesOfQuays, stationId };
+const nearby = (uic: string | number, st: KanteBoardStop) => load(uic, st, null, true);
+export const KANTE_BOARD = { load, nearby, recent, toBoard, edgesOfQuays, stationId };
 interface Service {
   time: number;
   headsign: string;

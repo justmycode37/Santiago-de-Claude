@@ -788,3 +788,12 @@ internal fun discreteAnnouncementText(
         }
         else -> null
     }
+
+/** Keep the destination and any upcoming manoeuvre, including its distance. */
+internal fun GuidanceHeadline.withHill(hill: String?): GuidanceHeadline =
+    when {
+        hill == null || this !is GuidanceHeadline.Walking || directionsUnavailable -> this
+        instruction == title || (kind == WalkStepKind.WALK_STEP_KIND_ARRIVE && stepDistance == null) ->
+            copy(instruction = hill)
+        else -> copy(title = "$hill · $title")
+    }

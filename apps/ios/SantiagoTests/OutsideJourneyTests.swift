@@ -116,7 +116,10 @@ struct OutsideJourneyTests {
                         b
                     ]
                 }
-                let app = try #require(SavedRide(trip)), m = try #require(try OutsideTrip.ride(
+                let leg = Fx.ride("t", line: line, headsign: trip.headsign, from: trip.calls[1],
+                                  to: trip.calls[3], cancelled: trip.cancelled)
+                let t = JourneyTimeline(Journey(Fx.journey("t", [leg])), destination: "Uster")
+                let app = SavedRide(t.rides[0], in: t), m = try #require(try OutsideTrip.ride(
                     [UInt8](trip.serializedData())[...],
                     mine
                 ))
@@ -124,12 +127,13 @@ struct OutsideJourneyTests {
                     [m.label, m.from, m.to, m.category] == [app.label, app.from, app.to, app.category],
                     "\(n) \(state)"
                 )
-                #expect([m.dep, m.arr, Double(m.late)] == [app.dep, app.arr, Double(app.late)], "\(n) \(state)")
+                let late = t.rides[0].from.lateMinutes(arrival: false)
+                #expect([m.dep, m.arr, Double(m.late)] == [app.dep, app.arr, Double(late)], "\(n) \(state)")
                 #expect(
                     [m.platform, m.planned, m.trouble?.rawValue] == [
                         app.quay?.label,
                         app.quay?.planned,
-                        app.off?.rawValue
+                        t.rides[0].trouble()?.rawValue
                     ],
                     "\(n) \(state)"
                 )
@@ -141,7 +145,6 @@ struct OutsideJourneyTests {
             ($0.fromSeq, $0.toSeq) = (2, 4)
             $0.calls = [Fx.call(2, "Bern", dep: Fx.at(1))]
         }
-        #expect(SavedRide(without) == nil)
         #expect(
             try OutsideTrip.ride([UInt8](without.serializedData())[...], mine) == nil,
             "it does not make the two stops"
@@ -395,17 +398,34 @@ struct OutsideJourneyTests {
     }
 
     @Test func aSavedJourneyIsWrittenAsTheCardHasIt() throws {
-        let j =
-            try #require(
-                OutsideJourney(
-                    saved(
-                        "12:00 – 13:20 · IC 8 → S15\n12:07 Bern → 13:02 Zürich HB · IC 8\n13:05 Zürich HB → 13:16 Uster · S15"
-                    )
-                )
-            )
+        var s = saved("As written")
+        let legs = [
+            Fx.walk(.access, dep: Fx.noon, arr: Fx.at(7)),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: Fx.at(7)),
+                    to: Fx.call(2, "Zürich HB", arr: Fx.at(62))),
+            Fx.ride("s", line: Fx.line("S15", category: "S", mode: .rail), headsign: "Uster",
+                    from: Fx.call(1, "Zürich HB", dep: Fx.at(65)), to: Fx.call(2, "Uster", arr: Fx.at(76))),
+            Fx.walk(.egress, dep: Fx.at(76), arr: Fx.at(80))
+        ]
+        let timeline = JourneyTimeline(Journey(Fx.journey("saved", legs)), destination: "Uster")
+        s.plan = KeptJourney(timeline)
+        let j = try #require(OutsideJourney(s))
         #expect(j.leave == noon && j.arrive == at(80))
         #expect([j.id, j.destination, j.day] + j.rides.map(\.label) == ["A1-B2", "Uster", "Tue 8 Dec", "IC 8", "S15"])
-        #expect(j.rides.map(\.ask) == ["st:be|1|st:zh|IC8", "st:zh|2|st:us|S15"])
+        for (i, ride) in j.rides.enumerated() {
+            let key = try #require(ride.ask)
+            #expect(key == legs[i + 1].ride.key)
+            let body = try #require(OutsideTrip.request(key, engine: OwnServer.address)?.httpBody)
+            let request = try Kante_V1_TripRequest(serializedBytes: body.dropFirst(5))
+            let expected = Kante_V1_TripRequest.with { $0.id = key }
+            #expect(request == expected)
+        }
+        var invalid = legs
+        invalid[1].ride.to.quay.stationID = "home"
+        s.plan = KeptJourney(JourneyTimeline(Journey(Fx.journey("private", invalid)), destination: "Home"))
+        let other = try #require(OutsideJourney(s))
+        #expect(other.rides[0].ask == nil && other.rides[1].ask != nil)
+        #expect(other.with(OutsideHeard(rides: [j.rides[0], nil], at: noon, tried: noon)) == other)
         #expect(OutsideJourney(saved("on foot", "")) == nil)
     }
 

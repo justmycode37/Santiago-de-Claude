@@ -10,6 +10,9 @@ package app.omniroute.santiago.sports
  * status (read again when it is on). Nothing is read or fetched while the sheet is closed.
  */
 class SportsSheetMemory {
+    /** Consumed on first display, before any subsequent sheet restoration. */
+    internal var pendingDay: Pair<AreaInfo, SkiDayDraft>? = null
+
     internal var saved: SportsSnapshot? = null
 
     /**
@@ -47,4 +50,6 @@ internal data class SportsSnapshot(
     val positionSide: Side?,
     val lastFit: GeoBox?,
     val stepsOpen: Boolean = false,
+    val skiDay: SkiDayDraft? = null,
+    val privateArea: Boolean = false,
 )

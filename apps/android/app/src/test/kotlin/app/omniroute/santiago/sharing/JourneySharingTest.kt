@@ -10,6 +10,7 @@ import app.omniroute.santiago.kante.coord
 import java.io.IOException
 import java.time.Instant
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
@@ -25,6 +26,7 @@ import kante.v1.WalkKind
 import kante.v1.WalkPoint
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -132,6 +134,36 @@ class JourneySharingTest {
         assertEquals(46.9481, read.getJSONObject("from").getDouble("lat"), 1e-6)
         val via = read.getJSONArray("via").getJSONObject(0)
         assertEquals("${SLOID}218" to 600, via.getString("id") to via.getInt("stay"))
+    }
+
+    @Test
+    fun aMissingLocalLabelKeepsTheSharedPointAndEveryStayWithoutCallingTheServer() = runBlocking {
+        val calls = AtomicInteger()
+        val http =
+            OkHttpClient.Builder()
+                .addInterceptor {
+                    calls.incrementAndGet()
+                    throw IOException("offline")
+                }
+                .build()
+        val client = KanteClient(http = http)
+        fun point(lat: Double, lon: Double) = JSONObject().put("lat", lat).put("lon", lon)
+        val link =
+            JSONObject()
+                .put("from", point(47.0, 7.5))
+                .put("to", point(47.1, 7.6))
+                .put("at", dep)
+                .put("rides", "")
+                .put("via", JSONArray().put(point(47.05, 7.55).put("stay", 300)))
+        val trip = requireNotNull(client.sharedTrip(link))
+        assertEquals(0, calls.get())
+        assertEquals("Dropped pin", trip.from.name)
+        assertEquals(coord(47.0, 7.5), trip.from.pos)
+        assertEquals(coord(47.1, 7.6), trip.to.pos)
+        val via = trip.vias.single()
+        assertEquals(coord(47.05, 7.55), via.place.pos)
+        assertEquals("Dropped pin", via.place.name)
+        assertEquals(300, via.stayS)
     }
 
     @Test

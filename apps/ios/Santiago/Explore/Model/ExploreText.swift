@@ -226,7 +226,7 @@ nonisolated enum ExploreText {
 
     /// Until when in the year the high ways are under snow, roughly; nil in summer.
     static func snow(_ now: Date) -> String? {
-        let m = ExploreQuestion.snowFree(now)
+        guard let m = ExploreQuestion.season(now)?.snow else { return nil }
         return m >= 3000 ? nil :
             String(localized: "Above about \(String(m)) m there is usually snow on the ways at this time of the year.")
     }

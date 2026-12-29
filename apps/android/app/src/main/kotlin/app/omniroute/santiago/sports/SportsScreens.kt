@@ -81,7 +81,6 @@ internal fun SportsHeaderBar(
     subtitle: String = "",
     onBack: (() -> Unit)? = null,
     leadingGlyph: String? = null,
-    onWeb: (() -> Unit)? = null,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -145,15 +144,6 @@ internal fun SportsHeaderBar(
                     contentDescriptionOverride = transportSpoken,
                 )
             }
-            if (onWeb != null) {
-                SportsCircleButton(
-                    glyphPath = SportsGlyphs.ExternalLink,
-                    contentDescriptionText = tr("Open the web version"),
-                    onClick = onWeb,
-                    iconSize = 17.dp,
-                    stroke = 2.1f,
-                )
-            }
             SportsCircleButton(
                 glyphPath = SportsGlyphs.Close,
                 contentDescriptionText = tr("Close"),
@@ -184,7 +174,6 @@ internal fun AreasScreen(
     centerLon: Double,
     centerLat: Double,
     view: GeoBox?,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -192,16 +181,26 @@ internal fun AreasScreen(
 ) {
     val palette = rememberSportsPalette()
     val reduced = isReducedMotion
-    val ranked =
-        remember(c.areas, c.query, centerLon, centerLat, view) {
-            rankAreas(c.areas, c.query, centerLon, centerLat, view)
-        }
     val bike = c.sport == Sport.BIKE
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val query = c.query.trim()
+    var extra by remember(c.areas, query) { mutableStateOf<List<AreaInfo>>(emptyList()) }
+    LaunchedEffect(c.areas, query) {
+        if (!bike && query.isNotEmpty() && c.areas.isNotEmpty()) {
+            kotlinx.coroutines.delay(180)
+            extra = skiAreaMatches(context, c.areas, query)
+        }
+    }
+    val ranked =
+        remember(c.areas, query, centerLon, centerLat, view, extra) {
+            val matches = rankAreas(c.areas, query, centerLon, centerLat, view)
+            val others = extra.map { RankedArea(it, it.distanceM(centerLon, centerLat), view?.intersects(it) == true) }
+            (matches + others).distinctBy { it.info.id }
+        }
     Column(modifier) {
         SportsHeaderBar(
             title = tr(if (bike) "Mountain biking" else "Ski areas"),
             leadingGlyph = if (bike) SportsGlyphs.Bike else SportsGlyphs.Ski,
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,
@@ -292,14 +291,20 @@ internal fun AreaScreen(
     c: SportsController,
     onDirections: (Endpoint) -> Unit,
     onLink: (String) -> Unit,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
     modifier: Modifier = Modifier,
+    dayHost: SkiDayHost? = null,
+    nearby: kante.v1.Coord? = null,
 ) {
     val info = c.open ?: return
     val area = c.area
+    val draft = c.skiDay
+    if (area != null && draft != null && dayHost != null) {
+        SkiDayScreen(c, info, area, dayHost, draft, nearby, onClose, modifier)
+        return
+    }
     var viewing by remember { mutableStateOf<Pair<PisteMap, DoubleArray?>?>(null) }
     viewing?.let { (m, xy) -> PisteMapViewer(m, xy, onLink) { viewing = null } }
     val bike = c.sport == Sport.BIKE
@@ -316,7 +321,6 @@ internal fun AreaScreen(
             title = info.shortName,
             subtitle = stats,
             onBack = { c.closeArea() },
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,
@@ -328,6 +332,13 @@ internal fun AreaScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (area != null) {
+                    if (!bike && dayHost != null && app.omniroute.santiago.kante.Rules.isThere) {
+                        SportsActionPill(
+                            label = tr("Ski day"),
+                            glyphPath = SportsGlyphs.Train,
+                            onClick = { c.skiDay = usualDay(dayHost.origin) },
+                        )
+                    }
                     SportsActionPill(
                         label = tr(if (bike) "Way by bike" else "Way on skis"),
                         glyphPath = if (bike) SportsGlyphs.BikeMark else SportsGlyphs.SkiMark,
@@ -518,7 +529,7 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                 }
             }
             AreaTab.LIFTS -> {
-                if (sport == Sport.SKI) item(key = "lift-status") { LiftStatusRow(c) }
+                if (sport == Sport.SKI && !c.privateArea) item(key = "lift-status") { LiftStatusRow(c) }
                 if (shown.isEmpty()) item(key = "lifts-empty") { Empty(tr("Nothing matches.")) }
                 items(shown, key = { "l$it" }) { i ->
                     val l = area.lifts[i]
@@ -822,7 +833,6 @@ private fun SelectionCard(c: SportsController, area: Area, p: Pick, onDirections
 internal fun RouteScreen(
     c: SportsController,
     onDirections: (Endpoint) -> Unit,
-    onWeb: (() -> Unit)? = null,
     onClose: () -> Unit = { c.closeArea() },
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
@@ -851,7 +861,6 @@ internal fun RouteScreen(
             title = routeHeading,
             subtitle = routeSubtitle,
             onBack = { c.back() },
-            onWeb = onWeb,
             onClose = onClose,
             onTransport = onTransport,
             transportTime = transportTime,

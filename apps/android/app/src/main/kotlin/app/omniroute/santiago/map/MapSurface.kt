@@ -61,6 +61,7 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPoint
 import org.maplibre.geojson.Point
@@ -91,6 +92,7 @@ internal class MapSurface(
     context: Context,
     snapshot: Bundle,
     private var frame: MapFrame,
+    private val hills: HillSnapshot = HillSnapshot(),
 ) : FrameLayout(context), DefaultLifecycleObserver, ComponentCallbacks2 {
     private val dp = resources.displayMetrics.density
     private val lowMemoryDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -149,6 +151,30 @@ internal class MapSurface(
     private var roadPortals = emptyList<Coord>()
     private var map: MapLibreMap? = null
     private var style: Style? = null
+    private var mapIdle = false
+    private val readHill = Runnable {
+        val controller = map ?: return@Runnable
+        val loaded = style ?: return@Runnable
+        if (!mapIdle || released || !resumed || frame.covered || !hills.waiting) return@Runnable
+        // Query outside the idle callback, on the UI thread required by VectorSource.
+        try {
+            hills.ready(
+                controller.cameraPosition.zoom,
+                { p ->
+                    val pixel = controller.projection.toScreenLocation(LatLng(p.lat, p.lon))
+                    pixel.x >= 0 && pixel.x < width && pixel.y >= 0 && pixel.y < height
+                },
+            ) {
+                loaded
+                    .getSourceAs<VectorSource>(HillSnapshot.BASE)
+                    ?.querySourceFeatures(arrayOf("transportation"), null)
+                    .orEmpty()
+            }
+        } catch (_: RuntimeException) {
+            // A style being replaced cannot supply the streets.
+            hills.clear()
+        }
+    }
     private var shown: StyleKey? = null
     private var requested: StyleKey? = null
     private val look
@@ -225,7 +251,12 @@ internal class MapSurface(
                 }
             }
         }
-        mapView.addOnDidBecomeIdleListener { refreshTunnels() }
+        mapView.addOnTileActionListener(hills::tile)
+        mapView.addOnDidBecomeIdleListener {
+            refreshTunnels()
+            mapIdle = true
+            if (hills.waiting) post(readHill)
+        }
         mapView.getMapAsync { if (!released) connect(it) }
         context.applicationContext.registerComponentCallbacks(this)
     }
@@ -241,6 +272,7 @@ internal class MapSurface(
             post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
         }
         frame = data
+        hills.follow(data.follow?.takeIf { data.foreground && !data.covered })
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
             stopMap()
@@ -324,6 +356,7 @@ internal class MapSurface(
         applyCamera()
         updateVehicleCamera(changedTarget)
         if (fleetChanged) refreshTunnels()
+        if (mapIdle && hills.waiting) post(readHill)
     }
 
     fun updateHeading(heading: Float?) {
@@ -367,6 +400,7 @@ internal class MapSurface(
             true
         }
         controller.addOnCameraMoveStartedListener { reason ->
+            mapIdle = false
             tunnels?.cancel()
             if (!released) {
                 replay.moving = true
@@ -470,6 +504,9 @@ internal class MapSurface(
                         requested = null
                         return@launch
                     }
+                    mapIdle = false
+                    hills.clear()
+                    hills.follow(frame.follow?.takeIf { frame.foreground && !frame.covered })
                     style = null
                     shown = null
                     communityLayer.attachStyle(null, false)
@@ -1326,6 +1363,8 @@ internal class MapSurface(
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         if (!released) {
+            HillLand.clear()
+            hills.clear()
             stations?.trim()
             city?.trim()
             markers.trimMeshes()
@@ -1376,6 +1415,8 @@ internal class MapSurface(
     fun release() {
         if (released) return
         released = true
+        removeCallbacks(readHill)
+        hills.clear()
         pendingRouteFit = false
         lifecycle?.removeObserver(this)
         lifecycle = null

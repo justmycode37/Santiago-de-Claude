@@ -135,10 +135,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
         m.clearRealtime()
         return m
     }
-    /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. `wakes`: also when it is asleep.
-    func prepare(_ r: Kante_V1_PlanRequest, wakes: Bool) {
-        guard let sides, let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
-        sides.prepare(data, wakes: wakes)
+    /// A likely next trip can use data already open on this device.
+    func prepare(_ r: Kante_V1_PlanRequest) {
+        guard let local = sides?.local, local.state == .open,
+              let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
+        Task { await local.prepare(data) }
     }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse {
         try await unary(
@@ -150,25 +151,26 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func reverse(_ r: Kante_V1_ReverseRequest) async throws
         -> Kante_V1_Place
     {
-        try await unary("Reverse", r, timeout: 3)
+        if !r.hasPos, r.station.hasPrefix("st:") { return try await unary("Reverse", r, timeout: 3) }
+        return try await cached("CachedReverse", r)
     }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse {
-        EngineLevels
-            .put(right: try await unary(
-                "Plan",
-                r,
-                timeout: Self.planPause(r)
-            )) { EngineLevels.put(&$0) }
+    /// Only a trip between public stops can go to the server. Check the full request again on every page and retry.
+    func plan(_ r: Kante_V1_PlanRequest, linked: Bool = false) async throws -> Kante_V1_PlanResponse {
+        var answer: Kante_V1_PlanResponse
+        if r.stationsOnly && (linked || !r.choose.hasWanted) {
+            answer = try await unary("Plan", r, timeout: Self.planPause(r))
+        } else {
+            answer = try await cached("CachedPlan", r, within: Self.planPause(r))
+        }
+        EngineLevels.put(&answer)
+        return answer
     }
     /// How long a plan may take to begin to answer: twice as long through several vias.
     static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval {
         r.via.count > 1 ? 30 : 15
     }
     func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk {
-        EngineLevels.put(right: try await unary(
-            "PlanWalk",
-            r
-        )) { EngineLevels.put(&$0) }
+        EngineLevels.put(right: try await cached("CachedWalk", r)) { EngineLevels.put(&$0) }
     }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse {
         try await unary("Reach", r)
@@ -186,6 +188,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
             r
         )) { EngineLevels.put(&$0) }
     }
+    /// Trips picked by a position, a join or a followed journey stay on this device.
+    func cachedTrip(_ r: Kante_V1_TripRequest, liveOnly: Bool = false) async throws -> Kante_V1_Trip {
+        EngineLevels.put(right: try await cached("CachedGetTrip", r, liveOnly: liveOnly)) { EngineLevels.put(&$0) }
+    }
     /// For what is known already with its times: the timetable alone is no answer, the delay known last says more.
     private func live<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(_ method: String,
                                                                               _ r: Req) async throws -> Res
@@ -199,16 +205,27 @@ nonisolated final class KanteClient: @unchecked Sendable {
         EngineLevels.put(right: try await live("GetTrip", r)) { EngineLevels.put(&$0) }
     }
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
-    func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
-        EngineLevels.put(right: try await live("Refresh", Kante_V1_RefreshRequest.with { $0.journeys = journeys })) {
-            EngineLevels.put(&$0)
+    func refresh(_ journeys: [Kante_V1_HeldJourney], localOnly: Bool = true) async throws -> Kante_V1_RefreshResponse {
+        let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
+        var answer: Kante_V1_RefreshResponse
+        if !localOnly, !journeys.isEmpty, journeys.allSatisfy(\.canRefreshOnline) {
+            answer = try await live("Refresh", r)
+        } else {
+            answer = try await cached("CachedRefresh", r, liveOnly: true)
         }
+        guard answer.realtime else { throw KanteError(reason: .down) }
+        EngineLevels.put(&answer)
+        return answer
     }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation {
         try await unary(
             "GetFormation",
             r
         )
+    }
+    /// A box around the phone, a trip or a saved place stays on this device.
+    func cachedVehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse {
+        try await cached("CachedVehicles", r, liveOnly: true)
     }
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse {
         try await unary(
@@ -217,16 +234,14 @@ nonisolated final class KanteClient: @unchecked Sendable {
         )
     }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse {
-        try await unary("Due", r, timeout: 6)
+        // A station ID can come from the camera just as a coordinate can come from GPS.
+        try await cached("CachedDue", r)
     }
     func identify(_ r: Kante_V1_IdentifyRequest) async throws -> Kante_V1_IdentifyResponse {
-        try await unary(
-            "Identify",
-            r
-        )
+        try await cached("CachedIdentify", r)
     }
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse {
-        try await unary("Match", r)
+        try await cached("CachedMatch", r)
     }
 
     /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
@@ -275,6 +290,16 @@ nonisolated final class KanteClient: @unchecked Sendable {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// Session-only methods have no network transport, even on builds without a local engine.
+    @concurrent private func cached<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
+        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8
+    ) async throws -> Res {
+        guard let sides else { throw KanteError(reason: .private) }
+        let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()
+        return try await sides
+            .cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
     }
 
     // MARK: - gRPC-Web
@@ -468,10 +493,48 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
     }
 }
 
+private nonisolated extension Kante_V1_HeldJourney {
+    /// Held rides carry public stops and platform points, timing and walk lengths, never the traveller’s position.
+    /// A newer engine may have added fields to its live assessment. Keep those on the phone.
+    var canRefreshOnline: Bool {
+        let empty = SwiftProtobuf.UnknownStorage()
+        guard unknownFields == empty, legs.contains(where: { !$0.ride.tripID.isEmpty }) else { return false }
+        for leg in legs {
+            guard leg.unknownFields == empty, leg.walk.unknownFields == empty, leg.ride.unknownFields == empty
+            else { return false }
+        }
+        func knownEnd(_ end: Kante_V1_StationWalk.End) -> Bool {
+            end.unknownFields == empty && end.pos.unknownFields == empty
+        }
+        func known(_ change: Kante_V1_SaidChange) -> Bool {
+            guard change.unknownFields == empty else { return false }
+            guard change.hasStationWalk else { return true }
+            let walk = change.stationWalk
+            return walk.unknownFields == empty && knownEnd(walk.alight) && knownEnd(walk.board)
+        }
+        guard said.unknownFields == empty, known(said.first), said.changes.allSatisfy(known) else { return false }
+        return said.rides.allSatisfy {
+            $0.unknownFields == empty && $0.board.unknownFields == empty && $0.alight.unknownFields == empty
+        }
+    }
+}
+
+nonisolated extension Kante_V1_PlanRequest {
+    var stationsOnly: Bool {
+        func station(_ p: Kante_V1_PlaceRef, origin: Bool = false) -> Bool {
+            p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && (origin || !p.exact)
+        }
+        return from.exact && station(from, origin: true) && station(to)
+            && via.allSatisfy { station($0.place) && $0.station.isEmpty }
+    }
+}
+
 /// Why a call to the engine failed. What is said of it is up to who asked: `message` is for the log, not for a reader.
 nonisolated struct KanteError: Error, Sendable {
-    enum Reason: Sendable { case off, down, refused }
+    /// A private request needs data missing on this device. Retrying online would expose its places.
+    enum Reason: Sendable { case off, down, refused, `private` }
     var reason: Reason
+    var canRetry: Bool { reason != .off && reason != .private }
     /// The gRPC status code, when the engine answered with one.
     var code: Int?
     var message: String?

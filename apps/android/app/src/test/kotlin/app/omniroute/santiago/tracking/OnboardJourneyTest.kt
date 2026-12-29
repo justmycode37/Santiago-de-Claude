@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import kante.v1.Journey
 import kante.v1.JourneyAlert
@@ -12,9 +13,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class OnboardJourneyTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val dep = TestTrips.T
     private val full = FastBus.ride("10", dep)
     private val current = FastBus.trip(full)

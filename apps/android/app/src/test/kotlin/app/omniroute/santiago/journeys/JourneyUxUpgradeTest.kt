@@ -668,7 +668,7 @@ class JourneyUxUpgradeTest {
         var dismissed = 0
         var savedClicks = 0
         var optionsClicks = 0
-        var classicClicks = 0
+        var timeClicks = 0
 
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -695,8 +695,7 @@ class JourneyUxUpgradeTest {
                             onTickets = {},
                             onFares = {},
                             onOptions = { optionsClicks++ },
-                            onTime = {},
-                            onClassic = { classicClicks++ },
+                            onTime = { timeClicks++ },
                         )
                     }
                 }
@@ -719,8 +718,8 @@ class JourneyUxUpgradeTest {
         ui.onNodeWithText("Travel options").performScrollTo().performClick()
         assertEquals(1, optionsClicks)
 
-        ui.onNodeWithText("Classic map").performScrollTo().performClick()
-        assertEquals(1, classicClicks)
+        ui.onNodeWithText("Date and time").performScrollTo().performClick()
+        assertEquals(1, timeClicks)
     }
 
     @Test
