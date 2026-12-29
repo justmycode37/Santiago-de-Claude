@@ -79,6 +79,9 @@ both() {
   local ok=0 ran all which again others extra=(-Xswiftc -O)
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
+  elif [[ "$(swift --version)" == *"swiftlang-6.3.3.1.3 "* ]]; then
+    # Xcode 26.6 crashes in EarlyPerfInliner on WhenUnlocked.deinit (#767). Use SwiftPM's debug build on this compiler.
+    extra=()
   fi
   # (one build at a time on this Mac, as in scripts/dev.sh)
   lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests ${extra[@]+"${extra[@]}"} || return

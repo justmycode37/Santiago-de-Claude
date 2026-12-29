@@ -946,7 +946,9 @@ export const optionCount = () =>
   (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 /** "12 min outside", for one who wants to know. */
 export const outsideText = (conn: Journey) =>
-  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(SETTINGS.prefs().lessOutside && outside(conn));
+  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(
+    (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside) && outside(conn),
+  );
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c),
   connEnd = (c: Journey) => endOf(stepsOf(c), c);
@@ -1643,7 +1645,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, legs.at(-1)?.officialMinS)
       : '';
   const k =
-    st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside
+    st.type === 'change' && journey.conn && (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside)
       ? journey.conn.parts.filter(isRide).indexOf(st.next)
       : -1;
   const w = k >= 0 ? outside(journey.conn!)?.waits.find((x) => x.ride === k) : null,

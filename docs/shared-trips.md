@@ -94,7 +94,7 @@ is not told like this.
 
 Such an answer has no live data (`PlanResponse.realtime`). While the trip is open and the traveller is not following it, the apps can ask again
 for the same rides. The first live answer replaces the estimated walks and adds other connections. The original privacy restrictions apply on every retry.
-Saved trips and requests with private locations stay on the device. A public station link may ask the server by station ID.
+Saved trips and requests with private locations are answered on the device, which fetches the pieces of the map it lacks. A public station link may ask the server by station ID.
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 

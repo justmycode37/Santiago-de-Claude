@@ -6393,6 +6393,28 @@
         }
       }
     },
+    "Arrive between": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ankunft zwischen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivée entre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivo tra"
+          }
+        }
+      }
+    },
     "Arrive by": {
       "localizations": {
         "de": {
@@ -16754,6 +16776,28 @@
         }
       }
     },
+    "Fastest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le plus rapide"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Più veloce"
+          }
+        }
+      }
+    },
     "Federal office": {
       "extractionState": "manual",
       "localizations": {
@@ -16839,6 +16883,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meno"
+          }
+        }
+      }
+    },
+    "Fewer changes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de correspondances"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meno cambi"
           }
         }
       }
@@ -17372,6 +17438,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Più pianeggiante ai cambi"
+          }
+        }
+      }
+    },
+    "Flatter routes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flachere Wege"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajets plus plats"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorsi più pianeggianti"
           }
         }
       }
@@ -23506,6 +23594,28 @@
         }
       }
     },
+    "Leave between": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt zwischen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ entre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza tra"
+          }
+        }
+      }
+    },
     "Leave by %@": {
       "localizations": {
         "de": {
@@ -24253,6 +24363,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meno tempo all’aperto"
+          }
+        }
+      }
+    },
+    "Less walking": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weniger zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de marche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meno a piedi"
           }
         }
       }
@@ -29382,6 +29514,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Niente Internet · aggiornato alle %@"
+          }
+        }
+      }
+    },
+    "No journeys in this range. Try a wider time range or change your walking limit.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Fahrt in diesem Zeitfenster. Zeitfenster vergrössern oder Gehlimit ändern."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun trajet dans cette plage. Élargissez la plage horaire ou modifiez la limite de marche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun viaggio in questa fascia. Amplia la fascia oraria o modifica il limite a piedi."
           }
         }
       }
@@ -37136,6 +37290,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riconosce le fermate dalle foto durante la scansione (ViT-S/14)."
+          }
+        }
+      }
+    },
+    "Recommended": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empfohlen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recommandé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consigliato"
           }
         }
       }
@@ -49290,6 +49466,28 @@
         }
       }
     },
+    "This engine does not support flexible journeys yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die flexible Suche ist noch nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recherche flexible n’est pas encore disponible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La ricerca flessibile non è ancora disponibile."
+          }
+        }
+      }
+    },
     "This entrance": {
       "localizations": {
         "de": {
@@ -50045,6 +50243,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ora"
+          }
+        }
+      }
+    },
+    "Time range": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitfenster"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plage horaire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fascia oraria"
           }
         }
       }
@@ -52373,6 +52593,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non fissare più"
+          }
+        }
+      }
+    },
+    "Until": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino alle"
+          }
+        }
+      }
+    },
+    "Until tomorrow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis morgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à demain"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino a domani"
           }
         }
       }
@@ -62046,6 +62310,28 @@
       }
     },
     "walk": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "à pied"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a piedi"
+          }
+        }
+      }
+    },
+    "walking": {
       "localizations": {
         "de": {
           "stringUnit": {

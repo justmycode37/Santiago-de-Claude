@@ -43,14 +43,16 @@ The first usable answer wins. A refusal on one side still leaves the other side 
 and a live refresh always need live data. A timetable answer cannot replace them. Without a connection,
 the device needs the relevant map files already in storage.
 
-Personal questions use the local session. It can reopen the stored timetable and ask for the same live feed and
-profiles as everyone else. It reads geographic files only from storage. A missing file ends the question locally.
-It omits unloaded occupancy forecasts because those requests would identify the travel date.
+Trips from the own position or to saved places are planned on the device only (`Cached…` in `client/src/session.rs`). The session
+fetches what they lack as for any other question: the timetable, the live feed, pieces of the map, occupancy. The server hands out
+these files and does not plan. It never gets the position itself, but the pieces asked for show the rough area, and a forecast the day of travel.
+That is accepted for now (#880).
 
 A phone releases the engine when the app leaves the screen. While the operating system lets guidance run,
 a private ride refresh can briefly reopen a previously active timetable. Concurrent refreshes share it.
 The session closes as soon as the last one finishes. A missing timetable or repeated memory warnings
-stop background updates until the app returns. Other private questions cannot wake it in the background.
+stop background updates until the app returns. Other private questions cannot wake it in the background,
+and there the refresh reads pieces of the map only from storage.
 
 ## How it works
 

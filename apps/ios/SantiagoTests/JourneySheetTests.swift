@@ -485,10 +485,12 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertNil(r.skipped)
         XCTAssertNil(off.board)
         XCTAssertEqual(timeline(extraMin: 6).row(ctx(0)).flagText, "Tight connection")
-        XCTAssertEqual(
-            timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }.row(ctx(0)).flagText,
-            "Missed connection"
-        )
+        let missed = timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }.row(ctx(0))
+        XCTAssertEqual(missed.flagText, "Missed connection")
+        XCTAssertTrue(r.canRecommend)
+        XCTAssertFalse(off.canRecommend)
+        XCTAssertFalse(skipped.canRecommend)
+        XCTAssertFalse(missed.canRecommend)
         XCTAssertTrue(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }
             .isBroken(now: 0))
         let open = timeline { $0.outside.secs = 420 }

@@ -1200,7 +1200,14 @@ export async function startJourney(
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, via)
-        : KanteJourney.plans(station ?? from, r, asked, shared, via, !!station || publicPoints);
+        : KanteJourney.plans(
+            station ?? from,
+            r,
+            { ...asked, strictWalk: true },
+            shared,
+            via,
+            !!station || publicPoints,
+          );
     if (publicPoints && !join && !on)
       warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     const opts = await planned;
@@ -1213,7 +1220,11 @@ export async function startJourney(
       if (stale()) return;
       const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
       return showPlanFail(
-        outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.',
+        outOfRange
+          ? timetableMessage(meta)
+          : journey.query.windowS
+            ? 'No journeys in this range. Try a wider time range or change your walking limit.'
+            : 'No connection found. Try another time or change your walking limit.',
         false,
         restore,
       );
@@ -1265,7 +1276,10 @@ export async function startJourney(
       if (back) return (back(), void showToast(msg, 8000));
       return showPlanFail(msg, true, restore, true);
     }
-    const refusal = viaRefusal(e),
+    const refusal =
+        e instanceof Error && e.message === 'This engine does not support flexible journeys yet.'
+          ? e.message
+          : viaRefusal(e),
       why = engineFailure(e),
       days = noTimetable(e),
       ours = !days && !why && !KANTE?.failure(e);
