@@ -31,6 +31,8 @@ final class SearchStoreTests: XCTestCase {
     }
 
     private func panMap(by longitude: Double = 0.001) {
+        // A simulator fix arriving between scenarios would make the map private.
+        app.location.pretend(nil)
         let map = app.map
         var v = MapViewport(center: spot, region: .init(center: spot, latitudinalMeters: 900, longitudinalMeters: 900),
                             bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
@@ -42,6 +44,7 @@ final class SearchStoreTests: XCTestCase {
         v.center.longitude += longitude
         v.region.center = v.center
         map.settled(v)
+        XCTAssertTrue(map.wasPanned)
         XCTAssertTrue(store.context.publicMap)
     }
 
