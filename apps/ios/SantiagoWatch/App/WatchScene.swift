@@ -374,10 +374,18 @@
         }
     }
 
-    /// What of a scene is about how a page is drawn: the display with the wrist down, and a page at its end.
+    /// What of a scene is about how a page is drawn: the display with the wrist down, a page at its end, and the size of the letters (`SANTIAGO_TEXT`:
+    /// "xxxLarge", "accessibility3" …; a watch in the simulator cannot be told it from outside).
     private struct SceneLooks: ViewModifier {
         @Environment(WatchModel.self) private var model
+        private static let letters = DynamicTypeSize.allCases
+            .first { "\($0)" == ProcessInfo.processInfo.environment["SANTIAGO_TEXT"] }
+
         func body(content: Content) -> some View {
+            looks(content).transformEnvironment(\.dynamicTypeSize) { $0 = Self.letters ?? $0 }
+        }
+
+        @ViewBuilder private func looks(_ content: Content) -> some View {
             if model.made.isDimmed { content.environment(\.isLuminanceReduced, true) } else if model.made.isDown,
                                                                                                model.made.isAtEnd
             {

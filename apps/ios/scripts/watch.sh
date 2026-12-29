@@ -8,7 +8,7 @@
 #                                                and without their two places. Those that need the engine's messages (OutsidePlanTests …) run in
 #                                                scripts/test-logic.sh only, and before a merge all of them do
 #   scripts/watch.sh build                       compile; prints errors and warnings only
-#   scripts/watch.sh shot <scene> <out.png> [--size 40|42|46|49] [--wait 4] [--loc 46.949,7.439] [--lang de] [--text XXXL] [-- -key value …]
+#   scripts/watch.sh shot <scene> <out.png> [--size 40|42|46|49] [--wait 4] [--loc 46.949,7.439] [--lang de] [--text accessibility3] [-- -key value …]
 #       runs the built app in a scene (SantiagoWatch/App/WatchScene.swift: "home", "trip", "board" …) and takes a picture
 #   scripts/watch.sh shots <out folder> <scene> [scene …] [--size …]    several, with the watch started once; "all": every one there is
 #   scripts/watch.sh off                         shuts its simulators down
@@ -63,7 +63,7 @@ hold() { # the one watch simulator there may be, until this script ends
 
 cmd="${1:-}"
 shift || true
-size=42 wait=4 loc=46.9490,7.4390 lang=en text=large extra=() rest=()
+size=42 wait=4 loc=46.9490,7.4390 lang=en text= extra=() rest=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --size)
@@ -92,7 +92,7 @@ while [ $# -gt 0 ]; do
 done
 picture() { # picture <scene> <out.png>
   xcrun simctl terminate "$id" $bundle 2>/dev/null
-  SIMCTL_CHILD_SANTIAGO_SCENE="$1" limit 60 xcrun simctl launch "$id" $bundle -AppleLanguages "($lang)" ${extra[@]+"${extra[@]}"} >/dev/null || {
+  SIMCTL_CHILD_SANTIAGO_SCENE="$1" SIMCTL_CHILD_SANTIAGO_TEXT="$text" limit 60 xcrun simctl launch "$id" $bundle -AppleLanguages "($lang)" ${extra[@]+"${extra[@]}"} >/dev/null || {
     echo "DID NOT START: $1" >&2; return 1
   }
   sleep "$wait"
@@ -119,7 +119,6 @@ ready() {
   limit 120 xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc" 2>/dev/null
-  xcrun simctl ui "$id" content_size "$text" 2>/dev/null
 }
 check() { # check <name> <files …>
   local name=$1; shift
