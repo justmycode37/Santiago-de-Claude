@@ -77,7 +77,8 @@ nonisolated final class CoachPlanner: Sendable {
                  $0,
                  from: $1,
                  to: $2,
-                 prefs: $3
+                 prefs: $3,
+                 isDrawn: false
              ) })
     {
         self.formation = formation; self.loadModel = loadModel; self.route = route

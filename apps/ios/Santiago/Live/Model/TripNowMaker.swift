@@ -73,7 +73,8 @@ nonisolated extension TripNow {
             isFar = g.place == r.from.stopName
         badge = Badge(r.line)
         // Before the trip what counts is when to set out, not when the train leaves.
-        let isBefore = now < trip.start && trip.steps.first?.kind == .walk
+        // (seen where it is boarded, they have set out already)
+        let isBefore = now < trip.start && trip.steps.first?.kind == .walk && !(g.kind == .gps && g.action == .wait)
         let isWalk = g.action == .walk || isBefore,
             metres = g.metres ?? (isBefore ? f.layout.lens.first.map { $0 * 1000 } : nil)
         verb = !isWalk ? String(localized: "Get on") : step

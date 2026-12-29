@@ -83,14 +83,17 @@ nonisolated final class Station3DLoader: Sendable {
         await layouts.letGo(keeping: station)
     }
 
-    /// The walking model (`<key>.js`) of a station; for "rail-<uic>" its layout, which has no walking graph.
+    /// The walking model (`<key>.js`) of a station, with the floors of its companion where that can be had; for "rail-<uic>" its layout, which has no walking graph.
     func model(_ key: String) async throws -> Station3D.Model {
         if StationLayout.isKey(key) { return try await layout(key).model }
         return try await models.value(key) { [self] in
-            try await load("\(key).js", key) { data in
+            async let floor = try? Station3D.Floor(solid(key))
+            var model = try await load("\(key).js", key) { data in
                 let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
                 return m.key == key && m.isPlausible ? m : nil
             }
+            model.floor = await floor
+            return model
         }
     }
 

@@ -117,7 +117,10 @@ nonisolated struct TripFollower: Sendable {
 
     var reroute = WalkReroute()
     /// The walk the station has put them on, when, and whether they are on the platform it goes to (StationProgress.swift).
-    var stationMatch: (step: Int, at: Double, isThere: Bool)?
+    var stationMatch: (step: Int, at: Double, isThere: Bool, isOffLevel: Bool)?
+    /// Whether they stand where their next ride is boarded (BoardingPlace.swift); by ride, the platforms of the stop it is boarded at.
+    var boarding = BoardingPlace()
+    var otherEdges: [Int: [PlatformEdge]] = [:]
 
     init(
         _ trip: JourneyTimeline,
@@ -306,11 +309,15 @@ nonisolated struct TripFollower: Sendable {
         // (but from the platform the ride takes them away: only GPS sees that)
         if let prev, isStationMatched(prev.i, now: now),
            !(stationMatch!.isThere && s.i > prev.i && steps[s.i].kind == .ride && s.kmIn > T.atStopKm) { s = prev.snap }
+        // (on that platform already: the walk to it is over, wherever along it they stand)
+        noteBoarding(s, seen, fresh: fresh, now: now)
+        let isWaiting = isAtBoarding(s.i)
+        if isWaiting, steps[s.i].kind != .ride { s = walkEnd(s.i, here) }
         let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
         let platform = s.d > 30 ? toPlatform(s, here) : .infinity,
-            isBoarding = platform <= tol || arrival?.isSame == true, onPlatform = isBoarding || arrival != nil
-        let near = min(s.d, both.free?.d ?? .infinity, platform, arrival?.d ?? .infinity),
+            isBoarding = platform <= tol || arrival?.isSame == true || isWaiting, onPlatform = isBoarding || arrival != nil
+        let near = isWaiting ? 0 : min(s.d, both.free?.d ?? .infinity, platform, arrival?.d ?? .infinity),
             onRoute = track?.onRoute == true || near <= tol
         if startsElsewhere, !onRoute { track = nil; return }
         let was = track, wasOff = was?.off == true, inc = fresh ? 1 : 0,
@@ -325,7 +332,7 @@ nonisolated struct TripFollower: Sendable {
                 (wasOff && offCount > 0)) && !hold
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
         // (nothing to walk back where the next train leaves from this platform too)
-        let aside = arrival?.snap == nil || s.d <= 30 || (isBoarding && arrival?.isFlat == true) ? 0 : s.d
+        let aside = isWaiting || arrival?.snap == nil || s.d <= 30 || (isBoarding && arrival?.isFlat == true) ? 0 : s.d
         track = TrackState(
             snap: s,
             version: version,
@@ -370,6 +377,12 @@ nonisolated struct TripFollower: Sendable {
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
         if rawAcc <= T.offAcc { if track!.missed != nil { strayed = seen } else if fresh { strayed = nil } }
+    }
+
+    /// The end of walk `i`, for who is there.
+    private func walkEnd(_ i: Int, _ here: CLLocationCoordinate2D) -> TripSnap {
+        let km = layout.lens[i], d = layout.steps[i].line.points.last.map { LiveGeo.distM(here, $0) } ?? 0
+        return TripSnap(cost: d, d: d, i: i, kmIn: km, km: layout.km0[i] + km)
     }
 
     /// Metres to the platform of the ride ahead, from the end of the walk to it: waiting further along it is not off the route.

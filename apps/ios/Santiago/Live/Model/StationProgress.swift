@@ -229,6 +229,11 @@ nonisolated struct StationProgress: Sendable {
     private var left: Double?
     /// They are on the platform the walk goes to: what they do there is waiting and boarding.
     private(set) var isThere = false
+    /// They are on another level than the way's end.
+    var isOffLevel: Bool {
+        guard let line, let last else { return false }
+        return abs(last.point.level - line.level) > 0.6
+    }
     /// The steps they had made when they last came further along.
     private var stepsThen: Int?
     private var steps: Int?, steppedAt: Double?, heldAt: (height: Double?, at: Double)?
@@ -785,10 +790,21 @@ nonisolated extension TripFollower {
     }
 
     /// They are so far along the station's way of walk `i` (metres of the way inside).
-    mutating func stationAlong(_ metres: Double, step i: Int, now: Double, isThere: Bool = false) {
+    /// `isThere`: on the platform it goes to; `isOffLevel`: on another level than its end.
+    mutating func stationAlong(
+        _ metres: Double,
+        step i: Int,
+        now: Double,
+        isThere: Bool = false,
+        isOffLevel: Bool = false
+    ) {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil else { return }
-        stationMatch = (i, now, isThere)
-        stand(i, atKm: walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000, now: now)
+        stationMatch = (i, now, isThere, isOffLevel)
+        stand(
+            i,
+            atKm: isThere && isAtBoarding(i) ? layout.lens[i] : walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000,
+            now: now
+        )
         if let r = trip.steps[i]
             .reroute { trip.steps[i].reroute!.eta = now + max(0, layout.lens[i] - track!.kmIn) * 1000 * r.sPerM }
         trip.applyLiveTimes(at: track!.snap.place, now: now)
@@ -802,7 +818,9 @@ nonisolated extension TripFollower {
 
     /// The station's way on from where they are, in the place of the one they left. False: it is none for this walk.
     @discardableResult
-    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false) -> Bool {
+    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false,
+                             isOffLevel: Bool = false) -> Bool
+    {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil, trip.steps[i].isFoot,
               let old = trip.steps[i].walks.last ?? trip.bareWalk(i) else { return false }
         let inside = StationWay(inside: way.walk, after: trip.steps[i].stationExit)
@@ -837,7 +855,7 @@ nonisolated extension TripFollower {
         )
         relaid()
         reroute.reset()
-        stationMatch = (i, now, isThere)
+        stationMatch = (i, now, isThere, isOffLevel)
         stand(i, atKm: walkedKm(i), now: now)
         rerouteTimes(i, onKm: 0, now: now)
         trip.steps[i].reroute?.eta = now + parts.walkS

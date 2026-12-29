@@ -108,6 +108,8 @@ nonisolated extension StationRouter {
         var edges: [Int]
         var fromDist: Double
         var toDist: Double
+        /// Its line lies on the floors as one walks there: nothing is to be made smoother.
+        var isLaid = false
         var same = false
         var relaxed: [Relaxed] = []
         var closed: [ClosureInfo] = []

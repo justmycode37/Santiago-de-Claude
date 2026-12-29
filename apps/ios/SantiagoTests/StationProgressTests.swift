@@ -56,7 +56,7 @@ nonisolated struct WalkSim: Sendable {
     /// Metres they walk beside the drawn middle of a way.
     var aside = 1.0
 
-    private func isOutdoors(_ p: Station3D.XYL) -> Bool {
+    func isOutdoors(_ p: Station3D.XYL) -> Bool {
         let g = R.prepare(m),
             e = (0 ..< g.E).filter { g.ok[$0] && abs(g.nodes[g.EA[$0]].level - p.level) < 0.3 }.min { R.segDist(
                 p.x,
