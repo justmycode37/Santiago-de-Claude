@@ -1,0 +1,246 @@
+# Does the engine (engine/rust) still answer everything the same? Two commits, the same few thousand made-up questions, every answer compared:
+# the client library as the apps use it and the server (engine/tools/same-answers/README.md). By hand with any two commits,
+# and on pushes to engine/** against where the branch began.
+name: Same answers
+
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: Commit or branch to compare with (empty, where the new one left main or ios2/v19)
+        default: ''
+      new:
+        description: Commit or branch to test (empty, the branch this is started on)
+        default: ''
+      seed:
+        description: Other questions with another number
+        default: '1'
+      fault:
+        description: Puts small faults into the new one, to see that they are found
+        type: boolean
+        default: false
+  push:
+    branches: ['engine/**']
+    paths: ['engine/rust/**', 'engine/proto/**', 'engine/tools/same-answers/**', '.github/workflows/same-answers.yml']
+
+permissions:
+  contents: read
+  actions: read # (the release is an artifact of an earlier run, perhaps of another branch)
+
+concurrency:
+  group: same-answers-${{ github.ref }}-${{ inputs.old }}-${{ inputs.new }}-${{ inputs.fault || contains(github.event.head_commit.message, '[fault]') }}
+  cancel-in-progress: true
+
+env:
+  # The release that is asked about: made once and kept. Another word here makes a new one.
+  DATA: 2026-12-b
+
+jobs:
+  which:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      old: ${{ steps.which.outputs.old }}
+      new: ${{ steps.which.outputs.new }}
+      old_code: ${{ steps.which.outputs.old_code }}
+      new_code: ${{ steps.which.outputs.new_code }}
+      title: ${{ steps.which.outputs.title }}
+      fault: ${{ steps.which.outputs.fault }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: engine/tools/same-answers
+      - id: which
+        env:
+          OLD: ${{ inputs.old }}
+          NEW: ${{ inputs.new }}
+          FAULT: ${{ inputs.fault || contains(github.event.head_commit.message, '[fault]') }}
+        run: |
+          commit() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" || { echo "::error::no commit $1" >&2; return 1; }; }
+          new=$(commit "${NEW:-$GITHUB_SHA}")
+          if [ -n "$OLD" ]; then
+            old=$(commit "$OLD")
+          else # the nearest of where it left the branches it may have come from
+            old=$(for b in main ios2/v19; do
+              m=$(git merge-base "$new" "origin/$b" 2>/dev/null) && echo "$(git rev-list --count "$m..$new") $m"
+            done | sort -n | head -n 1 | cut -d' ' -f2)
+          fi
+          code() { git ls-tree "$1" engine/rust engine/proto | sha256sum | cut -c1-16; }
+          { echo "old=$old"; echo "new=$new"; echo "fault=$FAULT"; echo "old_code=$(code "$old")"; echo "new_code=$(code "$new")$([ "$FAULT" = true ] && echo -fault)"
+            echo "title=${old:0:9} (old) and ${new:0:9} (new$([ "$FAULT" = true ] && echo ', with faults put in'))"; } | tee -a "$GITHUB_OUTPUT"
+
+  programs:
+    needs: which
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        side: [old, new]
+    env:
+      CODE: ${{ matrix.side == 'old' && needs.which.outputs.old_code || needs.which.outputs.new_code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: made
+        uses: actions/cache@v6
+        with:
+          path: programs
+          key: same-answers-programs-1-${{ env.CODE }}
+      - uses: actions/checkout@v7
+        if: steps.made.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ needs.which.outputs[matrix.side] }}
+          path: source
+      - if: steps.made.outputs.cache-hit != 'true'
+        env:
+          FAULT: ${{ matrix.side == 'new' && needs.which.outputs.fault == 'true' && '--fault' || '' }}
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          pip install --quiet protobuf==6.33.0
+          python3 engine/tools/same-answers/same_answers.py build --source source --out programs $FAULT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: programs-${{ matrix.side }}
+          path: programs
+          retention-days: 3
+
+  data:
+    needs: [which, programs]
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.made.outputs.run }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          pattern: programs-*
+      # An artifact, not a cache: a cache of one branch cannot be read from another.
+      - id: made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_of() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq \
+            '[.artifacts[]|select((.expired|not) and .workflow_run.head_repository_id==.workflow_run.repository_id)]|max_by(.id)|.workflow_run.id//empty'; }
+          run=$(run_of "same-answers-server-$DATA")
+          if [ -n "$run" ]; then
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "same-answers-server-$DATA" -n "same-answers-client-$DATA" -D made
+            mkdir release && for f in made/*/*.tar.zst; do tar --zstd -xf "$f" -C release; rm "$f"; done
+          fi
+          echo "run=${run:-$GITHUB_RUN_ID}" | tee -a "$GITHUB_OUTPUT"
+          echo "is_there=${run:+yes}" >> "$GITHUB_OUTPUT"
+      # (what a program needs in another form than the release has)
+      - id: own
+        uses: actions/cache/restore@v6
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+      - uses: actions/setup-node@v7
+        if: steps.made.outputs.is_there == ''
+        with:
+          node-version: 24
+      - name: The release that is asked about
+        run: |
+          df -h . | tail -1
+          sudo apt-get install -y -q libfaketime >/dev/null
+          pip install --quiet protobuf==6.33.0
+          chmod +x programs/*/kante; mv programs/programs-old programs/old; mv programs/programs-new programs/new
+          [ -s release/client/release.json ] && [ -d release/server/built ] || { rm -rf release; npm ci --ignore-scripts; }
+          mkdir -p own && touch own/made
+          python3 engine/tools/same-answers/same_answers.py data --old programs/old --new programs/new --out release --own own --raw raw
+          du -sh release/* own; cat release/about.json
+      - name: Packed for this run and all after it
+        if: steps.made.outputs.is_there == ''
+        run: |
+          mkdir packed # (posix: with the exact times, by which the server knows that its files are as they were built)
+          tar --format=posix -C release -I 'zstd -T0 -1' -cf packed/client.tar.zst client live about.json
+          tar --format=posix -C release -I 'zstd -T0 -6' -cf packed/server.tar.zst server made-up.siri.xml
+          ls -l packed
+      - uses: actions/upload-artifact@v7
+        if: steps.made.outputs.is_there == ''
+        with: { name: 'same-answers-client-${{ env.DATA }}', path: packed/client.tar.zst, compression-level: 0, retention-days: 90 }
+      - uses: actions/upload-artifact@v7
+        if: steps.made.outputs.is_there == ''
+        with: { name: 'same-answers-server-${{ env.DATA }}', path: packed/server.tar.zst, compression-level: 0, retention-days: 90 }
+      - uses: actions/cache/save@v6
+        if: steps.own.outputs.cache-hit != 'true'
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+
+  ask:
+    needs: [which, data]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: client, part: 0 }
+          - { set: client, part: 1 }
+          - { set: client, part: 2 }
+          - { set: client, part: 3 }
+          - { set: client-live, part: 0 }
+          - { set: client-live, part: 1 }
+          - { set: server, part: 0 }
+          - { set: server-live, part: 0 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          pattern: programs-*
+      - name: The release that is asked about
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release
+          for what in client ${{ startsWith(matrix.set, 'server') && 'server' || '' }}; do
+            gh run download ${{ needs.data.outputs.run }} -R "$GITHUB_REPOSITORY" -n "same-answers-$what-$DATA" -D made
+            tar --zstd -xf "made/$what.tar.zst" -C release && rm "made/$what.tar.zst"
+          done
+      - uses: actions/cache/restore@v6
+        with:
+          path: own
+          key: same-answers-own-1-${{ env.DATA }}-${{ needs.which.outputs.old_code }}-${{ needs.which.outputs.new_code }}
+          fail-on-cache-miss: true
+      - name: The same questions to both
+        env:
+          SEED: ${{ inputs.seed || '1' }}
+        run: |
+          sudo apt-get install -y -q libfaketime >/dev/null
+          pip install --quiet protobuf==6.33.0
+          chmod +x programs/*/kante
+          python3 engine/tools/same-answers/same_answers.py run --old programs/programs-old --new programs/programs-new \
+            --data release --own own --out results --set ${{ matrix.set }} --part ${{ matrix.part }} --seed "$SEED"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.set }}-${{ matrix.part }}
+          path: results
+
+  report:
+    needs: [which, ask]
+    if: always() && needs.which.result == 'success' && needs.ask.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: results
+          pattern: results-*
+      - env:
+          TITLE: ${{ needs.which.outputs.title }}
+        run: |
+          pip install --quiet protobuf==6.33.0
+          python3 engine/tools/same-answers/same_answers.py report --results results --out report.md --parts 8 --title "$TITLE" || bad=1
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit ${bad:-0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: same-answers-report
+          path: report.md
