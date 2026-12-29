@@ -33,6 +33,7 @@ nonisolated struct OwnTracker: Sendable {
         log.add(now, .walks(steps, isProven))
         return core.walks(at: now, steps: steps, isProven: isProven)
     }
+
     func stands(at now: Double) -> (id: String, seq: Int)? { core.stands(at: now) }
     mutating func know(_ all: [Near], at now: Double) { log.add(now, .know(all)); core.know(all, at: now) }
     mutating func plan(_ p: Plan?) { log.add(nil, .plan(p)); core.plan(p) }
