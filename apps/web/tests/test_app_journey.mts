@@ -19,6 +19,7 @@ import {
   fakeEl,
   finish,
   group,
+  noOwnVehicle,
   nothing,
   stubExports,
   testAsync,
@@ -42,6 +43,7 @@ const mkBus = () => {
 const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, anyProxy());
 
 withRules();
+noOwnVehicle();
 group('App journey UI');
 
 const say = await sayer();
