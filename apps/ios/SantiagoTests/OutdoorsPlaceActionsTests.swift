@@ -5,6 +5,10 @@ import XCTest
 /// What the ski add-on puts on a place's card.
 @MainActor
 final class OutdoorsPlaceActionsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let files = [
         "ski/areas.json": #"[{"id":"test","n":"Test","b":[7.99,46,8.02,46.02]}]"#,
         "ski/maps.json": "{}",

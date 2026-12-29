@@ -17,8 +17,6 @@ nonisolated struct SportHistory: Hashable, Sendable {
 
     /// Days kept.
     static let maxDays = 100
-    /// Measured for this long, your own speed can be used (s).
-    static let enoughS = 600.0
 
     init(_ sport: Sport, days: [String: Day] = [:]) {
         self.sport = sport
@@ -77,55 +75,31 @@ nonisolated struct SportHistory: Hashable, Sendable {
     /// Your speed on an easy run, or on the flat by bike (km/h); nil until enough was measured.
     var kmh: Double? {
         if sport == .ski {
-            let sums = tally().sorted { $0.key < $1.key }
-            let s = sums.reduce(0) { $0 + $1.value.s },
-                easy = sums.reduce(0) { $0 + $1.value.m / (SkiGrade(word: $1.key)?.pace ?? 1) }
-            return s >= Self.enoughS ? min(80, max(5, Self.round(easy / s * 3.6, 1))) : nil
+            let runs = tally().sorted { $0.key < $1.key }.map { k, t in
+                ["d": Double(SkiGrade(word: k)?.rawValue ?? 1), "s": t.s, "m": t.m]
+            }
+            return Rules.ask("sport", ["skiSpeed": runs])
         }
-        let ridden = segments(["down", "flat"]), s = ridden.reduce(0) { $0 + $1.tally.s }
-        guard s >= Self.enoughS else { return nil }
-        var kmh = BikePrefs().kmh
-        guard climb(at: kmh) != nil else { return Self.solve(s, 6, 40, 1) { Self.time(ridden, $0, $0 * 37.5) } }
-        for _ in 0 ..< 3 {
-            let climb = climb(at: kmh) ?? 0
-            kmh = Self.solve(s, 6, 40, 1) { Self.time(ridden, $0, climb) }
-        }
-        return kmh
+        return Rules.ask("sport", ["speed": ["level": segments(["down", "flat"]), "up": segments(["up"])]])
     }
 
-    /// The height you climb by bike in an hour (m), at that speed on the flat; nil until enough was measured.
     func climb(at kmh: Double) -> Double? {
-        let ridden = segments(["up"]), s = ridden.reduce(0) { $0 + $1.tally.s }
-        return s < Self.enoughS ? nil : Self.solve(s, 100, 2000, 10) { Self.time(ridden, kmh, $0) }
+        struct Climb: Encodable {
+            var kmh: Double, up: [Sample]
+        }
+        return Rules.ask("sport", ["climb": Climb(kmh: kmh, up: segments(["up"]))])
     }
 
-    private func segments(_ directions: [String]) -> [(grade: Int, tally: SportTally)] {
+    private struct Sample: Encodable {
+        let d: Int, m: Double, dz: Double, s: Double
+    }
+
+    private func segments(_ directions: [String]) -> [Sample] {
         tally(slopes: true).sorted { $0.key < $1.key }.compactMap { k, t in
             let kind = k.prefix { $0 != ":" }
-            return directions.contains(String(kind.dropLast())) ? kind.last?.wholeNumberValue.map { ($0, t) } : nil
+            guard directions.contains(String(kind.dropLast())), let d = kind.last?.wholeNumberValue else { return nil }
+            return Sample(d: d, m: t.m, dz: t.dz, s: t.s)
         }
-    }
-
-    private static func time(_ ridden: [(grade: Int, tally: SportTally)], _ kmh: Double, _ climb: Double) -> Double {
-        ridden.reduce(0) { $0 + BikeRouter.seconds(
-            $1.tally.m,
-            rising: $1.tally.dz,
-            grade: $1.grade,
-            kmh: kmh,
-            climb: climb
-        ) }
-    }
-
-    /// The x at which `time` is s, between lo and hi, to the nearest step.
-    private static func solve(_ s: Double, _ lo: Double, _ hi: Double, _ step: Double,
-                              time: (Double) -> Double) -> Double
-    {
-        var lo = lo, hi = hi
-        for _ in 0 ..< 30 {
-            let mid = (lo + hi) / 2
-            if time(mid) > s { lo = mid } else { hi = mid }
-        }
-        return round((lo + hi) / 2 / step, 1) * step
     }
 
     // MARK: Kept

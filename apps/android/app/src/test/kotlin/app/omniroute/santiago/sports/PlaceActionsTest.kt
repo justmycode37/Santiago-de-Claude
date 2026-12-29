@@ -35,6 +35,8 @@ private fun at(lon: Double, lat: Double) = LngLat(lon, lat)
  * apps/web/src/extensions/ski, mtb index.ts).
  */
 class PlaceActionsTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val skiAreas = parseAreaList(PA_SKI_LIST)
     private val skiLoaded = mapOf("testhorn" to parseArea(Sport.SKI, PA_SKI_AREA)!!)
     private val bikeAreas = parseAreaList(PA_BIKE_LIST)

@@ -4,6 +4,10 @@ import XCTest
 
 /// The speed measured on the runs and trails, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsSkiTrackingTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     typealias R = OutdoorsSkiRouterTests
     let day = "2026-12-12"
 
@@ -202,6 +206,10 @@ final class OutdoorsSkiTrackingTests: XCTestCase {
 }
 
 final class OutdoorsBikeTrackingTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func line(
         _ name: String,
         _ lon: Double,

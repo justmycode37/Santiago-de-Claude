@@ -34,6 +34,8 @@ private fun skiArea(): Area =
     )
 
 class SkiRouterTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val base = LngLat(7.000, 46.000)
     private val top = LngLat(7.000, 46.010)
 
@@ -137,6 +139,8 @@ class SkiRouterTest {
 }
 
 class MtbRouterTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val steady = MtbRouter.Prefs(16.0, 600.0, 2)
 
     @Test

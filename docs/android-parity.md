@@ -64,6 +64,8 @@ Accepted are `justmycode37.github.io/Santiago-de-Claude`, `/j/` on the configure
 
 Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Settings, saved places, saved trips and recent searches live in native preferences. The app does not import legacy browser storage. Fares, hikes, ski and MTB keep their own records.
 
+Ski and mountain bike routes, measured pace and lift wait estimates run in the [local library](../apps/android/docs/engine.md). Debug builds without that library, including the 32-bit builds, lack these calculations.
+
 - "Search history" off stops saving. "Clear search history" empties recents. Launcher shortcuts for recents are only offered while it is on ([search-history.md](search-history.md)). "Trip history" is off by default and stays on the device.
 - "Reset all settings" restores preferences, theme, half fare and community filters.
 

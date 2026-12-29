@@ -275,37 +275,27 @@ nonisolated enum LiftRadar {
 
     // MARK: Waits
 
-    private static let peak: [String: Double] = [
-        "cable_car": 12, "gondola": 10, "mixed_lift": 10, "funicular": 10, "chair_lift": 7,
-        "drag_lift": 4, "t-bar": 4, "j-bar": 4, "platter": 4, "rope_tow": 1, "magic_carpet": 1,
-    ]
-    private static let day: [(h: Double, share: Double)] = [
-        (8.25, 0.3), (9, 0.9), (10, 1), (10.5, 0.8), (11.5, 0.4), (12.5, 0.2), (13.5, 0.5), (14, 0.55), (15, 0.3), (
-            16.5,
-            0.1
-        ),
-    ]
-
-    /// About how many minutes you wait at a kind of lift: the usual run of a day, longer at weekends and in the holidays. 0 outside
-    /// the opening hours.
-    static func wait(_ kind: String, at when: Date) -> Int {
+    private static func estimates(_ kinds: [String], at when: Date) -> [Int] {
+        struct Input: Encodable {
+            let kinds: [String], month: Int, day: Int, weekend: Bool, hour: Int, minute: Int
+        }
         let c = SwissTime.calendar.dateComponents([.month, .day, .weekday, .hour, .minute], from: when)
-        let h = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60, month = c.month ?? 1, dayOfMonth = c.day ?? 1
-        guard h >= day[0].h, let k = day.firstIndex(where: { $0.h >= h }) else { return 0 }
-        let b = day[k], a = day[max(0, k - 1)]
-        let share = b.h == a.h ? b.share : a.share + (b.share - a.share) * (h - a.h) / (b.h - a.h)
-        let holidays = month == 2 || (month == 12 && dayOfMonth >= 24) || (month == 1 && dayOfMonth <= 6),
-            weekend = c.weekday == 1 || c.weekday == 7
-        let m = (peak[kind] ?? 5) * share * (weekend ? 1.6 : 1) * (holidays ? 1.4 : 1)
-        return min(25, max(1, Int(m.rounded())))
+        let input = Input(kinds: kinds, month: c.month ?? 1, day: c.day ?? 1, weekend: c.weekday == 1 || c.weekday == 7,
+                          hour: c.hour ?? 0, minute: c.minute ?? 0)
+        return Rules.ask("sport", ["waits": input]) ?? Array(repeating: 0, count: kinds.count)
+    }
+
+    static func wait(_ kind: String, at when: Date) -> Int {
+        estimates([kind], at: when)[0]
     }
 
     /// The waits a way counts (s): the estimate, the usual two minutes at night (none would favour lifts then), and no way up a
     /// lift that is closed.
     static func waits(_ lifts: [SportLift], _ status: Status?, at when: Date) -> [Double] {
-        lifts.enumerated().map { i, l in
+        let minutes = estimates(lifts.map(\.kind), at: when)
+        return lifts.indices.map { i in
             if let status, i < status.open.count, status.open[i] == false { return .infinity }
-            let m = wait(l.kind, at: when)
+            let m = minutes[i]
             return Double(m == 0 ? 2 : m) * 60
         }
     }

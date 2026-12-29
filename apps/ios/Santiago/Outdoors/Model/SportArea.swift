@@ -52,21 +52,6 @@ nonisolated struct SportLift: Hashable, Sendable {
         "dismesso",
         "dismessa"
     ]
-
-    /// Metres a second by the kind of lift.
-    private static let speed: [String: Double] = [
-        "chair_lift": 4, "gondola": 5.5, "cable_car": 8, "mixed_lift": 5, "funicular": 6,
-        "drag_lift": 2.8, "t-bar": 2.8, "j-bar": 2.8, "platter": 2.8, "rope_tow": 2, "magic_carpet": 0.6,
-    ]
-
-    /// A longer ride is a mistake in the map (s).
-    private static let longestS = 7200.0
-
-    /// The ride's time: as mapped, else its length at the kind's usual speed.
-    func rideSeconds(length: Double? = nil) -> Double {
-        if let seconds, seconds > 0, seconds <= Self.longestS { return seconds }
-        return (length ?? SportGeo.lengthM(path)) / (Self.speed[kind] ?? 4)
-    }
 }
 
 /// A run (drawn downhill) or a trail.
@@ -126,17 +111,6 @@ nonisolated enum SkiGrade: Int, CaseIterable, Sendable {
     init?(word: String) {
         guard let g = Self.allCases.first(where: { $0.word == word }) else { return nil }
         self = g
-    }
-
-    /// The share of your speed on an easy run.
-    var pace: Double {
-        switch self {
-        case .novice, .easy: return 1
-        case .intermediate: return 0.9
-        case .advanced: return 0.75
-        case .expert: return 0.65
-        case .freeride: return 0.6
-        }
     }
 }
 

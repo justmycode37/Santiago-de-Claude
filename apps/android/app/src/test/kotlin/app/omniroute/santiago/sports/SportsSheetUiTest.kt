@@ -47,6 +47,8 @@ private const val SHEET_TEST_AREA =
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SportsSheetUiTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null

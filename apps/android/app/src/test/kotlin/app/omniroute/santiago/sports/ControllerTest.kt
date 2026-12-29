@@ -23,6 +23,8 @@ private const val AREA =
 private const val LINKS = """{"testhorn":{"url":"https://example.org/piste.jpg","w":10,"h":10,"p":[]}}"""
 
 class ControllerTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val files = mapOf("ski/areas.json" to LIST, "ski/testhorn.json" to AREA, "ski/maps.json" to LINKS)
     private val reads = ArrayList<String>()
     private val repo =

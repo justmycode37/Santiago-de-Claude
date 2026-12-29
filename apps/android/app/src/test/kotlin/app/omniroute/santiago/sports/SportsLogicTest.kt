@@ -224,6 +224,8 @@ class SportsTextTest {
 }
 
 class LiftStatusTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun lifts(vararg names: Pair<String, String>) = names.map { (n, k) ->
         Lift(n, k, Line(doubleArrayOf(7.0, 7.0), doubleArrayOf(46.0, 46.01)), 0, false, false)
     }

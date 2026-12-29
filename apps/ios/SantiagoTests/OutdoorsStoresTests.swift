@@ -4,6 +4,10 @@ import XCTest
 
 /// The stores of the ski, bike and hiking add-ons, with made-up files and answers.
 final class OutdoorsStoresTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private var folder = URL(fileURLWithPath: "/")
     private var defaults = UserDefaults.standard
     private let suite = "outdoors-tests"

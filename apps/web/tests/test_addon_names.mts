@@ -7,12 +7,26 @@ import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v
 import { DEFAULT_PREFS as SKI_PREFS, skiRouteOptions, type SkiArea } from '../src/extensions/ski/route.ts';
 import { DEFAULT_PREFS as MTB_PREFS, mtbRouteOptions, type MtbArea } from '../src/extensions/mtb/route.ts';
 import { placeWords } from '../src/station-route.ts';
-import { SRC_URL, check, chosen, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
+import { loadRules } from '../src/rules.ts';
+import {
+  withRules,
+  SRC_URL,
+  check,
+  chosen,
+  finish,
+  group,
+  loadMod,
+  loadStation,
+  namesKept,
+  nothing,
+} from './test-util.mts';
 import { publicPoint } from '../src/public-points.ts';
 import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
 import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
 
+withRules();
+await loadRules();
 const { body, el, asked, files, wait } = setupTranslateDom({
   STATION_LAYOUT_IDS: ['8599999'],
   getComputedStyle: () => ({ getPropertyValue: () => '', bottom: '' }),

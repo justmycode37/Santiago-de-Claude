@@ -21,6 +21,8 @@ private const val UI_AREA =
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
 
 class SportsUiParityTest {
+    @get:org.junit.Rule val sportRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val files = mapOf("ski/areas.json" to UI_LIST, "ski/testhorn.json" to UI_AREA)
     private val repo = SportsRepository(SportsSource { files[it] })
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

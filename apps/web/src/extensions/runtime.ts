@@ -1,3 +1,4 @@
+import { loadRules } from '../rules.ts';
 import { load } from '../lazy.ts';
 import { createHost, EXTENSIONS_KEY, type ExtensionManifest } from './host.ts';
 import { KANTE } from '../engine.ts';
@@ -87,7 +88,7 @@ const CATALOG: readonly ExtensionManifest[] = [
     'Pistes, lifts and the quickest way on skis to a hut or a lift.',
     'In a Swiss ski area the map shows its runs (blue, red, black, ski routes), its lifts and its restaurants. Tap a restaurant or a lift, or Ski route on a place’s card, for the quickest way there down the runs and up the lifts from where you are, at your own speed and on the runs you take. With Lift busyness on, lifts also say whether they are open and about how long the wait is. Switched on in its settings, it measures how fast you ski on blue, red and black runs from your location, kept only on this device, and can plan with that speed. In the biggest areas, Piste map opens the area’s own piste map with you on it.',
     { path: 'M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4M9 5.7v3M15 4.4v3', color: 'var(--navy)' },
-    () => load(import.meta.url, () => import('./ski/index.ts')),
+    () => Promise.all([load(import.meta.url, () => import('./ski/index.ts')), loadRules()]).then(([mod]) => mod),
     { assets: { styles: ['ski.css'] } },
   ),
   ext(
@@ -99,7 +100,7 @@ const CATALOG: readonly ExtensionManifest[] = [
       path: 'M2 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M15 16a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5M15.5 8.5l-.8-3h2.3M8 8.5h3',
       color: 'var(--navy)',
     },
-    () => load(import.meta.url, () => import('./mtb/index.ts')),
+    () => Promise.all([load(import.meta.url, () => import('./mtb/index.ts')), loadRules()]).then(([mod]) => mod),
     { assets: { styles: ['mtb.css'] } },
   ),
 ];

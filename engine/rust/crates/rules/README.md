@@ -12,6 +12,7 @@ back with the next event for that request. Its fields are `server` and `local` (
 | `ride` | Match and rank local trips against recent fixes. Keep the candidate order when reading indices and return the previous confirmation with the next fix. |
 | `guidance` | One state per walk. Send it back with each fix or reply, with the step and version that produced the event. |
 | `sight` | A camera identifier. Send `forget` when closing that camera to discard its detections and text. |
+| `sport` | The current ski or mountain bike area and the measured totals. Legs refer to lifts followed by runs or trails in input order. A missing feature means a walk. Station indices refer to the supplied starting points. |
 | `ways` | The station model and its handle. Reload the model on `expired`. Rust caches four graphs and applies preferences per walk. |
 
 These calls are local. The apps must keep the inputs out of transport requests as well.

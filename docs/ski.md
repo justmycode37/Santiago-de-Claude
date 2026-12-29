@@ -121,7 +121,9 @@ Limits: only lifts in the ski data count. Railways that take skiers up (the Pars
 are not in it, so for Parsenn it offers Klosters only. Where two lifts leave from one place (Le Châble), it is named
 after the longer one.
 
-## Your speed, measured (`apps/web/src/extensions/mtb/route.ts`)
+## Your speed, measured
+
+Each app keeps daily totals on the device. The [shared rules](../engine/rust/crates/rules/src/sport/ski.rs) estimate your pace from sums of distance and time by difficulty.
 
 Off until switched on: **Track my skiing speed** in Settings › Add-ons › Ski areas (`ext:ski:track`). While it is on
 and you are in a ski area (its box, plus 40 m), each GPS fix (the `position` extension point) is matched to the
@@ -154,7 +156,9 @@ a route offers **Mine**: the easy-run speed that gives the measured time on all 
 colour (`measuredKmh`). It is picked only by hand (`ext:ski:kmh` = `mine`) and then follows the measurements; a
 speed picked otherwise stays. Measured on the move, it is a little quicker than the presets, which count stops.
 
-## Lift busyness (`apps/web/src/extensions/ski/route.ts`)
+## Lift busyness
+
+Each app matches the lift reports to its area. The [shared rules](../engine/rust/crates/rules/src/sport/ski.rs) estimate the waits for all lifts in the area together, using the Swiss date and time supplied by the app.
 
 A switch on the add-on's card in Add-ons, off by default (`ext:ski:busy`). No Swiss resort publishes its lift queues
 (searched December 2026: LAAX, Zermatt and Vail's apps keep theirs in the app; Skidata and Axess sell gates, not
@@ -185,9 +189,9 @@ are faded on the map; and routes leave closed lifts out and count each lift's es
 (outside the opening hours there is no estimate: 2 minutes then too; a route waits at most 3 s for LiftRadar, then
 goes without it). `apps/web/tests/test_extensions.mts` tests the matching and the estimate.
 
-## The router (`apps/web/src/extensions/ski/route.ts`)
+## The router
 
-Dijkstra over a graph built per request (under 40 ms for the largest area):
+The [shared Rust router](../engine/rust/crates/rules/src/sport/ski.rs) runs Dijkstra on the device. It builds a graph for each difficulty level and searches backwards from the destination to compare starting stations.
 
 - **Runs** are one way, the way they are drawn in OpenStreetMap (downhill), unless tagged `oneway=no` or
   `piste:type=connection`. Speed: yours on easy runs, 90 % on red, 75 % on black, 60 % on ski routes. A run without a

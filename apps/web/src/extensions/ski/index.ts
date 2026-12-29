@@ -56,7 +56,7 @@ import {
   skiRouteOptions,
   skiStations,
   STALE_MS,
-  waitS,
+  estimateWaits,
   type AreaMaps,
   type Difficulty,
   type MapLink,
@@ -235,7 +235,10 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     return statusOf.set(id, kept).get(id)!.p;
   }
   const waits = (a: SkiArea, s: Status | null, now = new Date(nowMs())) =>
-    a.lifts.map((l, i) => (s?.open[i] === false ? Infinity : waitS(l.k, now)));
+    estimateWaits(
+      a.lifts.map((l) => l.k),
+      now,
+    ).map((m, i) => (s?.open[i] === false ? Infinity : (m || 2) * 60));
   const asOf = (t: number) =>
     Number.isNaN(t)
       ? ''

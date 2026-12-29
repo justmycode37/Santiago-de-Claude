@@ -65,7 +65,9 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
 
-## Your speed, measured (`apps/web/src/extensions/mtb/route.ts`)
+## Your speed, measured
+
+Each app keeps daily totals on the device. The [shared rules](../engine/rust/crates/rules/src/sport/) estimate your pace from sums of distance and time by difficulty and slope.
 
 Off until switched on: **Track my riding speed** in Settings › Add-ons › Mountain biking (`ext:mtb:track`). While it
 is on and you are in a bike area, each GPS fix is matched to the nearest trail within 25 m (roads too). Two fixes in a
@@ -87,9 +89,9 @@ time at the router's pace (`measuredKmh`), and the climbing rate the same way fr
 `mine`) and then follows the measurements. Measured on the move, it is a little quicker than the presets, which
 count stops, the more so uphill.
 
-## The router (`apps/web/src/extensions/mtb/route.ts`)
+## The router
 
-Dijkstra over a graph built per request, as the ski router:
+The [shared Rust router](../engine/rust/crates/rules/src/sport/bike.rs) runs Dijkstra on the device. All difficulty levels share one graph per request.
 
 - **Trails** both ways, unless one way (`oneway`, or a bike-park downhill trail). A trail with no grade counts as S0
   on a track, road or cycleway, S1 on a path. Trails harder than the option's are left out.

@@ -3,7 +3,8 @@ package app.omniroute.santiago.sports
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * How fast you ski each kind of run, or ride (down, on the flat, up) each kind of trail, measured from the device's own
@@ -55,7 +56,6 @@ internal object SpeedTrack {
     const val MAX_GAP_S = 20.0
     const val TOP_WINDOW_S = 5.0
     const val MAX_DAYS = 100
-    const val ENOUGH_S = 600.0
     const val MAX_CLIMB_MH = 1800.0
     const val FLAT_G = .03
 
@@ -96,19 +96,16 @@ internal object SpeedTrack {
     }
 
     /**
-     * The ski router's speed on an easy run (5–80 km/h) that gives the time measured on all runs, or null before
-     * ENOUGH_S.
+     * The ski router's speed on an easy run (5–80 km/h) that gives the time measured on all runs, or null before ten
+     * minutes of skiing.
      */
     fun skiKmh(h: SpeedHistory): Double? {
-        var s = 0.0
-        var easyM = 0.0
-        for ((k, t) in tally(h)) {
-            val d = SkiRouter.GRADE_NAMES.indexOf(k)
-            if (d < 0) continue
-            s += t.s
-            easyM += t.m / SkiRouter.PACE[d]
-        }
-        return if (s >= ENOUGH_S) min(80.0, max(5.0, (easyM / s * 3.6).roundToInt().toDouble())) else null
+        val runs =
+            tally(h).mapNotNull { (k, t) ->
+                val d = SkiRouter.GRADE_NAMES.indexOf(k)
+                if (d < 0) null else JSONObject().put("d", d).put("s", t.s).put("m", t.m)
+            }
+        return (sportRule("skiSpeed", JSONArray(runs)) as? Number)?.toDouble()
     }
 
     private class Seg(val t: Tally, val d: Int)
@@ -119,48 +116,20 @@ internal object SpeedTrack {
             if (kd.dropLast(1) in kinds) Seg(t, kd.last() - '0') else null
         }
 
-    private fun solve(time: (Double) -> Double, s: Double, lo0: Double, hi0: Double, step: Double): Double {
-        var lo = lo0
-        var hi = hi0
-        repeat(30) {
-            val mid = (lo + hi) / 2
-            if (time(mid) > s) lo = mid else hi = mid
-        }
-        return Math.round((lo + hi) / 2 / step) * step
-    }
+    private fun samples(h: SpeedHistory, vararg kinds: String) =
+        JSONArray(
+            segments(h, kinds.toSet()).map {
+                JSONObject().put("d", it.d).put("m", it.t.m).put("dz", it.t.dz).put("s", it.t.s)
+            },
+        )
 
-    private fun segTime(segs: List<Seg>, kmh: Double, climb: Double) = segs.sumOf {
-        MtbRouter.segmentSeconds(it.t.m, it.t.dz, it.d, MtbRouter.Prefs(kmh, climb, 5))
-    }
+    fun bikeClimb(h: SpeedHistory, kmh: Double): Double? =
+        (sportRule("climb", JSONObject().put("up", samples(h, "up")).put("kmh", kmh)) as? Number)?.toDouble()
 
-    /**
-     * The bike router's climbing rate (100–2000 m/h, to 10) that with `kmh` gives the time measured climbing, or null
-     * before ENOUGH_S.
-     */
-    fun bikeClimb(h: SpeedHistory, kmh: Double): Double? {
-        val segs = segments(h, setOf("up"))
-        val s = segs.sumOf { it.t.s }
-        if (s < ENOUGH_S) return null
-        return solve({ c -> segTime(segs, kmh, c) }, s, 100.0, 2000.0, 10.0)
-    }
-
-    /**
-     * The bike router's speed (6–40 km/h) that gives the time measured descending and on the level, or null before
-     * ENOUGH_S.
-     */
-    fun bikeKmh(h: SpeedHistory): Double? {
-        val segs = segments(h, setOf("down", "flat"))
-        val s = segs.sumOf { it.t.s }
-        if (s < ENOUGH_S) return null
-        var kmh = MtbRouter.DEFAULT_KMH
-        if (bikeClimb(h, kmh) == null)
-            return solve({ v -> segTime(segs, v, v * MtbRouter.CLIMB_PER_KMH) }, s, 6.0, 40.0, 1.0)
-        repeat(3) {
-            val climb = bikeClimb(h, kmh)!!
-            kmh = solve({ v -> segTime(segs, v, climb) }, s, 6.0, 40.0, 1.0)
-        }
-        return kmh
-    }
+    fun bikeKmh(h: SpeedHistory): Double? =
+        (sportRule("speed", JSONObject().put("up", samples(h, "up")).put("level", samples(h, "down", "flat")))
+                as? Number)
+            ?.toDouble()
 
     // ---- kept as JSON, as the web keeps it (and read back as it may be, any version, maybe edited) ----
 

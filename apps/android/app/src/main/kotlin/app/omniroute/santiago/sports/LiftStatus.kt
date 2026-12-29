@@ -1,14 +1,13 @@
 package app.omniroute.santiago.sports
 
 import java.text.Normalizer
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Lift busyness (src/extensions/ski/busy.ts, docs/ski.md): which lifts are open, from LiftRadar (https://liftradar.eu,
@@ -181,56 +180,24 @@ internal fun keepUntil(now: Long, updated: List<String>?): Long =
     if (updated == null) now + RETRY_MS
     else updated.fold(now + RADAR_TTL_MS) { acc, u -> min(acc, (parseInstant(u) ?: 0L) + STALE_MS) }
 
-/** The wait at a lift's busiest (a weekday morning out of the holidays), minutes. */
-private val PEAK_MIN =
-    mapOf(
-        "cable_car" to 12.0,
-        "gondola" to 10.0,
-        "mixed_lift" to 10.0,
-        "funicular" to 10.0,
-        "chair_lift" to 7.0,
-        "drag_lift" to 4.0,
-        "t-bar" to 4.0,
-        "j-bar" to 4.0,
-        "platter" to 4.0,
-        "rope_tow" to 1.0,
-        "magic_carpet" to 1.0,
-    )
-
-/**
- * The day, (hour, share of the peak): open 08:15–16:30, everyone up at 9–10:30, empty at lunch, a smaller rise after.
- */
-private val DAY =
-    listOf(
-        8.25 to .3,
-        9.0 to .9,
-        10.0 to 1.0,
-        10.5 to .8,
-        11.5 to .4,
-        12.5 to .2,
-        13.5 to .5,
-        14.0 to .55,
-        15.0 to .3,
-        16.5 to .1,
-    )
 internal val ZURICH: ZoneId = ZoneId.of("Europe/Zurich")
 
 /** Estimated wait at a lift, minutes (0 when the lifts are shut for the day), by the Swiss date and time. */
-internal fun estimateWait(kind: String, at: ZonedDateTime): Int {
+private fun estimates(kinds: List<String>, at: ZonedDateTime): IntArray {
     val z = at.withZoneSameInstant(ZURICH)
-    val h = z.hour + z.minute / 60.0
-    if (h < DAY.first().first || h > DAY.last().first) return 0
-    val k = DAY.indexOfFirst { it.first >= h }
-    val (t1, f1) = DAY[k]
-    val (t0, f0) = DAY[max(0, k - 1)]
-    val share = if (t1 == t0) f1 else f0 + (f1 - f0) * (h - t0) / (t1 - t0)
-    // Swiss sports holidays fill February; Christmas to Epiphany everyone is on the slopes
-    val peak =
-        z.monthValue == 2 || (z.monthValue == 12 && z.dayOfMonth >= 24) || (z.monthValue == 1 && z.dayOfMonth <= 6)
-    val weekend = z.dayOfWeek == DayOfWeek.SATURDAY || z.dayOfWeek == DayOfWeek.SUNDAY
-    val m = (PEAK_MIN[kind] ?: 5.0) * share * (if (weekend) 1.6 else 1.0) * (if (peak) 1.4 else 1.0)
-    return min(25, max(1, m.roundToInt()))
+    val input =
+        JSONObject()
+            .put("kinds", JSONArray(kinds))
+            .put("month", z.monthValue)
+            .put("day", z.dayOfMonth)
+            .put("weekend", z.dayOfWeek.value >= 6)
+            .put("hour", z.hour)
+            .put("minute", z.minute)
+    val minutes = sportRule("waits", input) as? JSONArray
+    return IntArray(kinds.size) { minutes?.getInt(it) ?: 0 }
 }
+
+internal fun estimateWait(kind: String, at: ZonedDateTime) = estimates(listOf(kind), at)[0]
 
 /** Whether each of an area's lifts is open, by its index (null: LiftRadar does not have it), and as of when. */
 class LiftStatus(
@@ -240,11 +207,12 @@ class LiftStatus(
 )
 
 /** Each lift's wait for the router, seconds: closed ones left out (infinity), the others the estimate. */
-internal fun liftWaits(area: Area, status: LiftStatus?, at: ZonedDateTime = ZonedDateTime.now(ZURICH)): DoubleArray =
-    DoubleArray(area.lifts.size) { i ->
-        if (status?.open?.getOrNull(i) == false) Double.POSITIVE_INFINITY
-        else estimateWait(area.lifts[i].kind, at) * 60.0
+internal fun liftWaits(area: Area, status: LiftStatus?, at: ZonedDateTime = ZonedDateTime.now(ZURICH)): DoubleArray {
+    val times = estimates(area.lifts.map { it.kind }, at)
+    return DoubleArray(area.lifts.size) { i ->
+        if (status?.open?.getOrNull(i) == false) Double.POSITIVE_INFINITY else times[i] * 60.0
     }
+}
 
 /** A lift's line: open or closed, the wait, and where that comes from. */
 internal fun liftBusyLine(
