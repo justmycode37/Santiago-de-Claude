@@ -118,6 +118,8 @@ export interface JourneyPlatformAt {
   endpoint: ReturnType<typeof walkQuay>;
   ll: LngLat;
   quay?: string;
+  /** The platform's name, where it has one (without its sectors). */
+  label: string;
   edge: JourneyEdge | null;
   travel: number | null;
 }
@@ -323,6 +325,7 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   return {
     ll: pos,
     quay: q.id,
+    label: /^(\d+)\s*[A-Z](?:\s*-?\s*[A-Z])*$/i.exec(q.label)?.[1] ?? q.label,
     endpoint: walkQuay(ride.stops[k]),
     travel: (k === 0 ? ride.legs[0].bearing : null) ?? null,
     edge: exact ? { ref: q.label || '', level: q.level ?? null, ll: pos, side: q.side ? q.side.text : '' } : null,
@@ -574,6 +577,10 @@ function requay(steps: JourneyStep[], changed: () => void) {
     // Invalidate a changed snapshot while the shared rules load.
     return JSON.stringify(was) !== JSON.stringify(now);
   };
+  // Said only where one name took the place of another: not for another sector, a point moved a little, or a first name.
+  const renamed = (before: JourneyPlatformAt | null | undefined, after: JourneyPlatformAt) =>
+      !!before?.label && !!after.label && before.label !== after.label,
+    otherPlatform = new Set<JourneyStep | undefined>();
   const level = (x: JourneyPlatformAt | null | undefined) => x?.edge?.level || 0;
   const rewalk = new Map<JourneyWalkStep | JourneyChangeStep, [LngLat, LngLat]>();
   const floorOnly = (w: JourneyStep | undefined) =>
@@ -594,6 +601,8 @@ function requay(steps: JourneyStep[], changed: () => void) {
       dep = changedEnd(st.depAt, d),
       arr = changedEnd(st.arrAt, a);
     if (!dep && !arr) return;
+    if (dep && renamed(st.depAt, d)) otherPlatform.add(steps[i - 1]);
+    if (arr && renamed(st.arrAt, a)) otherPlatform.add(steps[i + 1]);
     const sd = !dep || sameLL(d.ll, st.depLL),
       sa = !arr || sameLL(a.ll, st.arrLL);
     const prev = steps[i - 1],
@@ -635,7 +644,10 @@ function requay(steps: JourneyStep[], changed: () => void) {
       { lines, walks: undefined, floors: undefined, kanteWalk: false },
       !lines.length ? { walkS: 0, walkEst: false, ...(st.type === 'change' ? { walkMin: 0 } : { min: 0 }) } : {},
       // (how long the new way takes is not known until it is worked out, and stays unknown without a network)
-      st.type === 'change' && { newWay: lines.length > 0, ...(lines.length && { walkEst: true }) },
+      st.type === 'change' && {
+        newWay: lines.length > 0 && (otherPlatform.has(st) || (!!st.newWay && !!st.walkEst)),
+        ...(lines.length && { walkEst: true }),
+      },
     );
   });
   if (moved) changed();

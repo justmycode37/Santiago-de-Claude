@@ -45,6 +45,7 @@ import {
   rideLeg,
   settle,
   stubExports,
+  deepEq,
   test,
   testAsync,
   walkLeg,
@@ -491,6 +492,32 @@ test('a sector change on the same platform refreshes the walk once', () => {
   J.requay(steps, () => updates++);
   eq(updates, 1);
 });
+test('a changed platform is said only where one name took the place of another', () => {
+  const near: LngLat = [B[0] + 0.00004, B[1]],
+    said = (before: string, after: string, to = C) => {
+      const a = mkRide('1', '5', P9, A),
+        b = mkRide(before, '7', B, C);
+      const ch: FakeStep = { type: 'change', lines: [[A, B]], points: [A, B], walkS: 300, prev: a.s, next: b.s };
+      b.s.stops[0].quay = qEdge(to, after);
+      J.requay([a, ch, b, { type: 'arrive' }], nothing);
+      return [!!ch.newWay, !!ch.walkEst];
+    };
+  deepEq(said('6', '8'), [true, true]);
+  deepEq(said('6', '6', near), [false, true], 'moved a little');
+  deepEq(said('6A', '6 CD'), [false, true], 'another sector');
+  deepEq(said('', '6'), [false, true], 'named for the first time');
+  deepEq(said('6', ''), [false, true], 'not known any more');
+  deepEq(said('6A', '8A'), [true, true]);
+});
+await testAsync('to a changed platform a guessed way stays estimated until there is a real one', async () => {
+  const st = initStep([chStep([[A, B]])]);
+  refExpect(st, { lines: [[A, C]], newWay: true, walkEst: true }, 1);
+  await resA(0, approx(A, C, 120, 100));
+  deepEq([st.walkS, st.walkEst, st.newWay], [120, true, true]);
+  refExpect(st, { lines: [[A, P9]] }, 2);
+  await resA(1, walk([A, B, P9], { durationS: 200 }));
+  deepEq([st.walkS, st.walkEst, st.newWay], [200, false, false]);
+});
 await testAsync('1-3: cancelled walk, moved station walk & same-point platform change', async () => {
   const st1 = initStep([chStep([[A, B]])]); // 1
   eq(nAsk(), 0);
@@ -800,7 +827,11 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
   await t2(30);
   await resA(0, approx(B, P12, 400, 520, { kind: 'transfer' }));
   assert(
-    ch11.walkS === 400 && ch11.walkMin === 7 && sp(ch11).text === '3 min to spare' && isApprox(i11) && !ch11.kanteWalk,
+    ch11.walkS === 400 &&
+      ch11.walkMin === 7 &&
+      sp(ch11).text === 'About 3 min to spare' &&
+      isApprox(i11) &&
+      !ch11.kanteWalk,
     '11',
   );
   const D12 = east(C, 60),

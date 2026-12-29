@@ -21,6 +21,7 @@ import {
   type JourneyChangeStep,
   type JourneyStep,
   type JourneyWalkStep,
+  wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { distKm, lengthKm } from '../geo.ts';
@@ -284,7 +285,7 @@ function timeWalk(st: FootStep, walks: RoutedWalk[], steps: JourneyStep[]) {
   );
   Object.assign(
     st,
-    { walkS: s, walkEst: !walks.every(answered) },
+    { walkS: s, ...wayKnown(st, walks) },
     st.type === 'change' ? { walkMin: min } : { min, ...(!st.final && st.t1 != null && { t0: st.t1 - s * 1000 }) },
   );
   applyLiveTimes(steps);
