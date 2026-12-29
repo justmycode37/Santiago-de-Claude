@@ -490,14 +490,22 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
 }
 
 private nonisolated extension Kante_V1_HeldJourney {
-    /// Held rides carry trip IDs, stop numbers, times, platform changes and walk lengths. No places or points.
+    /// Held rides carry public stops and platform points, timing and walk lengths, never the traveller’s position.
     /// A newer engine may have added fields to its live assessment. Keep those on the phone.
     var canRefreshOnline: Bool {
         guard unknownFields == .init(), legs.contains(where: { !$0.ride.tripID.isEmpty }),
               legs.allSatisfy({ $0.unknownFields == .init() && $0.walk.unknownFields == .init()
                       && $0.ride.unknownFields == .init() }) else { return false }
-        return said.unknownFields == .init() && said.first.unknownFields == .init()
-            && said.changes.allSatisfy { $0.unknownFields == .init() }
+        func known(_ change: Kante_V1_SaidChange) -> Bool {
+            guard change.unknownFields == .init() else { return false }
+            guard change.hasStationWalk else { return true }
+            let walk = change.stationWalk
+            return walk.unknownFields == .init() && [walk.alight, walk.board].allSatisfy {
+                $0.unknownFields == .init() && $0.pos.unknownFields == .init()
+            }
+        }
+        return said.unknownFields == .init() && known(said.first)
+            && said.changes.allSatisfy(known)
             && said.rides.allSatisfy {
                 $0.unknownFields == .init() && $0.board.unknownFields == .init() && $0.alight.unknownFields == .init()
             }

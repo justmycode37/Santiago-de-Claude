@@ -37,7 +37,8 @@ The table records the original scope. Line counts are from 28 December 2026, bef
 3. **Ways through stations.** The app supplies a station model, endpoints and walking preferences. Rust caches the graph and
    finds the way through it. The app draws the line and gives directions in the chosen language. The timetable still plans
    with its own walks. For a measured walk, Rust applies the limits in `SaidChange` to the new duration and any later observation.
-   Using that same station graph during timetable planning remains open.
+   The server checks changes between known train platforms against the station graph when answering a plan.
+   The search itself still uses timetable walks. Refresh keeps the measurement only while the two platforms still match.
 4. **Search.** The engine ranks the public matches. The local rules combine them with saved places and recent searches.
    The response contains indices so the apps can keep the original records and actions. GPS and saved pins keep local labels.
    Stored cards no longer cause remote identity lookups. Category searches around a private point use local places.
