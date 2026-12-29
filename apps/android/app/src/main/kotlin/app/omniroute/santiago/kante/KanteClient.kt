@@ -42,7 +42,7 @@ class KanteClient
 internal constructor(
     baseUrl: String = ENGINE,
     http: OkHttpClient? = null,
-    /** The engine in the app, where there is one: it is asked first ([EngineSides]). */
+    /** The engine in the app, where there is one. See [EngineSides]. */
     internal val sides: EngineSides? = null,
 ) {
     // A custom URL, trust configuration or interceptor must never set the shared transit clock.
@@ -167,7 +167,6 @@ internal constructor(
         return sides.answer(
             method,
             request.toByteArray(),
-            isServers = method == "Search" || vias > 0,
             vias = vias,
             isLiveOnly = isLiveOnly,
             read = parser::parseFrom,

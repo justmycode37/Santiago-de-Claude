@@ -134,3 +134,26 @@ on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 
 
 A request left to "now" is not run-to-run noise but a request that must not be in the set: GetTrip without `t` gives
 the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `dep` and `arr` now.
+
+## Mixed capacity on loopback
+
+With a separate Kante server on `127.0.0.1` without live feeds, run one rate at a time from the repository root. Keep the seed and
+duration fixed as you raise the rate (up to 1,000 requests/s for 60 seconds, in multiples of 20 total requests).
+
+```bash
+uv run --with protobuf python -I engine/tools/compare/capacity.py --port 8211 --rate 100 --duration 20 --seed 1
+```
+
+Setup checks the timetable, screens plans and departure boards from the fixed set, and holds one journey per
+usable plan. After five seconds of the same mix, the script measures 10% Plan, 40% Search, 25% Departures and
+25% Refresh across 100 simulated addresses. It uses up to 64 persistent connections without retries.
+JSON reports setup and warm-up separately. Each measured p95 includes errors and starts at the scheduled time.
+Dispatch lag includes waiting for a worker. Deadlines include gRPC deadlines, socket timeouts and any request
+taking at least five seconds, including those already expired before dispatch. Error and deadline counts can overlap.
+
+Start at 20 requests/s for 60 seconds, one request per address every five seconds on average. Aim for fewer
+than 1% errors and a p95 below two seconds for Plan and half a second for the other methods. Increase the rate
+only if the driver keeps up. Compare `sent` with `count` and check dispatch lag before attributing delays to the server.
+For each successful Plan the driver subtracts the engine's reported planning time from the elapsed time after
+dispatch. The p95 of that difference (`outside_plan_p95_ms`) includes queueing, transport and any parallel
+work that outlasted the main plan. Record the feed, server build, CPU allocation and plan slots with each run.

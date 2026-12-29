@@ -8,21 +8,26 @@ import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.TripRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 /**
  * The engine in the app, with a made-up library and a made-up server (as
  * apps/ios/SantiagoTests/LocalEngineTests.swift). What is done when is tested where it is written:
- * engine/rust/crates/client/src/session_tests.rs.
+ * engine/rust/crates/client/src/session_tests.rs and engine/rust/crates/rules/src/sides.rs.
  */
 class LocalEngineTest {
+    @get:Rule val rules = SharedRules.use()
+
     /** The server, what was asked of it and of the library, and the clock. */
     private class World {
         @Volatile var isOff = false
@@ -347,21 +352,8 @@ class LocalEngineTest {
             return "server"
         }
 
-        private fun read(data: ByteArray): String {
-            val text = String(data)
-            if (text == "bad") throw IOException("not to be read")
-            return text
-        }
-
-        suspend fun asked(
-            sides: EngineSides,
-            method: String,
-            isServers: Boolean = false,
-            isLiveOnly: Boolean = false,
-        ) = sides.answer(method, NONE, isServers, isLiveOnly = isLiveOnly, read = ::read, there = ::there)
-
-        suspend fun answered(sides: EngineSides, method: String, isServers: Boolean = false) =
-            asked(sides, method, isServers).value
+        suspend fun answered(sides: EngineSides, method: String) =
+            sides.answer(method, NONE, read = { String(it) }, there = ::there).value
     }
 
     private suspend fun refusal(body: suspend () -> Unit): KanteException {
@@ -374,7 +366,7 @@ class LocalEngineTest {
     }
 
     @Test
-    fun bothAreAskedAtOnceAndTheFirstAnswerCounts() = runBlocking {
+    fun theServerGetsAHeadStartAndTheFirstAnswerCounts() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
         val server = Server()
@@ -382,127 +374,66 @@ class LocalEngineTest {
         assertEquals("Plan  live", server.answered(sides, "Plan"))
         assertEquals(1, server.asked.get())
         assertFalse(sides.isAlone)
-        // The server: the app stops.
+        // A quick server spares the app the work.
+        w.asked.clear()
+        server.ms = 50
+        assertEquals("server", server.answered(sides, "Plan"))
+        assertTrue(w.asked.isEmpty())
+        // Once the app has started, the server's answer stops it.
         w.wants = listOf("ground/1")
         w.slowMs = 60_000
-        server.ms = 50
+        server.ms = 700
         assertEquals("server", server.answered(sides, "Plan"))
         until { w.calledOff.get() == 1 }
         // What is the server's.
         w.wants = emptyList()
         w.asked.clear()
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        server.ms = 0
+        assertEquals("server", server.answered(sides, "Search"))
         assertEquals("server", server.answered(sides, "Vehicles"))
         assertTrue(w.asked.isEmpty())
     }
 
     @Test
-    fun thatOneHasNoneOrSaysNoIsNotTheEndWhileTheOtherMayHaveOne() = runBlocking {
+    fun aLocalRefusalKeepsItsCodeWhenTheServerIsGone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
         val server = Server()
-        server.ms = 100
-        for (says in listOf(Answer.None, Answer.Servers, Answer.Refused(5, "no"), Answer.Refused(3, "no"))) {
-            w.replies = mapOf("Reach" to says)
-            assertEquals("server", server.answered(sides, "Reach"))
-        }
-        // The other way round.
-        w.replies = emptyMap()
-        w.workMs = 200
-        server.ms = 0
         server.isOff = true
-        for (code in listOf(5, 14)) {
-            server.code = code
-            assertEquals("Reach  live", server.answered(sides, "Reach"))
-        }
-        // Neither: a refusal says more than that nobody is there, also when the server is known to be away.
-        w.workMs = 0
         w.replies = mapOf("Reach" to Answer.Refused(5, "no"))
-        sides.wake()
         repeat(2) { assertEquals(5, refusal { server.answered(sides, "Reach") }.code) }
-    }
-
-    @Test
-    fun aServerThatOnlyHangsIsNotWaitedForLong() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        w.hasLive = false
-        server.ms = 60_000
-        val start = System.nanoTime()
-        val said = server.asked(sides, "Reverse")
-        assertEquals("Reverse ", said.value)
-        assertTrue(said.isTimetable && sides.isAlone)
-        assertTrue(System.nanoTime() - start < 20_000_000_000)
-    }
-
-    @Test
-    fun aSearchTheServerIsSlowWithIsAnsweredByTheApp() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        server.ms = 60_000
-        assertEquals("Search  live", server.answered(sides, "Search", isServers = true))
-        // A search has no delays to lack.
-        w.hasLive = false
-        assertEquals("Search ", server.answered(sides, "Search", isServers = true))
-        assertFalse(sides.isAlone)
-    }
-
-    @Test
-    fun aSearchThatOnlyTheServerCanDoIsWaitedFor() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        w.replies = mapOf("Search" to Answer.Servers)
-        val server = Server()
-        server.ms = 2_500
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
-    }
-
-    @Test
-    fun theServerIsNotGivenUpForATimetableThatIsNotThere() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        w.isOff = true
-        w.wants = listOf("search/1")
-        val server = Server()
-        server.ms = 2_500
-        assertEquals("server", server.answered(sides, "Reverse"))
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
-        assertFalse(sides.isAlone)
+        sides.wake()
+        server.code = 3
+        assertEquals(3, refusal { server.answered(sides, "Reach") }.code)
     }
 
     @Test
     fun anAnswerThatCannotBeReadIsNone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
-        w.replies = mapOf("Plan" to Answer.Done("bad".toByteArray(), true))
-        val server = Server()
-        server.ms = 200
-        assertEquals("server", server.answered(sides, "Plan"))
+        val read = CompletableDeferred<Unit>()
+        val answer =
+            sides.answer<String>(
+                "Reach",
+                NONE,
+                read = {
+                    read.complete(Unit)
+                    throw IOException("not to be read")
+                },
+            ) {
+                withTimeout(2_000) { read.await() }
+                "server"
+            }
+        assertEquals("server", answer.value)
+        assertEquals(listOf("Reach"), w.asked)
     }
 
     @Test
-    fun aServerThatWasAwayIsAskedSecondSoonEnoughForWhoeverWaits() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        // (the server fails first)
-        w.workMs = 100
-        server.isOff = true
-        assertEquals("Reverse  live", server.answered(sides, "Reverse"))
-        server.isOff = false
-        w.workMs = 0
-        w.asked.clear()
-        w.wants = listOf("ground/1")
-        w.slowMs = 60_000
-        val start = System.nanoTime()
-        val said = async { server.answered(sides, "Reverse") }
-        delay(300)
-        assertEquals(1, server.asked.get())
-        assertEquals("server", said.await())
-        assertTrue(System.nanoTime() - start in 500_000_000..1_100_000_000)
-        assertEquals(listOf("Reverse"), w.asked)
+    fun losingTheRulesDuringARequestReportsAConnectionError() = runBlocking {
+        val sides = EngineSides(world().opened())
+        val ask = checkNotNull(Rules.forTests)
+        Rules.forTests = { question -> ask(question).also { Rules.forTests = { null } } }
+        assertEquals(14, refusal { Server().answered(sides, "Plan") }.code)
     }
 
     @Test
@@ -560,13 +491,13 @@ class LocalEngineTest {
         assertEquals(1, server.asked.get())
         sides.aloneBegan.first()
         // It is not asked for a while, but as soon as the phone is online again.
-        assertEquals("Search ", server.answered(sides, "Search", isServers = true))
+        assertEquals("Search ", server.answered(sides, "Search"))
         assertEquals(1, server.asked.get())
         w.isOff = false
         w.t += 20_000
         server.isOff = false
         sides.wake()
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
         // Nobody can: what the server's silence was is told.
         w.replies = mapOf("Plan" to Answer.Servers)
@@ -590,25 +521,8 @@ class LocalEngineTest {
             assertEquals(times, server.asked.get())
         }
         server.isOff = false
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
-    }
-
-    @Test
-    fun aRideWithKnownDelaysIsNotAnsweredByTheTimetable() = runBlocking {
-        val w = world()
-        val sides = EngineSides(w.opened()) { w.t }
-        val server = Server()
-        w.isOff = true
-        server.isOff = true
-        // (the second time the server is known to be away)
-        repeat(2) { assertEquals(14, refusal { server.asked(sides, "GetTrip", isLiveOnly = true) }.code) }
-        assertFalse(sides.isAlone)
-        // Nothing else can answer: the server is waited for as long as without the engine.
-        sides.wake()
-        server.isOff = false
-        server.ms = 4_000
-        assertEquals("server", server.asked(sides, "GetTrip", isLiveOnly = true).value)
     }
 
     @Test

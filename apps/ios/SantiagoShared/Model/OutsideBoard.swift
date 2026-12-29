@@ -25,8 +25,7 @@ nonisolated struct OutsideDeparture: Codable, Hashable, Sendable {
 
     var date: Date { Date(timeIntervalSince1970: TimeInterval(dep)) }
     var line: ShownLine { ShownLine(category: category, number: number, operator: `operator`, to: isSigned ? to : "") }
-    /// Whole minutes, rounded down, so that the planned time and the delay make the time shown.
-    var late: Int { live && aimed > 0 && dep > aimed ? Int(dep - aimed) / 60 : 0 }
+    var late: Int { live && aimed > 0 ? max(0, OutsideClock.delay(dep, aimed)) : 0 }
     var time: String { OutsideClock.hm(date) }
 
     /// All of it in one sentence, for VoiceOver.
@@ -45,6 +44,9 @@ nonisolated struct OutsideDeparture: Codable, Hashable, Sendable {
 }
 
 nonisolated enum OutsideClock {
+    static func delay(_ expected: UInt32, _ planned: UInt32) -> Int {
+        Int(expected / 60) - Int(planned / 60)
+    }
     private static let format: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -175,7 +177,7 @@ nonisolated enum OutsideBoardError: Error, Equatable {
     case noAnswer(String)
 }
 
-/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here (android-web's BoardWidget.java does the same).
+/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here.
 nonisolated enum OutsideBoard {
     static let limit: UInt32 = 200
     static let timeoutS = 10.0

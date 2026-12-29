@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 mod fares;
 mod share;
+mod sides;
 mod sight;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -15,6 +16,7 @@ mod web;
 enum Question {
     Fares(fares::Question),
     Share(share::Question),
+    Sides(sides::Question),
     Sight(sight::Question),
 }
 
@@ -22,6 +24,7 @@ pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
         Ok(Question::Share(q)) => Ok(share::answer(q)),
+        Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Err(e) => Err(e.to_string()),
     };

@@ -333,7 +333,6 @@ nonisolated final class KanteClient: @unchecked Sendable {
         return try await sides.answer(
             method,
             payload,
-            isServers: method == "Search" || vias > 0,
             vias: vias,
             isLiveOnly: isLiveOnly,
             read: { try Res(serializedBytes: $0) }

@@ -34,6 +34,7 @@ import {
   finish,
   group,
   loadMod,
+  test,
   testAsync,
   sayer,
 } from './test-util.mts';
@@ -694,6 +695,18 @@ await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as on
       e.message,
     );
   }
+});
+test('the departure delay adds up to the displayed clock minute', () => {
+  const [d] = KANTE_BOARD.toBoard(
+    { name: 'Bern', edges: [] },
+    {
+      quays: [],
+      departures: [
+        { quayId: 'q', dep: 14 * 60 + 10, aimedDep: 12 * 60 + 50, live: true, headsign: 'Thun', number: '' },
+      ],
+    },
+  );
+  eq(d.late, 2);
 });
 await testAsync('one line, one badge: journeys, the departure board and the map', async () => {
   const { KANTE_LIVE } = await loadMod('live.ts', SRC_URL),

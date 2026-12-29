@@ -11,7 +11,7 @@ looks for them again every 30 minutes at most.
 | `app/src/main/cpp/kante_engine_jni.cpp` | The way in, over the interface that the iPhone app uses too (`apps/ios/KanteEngine/include/kante_engine.h`) |
 | `kante/EngineLibrary.kt` | The library in Kotlin |
 | `kante/LocalEngine.kt` | Does what the engine's session says: asks the server for files, keeps them, hands on the answers |
-| `kante/EngineSides.kt` | Who answers: the app or the server |
+| `kante/EngineSides.kt` | Runs the requests and timers chosen by Rust |
 | `kante/OwnEngine.kt` | On which phones, with which files and from where |
 | `kante/EngineInFront.kt` | When it is open |
 | `live/EngineReady.kt` | What it gets ready for, and the note that there is no server |
@@ -26,18 +26,17 @@ memory, the time in front, and the race with the server.
 apps/android/tools/build-engine.sh             # both; or name one: arm64-v8a (phones), x86_64 (the simulated phone)
 ```
 
-About a minute for each. Do it again after a change to `engine/rust`. **Without it the app is built all the same, and asks the server everything**, as
-it does on phones of 32 bits.
+About a minute for each. Do it again after a change to `engine/rust`. A release requires both libraries by default.
+For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle. A missing library stops the release.
+
+Debug builds warn for each missing ABI and still run. This includes `armeabi-v7a` and `x86`, which are debug-only.
+Without the library the server plans trips, prices are unavailable and the camera cannot identify stops or departures.
 
 ## Who answers
 
-As [everywhere](../../../engine/client/README.md#who-answers): the app and the server are asked at the same time, and the first good answer counts. Searches
-and trips through other places are the server's while it answers (a search for 0.7 s: somebody is typing). Vehicles and formations are always
-the server's.
-
-- When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
-  (`KanteClient.liveTrip`), and so does an open trip that is asked for again (`KanteClient.refresh`).
-- While a trip is followed in the background the engine is closed and the server answers.
+[The shared rule](../../../engine/client/README.md#who-answers) decides when to use each engine.
+Kotlin handles the requests, timers and cancellation. The app announces when it falls back to the timetable.
+While following a trip in the background, Android closes the local engine and uses the server.
 
 ## Memory, data, battery
 
@@ -87,7 +86,7 @@ the server's while it answers). Trips too large for the phone are left to the se
 | Asleep, a minute after the last question | 263 to 266 MB; before: it did not sleep |
 | Closed | 260 to 302 MB |
 
-As the app asks (30 of the trips, in the home network of the server): **both at once 90 ms** (90 % below 343 ms), the server was first each time; **without
+Before the server head start (30 trips on the same network as the server): **both at once 90 ms** (90 % below 343 ms), the server was first each time; **without
 the server 615 ms** (2.1 s).
 
 The first trip after it slept takes 1.3 to 2.7 s. Not measured: the battery, and the whole app with its map on the screen on a real phone.
