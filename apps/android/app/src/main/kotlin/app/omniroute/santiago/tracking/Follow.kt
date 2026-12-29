@@ -285,12 +285,29 @@ object Follow {
      * Follow `journey` from `from` to `to` (the names shown). Replaces any trip followed before. Ask for location (and
      * on Android 13+ notification) permission first: without location it follows by the timetable alone.
      */
-    fun start(context: Context, journey: Journey, from: String, to: String, options: PlanOptions? = null) {
+    fun start(
+        context: Context,
+        journey: Journey,
+        from: String,
+        to: String,
+        options: PlanOptions? = null,
+        publicRequest: Boolean = false,
+    ) {
         val app = context.applicationContext
         loadPrefs(app)
         session?.close()
         FollowNotifications.cancelAlerts(app)
-        val s = Session(app, journey, from, to, System.currentTimeMillis(), arrived = false, options = options)
+        val s =
+            Session(
+                app,
+                journey,
+                from,
+                to,
+                System.currentTimeMillis(),
+                arrived = false,
+                options = options,
+                publicRequest = publicRequest,
+            )
         session = s
         serviceFailed = false
         save(app, s)
@@ -359,6 +376,7 @@ object Follow {
                     started,
                     arrived = p.getBoolean("arrived", false),
                     options = FollowRouting.decode(p.getString("options", null)),
+                    publicRequest = p.getBoolean("publicRequest", false),
                     alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
                 )
             // over: 30 min after its end. A journey without times (nothing to say when it ends) is let go 6 h after it
@@ -555,6 +573,7 @@ object Follow {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString("journey", Base64.encodeToString(s.journey.toByteArray(), Base64.NO_WRAP))
+            .putBoolean("publicRequest", s.publicRequest)
             .putString("from", s.from)
             .putString("to", s.to)
             .putLong("startedAt", s.startedAt)
@@ -585,6 +604,7 @@ object Follow {
         val startedAt: Long,
         arrived: Boolean,
         options: PlanOptions?,
+        var publicRequest: Boolean,
         val alarmKey: String = UUID.randomUUID().toString(),
     ) {
         var routing = FollowRouting(options ?: routingDefaults ?: PlanOptions.getDefaultInstance())
@@ -1016,7 +1036,13 @@ object Follow {
             }
             val answer =
                 try {
-                    askRefresh(listOf(journey), seen, now, kante()::refresh)
+                    val client = kante()
+                    askRefresh(
+                        listOf(journey),
+                        seen,
+                        now,
+                        if (publicRequest) client::refresh else client::cachedRefresh,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1139,19 +1165,21 @@ object Follow {
         private fun applyReroute(i: Int, w: kante.v1.Walk, r: Reroute) {
             val old = journey.legsList[i].walk
             val leg = Leg.newBuilder().setWalk(w.toBuilder().setKind(old.kind).setDep(old.dep)).build()
+            // The replacement walk starts at a GPS fix, even on a previously public trip.
+            publicRequest = false
             // Refresh must keep the scheduled walk metrics even on a journey assembled on this phone.
             journey = journey.held().toBuilder().setLegs(i, leg).build()
             walked += i
             movedWalks.remove(i)
             reroutes[i] = r
             rebuild(geometry = true)
+            save(app, this)
             val st = model.steps[i] as? FootStep ?: return
             val f = fix ?: return
             val own = st.line.subList(st.walkedPoints, st.line.size)
             val near = Geo.projectOnto(own, Geo.cumKm(own), f.ll) ?: return
             val kmIn = st.cum[st.walkedPoints] + near.km
             tracker.rebase(model, Snap(i, kmIn, model.km0[i] + kmIn, near.d, near.d))
-            save(app, this)
             if (transfersDue) refreshTransfers()
         }
 

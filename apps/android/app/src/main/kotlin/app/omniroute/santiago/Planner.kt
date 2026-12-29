@@ -951,6 +951,24 @@ constructor(
                 publicEnd(destination) &&
                 destination?.let(::viasTo).orEmpty().all(::publicVia)
 
+    // Matching ride IDs alone can also identify a private journey with a different access walk.
+    private fun publicSelection(journey: Journey): Boolean =
+        publicRequest &&
+            publicEnds &&
+            plannedFrom == origin &&
+            plannedTo == destination &&
+            journey.viaList.all(::publicVia) &&
+            plan?.let { journey in it.journeysList || it.hasWalkOnly() && it.walkOnly == journey } == true
+
+    // Permissions can return after the selection changed or a join preview closed.
+    fun publicFollow(effect: Effect.Follow): Boolean =
+        joinPreview == null &&
+            previousConnection == null &&
+            effect.journey === active &&
+            effect.from == plannedFrom &&
+            effect.to == plannedTo &&
+            publicSelection(effect.journey)
+
     val publicSportsTrip: Boolean
         get() =
             publicRequest &&
@@ -2014,7 +2032,7 @@ constructor(
         val selected = active ?: return true
         if (joinPreview != null) return true
         if (previousConnection != null && !publicSportsTrip) return true
-        if (publicRequest && !publicEnds) {
+        if (publicRequest && previousConnection == null && !publicSelection(selected)) {
             publicRequest = false
             liveReader = planReader()
         }
