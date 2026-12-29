@@ -10,7 +10,6 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -65,6 +64,7 @@ import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
+import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.RefreshVisiblePlan
@@ -334,14 +334,15 @@ internal fun Santiago(
         }
     val announcedJourney =
         when (panel) {
-            Panel.Details -> model.active
+            Panel.Details -> model.joinPreview?.shown(follow) ?: model.active
             Panel.FollowRide -> follow?.journey
             else -> null
         }
     if (announcedJourney != null) {
         app.omniroute.santiago.accessibility.LiveAnnouncements(announcedJourney)
     }
-    RefreshVisiblePlan(model, follow)
+    if (model.joinPreview == null)
+        RefreshVisiblePlan(model, follow?.takeIf { it.journey.sameGuidedRoute(model.active) })
     val application = LocalContext.current.applicationContext
     // Wait until the first map frame lands (or a fallback timeout when no map runtime is active)
     // before running post-startup IPCs, widget/shortcut refreshes, and non-critical asset loads.
@@ -449,7 +450,7 @@ internal fun Santiago(
                             else
                                 CameraScreen(
                                     model.client,
-                                    follow?.journey ?: model.active,
+                                    model.joinPreview?.shown(follow) ?: follow?.journey ?: model.active,
                                     follow?.legIndex ?: model.highlightedLeg ?: 0,
                                     model.fix?.point,
                                     model.heading,
@@ -1068,6 +1069,8 @@ private fun MapWorkspace(
     val community = addon == "events" || addon == "places"
     val enteringPin = model.pinTarget != null
     val guidance = follow?.takeIf { panel == Panel.FollowRide }
+    val join = model.joinPreview
+    val shownJourney = if (sports || hiking) null else guidance?.journey ?: join?.shown(follow) ?: model.active
     val fix = model.fix
     val exploring = model.explorer.active
     var terrainBounds by remember(model.terrainOpen) { mutableStateOf<BBox?>(null) }
@@ -1151,7 +1154,8 @@ private fun MapWorkspace(
         if (sheetHides) delay(10_000)
         reading = sheetHides
     }
-    LaunchedEffect(live, fixedArea, lifecycle, covered || reading) {
+    val localOnly = model.privateViewport || fix != null || follow != null || join != null
+    LaunchedEffect(live, fixedArea, lifecycle, covered || reading, localOnly) {
         if (covered || reading) return@LaunchedEffect
         if (!live) {
             model.live = null
@@ -1169,7 +1173,7 @@ private fun MapWorkspace(
                         model.liveError = false
                     } else {
                         delay(300)
-                        model.vehicles(box)
+                        model.vehicles(box, localOnly = localOnly)
                     }
                 }
         }
@@ -1343,16 +1347,17 @@ private fun MapWorkspace(
                         when {
                             sports -> skiFrom
                             hiking -> model.hikePins?.start
-                            else -> model.origin
+                            else -> join?.from ?: model.origin
                         },
                     destination =
                         when {
                             sports -> skiTo
                             hiking -> model.hikePins?.end
-                            else -> model.destination
+                            else -> join?.to ?: model.destination
                         },
                     hikePins = model.hikePins.takeUnless { sports },
-                    journey = if (sports || hiking) null else guidance?.journey ?: model.active,
+                    journey = shownJourney,
+                    friend = join?.friend,
                     trip = model.trip.takeIf { panel is Panel.TripInfo },
                     userLocation = fix?.point,
                     headingProvider = headingProvider,
@@ -1412,7 +1417,8 @@ private fun MapWorkspace(
                     onBaseStop =
                         if (enteringPin || sports || exploring || controls.menu || controls.topics) null
                         else model::mapStation,
-                    onPinMove = if (sports || hiking) null else { start, at -> model.dropped(at, start) },
+                    onPinMove =
+                        if (sports || hiking || join != null) null else { start, at -> model.dropped(at, start) },
                     vehicleTime = model.live?.t,
                     rotateGestures = prefs.twoFingerTurn,
                     activeLeg = model.highlightedLeg,
@@ -1451,7 +1457,7 @@ private fun MapWorkspace(
         }
         // The planner and Search share one plate. It is composed here, whether the map is covered or not, so that
         // its glass is the same surface all the way into Search and back.
-        val plannerShown = !hidden && topBarVisible && !exploring && guidance == null
+        val plannerShown = !hidden && topBarVisible && !exploring && guidance == null && join == null
         val editorSide = if (previewing) appearanceSheetSide(windowWidth, windowHeight, safeHorizontalInsets) else 0.dp
         val look = remember {
             PlannerLook(pane, Snapshot.withoutReadObservation { rightState.value }, planOpen, showingJourney)
@@ -1844,7 +1850,7 @@ private fun MapWorkspace(
                     model.bearing,
                     model.satellite,
                     model.trails,
-                    if (sports || hiking) null else guidance?.journey ?: model.active,
+                    shownJourney,
                     guidance?.position ?: fix?.takeIf { it.current }?.point,
                     onBack = { model.terrainOpen = false },
                     modifier = Modifier.fillMaxSize(),

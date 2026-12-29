@@ -47,7 +47,7 @@ internal class JoinPlanner(
             is LocalEngine.Answer.Refused -> failed.set(0)
             else -> failed.incrementAndGet()
         }
-        (answer as? LocalEngine.Answer.Done)?.takeIf { method != "Refresh" || it.isLive }?.data
+        (answer as? LocalEngine.Answer.Done)?.takeIf { method != "CachedRefresh" || it.isLive }?.data
     }
 
     private suspend fun plan(query: PlanRequest): PlanResponse? =
@@ -173,7 +173,7 @@ internal class JoinPlanner(
                 val batch = batches.getJSONArray(i)
                 val ways = batch.indices().map { found[batch.getInt(it)] }
                 val q = RefreshRequest.newBuilder().addAllJourneys(ways.map { it.journey.asHeld(emptyMap()) }).build()
-                val answer = request("Refresh", q)?.let { RefreshResponse.parseFrom(it) }?.takeIf { it.realtime }
+                val answer = request("CachedRefresh", q)?.let { RefreshResponse.parseFrom(it) }?.takeIf { it.realtime }
                 val trips =
                     answer?.tripsList.orEmpty().associate {
                         tripKey(it.tripId, it.serviceDate) to LiveTrip(it, EngineClock.nowMs())

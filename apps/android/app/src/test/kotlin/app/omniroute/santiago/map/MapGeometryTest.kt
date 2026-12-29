@@ -68,6 +68,38 @@ class MapGeometryTest {
         )
 
     @Test
+    fun friendRidesExtendThePreviewBoundsWithoutExposingWalksOrAddingDuplicateStops() {
+        val board = stop("Meet", start)
+        val earlier = stop("Earlier", coord(47.0, 7.43))
+        fun ride(from: StopCall) =
+            Leg.newBuilder()
+                .setRide(
+                    RideLeg.newBuilder().setLine(train).setFrom(from).setTo(stop("Arrival", finish)),
+                )
+        val mine = Journey.newBuilder().addLegs(ride(board)).build()
+        val friend =
+            Journey.newBuilder()
+                .addLegs(
+                    Leg.newBuilder()
+                        .setWalk(
+                            Walk.newBuilder()
+                                .setFrom(WalkPoint.newBuilder().setPos(coord(47.5, 7.42)))
+                                .setTo(WalkPoint.newBuilder().setPos(earlier.quay.pos)),
+                        ),
+                )
+                .addLegs(ride(earlier))
+                .build()
+        val input = RouteInput(mine, null, false, null, SignText(), friend = friend)
+        val preview = routeShapes(input)
+        assertEquals(2, preview.features("friend").single().points().length())
+        assertEquals(2, preview.features("stop").size)
+        assertEquals(47.0, preview.bounds.north, 1e-7)
+        val original = routeShapes(input.copy(friend = null))
+        assertTrue(original.features("friend").isEmpty())
+        assertEquals(46.95, original.bounds.north, 1e-7)
+    }
+
+    @Test
     fun ridePrefersMatchedPathAndOmitsSkippedStopDots() {
         val origin = stop("Bern \"West\"\nβ", start)
         val trip =

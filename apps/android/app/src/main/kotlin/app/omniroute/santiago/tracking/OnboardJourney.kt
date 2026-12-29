@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.transfers.encodePath
 import kante.v1.Journey
 import kante.v1.PlanResponse
+import kante.v1.RideLeg
 import kante.v1.Trip
 
 /** A plan from a detected vehicle, as in apps/web/src/engine-journey.ts onboard() and fromStop(). */
@@ -23,12 +24,25 @@ internal object OnboardJourney {
         val from = trip.callsList.indexOfFirst { it.seq == lastSeq }
         val to = trip.callsList.indexOfFirst { it.seq == ride.to.seq }
         if (from < 0 || to <= from) return journey
+        val rebased = rideFrom(ride, trip, from, to).setOnboard(true)
+        val oldDep = secs(journey.dep)
+        val dep = minOf(oldDep, rebased.from.depMs() ?: rebased.from.arrMs() ?: oldDep)
+        return journey
+            .toBuilder()
+            .setDep((dep / 1000).toInt())
+            .setDurationS(((secs(journey.arr) - dep) / 1000).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+            .setLegs(0, leg.toBuilder().setRide(rebased))
+            .build()
+    }
+
+    /** Use exactly the track between the two call indices for guidance and the map, even when boarding earlier. */
+    fun rideFrom(ride: RideLeg, trip: Trip, from: Int, to: Int): RideLeg.Builder {
         val calls = trip.callsList.subList(from, to + 1)
         val line = calls.mapNotNull { it.quay.takeIf { q -> q.hasPos() }?.pos }
         val rebased =
             ride
                 .toBuilder()
-                .setOnboard(true)
+                .clearBearing()
                 .setFrom(calls.first())
                 .setTo(calls.last())
                 .clearIntermediate()
@@ -55,13 +69,6 @@ internal object OnboardJourney {
                     .addAllStraightHops(trip.straightHopsList.filter { it in from until to }.map { it - from })
             }
         }
-        val oldDep = secs(journey.dep)
-        val dep = minOf(oldDep, calls.first().depMs() ?: calls.first().arrMs() ?: oldDep)
-        return journey
-            .toBuilder()
-            .setDep((dep / 1000).toInt())
-            .setDurationS(((secs(journey.arr) - dep) / 1000).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
-            .setLegs(0, leg.toBuilder().setRide(rebased))
-            .build()
+        return rebased
     }
 }

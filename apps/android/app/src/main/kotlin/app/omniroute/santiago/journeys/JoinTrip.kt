@@ -1,6 +1,6 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.transfers.encodePath
+import app.omniroute.santiago.tracking.OnboardJourney
 import kante.v1.Journey
 import kante.v1.JourneySaid
 import kante.v1.Leg
@@ -73,19 +73,8 @@ internal fun joinedJourney(friend: Journey, atLeg: Int, trip: Trip, call: Int, f
     val ride = friend.getLegs(atLeg).ride
     val end = trip.callsList.indexOfFirst { it.seq == ride.to.seq }
     if (call !in 0 until end) return null
-    val calls = trip.callsList.subList(call, end + 1)
     val boarding =
-        ride
-            .toBuilder()
-            .setFrom(calls.first())
-            .setTo(calls.last())
-            .clearIntermediate()
-            .addAllIntermediate(calls.subList(1, calls.lastIndex))
-            .setGeometry(encodePath(calls.mapNotNull { it.quay.takeIf { q -> q.hasPos() }?.pos }))
-            .clearPath()
-            .clearPathAt()
-            .clearStraightHops()
-            .clearBearing()
+        OnboardJourney.rideFrom(ride, trip, call, end)
             .clearOtherWays()
             .clearChangeStops()
             .setStayOnBoard(false)
