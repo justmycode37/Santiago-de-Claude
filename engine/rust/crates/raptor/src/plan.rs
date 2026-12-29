@@ -77,7 +77,7 @@ macro_rules! timed {
 
 const INF: Secs = Secs::MAX;
 const R: usize = MAX_RIDES + 1;
-const MAX_CONT_GAP: Secs = 3 * 3600;
+pub const MAX_CONT_GAP: Secs = 3 * 3600;
 const MAX_PACKED_TIME: Secs = 1 << (32 - ENT_BITS);
 const MAX_KEEP_SLOTS: usize = 32_768;
 const MAX_KEEP_BOARDS: usize = 131_072;

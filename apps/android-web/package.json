@@ -1,9 +1,0 @@
-{
-  "dependencies": {
-    "@capacitor/android": "9.2.1",
-    "@capacitor/core": "9.2.1",
-    "fflate": "0.8.4"
-  },
-  "name": "santiago-web-android",
-  "private": true
-}

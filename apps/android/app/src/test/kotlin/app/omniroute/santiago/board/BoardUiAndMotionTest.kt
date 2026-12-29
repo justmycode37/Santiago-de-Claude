@@ -618,9 +618,12 @@ class BoardUiAndMotionTest {
             )
         }
 
-        // Grouping splits imminent (3 min -> Leaves now) and upcoming (15 min -> Later)
+        // Grouping splits imminent (3 min -> Leaves now) and upcoming (15 min -> Later, or Tomorrow just before
+        // midnight)
+        fun day(sec: Int) = java.time.Instant.ofEpochSecond(sec.toLong()).atZone(java.time.ZoneId.of("Europe/Zurich"))
+        val isToday = day(depB).toLocalDate() == day(nowSec.toInt()).toLocalDate()
         ui.onNodeWithText("Leaves now").assertIsDisplayed()
-        ui.onNodeWithText("Later").assertIsDisplayed()
+        ui.onNodeWithText(if (isToday) "Later" else "Tomorrow").assertIsDisplayed()
 
         // Tap "Later departures" -> server fails -> top stale banner does NOT appear; inline retry DOES appear
         ui.onNodeWithTag("board-later-btn").performClick()

@@ -280,7 +280,8 @@ enum NowScenes {
                 to: sceneEnd(last.to),
                 arriveBy: false,
                 at: dep,
-                rides: "\(id)|2026-01-01|1|2",
+                rides: rides.map { "st:\($0.from)|\(Int($0.dep))|st:\($0.to)|\($0.line)".filter { $0 != " " } }
+                    .joined(separator: " "),
                 description: text.joined(separator: "\n")
             )
             if let via { j.via = JourneyVia(place: sceneEnd(via), stayS: 0) }

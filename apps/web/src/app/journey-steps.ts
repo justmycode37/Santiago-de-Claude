@@ -29,7 +29,7 @@ import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import { saidLeaveBy, saidWith } from '../said.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
-import { swissDayLabel, swissHm } from '../swiss-time.ts';
+import { delayMinutes, swissDayLabel, swissHm } from '../swiss-time.ts';
 
 export const nounOf = (mode: LineMode) =>
   mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay';
@@ -282,7 +282,7 @@ export const stopName = (c: StopCall) => c.quay?.stationName || '',
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => ms(c ? (c[AIMED[which]] ?? c[which]) : null);
 export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?.[which]);
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
-  c && hasForecast(c, which) ? Math.round((c[which]! - (c[AIMED[which]] ?? c[which]!)) / 60) : 0;
+  c && hasForecast(c, which) ? delayMinutes(c[which]!, c[AIMED[which]]!) : 0;
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
 /** Planned from on board: it starts on the vehicle you are on. */
 export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 
 /**
@@ -77,7 +78,14 @@ internal class LocalEngine(private val parts: Parts) {
         Asleep,
     }
 
+    /** The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that. */
+    private class Soon {
+        val isNeeded = CompletableDeferred<Unit>()
+        val isSaid = CompletableDeferred<Unit>()
+    }
+
     private val own = CoroutineScope(SupervisorJob() + parts.worker)
+    @Volatile private var soon: Soon? = Soon()
     private val waiting = ConcurrentHashMap<Long, CompletableDeferred<Answer>>()
     private val ids = AtomicLong()
     private val news = AtomicInteger()
@@ -100,7 +108,17 @@ internal class LocalEngine(private val parts: Parts) {
     val opened: StateFlow<Int> = openings.asStateFlow()
 
     /** The app is in front: it is got ready. In the background it is given up, with its memory. */
-    fun isInFront(on: Boolean) = tell(starts = on) { front(on, it) }
+    fun isInFront(on: Boolean) {
+        tell(starts = on) { front(on, it) }
+        soon?.isSaid?.complete(Unit)
+        soon = null
+    }
+
+    /** Before `isInFront`: so long goes by, unless somebody asks who has no server. */
+    suspend fun notYet(ms: Long) {
+        val soon = this.soon ?: Soon().also { this.soon = it }
+        withTimeoutOrNull(ms) { soon.isNeeded.await() }
+    }
 
     /**
      * The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again
@@ -122,6 +140,11 @@ internal class LocalEngine(private val parts: Parts) {
      * more leaves at once: a call of the library cannot be broken off.
      */
     suspend fun ask(method: String, request: ByteArray, alone: Boolean): Answer {
+        if (alone)
+            soon?.run {
+                isNeeded.complete(Unit)
+                isSaid.await()
+            }
         val id = ids.incrementAndGet()
         val answer = CompletableDeferred<Answer>()
         waiting[id] = answer

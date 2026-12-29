@@ -31,9 +31,7 @@ import { journey, searchState, sheet, tracking } from './state.ts';
 import {
   linkPage,
   namedForAll,
-  shareRecord,
-  sharedJourneyUrl,
-  shortShareUrl,
+  linkOf,
   viasOf,
   type JourneyDest,
   type JourneyVia,
@@ -43,7 +41,7 @@ import { KANTE } from '../engine.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import { connectionIn, fareShown, quoteIn, type FareRide } from '../fare-rules.ts';
 import { fareWords } from './fare-words.ts';
-import { loadRules } from '../rules.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
@@ -201,7 +199,9 @@ export const journeyDescription = () =>
     ),
   ].join('\n');
 export const sharedWhen = (s: SharedJourney) =>
-  `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
+  ((ms) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(ms)} · ${dayLabel(ms)}`)(
+    ((s.mode === 'dep' && Number(s.rides.split('|')[1])) || s.at) * 1000,
+  );
 /** A journey from on board is found again (a reload) from the stop passed last: early enough to walk to its platform. */
 const ABOARD_LEAD_S = 300;
 const stopEnd = (c: StopCall | undefined, q = c?.quay, title = c && stopName(c)): JourneyDest | undefined =>
@@ -211,8 +211,7 @@ const stopEnd = (c: StopCall | undefined, q = c?.quay, title = c && stopName(c))
 /** Where a journey from on board begins: the stop its vehicle passed last. From anywhere else its rides are not found again. */
 export const onboardStart = () =>
   isOnboard(journey.conn) ? stopEnd(journey.conn!.parts.find(isRide)!.from) : undefined;
-let lastShare: { key: string; url: string; until: number } | null = null,
-  sharing = false;
+let sharing = false;
 export function shownJourney(): SharedJourney | null {
   const { conn, dest, origin, query } = journey,
     start = searchState.tripStart;
@@ -228,13 +227,11 @@ export function shownJourney(): SharedJourney | null {
         mode: query.mode,
         at: query.mode === 'arr' ? conn.arr : conn.dep - (isOnboard(conn) ? ABOARD_LEAD_S : 0),
         rides: ridesOf(conn),
-        core: KanteJourney.coreOf(conn) || undefined,
-        options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(),
         ...(journey.via && { via: journey.via }),
       }
     : null;
 }
-/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
+/** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. On foot all the way: when one sets out. */
 export function journeyForAll(s: SharedJourney): SharedJourney {
   const rides = rideSteps(),
     first = rides[0],
@@ -253,7 +250,9 @@ export function journeyForAll(s: SharedJourney): SharedJourney {
   const when = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
   return {
     ...out,
-    at: when ? Math.floor(when / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
+    mode: first ? out.mode : 'dep',
+    at:
+      !first && journey.conn ? journey.conn.dep : when ? Math.floor(when / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
     description: journeyDescription().replace(
       /^\S+ – \S+/,
       `${fmtTime(off ? first.t0 : journeyStart())} – ${fmtTime(on ? last!.t1 : journeyEnd())}`,
@@ -269,14 +268,13 @@ export async function shareJourney() {
     const shown = shownJourney(),
       shared = shown ? journeyForAll(shown) : namedForAll(journey.shared!);
     const title = `${shared.from.title} to ${shared.to.title}`;
-    const text = `${title}: ${shared.description || sharedWhen(shared)}`,
-      key = JSON.stringify([shareRecord(shared), shared.via?.next]);
-    const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
-    lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
+    const text = `${title}: ${shared.description || sharedWhen(shared)}`;
+    if (!rulesNow()) await loadRules().catch(() => {});
+    const url = shareUrl(shared);
     sharing = false;
     try {
-      if (navigator.share) await navigator.share({ title, text, url });
-      else await copyText(`${text}\n${url}`).then(() => showToast('Journey copied'));
+      if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });
+      else await copyText([text, url].filter(Boolean).join('\n')).then(() => showToast('Journey copied'));
     } catch (e) {
       const name = (e as Error).name;
       if (name !== 'AbortError' && name !== 'InvalidStateError')
@@ -298,28 +296,10 @@ async function copyText(text: string) {
   was?.focus({ preventScroll: true });
   if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
-const page = () => linkPage(location.href, window.APP_CONFIG?.appUrl);
-async function shareUrl(shared: SharedJourney) {
-  const p = page();
-  // The engine keeps one via with a short link: a trip with more goes as a long one, which has them all.
-  if (
-    !shared.via?.next &&
-    !(p !== location.href && (KANTE.fromLink || typeof window.APP_CONFIG?.kanteUrl === 'string'))
-  ) {
-    try {
-      const rec = shareRecord(shared);
-      const { id, app } = await KANTE.shareSave(rec).catch((e) =>
-        KANTE.failure(e) === 'refused' && rec.options
-          ? KANTE.shareSave({ ...rec, options: undefined })
-          : Promise.reject(e),
-      );
-      if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string')
-        return shortShareUrl(p, KANTE.fromLink ? '' : app, KANTE.base, id);
-    } catch {
-      /* off, down or refused */
-    }
-  }
-  return sharedJourneyUrl(p, shared);
+/** Its link, which says all of it: nothing is kept of it anywhere. Null: `linkOf`. */
+export function shareUrl(s: SharedJourney): string | null {
+  const hash = linkOf(s);
+  return hash && Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
 export const ticketAmount = (amount: unknown): amount is number =>

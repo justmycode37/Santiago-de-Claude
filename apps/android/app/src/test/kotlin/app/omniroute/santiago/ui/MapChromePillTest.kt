@@ -89,11 +89,10 @@ class MapChromePillTest {
     }
 
     @Test
-    fun lateMinutesStartAtOneFullMinute() {
-        assertEquals(0, pillLateMinutes(2_200, 2_200))
-        assertEquals(0, pillLateMinutes(2_200, 2_259))
-        assertEquals(1, pillLateMinutes(2_200, 2_260))
-        assertEquals(5, pillLateMinutes(2_200, 2_520))
+    fun lateMinutesCountChangesOfTheDisplayedMinute() {
+        assertEquals(0, pillLateMinutes(2_200, 2_219))
+        assertEquals(1, pillLateMinutes(2_200, 2_220))
+        assertEquals(6, pillLateMinutes(2_200, 2_520))
         assertEquals(0, pillLateMinutes(2_200, 2_000))
     }
 

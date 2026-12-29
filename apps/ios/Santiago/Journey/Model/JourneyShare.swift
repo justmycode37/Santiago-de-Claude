@@ -29,16 +29,14 @@ nonisolated extension JourneyTimeline {
         rides.first.flatMap { $0.legs[0].onboard && $0.from.quay.hasPos ? JourneyEnd($0.from) : nil }
     }
     /// The journey on show, to be found again.
-    func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, options: Kante_V1_PlanOptions?) -> SharedJourney {
-        let core = journey.coreKey, lead = rides.first?.legs[0].onboard == true ? Self.aboardLeadS : 0
+    func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool) -> SharedJourney {
+        let lead = rides.first?.legs[0].onboard == true ? Self.aboardLeadS : 0
         return SharedJourney(
             from: boarded ?? from,
             to: to,
             arriveBy: arriveBy,
             at: arriveBy ? Int(journey.arr) : Int(journey.dep) - lead,
             rides: journey.ridesKey,
-            options: options,
-            core: core.isEmpty ? nil : core,
             via: via
         )
     }
@@ -51,8 +49,8 @@ nonisolated extension JourneyTimeline {
         return JourneyEnd(c)
     }
 
-    /// It for a link: not from where the sender is but from the stop it boards at, a minute before (and to the stop,
-    /// likewise), unless a via is on that walk.
+    /// It for a link: not from where the sender is but from the stop it boards at (and to the stop, likewise), unless a via is on that walk. A link
+    /// says when it leaves only of one on foot, and of the others by their rides.
     func forAll(_ s: SharedJourney) -> SharedJourney {
         let first = rides.first?.from, last = rides.last?.to
         let board = stop(first, viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false), alight = stop(
@@ -61,8 +59,10 @@ nonisolated extension JourneyTimeline {
         )
         var out = s.namedForAll(board: board, alight: alight)
         let off = s.from.isSenders && board != nil, on = s.to.isSenders && alight != nil
-        if !s.arriveBy, off, let t = first?.planned(arrival: false) { out.at = Int(t) - 60 }
-        if s.arriveBy, on, let t = last?.planned(arrival: true) { out.at = Int(t) + 60 }
+        (out.arriveBy, out.at) = (
+            false,
+            (off ? first?.planned(arrival: false) : nil).map { Int($0) - 60 } ?? Int(journey.dep)
+        )
         out.description = description(
             from: off ? first?.live(arrival: false) : start,
             to: on ? last?.live(arrival: true) : end
@@ -70,15 +70,13 @@ nonisolated extension JourneyTimeline {
         return out
     }
 
-    /// What is saved: from the stop it boards at where it starts where the traveller is; with the options only where
-    /// they are the sender's.
-    func toKeep(_ s: SharedJourney, bySender: Bool) -> SavedJourneyDraft {
+    /// What is saved: from the stop it boards at where it starts where the traveller is.
+    func toKeep(_ s: SharedJourney) -> SavedJourneyDraft {
         let board = s.from.isSenders ? stop(
             rides.first?.from,
             viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false
         ) : nil
         var out = s
-        out.options = bySender ? s.options : nil
         out.description = description
         if let board {
             out.from = board
@@ -93,11 +91,21 @@ nonisolated extension JourneyTimeline {
     }
 }
 
+/// What goes to the system's sheet.
+nonisolated struct ShareItems: Identifiable, Sendable {
+    let id = UUID()
+    let text: String
+    let link: URL?
+    var items: [Any] { [text] + [link].compactMap(\.self) }
+}
+
 nonisolated struct SavedJourneyDraft: Sendable { var journey: SharedJourney; var dep: Int; var arr: Int }
 
 nonisolated extension SharedJourney {
-    /// "Leaves 14:05 · Today", "Arrives by 15:00 · Tomorrow".
+    /// "Leaves 14:05 · Today" (its first ride), "Arrives by 15:00 · Tomorrow".
     func when(now: Date = AppClock.now) -> String {
+        let dep = rideKeys.first?.split(separator: "|").dropFirst().first.flatMap { Int($0) }
+        let at = arriveBy ? at : dep ?? at
         let clock = SwissTime.clock(UInt32(clamping: at)), day = SwissTime.dayLabel(
             Date(timeIntervalSince1970: Double(at)),
             now: now
@@ -110,51 +118,27 @@ nonisolated extension SharedJourney {
         "\(shareTitle): \(description ?? when(now: now))"
     }
 
-    /// The link: kept by the engine and short, else the one that holds the journey itself. `save` keeps a record and
-    /// gives its id; refused with the options, it is asked again without. Several vias go in the link itself (`fitsRecord`).
-    func shareLink(save: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse,
-                   engine: URL) async -> (url: URL, short: Bool)?
-    {
-        guard fitsRecord else { return link().map { ($0, false) } }
-        do {
-            let kept: Kante_V1_SaveShareResponse
-            do { kept = try await save(record) } catch let e as KanteError
-                where e.reason == .refused && options != nil
-            {
-                var bare = record
-                bare.clearOptions()
-                kept = try await save(bare)
-            }
-            if Self.isID(kept.id) { return (engine.appendingPathComponent("s").appendingPathComponent(kept.id), true) }
-        } catch {}
-        return link().map { ($0, false) }
-    }
-
     enum Message {
         static var gone: String {
             String(localized: "That journey isn’t offered any more. These are the journeys for the same trip.")
         }
-        static var notOffered: String { String(localized: "The shared connection is no longer offered.") }
         static var unreadable: String { String(localized: "This shared journey could not be read.") }
-        static var notKept: String { String(localized: "This shared journey is not kept any more.") }
-        static var off: String {
-            String(localized: "The journey planner is switched off, so the shared journey cannot be opened.")
-        }
-        static var offline: String {
-            String(
-                localized: "The shared journey could not be loaded. Check your internet connection and open the link again."
-            )
-        }
         static var noMeeting: String { String(localized: "You can’t catch their trains from here") }
-        static var failed: String { String(localized: "Couldn't share the journey") }
-
-        /// Why a link's record did not come.
-        static func loading(_ e: Error) -> String {
-            switch (e as? KanteError)?.reason {
-            case .refused: return notKept
-            case .off: return off
-            default: return offline
-            }
+        static var older: String {
+            String(localized: "This older link doesn’t say which trains. These leave around its time.")
+        }
+        /// What is no longer as it was in the journey that was shared or saved; nil: it is as it was.
+        static func changed(_ changes: [Kante_V1_WantedChange]) -> String? {
+            // (a station that is no more has no name to say)
+            let told = changes.filter { !$0.stop.isEmpty }
+            if told.isEmpty { return changes.isEmpty ? nil : gone }
+            return told.map { c in
+                let was = SwissTime.clock(c.dep)
+                if !c.hasDepNow { return String(localized: "The \(was) from \(c.stop) no longer runs.") }
+                return c.hasLineNow
+                    ? String(localized: "The \(was) from \(c.stop) is now line \(c.lineNow)")
+                    : String(localized: "Now leaves \(c.stop) at \(SwissTime.clock(c.depNow)) instead of \(was)")
+            }.joined(separator: "\n")
         }
     }
 }

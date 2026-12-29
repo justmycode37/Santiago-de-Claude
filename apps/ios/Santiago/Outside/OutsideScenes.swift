@@ -95,7 +95,7 @@
                         to: end("Uster", 47.3505, 8.7185),
                         arriveBy: false,
                         at: Int(j.leave),
-                        rides: "made-up",
+                        rides: "st:made|0|st:up|1",
                         description: lines.joined(separator: "\n")
                     ),
                     dep: Int(j.leave),

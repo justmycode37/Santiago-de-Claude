@@ -1,6 +1,7 @@
 //! Which of the journeys found are shown, in what order, and which one first: the same for every app (`Choose` in the schema). docs/journeys.md.
 
 use crate::outside::{outside, Outside};
+use crate::plan::restore::Wanted;
 use crate::{pb, said, wire};
 
 /// Less outside: what a second outside is worth in seconds of arriving later, and how much later than the quickest may be at all.
@@ -31,7 +32,8 @@ fn rides(j: &pb::Journey) -> impl Iterator<Item = &pb::RideLeg> {
         _ => None,
     })
 }
-fn rides_of(j: &pb::Journey) -> String {
+/// Which rides they are, by the trips of this timetable.
+pub(crate) fn rides_of(j: &pb::Journey) -> String {
     let seq = |c: &Option<pb::StopCall>| c.as_ref().map_or(0, |c| c.seq);
     rides(j)
         .map(|r| format!("{}|{}|{}|{}", r.trip_id, r.service_date, seq(&r.from), seq(&r.to)))
@@ -79,36 +81,6 @@ fn rides_hash(rides: &str) -> String {
         rides.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
     )
 }
-/// The hash a link has in place of the rides (`ridesKey()` in apps/web/src/shared-journey.ts).
-fn link_hash(rides: &str) -> String {
-    if rides.is_empty() {
-        return String::new();
-    }
-    let mut h = rides.encode_utf16().fold(0x811c_9dc5_u32, |h, c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
-    let mut out = Vec::new();
-    loop {
-        out.push(char::from_digit(h % 36, 36).unwrap_or('0'));
-        h /= 36;
-        if h == 0 {
-            return out.iter().rev().collect();
-        }
-    }
-}
-fn same_rides(rides: &str, wanted: &str) -> bool {
-    if wanted.contains('|') {
-        rides == wanted
-    } else {
-        link_hash(rides) == wanted
-    }
-}
-/// Rides all of `wanted`, in that order, whatever else.
-fn makes_rides(rides: &str, wanted: &str) -> bool {
-    if same_rides(rides, wanted) {
-        return true;
-    }
-    let mut have = rides.split(' ');
-    wanted.contains('|') && wanted.split(' ').all(|w| have.any(|r| r == w))
-}
 
 fn cheapest<'a>(js: impl Iterator<Item = &'a Found>, arrive_by: bool) -> Option<&'a Found> {
     js.min_by_key(|f| {
@@ -116,11 +88,9 @@ fn cheapest<'a>(js: impl Iterator<Item = &'a Found>, arrive_by: bool) -> Option<
             + i64::from(f.offer.transfers) * CHANGE_S
     })
 }
-fn find<'a>(js: &'a [Found], want: &pb::Wanted, arrive_by: bool) -> Option<&'a Found> {
-    let by = |is: &dyn Fn(&str) -> bool| cheapest(js.iter().filter(|f| is(&f.rides)), arrive_by);
-    by(&|r| same_rides(r, &want.rides))
-        .or_else(|| by(&|r| makes_rides(r, &want.rides)))
-        .or_else(|| want.core.as_deref().filter(|c| !c.is_empty()).and_then(|c| by(&|r| makes_rides(r, c))))
+fn find<'a>(js: &'a [Found], want: &Wanted, arrive_by: bool) -> Option<&'a Found> {
+    let rides = want.all.as_ref()?;
+    cheapest(js.iter().filter(|f| f.rides == *rides), arrive_by)
 }
 
 /// The quickest that runs, or the walk if it gets there no later and is not too long (or that journey's own walks are).
@@ -187,7 +157,7 @@ pub fn refused(req: &pb::PlanRequest) -> Option<String> {
 /// The second search for less time outside: closer to the door, with time to change. None: only the first one is asked for.
 pub fn closer(req: &pb::PlanRequest) -> Option<pb::PlanRequest> {
     let first_page = req.page.is_none() && matches!(req.start, Some(pb::plan_request::Start::From(_)));
-    req.choose.as_ref().filter(|c| c.less_outside && !c.as_sent && first_page)?;
+    req.choose.as_ref().filter(|c| c.less_outside && first_page)?;
     let own = wire::options(req.options.as_ref());
     let options = pb::PlanOptions {
         max_walk_min: Some(own.max_walk_min.min(CLOSER_WALK_MIN)),
@@ -197,8 +167,13 @@ pub fn closer(req: &pb::PlanRequest) -> Option<pb::PlanRequest> {
     Some(pb::PlanRequest { options: Some(options), choose: None, ..req.clone() })
 }
 
-/// `res` as the list to show, with what the second search found besides.
-pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb::Journey>) -> pb::PlanResponse {
+/// `res` as the list to show, with what the second search found besides. `wanted`: `Choose.wanted` as this timetable has it.
+pub fn choose(
+    req: &pb::PlanRequest,
+    mut res: pb::PlanResponse,
+    besides: Vec<pb::Journey>,
+    wanted: Option<&Wanted>,
+) -> pb::PlanResponse {
     let Some(ask) = &req.choose else { return res };
     let mut found: Vec<Found> = std::mem::take(&mut res.journeys).into_iter().map(Found::new).collect();
     for f in besides.into_iter().map(Found::new) {
@@ -207,9 +182,10 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
         }
     }
     found.retain(|f| !f.journey.legs.is_empty());
-    // (one with a change that is missed is of use only when there is nothing else)
+    // (one with a change that is missed is of use only when there is nothing else, or when it is the one asked for)
     if found.iter().any(Found::is_sound) {
-        found.retain(|f| f.offer.cancelled || !f.missed);
+        let is_wanted = |f: &Found| wanted.is_some_and(|w| w.all.as_ref() == Some(&f.rides));
+        found.retain(|f| f.offer.cancelled || !f.missed || is_wanted(f));
     }
 
     let walk = res.walk_only.take().map(|mut w| {
@@ -231,27 +207,23 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
         on_board(&mut found, ob, at);
         let best = id(cheapest(found.iter(), req.arrive_by));
         found.retain(|f| Some(&f.offer.id) == best.as_ref());
-        pb::Choice { offers: Vec::new(), best, wanted: None }
+        pb::Choice { best, ..Default::default() }
     } else if req.page.is_some() {
-        next_page(&mut found, ask, req.arrive_by)
+        next_page(&mut found, ask, wanted, req.arrive_by)
     } else {
         let first = quickest(&found, walk.as_ref(), req.arrive_by, longest_walk_s);
-        let wanted = ask.wanted.as_ref().and_then(|w| {
-            if w.rides.is_empty() {
-                walk.as_ref()
-            } else {
-                find(&found, w, req.arrive_by)
-            }
-        });
+        let on_foot = ask.wanted.as_ref().is_some_and(|w| w.rides.is_empty());
+        let is = if on_foot { walk.as_ref() } else { wanted.and_then(|w| find(&found, w, req.arrive_by)) };
         let is_walk = |f: &Found| walk.as_ref().is_some_and(|w| std::ptr::eq(w, f));
-        let best = match (wanted, first) {
+        let best = match (is, first) {
             (None, Some(f)) if ask.less_outside && ask.wanted.is_none() && !is_walk(f) => {
                 Some(least_outside(&found, f, req.arrive_by))
             }
             (wanted, first) => wanted.or(first),
         };
-        pb::Choice { offers: Vec::new(), best: id(best), wanted: id(wanted) }
+        pb::Choice { best: id(best), wanted: id(is), ..Default::default() }
     };
+    choice.changes = wanted.map(|w| w.changes.clone()).unwrap_or_default();
 
     let shown = ask.shown.as_ref().filter(|_| req.page.is_some()).map_or(&[][..], |s| &s.offers[..]);
     let all = shown
@@ -290,7 +262,7 @@ fn on_board(found: &mut Vec<Found>, ob: &pb::OnboardRef, after_seq: u32) {
 }
 
 /// The new journeys of a further page: leaves in `found` those not on the list yet, and says which are the best and the wanted one now.
-fn next_page(found: &mut Vec<Found>, ask: &pb::Choose, arrive_by: bool) -> pb::Choice {
+fn next_page(found: &mut Vec<Found>, ask: &pb::Choose, asked: Option<&Wanted>, arrive_by: bool) -> pb::Choice {
     let none = pb::Choice::default();
     let shown = ask.shown.as_ref().unwrap_or(&none);
     found.retain(|f| !shown.offers.iter().any(|o| o.id == f.offer.id));
@@ -302,10 +274,10 @@ fn next_page(found: &mut Vec<Found>, ask: &pb::Choose, arrive_by: bool) -> pb::C
             .or_else(|| id.clone())
     };
     let (mut best, mut wanted) = (now(&shown.best), now(&shown.wanted));
-    if let (None, Some(f)) = (&wanted, ask.wanted.as_ref().and_then(|w| find(found, w, arrive_by))) {
+    if let (None, Some(f)) = (&wanted, asked.and_then(|w| find(found, w, arrive_by))) {
         (best, wanted) = (Some(f.offer.id.clone()), Some(f.offer.id.clone()));
     }
-    pb::Choice { offers: Vec::new(), best, wanted }
+    pb::Choice { best, wanted, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -375,13 +347,19 @@ mod tests {
             ..Default::default()
         }
     }
+    /// The rides asked for as they are found: here by `rides_of`.
+    fn wanted(w: &pb::Wanted) -> Wanted {
+        Wanted { all: Some(w.rides.clone()).filter(|r| !r.is_empty()), ..Default::default() }
+    }
     /// The trips of the list in its order, of the best and of the wanted one.
     fn answer(
         req: &pb::PlanRequest,
         journeys: Vec<pb::Journey>,
         walk_only: Option<pb::Journey>,
     ) -> (Vec<String>, String, String, pb::PlanResponse) {
-        let res = choose(req, pb::PlanResponse { journeys, walk_only, ..Default::default() }, Vec::new());
+        let wanted = req.choose.as_ref().and_then(|c| c.wanted.as_ref()).map(wanted);
+        let res =
+            choose(req, pb::PlanResponse { journeys, walk_only, ..Default::default() }, Vec::new(), wanted.as_ref());
         let c = res.choice.clone().unwrap();
         let name = |id: &str| id.rsplit('-').next().unwrap_or("").to_string();
         (
@@ -475,7 +453,7 @@ mod tests {
         check(&ask(pb::Choose::default()), vec![quick.clone(), dry.clone()], None, &["quick"], "quick");
         // A journey asked for again is not replaced by a drier one.
         let mut again = less.clone();
-        again.choose.as_mut().unwrap().wanted = Some(pb::Wanted { rides: "gone|2026-12-28|1|9".into(), core: None });
+        again.choose.as_mut().unwrap().wanted = Some(pb::Wanted { rides: "gone|2026-12-28|1|9".into() });
         check(&again, vec![quick.clone(), dry.clone()], None, &["quick", "dry"], "quick");
 
         let second = closer(&less).unwrap().options.unwrap();
@@ -491,16 +469,17 @@ mod tests {
             (second.max_walk_min, second.transfer_margin_s, second.wheelchair),
             (Some(5.0), Some(180), Some(true))
         );
-        assert!(
-            closer(&ask(pb::Choose::default())).is_none()
-                && closer(&ask(pb::Choose { less_outside: true, as_sent: true, ..Default::default() })).is_none()
-        );
+        assert!(closer(&ask(pb::Choose::default())).is_none());
         assert!(
             closer(&pb::PlanRequest { page: Some("l:1".into()), ..less.clone() }).is_none()
                 && closer(&pb::PlanRequest { choose: None, ..less.clone() }).is_none()
         );
-        let res =
-            choose(&less, pb::PlanResponse { journeys: vec![quick.clone()], ..Default::default() }, vec![quick, dry]);
+        let res = choose(
+            &less,
+            pb::PlanResponse { journeys: vec![quick.clone()], ..Default::default() },
+            vec![quick, dry],
+            None,
+        );
         assert_eq!(res.journeys.len(), 2);
     }
 
@@ -508,24 +487,20 @@ mod tests {
     fn a_wanted_journey_is_found_by_its_rides() {
         let key = |trips: &str| trips.split(' ').map(|t| format!("{t}|{BY_DAY}|1|9")).collect::<Vec<_>>().join(" ");
         let all = || vec![j("a b c", 0, 2000, None), j("a c", 0, 1500, None), j("x", 0, 1000, None)];
-        let get = |rides: String, core: Option<String>| {
+        let get = |rides: String| {
             let (list, best, wanted, _) = answer(
-                &ask(pb::Choose { wanted: Some(pb::Wanted { rides, core }), ..Default::default() }),
+                &ask(pb::Choose { wanted: Some(pb::Wanted { rides }), ..Default::default() }),
                 all(),
                 Some(walk(0, 3000)),
             );
             (list.join(","), best, wanted)
         };
         let found = |list: &str, w: &str| (list.to_string(), w.to_string(), w.to_string());
-        assert_eq!(get(key("a c"), None), found("x,a c", "a c"));
-        assert_eq!(get(link_hash(&key("a b c")), None), found("x,a b c", "a b c"));
-        assert_eq!(get(key("a b"), None), found("x,a b c", "a b c"));
-        assert_eq!(get(key("z a"), Some(key("c"))), found("x,a c", "a c"));
-        assert_eq!(get(String::new(), None), found("x", "walk"));
-        assert_eq!(get(key("z"), None), ("x".into(), "x".into(), String::new()));
-        assert_eq!(link_hash("85:11:1|2026-12-01|3|7 abc|2026-12-01|0|4"), "1549ulj");
+        assert_eq!(get(key("a c")), found("x,a c", "a c"));
+        assert_eq!(get(key("a b")), ("x".into(), "x".into(), String::new())); // (only a part of one that there is)
+        assert_eq!(get(String::new()), found("x", "walk"));
+        assert_eq!(get(key("z")), ("x".into(), "x".into(), String::new()));
         assert_eq!(rides_hash("a|2026-11-30|1|2"), "708126cbe30f4e74"); // (as in apps/web/tests/test_engine_journeys.mts)
-        assert_eq!((link_hash(""), same_rides("", "")), (String::new(), true));
     }
 
     #[test]
@@ -555,7 +530,7 @@ mod tests {
             None,
         );
         assert_eq!((list, best.as_str()), (vec!["a".into(), "z".into(), "b".into()], "a"));
-        let wanted = Some(pb::Wanted { rides: format!("w|{BY_DAY}|1|9"), core: None });
+        let wanted = Some(pb::Wanted { rides: format!("w|{BY_DAY}|1|9") });
         let (list, best, found, _) = answer(
             &page(pb::Choose { shown: shown(&first), wanted, ..Default::default() }),
             vec![j("w", 50, 1200, None)],

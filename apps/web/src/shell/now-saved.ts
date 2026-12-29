@@ -76,13 +76,10 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
           const got = await asks.ask(s.id, () =>
             Promise.all(
               rides.map((r) =>
-                KANTE.trip(r.id, r.date).then(
-                  (t) => rideOf(t, r),
-                  (e) => {
-                    if (passes(e)) throw e;
-                    return null;
-                  },
-                ),
+                KANTE.trip(r).then(rideOf, (e) => {
+                  if (passes(e)) throw e;
+                  return null;
+                }),
               ),
             ),
           );

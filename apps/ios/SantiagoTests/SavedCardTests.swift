@@ -28,7 +28,7 @@ final class SavedCardTests: XCTestCase {
                 to: Self.end("Zürich HB", 8.5),
                 arriveBy: false,
                 at: dep,
-                rides: "x|1:20|2026-12-27|3|5 y|2026-12-27|1|9",
+                rides: "st:be|1|st:ol|IC8 st:ol|2|st:zh|107",
                 description: description
             ),
             dep: dep,
@@ -62,14 +62,7 @@ final class SavedCardTests: XCTestCase {
     // MARK: What was written down with it
 
     func testItsRidesForTheQuestionsToTheEngine() {
-        XCTAssertEqual(
-            SavedRide.asks(saved().j.rides),
-            [
-                .init(trip: "x|1:20", date: "2026-12-27", from: 3, to: 5),
-                .init(trip: "y", date: "2026-12-27", from: 1, to: 9)
-            ]
-        )
-        XCTAssertEqual(SavedRide.asks("1k2j3h") + SavedRide.asks(""), [], "one from a short link has only their sum")
+        XCTAssertEqual(saved().j.rideKeys, ["st:be|1|st:ol|IC8", "st:ol|2|st:zh|107"])
     }
 
     func testLinesStopsAndTimesWithoutAnyAnswer() {
@@ -109,7 +102,7 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(w.rides.map(\.dep), [r.from.live(arrival: false)!])
         XCTAssertEqual(w.rides.map(\.arr), [r.to.live(arrival: true)!])
         XCTAssertEqual(w.rides.map(\.label), [r.line.label])
-        XCTAssertEqual(SavedRide.asks(e.j.rides).map(\.trip), [r.legs[0].tripID])
+        XCTAssertEqual(e.j.rideKeys, [r.legs[0].key])
     }
 
     // MARK: What a card says
@@ -282,9 +275,10 @@ final class SavedCardTests: XCTestCase {
             Fx.call(2, "Bern", label: "7", dep: Fx.at(3), aimedDep: Fx.at(0), live: true, planned: "4"),
             Fx.call(3, "Olten", arr: Fx.at(30))
         ]
-        let ask = SavedRide.Ask(trip: "x", date: "", from: 2, to: 3)
+        XCTAssertNil(SavedRide(trip), "nobody says where they get on")
+        (trip.fromSeq, trip.toSeq) = (2, 3)
         XCTAssertEqual(
-            SavedRide(trip, ask),
+            SavedRide(trip),
             SavedRide(
                 label: "IC 8",
                 from: "Bern",
@@ -296,12 +290,14 @@ final class SavedCardTests: XCTestCase {
                 quay: .init(kind: .platform, label: "7", planned: "4")
             )
         )
-        XCTAssertNil(SavedRide(trip, .init(trip: "x", date: "", from: 2, to: 9)), "a stop it does not make at all")
         var other = trip
+        other.toSeq = 9
+        XCTAssertNil(SavedRide(other), "a stop it does not make at all")
+        other = trip
         other.calls[2].skipped = true
-        XCTAssertEqual(SavedRide(other, ask)?.off, .to)
+        XCTAssertEqual(SavedRide(other)?.off, .to)
         trip.cancelled = true
-        XCTAssertEqual(SavedRide(trip, ask)?.off, .cancelled)
+        XCTAssertEqual(SavedRide(trip)?.off, .cancelled)
     }
 
     // MARK: Asked and changed (the store)
@@ -333,7 +329,7 @@ final class SavedCardTests: XCTestCase {
         )
         await store.refresh()
         XCTAssertEqual(engine.asked.count, 6, "three cards of two rides")
-        XCTAssertEqual(Set(engine.asked), ["x|1:20 2026-12-27", "y 2026-12-27"])
+        XCTAssertEqual(Set(engine.asked), ["st:be|1|st:ol|IC8 ", "st:ol|2|st:zh|107 "])
         now += 100
         await store.refresh()
         XCTAssertEqual(engine.asked.count, 6)

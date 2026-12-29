@@ -60,7 +60,7 @@ class BoardAndTripStateTest {
                 .setServiceDate("2026-12-16")
                 .setSeq(1)
                 .setDep(2000)
-                .setAimedDep(1800)
+                .setAimedDep(1850)
                 .setLive(true)
                 .setQuayId("q1")
                 .setHeadsign("Zürich HB")
@@ -100,7 +100,7 @@ class BoardAndTripStateTest {
         val rows = mergeDepartures(response)
         assertEquals(2, rows.size)
         assertEquals("IC 1", rows[0].lineLabel)
-        assertEquals(3, rows[0].lateMin) // floor((2000 - 1800) / 60) = 3
+        assertEquals(3, rows[0].lateMin)
         assertFalse(rows[0].platformChanged)
 
         assertEquals("S1", rows[1].lineLabel)
@@ -199,6 +199,26 @@ class BoardAndTripStateTest {
         cache.put("st:1", res, emptyList(), nowMs = 10_000L)
         assertNotNull(cache.get("st:1", nowMs = 50_000L))
         assertEquals(null, cache.get("st:1", nowMs = 70_000L))
+    }
+
+    @Test
+    fun stopDelaysAndAnnouncementsUseTheDisplayedMinutes() {
+        val planned = (7 * 60 + 12) * 60 // 08:12 in Zurich
+        val call =
+            StopCall.newBuilder()
+                .setLive(true)
+                .setAimedArr(planned)
+                .setArr(planned + 8 * 60 + 30)
+                .setAimedDep(planned + 60)
+                .setDep(planned + 9 * 60 + 30)
+        val trip = Trip.newBuilder().addCalls(call).build()
+        val stop = buildStopItems(trip, null, nowSec = 0L).single()
+        assertEquals(8, stop.arrDelayMin)
+        assertEquals(8, stop.depDelayMin)
+        val arrival = formatSwissTime(stop.arrSec!!)
+        val departure = formatSwissTime(stop.depSec!!)
+        val spoken = stopDescription(BoardWords(emptyMap()), stop, arrival, departure)
+        assertEquals("08:20 – 08:21, +8 min", spoken)
     }
 
     @Test
@@ -530,7 +550,7 @@ class BoardAndTripStateTest {
                     .setServiceDate("2026-12-21")
                     .setSeq(1)
                     .setDep(880)
-                    .setAimedDep(1000)
+                    .setAimedDep(970)
                     .setLive(true)
                     .setQuayId("q7")
                     .setHeadsign("Bern")
@@ -540,6 +560,8 @@ class BoardAndTripStateTest {
         assertEquals(2, earlyRow.earlyMin)
         assertEquals(0, earlyRow.lateMin)
         assertEquals(DepartureStatusKind.EARLY, earlyRow.statusKind())
+        val spoken = departureDescription(BoardWords(emptyMap()), earlyRow, formatSwissTime(earlyRow.depSec), false)
+        assertTrue(spoken.contains("−2 min early"))
 
         val extraRow =
             toBoardRow(

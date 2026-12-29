@@ -29,9 +29,12 @@ How a release gets from the one to the other (`bash deploy/test_server.sh` check
 2. `server/receive.sh` starts it there as a trial beside the running one (`kante@next`, port 8479, no live data).
    Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
 3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
-   when it does not answer. One that was refused is not sent again; the next one is. (To send it again all the same:
-   `rm /var/lib/kante-send/release` on the building machine.) After a power
-   cut in the middle of a switch the server starts with the one before (`server/kante-back.service`).
+   when it does not answer. After a power cut in the middle of a switch the server starts with the one before
+   (`server/kante-back.service`).
+4. Only a successful switch counts as delivered. When space runs short or systemd reports an out-of-memory kill or
+   resource failure, the sender tries again after 10 minutes, then 30 minutes, then 2 hours. After that, or for a bad
+   release, it waits for the next release. New forecasts can still go through. A lost connection is tried next minute.
+   For a manual retry, empty `/var/lib/kante-send/release-refused` on the building machine (or `data-refused` for data).
 
 **When the building machine is off**, the server keeps what it has and goes on, live data included: no update comes, and
 nothing breaks before the timetable ends. When it is on again, it builds what is new on `main` and sends it.
@@ -43,7 +46,7 @@ What keeps the server's other work and the home network safe:
   it, and it is the first to go when the machine runs out of memory. On the disk everything is in one file,
   `/var/lib/kante.img`, which takes what is used of it and never more than 12 GB; nothing new is taken in when the machine
   has less than 8 GB free.
-- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only the shared journeys and its counts,
+- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only its counts,
   sees no home folder and cannot become root. The releases are another user's, `kante-in`, who takes them in. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
   the machine's other services, the home network or the tailnet.
 - **The building machine's key** does one thing: hand over a release (`server/receive.sh`), from that machine's address
@@ -69,6 +72,7 @@ systemctl status kante@current           # on the server: does it run, how much 
 journalctl -u kante@current -f           # its log (with sudo)
 readlink /var/lib/kante/current          # which release it is
 journalctl -u kante-send -n 20           # on the building machine: what was sent
+journalctl -u kante-watch -u kante-probe -n 20  # on the server: checks and notification failures
 ```
 
 To go back by hand, on the server as root: `ln -sfn releases/<older> /var/lib/kante/current && systemctl restart
@@ -111,6 +115,30 @@ tailnet>`. The keys to the live data go into `/var/lib/kante/secrets/otd.json` (
 `tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public, and `tailscale funnel --https=10000 off` takes
 it off the net again. What root owns there is not updated by a release: after a change in `deploy/server` run `setup.sh`
 again, after one in `deploy/host/send.sh` or its units copy them again.
+
+### Turning on alerts
+
+The always-on server reports to a monitor **on another machine**, so even a power cut can reach someone. This needs
+one-time setup. The building machine keeps its existing network restrictions and may be off.
+
+1. In [Healthchecks](https://healthchecks.io/docs/http_api/) or a compatible installation, create four checks named
+   `answer`, `live`, `room`, and `release`. Use a two-minute period and three minutes of grace. Attach and test an
+   email or other notification channel for **each** check, including recovery.
+2. On the server as root, create `/etc/kante/watch` (mode 700). In it put each check's HTTPS ping URL in a file with
+   its name (root, mode 600, one URL per file, no query string or trailing slash). Keep these URLs private.
+3. Update the server with `setup.sh` as above, then install the new sender. If the files were added after setup, run
+   `systemctl enable --now kante-watch.timer`. Check that all four pings arrive. On an upgrade, compare the sender's
+   `/var/lib/kante-send/release` with the server's `current` link. If the old sender marked a refusal as delivered,
+   empty that sender file once to retry.
+
+Each minute `kante-probe` asks the local engine for its timetable and the combined live update time. It passes only
+the check time and a freshness flag to `kante-watch`, which alone gets the URLs. No valid answer stops the `answer`
+and `live` pings. Disabled, missing or over-five-minute-old live data stops `live`. A short restart fits in the grace
+period. This checks the engine locally, so a failure confined to the public proxy needs an outside uptime check.
+
+Below 3 GB free in the image or 8 GB on the machine, `room` reports failure directly. A failed trial or switch does
+the same for `release` until a successful switch. The monitor gets a failure even if the next switch succeeded while
+delivery was down. A missing ping also alerts if the machine or notifier stops. No logs or engine output are sent.
 
 ## Setting up a machine
 

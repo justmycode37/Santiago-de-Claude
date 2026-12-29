@@ -1,0 +1,23 @@
+[Unit]
+Description=Report trip server health to the external monitor
+Wants=kante-probe.service
+After=kante-probe.service
+RequiresMountsFor=/var/lib/kante
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=kante-watch
+WorkingDirectory=/var/lib/kante
+LoadCredential=answer:/etc/kante/watch/answer
+LoadCredential=live:/etc/kante/watch/live
+LoadCredential=release:/etc/kante/watch/release
+LoadCredential=room:/etc/kante/watch/room
+ExecStart=/usr/local/lib/kante/watch.sh
+TimeoutStartSec=45
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
