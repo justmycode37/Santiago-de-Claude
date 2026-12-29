@@ -17,7 +17,9 @@ import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.journeys.chosen
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.MapPopup
 import app.omniroute.santiago.system.Fix
@@ -25,6 +27,7 @@ import com.google.protobuf.MessageLite
 import java.io.File
 import java.time.LocalDate
 import kante.v1.*
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -44,8 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Kante
- * replies are real protobuf frames at OkHttp's boundary. These tests need neither a camera nor a running Android
- * device.
+ * replies use protobuf frames at OkHttp's boundary for public requests and a local engine session for private plans.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -54,7 +56,8 @@ class PlannerUiTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private val requests = java.util.concurrent.CopyOnWriteArrayList<PlanRequest>()
+    private val sent = java.util.concurrent.CopyOnWriteArrayList<PlanRequest>()
+    private val cache = CachedPlanSession { LocalEngine.Answer.Done(offer().toByteArray(), false) }
     private val bern = station("Bern", "7000", 46.9487, 7.4392)
     private val zurich = station("Zürich HB", "3000", 47.3782, 8.5402)
 
@@ -148,6 +151,7 @@ class PlannerUiTest {
 
     private fun api() =
         KanteClient(
+            sides = runBlocking { cache.sides(host.get().cacheDir) },
             http =
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->
@@ -167,7 +171,7 @@ class PlannerUiTest {
                                     val b = Buffer()
                                     req.body!!.writeTo(b)
                                     b.skip(5)
-                                    requests += PlanRequest.parseFrom(b.readByteArray())
+                                    sent += PlanRequest.parseFrom(b.readByteArray())
                                     offer()
                                 }
                                 "Departures" -> board()
@@ -228,12 +232,32 @@ class PlannerUiTest {
         File(dest, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun awaitPlan() {
+    private fun assertNoPlan() {
+        assertTrue(sent.isEmpty())
+        assertTrue(cache.queries.isEmpty())
+    }
+
+    private fun awaitPlan(cachedOnly: Boolean = false) {
         ui.waitUntil(12_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             model.plan != null || model.planError != null
         }
-        ui.runOnIdle { assertNull(model.planError) }
+        ui.runOnIdle {
+            assertNull(model.planError)
+            assertEquals(!cachedOnly, model.snapshot().publicRequest)
+            if (cachedOnly) {
+                assertTrue("Private plans must stay on the device", sent.isEmpty())
+                assertEquals(1, cache.queries.size)
+            } else {
+                assertTrue(cache.queries.isEmpty())
+                assertTrue(sent.isNotEmpty())
+                for (request in sent) {
+                    assertTrue(request.from.id.startsWith("st:") && request.to.id.startsWith("st:"))
+                    assertFalse(request.from.hasPos() || request.to.hasPos())
+                    assertFalse(request.from.hasName() || request.to.hasName())
+                }
+            }
+        }
     }
 
     @Test
@@ -278,7 +302,7 @@ class PlannerUiTest {
             assertEquals(point, model.origin?.pos)
             assertNull(popup.point)
             assertFalse(model.lockPosition)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
         }
     }
 
@@ -291,7 +315,7 @@ class PlannerUiTest {
             assertEquals(false, model.pinTarget)
             assertEquals(bern, model.origin)
             assertNull(model.destination)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
         }
     }
 
@@ -402,7 +426,7 @@ class PlannerUiTest {
             model.choose(zurich)
         }
         awaitPlan()
-        assertFalse(requests.last().options.wheelchair)
+        assertFalse(sent.last().options.wheelchair)
         ui.runOnIdle {
             model.push(Panel.Menu)
             model.push(Panel.Settings)
@@ -410,8 +434,8 @@ class PlannerUiTest {
         chooseWheelchairInSettings()
         ui.runOnIdle { assertTrue(model.back()) }
         awaitPlan()
-        assertTrue(requests.last().options.wheelchair)
-        assertEquals(Stairs.STAIRS_NEVER, requests.last().options.stairs)
+        assertTrue(sent.last().options.wheelchair)
+        assertEquals(Stairs.STAIRS_NEVER, sent.last().options.stairs)
         ui.runOnIdle {
             assertEquals(listOf(Panel.Results), model.stack.toList())
             model.push(Panel.Settings)
@@ -419,7 +443,7 @@ class PlannerUiTest {
             model.back()
         }
         awaitPlan()
-        assertFalse(requests.last().options.wheelchair)
+        assertFalse(sent.last().options.wheelchair)
     }
 
     @Test
@@ -503,7 +527,7 @@ class PlannerUiTest {
             model.applyTravelPreferences(model.settings.prefs.copy(wheelchair = true))
             assertEquals(listOf(Panel.FollowRide, Panel.Details), model.stack.toList())
             assertTrue(model.settings.prefs.wheelchair)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
             model.push(Panel.FollowRide)
             assertEquals(1, model.stack.count { it == Panel.FollowRide })
             model.home()
@@ -587,10 +611,11 @@ class PlannerUiTest {
             model.locationDenied(timedOut = true)
             assertEquals("Map centre", model.origin?.name)
         }
-        awaitPlan()
-        assertEquals(chosen, requests.last().from.pos)
-        assertFalse(requests.last().from.hasName())
-        assertEquals(zurich.id, requests.last().to.id)
+        awaitPlan(cachedOnly = true)
+        val request = cache.queries.single()
+        assertEquals(chosen, request.from.pos)
+        assertFalse(request.from.hasName())
+        assertEquals(zurich.id, request.to.id)
     }
 
     @Test
@@ -618,7 +643,7 @@ class PlannerUiTest {
             assertEquals(zurich, model.origin)
             assertNull(model.destination)
             assertEquals(Panel.Search(false), model.panel)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
         }
     }
 
@@ -639,7 +664,7 @@ class PlannerUiTest {
             assertNull(model.waitingFor)
             model.locationDenied()
             assertEquals("Luzern", model.query)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
         }
     }
 
@@ -738,7 +763,7 @@ class PlannerUiTest {
             model.choose(zurich)
             assertNull(model.waitingFor)
             assertEquals(Panel.Search(true), model.panel)
-            assertTrue(requests.isEmpty())
+            assertNoPlan()
             model.position(Fix(bern.pos, 5f, now - 1, null, null))
             assertNull(model.fix) // stale callback
             model.position(Fix(bern.pos, 5f, now + 1, null, null))
@@ -780,11 +805,12 @@ class PlannerUiTest {
             assertFalse(model.arriveBy)
             assertTrue(model.library.places.none { it.role == "home" })
         }
-        awaitPlan()
-        assertFalse(requests.last().from.hasId())
-        assertEquals(bern.pos, requests.last().from.pos)
+        awaitPlan(cachedOnly = true)
+        val request = cache.queries.single()
+        assertFalse(request.from.hasId())
+        assertEquals(bern.pos, request.from.pos)
         assertEquals(bern.id, model.plannedFrom?.id)
-        assertEquals(zurich.id, requests.last().to.id)
+        assertEquals(zurich.id, request.to.id)
         ui.runOnIdle {
             model.time = 1_900_000_000
             model.launchShortcut("work")
