@@ -43,8 +43,13 @@ internal fun duration(seconds: Int): String {
  */
 internal fun shownDuration(from: Int, to: Int): String = duration(shownSeconds(from, to))
 
+/** Signed difference of the displayed minutes, so 08:12 to 08:20:30 is +8. */
+internal fun shownMinutes(from: Int, to: Int): Int = shownMinutes(from.toUInt().toLong(), to.toUInt().toLong())
+
+internal fun shownMinutes(from: Long, to: Long): Int = (to / 60 - from / 60).toInt()
+
 internal fun shownSeconds(from: Int, to: Int): Int {
-    val minutes = Math.floorDiv(to, 60) - Math.floorDiv(from, 60)
+    val minutes = shownMinutes(from, to)
     return if (minutes > 0) minutes * 60 else (to - from).coerceIn(0, 59)
 }
 
@@ -99,17 +104,15 @@ internal val Journey.shownArr: Int
             else -> Math.floorDiv(arr + 30, 60) * 60
         }
 
-/** The time difference rounded to minutes, only if there is actually a forecast to compare. */
-internal fun StopCall.delay(boarding: Boolean): Int? {
-    if (!live || skipped) return null
-    val delta =
-        when {
-            boarding && hasDep() && hasAimedDep() -> dep - aimedDep
-            !boarding && hasArr() && hasAimedArr() -> arr - aimedArr
-            else -> return null
-        }
-    return (delta / 60.0).roundToInt()
-}
+internal fun StopCall.minutesFromSchedule(boarding: Boolean): Int? =
+    when {
+        boarding && hasDep() && hasAimedDep() -> shownMinutes(aimedDep, dep)
+        !boarding && hasArr() && hasAimedArr() -> shownMinutes(aimedArr, arr)
+        else -> null
+    }
+
+/** Only show a forecast at a stop the vehicle serves. */
+internal fun StopCall.delay(boarding: Boolean): Int? = if (live && !skipped) minutesFromSchedule(boarding) else null
 
 /** The train of this trip that does run but leaves out by now where one gets on or off, and that stop. */
 internal val Journey.leftOut: Pair<RideLeg, String>?

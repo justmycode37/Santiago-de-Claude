@@ -123,6 +123,14 @@ nonisolated enum EngineTask {
             data.withUnsafeBytes { body($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
     }
+#elseif os(iOS)
+    #if DEBUG
+        #warning(
+            "Missing KanteEngine. No on-device planning, prices or camera recognition. Run apps/ios/scripts/build-engine.sh."
+        )
+    #else
+        #error("Release requires KanteEngine for this destination. Run apps/ios/scripts/build-engine.sh.")
+    #endif
 #endif
 
 /// Whether a phone has the memory for it. Measured: docs/engine.md.

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod fares;
+mod sides;
 mod sight;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -13,12 +14,14 @@ mod web;
 #[serde(rename_all = "kebab-case")]
 enum Question {
     Fares(fares::Question),
+    Sides(sides::Question),
     Sight(sight::Question),
 }
 
 pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
+        Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Err(e) => Err(e.to_string()),
     };
