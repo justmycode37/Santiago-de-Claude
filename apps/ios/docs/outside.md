@@ -58,6 +58,12 @@ what is filled becomes an outline and a changed platform gets a sign (`TripInk.i
 **Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). The widget
 asks for their live times itself (`OutsideTrip`, by trip and day, without who asks or where they are): every quarter of an hour from an hour before and on the way, before that
 once or twice. Where it knows nothing newer than half an hour it says as of when. What is over is never shown.
+A ride that is cancelled or leaves out their stop is said until it should have arrived, whenever that was heard, as on the Live Activity and on the Now page
+(`Trouble.counts`): never "Get off" for a train that does not run or did not take them along. One that left out where they get on counts no more once the app has seen
+them aboard (`Ride.isAboard`). It runs again only when an answer says so, not when the engine no longer knows it; its times
+are then as old as before (`OutsideHeard.isPart`): the age moves on only with an answer about every ride still ahead.
+
+**The line.** All asks of one picture share one connection and 25 seconds (`OutsideLine`), as the server can take 10 to 15 s to greet a new one.
 
 **When to leave.** The widget does not know where you are or where your places are, so it cannot ask. It shows the Now page's last answer for Home and Work, with its
 age, until its connections have left or three hours have passed; then the place alone. That answer goes with the search history, and when Home or Work moves.

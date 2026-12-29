@@ -51,6 +51,9 @@ internal sealed interface EngineTask {
 
     class Is(val state: LocalEngine.State) : EngineTask
 
+    /** Whether the footpaths for few stairs and none are here. */
+    class Paths(val state: LocalEngine.Paths) : EngineTask
+
     class Tidy(val release: String) : EngineTask
 
     class Log(val what: String) : EngineTask
@@ -103,13 +106,23 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             3L -> EngineTask.Drop(text())
             4L -> EngineTask.Note(data)
             5L -> EngineTask.Room
-            SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L))
+            SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L, isLate = code == 2L))
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            8L -> EngineTask.Said(id, if (code == 1L) LocalEngine.Answer.Later else LocalEngine.Answer.None)
+            8L ->
+                EngineTask.Said(
+                    id,
+                    when (code) {
+                        1L -> LocalEngine.Answer.Later
+                        2L -> LocalEngine.Answer.PathsLater
+                        3L -> LocalEngine.Answer.PathsHeld
+                        else -> LocalEngine.Answer.None
+                    },
+                )
             SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())
             12L -> EngineTask.Log(text())
+            14L -> EngineTask.Paths(LocalEngine.Paths.entries[code.toInt()])
             else -> EngineTask.Ended
         }
     }

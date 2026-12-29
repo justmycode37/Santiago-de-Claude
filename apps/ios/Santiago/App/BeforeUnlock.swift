@@ -19,7 +19,7 @@ final class AppParts {
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)
         now = NowHome(app: app, search: search)
-        live.tracking.tellOutside = { OutsideJourneys.shared.follow($0) }
+        live.tracking.tellOutside = { OutsideJourneys.shared.follow($0, aboard: $1) }
         AppRouter.shared.openFollowed = { [live] in live.openTracking() }
     }
 }

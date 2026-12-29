@@ -1039,7 +1039,8 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       [previous, previousDone] = [st, !!p && i < p.i];
       if (!passed(0)) pt(st.depLL, { kind: 'sign', step: i, img: signId(st), sort: 10 });
     }
-    const lvl = st.floors ? null : levelChange(st),
+    // (where an estimated walk goes up or down is not known)
+    const lvl = st.floors || st.walks?.some((w) => w?.approx) ? null : levelChange(st),
       lvls = lvl?.at ? [{ at: lvl.at, from: lvl.from, to: lvl.to, connector: '' }] : st.floors || [];
     for (const m of lvls)
       pt(m.at, {

@@ -69,6 +69,10 @@ struct OutsideViewsTests {
             .asOf == "As of \(OutsideClock.hm(now))")
         #expect(home(14).way == nil && home(14).title == "Home", "it has left: the place alone")
         #expect(home(0).spoken(words).contains("\(words.leaveAt) \(OutsideClock.hm(now.addingTimeInterval(13 * 60)))"))
+        let locked = home(0).spoken(words, isLocked: true)
+        #expect(locked.hasPrefix("Home, \(words.leaveAt)") && !locked.contains("Stettbach"))
+        let star = PlaceShown.list(state, chosen: ["m1"], limit: 1)[0]
+        #expect(star.spoken(words, isLocked: true).isEmpty && star.spoken(words) == "Climbing")
         #expect(
             PlaceShown.list(.none, chosen: [], limit: 1, ways: ways, now: t)[0].way == nil,
             "Home is not set any more"
@@ -106,7 +110,10 @@ struct OutsideViewsTests {
             words: .own,
             now: now.addingTimeInterval(901)
         )
-        #expect(old.isOld && old.asOf == "As of \(OutsideClock.hm(now))")
+        let read = OutsideClock.hm(now), leaves = d(40).time
+        #expect(old.isOld && old.asOf == "As of \(read)" && old.asOfTime == read)
+        #expect(shown.line == "S15 \(d(9).time) Rapperswil" && old.line == "S15 \(leaves) · As of \(read)")
+        #expect(old.spoken(d(40)).hasSuffix("As of \(read)") && shown.spoken(d(9)) == d(9).spoken(.own))
     }
 
     /// iOS cuts a Live Activity at 160 points, on the narrow iPhones and with large text too.

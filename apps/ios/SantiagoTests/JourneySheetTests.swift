@@ -170,7 +170,12 @@ final class JourneySheetTests: XCTestCase {
             }
         }
         var t = timeline(guessed)
-        XCTAssertEqual(t.steps.map(\.isGuess), [true, false, false, false, true], "a change's time is the timetable's")
+        // (walk, ride, change, ride, walk, arrival)
+        XCTAssertEqual(
+            t.steps.map(\.isGuess),
+            [true, false, false, false, true, false],
+            "a change's time is the timetable's"
+        )
         let row = t.row(ctx(0))
         XCTAssertEqual(row.guess, "walk estimated")
         XCTAssertNil(row.stairs)
@@ -179,7 +184,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(walk(t, 1, ctx(0)).meta.contains("walk estimated"))
         let ways = t.directions(0).map(\.text)
         XCTAssertEqual(ways.count, 2)
-        XCTAssertTrue(ways[0].hasPrefix("Head north · "), ways[0])
+        XCTAssertEqual(ways[0], "Head north · 100 m", "the engine's distance, also where it draws no line")
         XCTAssertFalse(ways.contains("Turn left"))
         // few stairs, or none: it was not looked at for them
         for c in [ctx(0) { $0.stepFree = true }, ctx(0) { $0.fewerStairs = true }] {
@@ -303,7 +308,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual([w.lead, w.spare?.text], ["Change at the same platform", "5 min to spare"])
         XCTAssertEqual(
             names(l.items(ctx(0))),
-            ["IC 8", "Change at the same platform ", "S3"],
+            ["IC 8", "Change at the same platform", "S3"],
             "no walk to or from it: no places"
         )
     }

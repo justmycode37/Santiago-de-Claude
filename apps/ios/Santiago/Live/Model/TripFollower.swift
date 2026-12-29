@@ -459,8 +459,9 @@ nonisolated struct TripFollower: Sendable {
         )
         if let on = arrival?.snap { s = on }
         // (inside a station its own graph knows better: a fix there lies as well on the way back a level below)
-        // (but from the platform the ride takes them away: only GPS sees that)
-        if let prev, !isLetGo, isStationMatched(prev.i, now: now),
+        // (but from the platform the ride takes them away: only GPS sees that. While the station has them on the way there, a place along the ride's line
+        // is no sign of it, as the line lies above the passages: only its speed, its own tracker, or that they have got off)
+        if let prev, !isTaken, gotOff.map({ $0.step < prev.i }) ?? true, isStationMatched(prev.i, now: now),
            !(stationMatch!.isThere && s.i > prev.i && steps[s.i].kind == .ride && s.kmIn > T.atStopKm) { s = prev.snap }
         // (on that platform already: the walk to it is over, wherever along it they stand)
         // (too coarse a fix has nobody leave a platform; from one of that kind far from it, the ride gone, they have)
