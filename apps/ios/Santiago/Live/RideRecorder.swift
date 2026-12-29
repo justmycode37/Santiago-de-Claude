@@ -51,9 +51,15 @@ final class RideRecorder {
                     guard let self else { return }
                     if isInFront { self.clean(); self.beginByItself() }
                     if self.isOn { self.comes(isInFront) }
+                    // (out of sight it may be ended without a word)
+                    if !isInFront { self.file?.flush() }
                 }
             }
         }
+        center
+            .addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.file?.flush() }
+            }
         Task {
             let origin = await Self.origin()
             goes(with: origin)
@@ -205,15 +211,22 @@ final class RideRecorder {
     }
 }
 
-/// The file of a recording that runs. It is written on a queue of its own, in the order it was told.
+/// The file of a recording that runs. It is written on a queue of its own, in the order it was told, and many lines at a time: an app that is ended without a word
+/// loses the last seconds (`waitsS`) at most.
 nonisolated final class RideFile: @unchecked Sendable {
     private let queue = DispatchQueue(label: "santiago.ride", qos: .utility)
     private let lock = NSLock()
     // (only on the queue)
     private var handle: FileHandle?, writer = RideLog.Writer()
+    /// What was told and is not in the file yet, and since when.
+    private var waiting = Data(), since: DispatchTime?
     // (under the lock)
     private var size = 0, failed = false
 
+    /// What waits is written after so many seconds (the system may take a little longer: 15 in all), or once it is so large (bytes).
+    static let waitsS = 12.0, most = 16_384
+
+    /// Also what is not in the file yet.
     var bytes: Int { lock.withLock { size } }
     /// It could not be written: the iPhone is full, perhaps.
     var hasFailed: Bool { lock.withLock { failed } }
@@ -251,17 +264,36 @@ nonisolated final class RideFile: @unchecked Sendable {
 
     func write(_ what: RideLog.Event, at t: Double) {
         queue.async { [self] in
-            guard let handle, !hasFailed else { return }
-            let data = writer.write(what, at: t)
-            do {
-                try handle.write(contentsOf: data)
-                lock.withLock { size += data.count }
-            } catch { lock.withLock { failed = true } }
+            guard handle != nil, !hasFailed else { return }
+            let data = writer.write(what, at: t), now = DispatchTime.now()
+            guard !data.isEmpty else { return }
+            waiting.append(data)
+            lock.withLock { size += data.count }
+            if since == nil {
+                since = now
+                // (also where nothing more is told)
+                queue.asyncAfter(deadline: now + Self.waitsS) { [weak self] in self?.empty(ifSince: now) }
+            }
+            if waiting.count >= Self.most || now >= since! + Self.waitsS { empty() }
         }
+    }
+
+    /// (only on the queue)
+    /// - Parameter then: only what has waited since then; nil: whatever waits
+    private func empty(ifSince then: DispatchTime? = nil) {
+        guard since != nil, then == nil || since == then else { return }
+        defer { (waiting, since) = (Data(), nil) }
+        guard let handle, !hasFailed else { return }
+        do { try handle.write(contentsOf: waiting) } catch { lock.withLock { failed = true } }
+    }
+
+    /// All that was told so far is in the file once this is done.
+    func flush() {
+        queue.sync { empty() }
     }
 
     /// (what was told before is written first)
     func close() {
-        queue.sync { try? handle?.close(); handle = nil }
+        queue.sync { empty(); try? handle?.close(); handle = nil }
     }
 }
