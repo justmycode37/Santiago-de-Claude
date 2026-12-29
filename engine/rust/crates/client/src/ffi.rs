@@ -106,6 +106,9 @@ impl Core for Handle {
             Ok(())
         })
     }
+    fn lines(&self) -> usize {
+        self.engine.lines()
+    }
 }
 
 /// What it unpacks lies in a folder of the app, in one for each release.

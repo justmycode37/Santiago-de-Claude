@@ -19,6 +19,7 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    lines: usize,
     prepared: Option<Vec<u8>>,
     /// The trip asked for is known by its rides.
     is_known: bool,
@@ -102,6 +103,9 @@ impl Core for Fake {
         self.w.borrow_mut().rested += 1;
         self.used()
     }
+    fn lines(&self) -> usize {
+        self.w.borrow().lines
+    }
 }
 struct From(Shared);
 impl Source for From {
@@ -154,6 +158,7 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            lines: 0,
             prepared: None,
             is_known: false,
             breaks: false,
@@ -241,6 +246,9 @@ impl App {
                         None => (200, b"file".to_vec()),
                     };
                     self.coming.push((self.t + w.takes.get(&path).unwrap_or(&10), id, status, data));
+                    if status == 200 && path.contains(LINES) {
+                        self.disk.push(path.clone());
+                    }
                     self.asked.push(path);
                 }
                 Do::Room => {
@@ -423,6 +431,53 @@ fn check_cached(method: &str, core: &str) {
     a.asked.clear();
     assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
     assert!(a.asked.is_empty());
+}
+
+#[test]
+fn a_private_question_brings_all_the_lines_and_never_tells_which_one_it_misses() {
+    let asked = |piece: &'static str| {
+        let mut a = App::open();
+        a.w().lines = 7;
+        a.w().wants = vec![piece];
+        a.asked.clear();
+        assert_eq!(a.answer("CachedVehicles", true).0, "None");
+        // (asked again it has them, and nothing more is fetched)
+        assert_eq!(a.answer("CachedVehicles", true).0, format!("Vehicles {piece} live"));
+        a.asked.retain(|p| p != "live/now");
+        a.asked
+    };
+    let all: Vec<_> = (0..7).map(|n| format!("client/{A}/shapes/{n}.bin")).collect();
+    assert_eq!(asked("shapes/0"), all);
+    assert_eq!(asked("shapes/5"), all);
+}
+
+#[test]
+fn lines_that_do_not_come_are_not_asked_for_all_the_time() {
+    let mut a = App::open();
+    a.w().lines = 9;
+    a.w().wants = vec!["shapes/8"];
+    a.w().says.insert(format!("client/{A}/shapes/1.bin"), (503, ""));
+    a.asked.clear();
+    assert_eq!(a.answer("CachedVehicles", true).0, "None");
+    let few = a.times("shapes");
+    assert!(few < 9, "{few}");
+    assert_eq!(a.answer("CachedVehicles", true).0, "None");
+    assert_eq!(a.times("shapes"), few);
+    a.w().says.clear();
+    a.run(NO_LINES);
+    assert_eq!(a.answer("CachedVehicles", true).0, "None");
+    assert_eq!(a.answer("CachedVehicles", true).0, "Vehicles shapes/8 live");
+    // In the background it ends.
+    let mut a = App::open();
+    a.w().lines = 9;
+    a.w().wants = vec!["shapes/8"];
+    a.ask("CachedVehicles", true);
+    a.run(12);
+    a.s.front(false, a.t);
+    let few = a.times("shapes");
+    a.run(1000);
+    assert_eq!(a.times("shapes"), few);
+    assert!(few < 9, "{few}");
 }
 
 #[test]

@@ -412,6 +412,10 @@ impl Engine {
         }
         kante_core::pool::released();
     }
+    /// How many pieces the lines are cut in.
+    pub fn lines(&self) -> usize {
+        self.app.shapes.as_ref().and_then(|s| s.lazy.as_ref()).map_or(0, |l| l.blocks.len())
+    }
     fn trim_shapes(&mut self, kept: usize) {
         if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
             for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
@@ -606,6 +610,9 @@ mod web {
         fn rest(&mut self) -> Result<(), Fault> {
             Engine::rest(self);
             Ok(())
+        }
+        fn lines(&self) -> usize {
+            Engine::lines(self)
         }
     }
     pub struct Files;
