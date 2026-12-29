@@ -69,7 +69,7 @@ struct PrivacyScreen: View {
                     "What you type in the search, as you type it. If you look for a kind of place on a map you have moved yourself, while the app does not know where you are, also the middle of that map."
                 )
                 paragraph(
-                    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays."
+                    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays. While the app is open, also the trains of such a journey you have set a reminder for, if this iPhone cannot work out their delays itself."
                 )
                 paragraph(
                     "With such a plan, the settings it is made with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types."

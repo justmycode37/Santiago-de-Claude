@@ -31,6 +31,8 @@ nonisolated struct OwnRide: Sendable {
     private var hasGoneOn = false
     /// They were not to get off here yet: that it creeps in a jam is no walk, only going away from its way is.
     var needsProof = false
+    /// It has not been faster than somebody on foot since it stood at a stop: that is no jam, they have got off there.
+    private var isFromStop: Bool { halt != nil && !hasGoneOn }
     /// When a good fix said last that the phone itself stands still.
     private var stillAt = -Double.infinity
     /// What is shown.
@@ -105,10 +107,10 @@ nonisolated struct OwnRide: Sendable {
         static let clear = 4.0, onFoot = (seconds: 75.0, metres: 70.0)
         /// How far from the middle of the platform a train halts, and how far from its mark any other (m), more or less, and how much further off it is to be known at each stop.
         static let haltsOff = (rail: 25.0, other: 10.0), walksOff = 6.0
-        /// Further from its stop than all that explains it is held before it, at the lights say, unless it stands there for longer than so (s): a train waits longer at a signal than a tram at the lights.
-        static let heldS = (rail: 150.0, other: 60.0)
-        /// A train is surely at its stop within so many metres of where it halts, and once the place in it is known as well as this (m). Any other may be held at a signal before it, and is given so much longer (s).
-        static let surely = (metres: 35.0, seat: 30.0, waitsS: 90.0)
+        /// Further from its stop than all that explains it is held before it, at the lights say, unless it stands there for longer than so (s). (A train before its time is held all the same, `isHeld`.)
+        static let heldS = 60.0
+        /// A train is surely at its stop within so many metres of where it halts, and once the place in it is known as well as this (m). Any other may be held at a signal before it.
+        static let surely = (metres: 35.0, seat: 30.0)
         /// Unsure, but so long at a stand (s) and no more than so long before it was expected there: rather there than not. `far`: also where it stands further off than halts and seats explain.
         static let likely = (standsS: 8.0, earlyS: 5.0, farS: 30.0)
         /// From a signal it takes at least so long to the stop (s).
@@ -291,8 +293,8 @@ nonisolated struct OwnRide: Sendable {
         strange = nil
         coast = nil
         stand(t, fix, pace, stands, before?.s)
-        // (held before a stop, maybe: how late it is there nobody knows before it has come)
-        if stop != nil, isUnsure {
+        // (held before a stop: how late it is there nobody knows before it has come)
+        if stop != nil, isHeld(t) {
             if (fix.speed ?? 0) < 0.7 { left?.held += min(30, max(0, t - lateAt)) }
             lateAt = t
             return
@@ -374,7 +376,11 @@ nonisolated struct OwnRide: Sendable {
             says = turn > 55 ? fix.speed == nil ? 1 : 6 : says > 0 ? says * 0.2 : -6
         } else if v > 3 { says = says > 0 ? says * 0.5 : -6 } else if v > 0.5,
                                                                       v <
-                                                                      2.3 { says += needsProof && beside == 0 ? 1 : 3 }
+                                                                      2.3
+        {
+            says += needsProof && !isFromStop && beside == 0 ?
+                2 : 3
+        }
         // (one alone may be a cell tower's, and so is one without a speed from a phone that gives speeds)
         let wasOdd = isOdd, isTower = hasSpeeds && fix.speed == nil
         if fix.speed != nil { hasSpeeds = true }
@@ -402,7 +408,7 @@ nonisolated struct OwnRide: Sendable {
         guard let a = foot else { foot = (t, fix.coordinate); return }
         let gone = LiveGeo.distM(a.at, fix.coordinate)
         // (but in a jam, past works or into a harbour: there it is no proof before their stop)
-        let isProven = !needsProof || beside > Self.wide(way.mode) / 2 + fix.accuracy / 2
+        let isProven = !needsProof || isFromStop || beside > Self.wide(way.mode) / 2 + fix.accuracy / 2
         if isProven, t - a.since > Tuning.onFoot.seconds,
            gone > Tuning.onFoot.metres + fix.accuracy { out = .onFoot }
         // (it stands, or they do)
@@ -468,7 +474,7 @@ nonisolated struct OwnRide: Sendable {
             if u > 3 {
                 if fix.speed != nil, halt != nil { hasGoneOn = true }
                 // (one that was held before the stop is under way again at once)
-                if let h = halt, hasGoneOn && !isSure || abs(f.s - seat - h.stop) > 40 { isAtHalt = false }
+                if let h = halt, hasGoneOn && isHeld(t) || abs(f.s - seat - h.stop) > 40 { isAtHalt = false }
                 halt = halt.flatMap { abs($0.stop - f.s) > length + 200 ? nil : $0 }
             }
             return
@@ -496,12 +502,16 @@ nonisolated struct OwnRide: Sendable {
             (seat, seatVariance, halt!.since) = (halt!.seat, halt!.variance, stoodSince!)
             isAtHalt = true
             // (and it has come there only now, if it was held before it)
-            if !isSure, hasGoneOn { (halt!.from, arrivedAt, overdue) = (stoodSince!, nil, nil) }
+            if hasGoneOn, !isSure, expected.map { halt!.from < $0 - Tuning.likely.earlyS } ?? true { (
+                halt!.from,
+                arrivedAt,
+                overdue
+            ) = (stoodSince!, nil, nil) }
             hasGoneOn = false
             if !isSure, isNear() { arrivedAt = arrivedAt ?? stoodSince }
         } else {
             // (so long nothing holds it before a stop, most of the time: that lies elsewhere than the map has it)
-            if t - stoodSince! > (way.mode == .rail ? Tuning.heldS.rail : Tuning.heldS.other) {
+            if t - stoodSince! > Tuning.heldS {
                 arrivedAt = arrivedAt ?? t
             }
             return
@@ -525,7 +535,8 @@ nonisolated struct OwnRide: Sendable {
     }
 
     /// Moves what is shown on to `now`.
-    mutating func show(at now: Double) -> Now {
+    /// - Parameter onTrial: that they are in it is not clear yet: the dot does not go back to it
+    mutating func show(at now: Double, onTrial: Bool = false) -> Now {
         let isFirst = at == nil, since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
         // (nobody has seen it for a while: it is where it is)
         if since > 2.5 { place = nil }
@@ -541,7 +552,7 @@ nonisolated struct OwnRide: Sendable {
         }
         let b = way.bounds(ofRun: run)
         to.s = min(coast == nil ? b.upperBound : way.end, max(b.lowerBound, to.s))
-        if entry != nil { return enter(to, now) }
+        if entry != nil { return enter(to, now, onTrial: onTrial) }
         // (the place in the train is put right while it goes, a little of the way at a time: nobody sees that)
         let much = seat - seatDrawn, step = 0.04 * speed * dt
         guard let was = place else {
@@ -580,7 +591,7 @@ nonisolated struct OwnRide: Sendable {
     }
 
     /// The first second of it: the vehicle goes to where they are, and never the dot to where the vehicle was drawn.
-    private mutating func enter(_ to: (s: Double, v: Double), _ now: Double) -> Now {
+    private mutating func enter(_ to: (s: Double, v: Double), _ now: Double, onTrial: Bool) -> Now {
         // (what `show` has added for a seat that is not drawn yet)
         let s = to.s - (seat - seatDrawn), isFirst = entry!.since == nil
         seatDrawn = seat
@@ -595,7 +606,7 @@ nonisolated struct OwnRide: Sendable {
         let on = s + (e.body ?? 0) * left, dot = s + seat + e.dot * left
         // (it waits there for the vehicle to come up, as a rough fix may have had it too far on: but not for long, or it would hang ahead of one that halts)
         let since = now - e.since! - Entry.takesS - Entry.waitsS, gap = e.last - dot
-        if entry!.returns == nil, since > 0, gap > Entry.hangs { entry!.returns = now }
+        if entry!.returns == nil, !onTrial, since > 0, gap > Entry.hangs { entry!.returns = now }
         var last = max(e.last, dot)
         if let r = entry!.returns { last = dot + max(0, gap) * max(0, 1 - (now - r) / Entry.backS) }
         else { entry!.last = last }
@@ -705,14 +716,20 @@ nonisolated struct OwnRide: Sendable {
     var isSurelyAt: (seq: Int, since: Double)? { isSure || way.mode != .rail ? isAt : nil }
     /// It stands at a stop or is held before it: nobody can tell.
     var isUnsure: Bool { waits != nil && isSurelyAt == nil }
+    /// When it is expected at the stop where it stands or is held. (One that runs early and stands before the platform waits there: that it was early so far does not count.)
+    var expected: Double? {
+        waits.flatMap { w in way.pieces.first { $0.seq == w.seq } }
+            .flatMap { $0.isTimed ? $0.hop.arr + max(0, lateNext ?? late ?? 0) : nil }
+    }
+    /// It is unsure, and too early to be there: rather held before it than there.
+    func isHeld(_ now: Double) -> Bool {
+        isUnsure && way.mode == .rail && (isAt == nil || expected.map { now < $0 - Tuning.likely.earlyS } ?? true)
+    }
     /// The stop it stands at, surely, or as far as can be told by now: it has stood for some seconds, and was expected there by this time. (A notice a little early is better than none.)
     func standsLikely(at now: Double) -> Int? {
         if let s = isSurelyAt { return s.seq }
-        guard let w = waits, stop?.seq == w.seq, let p = way.pieces.first(where: { $0.seq == w.seq }), p.isTimed,
-              case let expected = p.hop.arr + (lateNext ?? late ?? 0) else { return nil }
-        if let a = isAt {
-            return now - a.since >= Tuning.likely.standsS && now >= expected - Tuning.likely.earlyS ? w.seq : nil
-        }
+        guard let w = waits, stop?.seq == w.seq, let expected else { return nil }
+        if let a = isAt { return now - a.since >= Tuning.likely.standsS && !isHeld(now) ? w.seq : nil }
         return way.mode == .rail && now - w.since >= Tuning.likely.farS && now >= expected + Tuning.likely.farS ? w
             .seq : nil
     }
@@ -738,16 +755,15 @@ nonisolated struct OwnRide: Sendable {
     }
 
     /// Whether it should have gone long ago from the stop where they still are, for so long (s). It leaves none before its time, nor before it has stood there for a while.
-    /// - Parameter unsure: so long where it may be held before it: that it is held for long says nothing of them
-    mutating func isOver(_ t: Double, by most: Double, unsure: Double) -> Bool {
+    /// - Parameter isExit: they want to get off there: while it is held before it that says nothing of them
+    mutating func isOver(_ t: Double, by most: Double, isExit: Bool) -> Bool {
         guard let w = waits,
               let k = way.pieces.firstIndex(where: { $0.seq == w.seq }) else { overdue = nil; return false }
         let isLast = k + 1 >= way.pieces.count || !way.pieces[k + 1].isTimed, goes = isLast ? w.since : max(
             w.since + 30,
             way.pieces[k + 1].hop.dep
-        ), isHeld = isUnsure && way.mode == .rail,
-              wait = isHeld ? max(unsure, most + Tuning.surely.waitsS) : isLast ? 60 : most
-        guard t > goes + (isHeld ? Tuning.surely.waitsS : 0) else { overdue = nil; return false }
+        ), wait = isLast ? 60 : most
+        guard t > goes, !(isExit && isHeld(t)) else { overdue = nil; return false }
         overdue = overdue ?? t
         // (seen there for a while after that)
         return t - goes > wait && t - overdue! > min(30, wait / 2)
@@ -762,13 +778,13 @@ nonisolated struct OwnRide: Sendable {
         var on = l, out: [Times] = []
         let at = stop.flatMap { s in way.pieces.firstIndex { $0.seq == s.seq } } ?? way.index(at: m)
         // (it may be held at a signal: it has not come to that stop, and nothing is said of when it did)
-        let isHeld = stop != nil && isUnsure && coast?.arrived == nil
+        let isHeld = stop != nil && isHeld(now) && coast?.arrived == nil
         for k in at ..< way.pieces.count {
             let p = way.pieces[k],
                 next = way.pieces.indices.contains(k + 1) && way.pieces[k + 1].isTimed ? way.pieces[k + 1].hop.dep : nil
             if out.isEmpty, !isHeld, m >= p.end - 3 || stop?.seq == p.seq {
                 // (it stands there)
-                let there = (isUnsure ? coast?.arrived : stop?.since) ?? p.hop.arr
+                let there = coast?.arrived ?? stop?.since ?? p.hop.arr
                 let dep = next.map { max($0, now) }
                 out.append(Times(seq: p.seq, arr: min(there, dep ?? there), dep: dep))
                 on = dep.map { $0 - next! } ?? on

@@ -209,6 +209,19 @@ import XCTest
         XCTAssertEqual(shown(m), "live")
     }
 
+    /// The timetable has been loaded: the stops fill by themselves, and none says until then that it has no departures.
+    func testWhenTheEngineOpensTheStopsAreAskedAgain() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        for _ in 0 ..< 2 { await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertEqual(shown(m), "unavailable")
+        await boards.fail(false)
+        m.engineOpened()
+        XCTAssertEqual(shown(m), "loading")
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "live", "at once, however short ago the last try was")
+    }
+
     /// One of two boards is lost: it alone is asked for again after 2 s and 6 s, and only the second time it is said.
     func testALostBoardIsAskedForAgainByItself() async {
         nonisolated final class Asked: @unchecked Sendable { var ids: [String] = []; var isDown = true }

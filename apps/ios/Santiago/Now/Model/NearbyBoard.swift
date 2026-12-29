@@ -50,6 +50,21 @@ nonisolated struct NearbyBoard: Sendable {
             }
     }
 
+    /// What stands at a stop whose board is `unavailable`.
+    enum Gap: Equatable {
+        /// It is on its way.
+        case coming
+        /// Nothing: the page says above what is missing for all of them, and asking again here is of no use.
+        case saidAbove
+        case noConnection, tryAgain
+    }
+    /// Only the engine on this device is asked for these boards: `stand` says whether it can answer.
+    static func gap(_ stand: EngineStand, isOnline: Bool) -> Gap {
+        if !isOnline { return .noConnection }
+        if stand.isComing { return .coming }
+        return stand == .ready || stand == .away ? .tryAgain : .saidAbove
+    }
+
     /// - Parameters:
     ///   - failed: it is said that the last tries to read it had no answer (`NowRetry`)
     ///   - every: how often it is asked for, in seconds

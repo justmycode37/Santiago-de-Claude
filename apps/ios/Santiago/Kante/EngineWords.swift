@@ -13,7 +13,7 @@ nonisolated extension EngineStand {
         case .offline: String(localized: "The timetable could not be loaded: the server does not answer.")
         case .heldBack:
             String(
-                localized: "Low Data Mode is on. To plan from your location or to a saved place, the app needs to load the timetable once."
+                localized: "Low Data Mode is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once."
             )
         case .noStorage:
             String(
@@ -32,8 +32,20 @@ nonisolated extension EngineStand {
         case .waysFailed: String(localized: "The ways without stairs could not be loaded.")
         case .nothingThere, .unfit:
             String(
-                localized: "Trips from your location or to a saved place cannot be planned on this iPhone right now."
+                localized: "Departures near you and trips from your location or to a saved place are not available on this iPhone right now."
             )
+        }
+    }
+
+    /// What does without it on Now, where `text` does not say that itself; nil also where it comes by itself.
+    var lacks: String? {
+        switch self {
+        case .offline, .noStorage, .closed, .leftAlone, .outdated:
+            String(
+                localized: "Without the timetable, the app cannot show departures near you or plan from your location."
+            )
+        case .ready, .away, .opening, .loading, .heldBack, .nothingThere, .unfit, .waysComing, .waysHeldBack,
+             .waysFailed: nil
         }
     }
 

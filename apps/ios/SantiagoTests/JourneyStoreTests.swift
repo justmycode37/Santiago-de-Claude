@@ -16,6 +16,8 @@ final class JourneyStoreTests: XCTestCase {
         private var _publicBatches: [Int] = []
         var publicBatches: [Int] { lock.withLock { _publicBatches } }
         var publicRefreshes: Int { publicBatches.count }
+        /// Why the engine on the phone cannot answer; nil: it can.
+        var phoneFailure: KanteError?
         private var _reversed = 0
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         /// How many places of links were asked for.
@@ -64,6 +66,11 @@ final class JourneyStoreTests: XCTestCase {
             engine.publicRefresh = { journeys in
                 self.lock.withLock { self._publicBatches.append(journeys.count) }
                 return try await refresh(journeys)
+            }
+            let onPhone = engine.cachedRefresh
+            engine.cachedRefresh = { journeys in
+                if let failure = self.phoneFailure { throw failure }
+                return try await onPhone(journeys)
             }
             return engine
         }
@@ -376,15 +383,40 @@ final class JourneyStoreTests: XCTestCase {
         store.showOnboard(.init(journey: Journey(j), via: nil))
         app.path = [.events]
         engine.trip = cancelled
+        // (its engine is not open yet)
+        engine.phoneFailure = KanteError(reason: .notYet)
         await ask(for: leave)
-        XCTAssertEqual(engine.publicBatches, [1])
+        XCTAssertEqual(engine.publicBatches, [1], "without the private one on the same train")
         XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
 
+        // a private one waits for the phone
         store.forgetAwaited()
         let restored = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave))
         await ask(for: restored)
+        XCTAssertEqual(engine.trips, ["trip-same"])
+        XCTAssertEqual(engine.publicBatches, [1])
+        engine.phoneFailure = nil
+        store.forgetAwaited()
+        await ask(for: restored)
         XCTAssertEqual(engine.trips, ["trip-same", "trip-same"])
         XCTAssertEqual(engine.publicBatches, [1])
+    }
+
+    /// Nobody looks at it: the phone works it out by itself while it can.
+    func testAPublicLeaveReminderIsWorkedOutOnThePhoneFirst() async throws {
+        answer(Fx.direct("same", dep: 10))
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        let t = try XCTUnwrap(store.timeline)
+        var rules = TripReminders()
+        _ = rules.toggleLeave(t, journey: store.keepable(t), now: engine.now.timeIntervalSince1970)
+        let leave = try XCTUnwrap(rules.leave)
+        app.path = [.events]
+        engine.trip = cancelled
+        await ask(for: leave)
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+        XCTAssertEqual(engine.publicBatches, [])
     }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.

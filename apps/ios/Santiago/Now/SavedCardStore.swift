@@ -13,6 +13,8 @@ final class SavedCardStore {
         var retry = NowRetry()
         @ObservationIgnored var tried: Double?
         @ObservationIgnored var turn = 0
+        /// It had no answer without the engine, and has not been asked for since that opened.
+        @ObservationIgnored var isOwed = false
 
         init(_ saved: SavedJourney) {
             self.saved = saved
@@ -100,7 +102,7 @@ final class SavedCardStore {
 
     /// What had no answer without the engine on this device is asked for with the next `refresh`.
     func engineOpened() {
-        for r in records.values where r.retry.isFailing { (r.retry, r.tried) = (NowRetry(), nil) }
+        for r in records.values where r.retry.isFailing { (r.retry, r.tried, r.isOwed) = (NowRetry(), nil, true) }
     }
 
     func refresh(all: Bool = false) async {
@@ -112,17 +114,19 @@ final class SavedCardStore {
         let current = turn
         let saved = list(at)
         records = records.filter { saved.contains($0.value.saved) }
+        var wasOwed: Set<String> = []
         await withTaskGroup(of: NowAnswer<Update>.self) { group in
             for c in placed(now: t).all where c.says.stage != .there {
                 let s = c.saved, r = record(s)
                 guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
-                      all || r.retry.isDue(secs()) || c.says.isDue(
+                      all || r.isOwed || r.retry.isDue(secs()) || c.says.isDue(
                           asked: Self.renewed(s, timeline) ? nil : s.checked,
                           tried: r.tried,
                           now: t
                       )
                 else { continue }
-                (r.tried, r.turn) = (t, current)
+                if r.isOwed { wasOwed.insert(s.id) }
+                (r.tried, r.turn, r.isOwed) = (t, current, false)
                 group.addTask { [engine] in
                     do {
                         let updated = try await Self.update(timeline, s, engine, options, at)
@@ -133,7 +137,7 @@ final class SavedCardStore {
             for await a in group {
                 guard let r = records[a.id], r.turn == current else { continue }
                 guard list(now()).contains(r.saved) else { records[a.id] = nil; continue }
-                if Task.isCancelled { r.tried = nil; continue }
+                if Task.isCancelled { (r.tried, r.isOwed) = (nil, wasOwed.contains(a.id)); continue }
                 switch a.result {
                 case .success(let update):
                     r.retry = NowRetry()

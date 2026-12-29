@@ -39,7 +39,7 @@ struct EngineNote: View {
     }
 }
 
-/// The same above the cards of the Now page, once for all of them.
+/// The same above the cards of the Now page, once for all of them and for the departures from here.
 struct EngineLine: View {
     @Environment(AppModel.self) private var app
 
@@ -47,7 +47,11 @@ struct EngineLine: View {
         let stand = app.engine.stand
         if let text = stand.text, stand != .opening {
             VStack(alignment: .leading, spacing: 8) {
-                QuietLine(text: Text(verbatim: text).monospacedDigit(), symbol: stand.symbol)
+                QuietLine(
+                    text: Text(verbatim: [text, stand.lacks].compactMap(\.self).joined(separator: " "))
+                        .monospacedDigit(),
+                    symbol: stand.symbol
+                )
                 if let button = stand
                     .button { Button { app.engine.act() } label: { Text(verbatim: button) }.buttonStyle(.chip()) }
             }

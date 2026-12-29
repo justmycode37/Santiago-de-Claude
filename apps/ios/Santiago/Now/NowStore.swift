@@ -222,6 +222,8 @@ final class NowStore {
             where !waiting.contains(cards[i].id) && (cards[i].retry.isFailing || cards[i].asked == nil)
         {
             (cards[i].retry, tried[cards[i].id]) = (NowRetry(), nil)
+            // (also with an answer of just before, which is no reason to wait)
+            owed.insert(cards[i].id)
         }
         journeys.engineOpened()
         async let saved: Void = isOnline ? journeys.refresh() : ()
@@ -229,6 +231,8 @@ final class NowStore {
         await saved
     }
     @ObservationIgnored private var opened = 0
+    /// The cards that had no answer without the engine, until they are asked for again.
+    @ObservationIgnored private var owed: Set<String> = []
     /// The cards that are being asked for, with their turn.
     @ObservationIgnored private var underWay: [String: Int] = [:]
 
@@ -244,7 +248,7 @@ final class NowStore {
         let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
         let due = cards.filter { c in
             if others.contains(c.id) { return false }
-            if all || isOther || c.retry.isDue(secs()) { return true }
+            if all || isOther || owed.contains(c.id) || c.retry.isDue(secs()) { return true }
             return NowOption.isDue(
                 c.options,
                 asked: c.asked,
@@ -257,6 +261,8 @@ final class NowStore {
         // (what is asked for before the history is cleared is not kept, whenever its answer comes: `update` may have taken note of that by then)
         let turn = self.turn, deletions = deletions
         var open = Set(due.map(\.id))
+        let wasOwed = owed.intersection(open)
+        owed.subtract(open)
         for id in open { underWay[id] = turn }
         defer { for c in due where underWay[c.id] == turn { underWay[c.id] = nil } }
         let avoids = options.stairs != .ok
@@ -305,9 +311,11 @@ final class NowStore {
                 }
             }
         }
-        for id in open
-            where turns[id] ==
-            turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
+        // (cancelled, the page was left: asked for at once when it is back)
+        for id in open where turns[id] == turn {
+            tried[id] = nil
+            if wasOwed.contains(id) { owed.insert(id) }
+        }
         if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
         if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { write(t) }
     }

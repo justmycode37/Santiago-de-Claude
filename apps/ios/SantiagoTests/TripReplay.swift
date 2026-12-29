@@ -129,10 +129,17 @@ struct TripReplay {
             update(t)
         case .near(let all): tracker.know(all, at: t)
         case .steps(let n, let up, let isRaw):
-            guard isRaw else { ReplayApp.step(&tracker, n, up: up, at: t); return }
-            guard ReplayApp.wantsSteps(tracker, at: t) else { steps = nil; return }
-            if steps == nil { steps = n }
-            ReplayApp.step(&tracker, n - steps!, up: up, at: t)
+            let wasIn = tracker.ride != nil
+            if isRaw {
+                guard ReplayApp.wantsSteps(tracker, at: t) else { steps = nil; return }
+                if steps == nil { steps = n }
+            }
+            ReplayApp.step(&tracker, isRaw ? n - steps! : n, up: up, at: t)
+            // (`OwnVehicle.walkedOff`)
+            guard wasIn, tracker.ride == nil, m != nil, !isOver else { return }
+            m!.now = t
+            ReplayApp.rides(&m!.f, tracker, now: t)
+            update(t)
         case .live(let trip): known["\(trip.tripID)|\(trip.serviceDate)"] = trip
         case .walks:
             // (the station's model said so from the phone's motion, which is not in a recording: only where the trip has them on foot now as well)
