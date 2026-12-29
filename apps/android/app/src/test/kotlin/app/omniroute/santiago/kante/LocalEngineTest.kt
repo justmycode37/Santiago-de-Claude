@@ -282,7 +282,7 @@ class LocalEngineTest {
         assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
         // Only the footpaths without stairs are missing.
         for ((answer, said) in
-            listOf(Answer.PathsLater to "still loading", Answer.PathsHeld to "could not be loaded")) {
+            listOf(Answer.PathsLater to "are still loading", Answer.PathsHeld to "could not be loaded")) {
             w.replies = mapOf("CachedPlan" to answer)
             val e = refusal { client.cachedPlan(direct) }
             assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))

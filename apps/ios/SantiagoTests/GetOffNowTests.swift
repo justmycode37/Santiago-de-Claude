@@ -12,12 +12,12 @@ final class GetOffNowTests: XCTestCase {
     private let t0 = Town.noon
 
     /// The tram 3 at minute 10, by a stop between, there at 20.
-    private func trip() -> Traveller {
+    private func trip(isLive: Bool = false) -> Traveller {
         var m = Traveller([T.ride(
             "3",
-            T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600),
-            T.stop(3, "c", "Wabern", T.at(4000, 0), at: t0 + 1200),
-            via: [T.stop(2, "b", "Zytglogge", T.at(2000, 0), at: t0 + 900)]
+            T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600, live: isLive),
+            T.stop(3, "c", "Wabern", T.at(4000, 0), at: t0 + 1200, live: isLive),
+            via: [T.stop(2, "b", "Zytglogge", T.at(2000, 0), at: t0 + 900, live: isLive)]
         )], to: "Wabern")
         m.now = t0
         return m
@@ -196,7 +196,7 @@ final class GetOffNowTests: XCTestCase {
 
     /// A forecast that is wrong: by it the tram is well on its way, and they stand at the stop. Two minutes of that take no notice back.
     func testAForecastAloneTakesNothingBack() {
-        var m = trip(), r = TripReminders()
+        var m = trip(isLive: true), r = TripReminders()
         m.f.isWatched = true
         for k in 0 ... 30 { m.fix(0, 0, t0 + 400 + 10 * Double(k), speed: 0) }
         _ = look(&r, m)
@@ -206,6 +206,68 @@ final class GetOffNowTests: XCTestCase {
         XCTAssertNil(m.f.track?.missed)
         XCTAssertFalse(m.f.hasLeftWithout(0))
         XCTAssertFalse(look(&r, m).contains { $0.hasPrefix("-") })
+    }
+
+    /// By the forecast alone the tram has left without them, and they are still on the way to where it is boarded: the notices stay booked, but none tells them to get off a tram they are not in. They get into it after all, and are told at their stop.
+    func testNobodyIsToldToGetOffWhatTheyWaitFor() {
+        var m = Traveller([T.walk(.access, [T.at(0, -300), T.at(0, 0)], dep: t0 + 300, seconds: 240), T.ride(
+            "3",
+            T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600, live: true),
+            T.stop(3, "c", "Wabern", T.at(4000, 0), at: t0 + 940, live: true),
+            via: [T.stop(2, "b", "Zytglogge", T.at(2000, 0), at: t0 + 770, live: true)]
+        )], to: "Wabern"), r = TripReminders()
+        m.now = t0 + 400
+        m.f.isWatched = true
+        var isMissed = false
+        while m.now < t0 + 1060 {
+            m.fix(0, -150, m.now + 5, speed: 0)
+            if Int(m.now - t0) % 60 == 0 { m.live() }
+            _ = look(&r, m)
+            guard m.f.track?.missed == 1 else { continue }
+            isMissed = true
+            XCTAssertFalse(m.f.hasLeftWithout(1))
+            XCTAssertNil(r.offs.rides.values.first?.came, "\(m.now - t0)")
+            XCTAssertGreaterThan(r.offs.rides.values.first?.fire ?? 0, m.now + 10)
+            XCTAssertEqual(r.offs.rides.values.first?.isOff, false)
+        }
+        XCTAssertTrue(isMissed)
+        for k in 1 ... 15 { m.fix(0, 10 * Double(k) - 150, m.now + 5, speed: 1.4) }
+        _ = ride(&m, &r, from: 0, to: 3990, 12)
+        XCTAssertNil(m.f.track?.missed)
+        // (by the second it is booked for or at once: as it comes in)
+        XCTAssertEqual(r.offs.rides.values.first?.came ?? 0, m.now, accuracy: 15)
+    }
+
+    /// Measured leaving without them, and then no more news: it is gone for as long as they stand there. Put off after that, or with them in it, it is not.
+    func testASureMissOutlivesItsNews() {
+        func missed() -> Traveller {
+            var m = trip()
+            for k in 0 ... 30 { m.fix(0, 0, t0 + 400 + 10 * Double(k), speed: 0) }
+            m.now = t0 + 700
+            m.live(state: .observed, observed: 1)
+            m.fix(0, 0, t0 + 705, speed: 0)
+            XCTAssertTrue(m.f.hasLeftWithout(0))
+            return m
+        }
+        var m = missed(), r = TripReminders()
+        _ = look(&r, m)
+        while m.now < t0 + 1060 {
+            m.fix(0, 0, m.now + 5, speed: 0)
+            XCTAssertTrue(m.f.hasLeftWithout(0), "\(m.now - t0)")
+            XCTAssertEqual(look(&r, m), [], "\(m.now - t0)")
+        }
+        // (they were in it all the same)
+        m = missed()
+        _ = ride(&m, &r, from: 0, to: 1000, 10)
+        XCTAssertFalse(m.f.hasLeftWithout(0))
+        // (and it comes back: it leaves six minutes later)
+        m = missed()
+        for _ in 0 ..< 25 { m.fix(0, 0, m.now + 5, speed: 0) }
+        m.live {
+            for k in $0.calls.indices { $0.calls[k].arr += 360; $0.calls[k].dep += 360 }
+        }
+        m.fix(0, 0, m.now + 5, speed: 0)
+        XCTAssertFalse(m.f.hasLeftWithout(0))
     }
 
     /// In the tram as the news comes that it leaves out the stop where they got on: both notices stay.
@@ -256,10 +318,42 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0
         _ = look(&r, m)
         m.now = t0 + 950
-        _ = ride(&m, &r, from: 7000, to: 11910, 20)
+        _ = ride(&m, &r, from: 7000, to: 11600, 20)
+        // (slowly up to there, or it is told as it comes in)
+        _ = ride(&m, &r, from: 11600, to: 11910, 6)
         m.now = max(m.now, t0 + 1200)
-        for _ in 0 ..< 15 { m.fix(11910, 0, m.now + 1, speed: 0); _ = look(&r, m) }
+        // (the booked one comes by its time as well: what counts is that by its place it is there, and from when on)
+        for k in 0 ..< 15 {
+            m.fix(11910, 0, m.now + 1, speed: 0)
+            _ = look(&r, m)
+            XCTAssertEqual(isThere(m), k >= 8, "\(k) s")
+            XCTAssertEqual(r.offs.rides.values.first?.isRight == true, k >= 8, "\(k) s")
+        }
         XCTAssertNotNil(r.offs.rides.values.first?.came)
+    }
+    private func isThere(_ m: Traveller) -> Bool? {
+        m.f.getOffs(wanted: true, now: m.now).last?.isThere
+    }
+
+    /// Two fixes at a stand are none that lasted: the first may be from the stop before, and between them it has gone on.
+    func testOnlyFixesInARowSayThatItStands() {
+        for gap in [100.0, 20] {
+            var m = Traveller([T.ride(
+                "1",
+                T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600),
+                T.stop(2, "b", "Thun", T.at(12000, 0), at: t0 + 1200),
+                category: "S",
+                mode: .rail
+            )], to: "Thun"), r = TripReminders()
+            m.now = t0 + 950
+            _ = ride(&m, &r, from: 7000, to: 9000, 20)
+            // (100 s: at rest 2 km further back; 20 s: at the same place, and nothing between)
+            m.fix(gap == 100 ? 9900 : 11910, 0, t0 + 1201, speed: 0)
+            m.fix(11910, 0, t0 + 1201 + gap, speed: 0)
+            XCTAssertEqual(isThere(m), false, "\(gap)")
+            for _ in 0 ..< 9 { m.fix(11910, 0, m.now + 1, speed: 0) }
+            XCTAssertEqual(isThere(m), true, "\(gap)")
+        }
     }
 
     /// No fix for minutes, and the steps say that they are off the last ride: they have arrived, and the notice has come.
