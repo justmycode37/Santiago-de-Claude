@@ -342,9 +342,14 @@ impl Engine {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
-            let answer = answer(&self.app, method, request)?;
+            let cached = session::cached_method(method);
+            let answer = answer(&self.app, cached.unwrap_or(method), request)?;
             note("answered");
             let mut wants = self.ground.take();
+            // An occupancy file identifies a travel date. Omit the optional forecast for this question only.
+            if cached.is_some() {
+                wants.retain(|name| !name.starts_with("occupancy/"));
+            }
             if wants.is_empty() {
                 break answer;
             }
@@ -622,9 +627,13 @@ mod web {
         match d {
             Do::Wait(till) => Task { ms: till.map(|t| t as f64), ..of("wait") },
             Do::More => of("more"),
-            Do::Get { id, path, etag, pause } => {
-                Task { id: id as f64, text: path, etag, ms: Some(pause as f64), ..of("get") }
-            }
+            Do::Get { id, path, etag, pause, kept_only } => Task {
+                id: id as f64,
+                text: path,
+                etag,
+                ms: Some(pause as f64),
+                ..of(if kept_only { "kept" } else { "get" })
+            },
             Do::Drop(text) => Task { text, ..of("drop") },
             Do::Note(text) => Task { text, ..of("note") },
             Do::Room => of("room"),

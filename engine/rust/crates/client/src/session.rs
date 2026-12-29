@@ -37,7 +37,7 @@ const PREPARE: &str = "Prepare";
 const NEVER: i64 = i64::MIN / 2;
 
 // A fix, a saved place or the first search result can select a revealing piece of the map.
-fn cached_method(method: &str) -> Option<&str> {
+pub(super) fn cached_method(method: &str) -> Option<&str> {
     match method {
         "CachedPlan" => Some(TRIP),
         "CachedWalk" => Some("PlanWalk"),
@@ -113,6 +113,8 @@ pub enum Do {
         path: String,
         etag: String,
         pause: i64,
+        /// Read storage only. On a miss report status 0, never contact the server.
+        kept_only: bool,
     },
     /// A kept file that is no good is to go.
     Drop(String),
@@ -171,6 +173,7 @@ enum For {
     Live { had: bool },
     Base(String),
     File(String),
+    Kept(String),
 }
 struct Get {
     id: u64,
@@ -363,9 +366,9 @@ impl<S: Source> Session<S> {
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
         let cached = cached_method(method).is_some();
-        // A private request can wait for a timetable already opening. It never starts a download or wakes it.
+        // A private question can wake a kept timetable or wait for one already opening.
         if cached {
-            if self.state != State::Open && !(self.state == State::Closed && self.is_at_it()) {
+            if self.state == State::Closed && !self.is_at_it() {
                 return self.out.push_back(Do::Answer(id, Said::None));
             }
         } else if self.state == State::Closed && !(alone && self.is_at_it()) {
@@ -464,7 +467,8 @@ impl<S: Source> Session<S> {
                 }
                 _ => {}
             },
-            For::File(path) => {
+            For::Kept(_) if self.current_method().and_then(cached_method).is_none() => return,
+            For::File(path) | For::Kept(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
                     self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
@@ -617,8 +621,9 @@ impl<S: Source> Session<S> {
 
     fn get(&mut self, what: For, path: String, etag: String, pause: i64, within: i64) {
         self.ids += 1;
+        let kept_only = matches!(what, For::Kept(_));
         self.gets.push(Get { id: self.ids, what, till: self.now + within });
-        self.out.push_back(Do::Get { id: self.ids, path, etag, pause });
+        self.out.push_back(Do::Get { id: self.ids, path, etag, pause, kept_only });
     }
     fn is_checking(&self) -> bool {
         self.gets.iter().any(|g| g.what == For::Release)
@@ -721,9 +726,11 @@ impl<S: Source> Session<S> {
                     self.not_open("the timetable is no good");
                     return true;
                 }
-                _ if self.state == State::Asleep && self.current_method() == Some(PREPARE) => {
+                _ if self.state == State::Asleep && self.current_method().and_then(cached_method).is_some() => {
                     // The kept timetable is gone. Stay asleep until an actual question needs it.
-                    self.line.pop_front();
+                    if let Some(q) = self.line.pop_front().filter(|q| !q.ahead) {
+                        self.out.push_back(Do::Answer(q.id, Said::None));
+                    }
                     return true;
                 }
                 _ => self.source.forget(&release),
@@ -844,7 +851,7 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                if cached_method(&self.line[n].method).is_none() {
+                if self.line[n].method != PREPARE {
                     self.want_live();
                 }
                 let q = &self.line[n];
@@ -881,10 +888,12 @@ impl<S: Source> Session<S> {
     /// Asks for the files that the question still waits for. False: they are all here.
     fn fetch(&mut self) -> bool {
         let Some(q) = &self.work else { return false };
+        let private = cached_method(&q.method).is_some();
         let missing: Vec<_> = q.files.iter().filter(|f| f.1.is_none()).map(|f| self.path(&f.0)).collect();
         // (what is still on its way for others does not count)
         for path in missing.iter().take(FILES_AT_ONCE) {
-            let what = For::File(path.clone());
+            let what =
+                if private && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
             if self.gets.iter().any(|g| g.what == what) {
                 continue;
             }
@@ -912,11 +921,17 @@ impl<S: Source> Session<S> {
         }
         let live = self.live.there;
         let cached = cached_method(&q.method);
-        let said = match core.ask(cached.unwrap_or(&q.method), &q.request) {
+        let said = match core.ask(&q.method, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
-            Ok(Answer::Wants(_)) if cached.is_some() => Said::None,
-            Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => Said::Servers,
+            Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
+            Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => {
+                if cached.is_some() {
+                    Said::None
+                } else {
+                    Said::Servers
+                }
+            }
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;
                 // (of what changes with the day there is nothing without live data)

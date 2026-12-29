@@ -186,7 +186,9 @@ fn task(d: Do) -> Task {
         Do::Wait(till) => (What::Wait, 0, 0, till.unwrap_or(-1), Vec::new()),
         // (`Quiet`: it sleeps here)
         Do::More | Do::Quiet => (What::More, 0, 0, 0, Vec::new()),
-        Do::Get { id, path, etag, pause } => (What::Get, 0, id, pause, format!("{path}\n{etag}").into_bytes()),
+        Do::Get { id, path, etag, pause, kept_only } => {
+            (What::Get, i32::from(kept_only), id, pause, format!("{path}\n{etag}").into_bytes())
+        }
         Do::Drop(path) => (What::Drop, 0, 0, 0, path.into_bytes()),
         Do::Note(what) => (What::Note, 0, 0, 0, what.into_bytes()),
         Do::Room => (What::Room, 0, 0, 0, Vec::new()),

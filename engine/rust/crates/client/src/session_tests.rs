@@ -57,6 +57,7 @@ impl Core for Fake {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
         let mut w = self.w.borrow_mut();
+        let method = cached_method(method).unwrap_or(method);
         let missing: Vec<String> = w.wants.iter().map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
         Ok(if missing.is_empty() {
             if method == "Prepare" {
@@ -124,6 +125,7 @@ struct App {
     /// When what comes: a file by its number.
     coming: Vec<(i64, u64, u32, Vec<u8>)>,
     asked: Vec<String>,
+    disk: Vec<String>,
     said: BTreeMap<u64, (i64, Said)>,
     state: Vec<State>,
     /// It could not be opened, or was closed again.
@@ -165,6 +167,7 @@ impl App {
             ids: 0,
             coming: vec![],
             asked: vec![],
+            disk: vec![],
             said: BTreeMap::new(),
             state: vec![],
             failed: 0,
@@ -216,6 +219,10 @@ impl App {
                     return till;
                 }
                 Do::More => self.t += self.w.borrow().works,
+                Do::Get { id, path, kept_only: true, .. } => {
+                    let hit = self.disk.contains(&path);
+                    self.coming.push((self.t + 1, id, if hit { 200 } else { 0 }, vec![]));
+                }
                 Do::Get { id, path, etag, .. } => {
                     let w = self.w.borrow();
                     let (status, data) = match w.says.get(&path) {
@@ -363,7 +370,7 @@ const CACHED: [(&str, &str); 7] = [
 ];
 
 #[test]
-fn cached_questions_never_request_files_or_wake_the_engine() {
+fn private_questions_reopen_kept_files_and_fetch_only_common_live_data() {
     for (method, core) in CACHED {
         check_cached(method, core);
     }
@@ -375,7 +382,7 @@ fn check_cached(method: &str, core: &str) {
     assert!(closed.asked.is_empty());
     let mut a = App::open();
     a.asked.clear();
-    assert_eq!(a.answer(method, false).0, format!("{core} "));
+    assert_eq!(a.answer(method, false).0, format!("{core}  live"));
     a.w().wants = vec![kante_search::near::ELSEWHERE];
     assert_eq!(a.answer(method, true).0, "None");
     a.w().wants = vec!["ground/1"];
@@ -387,9 +394,20 @@ fn check_cached(method: &str, core: &str) {
     assert_eq!(a.w().given_up, 2);
     assert!(a.w().prepared.is_none());
     assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.asked, ["live/now"]);
+    a.asked.clear();
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    a.w().wants.push("live/profiles");
+    assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles live"));
+    assert_eq!(a.asked, ["live/now", "live/profiles"]);
+    assert_eq!(a.is(), State::Open);
+    a.run(SLEEP + CHECK);
+    a.w().kept.clear();
+    a.asked.clear();
     assert_eq!(a.answer(method, true).0, "None");
     assert!(a.asked.is_empty(), "{:?}", a.asked);
     assert_eq!(a.is(), State::Asleep);
+    a.w().wants.pop();
     assert_eq!(a.answer(core, false).0, format!("{core} ground/1 live"));
     a.asked.clear();
     assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
@@ -403,7 +421,7 @@ fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
         a.asked.clear();
         a.w().breaks = true;
         assert_eq!(a.answer(method, true).0, "None");
-        assert!(a.asked.is_empty(), "{:?}", a.asked);
+        assert_eq!(a.asked, ["live/now"]);
         assert_eq!(a.is(), State::Closed);
     }
 }

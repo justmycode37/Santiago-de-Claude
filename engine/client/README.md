@@ -43,6 +43,10 @@ The first usable answer wins. A refusal on one side still leaves the other side 
 and a live refresh always need live data. A timetable answer cannot replace them. Without a connection,
 the device needs the relevant map files already in storage.
 
+Personal questions use the local session. It can reopen the stored timetable and ask for the same live feed and
+profiles as everyone else. It reads geographic files only from storage. A missing file ends the question locally.
+It omits unloaded occupancy forecasts because those requests would identify the travel date.
+
 ## How it works
 
 Every app has the engine and what goes on round it from here (`client/src/session.rs`): when it opens, rests, sleeps and closes, whose question is next,
