@@ -7,6 +7,7 @@
 use crate::geo::{BBox, LatLon};
 use rustc_hash::FxHashSet;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, RwLock};
 
 /// A square of the map: its column, row and side in metres.
@@ -34,6 +35,8 @@ pub struct Ground {
     have: RwLock<FxHashSet<Cell>>,
     wants: Mutex<BTreeSet<String>>,
     used: Mutex<FxHashSet<Cell>>,
+    /// What is missing cannot be had: it is not noted, and an answer made with what there is holds.
+    pub is_all: AtomicBool,
 }
 
 impl Ground {
@@ -77,7 +80,9 @@ impl Ground {
         })
     }
     pub fn want(&self, file: String) {
-        self.wants.lock().unwrap().insert(file);
+        if !self.is_all.load(Relaxed) {
+            self.wants.lock().unwrap().insert(file);
+        }
     }
     /// Whether something was missing since `take`: an answer made now is not to be used.
     pub fn short(&self) -> bool {

@@ -64,6 +64,13 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 | it is of another line | The 14:05 from Olten is now line 7 |
 | the link or its places cannot be read | This shared journey could not be read. |
 
+### Without the map
+
+The timetable is on the device, the map of the ways on foot comes in pieces, as a question needs them. Where the server is away and a piece is missing, a search has no answer. A trip that
+is known by its rides has one: the engine leaves the whole map aside and puts together that trip alone (`Engine::ask_roughly`, `Plan::known`), without others to choose from. Its rides and
+the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
+is not told like this.
+
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 
 A saved journey's card asks `GetTrip` with a ride's name as `id` and no date: the answer says in `from_seq` and `to_seq` where one gets on and off.
