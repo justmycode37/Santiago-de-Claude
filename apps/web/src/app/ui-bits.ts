@@ -1,27 +1,11 @@
 // Lightweight UI primitives, icons, badges, and text helpers shared across shell & app (MapLibre-free).
-import { mk, type HChild } from '../dom.ts';
+import { h, kBtn, type HChild } from '../dom.ts';
 import { lineLabel, lineVars, modeOf, type LineLike, type LineMode } from './line-ui.ts';
+import type { JourneyDirection } from './journey-steps.ts';
 import { KICON, kIcon, type KIconName } from './kicon.ts';
 
-export { KICON, kIcon, type KIconName };
-type HLeaf = Exclude<HChild, HChild[]>;
-export function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string | null,
-  ...kids: HChild[]
-): HTMLElementTagNameMap[K] {
-  const e = mk(tag, cls);
-  for (const k of (kids as unknown[]).flat(Infinity) as HLeaf[])
-    if (k != null && k !== false && k !== '') e.append(typeof k === 'object' ? k : String(k));
-  return e;
-}
-export const kBtn = (cls: string, label: string | null, onClick: (e: MouseEvent) => void, ...kids: HChild[]) => {
-  const b = Object.assign(h('button', cls, ...kids), { type: 'button' });
-  if (label) b.setAttribute('aria-label', label);
-  b.addEventListener('click', onClick);
-  return b;
-};
-const attr = <T extends Element>(el: T, map: Record<string, string>) => (
+export { h, kBtn, KICON, kIcon, type KIconName };
+export const attr = <T extends Element>(el: T, map: Record<string, string>) => (
   Object.entries(map).forEach(([k, v]) => el.setAttribute(k, v)), el
 );
 
@@ -39,7 +23,7 @@ export const STEP_K = {
   'stairs-up': 'stairs-up',
   'stairs-down': 'stairs-down',
   arrive: 'flag',
-} as const;
+} as const satisfies Record<JourneyDirection['kind'], KIconName>;
 
 export const kSaid = (text: string) => h('span', 'sr-only', text);
 export const slashBreaks = (name: string): (Node | string)[] =>

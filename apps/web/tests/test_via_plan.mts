@@ -167,6 +167,7 @@ const REAL = new Set(
     'app/pill.ts',
     'app/tracking.ts',
     'app/journey-steps.ts',
+    'app/line-ui.ts',
     'app/live-line.ts',
     'app/journey-nav.ts',
     'app/trip-ends.ts',
