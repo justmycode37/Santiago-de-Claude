@@ -218,9 +218,9 @@ nonisolated extension OutsideJourney {
         (n.tone, n.symbol) = (.trouble, "exclamationmark.triangle")
         let r: Ride
         switch off {
-        case .ride(.cancelled, let i): r = rides[i]; n.title = OutsideWords.fill(w.isOff, r.label)
-        case .ride(.from, let i): r = rides[i]; n.title = OutsideWords.fill(w.skips, r.label, r.from)
-        case .ride(.to, let i): r = rides[i]; n.title = OutsideWords.fill(w.skips, r.label, r.to)
+        case .ride(.cancelled, let i): r = rides[i]; n.title = OutsideWords.fill(w.isOff, r.name(w))
+        case .ride(.from, let i): r = rides[i]; n.title = OutsideWords.fill(w.skips, r.name(w), r.from)
+        case .ride(.to, let i): r = rides[i]; n.title = OutsideWords.fill(w.skips, r.name(w), r.to)
         case .missed(let i): r = rides[i]; n.title = OutsideWords.fill(w.noTime, r.from)
         }
         n.badge = r.badge(w)
@@ -359,6 +359,10 @@ nonisolated extension OutsideJourney.Ride {
         guard let m = label.wholeMatch(of: #/([A-Za-z]+) ?(\d.*)?/#)
         else { return ShownLine(category: "", number: label) }
         return ShownLine(category: String(m.1), number: m.2.map(String.init) ?? "")
+    }
+    /// "IC 8", "Bus 10", "Tram 6": a bare number needs its mode where no badge stands beside it.
+    func name(_ w: OutsideWords) -> String {
+        line.mode == .train ? label : "\(w.mode(line.mode)) \(label)"
     }
     func badge(_ w: OutsideWords) -> TripNow.Badge {
         TripNow.Badge(line, label: label, word: w.mode(line.mode))

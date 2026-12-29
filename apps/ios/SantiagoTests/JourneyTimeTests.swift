@@ -110,6 +110,10 @@ final class JourneyTimeTests: XCTestCase {
         let train = ShownLine(Fx.ic, to: "")
         let c = Fx.call(1, "Bern", label: "7", sectors: "AB", dep: Fx.at(0))
         XCTAssertEqual(QuayText.title(c, line: train), "Platform 7 · sectors A–B")
+        XCTAssertEqual(
+            QuayText.title(Fx.call(1, "Bern", label: "7", sectors: "B", dep: Fx.at(0)), line: train),
+            "Platform 7 · sector B"
+        )
         XCTAssertEqual(QuayText.title(Fx.call(1, "Bern", label: "H", dep: Fx.at(0)), line: train), "Platform H")
         XCTAssertNil(
             QuayText.title(Fx.call(1, "Bern", label: "", dep: Fx.at(0)), line: train),

@@ -78,10 +78,10 @@ nonisolated extension TripNow {
         let isWalk = g.action == .walk || isBefore,
             metres = g.metres ?? (isBefore ? f.layout.lens.first.map { $0 * 1000 } : nil)
         verb = !isWalk ? String(localized: "Get on") : step
-            .kind == .change ? String(localized: "Change here") : String(localized: "Walk")
+            .kind == .change ? String(localized: "Transfer") : String(localized: "Walk")
         if isBefore { symbol = "figure.walk" }
         let distance = isWalk ? metres.flatMap { $0 >= 10 ? JourneyTimeline.distance(Self.rounded($0)) : nil } : nil
-        let sectors = q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
+        let sectors = q.sectors.isEmpty ? nil : QuayText.sectorText(q.sectors)
         if isFar || isBefore || q.label.isEmpty { (place, sign, how) = (r.from.stopName, nil, distance) } else {
             (place, sign) = (q.word, q.label)
             // (how far it is they see, how deep it is they do not)
@@ -173,7 +173,7 @@ nonisolated extension TripNow {
             detail = Self.toward(TrainSplit(legs: r.legs)?.destination ?? r.headsign)
             how = Self.join([
                 st.isFoot ? Self.level(r) : nil,
-                st.isFoot || q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
+                st.isFoot || q.sectors.isEmpty ? nil : QuayText.sectorText(q.sectors)
             ])
         }
         switch st.kind {
@@ -186,7 +186,7 @@ nonisolated extension TripNow {
                 .flatMap { s in n.map { Guidance.sign(QuayInfo(trip.rides[$0], arrival: false).kind, s) } } ?? place ??
                 (st.toName.isEmpty ? trip.destination : st.toName)
             title = String(localized: "Walk to \(to)")
-            verb = st.kind == .change ? String(localized: "Change here") : String(localized: "Walk")
+            verb = st.kind == .change ? String(localized: "Transfer") : String(localized: "Walk")
             if place == nil { (place, untilText, clock) = (to, st.isFinal ? Guidance.clock(trip.end) : nil, .arrival) }
             let km = f.layout.lens[i]
             how = Self.join([how, km > 0 ? JourneyTimeline.distance(Self.rounded(km * 1000)) : nil])

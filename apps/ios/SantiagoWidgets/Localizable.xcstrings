@@ -244,28 +244,6 @@
         }
       }
     },
-    "Change here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Umsteigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changer"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambiare"
-          }
-        }
-      }
-    },
     "Departures": {
       "localizations": {
         "de": {
@@ -1333,7 +1311,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le prochain trajet enregistré : quand partir et, en route, ce qui vient ensuite."
+            "value": "Le prochain trajet enregistré : quand partir et, en route, ce qui vient ensuite."
           }
         },
         "it": {
@@ -1476,6 +1454,28 @@
         }
       }
     },
+    "Transfer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare"
+          }
+        }
+      }
+    },
     "Trip home": {
       "localizations": {
         "de": {
@@ -1531,7 +1531,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sans choix : Domicile, Travail et les premiers lieux avec une étoile."
+            "value": "Sans choix : Domicile, Travail et les premiers lieux avec une étoile."
           }
         },
         "it": {
@@ -1553,7 +1553,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sans choix : l’arrêt que vous avez ouvert en dernier dans Santiago."
+            "value": "Sans choix : l’arrêt que vous avez ouvert en dernier dans Santiago."
           }
         },
         "it": {
