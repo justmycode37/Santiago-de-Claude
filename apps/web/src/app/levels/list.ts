@@ -43,10 +43,12 @@ function make() {
   ])
     card.setAttribute(k, v);
   let from: HTMLElement | null = null,
+    behind: HTMLElement[] = [],
     all: Place[] = [];
   const layer = LAYERS.kind('look-stations', {
     close: () => {
       back.hidden = true;
+      behind.splice(0).forEach((el) => (el.inert = false));
       if (from?.isConnected) from.focus({ preventScroll: true });
     },
   });
@@ -81,8 +83,9 @@ function make() {
     } else if (e.key === 'Tab') {
       // (what lies behind is not to be reached)
       const own = [...card.querySelectorAll<HTMLElement>('button, input')],
-        end = e.shiftKey ? own[0] : own.at(-1)!;
-      if (document.activeElement === end) e.preventDefault(), (e.shiftKey ? own.at(-1)! : own[0]).focus();
+        now = document.activeElement;
+      if (e.shiftKey ? now === own[0] || now === card : now === own.at(-1))
+        e.preventDefault(), (e.shiftKey ? own.at(-1)! : own[0]).focus();
     }
   });
   document.body.append(back);
@@ -91,6 +94,11 @@ function make() {
       from = document.activeElement as HTMLElement | null;
       field.value = '';
       back.hidden = false;
+      // (but for what is said meanwhile)
+      behind = ([...document.body.children] as HTMLElement[]).filter(
+        (el) => el !== back && !/^(srSay|toast)$/.test(el.id) && el.tagName !== 'SCRIPT' && !el.inert,
+      );
+      behind.forEach((el) => (el.inert = true));
       layer.open();
       // (on a phone the keyboard would cover the list)
       (matchMedia('(hover: hover)').matches ? field : card).focus({ preventScroll: true });

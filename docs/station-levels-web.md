@@ -18,7 +18,9 @@ The last two stations stay in memory. One comes at zoom 16 and goes below 15.7, 
 - `scene.ts` makes the scene in the worker (`worker.ts`), from `plan.ts`, `field.ts`, `mesh.ts`, `signs.ts`; `rim.ts` the edge of the pit on the land.
 - `pit.ts` draws it, with `shaders.ts`; `cut.ts` tells houses, bridges, trees and landmarks where they are open.
 - `labels.ts` writes the signs and keeps the map's names away; `vehicles.ts` and `rails.ts` say which vehicles are seen.
-- `guide.ts` chooses the level by the journey; `button.ts` is the picker, `list.ts` the list.
+- `filters.ts` keeps the map's stops out of an open level, and gives the layers their own filters back.
+- `words.ts` says which words of a level's name are ours, to be translated (`shared/i18n`), and which are names. A new model with a new word: `test_look_levels.mts` names it.
+- `guide.ts` chooses the level by the journey (our own station router's walks have the model's levels, all others those of OpenStreetMap: `levelsOf`); `button.ts` is the picker, `list.ts` the list.
 
 ## The pit
 
@@ -33,9 +35,11 @@ From one level to another each pixel changes over in 0.45 s, in a fine pattern a
 the same shapes are seen from above, with 2 % of their height.
 
 Signs are pictures in a WebGL layer, because MapLibre writes on the land only and a platform 15 m under it would have its number beside it. The map's own names give way to unseen symbols laid over the
-pit; stops and platform numbers, which never give way, are filtered out there.
+pit; stops and platform numbers, which never give way, are filtered out there, half a second later: the map makes their tiles anew for it, which in the middle of the going over was felt
+(the worst frame 70 to 170 ms instead of 30 to 50, processor slowed four times).
 
-An error in one of these layers switches the levels off for the visit; the map goes on.
+An error in one of these layers switches the levels off for the visit; the map goes on. When the graphics chip has forgotten all (a lost WebGL context), everything is made anew. A station from the list
+whose model does not come is said so, and asked for again once there is a connection.
 
 ## Not as on the iPhone
 

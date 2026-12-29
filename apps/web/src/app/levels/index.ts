@@ -3,18 +3,23 @@
 import { announce } from '../../announce.ts';
 import { lengthKm } from '../../geo.ts';
 import { hasSolid, readySolid } from '../../station3d.ts';
+import { rideLegs } from '../../engine-journey.ts';
+import { showToast } from '../../toast.ts';
+import { pauseFollowCam } from '../follow-cam.ts';
 import { modeOf } from '../journey-steps.ts';
 import { map } from '../map.ts';
 import { journey, tracking } from '../state.ts';
 import { aboardNow, journeyProgress } from '../tracking.ts';
+import { stopFollowing } from '../vehicle-follow.ts';
 import * as button from './button.ts';
 import { Field } from './field.ts';
-import { Guide, boardingLevel, playOf, walkHere, type Play, type WalkHere } from './guide.ts';
+import { Guide, boardingLevel, levelsOn, playOf, walkHere, type Play, type WalkHere } from './guide.ts';
 import * as labels from './labels.ts';
 import * as pit from './pit.ts';
 import { ZOOM, nearest, stations } from './places.ts';
 import { floorOf, type Scene } from './scene.ts';
 import * as vehicles from './vehicles.ts';
+import { wordsIn } from './words.ts';
 import type { LevelsAnswer, LevelsAsk } from './worker.ts';
 declare const __LEVELS_WORKER__: string | undefined, __STATION_LAYOUTS__: string | undefined;
 
@@ -45,6 +50,8 @@ let worker: Worker | null = null,
   guide = new Guide(),
   state: Shown = { station: null, level: null, here: null, isByHand: false },
   clock = 0,
+  /** The station somebody chose in the list, until it is there. */
+  sought: string | null = null,
   started = false;
 const waiting = new Map<number, { key: string; done: (s: Scene | null) => void; failed: (e: Error) => void }>(),
   /** The last ones, to come back to. */
@@ -98,7 +105,7 @@ async function bring(key: string) {
   fetching.add(key);
   try {
     const scene = await sceneFrom(key, await urlsOf(key));
-    if (!scene) return void missed.set(key, Infinity);
+    if (!scene) return (missed.set(key, Infinity), failed(key));
     const f = Math.max(
         0,
         scene.floors.findIndex((x) => x.id === 0),
@@ -110,10 +117,21 @@ async function bring(key: string) {
   } catch (e) {
     missed.set(key, Date.now());
     console.warn(`The levels of ${key}:`, e);
+    failed(key);
   } finally {
     fetching.delete(key);
   }
   look();
+}
+function seek(key: string | null) {
+  sought = key;
+  button.openAt(key);
+}
+/** The station somebody waits for does not come: that is said, and it does not open by itself later on. */
+function failed(key: string) {
+  if (sought !== key) return;
+  seek(null);
+  showToast('The levels of this station could not be loaded.');
 }
 /** Metres from the box round its floors. */
 function away({ scene, field }: Standing, p: LngLat): number {
@@ -152,6 +170,7 @@ function come(s: Standing) {
   clearInterval(clock);
   clock = window.setInterval(follow, 1000);
   follow(true);
+  if (sought === key) sought = null;
 }
 function leave() {
   if (!standing) return;
@@ -174,10 +193,7 @@ function tell(always = false, byItself = false) {
     pit.show(level === null ? null : standing.scene.floors.findIndex((f) => f.id === level));
     const f = level !== null && state.station!.floors.find((x) => x.id === level);
     if (byItself && f)
-      announce([
-        `Level ${f.tag}`,
-        ...button.wordsIn(f.name).map((p) => (typeof p === 'string' ? p : { asIs: p.name })),
-      ]);
+      announce([`Level ${f.tag}`, ...wordsIn(f.name).map((p) => (typeof p === 'string' ? p : { asIs: p.name }))]);
   }
   told.forEach((fn) => fn(state));
 }
@@ -191,12 +207,18 @@ export function choose(level: number | null) {
 export async function goTo(key: string) {
   const p = (await stations()).find((x) => x[0] === key);
   if (!p) return;
+  // (the map stays where it is sent, and does not go back to the traveller or a vehicle)
+  pauseFollowCam();
+  stopFollowing();
   missed.delete(key);
   // (a small one fills the picture as well as a large one)
   const zoom = Math.max(16.3, Math.min(17.6, 17.6 - Math.log2(Math.max(1, p[4] / 110))));
   map.flyTo({ center: [p[2], p[3]], zoom, speed: 2.4, maxDuration: 3500 });
-  button.openAt(key);
-  void bring(key);
+  map.getCanvas().focus({ preventScroll: true });
+  seek(key);
+  if (pit.isBroken()) failed(key);
+  else if (standing?.scene.key === key) sought = null;
+  else if (!kept.has(key)) void bring(key);
 }
 
 // The journey that is open
@@ -210,20 +232,30 @@ function walkOf(s: Standing, i: number): WalkHere | null {
   const version = `${tracking.geoVersion}/${st.walkRev ?? 0}/${st.lines.length}`,
     had = walks.get(st);
   if (had?.version === version) return had.walk;
-  const numbers = st.lines.flatMap((l, k) => {
-    const own = st.walks?.[k]?.levels;
-    return own?.length === l.length ? own : l.map(() => null);
-  });
+  const at = (p: LngLat) => pit.metresIn(s.scene, p);
   const walk = walkHere(
-    s.scene,
     st.lines.flat(),
-    numbers,
-    (p) => pit.metresIn(s.scene, p),
+    st.lines.flatMap((l, k) => levelsOn(s.scene, st.walks?.[k], l, at)),
+    at,
     (p) => holds(s, [p[0], p[1]]),
     (l) => idOf(s.scene, l),
   );
   walks.set(st, { version, walk });
   return walk;
+}
+/** Another journey, and what was chosen by hand on the last one is over; the same one brought up to date stays what it is. */
+const nameOf = new WeakMap<object, string>();
+function journeyName(): string {
+  const { conn } = journey;
+  if (!conn) return '';
+  if (!nameOf.has(conn))
+    nameOf.set(
+      conn,
+      rideLegs(conn)
+        .map((l) => `${l.tripId}/${l.serviceDate}`)
+        .join(' ') || `on foot at ${conn.dep}`,
+    );
+  return nameOf.get(conn)!;
 }
 /** What the traveller does here, by the journey that is followed, or by the step of it that is looked at. */
 function playNow(s: Standing): Play | null {
@@ -234,7 +266,7 @@ function playNow(s: Standing): Play | null {
     i = place?.i ?? (journey.overview ? -1 : journey.step),
     st = steps[i];
   if (!st || (isFollowed && !place)) return null;
-  const step = `${isFollowed ? '' : 'looked at '}${i}`;
+  const step = `${isFollowed ? '' : 'looked at '}${i} of ${journeyName()}`;
   if (st.type !== 'ride') {
     const walk = walkOf(s, i);
     if (!walk) return null;
@@ -266,7 +298,18 @@ export function start() {
   labels.start();
   vehicles.start();
   pit.onShown(() => {
-    if (pit.isBroken()) leave();
+    if (!pit.isBroken()) return;
+    if (sought) failed(sought);
+    else if (state.level !== null) showToast('The levels of this station could not be loaded.');
+    leave();
+  });
+  addEventListener('online', () => {
+    for (const [key, at] of missed) if (at !== Infinity) missed.delete(key);
+    look();
+  });
+  // (somebody who goes on elsewhere does not wait for it any more)
+  map.on('movestart', (e) => {
+    if (sought && (e as { originalEvent?: Event }).originalEvent) seek(null);
   });
   map.on('move', look);
   map.on('idle', look);

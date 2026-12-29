@@ -9,6 +9,7 @@ import { map } from '../map.ts';
 import { PLATFORMS } from '../platform-store.ts';
 import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
+import { outside } from './filters.ts';
 import * as pit from './pit.ts';
 import type { Scene } from './scene.ts';
 import type { Sign, SignKind } from './signs.ts';
@@ -324,12 +325,12 @@ const layer: maplibregl.CustomLayerInterface = {
 
 /** So many metres apart lie the pictures of nothing that keep the place free of names: the map gives way to what is above. */
 const STEP = 24;
-const filters = new Map<string, FilterSpecification | undefined>();
-let covered = '';
+/** What is covered; null: nobody knows, the map's style is another. */
+let covered: string | null = '';
 /** Names and numbers on the land where it is open are out of the way. */
 function cover() {
   const now = pit.shown(),
-    key = now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : '';
+    key = openNow();
   try {
     const source = map.getSource<GeoJSONSource>(BLOCK),
       isThere = !!source && !!map.getLayer(BLOCK);
@@ -366,25 +367,38 @@ function cover() {
         },
       });
     }
-    // (these lie over each other, whatever is there)
-    const area = now && {
-      type: 'MultiPolygon' as const,
-      coordinates: now.scene.floors[now.floor].rings
-        .map((r) => r.points)
-        .filter((r) => r.length > 2)
-        .map((r) => [[...r, r[0]].map((p) => pit.placeOf(now.scene, [p[0], p[1]]))]),
-    };
-    for (const id of ['platform-dot', 'platform-ref', 'stations', 'stops_near', 'stops_far']) {
-      if (!map.getLayer(id)) continue;
-      if (!filters.has(id)) filters.set(id, map.getFilter(id) as FilterSpecification | undefined);
-      const own = filters.get(id),
-        out = area && ['!', ['within', area]];
-      map.setFilter(id, (out ? (own ? ['all', own, out] : out) : (own ?? null)) as FilterSpecification | null, {
-        validate: false,
-      });
-    }
     covered = key;
   } catch {}
+}
+/** Stops and platform numbers lie over each other, whatever is there: they are filtered out. The map then makes the tiles they are in anew, which costs it a frame or two: after the levels have gone over, not in
+ *  the middle of that. */
+const FILTERED = ['platform-dot', 'platform-ref', 'stations', 'stops_near', 'stops_far'],
+  AFTER_MS = 500;
+let planned: string | null = '',
+  timer = 0;
+const openNow = () => ((now) => (now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : ''))(pit.shown());
+function filterSoon() {
+  const key = openNow();
+  if (key === planned) return;
+  planned = key;
+  clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    try {
+      const now = pit.shown(),
+        area = now && {
+          type: 'MultiPolygon' as const,
+          coordinates: now.scene.floors[now.floor].rings
+            .map((r) => r.points)
+            .filter((r) => r.length > 2)
+            .map((r) => [[...r, r[0]].map((p) => pit.placeOf(now.scene, [p[0], p[1]]))]),
+        };
+      for (const id of FILTERED)
+        if (map.getLayer(id))
+          map.setFilter(id, outside(map.getFilter(id) as FilterSpecification | undefined, area), { validate: false });
+    } catch {
+      planned = null;
+    }
+  }, AFTER_MS);
 }
 function addLayers() {
   if (S.broken || !pit.shown()) return;
@@ -408,9 +422,9 @@ function tap(p: { x: number; y: number }) {
 }
 
 export function start() {
-  const both = () => (cover(), addLayers());
+  const both = () => (cover(), filterSoon(), addLayers());
   pit.onShown(both);
   map.on('styledata', both);
-  map.on('style.load', () => ((covered = ''), filters.clear(), both()));
+  map.on('style.load', () => ((covered = planned = null), both()));
   addMapTap(tap);
 }

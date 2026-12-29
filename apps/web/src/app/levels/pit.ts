@@ -280,6 +280,9 @@ function change(g: WebGL2RenderingContext) {
     if (S.now !== null) return go(null);
     if (S.standing) forget(g, S.standing);
     S.standing = scene && standingOf(scene);
+    // (the numbers of the floors were the last one's)
+    Object.assign(S, { was: null, now: null, share: 1, depth: 0 });
+    if (S.picture) g.deleteTexture(S.picture.tex), (S.picture = null);
   }
   const s = S.standing;
   if (!s) return;
@@ -303,6 +306,8 @@ function prepare(g: WebGL2RenderingContext, main: ArrayLike<number>) {
   if (!s) return setCut(null);
   if (!s.body) bring(g, s);
   if (S.share < 1) S.share = Math.min(1, S.share + step);
+  // (gone over: nothing is drawn of it any more, nor kept for it)
+  if (S.share >= 1) S.was = null;
   const goal = +(S.now !== null);
   S.depth = calm() ? goal : goal > S.depth ? Math.min(goal, S.depth + step) : Math.max(goal, S.depth - step);
   const isOpen = S.now !== null || (S.was !== null && S.share < 1),
@@ -532,8 +537,10 @@ const layers: maplibregl.CustomLayerInterface[] = [
     renderingMode: '3d',
     onAdd: (_m, g) => {
       const own = g as WebGL2RenderingContext;
-      if (S.gl === own && !own.isContextLost() && (!S.picture || own.isTexture(S.picture.tex))) return;
+      // (the programs are made before all else: when the chip does not know them any more, it has forgotten everything)
+      if (S.gl === own && S.prog && own.isProgram(S.prog.level.p)) return;
       Object.assign(S, { gl: own, prog: null, picture: null });
+      setCut(null);
       if (S.standing) Object.assign(S.standing, { body: null, masks: null, around: new Map() });
     },
     prerender: safely(prepare),

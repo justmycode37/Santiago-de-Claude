@@ -1,9 +1,9 @@
 // The level of the station the map is at, beside the other round buttons, after the iPhone's LevelButton.swift: a tap opens them all under it, the uppermost first, each with its name, until one is
 // chosen or the map is tapped.
-import { placeWords } from '../../station-route.ts';
 import { h, kBtn, kSaid } from '../ui-bits.ts';
 import { choose, levels, onLevels, type Level, type Shown } from './index.ts';
 import { styled } from './style.ts';
+import { wordsIn } from './words.ts';
 
 const drawing = (paths: string) => {
   const t = document.createElement('template');
@@ -14,20 +14,15 @@ const STAIRS = '<path d="M3.6 19.4h4.2v-4.6H12v-4.6h4.2V5.6h4.2"/>',
   UP = '<path d="m6 14.7 6-6 6 6"/>',
   HOUSES =
     '<path d="M5 20V5.4C5 4.6 5.6 4 6.4 4h5.2c.8 0 1.4.6 1.4 1.4V20M13 10h4.6c.8 0 1.4.6 1.4 1.4V20M3.5 20h17M8 8h2M8 12h2M8 16h2M16 14v0M16 17v0"/>';
-/** Our own words of a level's name, which are translated, and the names in it, which are not. */
-export const wordsIn = (name: string) => (/^(\p{L}+ )?level( \d+)?$/iu.test(name) ? [name] : placeWords(name));
 const wordsOf = (name: string): Node[] =>
-  wordsIn(name).flatMap((p): Node[] =>
-    typeof p !== 'string'
-      ? [Object.assign(h('span', null, p.name), { translate: false })]
-      : // (a word is looked up by itself: "Underpass" of "Underpass & ")
-        p.split(/^([\s&/,]+)|([\s&/,]+)$/).flatMap((t) => (t ? [document.createTextNode(t)] : [])),
+  wordsIn(name).map((p) =>
+    typeof p === 'string' ? document.createTextNode(p) : Object.assign(h('span', null, p.name), { translate: false }),
   );
 let isOpen = false,
   asked: string | null = null,
   started = false;
-/** Opens the levels of a station once the map is there (the list of stations leads to it). */
-export const openAt = (key: string) => {
+/** Opens the levels of a station once the map is there (the list of stations leads to it); null: no more. */
+export const openAt = (key: string | null) => {
   asked = key;
   draw(levels());
 };
@@ -67,7 +62,8 @@ export function start() {
   draw = (s) => {
     const { station, level, here } = s;
     if (!station) isOpen = false;
-    else if (asked === station.key) [isOpen, asked] = [true, null];
+    const comes = !!station && asked === station.key;
+    if (comes) [isOpen, asked] = [true, null];
     box.hidden = !station;
     box.classList.toggle('open', isOpen);
     box.classList.toggle('by-hand', s.isByHand && level !== null);
@@ -94,7 +90,11 @@ export function start() {
       ...station.floors.map((f) => line(f.id, f.name, f, level === f.id, here === f.id)),
     );
     (list.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
-    list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    const pressed = list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    pressed?.scrollIntoView({ block: 'nearest' });
+    // (who chose the station in the list goes on here, and is not left at the top of the page)
+    if (comes && (document.activeElement === document.body || document.activeElement?.tagName === 'CANVAS'))
+      pressed?.focus({ preventScroll: true });
   };
   function set(open: boolean) {
     const inside = list.contains(document.activeElement);

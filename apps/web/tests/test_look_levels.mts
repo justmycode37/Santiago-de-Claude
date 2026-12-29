@@ -3,16 +3,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sceneOf, seaOf, floorOf, levelAt, boardingLevel, platformLevel, type Scene } from '../src/app/levels/scene.ts';
+import { loadRules } from '../src/rules.ts';
 import { decodeLayout } from '../src/station-layout-decode.ts';
 import { Field } from '../src/app/levels/field.ts';
 import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
+import { offered } from '../src/app/levels/plan.ts';
+import { levelName } from '../src/app/levels/signs.ts';
 import { STRIDE, TONES } from '../src/app/levels/mesh.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
-import { Guide, playOf, walkHere, wayOf } from '../src/app/levels/guide.ts';
+import { outside, without } from '../src/app/levels/filters.ts';
+import { wordsIn } from '../src/app/levels/words.ts';
+import { phrases } from '../src/phrases.ts';
+import { StationRoute, type StationRouteEndpoint } from '../src/station-route.ts';
+import { Guide, levelsOn, playOf, walkHere, wayOf } from '../src/app/levels/guide.ts';
 import { matching, type Place } from '../src/app/levels/matching.ts';
-import { assert, deepEq, eq, finish, group, test } from './test-util.mts';
+import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules } from './test-util.mts';
 
+// (the station router reckons with the shared rules)
+withRules();
+await loadRules();
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
   text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8'),
   read = <T,>(f: string) =>
@@ -23,13 +33,15 @@ const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
           .replace(/^\s*=\s*/, '')
           .replace(/;\s*$/, ''),
       ) as T)(text(f)); // prettier-ignore
+const station = (key: string): { model: StationModel; solid: StationSolid } =>
+  key.startsWith('rail-')
+    ? decodeLayout(JSON.parse(text(`layouts/${key.slice(5, 10)}.json`)), key.slice(5))
+    : { model: read<StationModel>(`${key}.js`), solid: read<StationSolid>(`${key}.solid.js`) };
 const made = new Map<string, Scene>();
 /** (the large stations a little coarser: the test is as sharp, and quicker) */
 function scene(key: string, cell = 2): Scene {
   if (!made.has(key)) {
-    const { model, solid } = key.startsWith('rail-')
-      ? decodeLayout(JSON.parse(text(`layouts/${key.slice(5, 10)}.json`)), key.slice(5))
-      : { model: read<StationModel>(`${key}.js`), solid: read<StationSolid>(`${key}.solid.js`) };
+    const { model, solid } = station(key);
     made.set(key, sceneOf(model, solid, cell)!);
   }
   return made.get(key)!;
@@ -124,7 +136,8 @@ test('Löwenstrasse shows its own trains on its tracks, and those of the hall ov
   const part = (p: readonly number[], z: number) => ({ a: [p[0], p[1], z] as const, b: [p[0] + 1, p[1], z] as const });
   const own = see.parts([part(track.line[1], track.up + 1)])!;
   assert(!!own[0]?.clear && Math.abs(own[0].za - track.up) < 0.01, JSON.stringify(own));
-  if (hall) deepEq(see.parts([part(hall.line[0], hall.up)]), [null]);
+  assert(!!hall, 'a track of the hall over it');
+  deepEq(see.parts([part(hall.line[0], hall.up)]), [null]);
   eq(see.parts([part([9000, 9000], 0)]), null);
 });
 
@@ -170,9 +183,8 @@ test('a walk is the station’s from a little before it until a little after it;
       [20, 0],
     ],
     w = walkHere(
-      s,
       line,
-      [0, 0, -3],
+      levelsOn(s, { levels: [0, 0, -3] }, line, at),
       at,
       (p) => f.holds(p[0], p[1]) || Math.hypot(p[0], p[1]) < 30,
       (l) => s.floors[floorOf(s, l)].id,
@@ -183,6 +195,121 @@ test('a walk is the station’s from a little before it until a little after it;
   const g = new Guide();
   g.go(playOf('looked at 1', w, null));
   eq(g.level, platformLevel(s, '41'));
+});
+
+test('a walk of our own station router has the model’s levels already; those of others are counted as on the signs', () => {
+  const s = scene('zurich'),
+    model = loadStation('zurich.js'),
+    of = (ref: string) => model.stops.find((x) => x.mode === 'train' && x.ref === ref)!,
+    toDeg = (p: readonly number[]): LngLat => [p[0] / 111320, p[1] / 110540],
+    at = (p: LngLat) => [p[0] * 111320, p[1] * 110540] as const;
+  for (const [from, to] of [
+    ['3', '41'],
+    ['3', '31'],
+    ['3', '21'],
+    ['43', '33'],
+  ]) {
+    const way = StationRoute.route(
+        model,
+        ...([from, to].map((ref) => ({ stop: { uic: of(ref).uic, ref } })) as [
+          StationRouteEndpoint,
+          StationRouteEndpoint,
+        ]),
+      ),
+      line = way!.points.map(toDeg),
+      levels = way!.points.map((p) => p[2]),
+      end = (walk: { levels: number[]; levelsOf?: string }) =>
+        walkHere(
+          line,
+          levelsOn(s, walk, line, at),
+          at,
+          () => true,
+          (l) => s.floors[floorOf(s, l)].id,
+        )!.end;
+    eq(end({ levels, levelsOf: 'zurich' }), of(to).level, `${from} to ${to}`);
+    // (the same walk, as the engine tells it: by the numbers of the signs)
+    const signs = levels.map((l) => s.levels.find((x) => x.id === l)?.number ?? l);
+    eq(end({ levels: signs }), of(to).level, `${from} to ${to}, by the signs`);
+    deepEq(new Set(levelsOn(s, { levels, levelsOf: 'bern' }, line, at)), new Set([null]));
+  }
+});
+test('what was chosen by hand on one journey is over on the next, at the same step too', () => {
+  const g = new Guide(),
+    play = (of: string) => ({ step: `1 of ${of}`, level: -1 });
+  g.go(play('A'));
+  g.choose(0);
+  g.go(play('A'));
+  eq(g.level, 0);
+  g.go(play('B'));
+  deepEq([g.level, g.isByHand], [-1, false]);
+});
+
+group('What the map writes itself');
+test('its filters are the same again after a level, whatever was there meanwhile', () => {
+  const area = { type: 'MultiPolygon' as const, coordinates: [[[[8, 47] as [number, number]]]] },
+    other = { type: 'MultiPolygon' as const, coordinates: [] };
+  for (const own of [
+    null,
+    ['==', ['get', 'a'], 1],
+    ['all', ['has', 'a'], ['has', 'b']],
+    ['all', ['has', 'a'], ['!', ['has', 'b']]],
+  ]) {
+    const open = outside(own as never, area);
+    assert(JSON.stringify(open).includes('within'));
+    // (the map gives back a copy: after the graphics chip has lost all, and at another level)
+    const back = JSON.parse(JSON.stringify(open));
+    deepEq(without(back), own);
+    deepEq(without(outside(back, other)), own);
+    deepEq(outside(back, null), own);
+    deepEq(JSON.stringify(outside(back, area)), JSON.stringify(open));
+  }
+});
+
+group('The names of the levels');
+test('no word of ours stays English, at any of the stations', () => {
+  const langs = ['de', 'fr', 'it'].map((l) => {
+    const own = new Map(
+      Object.entries(
+        JSON.parse(fs.readFileSync(path.join(ROOT, `shared/i18n/${l}.json`), 'utf8')) as Record<string, string>,
+      ),
+    );
+    return { l, own, put: phrases(own, l) };
+  });
+  const english =
+      /\b(underpass(es)?|overpass|footbridges?|bridge|level|hall|gallery|passages|car park|deck|terminal|pier|exit|access|side|street|cable|main|lower|upper|north|south|east|west|bus|tram|underground)\b/i,
+    lost: string[] = [];
+  for (const [key] of JSON.parse(text('places.json')) as Place[]) {
+    const { model, solid } = station(key);
+    for (const name of new Set(offered(solid).map((l) => levelName(l, model))))
+      for (const p of wordsIn(name)) {
+        if (typeof p !== 'string') english.test(p.name) && lost.push(`${key}: ${name}: "${p.name}" as a name`);
+        else if (/\p{L}/u.test(p))
+          for (const { l, own, put } of langs) if (!own.has(p) && put(p) === null) lost.push(`${l}: ${name}: "${p}"`);
+      }
+  }
+  deepEq(lost, []);
+  const parts = (n: string) =>
+    wordsIn(n)
+      .map((p) => (typeof p === 'string' ? `[${p}]` : p.name))
+      .join('');
+  deepEq(
+    [
+      'Street level & underpass',
+      'NW underpass & Velostation',
+      'Bahnhofplatz, Hall & Underpasses',
+      'Underpass & Bus A/B',
+      'Esplanade, Place & Tram/Bus',
+      'Seestrasse underpass',
+    ].map(parts),
+    [
+      '[Street level][ & ][underpass]',
+      '[NW underpass][ & ]Velostation',
+      'Bahnhofplatz[, ][Hall][ & ][Underpasses]',
+      '[Underpass][ & ][Bus][ ]A/B',
+      'Esplanade[, ]Place[ & ][Tram][/][Bus]',
+      'Seestrasse[ ][underpass]',
+    ],
+  ); // prettier-ignore
 });
 
 group('The list of stations');

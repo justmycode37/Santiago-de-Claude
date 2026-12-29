@@ -105,12 +105,23 @@ export interface WalkHere {
   /** Its last level, if that is at this station. */
   end: number | null;
 }
-/** A walk's part in the station; null: it has none there.
- *  @param at a place in metres round the station  @param floor which of those one can choose a level of the model is, as its number */
-export function walkHere(
-  s: Scene,
+/** The model's level at each place of one line of a walk. Our own router has them by the model already, everybody else as OpenStreetMap counts them; null: not known (nor is another station's of use here). */
+export const levelsOn = (
+  s: Pick<Scene, 'key' | 'levels'>,
+  walk: { levels?: readonly (number | null)[]; levelsOf?: string } | null | undefined,
   line: readonly LngLat[],
-  numbers: readonly (number | null | undefined)[],
+  at: (p: LngLat) => P,
+): (number | null)[] =>
+  line.map((p, i) => {
+    const n = walk?.levels?.length === line.length ? walk.levels[i] : null;
+    if (n == null || !walk!.levelsOf) return n == null ? null : levelAt(s, n, at(p));
+    return walk!.levelsOf === s.key ? n : null;
+  });
+/** A walk's part in the station; null: it has none there.
+ *  @param levels the model's, at each place of it (`levelsOn`)  @param at a place in metres round the station  @param floor which of those one can choose a level of the model is, as its number */
+export function walkHere(
+  line: readonly LngLat[],
+  levels: readonly (number | null)[],
   at: (p: LngLat) => P,
   holds: (p: P) => boolean,
   floor: (level: number) => number,
@@ -123,8 +134,7 @@ export function walkHere(
     if (holds(p)) span = [span?.[0] ?? m, m];
   });
   if (!span) return null;
-  const levels = pts.map((p, i) => ((n) => (n == null ? null : levelAt(s, n, p)))(numbers[i])),
-    way = wayOf(pts, levels),
+  const way = wayOf(pts, levels),
     last = levels.at(-1);
   const own = {
     ...way,

@@ -7,7 +7,8 @@ import type { Place } from './matching.ts';
 /** From which zoom a station's levels are fetched, are there, and are not any more. */
 export const ZOOM = { asks: 15.5, comes: 16, goes: 15.7 };
 /** Metres beside a station within which it is looked for. */
-const ROOM = 120;
+const ROOM = 120,
+  AGAIN_MS = 10_000;
 let asked: Promise<Place[]> | null = null,
   known: Place[] = [];
 /** By name. */
@@ -38,16 +39,24 @@ export function nearest(p: LngLat): string | null {
 const all = () => load(import.meta.url, () => import('./index.ts'));
 /** Waits, once the map has come to rest, for one of them. */
 export function start(map: MapLibre) {
+  let isAsking = false,
+    next = 0;
   const look = async () => {
-    if (map.getZoom() < ZOOM.asks) return;
+    if (isAsking || map.getZoom() < ZOOM.asks || Date.now() < next) return;
+    isAsking = true;
     try {
       if (!known.length) await stations();
       const c = map.getCenter();
       if (!nearest([c.lng, c.lat])) return;
+      const { start } = await all();
       map.off('idle', look);
-      (await all()).start();
+      start();
     } catch (e) {
+      // (without a connection: a little later again)
+      next = Date.now() + AGAIN_MS;
       console.warn(e);
+    } finally {
+      isAsking = false;
     }
   };
   map.on('idle', look);

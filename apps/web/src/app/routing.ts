@@ -42,6 +42,8 @@ import type { WalkFacts } from './journey-actions.ts';
 
 export interface RoutedWalk {
   levels?: (number | null)[];
+  /** The station whose model `levels` are numbered by (its key); none: they are OpenStreetMap's. */
+  levelsOf?: string;
   coords: LngLat[];
   steps: null;
   dist: number | null;
@@ -223,6 +225,7 @@ async function routeStationWalk(
     });
   walks.push({
     levels: route.points.map((p) => p[2]),
+    levelsOf: plan.key,
     coords: inside,
     steps: null,
     dist: route.length,
