@@ -5,16 +5,17 @@ import { OWN, ownKey } from './own-vehicle.ts';
 import { corrected, isNews, lngLat, planOf, tripKey } from '../own.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { lengthOf, makeOf } from '../live.ts';
-import { ll, type Trip } from '../kante-api.ts';
+import { Mode, ll, type Trip } from '../kante-api.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { rulesNow } from '../rules.ts';
 import { stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { tripLayout, tripLive, wasOnRide } from './tracking.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fixAge, takenFix } from './geo-core.ts';
-import { isClose, waitingToBoard } from './live-line.ts';
+import { isClose, lastSpeed, waitingToBoard } from './live-line.ts';
 import { ownTimesCame } from './live-engine.ts';
 import { showToast } from '../toast.ts';
+import { distM } from '../geo.ts';
 import { flagKey } from '../store.ts';
 import { SETTINGS } from '../settings.ts';
 
@@ -102,12 +103,25 @@ let notices: unknown = null,
 const booked = new Map<string, ReturnType<typeof setTimeout>>();
 const drop = (key: string) => (clearTimeout(booked.get(key)), booked.delete(key));
 
+/** They have got off at the stop of that ride, and not at one before it: the vehicle's place says so, or theirs; without a fix, that it should be there by now. */
+function hasGotOffThere(st: JourneyRideStep) {
+  if (tracking.gotOff === st.s) return true;
+  const fix = fixAge() <= 30000 ? takenFix() : null,
+    left = fix && fix.acc <= POOR_ACC ? distM(fix.ll, ll(st.s.to?.quay?.pos)) : NaN;
+  if (Number.isNaN(left)) return nowMs() >= st.t1! - 8000;
+  return left < (st.s.legs.at(-1)!.line?.mode === Mode.RAIL ? 300 : 150) + fix!.acc;
+}
+/** For how long the phone has stood still, by the fixes' speed (s). */
+let stoodSince: number | null = null;
+const stoodS = (now: number) => (stoodSince == null ? null : now - stoodSince);
 function looks() {
   const t = tracking.track,
     i = t && !t.off ? t.i : -1,
     now = engineNow(),
-    waits = OWN.status?.waits,
+    stands = OWN.status?.stands,
+    speed = fixAge() < 5000 ? takenFix()?.speed : null,
     isFresh = fixAge() < FRESH_MS && (takenFix()?.acc ?? Infinity) <= POOR_ACC;
+  stoodSince = speed != null && speed < 0.5 ? (stoodSince ?? now) : null;
   return journey.steps.flatMap((st, k) => {
     if (!isRideStep(st) || st.t1 == null) return [];
     const leg = st.s.legs.at(-1)!,
@@ -119,11 +133,16 @@ function looks() {
         ride: st.s,
         arrives: now + (st.t1 - nowMs()) / 1000,
         isAhead: following() && !isPast && !(i === k && t!.missed) && !rideTrouble(st.s),
-        wasOn: following() && isPast && wasOnRide(st),
-        isThere: !isPast && !!waits && ownKey() === tripKey(leg) && waits.seq === leg.to?.seq,
+        wasOn: following() && isPast && wasOnRide(st) && hasGotOffThere(st),
+        isThere: !isPast && !!stands && ownKey() === tripKey(leg) && stands.seq === leg.to?.seq,
         isFar: isOn && !isClose(st, t!.kmIn),
         seen: isOn
-          ? { left: Math.max(0, tripLayout().lens[k] - t!.kmIn) * 1000, speed: Math.max(0, takenFix()?.speed ?? 0) }
+          ? {
+              left: Math.max(0, tripLayout().lens[k] - t!.kmIn) * 1000,
+              speed: Math.max(0, takenFix()?.speed ?? 0),
+              usual: lastSpeed(st),
+              stood: !ownKey() && leg.line?.mode === Mode.RAIL ? stoodS(now) : null,
+            }
           : null,
       },
     ];
