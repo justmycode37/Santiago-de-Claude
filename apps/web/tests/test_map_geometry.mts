@@ -18,7 +18,9 @@ import {
   segT,
   type XY,
 } from '../src/geom2d.ts';
-import { assert, eq, finish, group, nothing, test, testAsync, withGlobals } from './test-util.mts';
+import { KIND } from '../src/bridge-decks.ts';
+import { densifyPortals, runMesh, splitRun } from '../src/tunnel-ride.ts';
+import { assert, deepEq, eq, finish, group, nothing, test, testAsync, withGlobals } from './test-util.mts';
 
 const close = (a: number | null | undefined, b: number, tol = 0.01) => a != null && Math.abs(a - b) <= tol;
 const sameLL = (p: LngLat, q: LngLat) => p[0] === q[0] && p[1] === q[1];
@@ -751,6 +753,69 @@ test('bridge-decks: chains, ends, switches, nearestBridge, real bridges, groupin
   );
 });
 
+test('a ride in a tunnel, tilted: pale behind a found portal only, split where you are, each piece with its depths', () => {
+  const xyz = [0, 30, 100, 300].map((x) => [x, 0, -x / 10]),
+    both = densifyPortals(xyz, true, true);
+  deepEq([both.at[0], both.at.at(-1), both.deep[0], both.deep.at(-1)], [0, 300, 0, 0]);
+  assert(
+    both.at.every((d, i) => !i || d > both.at[i - 1]) && both.pts.every((p, i) => close(p[0], both.at[i], 1e-9)),
+    'in order, on the line',
+  );
+  assert(
+    both.at.every((d, i) => (d >= 40 && d <= 260 ? both.deep[i] === 1 : both.deep[i] < 1)),
+    'the ramp: 40 m',
+  );
+  assert(
+    both.pts.every((p) => close(p[2], -p[0] / 10, 1e-9)),
+    'the height between two points',
+  );
+  deepEq(densifyPortals(xyz, false, false), { pts: xyz, deep: [1, 1, 1, 1], at: [0, 30, 100, 300] }, 'no portal');
+  const end = densifyPortals(xyz, false, true);
+  assert(end.deep[0] === 1 && end.deep.at(-1) === 0, 'only the end found');
+  const short = densifyPortals(
+    [
+      [0, 0, 0],
+      [30, 0, 0],
+    ],
+    true,
+    true,
+  ); // prettier-ignore
+  assert(Math.max(...short.deep) < 0.5 && short.at.includes(15), 'a short one is deepest in its middle');
+
+  const [done, rest] = splitRun(both, 0.05);
+  deepEq([done!.at.at(-1), rest!.at[0], done!.pts.at(-1), done!.deep.at(-1)], [15, 15, rest!.pts[0], rest!.deep[0]]);
+  eq(done!.at.length + rest!.at.length, both.at.length + 2);
+  deepEq(
+    [splitRun(both, 0), splitRun(both, 1)],
+    [
+      [null, both],
+      [both, null],
+    ],
+  ); // prettier-ignore
+
+  const kindOf = (m: { mesh: { lines: Float32Array } }) =>
+    Array.from({ length: m.mesh.lines.length / 13 }, (_, i) => m.mesh.lines[i * 13 + 12]);
+  const twice = {
+    pts: [...both.pts.slice(0, 2), ...both.pts.slice(1)],
+    at: [],
+    deep: [...both.deep.slice(0, 2), ...both.deep.slice(1)],
+  }; // prettier-ignore
+  for (const run of [both, end, short, done!, rest!, twice])
+    for (const casing of [true, false]) {
+      const m = runMesh(run, casing),
+        kinds = kindOf(m),
+        deepAt = new Map(run.pts.map((p, i) => [Math.fround(p[0]), Math.fround(run.deep[i])]));
+      eq(m.depths.length, kinds.length * 2, 'a pair for each piece');
+      kinds.forEach((_, i) =>
+        deepEq(
+          [m.depths[2 * i], m.depths[2 * i + 1]],
+          [deepAt.get(m.mesh.lines[i * 13 + 3]), deepAt.get(m.mesh.lines[i * 13 + 6])],
+        ),
+      );
+      const rims = kinds.flatMap((k, i) => (k === KIND.walkCasing ? [m.depths[2 * i], m.depths[2 * i + 1]] : []));
+      assert(casing ? rims.length > 0 && rims.every((d, i) => d < 1 || rims[i ^ 1] < 1) : !rims.length, 'the casing');
+    }
+});
 test('bridge-shapes, tunnel-depth, and xray-geometry', () => {
   const {
     COVER,

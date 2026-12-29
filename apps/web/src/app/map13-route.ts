@@ -22,7 +22,6 @@ export function routeLook(layers: LayerSpecification[], dark: boolean) {
     change: Record<string, Pick<Layer, 'paint' | 'layout'>> = {
       'route-veil': { paint: { 'background-color': t.ground } },
       'route-friend': { paint: { 'line-color': dark ? '#8E8E8E' : '#767676' } },
-      'route-ride-tunnel': { layout: ROUND, paint: { 'line-dasharray': [1, 0] } },
       'route-walk': { paint: { ...walk, ...DOTS } },
       'route-walk-tunnel': { layout: ROUND, paint: { ...walk, ...DOTS } },
       'route-walk-approx': { layout: ROUND, paint: { ...walk, ...DOTS } },
