@@ -1157,9 +1157,9 @@ struct VehicleLayerTests {
 
     /// The frames of the parts that are drawn, as large as they come out.
     private func parts(_ content: CALayer) -> [CGRect] {
-        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies)
+        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies: those beside an open level, or those on it)
         var level = [content]
-        for _ in 0 ..< 2 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
+        for _ in 0 ..< 3 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
         level = level.compactMap(\.sublayers?.last).flatMap { $0.sublayers ?? [] }
         return level.filter { !$0.isHidden && $0.contents != nil }.map { content.convert($0.bounds, from: $0) }
     }
