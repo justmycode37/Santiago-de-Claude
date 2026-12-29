@@ -117,11 +117,14 @@ export function stopFollowCam() {
   map.touchPitch.disable();
   if (was !== 'off' && (map.getBearing() || map.getPitch())) flatEase();
 }
-const toggleMapTilt = () =>
+export const toggleMapTilt = () =>
   ((layFlat) => (
     S.state !== 'off' && setFollowFlat(layFlat),
     followCamOn() ? step(true) : map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 250 })
   ))(map.getPitch() > PITCH / 2);
+let byTaps = { tilts: () => true, tilt: toggleMapTilt };
+/** What a double tap on the map does where the look has a camera of its own (map13-camera.ts); where it does not tilt, it zooms. */
+export const onDoubleTap = (does: typeof byTaps) => void (byTaps = does);
 function showNorth() {
   const turned = Math.abs(map.getBearing()) > 0.5 || (!look13 && map.getPitch() > 0.5); // (the new look's map lies tilted by itself)
   if (turned && northBtn.hidden && map.isMoving()) return;
@@ -139,7 +142,7 @@ export function start() {
     [startTouch, previous] = [null, null];
   };
   const fireTilt = (e: { preventDefault(): void }) =>
-    !look13 && (e.preventDefault(), requestAnimationFrame(toggleMapTilt));
+    byTaps.tilts() && (e.preventDefault(), requestAnimationFrame(() => byTaps.tilt()));
   for (const [ev, fn] of [
     [
       'touchstart',
