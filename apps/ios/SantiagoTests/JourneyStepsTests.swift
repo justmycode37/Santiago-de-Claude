@@ -265,6 +265,7 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(watch.due(l), [2])
         watch.answered(2, nil, in: &l, speed: 1.3)
         XCTAssertEqual(l.steps[2].walkS!, 300 * 1.35 * 1.25 / 1.3, accuracy: 1)
+        XCTAssertEqual(Double(l.walkMetres(2)!), 300 * 1.35, accuracy: 2, "as far as its time was reckoned for")
         XCTAssertTrue(l.steps[2].isGuess)
         XCTAssertEqual(watch.due(l), [])
     }
