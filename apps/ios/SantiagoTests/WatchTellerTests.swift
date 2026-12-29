@@ -95,7 +95,7 @@ final class WatchTellerTests: XCTestCase {
             )
         )
         let outside = OutsideJourneys(store: store) {}
-        tracking.tellOutside = { [teller] in outside.follow($0); teller?.follow($0) }
+        tracking.tellOutside = { [teller] in outside.follow($0, aboard: $1); teller?.follow($0) }
         TripActivityActions.end = { [tracking] in tracking?.stop() }
     }
     private func until(_ what: String, _ holds: () -> Bool) async {
@@ -232,7 +232,7 @@ final class WatchTellerTests: XCTestCase {
         XCTAssertEqual(teller.news()?.trip, said)
         tracking.forget()
         XCTAssertNil(teller.news()?.trip)
-        old?.tellOutside = { _ in }
+        old?.tellOutside = { _, _ in }
         old?.stop()
     }
 
@@ -301,7 +301,7 @@ final class WatchTellerTests: XCTestCase {
 
     /// The watch lets that word run out by its sign.
     func testOffTheRouteHasTheSignTheWatchKnowsItBy() {
-        XCTAssertEqual(Guidance(kind: .trouble, action: .offRoute, key: "k").symbol(isSoonOff: false),
+        XCTAssertEqual(Guidance(kind: .trouble, action: .offRoute, key: "k").symbol(),
                        WatchTripRules.offRoute)
     }
 }
