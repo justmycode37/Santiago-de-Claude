@@ -44,6 +44,7 @@ struct LevelButton: View {
 struct LevelFan: View {
     /// How high they may be, points; what is more is scrolled to.
     var room: CGFloat?
+    private static let edge: CGFloat = 12
     /// How wide they may be, points: a longer name goes on in a second line.
     var width: CGFloat = 340
     @Environment(AppModel.self) private var app
@@ -54,14 +55,16 @@ struct LevelFan: View {
         if let s = levels.station {
             ViewThatFits(in: .vertical) {
                 list(s)
-                ScrollView { list(s) }.scrollIndicators(.hidden).scrollClipDisabled()
+                // (as wide as the names are, for they are tapped too, with room for the glass's own shadow; above and below it ends where the room does)
+                ScrollView { list(s).padding(.horizontal, Self.edge) }.scrollIndicators(.hidden)
+                    .fixedSize(horizontal: true, vertical: false).padding(.horizontal, -Self.edge)
             }
             .frame(maxHeight: room.map { max(RoundGlassButton.size, $0) }, alignment: .top)
         }
     }
 
     private func list(_ s: MapLevels.Station) -> some View {
-        VStack(alignment: .trailing, spacing: MapButtons.gap) {
+        GlassEffectContainer(spacing: 6) { VStack(alignment: .trailing, spacing: MapButtons.gap) {
             line(Text("From above"), isOn: levels.level == nil, spoken: Text("From above"), value: nil) { choose(nil)
             } tag: {
                 Image(systemName: "building.2").font(.system(size: 17, weight: .medium))
@@ -78,7 +81,7 @@ struct LevelFan: View {
                     LevelTag(floor: f, isHere: isHere, isChosen: isOn)
                 }
             }
-        }
+        } }
     }
 
     private func choose(_ l: Double?) {

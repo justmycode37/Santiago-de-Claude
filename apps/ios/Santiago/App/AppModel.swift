@@ -100,6 +100,8 @@ final class AppModel {
     var sheetFoot: CGFloat = 0
     /// How high the screen is.
     var screenHeight: CGFloat = 0
+    /// How wide it is.
+    var screenWidth: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
     var footInset: CGFloat = 34
     /// The keyboard is up over a page.
