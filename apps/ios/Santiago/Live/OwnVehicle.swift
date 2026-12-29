@@ -145,7 +145,8 @@ final class OwnVehicle {
     private func carry() {
         // (it changes by little, and seldom: half a metre is not seen)
         let to = tracker.ride.map { MapModel.Carried(vehicle: $0.id, metres: $0.seatDrawn, isEntering: $0.isEntering) }
-        guard to?.vehicle != map.carried?.vehicle || to?.isEntering != map.carried?.isEntering || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5
+        guard to?.vehicle != map.carried?.vehicle || to?.isEntering != map.carried?
+            .isEntering || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5
         else { return }
         map.carried = to
     }
@@ -202,7 +203,8 @@ final class OwnVehicle {
             before: before,
             change: c,
             // (as they get in the vehicle comes to them: the camera is with them already, and is not to go back to where it was drawn)
-            left: on.isEntry || LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was.coordinate
+            left: on.isEntry || LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was
+                .coordinate
         )
         return new
     }

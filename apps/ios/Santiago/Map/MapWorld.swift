@@ -103,7 +103,9 @@ protocol MapWorld: AnyObject {
 
 extension MapWorld {
     func puts(first _: RideWay?) {}
-    func awaits(_: RideWay, near _: Double) -> Bool { false }
+    func awaits(_: RideWay, near _: Double) -> Bool {
+        false
+    }
     func behind(_ now: Bool) {}
     func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? {
         nil

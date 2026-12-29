@@ -377,7 +377,8 @@ nonisolated enum RideLog {
     }
 
     private struct Planned: Codable {
-        var id: String?, hops: [Hop] = [], length = 0.0, isLive = false, follows: String?, isSure = false, from: Int?, to: Int?
+        var id: String?, hops: [Hop] = [], length = 0.0, isLive = false, follows: String?, isSure = false, from: Int?,
+            to: Int?
         func plan(_ paths: [EncodedPath]) -> OwnTracker.Plan? {
             id.map { .init(
                 id: $0,

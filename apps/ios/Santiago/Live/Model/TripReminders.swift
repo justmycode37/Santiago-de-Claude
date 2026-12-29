@@ -633,6 +633,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     mutating func stop() -> [NoticeOrder] {
         let ids = stops.filter { !$0.value.isOff }.map { NoticeOrder.cancel(Self.stopID($0.key)) }
         (stops, seen, told, missed) = ([:], [:], [:], nil)
-        return ids + offs.stop() + [.cancel(Self.changeID), .cancel(Self.missedID)] + (leave?.isAuto == true ? cancelOne() : [])
+        return ids + offs
+            .stop() + [.cancel(Self.changeID), .cancel(Self.missedID)] + (leave?.isAuto == true ? cancelOne() : [])
     }
 }

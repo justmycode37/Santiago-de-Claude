@@ -440,7 +440,7 @@ nonisolated extension TripFollower {
 
     /// Somebody has just measured where they are, and well enough: not a guess, not by the clock in a tunnel.
     func isMeasured(_ t: TrackState,
-                            now: Double) -> Bool
+                    now: Double) -> Bool
     {
         fixAge(now: now) <= T.rideStaleMs && (taken?.accuracy ?? .infinity) <= T.poorAcc && !t
             .snap.guess

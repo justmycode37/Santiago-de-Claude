@@ -151,9 +151,15 @@ nonisolated struct OwnDetect: Sendable {
         if recentStandingBySpeed { return false }
         let recent = fixes.suffix(3)
         let hasFastSpeed = recent.filter { ($0.speed ?? 0) >= 2.8 && $0.accuracy <= 25 }.count >= 2
-        if hasFastSpeed, hasGone(metres: 20, faster: 2.8, within: 25, accuracyScale: 1.5, accuracyFloor: 12) { return true }
+        if hasFastSpeed,
+           hasGone(metres: 20, faster: 2.8, within: 25, accuracyScale: 1.5, accuracyFloor: 12) { return true }
         // (without a speed only places say so, and those wander)
-        return recent.allSatisfy({ $0.speed == nil }) && hasGone(metres: 35, faster: 3.0, within: 25, accuracyScale: 1.5)
+        return recent.allSatisfy({ $0.speed == nil }) && hasGone(
+            metres: 35,
+            faster: 3.0,
+            within: 25,
+            accuracyScale: 1.5
+        )
     }
     /// …and faster than a bicycle: such a vehicle may be far from where the engine has it.
     /// Not for long after the last good fix: who came into a house with it does not go on.
@@ -168,18 +174,27 @@ nonisolated struct OwnDetect: Sendable {
             defer { last = f }
             // (a phone at rest may say no speed at all: then it is where it was)
             let rests = f.speed.map { $0 < OwnStart.Tuning.stands.speed } ??
-                (f.accuracy < 25 && last.map { f.time - $0.time < 5000 && LiveGeo.distM($0.coordinate, f.coordinate) < 0.3 * f.accuracy } == true)
+                (f.accuracy < 25 && last
+                    .map { f.time - $0.time < 5000 && LiveGeo.distM($0.coordinate, f.coordinate) < 0.3 * f.accuracy } ==
+                    true)
             if rests { stood = f.time / 1000 } else if let p = OwnStart.pull(f, since: stood) { out = max(out, p) }
         }
         return out
     }
     /// They have gone at a walk since `t` (s), for some seconds and to another place: not once has it been faster.
     func isWalking(since t: Double) -> Bool {
-        let on = fixes.reversed().prefix { $0.time / 1000 > t && $0.accuracy < 40 && $0.speed.map(Tuning.walks.contains) == true }
+        let on = fixes.reversed()
+            .prefix { $0.time / 1000 > t && $0.accuracy < 40 && $0.speed.map(Tuning.walks.contains) == true }
         guard let z = on.first, let a = on.last, z.time - a.time >= Tuning.walksS * 1000 else { return false }
         return LiveGeo.distM(a.coordinate, z.coordinate) > max(6, z.accuracy / 2)
     }
-    private func hasGone(metres: Double, faster: Double, within s: Double, accuracyScale: Double = 0, accuracyFloor: Double = 0) -> Bool {
+    private func hasGone(
+        metres: Double,
+        faster: Double,
+        within s: Double,
+        accuracyScale: Double = 0,
+        accuracyFloor: Double = 0
+    ) -> Bool {
         guard let z = fixes.last else { return false }
         return fixes.reversed().dropFirst().prefix { $0.time > z.time - s * 1000 }.contains { f in
             let d = LiveGeo.distM(f.coordinate, z.coordinate)
@@ -476,7 +491,8 @@ nonisolated struct OwnDetect: Sendable {
         guard let r = traces[c.id], let z = fixes.last, case let now = z.time / 1000, now - r.t < 20,
               let s = c.way.metres(of: r.mark), let run = c.way.run(ofStop: r.run),
               r.count >= 4 || r.count >= 3 && r.t - r.began >= 40 else { return nil }
-        let isKnown = asRival || c.isPlanned && r.late < Tuning.doubtful || last.map { $0.id == c.id && now - $0.t < 600 } == true,
+        let isKnown = asRival || c.isPlanned && r.late < Tuning.doubtful || last
+            .map { $0.id == c.id && now - $0.t < 600 } == true,
             need = isKnown ? Tuning.known : Tuning.other
         let minMetres = isKnown ? max(need.metres, max(0, 1.5 * z.accuracy - 6)) : need.metres
         guard r.metres >= minMetres, r.t - r.began >= need.seconds,

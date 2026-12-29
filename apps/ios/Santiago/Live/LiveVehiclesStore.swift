@@ -383,7 +383,11 @@ final class LiveVehiclesStore {
                 guard id == generation, !Task.isCancelled else { return }
                 fails = answer == nil ? fails + 1 : 0
                 if let answer { await apply(answer, id) }
-                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds, isLocal: local)))
+                try? await Task.sleep(for: .seconds(StreamWatch.pause(
+                    afterFails: fails,
+                    usual: Self.pollSeconds,
+                    isLocal: local
+                )))
             }
         }
     }
@@ -403,7 +407,8 @@ final class LiveVehiclesStore {
         var list = answer.vehicles.filter { v in
             if v.tripKey == followedKey { return true }
             if let line { return v.hasLine && LineSearch.key(v.line) == line.id }
-            return only?.contains(v.tripKey) ?? (app.settings.settings.liveVehicles || watched?.contains(v.tripKey) == true)
+            return only?
+                .contains(v.tripKey) ?? (app.settings.settings.liveVehicles || watched?.contains(v.tripKey) == true)
         }
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.map.region?.center {
@@ -443,7 +448,8 @@ final class LiveVehiclesStore {
 
     /// Never left out, however many there are: the one followed or open, the one they are in and those of their journey.
     private func isKept(_ trip: String) -> Bool {
-        trip == followedKey || trip == selectedKey || trip == own.id || trip == mineKey || watched?.contains(trip) == true
+        trip == followedKey || trip == selectedKey || trip == own.id || trip == mineKey || watched?
+            .contains(trip) == true
     }
 
     /// Those of an answer near the phone that the map does not have.
@@ -532,7 +538,8 @@ final class LiveVehiclesStore {
         static var crowd: Int?
         private static func crowd(of n: Int, _ all: [MapVehicle], but own: Set<String>) -> [MapVehicle] {
             // (nobody sits in one of ten that are all theirs)
-            let mine = all.filter { own.contains($0.id) }, real = all.filter { !$0.id.contains("~") && !own.contains($0.id) }
+            let mine = all.filter { own.contains($0.id) },
+                real = all.filter { !$0.id.contains("~") && !own.contains($0.id) }
             guard !real.isEmpty else { return mine }
             return mine + (0 ..< max(0, n - mine.count)).map { i in
                 var v = real[i % real.count]
@@ -603,7 +610,10 @@ final class LiveVehiclesStore {
     func carried() -> CLLocationCoordinate2D? {
         guard let id = own.id, let v = vehicles.first(where: { $0.id == id }) else { return nil }
         layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
-        return layout.isGoing(id) || own.isComing ? own.place() : layout.middle(of: v, ahead: app.map.carried?.metres ?? 0)
+        return layout.isGoing(id) || own.isComing ? own.place() : layout.middle(
+            of: v,
+            ahead: app.map.carried?.metres ?? 0
+        )
     }
 
     /// Where it is shown now.

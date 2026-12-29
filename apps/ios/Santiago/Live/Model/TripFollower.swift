@@ -283,7 +283,8 @@ nonisolated struct TripFollower: Sendable {
 
     private mutating func followOnce(now: Double, ask: inout WalkAsk?) {
         guard let here = position, let seen = taken, hasPosition(now: now),
-              isLive(now: now) else {
+              isLive(now: now)
+        else {
             if !(arrivedForGood && track?.arrived == true && isLive(now: now)) { track = nil }
             return
         }

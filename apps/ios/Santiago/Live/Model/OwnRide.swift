@@ -446,7 +446,7 @@ nonisolated struct OwnRide: Sendable {
         } else { return }
         let seen = f.s - stands(s)
         guard abs(seen) < length / 2 + 40 else { return }
-        let before = seatVariance + pow(Tuning.walksOff, 2), 
+        let before = seatVariance + pow(Tuning.walksOff, 2),
             r = pow(way.mode == .rail ? Tuning.haltsOff.rail : Tuning.haltsOff.other, 2) + pow(f.sigma, 2),
             g = before / (before + r)
         seat = room(seat + g * (seen - seat))

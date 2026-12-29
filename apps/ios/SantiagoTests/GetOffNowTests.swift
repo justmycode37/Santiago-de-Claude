@@ -6,7 +6,9 @@ import XCTest
 /// The notice at their stop itself: on every ride, once, by where the vehicle is as far as anybody knows, and always before "You have arrived".
 final class GetOffNowTests: XCTestCase {
     private typealias T = Town
-    override func setUpWithError() throws { try RulesDoor.open() }
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
     private let t0 = Town.noon
 
     /// The tram 3 at minute 10, by a stop between, there at 20.
@@ -20,7 +22,9 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0
         return m
     }
-    private func off(_ m: Traveller) -> OwnTracker.GotOff { .init(id: "a", seq: 3, t: m.now, place: nil, sigma: 20) }
+    private func off(_ m: Traveller) -> OwnTracker.GotOff {
+        .init(id: "a", seq: 3, t: m.now, place: nil, sigma: 20)
+    }
     private func say(_ o: [NoticeOrder]) -> [String] {
         o.map { switch $0 {
         case .book(let n): "\(n.id.hasPrefix(GetOffNow.prefix) ? "now" : "next") \(n.at.map { String(Int($0 - t0)) } ?? "at once")"
@@ -32,7 +36,9 @@ final class GetOffNowTests: XCTestCase {
         say(r.syncStops(m.f, wanted: true, now: m.now) + r.syncOffs(m.f, wanted: true, stands: stands, now: m.now))
     }
     /// Along the line to a metre of it, at so many m/s.
-    private func ride(_ m: inout Traveller, _ r: inout TripReminders, from: Double, to: Double, _ v: Double) -> [String] {
+    private func ride(_ m: inout Traveller, _ r: inout TripReminders, from: Double, to: Double,
+                      _ v: Double) -> [String]
+    {
         var out: [String] = [], at = from
         while at < to { at = min(to, at + v); m.fix(at, 0, m.now + 1, speed: v, course: 90); out += look(&r, m) }
         return out
@@ -152,7 +158,13 @@ final class GetOffNowTests: XCTestCase {
     /// Below ground: a train, and a walk after it. They are on the walk once they have got off, whatever rough fixes say.
     func testOffTheRideStaysOff() {
         var m = Traveller([
-            T.ride("1", T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600), T.stop(2, "b", "Thun", T.at(4000, 0), at: t0 + 1200), category: "S", mode: .rail),
+            T.ride(
+                "1",
+                T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600),
+                T.stop(2, "b", "Thun", T.at(4000, 0), at: t0 + 1200),
+                category: "S",
+                mode: .rail
+            ),
             T.walk(.egress, [T.at(4000, 0), T.at(4000, 300)], dep: t0 + 1200, seconds: 240)
         ], to: "Home")
         m.now = t0 + 1190

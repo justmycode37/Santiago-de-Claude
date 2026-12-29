@@ -52,7 +52,10 @@ nonisolated struct OwnStart: Sendable {
         fixes.removeFirst(old)
         speeds.removeFirst(old)
         let t = f.time / 1000
-        if let v = speeds.last!, v < Tuning.stands.speed { (stood, pull) = (t, 0) } else if let p = Self.pull(f, since: stood) { pull = max(pull, p) }
+        if let v = speeds.last!, v < Tuning.stands.speed { (stood, pull) = (t, 0) } else if let p = Self.pull(
+            f,
+            since: stood
+        ) { pull = max(pull, p) }
         let go = f.speed == nil ? byPlaces : bySpeeds
         if let v = f.speed {
             if v > 0.7, v < 2.3 {
@@ -65,7 +68,8 @@ nonisolated struct OwnStart: Sendable {
     }
     /// How hard they have set off by this fix (m/s²): by the speed that the phone says, some seconds after they stood.
     static func pull(_ f: LiveFix, since stood: Double) -> Double? {
-        guard let v = f.speed, f.accuracy < 25, f.speedAccuracy ?? 0 < 2, case let dt = f.time / 1000 - stood, dt >= 4, dt < 7 else { return nil }
+        guard let v = f.speed, f.accuracy < 25, f.speedAccuracy ?? 0 < 2, case let dt = f.time / 1000 - stood, dt >= 4,
+              dt < 7 else { return nil }
         return (v - 0.5) / dt
     }
     /// So a car sets off, and nothing of the street's that people stand in.
@@ -89,7 +93,8 @@ nonisolated struct OwnStart: Sendable {
               let before = fixes.dropLast().last, (before.speed ?? 0) >= Tuning.goes.first,
               let k = speeds.lastIndex(where: { ($0 ?? 9) < Tuning.stands.speed }),
               case let since = fixes[k].time / 1000, z.time / 1000 - since < 15 else { return nil }
-        let n = speeds[...k].reversed().prefix { ($0 ?? 0) < Tuning.stands.speed }.count, stood = fixes[(k + 1 - n) ... k].reversed()
+        let n = speeds[...k].reversed().prefix { ($0 ?? 0) < Tuning.stands.speed }.count,
+            stood = fixes[(k + 1 - n) ... k].reversed()
         guard let first = stood.last, since - first.time / 1000 >= Tuning.stands.seconds else { return nil }
         let from = Self.mean(stood.prefix { $0.time / 1000 > since - 8 })
         guard LiveGeo.distM(from, z.coordinate) > max(Tuning.goes.metres, 0.6 * z.accuracy) else { return nil }
@@ -129,11 +134,18 @@ nonisolated struct OwnStart: Sendable {
     /// The one that they went off with: it was due at the stop where they stood, and goes where they go. nil: none, or it may be another one as well.
     /// - Parameter from: the stop where they get on, on the ride of their journey
     static func which(_ go: Go, _ all: [OwnDetect.Candidate], from: Int?) -> (c: OwnDetect.Candidate, run: Int)? {
-        let some = all.compactMap { c in fits(go, c, from: c.isPlanned ? from : nil).map { (c: c, run: $0.run, odds: $0.odds) } }
-            .sorted { $0.odds != $1.odds ? $0.odds > $1.odds : $0.c.id < $1.c.id }
+        let some = all.compactMap { c in fits(go, c, from: c.isPlanned ? from : nil).map { (
+            c: c,
+            run: $0.run,
+            odds: $0.odds
+        ) } }
+        .sorted { $0.odds != $1.odds ? $0.odds > $1.odds : $0.c.id < $1.c.id }
         // (theirs is it where another one is hardly likelier: it is only on trial, and the others are still looked at)
         let theirs = some.first { $0.c.isPlanned }
-        if let theirs, theirs.odds >= Tuning.least, some[0].odds - theirs.odds < Tuning.margin { return (theirs.c, theirs.run) }
+        if let theirs, theirs.odds >= Tuning.least, some [0].odds - theirs.odds < Tuning.margin { return (
+            theirs.c,
+            theirs.run
+        ) }
         guard let best = some.first, best.odds >= Tuning.least, go.hasWaited,
               // (two coupled ones are one until they part)
               some.dropFirst().allSatisfy({
@@ -161,7 +173,10 @@ nonisolated struct OwnStart: Sendable {
                       go.now.course.map({ LiveGeo.turn($0, b.course) < 50 }) != false else { continue }
                 // (the train on the next track goes at the same time: beside which one they stood and go now)
                 let off = (a.right + b.right) / 2 / (3 + 0.4 * (go.rough + go.now.accuracy) / 2)
-                let odds = OwnDetect.odds(late, c) + (c.isPlanned ? OwnDetect.Tuning.planned : 0) - min(4, off * off / 2)
+                let odds = OwnDetect.odds(late, c) + (c.isPlanned ? OwnDetect.Tuning.planned : 0) - min(
+                    4,
+                    off * off / 2
+                )
                 if odds > best?.odds ?? -.infinity { best = (n, odds) }
             }
         }
@@ -189,7 +204,8 @@ nonisolated struct OwnStart: Sendable {
             // (without a speed by the places, some seconds apart)
             let t = f.time / 1000, dt = t - mark.time / 1000, d = LiveGeo.distM(mark.coordinate, f.coordinate)
             speaks = speaks || f.speed != nil
-            guard let v = f.speed ?? (dt < 2.5 ? nil : d > f.accuracy * (speaks ? 1.5 : 0.5) ? d / dt : 0) else { return true }
+            guard let v = f.speed ?? (dt < 2.5 ? nil : d > f.accuracy * (speaks ? 1.5 : 0.5) ? d / dt : 0)
+            else { return true }
             mark = f
             // (fixes that wander go as fast as a train)
             if f.speed != nil || !speaks { fastest = max(fastest, v) }

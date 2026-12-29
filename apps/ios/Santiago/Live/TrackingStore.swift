@@ -534,7 +534,11 @@ final class TrackingStore {
     private func update(isNews: Bool = false, isOften: Bool = false) {
         guard follower != nil, let journeyID else { return }
         let now = now, isCorrected = correct(now), isNews = isCorrected || isNews, isOften = isOften && !isCorrected
-        if let off = live.own.gotOff, let step = follower?.step(leaving: off.id, at: off.seq) { follower?.gotOff(step, off, now: now) }
+        if let off = live.own.gotOff, let step = follower?.step(leaving: off.id, at: off.seq) { follower?.gotOff(
+            step,
+            off,
+            now: now
+        ) }
         guard let f = follower else { return }
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }

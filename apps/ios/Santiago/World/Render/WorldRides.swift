@@ -160,7 +160,8 @@ final class WorldRides {
     ) -> WayHeights? {
         let name = Name(path: path, mode: mode), w = ways[name] ?? { let w = Way(); ways[name] = w; return w }()
         guard !w.isBroken else { return nil }
-        let i = Self.index(metres, of: length), metres = max(0, min(metres, length, 1e6)), p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
+        let i = Self.index(metres, of: length), metres = max(0, min(metres, length, 1e6)),
+            p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
         p.asked = now
         if !isStarting, busy < Self.atOnce, p.isDue(now, world.ridesVersion) { startSoon() }
         if sweeper == nil { sweep() }
@@ -193,7 +194,7 @@ final class WorldRides {
         due
             .sort { a, b in
                 own.contains(a.name.path) != own.contains(b.name.path) ? own.contains(a.name.path) :
-                (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
+                    (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
                     .looked
             }
         var same = 0

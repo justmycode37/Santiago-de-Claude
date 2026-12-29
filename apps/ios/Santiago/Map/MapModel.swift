@@ -281,7 +281,9 @@ final class MapModel {
     /// Where that is some seconds from now.
     @ObservationIgnored var carriedPlace: (_ ahead: Double) -> CLLocationCoordinate2D? = { _ in nil }
     /// Where the map shows them at this moment; nil: nobody sees it.
-    func shownPlace() -> CLLocationCoordinate2D? { showsUser && !isAsleep ? host?.seenDot : nil }
+    func shownPlace() -> CLLocationCoordinate2D? {
+        showsUser && !isAsleep ? host?.seenDot : nil
+    }
     /// The place is forgotten: then nobody is in a vehicle either.
     @ObservationIgnored var forgotten: () -> Void = {}
     /// The last one, for a map that is made after it (`DotStand`).

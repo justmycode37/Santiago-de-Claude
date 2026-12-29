@@ -74,7 +74,14 @@ final class VehicleLayer: MapLayer {
         surface.observe { [weak self] in
             guard let self else { return }
             layoutChanged(Set(source.vehicles.map(\.id)))
-            _ = (source.isStale, source.focusedVehicle, source.stepsOthersBack, source.openVehicle, source.showsAtAnyZoom, surface.isCovered)
+            _ = (
+                source.isStale,
+                source.focusedVehicle,
+                source.stepsOthersBack,
+                source.openVehicle,
+                source.showsAtAnyZoom,
+                surface.isCovered
+            )
             wake()
         }
         let center = NotificationCenter.default

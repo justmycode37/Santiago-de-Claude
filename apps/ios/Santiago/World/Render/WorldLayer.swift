@@ -473,7 +473,9 @@ final class SightLayer: MLNCustomStyleLayer {
 
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
-    func puts(first ride: RideWay?) { rides.first = ride }
+    func puts(first ride: RideWay?) {
+        rides.first = ride
+    }
     func awaits(_ ride: RideWay, near metres: Double) -> Bool {
         renderer.blend > 0 && ride.mode != .cableway && rides.awaits(ride, near: metres, renderer.context)
     }

@@ -29,7 +29,8 @@ struct OwnStartTests {
     static func replay(_ c: Case) -> Seen {
         var d = Dice(40_000 + c.seed * 7 + Int(c.late))
         for _ in 0 ..< 8 { _ = d.next() }
-        let isTram = c.place == .tram || c.place == .narrow, mode: Kante_V1_Mode = isTram ? .tram : .rail, length = isTram ? 36.0 : 150,
+        let isTram = c.place == .tram || c.place == .narrow, mode: Kante_V1_Mode = isTram ? .tram : .rail,
+            length = isTram ? 36.0 : 150,
             at = 900.0, waits = 45 + 30 * d.share()
         let real = RealRide(
             line,
@@ -51,7 +52,16 @@ struct OwnStartTests {
             waits: 20
         ), others = other.hops(&d, off: 5, beside: 4, mode: mode)
         // A car that sets off beside it at the same moment, as cars do, and waits at the next light.
-        let car = RealRide(line, stops: [at, 3200], from: leaves - 20, cruise: 12, accel: 2, brake: 2.4, waits: 20, halts: [(at: at + 240, for: 12)])
+        let car = RealRide(
+            line,
+            stops: [at, 3200],
+            from: leaves - 20,
+            cruise: 12,
+            accel: 2,
+            brake: 2.4,
+            waits: 20,
+            halts: [(at: at + 240, for: 12)]
+        )
         var way = OwnWay(mode: mode)
         way.take(hops)
 
@@ -70,7 +80,11 @@ struct OwnStartTests {
             guard t > leaves || boards else { return (on(here, side), 0, course) }
             let u = max(0, t - leaves)
             switch c.does {
-            case .rides where !c.isIn: return (on(other.at(t) + seat, 9 + right), other.speed(t), line.course(other.at(t) + seat))
+            case .rides where !c.isIn: return (
+                    on(other.at(t) + seat, 9 + right),
+                    other.speed(t),
+                    line.course(other.at(t) + seat)
+                )
             case .rides: return (on(real.at(t) + seat, right), real.speed(t), line.course(real.at(t) + seat))
             case .drives: return (on(car.at(t), 7), car.speed(t), line.course(car.at(t)))
             case .stands: return (on(here, side), 0, course)
@@ -97,7 +111,10 @@ struct OwnStartTests {
                 accuracy: acc,
                 time: t * 1000,
                 // (every other phone says no speed as long as it stands, as they do)
-                speed: hasSpeed && (p.v > 0.5 || c.seed % 2 == 0) ? max(0, p.v < 0.2 ? abs(d.bell(0.15)) : p.v + d.bell(0.35)) : nil,
+                speed: hasSpeed && (p.v > 0.5 || c.seed % 2 == 0) ? max(
+                    0,
+                    p.v < 0.2 ? abs(d.bell(0.15)) : p.v + d.bell(0.35)
+                ) : nil,
                 course: hasSpeed && p.v > 1 ? LiveGeo.norm(p.course + d.bell(6)) : nil,
                 speedAccuracy: hasSpeed ? 0.6 : nil
             )))
@@ -168,7 +185,9 @@ struct OwnStartTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()
         private var some: [Seen] = []
-        func add(_ s: Seen) { lock.withLock { some.append(s) } }
+        func add(_ s: Seen) {
+            lock.withLock { some.append(s) }
+        }
         var all: [Seen] { lock.withLock { some } }
     }
     static var seeds: ClosedRange<Int> {
@@ -177,8 +196,14 @@ struct OwnStartTests {
     }
     static func say(_ c: Case, _ all: [Seen]) {
         let took = all.compactMap(\.after), far = all.compactMap(\.metres)
-        func two(_ x: [Double]) -> String { "\(whole(share(x, 0.5))) / \(whole(share(x, 0.9))) / \(whole(x.max() ?? .nan))" }
-        print("OWN START \(c.place) \(c.does) late \(Int(-c.late)) \(c.hasJourney ? "journey" : "none")\(c.isIn ? c.beside ? ", another beside it" : "" : ", in the other one beside it"): known \(took.count) of \(all.count), after \(two(took)) s, \(two(far)) m; gap \(two(all.map(\.gap))) m; back \(all.filter { $0.backs > 0 }.count) times, at most \(whole(all.map(\.back).max() ?? 0)) m; leap \(two(all.map(\.leap))) m; wrong \(all.filter { $0.wrong > 0 }.count), \(whole(all.map(\.wrong).max() ?? 0)) s; lost \(all.filter(\.lost).count)")
+        func two(_ x: [Double])
+            -> String
+        {
+            "\(whole(share(x, 0.5))) / \(whole(share(x, 0.9))) / \(whole(x.max() ?? .nan))"
+        }
+        print(
+            "OWN START \(c.place) \(c.does) late \(Int(-c.late)) \(c.hasJourney ? "journey" : "none")\(c.isIn ? c.beside ? ", another beside it" : "" : ", in the other one beside it"): known \(took.count) of \(all.count), after \(two(took)) s, \(two(far)) m; gap \(two(all.map(\.gap))) m; back \(all.filter { $0.backs > 0 }.count) times, at most \(whole(all.map(\.back).max() ?? 0)) m; leap \(two(all.map(\.leap))) m; wrong \(all.filter { $0.wrong > 0 }.count), \(whole(all.map(\.wrong).max() ?? 0)) s; lost \(all.filter(\.lost).count)"
+        )
     }
 
     @Test(arguments: Place.allCases, [0.0, 20, -60]) func goesOffWithThem(place: Place, late: Double) {
@@ -216,7 +241,10 @@ struct OwnStartTests {
             Self.say(c, all)
             // (who runs beside it is in it as long as they run and some seconds more; below ground, or with fixes that leap, one now and then who does not run)
             #expect(all.allSatisfy { $0.wrong < 40 && $0.backs == 0 })
-            if does != .runs { #expect(all.filter { $0.wrong > 0 }.count <= (place == .below || place == .narrow ? max(2, all.count / 20) : 0)) }
+            if does != .runs { #expect(all.filter { $0.wrong > 0 }.count <= (place == .below || place == .narrow ? max(
+                2,
+                all.count / 20
+            ) : 0)) }
         }
     }
 
@@ -254,8 +282,15 @@ struct OwnStartTests {
                     id = tracker.ride?.id
                     let leap = was.flatMap { a in dot.map { LiveGeo.distM(a, $0) } } ?? 0
                     var since = "-"
-                    if let rolls, let last { since = "\(whole(t - rolls.t)) s and \(whole(LiveGeo.distM(last.coordinate, rolls.at))) m after it went off" }
-                    print("OWN REPLAY \(Int(t - began)) s: \(id == nil ? "out, \(tracker.out.map { "\($0)" } ?? "")" : "in \(id == tracker.plan?.id ? "the planned one" : "one")"), \(since); the dot leaps \(whole(leap)) m")
+                    if let rolls,
+                       let last
+                    {
+                        since =
+                            "\(whole(t - rolls.t)) s and \(whole(LiveGeo.distM(last.coordinate, rolls.at))) m after it went off"
+                    }
+                    print(
+                        "OWN REPLAY \(Int(t - began)) s: \(id == nil ? "out, \(tracker.out.map { "\($0)" } ?? "")" : "in \(id == tracker.plan?.id ? "the planned one" : "one")"), \(since); the dot leaps \(whole(leap)) m"
+                    )
                 }
             }
         }
@@ -264,7 +299,10 @@ struct OwnStartTests {
             switch what {
             case .fix(let f, let asked):
                 for x in asked.stands { _ = stands.take(x.id, x.stop, x.at) }
-                if (f.speed ?? 0) < 0.8 { rolls = nil } else if rolls == nil, let last { rolls = (last.time / 1000, last.coordinate) }
+                if (f.speed ?? 0) < 0.8 { rolls = nil } else if rolls == nil, let last { rolls = (
+                    last.time / 1000,
+                    last.coordinate
+                ) }
                 last = f
                 glide = (dot ?? f.coordinate, f.coordinate, at)
                 tracker.take(

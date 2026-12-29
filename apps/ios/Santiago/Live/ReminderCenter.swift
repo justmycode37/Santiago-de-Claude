@@ -39,7 +39,8 @@ final class ReminderCenter: NSObject {
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops", offsKey = "santiago.offs",
+    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops",
+                       offsKey = "santiago.offs",
                        lastWayKey = "santiago.lastway"
 
     /// - Parameter now: the clock the notices' times go by

@@ -12,7 +12,9 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
     private(set) var rides: [String: Ride] = [:]
 
     static let prefix = "santiago.now."
-    static func id(_ key: String) -> String { prefix + key }
+    static func id(_ key: String) -> String {
+        prefix + key
+    }
     var ids: Set<String> { Set(rides.filter { !$0.value.isOff }.keys.map(Self.id)) }
 
     /// So long before the arrival (s): it is about to halt. One moved by less than this stays as it is booked, and one that was too early does not come again sooner than so.
@@ -100,7 +102,8 @@ nonisolated extension TripFollower {
             let isPast = t?.arrived == true || i < from
             let isAtStop = on.map { comesIn($0, now: now) } == true ||
                 stands.map { s in s.seq == Int(r.to.seq) && !isPast && r.legs.last
-                    .map { "\($0.tripID)|\($0.serviceDate)" == s.id } == true } == true
+                    .map { "\($0.tripID)|\($0.serviceDate)" == s.id } == true
+                } == true
             return .init(
                 key: TripReminders.stopKey(r),
                 stop: r.to.stopName,
