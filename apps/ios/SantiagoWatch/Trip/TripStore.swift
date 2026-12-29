@@ -70,6 +70,7 @@ import WidgetKit
     /// A letter of the iPhone's, or what of it was kept.
     func take(_ news: WatchNews) {
         let t = time, before = trips.followed(now: t)
+        putRight(t)
         texts = WatchTexts(words: news.state.words, watch: news.words, isRightToLeft: news.state.isRightToLeft)
         engine = news.state.engine
         saved = news.journeys.filter { !$0.isFollowed }
@@ -86,6 +87,8 @@ import WidgetKit
     @ObservationIgnored var sight = WatchTrips.Sight.away {
         didSet {
             guard sight != oldValue else { return }
+            // (one that was still open when the app was put to sleep gets no answer any more)
+            if oldValue == .away { cancelAsk() }
             felt = sight == .front ? time : nil
             if sight == .front {
                 asked.isHasty = true
@@ -132,6 +135,10 @@ import WidgetKit
         let at = trips.ended?.at
         if !phone.ask(.end, at: at) { phone.leave(.end, at: at) }
     }
+    /// (an "End" that still waits for the iPhone would end a trip that was begun there after it)
+    private func putRight(_ t: Double) {
+        if trips.putRight(clock: t - PhoneClock.steady) { phone.leave(.end, at: trips.ended?.at) }
+    }
 
     // MARK: Now
 
@@ -140,6 +147,7 @@ import WidgetKit
         let t = time, steady = PhoneClock.steady
         // (it was ahead, and has been put right: nothing was asked for later than now)
         (asked.last, askedPhone) = (asked.last.map { min($0, t) }, min(askedPhone, t))
+        putRight(t)
         if let again = trips.rebook(clock: t - steady, now: t) {
             if felt != nil { felt = t }
             carry(again, t)
@@ -157,7 +165,11 @@ import WidgetKit
         show(t)
         // (the complications read whose trip it is: kept before they are drawn)
         let isOthers = (trips.own != nil) != (kept.own != nil)
-        if trips != kept { store.keep(trips); kept = trips }
+        if trips != kept {
+            trips.stamp(steady: steady)
+            store.keep(trips)
+            kept = trips
+        }
         tell(t, isOthers: isOthers)
         clock?.cancel()
         clock = nil

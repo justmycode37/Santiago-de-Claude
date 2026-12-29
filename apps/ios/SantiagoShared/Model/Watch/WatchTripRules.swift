@@ -65,13 +65,17 @@ nonisolated enum WatchTripRules {
 
     // MARK: The iPhone's word
 
+    /// It says that the trip does not work any more, and that stays. (Off the route they are only until they have taken the next steps.)
+    static func isBroken(_ n: TripNow) -> Bool {
+        n.tone == .trouble && n.symbol != offRoute
+    }
     /// Until when what the iPhone said holds without another word from it: while their place counts less long than on board, and never past the moment it counts
     /// down to, for then it would say something else. That a trip no longer works, and that they have arrived, stays; that they are off the route is over with the
     /// next steps they take.
     /// - Parameter from: when it was said
     static func holds(_ n: TripNow, from: Double) -> Double {
         switch n.tone {
-        case .trouble: return n.symbol == offRoute ? from + footS : .infinity
+        case .trouble: return isBroken(n) ? .infinity : from + footS
         case .arrived: return from + arrivedS
         case .walk, .ride, .getOff: break
         }
@@ -236,6 +240,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         var tookOver: String?, tookSince: Double?
         /// Of when the latest answer about its rides was.
         var last: Double?
+        /// By which clock `started` is (`putRight`); nil: by the one of now.
+        var clock: Double?
     }
     /// What the iPhone follows.
     struct Phones: Codable, Equatable, Sendable {
@@ -258,7 +264,14 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         var known: Double { journey?.asOf ?? 0 }
     }
     /// A trip of the iPhone's that was ended on the watch: the iPhone may not know yet. `at` is never before the trip was begun, whatever the two clocks say.
-    struct Ended: Codable, Equatable, Sendable { var destination: String; var at: Double }
+    struct Ended: Codable, Equatable, Sendable {
+        var destination: String
+        var at: Double
+        /// When following it was begun on the iPhone.
+        var since: Double?
+        /// By which clock `at` is (`putRight`); nil: by the one of now.
+        var clock: Double?
+    }
 
     private(set) var own: Own?
     private(set) var phones: Phones?
@@ -273,6 +286,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     private var seen: [String: WatchNotice]?
     /// The clock by which it was booked (`rebook`); nil: nothing is.
     private var bookedBy: Double?
+    /// How long the watch had been on when this was kept last (`stamp`).
+    private var steady: Double?
 
     init() {}
 
@@ -304,7 +319,7 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
             let isSame = journey
                 .map { WatchTripRules.isSame($0, own.journey) } ?? (destination == own.journey.destination)
             if !isSame, since <= own.started { // (they went on with another one here)
-                (phones, ended) = (nil, Ended(destination: destination, at: own.started))
+                (phones, ended) = (nil, Ended(destination: destination, at: own.started, since: since))
                 return true
             }
             guard !isSame || at > own.started else { return false }
@@ -361,14 +376,17 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         if let own, WatchTripRules.isSame(own.journey, journey) { return false }
         var tells = false, tookOver: String?, tookSince: Double?
         if let oldOwn = own, let dest = oldOwn.tookOver {
-            (ended, tells) = (Ended(destination: dest, at: max(now, oldOwn.tookSince ?? 0)), true)
+            (ended, tells) = (Ended(destination: dest, at: max(now, oldOwn.tookSince ?? 0), since: oldOwn.tookSince),
+                              true)
         }
         if let p = phones {
             if now < Self.gone(p) {
                 let isSame = p.journey.map { WatchTripRules.isSame($0, journey) } ?? false
                 if isSame, isPhoneNear { return false }
                 if isSame { (tookOver, tookSince) = (p.destination, p.since) }
-                else { (ended, tells) = (Ended(destination: p.destination, at: max(now, p.since)), true) }
+                else {
+                    (ended, tells) = (Ended(destination: p.destination, at: max(now, p.since), since: p.since), true)
+                }
             }
             phones = nil
         }
@@ -386,7 +404,7 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
             since = its?.since ?? own?.tookSince ?? 0
         (own, phones, told, seen) = (nil, nil, nil, nil)
         guard let dest else { return false }
-        ended = Ended(destination: dest, at: max(now, since))
+        ended = Ended(destination: dest, at: max(now, since), since: since)
         return true
     }
     /// A trip that is over goes by itself. And nothing is of later than now: where the clock was ahead and has been put right, no answer would be newer than those before.
@@ -402,8 +420,36 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
             phones!.journey?.asOf = past(p.journey?.asOf)
             phones!.last = past(p.last)
         }
+        if let e = ended { ended!.at = max(min(e.at, now), e.since ?? e.at) }
         if let o = own, now >= Self.gone(o.journey) { (own, told, seen) = (nil, nil, nil) }
         if let p = phones, now >= Self.gone(p) { phones = nil }
+    }
+
+    /// The clock was ahead, and has been put right: a trip was started, or ended, so much earlier than was noted, and what was begun on the iPhone since then is another one. (One that
+    /// was behind does no harm. After a restart of the watch `clock` is only ever higher.)
+    /// - Parameter clock: the timetable's time less that of a clock that is never set
+    /// - Returns: whether the iPhone may still get an "End" with the wrong time
+    mutating func putRight(clock: Double) -> Bool {
+        /// How much too late it was noted by `was`; nil: it was not.
+        func late(_ was: Double?) -> Double? {
+            was.flatMap { $0 - clock > WatchTripRules.clockS ? $0 - clock : nil }
+        }
+        if let o = own {
+            if let s = late(o.clock) { (own!.started, own!.clock) = (o.started - s, clock) }
+            else if o.clock == nil { own!.clock = clock }
+        }
+        guard let e = ended else { return false }
+        guard let s = late(e.clock) else {
+            if e.clock == nil { ended!.clock = clock }
+            return false
+        }
+        (ended!.at, ended!.clock) = (max(e.at - s, e.since ?? 0), clock)
+        return true
+    }
+    /// It is about to be kept.
+    /// - Parameter steady: how long the watch has been on (`PhoneClock.steady`)
+    mutating func stamp(steady: Double) {
+        self.steady = steady
     }
 
     /// (one the last ride of which was not heard of when it should have arrived may still be on its way)
@@ -655,7 +701,10 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
                 at: now,
                 about: j.rides[bad.ride].dep
             ))
-        } else if step <= 1 {
+        }
+        // (the iPhone's last word stays on the page: they are not on that train, or do not reach it, and the rides show nothing of it)
+        if let said = phones?.word?.now, WatchTripRules.isBroken(said), said.title != out.first?.title { return out }
+        if bad == nil, step <= 1 {
             out.append(WatchNotice(
                 id: Self.leaveID,
                 kind: .leave,
@@ -754,20 +803,25 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     }
 
     /// What is booked comes after a while, not at a time of day. So where the clock it was counted by turns out to have been wrong, all that is still to come is counted again, and
-    /// what should have come by now comes at once, as long as it is of use.
+    /// what should have come by now comes at once, as long as it is of use. After a restart of the watch that other clock begins anew and says nothing of what has come: then only what
+    /// is ahead is booked.
     /// - Parameter clock: the timetable's time less that of a clock that is never set
     /// - Returns: nil: the clock is the same
     mutating func rebook(clock: Double, now: Double) -> [Order]? {
         guard let was = bookedBy, abs(clock - was) > WatchTripRules.clockS else { return nil }
         bookedBy = clock
+        let isRestarted = steady.map { now - clock < $0 - 1 } ?? false
         /// What the time was held for until now: what is after that has not come.
-        let then = now - clock + was
+        let then = isRestarted ? now : now - clock + was
         var out: [Order] = []
-        for (id, had) in booked.sorted(by: { $0.key < $1.key }) where had.at > min(now, then) {
-            // (told already, and once is enough)
-            if had.kind == .trouble, had.at <= then { continue }
+        // (trouble is told at once, and once is enough)
+        for (id, had) in booked.sorted(by: { $0.key < $1.key }) where had.kind != .trouble && had.at > min(now, then) {
+            let last = told?[id]?.at
             var n = had
-            if had.at > now { told?[id] = nil }
+            if had.at > now {
+                // (it came too soon)
+                if let last, last > now { told?[id] = nil }
+            } else if last == had.at { continue }
             else if max(had.about, had.leaves ?? 0) > now { n.at = now }
             else { out.append(.cancel(id)); continue }
             booked[id] = n

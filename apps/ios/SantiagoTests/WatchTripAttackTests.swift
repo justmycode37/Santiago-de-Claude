@@ -1242,6 +1242,82 @@ nonisolated struct WatchTripAttackTests {
         }
     }
 
+    // MARK: Attack 8 — A watch whose clock is wrong until an answer says so, and that is started again on the way: nothing is told twice, nothing is left out (250 seeds)
+
+    @Test func attackAWrongClockAndARestart() throws {
+        var rng = RNG(seed: 0xA77A_C008)
+        let texts = WatchTexts()
+
+        for trial in 0 ..< 250 {
+            let seed = rng.next()
+            var r = RNG(seed: seed)
+            let anchor = pickAnchor(&r)
+            // (nothing is asked for: the times stay as they are)
+            let j = makeJourney(&r, id: "clock-\(trial)", base: anchor, forceAsk: false).planned
+            let minutes = Int((j.arrive - anchor) / 60)
+            /// How far the watch is ahead until it knows better (s).
+            var error = r.chance(0.3) ? 0 : Double(r.int(1 ... 20)) * (r.chance(0.5) ? 60 : -60)
+            let isAhead = error > 0
+            /// From then on an answer is there. (Before that it may be started again.)
+            let learns = error == 0 ? anchor : anchor + Double(r.int(1 ... max(1, minutes))) * 60
+            var restart: Double? = r.chance(0.6) ? anchor + Double(r.int(0 ... max(0, minutes))) * 60 : nil
+            if error != 0, let at = restart, at >= learns { restart = nil }
+
+            var on = anchor - 50_000 // (when the watch was started)
+            var trips = WatchTrips()
+            _ = trips.start(j, isPhoneNear: false, now: anchor + error)
+            // When watchOS lets each come, by the true time.
+            var pending: [String: Double] = [:]
+            var early: [String: Int] = [:], told: [String: Int] = [:]
+            var hasLearned = false, learned = anchor, isThere = true
+
+            var t = anchor
+            while t <= j.arrive + WatchTripRules.arrivedS + 120 {
+                func come(_ id: String) {
+                    if hasLearned { told[id, default: 0] += 1 } else { early[id, default: 0] += 1 }
+                }
+                for (id, at) in pending where at <= t {
+                    pending[id] = nil
+                    come(id)
+                }
+                if let at = restart, at <= t {
+                    (restart, on) = (nil, t - Double(r.int(20 ... 60)))
+                    trips = try roundTrip(trips)
+                } else if !hasLearned, t >= learns { (error, hasLearned, learned) = (0, true, t) }
+
+                // As `TripStore.look` does it.
+                let now = t + error, clock = now - (t - on)
+                _ = trips.putRight(clock: clock)
+                var orders = trips.rebook(clock: clock, now: now) ?? []
+                trips.tidy(now: now)
+                if learned == t { isThere = trips.own != nil }
+                orders += trips.sync(texts, now: now, clock: clock)
+                trips.stamp(steady: t - on)
+                for order in orders {
+                    switch order {
+                    case .book(let n):
+                        pending[n.id] = n.at > now ? t + n.at - now : nil
+                        if n.at <= now { come(n.id) }
+                    case .cancel(let id): pending[id] = nil
+                    }
+                }
+                t += Double(r.int(20 ... 400))
+            }
+
+            for (id, count) in told { #expect(count == 1, "seed \(seed): \(id) told \(count) times") }
+            for (id, count) in early {
+                #expect(count == 1, "seed \(seed): \(id) told \(count) times by the wrong clock")
+                // (what a clock that is ahead tells too soon comes again at the right time)
+                #expect(isAhead || told[id] == nil, "seed \(seed): \(id) told again")
+            }
+            guard hasLearned, isThere else { continue }
+            for (i, ride) in j.rides.enumerated() where max(ride.arr - WatchTripRules.soonS, ride.dep) > learned {
+                #expect(told[WatchTrips.offID(i)] == 1, "seed \(seed): ride \(i) not told")
+            }
+            #expect(pending.isEmpty, "seed \(seed): pending notices left")
+        }
+    }
+
     private func buildTripProto(
         name: String, category: String, mode: UInt64, headsign: String, cancelled: Bool,
         fromStation: String, fromLabel: String, fromPlanned: String, dep: UInt64, aimedDep: UInt64, fromSkipped: Bool,

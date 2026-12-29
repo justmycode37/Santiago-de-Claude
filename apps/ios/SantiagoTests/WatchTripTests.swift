@@ -697,6 +697,26 @@ struct WatchTripTests {
         #expect(bare.takesOver(alone: 60, now: at(10)) == nil)
     }
 
+    @Test func nothingIsToldOfTheRidesOfATripThatIsBroken() {
+        // They have missed the S3, says the iPhone. Its rides show nothing of that, and nobody is to be told to change in Bern.
+        var w = word(22, .trouble)
+        w.now.title = "Missed S3?"
+        var t = phones(w, m: 22)
+        #expect(t.takeOver(alone: 20, now: at(27)) == true)
+        #expect(t.sync(texts, now: at(27)) == [])
+        #expect(t.sync(texts, now: at(33)) == [])
+        #expect(now(t, 33)?.title == "Missed S3?")
+        t.took(heard(journey({ _ in }, { $0.platform = "9" }), 34))
+        #expect(t.sync(texts, now: at(34)) == [])
+        // That the IC does not run either is news, and all that is.
+        t.took(heard(journey({ _ in }, { $0.trouble = .cancelled }), 35))
+        #expect(books(t.sync(texts, now: at(35))).map(\.id) == ["trip.trouble"])
+        // Off the route they are for two minutes.
+        var off = phones(offRoute(22), m: 22)
+        #expect(off.takeOver(alone: 20, now: at(27)) == true)
+        #expect(books(off.sync(texts, now: at(27))).map(\.id) == ["trip.off.0", "trip.off.1"])
+    }
+
     @Test func whereANoticeIsOnlyFelt() {
         #expect(WatchTrips.isFelt(.front, isOnPage: true, isDenied: false))
         // On another page nothing would say what it is, and on a wrist that is down nothing is felt.
@@ -739,6 +759,66 @@ struct WatchTripTests {
         var none = phones(word(1), m: 1)
         _ = none.sync(texts, now: at(1), clock: steady)
         #expect(none.rebook(clock: steady + 240, now: at(5)) == nil)
+    }
+
+    @Test func whatHasComeDoesNotComeAgainAfterARestart() {
+        // On for an hour at 12:01, when it is booked. "Time to leave" comes at 12:09; at 12:12 the watch is started again, and looked at at 12:14.
+        let before = at(1) - 3600, after = at(12)
+        var t = own(m: 1)
+        _ = t.sync(texts, now: at(1), clock: before)
+        t.stamp(steady: 3600)
+        #expect(books(t.rebook(clock: after, now: at(14)) ?? []).map(\.id) == ["trip.off.0", "trip.off.1"])
+        #expect(t.sync(texts, now: at(14), clock: after) == [])
+        #expect(t.rebook(clock: after, now: at(15)) == nil)
+        // It had not been on for longer than now: what was seen to have come is known all the same.
+        var u = own(m: 1)
+        _ = u.sync(texts, now: at(1), clock: before)
+        _ = u.sync(texts, now: at(10), clock: before)
+        #expect(books(u.rebook(clock: after, now: at(14)) ?? []).map(\.id) == ["trip.off.0", "trip.off.1"])
+        // Nor does it tell a second time that a train does not run.
+        var gone = own(journey({ _ in }, { $0.trouble = .cancelled }), m: 1)
+        #expect(books(gone.sync(texts, now: at(1), clock: before)).map(\.id) == ["trip.trouble", "trip.off.0"])
+        #expect(books(gone.rebook(clock: after, now: at(14)) ?? []).map(\.id) == ["trip.off.0"])
+    }
+
+    @Test func anEndByAClockThatWasAheadIsNotForTheNextTrip() {
+        // A quarter of an hour ahead, and nobody knows: ended at 12:05, which the watch holds for 12:20.
+        let ahead = at(20) - 1000, right = ahead - 15 * min
+        var t = phones(word(4, .walk, since: 2), m: 4)
+        #expect(t.end(now: at(20)) == true)
+        #expect(t.putRight(clock: ahead) == false)
+        #expect(t.ended?.at == at(20))
+        // An answer says that it is 12:06. The "End" on its way to the iPhone has the wrong time.
+        #expect(t.putRight(clock: right) == true)
+        #expect(t.putRight(clock: right) == false)
+        t.tidy(now: at(6))
+        #expect(t.ended?.at == at(5))
+        #expect(t.hear(letter(5, journey(), word(5, since: 2)), now: at(6)) == false)
+        #expect(t.phones == nil)
+        // At 12:10 they begin another one on the iPhone.
+        #expect(t.hear(letter(10, other, word(10, of: "Basel SBB", since: 10)), now: at(10)) == false)
+        #expect(t.phones?.destination == "Basel SBB" && t.ended == nil)
+
+        // Never before the one that was ended.
+        var short = phones(word(4, .walk, since: 4), m: 4)
+        #expect(short.end(now: at(5)) == true)
+        #expect(short.putRight(clock: ahead) == false)
+        #expect(short.putRight(clock: right) == true)
+        #expect(short.ended?.at == at(4))
+        // After a restart that clock is only higher: nothing is moved.
+        var again = phones(word(4, .walk, since: 2), m: 4)
+        #expect(again.end(now: at(5)) == true)
+        #expect(again.putRight(clock: right) == false)
+        #expect(again.putRight(clock: right + 7200) == false)
+        #expect(again.ended?.at == at(5))
+
+        // Nor is one that was started here held for newer than what is begun on the iPhone after it.
+        var mine = own(m: 20)
+        #expect(mine.putRight(clock: ahead) == false)
+        #expect(mine.putRight(clock: right) == false)
+        #expect(mine.own?.started == at(5))
+        #expect(mine.hear(letter(8, other, word(8, of: "Basel SBB", since: 7)), now: at(8)) == false)
+        #expect(mine.own == nil && mine.phones?.destination == "Basel SBB")
     }
 
     @Test func anEndIsNeverBeforeTheTripItIsFor() {

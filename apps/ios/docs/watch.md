@@ -56,13 +56,14 @@ It comes from the iPhone, or it was started on the watch. `WatchTrips` holds bot
   (90 s before the arrival), and when the trip no longer works. Another platform is told as long as the ride has not left. Never both devices for one trip, or each would be told
   twice.
 - With the trip's page lit a notification is only felt; everywhere else it comes as a banner. Where watchOS may not show any, a crossed-out bell says so.
-- What is booked comes after a while, not at a time of day. Where the clock was found to be off, all of it is booked again.
+- What is booked comes after a while, not at a time of day. Where the clock was found to be off, all of it is booked again; after a restart of the watch only what is still ahead.
 - How old the times are is known to the second (`WatchNews.heard`); a word about where you are makes them no younger. From four minutes on the trip's page and its card on Home say
   it.
 - "Arrived" is said only once the last ride was heard of. Until then what came before it stays, without a countdown, for half an hour at most.
 - In trouble the page has "Find another way" and "End", and the steps by the crown. A cancelled ride and a missed change stay; a change is missed by the times, or because the
-  engine says so.
-- Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap (by the timetable's clock).
+  engine says so. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more.
+- Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap (by the timetable's clock:
+  where the watch's was ahead, the time of the tap is put right as soon as that is known).
 
 With the app closed, watchOS wakes it now and then (`scheduleBackgroundRefresh`), at best about four times an hour. A delay that comes up in between is told late: this is why
 the iPhone's trip is the better one where both are there.
