@@ -1,6 +1,7 @@
 //! `kante` — data build pipeline, probe CLI, and HTTP/gRPC server.
 
 mod build;
+mod card;
 mod grpc;
 mod limits;
 mod live;
