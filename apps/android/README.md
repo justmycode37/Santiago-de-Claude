@@ -65,6 +65,9 @@ The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds i
   and so do the live vehicles and the position marker.
 - `protocol/` generates lite Java messages from the existing Kante schema.
 - [tools/assets.mjs](tools/assets.mjs) packages offline data directly from the repository and model cache.
+- Pictures of the app in an emulator, without a phone or Java on your computer:
+  `gh workflow run android.yml --ref <branch> -f steps="back; wait 20; shot map"`
+  (steps: `tools/pictures.py`), then `gh run download <id> -n android-pictures`.
 - `app/src/test/` contains JVM and Robolectric tests. Adding `-PsantiagoScreens`
   to the test command writes Compose captures under `app/build/reports/screens/`.
   The GL surfaces, camera and platform location providers still need device checks.
