@@ -65,7 +65,7 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         self.info = info
     }
 
-    /// The app picked it by where the phone is, nobody by its name: only the engine on this device is asked about it.
+    /// It is listed as near, or was picked as the nearest, nobody looked for it by its name: only the engine on this device is asked about it.
     var isNearest: Bool { info?["nearest"] != nil }
     func asNearest() -> AppPlace {
         var p = self

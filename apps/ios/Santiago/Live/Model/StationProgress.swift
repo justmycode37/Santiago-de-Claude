@@ -895,11 +895,44 @@ nonisolated struct StationMatch: Sendable, Equatable {
     var isThere = false, isElsewhere = false
     /// The level they are on, as the walk has it.
     var level: Double?
+    /// How far along its way they were when they had last gone on, and when that was.
+    var walked: (metres: Double, at: Double)
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.step == b.step && a.at == b.at && a.goal == b.goal && a.isThere == b.isThere && a.isElsewhere == b
+            .isElsewhere && a.level == b.level && a.walked == b.walked
+    }
 }
 
 nonisolated extension TripFollower {
     /// So long what the station said of them holds (s): a fix beside it, tens of metres off below ground, takes them nowhere meanwhile.
     static let stationHoldS = 3.0
+    /// Metres that are a walk and no wavering, and how long they still count as walking (s).
+    private static let goesM = 2.0, goesS = 30.0
+    /// The station sees them walk: they are in no vehicle, whatever has left by now, and need no fix.
+    func walksInside(_ i: Int, now: Double) -> Bool {
+        isStationMatched(i, now: now) && now - stationMatch!.walked.at < Self.goesS
+    }
+    /// They are further on walk `i` than where it begins, or the station says where they are on it.
+    func hasWalkedOn(_ i: Int, now: Double) -> Bool {
+        isStationMatched(i, now: now) || track.map { $0.i > i || $0.i == i && $0.kmIn > 0.01 } == true
+    }
+    /// The last fix, for the station to go by; nil: it says that they ride. One from before they got off, or an old one, says nothing of that:
+    /// below ground the next may not come for minutes.
+    func stationFix(now: Double) -> LiveFix? {
+        guard var fix = taken, let position else { return nil }
+        fix.coordinate = position
+        if let gotOff, fix.time / 1000 < gotOff.off.t {
+            (fix.coordinate, fix.accuracy, fix.speed) = (
+                shownPosition(now: now) ?? position,
+                max(fix.accuracy, 50),
+                nil
+            )
+        } else if fixAge(now: now) > T.watchMs { fix.speed = nil }
+        return fix.speed ?? 0 < Self.ridesMps ? fix : nil
+    }
+    /// Nobody walks as fast (m/s).
+    private static let ridesMps = 4.0
     func isStationMatched(_ i: Int,
                           now: Double) -> Bool
     {
@@ -918,8 +951,10 @@ nonisolated extension TripFollower {
         level: Double? = nil
     ) {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil else { return }
+        let was = stationMatch.flatMap { $0.step == i ? $0.walked : nil }
         stationMatch = .init(
-            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level
+            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level,
+            walked: was.flatMap { abs($0.metres - metres) < Self.goesM ? $0 : nil } ?? (metres, now)
         )
         stand(
             i,
@@ -979,7 +1014,8 @@ nonisolated extension TripFollower {
         relaid()
         reroute.reset()
         stationMatch = .init(
-            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level
+            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level,
+            walked: (0, now)
         )
         stand(i, atKm: walkedKm(i), now: now)
         rerouteTimes(i, onKm: 0, now: now)

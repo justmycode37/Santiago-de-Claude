@@ -300,8 +300,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
 
     /// Session-only methods have no network transport, even on builds without a local engine.
+    /// - Parameter seconds: longer than the session itself takes to say why there is no answer (8 s; a plan 55 s)
     @concurrent private func cached<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
-        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8, waits: Bool = true
+        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 10, waits: Bool = true
     ) async throws -> Res {
         guard let sides else { throw KanteError(reason: .private, stand: .unfit) }
         let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()

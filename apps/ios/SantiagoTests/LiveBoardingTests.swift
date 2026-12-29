@@ -168,6 +168,26 @@ final class LiveBoardingTests: XCTestCase {
         }
     }
 
+    /// Up on the platform while the station still has them on the stairs to it: no hurry once they stand there; but for who stands somewhere else, or still walks.
+    func testNobodyIsHurriedOnThePlatformThoughTheStationIsLate() {
+        for (n, isHurried) in [(3.0, false), (-90, true)] {
+            var m = toTrain(climbs: true)
+            for i in 0 ..< 60 { m.fix(-120 + 2 * Double(i), -40, noon + 440 + Double(i), acc: 12, speed: 1.3) }
+            func onStairs() {
+                m.f.stationAlong(m.f.layout.lens[0] * 1000 - 20, step: 0, now: m.now, isElsewhere: true)
+            }
+            onStairs()
+            for k in 1 ... 25 {
+                m.fix(0, -40 + (n + 40) * Double(k) / 25, m.now + 1, acc: 9, speed: 1.7)
+                onStairs()
+            }
+            XCTAssertNotNil(m.says?.hurry, "\(n): they walk")
+            for _ in 0 ..< 2 { m.fix(0, n, m.now + 1, acc: 9, speed: 0.1); onStairs() }
+            XCTAssertEqual(m.says?.action, .walk)
+            XCTAssertEqual(m.says?.hurry != nil, isHurried, "\(n)")
+        }
+    }
+
     // MARK: Below ground
 
     /// Down from the street to a platform three floors below, and the train from there; then the walk up from the next station like it.
@@ -244,6 +264,44 @@ final class LiveBoardingTests: XCTestCase {
         XCTAssertEqual(m.f.track?.off, false)
     }
 
+    /// No fix for minutes, and their train has left: who still walks through the station by the phone's motion walks, and is not told where to get off.
+    func testWhoStillWalksBelowIsNotOnTheTrainThatLeft() {
+        var m = below()
+        for i in 0 ... 180 {
+            m.wait(until: noon + 220 + Double(i))
+            m.f.stationAlong(155 + Double(i) / 6, step: 0, now: m.now)
+            XCTAssertEqual(m.f.track?.i, 0, "\(i)")
+            XCTAssertNotEqual(m.says?.action, .alight, "\(i)")
+        }
+        // (they walk no more: they may as well be in a train that nobody has seen)
+        for _ in 0 ..< 40 {
+            m.wait(until: m.now + 1)
+            m.f.stationAlong(185, step: 0, now: m.now)
+        }
+        XCTAssertNil(m.f.track)
+    }
+
+    /// The last fix is one of the train: once they are off, or it is old, it does not keep the station from leading them; and they are shown where the station has them, not at their coach.
+    func testTheTrainsLastFixDoesNotHoldThemBelow() throws {
+        var m = below(egress: true)
+        for i in 1 ... 98 { m.fix(90 * Double(i), 30, noon + 300 + 5 * Double(i), acc: 45, speed: 18) }
+        XCTAssertNil(m.f.stationFix(now: noon + 792), "they ride")
+        let coach = Town.at(8950, 0)
+        m.wait(until: noon + 800)
+        m.f.gotOff(1, .init(id: "x", seq: 2, t: noon + 800, place: coach, sigma: 20), now: noon + 800)
+        let fix = try XCTUnwrap(m.f.stationFix(now: noon + 801))
+        XCTAssertNil(fix.speed)
+        XCTAssertLessThan(LiveGeo.distM(fix.coordinate, Town.at(9000, 0)), 60)
+        m.wait(until: noon + 820)
+        XCTAssertLessThan(LiveGeo.distM(try XCTUnwrap(m.f.shownPosition(now: m.now)), coach), 1)
+        m.f.stationAlong(70, step: 2, now: m.now)
+        XCTAssertLessThan(LiveGeo.distM(try XCTUnwrap(m.f.shownPosition(now: m.now)), Town.at(9070, 0)), 2)
+        // (a new one of a train does)
+        m.fix(9070, 30, noon + 825, acc: 45, speed: 18)
+        XCTAssertNil(m.f.stationFix(now: m.now))
+        XCTAssertNotNil(m.f.stationFix(now: m.now + 11), "it is old")
+    }
+
     /// Two lifts one after the other at the same place: in the second nobody is told of the first.
     func testTheNextOfTwoLiftsIsSaid() {
         var m = Traveller([Town.walk(.access, [Town.at(0, 0), Town.at(300, 0)], dep: noon, seconds: 230)], to: "Work")
@@ -284,6 +342,36 @@ final class LiveBoardingTests: XCTestCase {
     }
 
     /// The tram's stop in the street, with the position of one who came up from below: rough, no speed, hopping among a few places.
+    /// They wait at bay C, and the bus leaves from the next one now: while the walk still ends at C they are not told to wait there. Where nobody knows the bays, nobody can tell.
+    func testAnotherBayOfTheStopIsNotTheirs() {
+        for isKnown in [true, false] {
+            var m = Traveller([
+                Town.walk(.access, [Town.at(-200, 0), Town.at(0, 0)], dep: noon, seconds: 160),
+                Town.ride(
+                    "10",
+                    Town.stop(1, "c", "A", Town.at(0, 0), at: noon + 900, label: "C"),
+                    Town.stop(2, "b", "B", Town.at(900, 0), at: noon + 1100)
+                )
+            ], to: "B")
+            if isKnown {
+                m.f.otherEdges = [0: [("C", 0.0), ("D", 40)].map { ref, e in PlatformEdge(
+                    ref: ref,
+                    key: ref,
+                    recordedBearing: false,
+                    longitude: Town.at(e, 0).longitude,
+                    latitude: Town.at(e, 0).latitude
+                ) }]
+            }
+            stand(&m, 0, 3, from: noon + 200, for: 40)
+            XCTAssertEqual(m.says?.action, .wait)
+            m.live(refines: false) { t in
+                (t.calls[0].quay.label, t.calls[0].quay.pos) = ("D", Kante_V1_Coord(Town.at(40, 0)))
+            }
+            stand(&m, 0, 3, from: noon + 240, for: 4)
+            XCTAssertEqual(m.says?.action, isKnown ? .walk : .wait, "\(isKnown)")
+        }
+    }
+
     func testAtTheTramStopThePositionMayWander() throws {
         var m = Traveller([
             Town.walk(.access, [Town.at(-200, 0), Town.at(-60, 40), Town.at(0, 0)], dep: noon, seconds: 200),

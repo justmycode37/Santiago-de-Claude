@@ -108,6 +108,14 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     mutating func loadsWays() {
         if ways != nil { ways = .waysComing }
     }
+    /// The session itself says how they stand. (Why they are not loaded, Low Data Mode or not, it does not know.)
+    mutating func waysAre(_ new: LocalEngine.Ways) {
+        switch new {
+        case .there: ways = nil
+        case .loading: if ways != .waysHeldBack { ways = .waysComing }
+        case .held: if ways != .waysHeldBack { ways = .waysFailed }
+        }
+    }
     mutating func got(_ path: String, _ file: EngineFile) {
         isBack = false
         if path == Self.release {
@@ -125,7 +133,8 @@ nonisolated struct EngineWatch: Equatable, Sendable {
         } else if Self.isBase(path) {
             let wasLate = isLate
             (isBaseComing, isLate) = (false, false)
-            why = file.code == 200 ? nil : file.isHeldBack ? .heldBack : file.code == 404 ? .nothingThere : .offline
+            why = file.code == 200 || file.code == EngineFile.notKept ? nil : file.isHeldBack ? .heldBack : file
+                .code == 404 ? .nothingThere : .offline
             guard !isOpen, stand.isComing else { return }
             if let why { if wasLate { stand = why } } else { (stand, otherwise) = (.opening, .closed) }
         } else if Self.isWays(path) {
@@ -160,7 +169,8 @@ nonisolated struct EngineWatch: Equatable, Sendable {
         if isBaseComing, why == nil { return isLate = true }
         // (the server is just being asked whether it has another release: not the last word)
         if isChecking, why == nil || why == .nothingThere { return stand = .opening }
-        stand = why ?? (hasJustSaid ? .outdated : .closed)
+        // (said once more, it is still closed for what it was)
+        stand = why ?? (hasJustSaid ? .outdated : stand.isLasting ? stand : .closed)
         hasJustSaid = false
     }
 

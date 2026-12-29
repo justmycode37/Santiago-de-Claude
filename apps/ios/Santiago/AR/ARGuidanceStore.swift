@@ -703,6 +703,7 @@ final class ARGuidanceStore {
                             guard isRecognised else { throw error }
                             answer = try await kante.departures(r)
                         }
+                        if let a = answer { answer = await DeparturesModel.shared.marked(a) }
                         failure = nil
                     } catch let e as KanteError {
                         failure = e

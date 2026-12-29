@@ -363,7 +363,7 @@ struct DeparturesScreen: View {
         if !near.isEmpty {
             SheetHeading("Also near")
             ForEach(near) { s in
-                Button { app.open(.departures(s.place())) } label: {
+                Button { app.open(.departures(stop.isNearest ? s.place().asNearest() : s.place())) } label: {
                     HStack(spacing: 12) {
                         Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).rowSymbol()
                         Text(verbatim: s.name).multilineTextAlignment(.leading)
