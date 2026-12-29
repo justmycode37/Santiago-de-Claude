@@ -867,13 +867,13 @@ test('clearing the history clears the boards too, and what was asked before is n
   held.put('b', readAt(1, 30), held.era());
   held.save(HELD_STOPS);
   deepEq(keptTimes(), [['b', 1]]);
-  let switched: Parameters<Parameters<typeof nowForget.start>[0]['onChange']>[0] | undefined;
-  nowForget.start({ onChange: (then) => void (switched = then) }); // (as the app does in either look)
+  let switched: (patch: { searchHistory?: boolean }) => void = () => {};
+  nowForget.start({ onChange: (then) => (switched = then) }); // (as the app does in either look)
   SEARCH_HISTORY.clear();
   deepEq(keptTimes(), []);
   held.save(HELD_STOPS);
   deepEq(keptTimes(), [['b', 1]]);
-  switched!({ searchHistory: false });
+  switched({ searchHistory: false });
   deepEq(keptTimes(), []);
 });
 test('drawn again just after the minute, or when something goes', () => {

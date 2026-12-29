@@ -107,6 +107,8 @@ type FakeStep = {
   min?: number;
   walkMin?: number;
   walkS?: number;
+  walkEst?: boolean;
+  newWay?: boolean;
   s?: { stops: object[]; legs: object[] };
 };
 type FakeModel = {
@@ -497,7 +499,10 @@ test('a changed platform is said only where one name took the place of another',
     said = (before: string, after: string, to = C) => {
       const a = mkRide('1', '5', P9, A),
         b = mkRide(before, '7', B, C);
-      const ch: FakeStep = { type: 'change', lines: [[A, B]], points: [A, B], walkS: 300, prev: a.s, next: b.s };
+      const ch = Object.assign(
+        { type: 'change', lines: [[A, B]], points: [A, B], walkS: 300, prev: a.s, next: b.s },
+        {} as Pick<FakeStep, 'newWay' | 'walkEst'>,
+      );
       b.s.stops[0].quay = qEdge(to, after);
       J.requay([a, ch, b, { type: 'arrive' }], nothing);
       return [!!ch.newWay, !!ch.walkEst];
