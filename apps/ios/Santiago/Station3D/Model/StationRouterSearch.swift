@@ -75,8 +75,14 @@ nonisolated extension StationRouter {
     }
 
     struct End: Decodable {
-        var node: Int?, point: XYL, dist: Double, stop: Int?, onPlatform: Bool, entrance: Int?, sectors: [String]?,
-            at: Bool
+        let node: Int?
+        let point: XYL
+        let dist: Double
+        let stop: Int?
+        let onPlatform: Bool
+        let entrance: Int?
+        let sectors: [String]?
+        let at: Bool
     }
     struct Seg: Decodable {
         var kind: String
