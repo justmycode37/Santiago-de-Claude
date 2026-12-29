@@ -22,31 +22,6 @@ final class JourneyDataTests: XCTestCase {
         XCTAssertEqual(label("63", "CC", .rail), "R 63")
     }
 
-    func testZurichsTramsHaveTodaysColourWhicheverNameTheyRunUnder() {
-        let info = "verkehrsbetriebe zürich info+", vbz = "verkehrsbetriebe zürich", vbg = "verkehrsbetriebe glattal"
-        let table: LineColors.Table = [
-            info: ["10": "E4007D", "12": "78CDD0"],
-            vbz: ["10": "111111", "12": "222222"],
-            vbg: ["12": "333333"]
-        ]
-        func bg(_ op: String, _ ref: String) -> UInt32 {
-            LineColors.colorOf(operator: op, refs: [ref], table: table).bg
-        }
-        XCTAssertEqual(bg(vbz, "T10"), 0xE4007D)
-        XCTAssertEqual(bg(info, "T10"), 0x111111)
-        XCTAssertEqual(bg(vbg, "T12"), 0x78CDD0, "the 12 is Glattal's")
-        XCTAssertEqual(bg(info, "T12"), 0x333333)
-        XCTAssertEqual(bg(vbz, "TRAM6"), 0xD89D3E)
-        XCTAssertEqual(bg(vbz, "10"), 0x111111, "a bus of that number is not a tram")
-    }
-
-    func testTheBadgesTextCanBeRead() {
-        for bg: UInt32 in [0x808080, 0x7A7A7A, 0x9A6A20, 0xEB0000, 0x5B6370, 0x00A0E0] {
-            let c = LineColors.colorsOf(bg: bg)
-            XCTAssertGreaterThanOrEqual(LineColors.contrast(c.bg, c.fg), 4.5, String(bg, radix: 16))
-        }
-    }
-
     // MARK: A train that divides
 
     private func split(

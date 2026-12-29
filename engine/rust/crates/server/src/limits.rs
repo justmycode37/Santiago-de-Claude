@@ -25,6 +25,7 @@ const A_SECOND: f64 = 20.0;
 /// The same for what is asked of somebody else in turn (the formations): there are 18 000 a day for everybody.
 const MOST_OUT: f64 = 30.0;
 const A_SECOND_OUT: f64 = 1.0 / 6.0;
+const _: () = assert!(MOST_OUT + 86_400.0 * A_SECOND_OUT < 18_000.0);
 /// Being answered at once, until the last byte is with them: questions, files, open streams. Of one asker (an app fetches 24 files at
 /// a time, and several people may be behind one address) and of all.
 const AT_ONCE: [usize; 3] = [24, 64, 16];
@@ -317,8 +318,6 @@ mod tests {
         drop((l.turn("a".into(), SEARCH, t0), l.turn("b".into(), SEARCH, t0)));
         assert_eq!((0..50).filter(|_| l.out("a", t0)).count(), 30);
         assert!(l.out("b", t0) && !l.out("a", t0 + Duration::from_secs(5)) && l.out("a", t0 + Duration::from_secs(7)));
-        // In a whole day not all there are.
-        assert!(MOST_OUT + 86_400.0 * A_SECOND_OUT < 18_000.0);
     }
 
     #[tokio::test]

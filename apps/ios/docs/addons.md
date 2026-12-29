@@ -16,7 +16,7 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 ## Community events
 
 `scripts/build-events-json.mjs` writes `Resources/Data/Events/community-events.json` from the web's `data/events/bern-events.js`,
-`data/events/community-programmes.js`, `data/events/swiss-workshops.js` and the listings in `events/index.ts`: run it when those change.
+`data/events/community-programmes.js`, `data/events/swiss-workshops.js` and the listings in `shared/catalogs/events.mts`: run it when those change.
 
 - `Model/EventDates.swift` reads the dates out of the listings' words: when one starts and when it is over.
 - `Model/EventPhrases.swift`: our own words about price, registration, who may come and the rhythm ("Tuesdays in even-numbered weeks") in

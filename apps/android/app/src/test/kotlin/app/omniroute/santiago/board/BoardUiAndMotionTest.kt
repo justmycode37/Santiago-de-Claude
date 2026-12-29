@@ -44,7 +44,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.journeys.LineColors
+import app.omniroute.santiago.journeys.KIcons
+import app.omniroute.santiago.journeys.showChainModeIcon
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.ui.LocalReducedMotion
@@ -140,22 +141,10 @@ class BoardUiAndMotionTest {
     }
 
     @Test
-    fun badgeEdgeContrastMatchesWebLineColorRules() {
-        val whiteBus = LineColors(bg = "#FFFFFF", fg = "#14161A", line = "#14161A", dline = "#FFFFFF")
-        assertNotNull(boardBadgeEdgeColor(whiteBus, isDark = false))
-        assertNull(boardBadgeEdgeColor(whiteBus, isDark = true))
-
-        val darkLine = LineColors(bg = "#181A1F", fg = "#FFFFFF", line = "#181A1F", dline = "#F2F3F5")
-        assertNull(boardBadgeEdgeColor(darkLine, isDark = false))
-        assertNotNull(boardBadgeEdgeColor(darkLine, isDark = true))
-
-        val sbbRed = LineColors(bg = "#EB0000", fg = "#FFFFFF", line = "#EB0000", dline = "#EB0000")
-        assertNull(boardBadgeEdgeColor(sbbRed, isDark = false))
-        assertNull(boardBadgeEdgeColor(sbbRed, isDark = true))
-
-        assertFalse(showBoardModeIcon(icLine, "IC 8"))
+    fun boardIconsMatchTheJourneySheet() {
+        assertFalse(showChainModeIcon(icLine, "IC 8"))
         val tram9 = Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").build()
-        assertTrue(showBoardModeIcon(tram9, "9"))
+        assertTrue(showChainModeIcon(tram9, "9"))
     }
 
     @Test
@@ -180,10 +169,18 @@ class BoardUiAndMotionTest {
                 BoardIcons.forMode(Mode.MODE_BUS),
                 BoardIcons.forMode(Mode.MODE_BOAT),
                 BoardIcons.forMode(Mode.MODE_CABLEWAY),
-                BoardIcons.forMode(null),
+                BoardIcons.Follow,
+                BoardIcons.Offline,
             )
-        assertEquals(19, icons.size)
-        assertTrue(icons.all { it.viewportWidth == 24f && it.viewportHeight == 24f })
+        assertEquals(20, icons.distinct().size)
+        assertTrue(icons.all { it.viewportWidth == 24f && it.viewportHeight == 24f && it.root.size > 0 })
+        for (set in listOf(BoardIcons, KIcons)) {
+            assertEquals(set.Rail, set.forMode(Mode.MODE_RACK))
+            assertEquals(set.Tram, set.forMode(Mode.MODE_METRO))
+            assertEquals(set.Cable, set.forMode(Mode.MODE_LIFT))
+            assertEquals(set.Cable, set.forMode(Mode.MODE_FUNICULAR))
+            assertEquals(set.Bus, set.forMode(null))
+        }
     }
 
     @Test

@@ -52,8 +52,6 @@ import kante.v1.WalkStepKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,21 +82,7 @@ class JourneyUiParityTest {
     }
 
     @Test
-    fun badgeEdgeColorAndChainModeIconMatchWebRules() {
-        val white = colorsOf(0xFFFFFF)
-        val black = colorsOf(0x000000)
-        val yellow = colorsOf(0xFDC210)
-        val sbbRed = colorsOf(0xEB0000)
-
-        assertNotNull(badgeEdgeColor(white, dark = false))
-        assertNull(badgeEdgeColor(white, dark = true))
-        assertNull(badgeEdgeColor(black, dark = false))
-        assertNotNull(badgeEdgeColor(black, dark = true))
-        assertNull(badgeEdgeColor(yellow, dark = false))
-        assertNull(badgeEdgeColor(yellow, dark = true))
-        assertNull(badgeEdgeColor(sbbRed, dark = false))
-        assertNull(badgeEdgeColor(sbbRed, dark = true))
-
+    fun chainModeIconMatchesWebRules() {
         val ic = testLine(Mode.MODE_RAIL, "IC", "1", "SBB")
         val sBahn = testLine(Mode.MODE_RAIL, "S", "3", "SBB")
         val tram = testLine(Mode.MODE_TRAM, "T", "9", "BERNMOBIL")

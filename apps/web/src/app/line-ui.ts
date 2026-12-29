@@ -1,4 +1,5 @@
 // Lightweight line formatting & color helpers shared by shell/now & app (keeps journey-steps.ts out of frame.ts).
+import { categories } from '../../../../shared/lines/categories.mts';
 import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
 import type { StopCall } from '../kante-api.ts';
 import { lookIs13 } from '../shell/look.ts';
@@ -29,30 +30,17 @@ export function splitPlatform(p: string | null | undefined): { num: string; sect
     : { num: p || '', sectors: '' };
 }
 
-const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/,
-  FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
-const lineColors = new Map<string, LineColor>();
-
 export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(),
     num = String(j.number || ''),
-    key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
-  const train = modeOf(cat) === 'train',
     numbered = /[A-Za-z0-9]/.test(num),
-    long = train && LONG_DISTANCE.test(cat);
-  return (
-    lineColors.get(key) ??
-    lineColors
-      .set(
-        key,
-        lineColorOf(
-          j.operator,
-          long || !numbered ? [] : [cat + num, num],
-          lookIs13() ? 'calm' : long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain',
-          j.to,
-        ),
-      )
-      .get(key)!
+    long = categories.longDistance.includes(cat),
+    red = long || categories.fastRegional.includes(cat) || (!numbered && modeOf(cat) === 'train');
+  return lineColorOf(
+    j.operator,
+    long || !numbered ? [] : [cat + num, num],
+    lookIs13() ? 'calm' : red ? 'sbb' : 'plain',
+    j.to,
   );
 }
 
@@ -77,10 +65,10 @@ export const lineLabel = (
 ) =>
   !n || (lookIs13() && n.toUpperCase() === c)
     ? c
-    : /^(S|SN)$/.test(c)
+    : categories.joined.includes(c)
       ? c + n
-      : /^(R|RE|IR|IC|EC|ICE)$/.test(c)
+      : categories.spaced.includes(c)
         ? `${c} ${n}`
-        : /^(B|T|BUS|TRAM)$/.test(c)
+        : categories.unprefixed.includes(c)
           ? n
           : `${c} ${n}`.trim();

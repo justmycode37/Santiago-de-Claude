@@ -19,6 +19,7 @@ import { rowsOfTile, tileFile, tileFileName } from '../src/places.ts';
 import { barTargets, TARGET, type BarSpan, type BarTarget } from '../src/geom2d.ts';
 import { nearbyServices } from '../src/engine-departures.ts';
 import { rideStopLabel, stopZoom } from '../src/geo.ts';
+import { webChecks } from '../../../tools/pr-checks.mts';
 import { serve } from '../scripts/dev.mts';
 import { bundle, platformsBin } from '../scripts/build.mts';
 import {
@@ -645,6 +646,34 @@ test('map-places columnar tiles roundtrip and repository tile integrity', () => 
 });
 
 group('Repo checks, dev server, bundle hashing & osm_pbf.py');
+test('PRs run the site build and tests only where needed', () => {
+  const neither = { build: false, check: false },
+    tests = { build: false, check: true },
+    both = { build: true, check: true };
+  deepEq(webChecks(['AGENTS.md', 'apps/ios/docs/architecture.md', 'docs/repository.md']), neither);
+  deepEq(webChecks(['apps/ios/Santiago/Home.swift', 'apps/android/app/Home.kt', 'apps/ios/scripts/dev.sh']), neither);
+  for (const file of [
+    'apps/ios/Santiago/Design/Palette.swift',
+    'apps/ios/Santiago/World/Model/GroundStyle.swift',
+    'apps/ios/Santiago/Resources/Data/Map/ground-colours.json',
+    'apps/ios/scripts/swift-texts.mjs',
+    'apps/android/tools/community-catalog.mjs',
+    'apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt',
+    'apps/web/tests/test_infra.mts',
+    'tools/shared.mts',
+  ])
+    deepEq(webChecks([file]), tests, file);
+  const native = Array.from({ length: 400 }, (_, i) => `apps/android/${i}.kt`);
+  for (const file of [
+    'apps/web/src/places.ts',
+    'data/models/hf/NOTICE.md',
+    'shared/catalogs/events.mts',
+    'package.json',
+    'new/input',
+  ])
+    deepEq(webChecks([...native, file]), both, file);
+});
+
 test('external host allowlist, i18n dictionaries & bar-targets', () => {
   const ALLOWED = new Set(
     (
@@ -656,11 +685,13 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
   );
   const srcDir = path.join(ROOT, 'apps/web/src'),
     found = new Set<string>();
-  const srcFiles = fs
-    .readdirSync(srcDir, { recursive: true, encoding: 'utf8' })
-    .filter((f) => /\.(ts|mts)$/.test(f) && !/^gen[\\/]/.test(f));
   const files = [
-    ...srcFiles.map((f) => path.join(srcDir, f)),
+    ...[srcDir, path.join(ROOT, 'shared/catalogs'), path.join(ROOT, 'shared/lines')].flatMap((dir) =>
+      fs
+        .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+        .filter((f) => /\.m?ts$/.test(f) && !/^gen[\\/]/.test(f))
+        .map((f) => path.join(dir, f)),
+    ),
     ...fs
       .readdirSync(WEB)
       .filter((f) => f.endsWith('.html'))

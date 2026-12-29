@@ -7,7 +7,7 @@ Keep the original debug keystore to install over a previous local build. `-Refer
 signer and version before delivery. If Android rejects an update, check the signer and version first.
 Uninstalling an existing copy can remove saved trips and settings.
 They need Windows PowerShell 5.1+, Node 22.18 or later, Git, a JDK 17, the Android SDK (`ANDROID_HOME`, `sdk.dir` in
-`apps/android/local.properties`, or `-SdkRoot`) and `npm ci` done in the repo root and in `apps/android/`.
+`apps/android/local.properties`, or `-SdkRoot`) and `npm ci` done in the repo root.
 The SDK also needs the NDK 28.2.13676358 and CMake 3.22.1 (`sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`).
 Before building a release, run `apps/android/tools/build-engine.sh` in Git Bash from the repo root with [Rust](https://rustup.rs)
 installed. This builds the required libraries for `arm64-v8a` and `x86_64`. To build for just one, pass its name to

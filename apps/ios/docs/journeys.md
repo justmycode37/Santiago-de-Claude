@@ -186,7 +186,7 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Where it differs from the web app
 
-- **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
+- **Line colours** are the operators' own (the shared palette in `journey-line-colors.json`) on badges and on the map. A line the table
   does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   very full (how full each ride is stands with the ride), platform chips on a stop's board.
@@ -202,8 +202,8 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Data and scripts
 
-`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts` and `data/stations3d/index.js` into the JSON
-under `Resources/Data/Journey/` (about 50 kB). Run it again when those change.
+`npm run shared` builds the line palette from `shared/lines/` and the station index from `data/stations3d/index.js`
+in `Resources/Data/Journey/`. The app and its extensions share the generated sets in `SantiagoShared/Model/LineCategories.swift`.
 
 ## Scenes
 

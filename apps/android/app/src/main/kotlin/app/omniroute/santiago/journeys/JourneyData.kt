@@ -12,11 +12,11 @@ import org.json.JSONObject
 /** The line colours, a table in the app. */
 internal object JourneyData {
     @Volatile
-    var colors: Map<String, Map<String, String>> = emptyMap()
+    var colors: LineTable = emptyMap()
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile private var colorSource: (() -> Map<String, Map<String, String>>)? = null
+    @Volatile private var colorSource: (() -> LineTable)? = null
     @Volatile private var colorTask: Job? = null
 
     /** Registers the asset reader without starting disk IO during cold start. */
@@ -39,17 +39,39 @@ internal object JourneyData {
         ensureColors()?.join()
     }
 
-    private fun readColors(assets: AssetManager): Map<String, Map<String, String>> =
+    internal fun readColors(assets: AssetManager): LineTable =
         try {
-            // The generated operator table is shared with the web build.
             val table = JSONObject(assets.open("line-colors.json").bufferedReader().use { it.readText() })
-            table.keys().asSequence().associateWith { operator ->
-                val entries = table.getJSONObject(operator)
-                entries.keys().asSequence().associateWith { entries.getString(it) }
+            val palette =
+                table.getJSONObject("palette").mapValues { c ->
+                    LineColors(
+                        c.getString("bg"),
+                        c.getString("fg"),
+                        c.getString("line"),
+                        c.getString("dline"),
+                        c.getString("edge"),
+                        c.getString("dedge"),
+                    )
+                }
+            val operators = table.getJSONObject("operators")
+            operators.mapValues { entries ->
+                entries.keys().asSequence().associateWith { ref ->
+                    val rows = entries.getJSONArray(ref)
+                    List(rows.length()) { i ->
+                        val row = rows.getJSONObject(i)
+                        val color =
+                            palette[row.getString("color")] ?: throw org.json.JSONException("Unknown line colour")
+                        val ends = row.optJSONArray("ends")?.let { a -> List(a.length()) { a.getString(it) } }
+                        LineChoice(color, ends.orEmpty())
+                    }
+                }
             }
         } catch (_: IOException) {
             emptyMap() // Lines still have the familiar fallback colors.
         } catch (_: org.json.JSONException) {
             emptyMap() // Allow a map to start with an unrecognised data format.
         }
+
+    private inline fun <T> JSONObject.mapValues(read: (JSONObject) -> T) =
+        keys().asSequence().associateWith { read(getJSONObject(it)) }
 }

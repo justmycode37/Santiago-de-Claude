@@ -80,7 +80,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])
     fs.watch(dir, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
   fs.watch(path.join(ROOT, 'data/map'), (_e, n) => n === 'station-buildings.json' && changed(false));
-  fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));
+  for (const dir of ['shared/i18n', 'shared/catalogs']) fs.watch(path.join(ROOT, dir), () => changed(false));
   for (const dir of [...Object.values(STATIC_DIRS), 'demo'])
     fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));
   const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;

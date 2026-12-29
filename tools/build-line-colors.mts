@@ -1,4 +1,4 @@
-// Builds apps/web/src/line-color-data.ts from tools/line-colors-official.json, OSM route relations, ATLAS orgs & GTFS timetable.
+// Builds shared/lines/operators.mts from tools/line-colors-official.json, OSM route relations, ATLAS orgs & GTFS timetable.
 // Usage: node tools/build-line-colors.mts [--osm FILE.json] [--pbf FILE.osm.pbf] [--timetable FILE.zip] [--conflicts]
 import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { ensure, fold, inc, kv, opt, otdFileUrl, parseCsv, pyBin, sum, todayIso, zipEntries } from './lib.mts';
 
-const OUT = new URL('../apps/web/src/line-color-data.ts', import.meta.url),
+const OUT = new URL('../shared/lines/operators.mts', import.meta.url),
   OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)',
   OTD = 'https://data.opentransportdata.swiss';

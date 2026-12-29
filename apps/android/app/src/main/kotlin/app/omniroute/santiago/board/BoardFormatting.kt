@@ -1,5 +1,6 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.journeys.LineCategories
 import app.omniroute.santiago.journeys.shownMinutes
 import java.time.Instant
 import java.time.ZoneId
@@ -33,10 +34,6 @@ private val HAS_ALNUM = Regex("[A-Za-z0-9]")
 private val STATION_SLOID_RE = Regex("^st:(?:Parent)?ch:1:sloid:(\\d{1,5})$")
 private val QUAY_SLOID_RE = Regex("^ch:1:sloid:(\\d{1,5})(?::.*)?$")
 private val SEVEN_DIGIT_UIC_RE = Regex("^\\d{7}$")
-private val RAIL_CATEGORY_RE = Regex("^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJ|RJX|GEX|BEX|VAE|TER)$")
-private val S_PREFIX_RE = Regex("^(S|SN)$")
-private val RAIL_SPACE_PREFIX_RE = Regex("^(R|RE|IR|IC|EC|ICE)$")
-private val UNPREFIXED_ROAD_RE = Regex("^(B|T|BUS|TRAM)$")
 
 internal fun uint32ToLong(value: Int): Long = value.toUInt().toLong()
 
@@ -156,16 +153,16 @@ internal fun formatLineLabel(line: Line?, fallbackNumber: String? = null): Strin
         }
 
     if (number.isEmpty()) return category.ifEmpty { rawName }
-    if (S_PREFIX_RE.matches(category)) return "$category$number"
-    if (RAIL_SPACE_PREFIX_RE.matches(category)) return "$category $number"
-    if (UNPREFIXED_ROAD_RE.matches(category) || isRoad) return number
+    if (category in LineCategories.joined) return "$category$number"
+    if (category in LineCategories.spaced) return "$category $number"
+    if (category in LineCategories.unprefixed || isRoad) return number
     return if (category.isNotEmpty()) "$category $number" else number
 }
 
 internal fun isRailLine(line: Line?): Boolean {
     if (line == null) return false
     if (line.mode == Mode.MODE_RAIL || line.mode == Mode.MODE_RACK) return true
-    return line.mode == Mode.MODE_UNSPECIFIED && RAIL_CATEGORY_RE.matches(line.category.trim().uppercase(Locale.ROOT))
+    return line.mode == Mode.MODE_UNSPECIFIED && line.category.trim().uppercase(Locale.ROOT) in LineCategories.train
 }
 
 internal fun quayNounKey(noun: QuayNoun, mode: Mode? = null): String =

@@ -8,7 +8,7 @@ same colour is on its badge, on its ride on the map and in the timeline, and on 
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `apps/web/src/line-color-data.ts`:
+`tools/build-line-colors.mts` into `shared/lines/operators.mts`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -128,7 +128,7 @@ to the land round its stops and keep no route whole). They are downloaded once t
 Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
 moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
 Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
-`apps/web/src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+`shared/lines/operators.mts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
 fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
 N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
@@ -143,9 +143,15 @@ A line it does not have is shown as its kind is in Switzerland:
   their colours on the network map are not what they are known by.
 - everything else: a plain grey, which claims no colour.
 
-## On the page
+## From the timetable to the screen
 
-`apps/web/src/line-colors.ts` turns a colour into what is drawn (`colorsOf()`):
+`shared/lines/categories.mts` defines the transport categories and how their numbers are written.
+`shared/lines/palette.mts` chooses the text, strokes and edges for a line. The web uses it directly.
+Run `npm run shared` after changing these rules or rebuilding the operator table. It writes the native
+category sets and the iPhone and journey card palettes. The Android asset build compiles its own palette
+with the same code. All lookups work offline.
+
+The website and iPhone use these display rules.
 
 - **Badges** keep the line colour on both themes. The label uses the supplied text colour when it meets 4.5:1
   contrast. Otherwise it uses white, dark ink or black to reach that minimum.
@@ -153,5 +159,9 @@ A line it does not have is shown as its kind is in Switzerland:
   black route legible at night. The timeline, progress bar and vehicles adapt the stroke to the theme.
 - **Zürich trams** use the INFO+ tram palette for the current VBZ and Glattal operator names.
   Line 6 uses the orange-gold from the [ZVV city plan](https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/stadt-zuerich.pdf).
+
+Android keeps its 3:1 badge text threshold and the timetable operator’s own tram colours.
+Journey cards use their own dark background. The iPhone also adjusts outlines at display time for
+Increase Contrast, including widgets carrying older colours.
 
 `apps/web/tests/test_live_transit.mts` checks badge contrast across the colour table.
