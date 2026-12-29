@@ -1,3 +1,4 @@
+import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
 import { lineDrawn } from './quick-line.ts';
 import { refreshOverlays } from './overlays.ts';
@@ -32,6 +33,7 @@ import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { homeView, journey, searchState, sheet, tracking } from './state.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
+import type { StationRouteResult } from '../station-route.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney, walkQuay, type Journey } from '../engine-journey.ts';
@@ -43,6 +45,8 @@ import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
 
 export interface RoutedWalk {
+  /** Out of the station's own model. */
+  inStation?: true;
   levels?: (number | null)[];
   /** The station whose model `levels` are numbered by (its key); none: they are OpenStreetMap's. */
   levelsOf?: string;
@@ -203,45 +207,73 @@ async function routeStationWalk(
       street: true,
     };
   }
-  const inside = route.points.map((p) => stationRouter()!.toLngLat(model!, p)),
-    walks: RoutedWalk[] = [];
+  const walks: RoutedWalk[] = [];
   const join = async (p: LngLat, q: LngLat, end: [WalkEnd, WalkEnd], place?: boolean) =>
     (place || distKm(p, q) >= 0.002) && walks.push(await routeWalk(p, q, end));
-  if (!route.fromStop) await join(lines[0][0], inside[0], [ends[0]?.[0] || {}, { exact: true }]);
-  const dirs = route.steps
-    .filter((s) => s.kind !== 'arrive')
-    .map((s, k): KanteWalkDir => {
-      const change = s.kind !== 'walk' && s.toLevel !== s.level;
-      return {
-        kind: change
-          ? s.toLevel < s.level
-            ? 'stairs-down'
-            : 'stairs-up'
-          : k === 0 && !walks.length
-            ? 'depart'
-            : 'walk',
-        text: s.text,
-        coords: inside.slice(s.from, s.to + 1),
-        ...(change && { connector: s.kind === 'elevator' ? 'lift' : s.kind, from: s.level, to: s.toLevel }),
-      };
-    });
-  walks.push({
+  if (!route.fromStop)
+    await join(lines[0][0], stationRouter()!.toLngLat(model!, route.points[0]), [ends[0]?.[0] || {}, { exact: true }]);
+  const within = insideWalk(plan.key, model!, route, !walks.length),
+    inside = within.coords;
+  walks.push(within);
+  const endPt = walkGoal(st, lines.at(-1)!.at(-1)!),
+    toPlace = st.type === 'walk' && (!!st.final || st.via === 'to');
+  if (!route.toStop) await join(inside.at(-1)!, endPt, [{ exact: true }, ends.at(-1)?.[1] || {}], toPlace);
+  return { lines: walks.map((w) => w.coords), walks, floors: floorsOf(walks) };
+}
+const floorsOf = (walks: RoutedWalk[]) =>
+  walks
+    .flatMap((w) => (w.inStation ? w.dirs! : []))
+    .filter((d) => d.from != null)
+    .map<KanteFloorChange>((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector }))
+    .concat(walks.flatMap((w) => w.floors || []));
+/** The part of a walk that the station's own model knows. */
+function insideWalk(key: string, model: StationModel, route: StationRouteResult, first: boolean): RoutedWalk {
+  const coords = route.points.map((p) => stationRouter()!.toLngLat(model, p)),
+    dirs = route.steps
+      .filter((s) => s.kind !== 'arrive')
+      .map((s, k): KanteWalkDir => {
+        const change = s.kind !== 'walk' && s.toLevel !== s.level;
+        return {
+          kind: change ? (s.toLevel < s.level ? 'stairs-down' : 'stairs-up') : k === 0 && first ? 'depart' : 'walk',
+          text: s.text,
+          coords: coords.slice(s.from, s.to + 1),
+          ...(change && { connector: s.kind === 'elevator' ? 'lift' : s.kind, from: s.level, to: s.toLevel }),
+        };
+      });
+  return {
+    inStation: true,
     levels: route.points.map((p) => p[2]),
-    levelsOf: plan.key,
-    coords: inside,
+    levelsOf: key,
+    coords,
     steps: null,
     dist: route.length,
     dirs,
     walkS: route.seconds,
-  });
-  const endPt = walkGoal(st, lines.at(-1)!.at(-1)!),
-    toPlace = st.type === 'walk' && (!!st.final || st.via === 'to');
-  if (!route.toStop) await join(inside.at(-1)!, endPt, [{ exact: true }, ends.at(-1)?.[1] || {}], toPlace);
-  const floors = dirs
-    .filter((d) => d.from != null)
-    .map<KanteFloorChange>((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector }))
-    .concat(walks.flatMap((w) => w.floors || []));
-  return { lines: walks.map((w) => w.coords), walks, floors };
+  };
+}
+/** The walk of an open journey over the station's floors instead of from corner to corner. Only the line is another one; the floors are fetched only now. */
+async function layWalk(
+  st: FootStep,
+  plan: StationWalkPlan,
+): Promise<Pick<StationWalkParts, 'lines' | 'walks' | 'floors'> | null> {
+  const { walks, lines } = st,
+    at = walks?.findIndex((w) => w.inStation) ?? -1,
+    prefs = s3Prefs(st);
+  if (!walks || at < 0) return null;
+  try {
+    const model = window.STATION3D?.[plan.key];
+    if (!model) return null;
+    if (!window.STATION3D_SOLID?.[plan.key] && (!journey.options?.request?.publicTrip || sparesData())) return null;
+    const solid = await Station3D.loadSolid(plan.key);
+    await stationRouter()!.shape(model, solid, plan.from, plan.to, prefs);
+    const route = st.lines === lines && stationRouter()!.route(model, plan.from, plan.to, prefs);
+    if (!route || !route.laid) return null;
+    const within = insideWalk(plan.key, model, route, at === 0),
+      laid = walks.map((w, k) => (k === at ? within : w));
+    return { lines: laid.map((w) => w.coords), walks: laid, floors: floorsOf(laid) };
+  } catch {
+    return null;
+  }
 }
 const walkEnds = (st: FootStep) =>
   JSON.stringify([
@@ -298,6 +330,7 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
   const first = st.walkRev == null;
   st._modelDrawn = false;
   const current = newWalkRev(st),
+    rev = st.walkRev,
     asked = st.lines,
     lines = st.lines || [];
   const commit = (
@@ -323,11 +356,20 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
     (walks.every(answered) ? current.done : current.retry)();
   };
   if (plan)
-    return task(
-      stationWalk(st, plan, first),
-      (res) =>
-        current() && (res ? commit(res.lines, res.walks, res.floors, !res.street, !!res.street) : current.done()),
-    );
+    return task(stationWalk(st, plan, first), (res) => {
+      if (!current()) return;
+      if (!res) return void current.done();
+      commit(res.lines, res.walks, res.floors, !res.street, !!res.street);
+      const drawn = st.lines;
+      if (!st._modelDrawn || drawn !== res.lines) return;
+      task(layWalk(st, plan), (laid) => {
+        if (!laid || st.walkRev !== rev || st.lines !== drawn || !journey.steps.includes(st)) return;
+        Object.assign(st, laid);
+        // (a part on the street without an answer is asked for again)
+        (laid.walks.every(answered) ? current.done : current.retry)();
+        queueSheet(true);
+      });
+    });
   if (first) return void current.done();
   const re = st.walked ? rerouteAsk(st) : null,
     limit = re ? re.limitS : st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null;

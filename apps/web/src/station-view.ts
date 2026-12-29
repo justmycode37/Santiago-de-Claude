@@ -1,4 +1,5 @@
 import { developerMode } from './dom.ts';
+import { soon } from './station-shape.ts';
 import {
   StationRoute,
   loadRailLayout,
@@ -635,6 +636,8 @@ function open(opts: Station3DOpenOptions) {
         platformRef = model.layoutNote && to?.stop ? String(to.stop.ref || '') : undefined;
       const platform = platformRef && solid?.labels.find((l) => l.kind === 'platform' && l.text === platformRef);
       const walk = model.layoutNote && opts.journeyWalk ? await opts.journeyWalk() : null;
+      if (from && to && solid && !model.layoutNote)
+        await soon(StationRoute.shape(model, solid, from, to, opts.prefs || {}));
       if (id !== seq || !ui) return;
       const v = await mod.open({
         mount: ui.mount,

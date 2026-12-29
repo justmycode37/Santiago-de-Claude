@@ -79,12 +79,12 @@ export function twin(g: WebGL2RenderingContext, name: string, p: Program, make: 
 }
 const at = new Float32Array(4),
   by = new Float32Array(3),
-  metre = (lat: number) => 1 / (EARTH_M * Math.cos((lat * Math.PI) / 180));
-/** Tells the twin where metres round `middle` are in the picture. */
-export function aim(g: WebGL2RenderingContext, p: Program, middle: readonly [number, number]) {
+  metre = (lat: number, round = EARTH_M) => 1 / (round * Math.cos((lat * Math.PI) / 180));
+/** Tells the twin where metres round `middle` are in the picture; `round`: how long the equator is with those metres. */
+export function aim(g: WebGL2RenderingContext, p: Program, middle: readonly [number, number], round = EARTH_M) {
   if (!cut || !p.u.u_cut) return;
   const k = metre(cut.origin[1]),
-    s = metre(middle[1]) / k,
+    s = metre(middle[1], round) / k,
     x = (mercX(middle[0]) - mercX(cut.origin[0])) / k,
     y = -(mercY(middle[1]) - mercY(cut.origin[1])) / k;
   at.set([(x - cut.corner[0]) / cut.size[0], (y - cut.corner[1]) / cut.size[1], s / cut.size[0], s / cut.size[1]]);
