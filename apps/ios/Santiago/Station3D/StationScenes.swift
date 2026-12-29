@@ -6,7 +6,16 @@
     enum StationScenes {
         static let all: [String: DebugScene.Run] = [
             // the whole station, to find your way in
-            "station-bern": { app, how in open(app, Station3DRequest(stationID: "8507000", explore: true), how) },
+            "station-bern": { app, how in
+                if how == "bench" || how == "bench-rust-first" {
+                    do {
+                        let ran = try await benchmark(rustFirst: how == "bench-rust-first")
+                        if !ran { print("BERN785 unavailable in this build") }
+                    } catch { print("BERN785 failed \(error)") }
+                    return
+                }
+                open(app, Station3DRequest(stationID: "8507000", explore: true), how)
+            },
             "station-zurich": { app, how in
                 open(
                     app,
@@ -90,6 +99,15 @@
             // station:<uic>
             "station": { app, uic in open(app, Station3DRequest(stationID: uic, explore: true), "") },
         ]
+
+        static func benchmark(rustFirst: Bool) async throws -> Bool {
+            #if canImport(KanteEngine) && (targetEnvironment(simulator) || BERN_BENCH)
+                try await BernBenchmark.run(rustFirst: rustFirst)
+                return true
+            #else
+                return false
+            #endif
+        }
 
         /// How the view starts, read by `Station3DScreen`.
         static var how: [String] = []
