@@ -1,7 +1,7 @@
 # Landmarks: models of the important buildings
 
 The app ships the checked `.slm` files. Their original Python models, including unfinished designs,
-are archived in Git at `60fefa782`. To rebuild an existing landmark, run the following from the
+are archived in Git at `60fefa782`. To see the example models or rebuild a landmark, run this from the
 repository root in a clean checkout before following the instructions below. Restore the whole
 folder because some models import parts of others.
 
