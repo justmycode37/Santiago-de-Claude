@@ -1859,6 +1859,7 @@ constructor(
         val rows = plan
         val visible = panel
         if (loading || visible != Panel.Results && visible != Panel.Details) return true
+        if (askWithMap()) return true
         val result =
             reader.update(
                 rows,
@@ -1894,6 +1895,34 @@ constructor(
         if (result.plan != rows) plan = result.plan
         if (result.selected != selected) active = result.selected
         return result.answered
+    }
+
+    /**
+     * A trip known by its rides may have been told without the map, its walks guessed
+     * (docs/shared-trips.md#without-the-map). Until the server answers it is asked for again, quietly: the page stays
+     * where it is and gets the real walks, and what else there is to choose from. True once it has them.
+     */
+    private suspend fun askWithMap(): Boolean {
+        val rows = plan ?: return false
+        val old = active ?: return false
+        val request = lastRequest ?: return false
+        val isGuessed = old.legsList.any { it.hasWalk() && it.walk.approximate }
+        if (rows.realtime || !isGuessed || !rows.choice.hasWanted() || rows.choice.wanted != old.id) return false
+        val result =
+            try {
+                client.planJourneys(request, routePreferences.lessOutside, ridesOf(old), context = getApplication())
+            } catch (_: IOException) {
+                return false
+            }
+        currentCoroutineContext().ensureActive()
+        if (rows !== plan || old !== active || loading || !result.realtime) return false
+        val found =
+            result.journeysList.find { result.choice.hasWanted() && it.id == result.choice.wanted } ?: return false
+        lastShared = lastShared?.copy(rides = ridesOf(found))
+        setSchedule(result)
+        highlightedLeg = null
+        active = found
+        return true
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {

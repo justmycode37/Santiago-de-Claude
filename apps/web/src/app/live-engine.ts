@@ -15,7 +15,7 @@ import { viasOf } from '../shared-journey.ts';
 import { tripLive } from './tracking.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
 import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
-import { updatePillTimes, updateProgress } from './pill.ts';
+import { askWithMap, updatePillTimes, updateProgress } from './pill.ts';
 import { refineWalks } from './routing.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -158,6 +158,7 @@ export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?
 let asking: { id: number; on: JourneyRide['live'] } | null = null;
 /** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
 export async function livePoll() {
+  if (!document.hidden) void askWithMap();
   if (
     !journey.conn ||
     (document.hidden && !document.body.classList.contains('following')) ||

@@ -86,6 +86,8 @@ nonisolated struct PlanResult: Sendable {
     var wanted: String?
     /// What was asked for, the via included even where it was left out: the pages before and after ask for it again.
     var request = Kante_V1_PlanRequest()
+    /// With live data, so by the server. Without, the walks may be guessed (docs/shared-trips.md#without-the-map).
+    var isRealtime = false
     /// The engine's choice this is, for the pages before and after; nil: put together here (onto a friend's trains).
     var choice: Kante_V1_Choice?
 
@@ -176,6 +178,7 @@ nonisolated extension JourneyPlanning {
             shared: choice.hasWanted ? of(choice.wanted) : nil,
             wanted: wanted,
             request: request,
+            isRealtime: res.realtime,
             choice: choice
         )
     }

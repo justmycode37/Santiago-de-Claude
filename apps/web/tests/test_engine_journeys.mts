@@ -619,6 +619,40 @@ await testAsync('Flexible arrivals send a bounded query, preserving defaults and
   }
 });
 
+await testAsync('A map refresh keeps the shared trip’s window and preferences without paging', async () => {
+  const requests: PlanRequest[] = [];
+  const T = fromSwiss('2027-01-06', '10:15') / 1000;
+  const trip = journey([
+    walk(WalkKind.ACCESS, T, 60, { approximate: true }),
+    ride(line('IC1', 'IC'), 'B', { ...call('A', 1, undefined, T + 60), aimedDep: T + 60 }, call('B', 2, T + 600)),
+  ]);
+  planHandler = async (req) => {
+    requests.push(req);
+    return create(PB.PlanResponseSchema, {
+      journeys: [trip],
+      choice: { ranked: true, best: trip.id, wanted: trip.id, offers: [{ id: trip.id }] },
+    });
+  };
+  const options = await KanteJourney.plans(
+    [7.44, 46.95],
+    { lngLat: [7.45, 46.96] },
+    {
+      mode: 'dep',
+      date: '2027-01-06',
+      time: '10:15',
+      windowS: 1800,
+      preferences: { lessWalking: true, flatter: false, fewerChanges: true, lessOutside: true },
+    },
+    { rides: `st1|${T + 120}|st2|IC1` },
+  );
+  await KanteJourney.again(options, options.shared);
+  deepEq(requests[1], {
+    ...requests[0],
+    choose: { ...requests[0].choose, wanted: { rides: `st1|${T + 60}|st2|IC1` } },
+  });
+  assert(options.request.choose.shown);
+});
+
 await testAsync(
   'KANTE_BOARD.recent() cache, expiry, the platforms’ own departures in one call & cancelled ones',
   async () => {

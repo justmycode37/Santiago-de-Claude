@@ -631,7 +631,7 @@ final class JourneyStore {
             options: options,
             lessOutside: preferences.lessOutside,
             preferences: preferences,
-            wanted: (restoring ?? shared)?.rides,
+            wanted: (restoring ?? shared)?.rides ?? (back?.waitsForServer == true ? keep?.ridesKey : nil),
             friend: join?.friend
         )
         phase = .loading
@@ -663,6 +663,8 @@ final class JourneyStore {
         var detourKey: TripKey?
         /// Nobody asked for the plan: nothing is said where it comes to nothing.
         var isQuiet = false
+        /// Only an answer by the server takes its place.
+        var waitsForServer = false
         /// Of a trip that is followed: gone back to as well where the answer is that there is no way.
         var isFollowed = false
     }
@@ -851,7 +853,9 @@ final class JourneyStore {
             let out = try await trip.plan(engine, now: now())
             try Task.checkCancellation()
             // (the link's journey leaves at another minute by now: that is the one on show)
-            let found = keep.flatMap { k in shared?.rides == k.ridesKey ? out.result?.shared : nil }
+            let found = keep.flatMap { k in
+                shared?.rides == k.ridesKey || back?.waitsForServer == true ? out.result?.shared : nil
+            }
             let moved = found.flatMap { f in keep.flatMap { $0.id == f.id ? nil : [$0.id: f.id] } } ?? [:]
             let stays = found ?? keep
             let known = out.result.map { $0.list + ($0.walk.map { [$0] } ?? []) } ?? []
@@ -868,6 +872,8 @@ final class JourneyStore {
             // (what is known live of a journey the engine has no more is not to be had again)
             if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
             if out.result == nil, let back, back.isFollowed { return goBack(to: back) }
+            if let back, back.waitsForServer,
+               out.result?.isRealtime != true || out.result?.shared == nil { return goBack(to: back) }
             detour = planned.detour
             if out.result == nil, isBackFromDetour(noRoute: true) { return }
             (plannedFrom, plannedTo, plannedOwn) = (named(planned.from), named(planned.to), named(planned.own))
@@ -1181,8 +1187,19 @@ final class JourneyStore {
         switch app.path.last { case .journeys?, .journeyDetail?, .tracking?: return true; default: return false }
     }
 
+    /// A trip known by its rides may have been told without the map, its walks guessed (docs/shared-trips.md#without-the-map). Until the server
+    /// answers it is asked for again, quietly: its page stays, and gets the real walks and what else there is to choose from.
+    private func askWithMap() {
+        guard isOnline, join == nil, onboardJourney == nil, let r = result, !r.isRealtime, r.wanted != nil,
+              let j = selected, j.id == r.shared?.id, !isFollowed(j), case .journeyDetail? = app.path.last,
+              j.parts.contains(where: { $0.walk?.approximate == true }), var back = kept else { return }
+        (back.isQuiet, back.waitsForServer) = (true, true)
+        plan(keepSelection: true, back: back, isAutomatic: true)
+    }
+
     /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).
     func poll() async {
+        askWithMap()
         guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return }
         guard let q = t.question(now: now().timeIntervalSince1970) else { return }
         asking = true
