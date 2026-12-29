@@ -10,7 +10,7 @@ import { isOff, rimOf } from '../src/app/levels/rim.ts';
 import { STRIDE, TONES } from '../src/app/levels/mesh.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
 import { Guide, playOf, walkHere, wayOf } from '../src/app/levels/guide.ts';
-import { matching, type Place } from '../src/app/levels/places.ts';
+import { matching, type Place } from '../src/app/levels/matching.ts';
 import { assert, deepEq, eq, finish, group, test } from './test-util.mts';
 
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),

@@ -111,6 +111,32 @@
 :root[data-look][data-busy]:not([data-size="desktop"]) body .look-levels {
   top: calc(env(safe-area-inset-top, 0px) + var(--l-top) + 58px);
 }
+/* (but not while a journey is followed: there it stays, and north under it) */
+:root[data-look][data-busy][data-trip="follow"]:not([data-size="desktop"]) body .look-levels {
+  top: calc(env(safe-area-inset-top, 0px) + 128px);
+}
+:root[data-look][data-busy][data-trip="follow"]:not([data-size="desktop"])
+  body:has(#northBtn:not([hidden]))
+  .look-levels {
+  top: calc(env(safe-area-inset-top, 0px) + 186px);
+}
+/* Where a page or a sheet takes the whole screen it steps aside like the map's other buttons */
+:root[data-look]:not([data-size="desktop"]):is([data-list], [data-trip="page"]) .look-levels,
+:root[data-look]:not([data-size="desktop"])
+  body:is(
+    .searching,
+    .places-full,
+    .hikes-full,
+    .skiday-full:not(.journey-mode),
+    .sheet-high,
+    .sheet-over-search,
+    .home-open:has(#searchWrap[data-detent="full"]),
+    .journey-mode:has(#journey[data-detent="full"]),
+    :has(#placeSheet.open[data-detent="full"])
+  )
+  .look-levels {
+  display: none;
+}
 :root[data-look][data-size="desktop"] .look-levels {
   --at: calc(var(--content-left) + var(--l-column) + 8px);
   right: auto;

@@ -6,7 +6,8 @@ import { icon } from '../../shell/icons.ts';
 import { go } from '../../shell/pages.ts';
 import { runApp } from '../app-bridge.ts';
 import { h, kBtn } from '../ui-bits.ts';
-import { matching, stations, type Place } from './places.ts';
+import { matching, type Place } from './matching.ts';
+import { stations } from './places.ts';
 import { styled } from './style.ts';
 
 let made: { open(): void } | null = null;
