@@ -161,7 +161,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ],
   ['pins.ts', ['armPin', 'pinMenu']],
   ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch', 'kBtn', 'kIcon', 'kSaid', 'kSeen']],
-  ['pill.ts', ['updateProgress', 'updatePillTimes', 'goToStep']],
+  ['pill.ts', ['askWithMap', 'updateProgress', 'updatePillTimes', 'goToStep']],
   ['journey-nav.ts', ['planClosed']],
   ['location.ts', [], { userLngLat: null }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],

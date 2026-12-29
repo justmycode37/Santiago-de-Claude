@@ -71,6 +71,10 @@ is known by its rides has one: the engine leaves the whole map aside and puts to
 the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
 is not told like this.
 
+Such an answer has no live data (`PlanResponse.realtime`). While the trip is open and the traveller is not following it, the apps can ask again
+for the same rides. The first live answer replaces the estimated walks and adds other connections. The original privacy restrictions apply on every retry.
+Saved trips and requests with private locations stay on the device. A public station link may ask the server by station ID.
+
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 
 The Now card keeps a local copy of the journey, including its walks. Each time the card needs news, the app asks

@@ -1791,6 +1791,41 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertFalse(none)
     }
 
+    /// Told without the map, its walk guessed: asked for again until the server answers, and nobody notices but by the walk.
+    func testATripToldWithoutTheMapIsAskedForAgain() async throws {
+        let b = Fx.direct("b", dep: 40), url = try link(to: b)
+        var guessed = b
+        guessed.legs[0].walk.approximate = true
+        engine.plan = { _ in .with { $0.journeys = [guessed] } }
+        await store.open(link: url)
+        await store.settled()
+        await turns()
+        func isGuessed() -> Bool {
+            store.selected?.parts.first?.walk?.approximate == true
+        }
+        XCTAssertTrue(isGuessed())
+        let before = engine.plans.count
+        await store.poll()
+        await store.settled()
+        XCTAssertGreaterThan(engine.plans.count, before)
+        XCTAssertEqual(store.phase, .loaded, "still no server")
+        XCTAssertTrue(isGuessed())
+        XCTAssertNil(store.notice)
+        engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 10), b]; $0.realtime = true } }
+        await store.poll()
+        await store.settled()
+        XCTAssertFalse(isGuessed())
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"], "and the others")
+        XCTAssertEqual([store.selected?.id, store.shared?.rides], ["b", Journey(b).ridesKey])
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertNil(store.notice)
+        XCTAssertEqual(engine.plans.last?.choose.wanted.rides, Journey(b).ridesKey)
+        let asked = engine.plans.count
+        await store.poll()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, asked, "once")
+    }
+
     /// Rides at another minute, and one that is gone: one plan, and it is said once.
     func testWhatHasChangedInALinkIsSaid() async throws {
         let was = Fx.direct("was", dep: 40), moved = Fx.direct("moved", dep: 42), url = try link(to: was)

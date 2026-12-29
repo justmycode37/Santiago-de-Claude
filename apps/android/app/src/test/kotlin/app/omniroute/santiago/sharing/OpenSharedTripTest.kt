@@ -28,6 +28,8 @@ import kante.v1.Quay
 import kante.v1.ReverseRequest
 import kante.v1.RideLeg
 import kante.v1.StopCall
+import kante.v1.Walk
+import kante.v1.WalkKind
 import kante.v1.WantedChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -241,6 +243,59 @@ class OpenSharedTripTest {
         assertNull(model.library.findTrip(old))
         assertEquals(ridesOf(train("b", dep + 120)), model.library.trips.single().trip.rides)
         assertEquals(dep + 120, model.library.trips.single().dep)
+    }
+
+    /** Told without the map, its walk guessed: asked for again until the server answers. */
+    @Test
+    fun aTripToldWithoutTheMapIsAskedForAgain() {
+        fun walked(isGuessed: Boolean): Journey {
+            val walk =
+                Walk.newBuilder()
+                    .setKind(WalkKind.WALK_KIND_ACCESS)
+                    .setDep(dep - 300)
+                    .setArr(dep - 60)
+                    .setDurationS(240)
+                    .setDistanceM(300)
+                    .setApproximate(isGuessed)
+            return train("a").toBuilder().setDep(dep - 300).addLegs(0, Leg.newBuilder().setWalk(walk)).build()
+        }
+        val model = planner()
+        fun again() {
+            val job = scope.launch(Dispatchers.Main) { model.refreshTimes(true) }
+            val until = System.nanoTime() + 10_000_000_000
+            while (!job.isCompleted && System.nanoTime() < until) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertTrue(job.isCompleted)
+        }
+        fun isGuessed() = requireNotNull(model.active).getLegs(0).walk.approximate
+        answer = offer(walked(true)).wanted("a")
+        model.openLink(fragment())
+        model.settle()
+        assertTrue(isGuessed())
+        again()
+        assertEquals("still no server", 2 to true, plans.size to isGuessed())
+        answer = offer(train("other", dep - 600), walked(false)).wanted("a").toBuilder().setRealtime(true).build()
+        again()
+        assertEquals(3 to false, plans.size to isGuessed())
+        assertEquals(ridesOf(train("a")), plans.last().choose.wanted.rides)
+        assertEquals(listOf("other", "a"), model.plan?.journeysList?.map { it.id })
+        assertEquals("a" to Panel.Details, model.active?.id to model.panel)
+        assertEquals(emptyList<String>(), said)
+        again()
+        assertEquals("once", 3, plans.size)
+
+        asked.clear()
+        answer = offer(walked(true)).wanted("a")
+        val kept = buildShare(olten, bern, train("a"))
+        assertTrue(model.library.saveTrip(kept, dep, dep + 1600))
+        model.openShared(kept)
+        model.settle()
+        assertTrue(isGuessed())
+        assertTrue("saved trip opened locally", asked.isEmpty())
+        again()
+        assertTrue("a saved trip must stay local when its walk is a guess", asked.isEmpty())
     }
 
     @Test
