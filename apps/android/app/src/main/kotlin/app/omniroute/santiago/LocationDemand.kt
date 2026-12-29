@@ -40,6 +40,7 @@ internal fun needsForegroundPosition(
         Panel.Language,
         Panel.Intro,
         Panel.Options,
+        is Panel.Explore,
         Panel.Saved -> false
         is Panel.Addon -> panel.id != "fares"
         is Panel.Search -> showingCategory
@@ -71,6 +72,7 @@ internal fun foregroundPositionMode(
     }
     if (following || locating || measuring) return PositionMode.HIGH_ACCURACY_FAST
     when (panel) {
+        Panel.Now -> return PositionMode.HIGH_ACCURACY_AUTO
         is Panel.Station,
         Panel.Nearby,
         Panel.Onboard -> return PositionMode.HIGH_ACCURACY_FAST

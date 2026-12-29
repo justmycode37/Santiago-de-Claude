@@ -1,6 +1,7 @@
 // Who answers a question when the engine also runs in the browser: apps/web/src/engine-rpc.ts, apps/web/src/engine.ts.
+import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { engineRpc, type EngineAsk, type EngineSaid, type WorkerLike } from '../src/engine-rpc.ts';
 import {
@@ -11,6 +12,8 @@ import {
   SearchResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
+import { coord } from '../src/kante-api.ts';
+import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { useBackend } from '../src/store.ts';
 import {
   SRC_URL,
@@ -20,6 +23,7 @@ import {
   eq,
   finish,
   group,
+  loadMod,
   testAsync,
   tick,
   withGlobals,
@@ -466,6 +470,282 @@ await testAsync('what only the server knows fails without it', async () => {
   st.server = 'gone';
   eq(await code(client.vehicles({})), 'Unknown');
 });
+
+group('Private requests');
+await testAsync('kept reads only disk, even on error, while live data can still use get', () =>
+  stillTime(async (pass) => {
+    const tasks = [
+      ['kept', 'client/r/ground/hit'],
+      ['kept', 'client/r/ground/miss'],
+      ['kept', 'client/r/near/error'],
+      ['kept', 'client/r/near/broken'],
+      ['get', 'live/vehicles'],
+    ];
+    const network: string[] = [],
+      disk: string[] = [],
+      got: number[][] = [];
+    class Session {
+      id = 0;
+      front() {}
+      next() {
+        const [kind, text] = tasks[this.id++] ?? ['wait', ''];
+        return { kind, text, id: this.id, free() {} };
+      }
+      got(id: number, status: number, data: Uint8Array) {
+        got[id - 1] = [status, ...data];
+      }
+    }
+    const server = 'https://engine.test',
+      self = {} as { onmessage(m: { data: EngineAsk }): void },
+      cache = {
+        async match(url: string) {
+          if (url === '/release') return;
+          disk.push(url);
+          if (url.endsWith('error')) throw new Error('unreadable');
+          if (url.endsWith('broken'))
+            return {
+              status: 200,
+              arrayBuffer: async () => {
+                throw new Error('bad body');
+              },
+            };
+          if (url.endsWith('hit')) return new Response(Uint8Array.of(7));
+        },
+      },
+      fetch = async (url: string) => {
+        network.push(url);
+        return new Response(Uint8Array.of(9));
+      };
+    // The build supplies this module. Exercise the worker with a session issuing known tasks.
+    const hook = registerHooks({
+      resolve(name, context, next) {
+        return name === 'kante-program'
+          ? {
+              shortCircuit: true,
+              url: 'data:text/javascript,export default async () => ({});export const Session = globalThis.TestSession',
+            }
+          : next(name, context);
+      },
+    });
+    try {
+      await withGlobals(
+        {
+          self,
+          fetch,
+          caches: { open: async () => cache },
+          TestSession: Session,
+          MessageChannel: class {
+            port1 = {};
+          },
+        },
+        async () => {
+          await loadMod('engine-worker.ts', SRC_URL);
+          self.onmessage({ data: { type: 'start', server, wasm: 'test.wasm' } });
+          await pass(1);
+          deepEq(network, [server + '/client/release.json', server + '/live/vehicles']);
+          deepEq(
+            disk,
+            tasks.slice(0, 4).map(([, path]) => server + '/' + path),
+          );
+          deepEq(got, [[200, 7], [0], [0], [0], [200, 9]]);
+        },
+      );
+    } finally {
+      hook.deregister();
+    }
+  }),
+);
+await testAsync('private requests share one opening, then each gets its full answer time', () =>
+  stillTime(async (pass) => {
+    const { st, rpc, took, say } = both(() => null, false),
+      stop = new AbortController(),
+      plan = code(rpc.cached.plan({}, { timeoutMs: 15000 })),
+      via = code(rpc.cached.plan({ via: [{}, {}] }, { timeoutMs: 30000 })),
+      walk = code(rpc.cached.planWalk({}, { signal: stop.signal }));
+    await pass(12000);
+    deepEq([st.workers, st.told, took()], [1, ['start'], ['', '']]);
+    stop.abort();
+    eq(await walk, 'Canceled');
+    say({ type: 'ready' });
+    await pass(14999);
+    deepEq([took(), st.stopped], [['', 'CachedPlan alone,CachedPlan alone'], 0]);
+    await pass(1);
+    deepEq([await plan, st.stopped], ['Unavailable', 1]);
+    await pass(15000);
+    deepEq([await via, st.stopped, took()], ['Unavailable', 2, ['', '']]);
+  }),
+);
+await testAsync('timeout or shutdown during opening releases private requests without sending them later', () =>
+  stillTime(async (pass) => {
+    const { rpc, took, say, st } = both(() => ({ done: new Uint8Array() }), false);
+    const first = code(rpc.cached.plan({}));
+    await pass(15000);
+    eq(await first, 'Unavailable');
+    say({ type: 'ready' });
+    deepEq(took(), ['', '']);
+    say({ type: 'broke' });
+    const second = code(rpc.cached.plan({}));
+    await pass(1);
+    say({ type: 'off', why: 'offline', isSoon: true });
+    deepEq([await second, took()], ['Unavailable', ['', '']]);
+    await pass(61000);
+    const retry = code(rpc.cached.plan({}));
+    await pass(1);
+    deepEq([st.workers, took()], [3, ['', '']]);
+    say({ type: 'ready' });
+    deepEq([await retry, took()], ['answered', ['', 'CachedPlan alone']]);
+  }),
+);
+await testAsync('a private question never enters the server race, even after a miss or a worker restart', async () => {
+  const pos = coord([7.4123456, 46.9654321]),
+    req = { start: { case: 'from', value: { pos } } } as const;
+  let sent = 0;
+  const onlyServer = engineRpc('http://engine', async () => {
+    sent++;
+    throw new Error('unexpected request');
+  });
+  eq(await code(onlyServer.cached.plan(req)), 'Unavailable');
+  eq(sent, 0);
+  const broken = both(() => {
+    throw new Error('worker closed');
+  });
+  eq(await code(broken.rpc.cached.plan(req)), 'Unavailable');
+  assert(!broken.local.on());
+  deepEq(broken.took(), ['', 'CachedPlan alone']);
+  const { rpc, took, say } = both(() => ({ elsewhere: true }));
+  eq(await code(rpc.cached.plan(req)), 'Unavailable');
+  deepEq(took(), ['', 'CachedPlan alone']);
+  eq(await code(rpc.cached.identify({})), 'Unavailable');
+  deepEq(took(), ['', 'CachedIdentify alone']);
+  say({ type: 'broke' });
+  const retry = code(rpc.cached.plan(req));
+  deepEq(took(), ['', '']);
+  say({ type: 'ready' });
+  eq(await retry, 'Unavailable');
+  deepEq(took(), ['', 'CachedPlan alone']);
+  for (const reply of [{}, { done: new Uint8Array([255]) }, { code: 'InvalidArgument' }]) {
+    const { rpc, took } = both(() => reply);
+    assert((await code(rpc.cached.plan(req))) !== 'answered');
+    deepEq(took(), ['', 'CachedPlan alone']);
+  }
+  const slow = both(() => null);
+  eq(await code(slow.rpc.cached.plan(req, { timeoutMs: 5 })), 'Unavailable');
+  deepEq(slow.took(), ['', 'CachedPlan alone']);
+  const stale = both(() => ({ done: new Uint8Array(), live: false }));
+  eq(await code(stale.rpc.cached.refresh({})), 'Unavailable');
+  deepEq(stale.took(), ['', 'CachedRefresh alone']);
+});
+await testAsync('nearby vehicles and boards can use a timetable, but a live update needs fresh data', async () => {
+  const { rpc, took } = both(() => ({ done: new Uint8Array(), live: false }));
+  eq(await code(rpc.cached.getTrip({ id: 'near' })), 'answered');
+  eq(await code(rpc.cached.departures(AT)), 'answered');
+  eq(await code(rpc.cached.liveTrip({ id: 'near' })), 'Unavailable');
+  deepEq(took(), ['', 'CachedGetTrip alone,CachedDepartures alone,CachedGetTrip alone']);
+});
+await testAsync('record the browser worker and every network method for personal and public requests', () =>
+  stillTime(async (pass) => {
+    const sent: string[] = [],
+      local: (EngineAsk & { type: 'ask' })[] = [];
+    let worker: WorkerLike;
+    class RecordingWorker implements WorkerLike {
+      onmessage: WorkerLike['onmessage'] = null;
+      onerror = null;
+      constructor() {
+        worker = this;
+      }
+      postMessage(m: EngineAsk) {
+        if (m.type !== 'ask') return;
+        local.push(m);
+        queueMicrotask(() =>
+          this.onmessage!({ data: { type: 'answer', id: m.id, done: new Uint8Array(), live: true } }),
+        );
+      }
+    }
+    const globals = {
+      location: { search: '?engine=browser' },
+      APP_CONFIG: { kanteUrl: 'http://localhost:1' },
+      document: { baseURI: 'http://page/', getElementById: () => null, querySelectorAll: () => [] },
+      Worker: RecordingWorker,
+      caches: {},
+      __ENGINE_WORKER__: 'engine-worker.js',
+      __KANTE_WASM__: 'kante.wasm',
+      fetch: async (url: string) => {
+        sent.push(String(url).split('/').at(-1)!);
+        return new Response(
+          new Uint8Array([
+            ...frame(0, new Uint8Array()),
+            ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
+          ]),
+          { headers: { 'content-type': 'application/grpc-web+proto' } },
+        );
+      },
+    };
+    await withGlobals(globals, async () => {
+      const { KANTE: k } = await import(new URL('engine.ts?private', SRC_URL).href);
+      k.load();
+      await pass(100);
+      const a = publicPoint([7.44, 46.95]),
+        b = publicPoint([8.54, 47.37]),
+        gps: LngLat = [7.4123456, 46.9654321],
+        saved: LngLat = [...b],
+        pos = coord(gps),
+        body = { start: { case: 'from', value: { pos } }, to: { id: 'st:1', pos: coord(saved) } };
+      assert(!publicRoute(gps, b) && !publicRoute(a, saved) && !publicRoute(a, b, [{ lngLat: saved }]));
+      assert(publicRoute(a, b, [{ lngLat: publicPoint([8, 47]) }]));
+      const failure = (p: Promise<unknown>) => p.then(() => 'answered', k.failure);
+      const first = failure(k.plan(body));
+      await pass(100);
+      assert(!!worker, 'the first trip starts the worker without waiting five seconds');
+      deepEq(sent, ['GetMeta']);
+      eq(local.length, 0);
+      worker!.onmessage!({ data: { type: 'ready' } });
+      eq(await first, 'answered');
+      await k.walk({ from: { pos, heading: 52 }, to: body.to });
+      const box = { southWest: pos, northEast: coord(saved) };
+      await k.vehicles(box);
+      eq(await failure(k.streamVehicles(box, new AbortController().signal).next()), 'private');
+      await k.due({ at: { case: 'near', value: pos } });
+      await k.due(AT);
+      await k.reverse(pos);
+      await k.refresh([]);
+      await k.cached.trip('near', '2026-12-13');
+      await k.cached.liveTrip('near', '2026-12-13');
+      await k.cached.departures(AT);
+      deepEq(
+        local.map((m) => m.method),
+        [
+          'CachedPlan',
+          'CachedWalk',
+          'CachedVehicles',
+          'CachedDue',
+          'CachedDue',
+          'CachedReverse',
+          'CachedRefresh',
+          'CachedGetTrip',
+          'CachedGetTrip',
+          'CachedDepartures',
+        ],
+      );
+      assert(local.every((m) => m.alone));
+      const start = fromBinary(PlanRequestSchema, local[0].request).start;
+      assert(start.case === 'from' && start.value.pos?.lonE7 === pos.lonE7);
+      deepEq(sent, ['GetMeta']);
+      await k.plan({ start: { case: 'from', value: { pos: coord(a) } }, to: { pos: coord(b) } }, publicRoute(a, b));
+      await k.vehicles({ southWest: coord(a), northEast: coord(b) }, undefined, true);
+      await k.trip('public');
+      await k.departures(AT);
+      const ordinary = ['GetMeta', 'Plan', 'Vehicles', 'GetTrip', 'Departures'];
+      deepEq(sent, ordinary);
+      worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
+      eq(await failure(k.plan(body)), 'private');
+      eq(await failure(k.cached.trip('near', '2026-12-13')), 'private');
+      eq(await failure(k.cached.liveTrip('near', '2026-12-13')), 'private');
+      eq(await failure(k.cached.departures(AT)), 'private');
+      deepEq(sent, ordinary);
+      assert(k.available());
+    });
+  }),
+);
 
 group('On by default');
 await testAsync("the browser's engine starts where there is room for it", async () => {

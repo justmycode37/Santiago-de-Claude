@@ -39,7 +39,6 @@ import {
   finish,
   group,
   loadMod,
-  memStorage,
   nothing,
   pbWalk,
   quayAt,
@@ -122,7 +121,7 @@ type FakeModel = {
   };
 };
 type AppPage = {
-  asked: { body: WalkReq; d: Deferred<FakeEngineWalk> }[];
+  asked: { body: WalkReq; d: Deferred<FakeEngineWalk>; publicWalk: boolean }[];
   station: Deferred<FakeModel>[];
   plan: { key: string } | null;
   planned: PlanResponse | null;
@@ -161,12 +160,13 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     ['blurSearch', 'closeTimeSheet', 'setField', 'setFollowing', 'setPlanOpen', 'setVia', 'updateWhenChip'],
   ],
   ['pins.ts', ['armPin', 'pinMenu']],
-  ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch']],
-  ['pill.ts', ['askWithMap', 'updateProgress', 'updatePillTimes']],
+  ['sheet.ts', ['cancelSheetDrag', 'dismissSheet', 'sheetOverSearch', 'kBtn', 'kIcon', 'kSaid', 'kSeen']],
+  ['pill.ts', ['askWithMap', 'updateProgress', 'updatePillTimes', 'goToStep']],
   ['journey-nav.ts', ['planClosed']],
   ['location.ts', [], { userLngLat: null }],
   ['journey-map.ts', ['setRoute'], { jBody: null, jFoot: null, jHead: null }],
-  ['platforms.ts', [], { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() }],
+  ['platforms.ts', ['PLATFORMS'], { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() }],
+  ['../extensions/host.ts', ['switchRow']],
   [
     'tracking.ts',
     ['nowMarker', 'placeUserDot', 'vehMarker'],
@@ -204,9 +204,9 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ['../live.ts', [], { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } }],
   [
     '../station3d.ts',
-    [],
+    ['indoor'],
     {
-      Station3D: { loadData: () => pushD<FakeModel>((d) => page.station.push(d)), preload: nothing },
+      Station3D: { loadData: () => pushD<FakeModel>((d) => page.station.push(d)), preload: nothing, on: () => nothing },
       stationRouter: () => ({
         z: (_m: FakeModel, l: number) => l * 4.5,
         route: (m: FakeModel) => m.route,
@@ -226,7 +226,8 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         plan: async () => chosen(page.planned),
         liveTrip: async (id: string) => page.trips[id] || null,
         refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
-        walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
+        walk: (body: WalkReq, publicWalk = false) =>
+          pushD<FakeEngineWalk>((d) => page.asked.push({ body, d, publicWalk })).then((w) => pbWalk(w)),
       },
     },
   ],
@@ -255,7 +256,14 @@ function app(planKey?: string): AppPage {
     refresh: async () => create(RefreshResponseSchema, { trips: Object.values(page.trips), realtime: true }),
     listDrawn: 0,
   };
-  Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null });
+  Object.assign(S.journey, {
+    steps: [],
+    req: 1,
+    routeKey: '',
+    conn: null,
+    dest: null,
+    options: { request: { publicTrip: true } },
+  });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
   return page;
@@ -602,6 +610,69 @@ test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS'
   assert(J.routed({ ...w30, officialMinS: 180 })!.dist === null && J.routed(w30)!.dist === 600, 'officialMinS metres');
 });
 
+await testAsync('Station preloads require a public journey both at planning and when the timer fires', async () => {
+  app('bern');
+  const { activate } = await loadMod('../extensions/station-3d/index.ts'),
+    { Station3D } = await loadMod('../station3d.ts'),
+    timers: (() => void)[] = [],
+    loaded: string[] = [];
+  let planned!: (event: object) => void;
+  activate({
+    contribute: (slot: string, handler: typeof planned) => {
+      if (slot === 'journey.planned') planned = handler;
+    },
+    signal: new AbortController().signal,
+    onDispose: nothing,
+  });
+  const event = { req: 1, steps: [chStep([[A, B]])] };
+  Station3D.preload = (key: string) => loaded.push(key);
+  withGlobals({ setTimeout: (fn: () => void) => timers.push(fn) }, () => {
+    S.journey.options = null;
+    planned(event);
+    eq(timers.length, 0);
+    S.journey.options = { request: { publicTrip: true } };
+    planned(event);
+    S.journey.options = { request: { publicTrip: false } };
+    timers.shift()!();
+    eq(loaded, []);
+    S.journey.options = { request: { publicTrip: true } };
+    planned(event);
+    timers.shift()!();
+    eq(loaded, ['bern']);
+  });
+});
+
+await testAsync('Private platform transfers stay local, including a late station fallback', async () => {
+  app();
+  const st = chStep([[A, B]], { ends: [[{ quay: 'q1' }, { quay: 'q2' }]] }),
+    plan = { key: 'bern' };
+  await withGlobals({ window: {} }, async () => {
+    S.journey.options = { request: { publicTrip: false } };
+    const local = R.stationWalk(st, plan);
+    eq([nSt(), nAsk(), page.asked[0]?.publicWalk], [0, 1, false]);
+    await answer(0, 90);
+    await local;
+    S.journey.options = { request: { publicTrip: true } };
+    const remote = R.stationWalk(st, plan);
+    eq(nSt(), 1);
+    await ansS(0, null);
+    eq(page.asked[1].publicWalk, true);
+    await answer(1, 90);
+    await remote;
+  });
+  app();
+  await withGlobals({ window: { STATION3D: { bern: model([A, B]) } } }, async () => {
+    S.journey.options = null;
+    const local = await R.stationWalk(st, plan);
+    eq([nSt(), nAsk(), local.walks[0].walkS], [0, 0, 80]);
+    R.forgetStationWalks();
+    const late = R.stationWalk(st, plan);
+    S.journey.options = { request: { publicTrip: true } };
+    eq(await late, null);
+    eq([nSt(), nAsk()], [0, 0]);
+  });
+});
+
 await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & model 404 fallback', async () => {
   const st5 = fin(await show(toDoor(), PLACE)); // 5
   assert(same(st5.lines![0][2], DOOR) && !nAsk(), 'planned to door');
@@ -610,6 +681,10 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
   await answer(0, 300);
   await expectAsk(() => live('t1', inT1(30, quayAt('q4', east(C, 50), '4'))), 2);
   assert(same(at(body(1).to), PLACE), 'rerouted to place again');
+  assert(
+    page.asked.every((q) => !q.publicWalk),
+    'door reroutes stay local',
+  );
   app(); // 6
   const e6: [FakeEnd, FakeEnd] = [
     { platform: true, level: -1, ref: '7', quay: 'ch:1:sloid:7000:4:7' },
@@ -641,6 +716,19 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
     'plain & approx',
   );
   assert(w4.r.approx && w4.r.coords[1] === B && w4.r.dist === null && w4.r.walkS === undefined, 'down');
+  const quays: [FakeEnd, FakeEnd] = [{ quay: 'q1' }, { quay: 'q2' }];
+  for (const [transfer, gps, expected] of [
+    [false, false, false],
+    [true, true, false],
+    [true, false, true],
+  ]) {
+    const p = R.routeWalk(A, B, [{ ...quays[0], gps }, quays[1]], null, undefined, transfer);
+    await settle();
+    const q = page.asked.at(-1)!;
+    eq(q.publicWalk, expected);
+    q.d.res(walk([A, B]));
+    await p;
+  }
   const st8 = initStep([chStep([[A, B]], { walkMin: 1, walkS: 45 })]); // 8
   refExpect(st8, { lines: [[A, C]], next: { from: stop('3') } });
   refExpect(null, {}, 1);
@@ -1039,7 +1127,7 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   );
   const c33 = Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', east(A, 100), '1'))) }),
     S1 = east(A, 100); // 33: list row timed with station model
-  const o33 = await J.plans(A, { lngLat: B }),
+  const o33 = await J.plans(A, { lngLat: B }, null, undefined, undefined, true),
     conn33 = o33!.best;
   Object.assign(S.journey, { conn: null, steps: [], options: o33, dest: { lngLat: B, title: 'Kunsthaus' } });
   const row = R.rowSteps(conn33, 'Kunsthaus');
@@ -1064,7 +1152,7 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
 });
 
 await testAsync(
-  '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted, bell)',
+  '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted)',
   async () => {
     const S1 = east(A, 100),
       q1 = qSt('q1', S1, '1');
@@ -1130,24 +1218,13 @@ await testAsync(
     const tight = (await show(leaving(8.5, 10, 60), B))[0];
     await poll(9, 7.5);
     is(tight, 7.5, 8.5, 'still there 30 s before an early train');
-
-    const set: number[] = [],
-      Remind = { schedule: async (o: { at: number }) => set.push(o.at), cancel: async () => {} };
-    await withGlobals({ window: { Capacitor: { Plugins: { Remind } } }, localStorage: memStorage() }, async () => {
-      const RM = await loadMod('trip-reminders.ts');
-      await show(leaving(8, 10), B);
-      await RM.toggleLeave();
-      await poll(18, 16);
-      RM.syncLeave();
-      eq([RM.leaveSet(), set], [true, [Tms(7), Tms(15)]], 'the leave bell moves with the walk');
-    });
   },
 );
 
 await testAsync('36: a journey opened from its row takes the time of its walk, not the older start', async () => {
   const S1 = east(A, 100);
   Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', S1, '1'))) });
-  const o = await J.plans(A, { lngLat: B }),
+  const o = await J.plans(A, { lngLat: B }, null, undefined, undefined, true),
     conn = o!.best,
     say = await sayer(),
     later = (min: number) => say(conn, { leave: conn.t0 / 1000 + min * 60 });

@@ -79,8 +79,8 @@ import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.NATIVE_GLASS_APPEARANCE_KEY
 import app.omniroute.santiago.storage.NATIVE_LIQUID_GLASS_KEY
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -127,7 +127,7 @@ class GlassAppearanceEditorTest {
     fun setup() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         raw.edit().clear().commit()
-        settings = Settings(WebStorage(host.get())).apply { load() }
+        settings = Settings(NativeStorage(host.get())).apply { load() }
         settings.setLiquidGlass(true)
     }
 
@@ -590,7 +590,7 @@ class GlassAppearanceEditorTest {
             assertLooksAndTheWayToTheRest()
 
             assertEquals("1", raw.getString(NATIVE_LIQUID_GLASS_KEY, null))
-            val restarted = Settings(WebStorage(host.get())).apply { load() }
+            val restarted = Settings(NativeStorage(host.get())).apply { load() }
             assertTrue(restarted.liquidGlass)
             assertEquals(expected, restarted.glassAppearance)
         }

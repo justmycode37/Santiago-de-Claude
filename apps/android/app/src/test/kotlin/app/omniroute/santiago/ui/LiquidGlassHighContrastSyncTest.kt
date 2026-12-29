@@ -34,8 +34,8 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.map.glass.readGlassConditions
 import app.omniroute.santiago.rendering.glass.GlassKind
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
@@ -100,7 +100,7 @@ class LiquidGlassHighContrastSyncTest {
     fun foregroundHighTextContrastSwitchKeepsComposeAndDevNoteInSyncWithoutPause() {
         val activity = host.get()
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }
@@ -149,7 +149,7 @@ class LiquidGlassHighContrastSyncTest {
         assertTrue("Stored opt-in must remain saved", settings.liquidGlass)
         assertTrue(
             "Persisted opt-in must stay saved on disk",
-            Settings(WebStorage(activity)).apply { load() }.liquidGlass,
+            Settings(NativeStorage(activity)).apply { load() }.liquidGlass,
         )
         assertTrue(
             "Registered glass surfaces must unregister immediately",
@@ -181,7 +181,7 @@ class LiquidGlassHighContrastSyncTest {
         val activity = host.get()
         val uiMode = requireNotNull(activity.applicationContext.getSystemService(UiModeManager::class.java))
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }
@@ -255,7 +255,7 @@ class LiquidGlassHighContrastSyncTest {
         val uiMode = requireNotNull(activity.applicationContext.getSystemService(UiModeManager::class.java))
         val countingContext = CountingExecutorContext(activity.applicationContext)
         val resolverShadow = Shadows.shadowOf(countingContext.contentResolver)
-        val settings = Settings(WebStorage(activity)).apply { load() }
+        val settings = Settings(NativeStorage(activity)).apply { load() }
 
         var mounted by mutableStateOf(true)
         val seenEnabled = mutableListOf<Boolean>()
@@ -355,7 +355,7 @@ class LiquidGlassHighContrastSyncTest {
         val countingContext = CountingExecutorContext(activity.applicationContext)
         val resolverShadow = Shadows.shadowOf(countingContext.contentResolver)
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }
@@ -411,7 +411,7 @@ class LiquidGlassHighContrastSyncTest {
         val resolverShadow = Shadows.shadowOf(countingContext.contentResolver)
         val lifecycleOwner = ControlledLifecycleOwner(Lifecycle.State.RESUMED)
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }
@@ -475,7 +475,7 @@ class LiquidGlassHighContrastSyncTest {
         assertFalse(readSystemHighContrast(FullyDeniedContext(activity.applicationContext)))
 
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }

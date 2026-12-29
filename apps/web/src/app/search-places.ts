@@ -21,6 +21,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
 import { publicMap } from './search-map.ts';
+import { publicPoint } from '../public-points.ts';
 import {
   PlaceSearch,
   onStreet,
@@ -154,7 +155,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
     kind: g === 'toilets' ? 'toilet' : 'place',
     origin: 'place',
     distance: km * 1000,
-    lngLat: [row[0], row[1]],
+    lngLat: publicPoint([row[0], row[1]]),
     icon: {
       color: `var(--${group.color})`,
       fg: group.color === 'sun' ? '#344D77' : '',
@@ -290,7 +291,13 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
   });
   const seen = new Set<string>();
   return (data.results || [])
-    .map((r): SearchResult => ({ ...parseResult(r.attrs), origin: r.attrs.origin, lngLat: [r.attrs.lon, r.attrs.lat] }))
+    .map(
+      (r): SearchResult => ({
+        ...parseResult(r.attrs),
+        origin: r.attrs.origin,
+        lngLat: publicPoint([r.attrs.lon, r.attrs.lat]),
+      }),
+    )
     .filter((r) =>
       ((key) => !!r.title && !seen.has(key) && !!seen.add(key))((r.title + '|' + r.subtitle).toLowerCase()),
     );
@@ -447,7 +454,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
         subtitle: [PLATFORM_MODE[st.mode] || 'Stop', fmtDist(km * 1000)].join(' · '),
         kind: 'station',
         origin: 'kante',
-        lngLat: e.ll,
+        lngLat: publicPoint(e.ll),
         distance: km * 1000,
       });
       break;
@@ -461,7 +468,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
       const base = {
         title: p.name,
         origin: 'kante' as const,
-        lngLat: ll(p.pos),
+        lngLat: publicPoint(ll(p.pos)),
         distance,
         kanteId: p.id,
       };

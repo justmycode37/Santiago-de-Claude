@@ -55,6 +55,7 @@ internal class SportsController(
         private set
 
     var query by mutableStateOf("")
+    var skiDay by mutableStateOf<SkiDayDraft?>(null)
 
     var open by mutableStateOf<AreaInfo?>(null)
         private set
@@ -99,8 +100,13 @@ internal class SportsController(
     var bikePreset by mutableStateOf(store.bikePreset())
         private set
 
-    var liftStatusOn by mutableStateOf(sport == Sport.SKI && store.liftStatus())
+    // LiftRadar requests name the resort. Don't reveal an area inferred from a private connection.
+    var privateArea by mutableStateOf(false)
         private set
+
+    private var liftStatusEnabled by mutableStateOf(sport == Sport.SKI && store.liftStatus())
+    val liftStatusOn
+        get() = liftStatusEnabled && !privateArea
 
     var status by mutableStateOf<LiftStatus?>(null)
         private set
@@ -185,7 +191,9 @@ internal class SportsController(
 
     // ---- the areas ----
 
-    fun openArea(info: AreaInfo) {
+    fun openArea(info: AreaInfo, privateConnection: Boolean = privateArea && open?.id == info.id) {
+        privateArea = privateConnection
+        skiDay = null
         areaJob?.cancel()
         routeJob?.cancel()
         positionSide = null
@@ -229,6 +237,8 @@ internal class SportsController(
     }
 
     fun closeArea() {
+        skiDay = null
+        privateArea = false
         areaJob?.cancel()
         routeJob?.cancel()
         positionSide = null
@@ -255,6 +265,10 @@ internal class SportsController(
      */
     fun back(): Boolean =
         when {
+            skiDay != null -> {
+                skiDay = null
+                true
+            }
             picking != null -> {
                 picking = null
                 true
@@ -310,6 +324,8 @@ internal class SportsController(
             positionSide = side.takeIf { planning },
             lastFit = lastFit.takeIf { side == null },
             stepsOpen = stepsOpen,
+            skiDay = skiDay,
+            privateArea = privateArea,
         )
     }
 
@@ -322,6 +338,7 @@ internal class SportsController(
         if (s.sport != sport) return
         query = s.query
         val info = s.open ?: return
+        privateArea = s.privateArea
         areaJob?.cancel()
         routeJob?.cancel()
         open = info
@@ -344,6 +361,7 @@ internal class SportsController(
         statusLoading = false
         pisteMap = emptyList()
         stepsOpen = s.stepsOpen
+        skiDay = s.skiDay
         positionSide = s.positionSide
         picking = positionSide ?: s.picking
         keptChoice = s.chosen
@@ -412,6 +430,7 @@ internal class SportsController(
 
     /** Opens the route panel with this end (null: none yet) and, if you are in the area, you as the start. */
     fun beginRoute(to: Endpoint? = null, from: Endpoint? = null) {
+        skiDay = null
         keptChoice = null
         preferredHardest = null
         planning = true
@@ -433,7 +452,9 @@ internal class SportsController(
             areas.firstOrNull { it.id == r.areaId }
                 ?: (if (r.role == TripRole.JOURNEY) null else areaOfPlace(r.to))
                 ?: return false
-        if (open?.id != info.id) openArea(info)
+        val privateConnection = !r.publicTrip
+        if (open?.id != info.id || privateArea != privateConnection) openArea(info, privateConnection)
+        skiDay = null
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
@@ -593,9 +614,10 @@ internal class SportsController(
     }
 
     fun setLiftStatus(on: Boolean) {
+        if (privateArea) return
         keptChoice = null
         preferredHardest = options.getOrNull(chosen)?.hardest
-        liftStatusOn = on
+        liftStatusEnabled = on
         store.setLiftStatus(on)
         val info = open
         val a = area
@@ -604,6 +626,10 @@ internal class SportsController(
             compute(fitCamera = false)
         } else if (info != null && a != null) readStatus(info, a)
     }
+
+    /** A one-off Ski day inquiry never turns on lift busyness or changes routing. */
+    suspend fun checkDayLifts(info: AreaInfo, area: Area): LiftStatus? =
+        if (privateArea) null else withContext(Dispatchers.IO) { radar?.status(info, area) }
 
     private fun readStatus(info: AreaInfo, a: Area) {
         val r = radar ?: return
@@ -718,6 +744,7 @@ internal class SportsController(
 
     /** A tap on the map: sets the point being picked, else picks what is there, else opens the area that is there. */
     fun mapTap(at: LngLat) {
+        if (skiDay != null) return
         val a = area
         val side = picking
         if (a == null) {

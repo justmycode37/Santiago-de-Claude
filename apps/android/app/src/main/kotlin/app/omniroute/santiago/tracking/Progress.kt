@@ -159,6 +159,9 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             if (!arrived && (t == null || !t.snap.guess)) {
                 // The engine can name the nearest entrance instead of the pin the user chose.
                 guidance = walkGuidance(step, kmIn, x.to.takeIf { step.index == m.steps.lastIndex })
+                if (guidance != null && gps && freshFix != null && atHillStart(step, freshFix, now, kmIn)) {
+                    guidance = guidance.copy(atHillStart = true)
+                }
             }
         }
         null -> {}

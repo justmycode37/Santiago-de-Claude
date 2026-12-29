@@ -114,13 +114,78 @@ final class KanteClientTests: XCTestCase {
         )
     }
 
+    private var publicTrip: Kante_V1_PlanRequest {
+        .with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" }
+    }
+
+    func testPrivateRequestsNeverGoOverTheWireWithoutALocalEngine() async throws {
+        let c = client()
+        var trip = publicTrip
+        trip.from.exact = false
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.choose.wanted.rides = "st:Bern|1|st:Thun|IC"
+        _ = try? await c.plan(trip)
+        let incoming = trip
+        trip = publicTrip
+        trip.from.pos.latE7 = 469_500_000
+        _ = try? await c.plan(trip)
+        _ = try? await c.plan(trip, linked: true)
+        trip.page = "later"
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.to.name = "Home"
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.via = [.with { $0.place.pos.lonE7 = 74_000_000 }]
+        _ = try? await c.plan(trip)
+        _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
+        _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }], localOnly: false)
+        var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
+        unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown], localOnly: false)
+        unknown.said.first = .init()
+        unknown.said.first.stationWalk.board.pos = try Kante_V1_Coord(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown], localOnly: false)
+        _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
+        let point = trip.via[0].place.pos
+        _ = try? await c.due(.with { $0.near = point })
+        _ = try? await c.identify(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.station = "st:Bern"; $0.pos = point })
+        _ = try? await c.due(.with { $0.station = "st:Bern" })
+        _ = try? await c.match(.with { $0.from = "st:Bern" })
+        XCTAssertEqual(wire.asked, [])
+        let answer = try await c.plan(publicTrip)
+        XCTAssertEqual(answer.later, "p")
+        // The first successful public request also starts the timetable metadata lookup.
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta"])
+        _ = try await c.plan(incoming, linked: true)
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan"])
+        _ = try? await c.reverse(.with { $0.station = "st:Bern" })
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan", "Reverse"])
+    }
+
+    func testPrivateRidesWentOnlineWhenTheLocalEngineWasMissing() async {
+        let c = client(), held = Journey(Fx.direct("held", dep: 10)).asked()
+        let trip = Kante_V1_TripRequest.with { $0.id = "trip-held"; $0.date = "2026-12-08" }
+        _ = try? await c.refresh([held])
+        _ = try? await c.cachedTrip(trip)
+        _ = try? await c.cachedTrip(trip, liveOnly: true)
+        XCTAssertEqual(wire.asked, [])
+        _ = try? await c.trip(trip)
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["GetTrip", "GetMeta"], "a public vehicle is still available")
+    }
+
     // MARK: How long it waits
 
     /// A byte now and then keeps the pause short for ever: the whole answer has a limit too, and the request ends with it.
     func testAnAnswerThatOnlyTricklesEnds() async {
         Wire.change(host) { $0.pieces = nil }
         do {
-            _ = try await client(limit: 0.3).plan(.init())
+            _ = try await client(limit: 0.3).plan(publicTrip)
             XCTFail("there was no answer")
         } catch { XCTAssertEqual((error as? KanteError)?.reason, .down) }
         // (counted in what came, 40 ms each: where the Mac stands still, so does the wire)
@@ -131,7 +196,7 @@ final class KanteClientTests: XCTestCase {
 
     func testASlowAnswerIsWaitedFor() async throws {
         Wire.change(host) { $0.pieces = 6 }
-        let answer = try await client().plan(.init())
+        let answer = try await client().plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
     }
 
@@ -194,11 +259,11 @@ final class KanteClientTests: XCTestCase {
     func testAnyAnswerAsksAgainForAnOldOne() async throws {
         let c = client()
         await c.ready()
-        _ = try await c.plan(.init())
+        _ = try await c.plan(publicTrip)
         XCTAssertEqual(askedMeta, 1)
         Wire.change(host) { $0.validTo = "2027-12-11" }
         clock.t += KanteClient.metaS
-        _ = try await c.plan(.init())
+        _ = try await c.plan(publicTrip)
         await eventually { c.knownMeta?.validTo == "2027-12-11" }
         XCTAssertEqual(c.knownMeta?.validTo, "2027-12-11")
         XCTAssertEqual(askedMeta, 2)

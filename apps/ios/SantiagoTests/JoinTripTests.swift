@@ -5,6 +5,10 @@ import XCTest
 
 /// Joining a friend's trip from another start (apps/web/src/join-trip.ts, apps/web/tests/test_engine_journeys.mts).
 final class JoinTripTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let t = 1_796_025_600, stops = 40
     private let home = CLLocationCoordinate2D(latitude: 46.5, longitude: 7), dest = JourneyEnd(
         title: "End",
@@ -101,26 +105,6 @@ final class JoinTripTests: XCTestCase {
             options: .with { $0.maxWalkMin = 20 },
             now: Double(t)
         )
-    }
-
-    func testTheWaysWorthTheirTime() {
-        func ranked(_ ways: [(Double, Double)]) -> [String] {
-            JoinPlanner.rank(ways.map { (.init(
-                api: .init(),
-                dep: -$0.0 * 60,
-                togetherS: $0.1 * 60,
-                meet: .init(),
-                tripID: ""
-            ), ()) })
-                .map { "\(Int($0.way.togetherS / 60))\($0.offered ? "" : " hidden")" }
-        }
-        XCTAssertEqual(ranked([(90, 211), (0, 111), (56, 190), (30, 173)]), ["111", "173", "190 hidden", "211 hidden"])
-        XCTAssertEqual(
-            ranked([(0, 32), (1, 111), (58, 173)]),
-            ["111", "173"],
-            "a minute later is not worth over an hour less together"
-        )
-        XCTAssertEqual(ranked([(0, 60), (10, 60)]), ["60"], "no earlier start for the same time together")
     }
 
     /// The engine is asked how they run now before they are offered: at most 100 legs at a time, and what cannot be made is left out.

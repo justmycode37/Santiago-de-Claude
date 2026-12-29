@@ -9,6 +9,7 @@ final class NowStoreTests: XCTestCase {
         private let lock = NSLock()
         private var _asked: [Kante_V1_PlanRequest] = [], _trips: [String] = []
         var trips: [String] { lock.withLock { _trips } }
+        var liveTrips: [Kante_V1_Trip] = []
         var asked: [Kante_V1_PlanRequest] {
             get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } }
         }
@@ -29,9 +30,13 @@ final class NowStoreTests: XCTestCase {
                 await self.gate?.wait()
                 if let failure { throw failure }
                 return Fx.chosen(.with { $0.journeys = journeys }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
+            }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
+            }, publicRefresh: { _ in throw KanteError(reason: .private) },
+            reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
+                self.lock.withLock { self._trips += q.flatMap(\.trips) }
+                return SaidStandIn.refresh(q, self.liveTrips)
             })
         }
     }
@@ -128,25 +133,37 @@ final class NowStoreTests: XCTestCase {
         let without = newStore()
         without.update()
         XCTAssertEqual(without.cards.map(\.target.to.title).last, "Thun")
+        let line = JourneyTimeline(Journey(Fx.journey("saved", [
+            Fx.ride("ic6", line: Fx.ic, headsign: "Thun", from: Fx.call(1, "Bern", dep: Fx.at(20)),
+                    to: Fx.call(2, "Thun", arr: Fx.at(40)))
+        ])), destination: "Thun")
+        let ride = line.rides[0].legs[0]
+        answers.liveTrips = [.with {
+            ($0.tripID, $0.serviceDate, $0.calls) = (ride.tripID, ride.serviceDate, ride.calls)
+            $0.calls[0].live = true
+        }]
         let j = SharedJourney(
             from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace),
             to: end,
             arriveBy: false,
             at: t + 1200,
-            rides: "st:be|1|st:th|IC6",
+            rides: line.journey.ridesKey,
             description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6"
         )
         let kept = SavedJourneyStore(defaults: defaults)
-        XCTAssertNotNil(kept.toggle(SavedJourneyDraft(journey: j, dep: t + 1200, arr: t + 2400), now: answers.now))
+        XCTAssertNotNil(kept.toggle(line.toKeep(j), now: answers.now))
         let s = newStore(saved: kept)
         s.update()
         await s.refreshAll()
         XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
         XCTAssertEqual(answers.asked.count, 2, "no plan for it")
-        XCTAssertEqual(answers.trips, ["st:be|1|st:th|IC6"])
+        XCTAssertEqual(answers.trips, ["ic6|2026-12-08"])
         let shown = s.journeys.placed(now: Double(t))
         XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
         XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))
+        XCTAssertEqual(SavedJourneyLog.read(defaults).items.first?.heard, Double(t))
+        await s.journeys.refresh()
+        XCTAssertEqual(answers.trips.count, 1, "writing the answer should not trigger another refresh")
         kept.remove(shown.above[0].saved.id, now: answers.now)
         s.update()
         XCTAssertTrue(s.journeys.placed(now: Double(t)).all.isEmpty)
@@ -325,7 +342,7 @@ final class NowStoreTests: XCTestCase {
             off.legs[1].ride.cancelled = true
             var late = Fx.direct("b", dep: 10, late: 4)
             late.legs[1].ride.from.live = true
-            return [off, late]
+            return [SaidStandIn.said(off), SaidStandIn.said(late)]
         }
         let s = newStore()
         s.update()

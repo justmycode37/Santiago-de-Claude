@@ -180,16 +180,19 @@ async function selectJourney() {
     const walk =
       a && b
         ? routed(
-            await KANTE.walk({
-              from: a,
-              to: b,
-              options: {
-                stairs: prefs.stepFree ? Stairs.NEVER : prefs.fewerStairs ? Stairs.AVOID : Stairs.OK,
-                wheelchair: !!prefs.wheelchair,
-                escalators: !prefs.noEscalators,
-                walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6,
+            await KANTE.walk(
+              {
+                from: a,
+                to: b,
+                options: {
+                  stairs: prefs.stepFree ? Stairs.NEVER : prefs.fewerStairs ? Stairs.AVOID : Stairs.OK,
+                  wheelchair: !!prefs.wheelchair,
+                  escalators: !prefs.noEscalators,
+                  walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6,
+                },
               },
-            }),
+              presets.includes(p),
+            ),
           )
         : null;
     if (walk) route = stationJourneyRoute(model, { walks: [walk], boarding: true });

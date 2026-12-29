@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.*
@@ -1048,7 +1049,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
             )
         }
         wheelchairLabel(info.wheelchair)?.let { label ->
-            PlaceInfoRow(Icons.Rounded.Accessible, tr("Wheelchair"), secondary = tr(label))
+            PlaceInfoRow(Icons.AutoMirrored.Rounded.Accessible, tr("Wheelchair"), secondary = tr(label))
         }
         if (stops.isNotEmpty()) {
             HorizontalDivider(color = colors.hair, thickness = 0.5.dp)
@@ -1059,7 +1060,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                         title = stop.displayName(),
                         subtitle = stationRowSubtitle(stop, language),
                         icon = placeIcon(stop),
-                        onClick = { model.show(stop) },
+                        onClick = { model.show(stop, localOnly = true) },
                         showTopDivider = index > 0,
                     )
                 }
@@ -1137,7 +1138,7 @@ internal fun NearbySheet(model: Planner, modifier: Modifier = Modifier) {
                             title = station.displayName(),
                             subtitle = stationRowSubtitle(station, language),
                             icon = placeIcon(station),
-                            onClick = { model.show(station) },
+                            onClick = { model.show(station, localOnly = true) },
                             showTopDivider = index > 0,
                         )
                     }
@@ -1176,7 +1177,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
         ) { center ->
             try {
                 val response =
-                    model.client.vehicles(
+                    model.client.cachedVehicles(
                         VehiclesRequest.newBuilder().setBbox(vehicleAround(center)).build(),
                     )
                 data = nearbyVehicles(response.vehiclesList, center)
@@ -1288,7 +1289,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
                                         .build()
                                 model.fromRide(ref, rideLabel(vehicle.line.name, vehicle.headsign))
                             },
-                            onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate) },
+                            onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate, localOnly = true) },
                             showTopDivider = index > 0,
                         )
                     }

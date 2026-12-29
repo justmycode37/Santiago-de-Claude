@@ -83,9 +83,3 @@ export function showLoadFailed(e: unknown, action: string, retry: string): void 
 export const hideToast = (id: number) => {
   if (id === toastId) clearTimeout(toastTimer), hide();
 };
-export const appSettingsAction = (onOpen?: () => void): ToastAction | null =>
-  ((b) =>
-    b?.openSettings ? { label: 'Settings', run: () => (onOpen?.(), void b.openSettings!().catch(() => {})) } : null)(
-    (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: { openSettings?(): Promise<unknown> } } } }).Capacitor
-      ?.Plugins?.AppBridge,
-  );

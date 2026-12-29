@@ -2,7 +2,6 @@ package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
-import app.omniroute.santiago.compat.ClassicHandoff
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URLEncoder
@@ -65,7 +64,7 @@ fun withoutShare(search: String): String {
 internal fun String.stripTrailingPunctuation() = trimEnd('.', ',', ';', ':', '!', '?', ')', '\'', '"', ']')
 
 /** What comes after the "#" of a link may be a trip (docs/shared-trips.md): letters and digits, but no word we know. */
-internal fun isJourney(fragment: String) = tripLink.matches(fragment) && ClassicHandoff.screen(fragment) == null
+internal fun isJourney(fragment: String) = tripLink.matches(fragment) && panelLink(fragment) == null
 
 private val preview =
     Regex(Regex.escape(BuildConfig.SHARE_SERVER) + "/j/([0-9A-Za-z]{6,})(?:[?][^#]*)?(?:#([0-9A-Za-z]{6,}))?")
@@ -115,19 +114,14 @@ fun sharedInApprovedLink(link: String): SharedFields? {
     return sharedIn(fragment, parsed.rawQuery.orEmpty())
 }
 
-/**
- * WebActivity.localLink handles these before resolving a place. Keep the same precedence even for a caller that
- * supplies unprocessed shared text with both a journey and a Maps URL.
- */
-internal fun containsJourney(text: String): Boolean {
-    for (token in httpsToken.findAll(text)) {
-        val raw = token.value.stripTrailingPunctuation()
-        if (previewKey(raw) != null) return true
-        val link = approvedHttps(raw) ?: continue
-        if (link.publishedSite() && isJourney(link.rawFragment.orEmpty())) return true
-    }
-    return false
-}
+/** The app accepts only its own published paths and the trips of its engine, even in text sent by another app. */
+internal fun appFragment(raw: String): String? =
+    previewKey(raw) ?: approvedHttps(raw)?.takeIf { it.publishedSite() }?.let { it.rawFragment.orEmpty() }
+
+internal fun embeddedJourney(text: String): String? =
+    httpsToken.findAll(text).mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }.firstOrNull(::isJourney)
+
+internal fun containsJourney(text: String) = embeddedJourney(text) != null
 
 internal fun embeddedPlace(text: String): SharedFields? {
     for (token in httpsToken.findAll(text)) {

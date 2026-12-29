@@ -6,6 +6,10 @@ import XCTest
 
 /// Which photo a suggestion has, whose it is, and that white words can be read on it.
 final class ExplorePhotosTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private func at(_ s: String) -> Date {
         AppClock.parse(s)!
     }

@@ -1,4 +1,4 @@
-// App UI tests: trip-reminders, journey-nav, saved-journeys-ui, live-say, journey-copy,
+// App UI tests: journey-nav, saved-journeys-ui, live-say, journey-copy,
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
 import fs from 'node:fs';
 import { mock } from 'node:test';
@@ -44,503 +44,7 @@ const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(n
 withRules();
 group('App journey UI');
 
-type RemRide = {
-  type: 'ride';
-  t0: number;
-  t1: number;
-  s: {
-    type: 'ride';
-    line: { category: string; name: string };
-    from: { quay: { stationName: string; label: string } };
-    to: { quay: { stationName: string; label: string } };
-    legs: { tripId: string; serviceDate: string; cancelled: boolean }[];
-    live: { trip?: { cancelled?: boolean } }[];
-  };
-};
-const remRide = (line: string, category: string, from: string, label: string, t0: number, tripId: string): RemRide => ({
-  type: 'ride',
-  t0,
-  t1: t0 + 30 * 60_000,
-  s: {
-    type: 'ride',
-    line: { category, name: line },
-    from: { quay: { stationName: from, label } },
-    to: { quay: { stationName: 'Thun', label: '4' } },
-    legs: [{ tripId, serviceDate: '2026-12-10', cancelled: false }],
-    live: [{}],
-  },
-});
 const say = await sayer();
-/** The engine says of the ride that it is cancelled, or `what`. */
-const tell = (r: RemRide, what: Parameters<typeof say>[2] = [{ cancelled: true }]) => say({ parts: [r.s] }, {}, what);
-interface KeptSpec {
-  clean(saved: unknown): unknown;
-  default(): unknown;
-  empty(v: unknown): boolean;
-}
-/** trip-reminders.ts with a phone's alarms, a clock and a store the test holds; load() starts it (again). */
-async function withReminders(
-  T: number,
-  fn: (rig: ReturnType<typeof remRig>, load: () => Promise<Record<string, any>>) => Promise<void>,
-) {
-  const rig = remRig(T);
-  const remind = {
-    schedule: (o: (typeof rig.scheduled)[number]) => Promise.resolve(rig.scheduled.push(o)),
-    cancel: (o: { id: number }) => Promise.resolve(rig.cancelled.push(o.id)),
-    ongoing: () => Promise.resolve(),
-    clearOngoing: () => Promise.resolve(),
-  };
-  await withGlobals(
-    {
-      window: { Capacitor: { Plugins: { Remind: remind } } },
-      document: rig.doc,
-      addEventListener: (t: string, f: () => void) => rig.bus.win.add(t, f),
-    },
-    () =>
-      withMocks(
-        [
-          ['settings.ts', { SETTINGS: { prefs: () => rig.prefs, onChange: nothing } }, SRC_URL],
-          ['now.ts', { CLOCK: { offset: () => 0 }, nowMs: () => rig.now }, SRC_URL],
-          [
-            'store.ts',
-            {
-              jsonKey: (_n: string, spec: KeptSpec) => ({
-                get: () => (rig.kept == null ? spec.default() : (spec.clean(JSON.parse(rig.kept)) ?? spec.default())),
-                set: (v: unknown) => {
-                  rig.kept = spec.empty(v) ? null : JSON.stringify(v);
-                },
-              }),
-            },
-            SRC_URL,
-          ],
-          ['state.ts', { journey: rig.journey, tracking: rig.tracking }],
-          [
-            'journey-steps.ts',
-            {
-              movedOff: (_: object, km: number) => km > 0.1,
-              fmtTime: fmtHm,
-              journeyEnd: () => T + 3600_000,
-              journeyStart: () => T,
-              lineLabel: (l: { name: string }) => l.name,
-              stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
-            },
-          ],
-          ['line-colors.ts', { categoryMode: (c: string) => (c === 'B' ? 'bus' : 'train') }, SRC_URL],
-        ],
-        async () =>
-          withMocks(
-            [['ride-trouble.ts', { ...(await import(new URL(`ride-trouble.ts?t${++remLoads}`, APP_URL).href)) }]],
-            () =>
-              fn(rig, async () => {
-                Object.assign(rig.bus, { doc: mkBus(), win: mkBus() });
-                const rem = await import(new URL(`trip-reminders.ts?t${++remLoads}`, APP_URL).href);
-                rem.start();
-                return rem;
-              }),
-          ),
-      ),
-  );
-}
-let remLoads = 0;
-const remRig = (T: number) => {
-  const bus = { doc: mkBus(), win: mkBus() },
-    classes = new Set(['following']);
-  return {
-    now: T,
-    kept: null as string | null,
-    prefs: { tripNotice: true, alightBuzz: false },
-    bus,
-    classes,
-    journey: { conn: { t0: T }, dest: { title: 'Thun' }, steps: [] as (RemRide | { type: 'walk' })[] },
-    tracking: {
-      fixAt: 0,
-      track: null as null | { i: number; kmIn?: number; off?: boolean; arrived?: boolean; missed?: RemRide },
-    },
-    scheduled: [] as { id: number; at: number; title: string; body: string }[],
-    cancelled: [] as number[],
-    doc: {
-      visibilityState: 'visible',
-      body: { classList: { contains: (c: string) => classes.has(c) } },
-      getElementById: () => null,
-      addEventListener: (t: string, f: () => void) => bus.doc.add(t, f),
-    },
-    setVis(v: boolean) {
-      this.doc.visibilityState = v ? 'visible' : 'hidden';
-      bus.doc.emit('visibilitychange');
-    },
-    poll(rem: Record<string, any>, chg: () => void = nothing) {
-      rem.seeRides();
-      chg();
-      bus.win.emit('app:live-changed');
-    },
-  };
-};
-
-await testAsync('trip-reminders: background platform/cancel notices & Live Update chip', async () => {
-  const T = Date.UTC(2026, 11, 10, 5, 0),
-    ride = remRide;
-  await withReminders(T, async (rig, load) => {
-    const { journey, tracking, scheduled, cancelled, prefs, classes } = rig,
-      rem = await load();
-    const setVis = (v: boolean) => rig.setVis(v),
-      live = (chg?: () => void) => rig.poll(rem, chg);
-    const last = () => scheduled.at(-1)!;
-    const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1'),
-      bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
-    // The bell's trip is called as in a link, for the native app and a new timetable to know it again
-    const from = { quay: { ...s1.s.from.quay, stationId: 'st:b' }, aimedDep: T / 1000 + 600 };
-    journey.steps = [{ ...s1, s: { ...s1.s, from } }];
-    await rem.toggleLeave();
-    eq(JSON.parse(rig.kept!).leave.trip, `Thun|st:b@${T / 1000 + 600}@S1|Bern`);
-    assert(rem.leaveSet(), 'bell');
-    await rem.toggleLeave();
-    assert(!rem.leaveSet(), 'no bell');
-    scheduled.length = cancelled.length = 0;
-    journey.steps = [{ type: 'walk' }, s1, bus];
-    live();
-    live(() => (s1.s.from.quay.label = '7'));
-    eq(scheduled.length, 0);
-    setVis(false);
-    live();
-    live(() => (s1.s.from.quay.label = ''));
-    eq(scheduled.length, 0);
-    live(() => (s1.s.from.quay.label = '12'));
-    eq(
-      [scheduled.length, last().id, last().title, last().body],
-      [1, 950, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.'],
-    );
-    live();
-    eq(scheduled.length, 1);
-    live(() => tell(bus));
-    eq(
-      [scheduled.length, last().title, last().body],
-      [
-        2,
-        'Ride cancelled',
-        'The S1 at 05:10 from Bern leaves from Platform 12, not 7. The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
-      ],
-    );
-    live(() => (s1.s.from.quay.label = '13'));
-    assert(
-      scheduled.length === 3 &&
-        last().title === 'Ride cancelled' &&
-        /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body),
-    );
-    live(() => tell(bus, []));
-    eq(
-      [scheduled.length, last().title, last().body],
-      [4, 'Platform changed', 'The S1 at 05:10 from Bern leaves from Platform 13, not 12.'],
-    );
-    setVis(true);
-    setVis(false);
-    live(() => (bus.s.from.quay.label = 'C'));
-    eq([scheduled.length, last().body], [5, 'The 8 at 05:50 from Thun leaves from Bay C, not B.']);
-    tracking.track = { i: 2 };
-    live(() => (s1.s.from.quay.label = '14'));
-    eq(scheduled.length, 5);
-    tracking.track = null;
-    s1.t0 = T - 60_000;
-    live(() => tell(s1));
-    assert(scheduled.length === 6 && /The S1 at 04:59 from Bern is cancelled/.test(last().body));
-    for (const setup of [
-      () => Object.assign(s1, { t0: T - 3 * 60_000 }) && tell(s1, []) && (s1.s.from.quay.label = '15'),
-      () =>
-        Object.assign(s1, { t0: T + 10 * 60_000 }) &&
-        Object.assign(prefs, { tripNotice: false }) &&
-        (s1.s.from.quay.label = '16'),
-      () => Object.assign(prefs, { tripNotice: true }) && (classes.delete('following'), (s1.s.from.quay.label = '17')),
-    ]) {
-      live(setup);
-      eq(scheduled.length, 6);
-    }
-    classes.add('following');
-    setVis(true);
-    assert(cancelled.includes(950), 'cleared in sight');
-    setVis(false);
-    const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
-    journey.steps = [{ type: 'walk' }, s2];
-    live(() => (s2.s.from.quay.label = '5'));
-    eq([scheduled.length, last().body], [7, 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.']);
-    live(() => tell(s2, [{ board: { leftOut: true } }]));
-    eq(
-      [scheduled.length, last().title, last().body, rem.chipText(T)],
-      [8, 'Stop skipped', 'The S2 at 05:20 from Bern no longer stops at Bern. Open the app for another way.', ''],
-      'the stop to get on is left out',
-    );
-    const taken = cancelled.length;
-    live(() => (rig.now = T + 21 * 60_000));
-    eq([scheduled.length, cancelled.length], [8, taken], 'its time come, no GPS: the notice stays');
-    live(() => Object.assign(tracking, { fixAt: Date.now(), track: { i: 1, kmIn: 1 } }));
-    eq(
-      [scheduled.length, cancelled.slice(taken), rem.chipText(rig.now)],
-      [8, [950], '29 min'],
-      'on board: of no matter',
-    );
-    live(() => ((rig.now = T + 30 * 60_000), tell(s2, [{ alight: { leftOut: true } }])));
-    eq(
-      [scheduled.length, last().body],
-      [9, 'The S2 at 05:20 from Bern no longer stops at Thun. Open the app for another way.'],
-      'the stop to get off, while riding',
-    );
-    live(() => tell(s2, []));
-    eq([scheduled.length, cancelled.at(-1)], [9, 950], 'it stops there again');
-    rig.now = T;
-    live(() => (s2.s.from.quay.label = '9'));
-    const n = cancelled.length;
-    rem.cancelReminders(false);
-    eq([scheduled.length, cancelled.slice(n)], [10, [950]], 'no longer followed: the notice goes');
-    assert(!/S1|The 8/.test(last().body), 'new journey');
-    setVis(true);
-    setVis(false);
-    live(() => (s2.s.from.quay.label = '6'));
-    const bef = scheduled.length;
-    s2.t0 = T - 3 * 60_000;
-    const s3 = ride('S3', 'S', 'Bern', '9', T + 30 * 60_000, 'ch:s3');
-    journey.steps = [{ type: 'walk' }, s2, s3];
-    live();
-    live(() => (s3.s.from.quay.label = '10'));
-    eq([scheduled.length, last().body], [bef + 1, 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.']);
-    const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1'),
-      b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
-    journey.steps = [{ type: 'walk' }, a, b];
-    for (const [dt, want] of [
-      [0, '4 min'],
-      [250_000, '30 min'],
-      [2070_000, '16 min'],
-      [2980_000, 'Now'],
-      [-4200_000, '05:04'],
-      [3630_000, '20 min'],
-      [4860_000, ''],
-    ] as const)
-      eq(rem.chipText(T + dt), want);
-    tracking.track = { i: 2, arrived: true };
-    eq(rem.chipText(T), '');
-    tracking.track = null;
-    tell(a);
-    eq([rem.chipText(T), rem.chipText(T + 2070_000)], ['', '16 min']);
-  });
-});
-
-await testAsync("trip-reminders: your stop's alarms follow the live times with the screen off", async () => {
-  const T = Date.UTC(2026, 11, 10, 5, 0),
-    min = 60_000;
-  await withReminders(T, async (rig, load) => {
-    const { journey, tracking, scheduled, cancelled } = rig;
-    let rem = await load(),
-      trips = 0,
-      from = [0, 0];
-    rig.prefs.alightBuzz = true;
-    const live = (chg?: () => void) => rig.poll(rem, chg),
-      cancel =
-        (r: RemRide, cancelled = true) =>
-        () =>
-          tell(r, [{ cancelled }]);
-    const mark = () => (from = [scheduled.length, cancelled.length]);
-    /** The stop alarms set (step, minute) and taken back (step) since the last look. */
-    const since = () => {
-      const [n, c] = from,
-        isStop = (id: number) => id >= 100 && id < 900;
-      mark();
-      return [
-        scheduled
-          .slice(n)
-          .filter((o) => isStop(o.id))
-          .map((o) => [o.id - 100, (o.at - T) / min]),
-        cancelled
-          .slice(c)
-          .filter(isStop)
-          .map((id) => id - 100),
-      ];
-    };
-    const states = () =>
-      (rig.kept ? JSON.parse(rig.kept).stops : [])
-        .map((x: { id: number; state: string }) => `${x.id - 100} ${x.state}`)
-        .join();
-    /** A trip (the S1 at your stop at minute 40, the bus at 80), then the screen off at T. */
-    const screenOff = (a1 = 40) => {
-      rig.now = T;
-      tracking.track = null;
-      rig.setVis(true);
-      const a = remRide('S1', 'S', 'Bern', '49', T + 10 * min, `ch:a${++trips}`),
-        b = remRide('8', 'B', 'Thun', 'B', T + 50 * min, `ch:b${trips}`);
-      a.t1 = T + a1 * min;
-      journey.steps = [{ type: 'walk' }, a, b];
-      mark();
-      rig.setVis(false);
-      return { a, b };
-    };
-    const move = (r: RemRide, m: number) => () => (r.t1 = T + m * min);
-
-    let { a, b } = screenOff();
-    eq(
-      since(),
-      [
-        [
-          [1, 38],
-          [2, 78],
-        ],
-        [],
-      ],
-      'one for each ride',
-    );
-    live();
-    eq(since(), [[], []], 'times as they were');
-    live(move(a, 46));
-    eq(since(), [[[1, 44]], []], '6 min late: moved');
-    for (const s of [10, 20, 30]) live(move(a, 46 + s / 60));
-    eq(since(), [[], []], '30 s in all: left');
-    live(move(a, 47));
-    eq(since(), [[[1, 45]], []], 'a minute since it was set: moved');
-    live(cancel(b));
-    eq([since(), states()], [[[], [2]], '1 set,2 off'], 'the bus cancelled');
-    live(cancel(b, false));
-    eq([since(), states()], [[[[2, 78]], []], '1 set,2 set'], 'no longer cancelled');
-    live(move(a, 1));
-    eq(since(), [[[1, 0]], []], 'caught up, under two minutes away: now');
-    live(move(a, 40));
-    eq(since(), [[], []], 'come already: not again');
-    rig.setVis(true);
-    eq([since(), rig.kept], [[[], [1, 2]], null], 'in sight: taken back');
-
-    ({ a, b } = screenOff());
-    mark();
-    live(() => (tell(a, [{ alight: { leftOut: true } }]), tell(b, [{ board: { leftOut: true } }])));
-    eq(since(), [[], [1, 2]], 'your stops left out: none');
-    rig.now = T + 51 * min;
-    mark();
-    live(() => (b.t1 = T + 79 * min));
-    eq(since(), [[], []], 'its time come, no GPS: none still');
-    Object.assign(tracking, { fixAt: Date.now(), track: { i: 2, kmIn: 1 } });
-    live(() => (b.t1 = T + 80 * min));
-    eq(since(), [[[2, 78]], []], 'on board all the same: set again');
-
-    ({ a } = screenOff());
-    rig.now = T + 39 * min;
-    mark();
-    live(move(a, 45));
-    live(cancel(a));
-    tracking.track = { i: 2 };
-    live();
-    eq(since(), [[], []], 'come, then late, cancelled, behind you: left');
-
-    ({ a } = screenOff());
-    rig.now = T + 37.5 * min;
-    mark();
-    live(move(a, 37.4));
-    eq(since(), [[[1, 37.5]], []], 'arrival now in the past, never came: now');
-
-    ({ a } = screenOff(1));
-    eq([since(), states()], [[[[2, 78]], []], '1 skipped,2 set'], 'within two minutes as the screen went off');
-    live(move(a, 10));
-    eq(since(), [[], []], 'skipped, then late: still none');
-
-    ({ a } = screenOff());
-    live(cancel(a));
-    rig.now = T + 39 * min;
-    mark();
-    live(cancel(a, false));
-    eq(since(), [[[1, 39]], []], 'uncancelled within the two minutes: now');
-
-    ({ a } = screenOff());
-    rig.now = T + 39 * min; // the S1's has come; the route updated: another ride in its place, the S1 in the bus's
-    const x = remRide('IR 15', 'IR', 'Bern', '6', T + 30 * min, 'ch:x1');
-    x.t1 = T + 45 * min;
-    journey.steps = [{ type: 'walk' }, x, a];
-    mark();
-    live();
-    eq(since(), [[[1, 43]], [2]], "the new ride its own, the bus's taken back, the S1 not said again");
-    assert(/IR 15/.test(scheduled.at(-1)!.body), scheduled.at(-1)!.body);
-    live();
-    live(move(a, 45));
-    eq(since(), [[], []], 'nor at the next live times, late or not');
-
-    ({ a } = screenOff());
-    tracking.track = { i: 1, missed: a };
-    mark();
-    live();
-    eq(since(), [[], [1]], 'missed: taken back');
-
-    ({ a, b } = screenOff()); // Android starts the app again out of sight: what it had set, and an older app's id alone
-    rig.kept = JSON.stringify({
-      leave: null,
-      stops: [{ id: 101, key: `ch:a${trips}@2026-12-10>Thun`, at: a.t1, fire: a.t1 - 2 * min, state: 'set' }, 102, 102],
-    });
-    rem = await load();
-    eq(states(), '1 set,2 set', 'kept, each once');
-    mark();
-    live(() => (move(a, 45)(), cancel(b)()));
-    eq([since(), states()], [[[[1, 43]], [2]], '1 set'], 'started again: moved, taken back');
-  });
-});
-
-await testAsync(
-  "trip-reminders: in the app's language, names and times as they are, English until the words are there",
-  async () => {
-    const T = Date.UTC(2026, 11, 10, 5, 0),
-      min = 60_000;
-    type Lang = { code: string; say: (t: string, cb: (t: string) => void) => void };
-    const asked = new Set<string>(),
-      late: (() => void)[] = [];
-    const own = (code: string) =>
-      JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${code}.json`, import.meta.url), 'utf8')) as Record<
-        string,
-        string
-      >;
-    const speaks = (code: string, words = own(code), wait = false): Lang => ({
-      code,
-      say: (t, cb) => {
-        asked.add(t);
-        wait ? late.push(() => cb(words[t])) : cb(words[t]);
-      },
-    });
-    await withReminders(T, async (rig, load) => {
-      const win = (globalThis as unknown as { window: { APP_LANG?: Lang } }).window,
-        { journey, scheduled } = rig;
-      win.APP_LANG = speaks('de', undefined, true);
-      const rem = await load(),
-        s1 = remRide('S1', 'S', 'Bern', '7', T + 10 * min, 'ch:s1'),
-        last = () => [scheduled.at(-1)!.title, scheduled.at(-1)!.body];
-      rig.prefs.alightBuzz = true;
-      journey.steps = [s1];
-      const stopSaid = () => (rig.setVis(true), rig.setVis(false), last());
-      eq(stopSaid(), ['Next stop: Thun', 'Get off the S1 at Thun (05:40)'], 'the words still loading: English');
-      late.splice(0).forEach((f) => f());
-      eq(
-        [stopSaid(), rem.chipText(T + 10 * min - 1000)],
-        [['Nächster Halt: Thun', 'S1: in Thun aussteigen (05:40)'], 'Jetzt'],
-      );
-      const moved = (label: string) => (rig.poll(rem), rig.poll(rem, () => (s1.s.from.quay.label = label)), last());
-      eq(moved('12'), ['Abfahrtsort geändert', 'S1 um 05:10 ab Bern fährt ab Gleis 12, nicht 7.']);
-      win.APP_LANG = speaks('fr');
-      eq(
-        moved('9'),
-        ['Changement de voie ou de quai', 'S1 de 05:10, départ Bern : part de la voie 9, pas 12.'],
-        'another language chosen',
-      );
-      win.APP_LANG = speaks('it');
-      rig.poll(rem, () => tell(s1));
-      eq(last(), ['Corsa soppressa', 'S1 delle 05:10 da Bern: soppresso. Aprire l’app per un’altra soluzione.']);
-      win.APP_LANG = speaks('es', {
-        ...Object.fromEntries([...asked].map((t) => [t, t])),
-        'Next stop: {1}': 'Parada: {1}',
-        'Get off the {1} at {2} ({3})': 'Baje en {2} ({3})',
-      });
-      tell(s1, []);
-      eq(stopSaid(), ['Parada: Thun', 'Get off the S1 at Thun (05:40)'], 'a translation that lost a name: English');
-    });
-    for (const code of ['de', 'fr', 'it']) {
-      const words = own(code),
-        marks = (t = '') => [...t.matchAll(/\{\d\}/g)].map(String).sort().join();
-      eq(
-        [...asked].filter((t) => !words[t] || marks(words[t]) !== marks(t)),
-        [],
-        `${code}: every text, with its names`,
-      );
-    }
-    assert(asked.size > 15 && ![...asked].some((t) => /Thun|Bern|S1/.test(t)), 'no name is sent to be translated');
-  },
-);
-
 await testAsync('journey-nav: reload restore, follow expiry, openSaved races & via reload', async () => {
   const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = {
     remove: nothing,
@@ -1147,7 +651,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
           SRC_URL,
         ],
         ['now.ts', { nowMs: () => now }, SRC_URL],
-        ['trip-reminders.ts', { seeRides: nothing }],
       ],
       async () => {
         const LS = await import(new URL('live-engine.ts?t4', APP_URL).href);
@@ -1567,7 +1070,6 @@ await testAsync('live-engine: features asked for at once when back online, vehic
           ['engine-journey.ts', { KanteJourney: {}, walkQuay: nothing }, SRC_URL],
           ['announce.ts', { announce: nothing }, SRC_URL],
           ['now.ts', { nowMs: () => Date.now() }, SRC_URL],
-          ['trip-reminders.ts', { seeRides: nothing }],
         ],
         async () => {
           const LE = await import(new URL('live-engine.ts?meta', APP_URL).href);
@@ -1862,7 +1364,6 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ['toast.ts', stub(['showToast']), SRC_URL],
         ['engine.ts', stub(['KANTE']), SRC_URL],
         ['journey-actions.ts', stub(['planChanged'])],
-        ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])],
         ['tracking.ts', stub(['viaDone'])],
         ['journey-notes.ts', stub(['kDur'])],
         ['journey-steps.ts', stub(['dayLabel', 'icon'])],
@@ -2046,7 +1547,7 @@ await testAsync('location outside Switzerland & swisstopo search labels', async 
             map: { getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
           },
         ],
-        ['toast.ts', { showToast: (m: string) => toasts.push(m), appSettingsAction: () => null }, SRC_URL],
+        ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL],
         ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }],
         ['live-line.ts', { scheduleProgress: nothing }],
         ['state.ts', { journey: {}, YOU_MS: 900000 }],
@@ -2192,7 +1693,7 @@ async function withLocation(
                 map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
               },
             ],
-            ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
+            ['toast.ts', { showToast: nothing }, SRC_URL],
             ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }],
             ['live-line.ts', { scheduleProgress: nothing }],
             ['state.ts', { journey: {}, YOU_MS: 900000 }],
@@ -2354,7 +1855,7 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
               map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
             },
           ],
-          ['toast.ts', { showToast: nothing, appSettingsAction: () => null }, SRC_URL],
+          ['toast.ts', { showToast: nothing }, SRC_URL],
           ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }],
           ['live-line.ts', { scheduleProgress: nothing }],
           ['state.ts', { journey: {}, YOU_MS: 900000 }],
@@ -2616,9 +2117,15 @@ await testAsync(
     let now = T,
       up = true,
       loaded = false,
-      asked = 0,
       list!: HomeEl;
-    const auto: boolean[] = [];
+    const auto: boolean[] = [],
+      boards: string[] = [];
+    let panned = false;
+    const board = async (source: string) => {
+      boards.push(source);
+      if (!up) throw new Error('down');
+      return [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')];
+    };
     const h = (tag: string, cls?: string | null, ...kids: (HomeEl | string | null)[]) => {
       const e = new HomeEl(tag, cls ?? '');
       e.append(...kids);
@@ -2667,12 +2174,11 @@ await testAsync(
               nearbyServices,
               KANTE_BOARD: {
                 recent: () => null,
-                load: async () => (
-                  asked++,
-                  up ? [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')] : Promise.reject(new Error('down'))
-                ),
+                load: () => board('public'),
+                nearby: () => board('local'),
               },
             },
+            'search-map.ts': { publicMap: () => panned },
             'now.ts': { nowMs: () => now },
             'geo.ts': { distM: () => 0 },
             'util.ts': { fmtDist: () => '0 m' },
@@ -2735,7 +2241,7 @@ await testAsync(
             now = T + 2 * min;
             const stale = await online();
             assert(
-              asked === 2 &&
+              boards.length === 2 &&
                 /3 min/.test(stale) &&
                 !/Live|unavailable/.test(stale) &&
                 /Departures as of 09:00.*Try again/.test(stale),
@@ -2752,10 +2258,12 @@ await testAsync(
               `all left: ${list.textContent}`,
             );
             [up, now] = [true, T];
+            panned = true;
             assert(
               /Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent),
               `fresh again: ${list.textContent}`,
             );
+            eq(boards, ['local', 'local', 'local', 'local', 'public'], 'only a manual pan permits a server read');
           },
         ),
     );

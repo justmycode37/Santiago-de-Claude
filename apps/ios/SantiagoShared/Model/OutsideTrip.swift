@@ -45,8 +45,7 @@ nonisolated enum OutsideTrip {
         return OutsideBoard.request("GetTrip", message, engine: engine)
     }
 
-    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops. The same as
-    /// the app's `SavedRide(trip)`: OutsideJourneyTests compares the two.
+    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops.
     static func ride(_ bytes: ArraySlice<UInt8>, _ ask: String) throws -> OutsideJourney.Ride? {
         var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false,
             calls: [Call] = [], from: UInt64?, to: UInt64?

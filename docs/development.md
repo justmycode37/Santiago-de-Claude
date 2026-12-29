@@ -54,7 +54,7 @@ The whole repository: [repository.md](repository.md). What the website's build m
 | `apps/web/manifest.webmanifest`, `apps/web/icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `apps/web/scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
-names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
+names both by a marker, and the build writes in their files' names). Build the browser engine with `engine/client/build.sh` first, then add `--release` for exactly what is published:
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
 The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:
@@ -168,7 +168,7 @@ Run it after changing the SVG and commit the PNGs.
 
 ### On a phone
 
-The page is made for a phone first (Chrome and the Android WebView, 360–412 px wide; Safari on iOS):
+The page is made for a phone first (Chrome on Android, 360–412 px wide, and Safari on iOS).
 
 - **44 px to tap.** A button drawn smaller (a chip, the clear ×, a round button in a sheet) gets an invisible
   `::after` around it, as far as the space beside it allows. Search results with a photo, the star and ↖ show the
@@ -178,10 +178,9 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
   double tap even where the zoom is forced on.
 - **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
   out), the time sheet is `aria-hidden` and `inert` while down. More in *Screen readers* below.
-- **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
-  `keepResultsAboveKeyboard()` in `apps/web/src/main.ts`). In the Android app it resizes the page (and `vh` with it), so the
-  list's own cap, half the screen, is half of the height without the keyboard (`--fullh`, taken while no text field
-  has the focus): some six rows above the keyboard rather than three.
+- **The keyboard** covers part of the page in Chrome. `keepResultsAboveKeyboard()` in `apps/web/src/app-boot.ts`
+  uses the visible height (`--vvh`) to keep results above the keyboard. The list's own cap is half the full
+  height (`--fullh`), measured before the keyboard opens.
 - **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`apps/web/src/app/sheet.ts`,
   `apps/web/src/app/place-sheet.ts`).
 - **A short screen** (under 520 px high: a phone held sideways, where the journey sheet stands beside the map under
@@ -244,12 +243,10 @@ zoom" overrides it.
 
 ### Larger font sizes
 
-The [native Android app](../apps/android/README.md) uses Compose and the system font scale. In Classic,
-`WebActivity` applies the Android font size as WebView text zoom. The text
-grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
-grow with the text, by the font that has loaded (not to the pixel). `apps/web/src/inline/text-zoom.ts` puts the zoom on the
-page's root as `--tz` (2 at 200 %), measured on a 16 px probe (a desktop browser's larger default font size, which
-px text does not follow, does not count) and kept up to date when the font size changes while the app is open. From
+The [native Android app](../apps/android/README.md) uses Compose and the system font scale. On the web, larger text
+can outgrow a fixed-width column. At 200 %, "05:04" used to be cut to "05:0". `ch` and `lh` grow with the text.
+`apps/web/src/inline/text-zoom.ts` measures a probe against 16 px and keeps the scale on the page's root as
+`--tz` (2 at 200 %). The probe uses `1rem` in the new look and `16px` in the old one. From
 115 % the root has the class `big-text` (a few crowded rows give way: the ticket button becomes its icon), from 150 %
 also `data-big-text`. A width that must hold its text is `calc(46px * var(--tz, 1))` (the trips' time and
 platform columns, a stop's card and its times), a height at least a line (`max(20px, 1lh)`), and what needs a second
@@ -258,7 +255,7 @@ these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the t
 
 ### Remove animations
 
-Android's "Remove animations" (Accessibility) reaches the WebView as `prefers-reduced-motion: reduce`. MapLibre then
+The website checks `prefers-reduced-motion: reduce` for settings such as Android's "Remove animations". MapLibre then
 jumps instead of flying (its own check, for every `easeTo`/`flyTo` not marked `essential`); the page's CSS turns its
 slides into fades or nothing: the menu's buttons fade in and out at their places, the toast and the journey's pill
 appear where they stay, the journey sheet and the settings pages do not slide, the time sheet, the place sheet and an
@@ -269,9 +266,8 @@ media feature emulated: opening the menu, planning, a journey, Start and closing
 
 ### Tested on Android only
 
-The quality-of-life changes of December 2026 were made with Android in mind and tested only there: Chrome and an
-Android app wrapper around the site, on an Android 16 emulator. They are ordinary web changes, not Android code, and
-should work elsewhere, but no iPhone or desktop browser has been tried. They are:
+In December 2026 these web changes were tested in Chrome and the former Android wrapper on an Android 16
+emulator. Those checks did not cover iPhone or desktop browsers.
 
 - ↖ beside a search suggestion, which puts its name in the box to type on ([search-history.md](search-history.md)).
 - Two fingers: a pinch zooms without turning the map, a deliberate twist turns it, and Settings › Map and display ›
@@ -484,9 +480,9 @@ with `stationFrame()`, never with `localFrame()`.
 
 `window` holds only what is used from outside the bundle:
 
-- the generated data files and `config.js`, plain scripts that put themselves on `window` (`MAP_PLACES`,
-  `STATION3D`, …; the events' `BERN_EVENTS` & co. once the events add-on has run them), and the callback
-  the stop images' tiles call when they load (`STOP_IMAGES_TILE`);
+- `config.js` and generated data scripts set globals such as `APP_CONFIG`, `STATION3D`, `STOP_IMAGES_INDEX` and
+  `STOP_IMAGES_PCA`. The events add-on loads the listings for each city, including `BERN_EVENTS`.
+  Scan reads the stop image tiles from a binary file packed by `apps/web/scripts/scan-pack.mts`.
 - `APP_LANG` from `translate.js`, which runs before the bundle;
 - `EARLY_GEO`, `EARLY_STYLE`, `EARLY_PLATFORMS` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
   map style, started before anything else has loaded; what to do when the page's script did not load), and

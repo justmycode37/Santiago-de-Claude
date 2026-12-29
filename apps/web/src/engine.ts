@@ -41,7 +41,7 @@ export interface KanteEngineUrl {
   fromLink: boolean;
   ignored?: string;
 }
-export type KanteFailure = 'off' | 'down' | 'refused';
+export type KanteFailure = 'off' | 'down' | 'refused' | 'private';
 export interface KanteError extends Error {
   reason: KanteFailure;
   code?: Code;
@@ -352,6 +352,20 @@ async function call<T extends object>(
     stop();
   }
 }
+/** A missing local answer says nothing about the server or its clock. */
+async function cached<T>(ask: (here: EngineRpc['cached'], opts: RpcOptions) => Promise<T>, timeoutMs = 8000) {
+  if (!BASE) throw fail('off', 'engine switched off');
+  const got = await clientWithin(true, LOAD_MS);
+  if ('rpc' in got) {
+    try {
+      return await ask(got.rpc.cached, { timeoutMs });
+    } catch (e) {
+      const err = got.rpc.errorOf(e);
+      if (NO.has(err.code)) throw fail('refused', err.message, err.code);
+    }
+  }
+  throw fail('private', 'This trip needs data that is not available on this device.');
+}
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
   if (metaBusy) {
@@ -377,7 +391,8 @@ function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
       metaBusy = false;
     }));
 }
-async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<VehiclesResponse> {
+async function* streamVehicles(bbox: BBox, signal: AbortSignal, publicView = false): AsyncGenerator<VehiclesResponse> {
+  if (!publicView) throw fail('private', 'Live streams require a public map view.');
   const opened = await openRpc(true, 8000 + LOAD_MS, false, signal);
   if (!opened) return;
   const { rpc, giveBack, era } = opened;
@@ -425,33 +440,48 @@ export const KANTE = {
   meta: () => call((rpc, o) => rpc.getMeta({}, o)),
   search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}) =>
     call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
-  /** What is at a point, or a station ("st:…"). */
+  /** A public station ID can use either engine. A position stays in the browser. */
   reverse: (at: Coord | string) =>
-    call((rpc, o) => rpc.reverse(typeof at === 'string' ? { station: at } : { pos: at }, o), {
-      // (a link was opened: without the server the engine in the browser has to start first)
-      timeout: typeof at === 'string' ? 12_000 : 3000,
-    }),
+    typeof at === 'string'
+      ? call((rpc, o) => rpc.reverse({ station: at }, o), { timeout: 12_000 })
+      : cached((rpc, o) => rpc.reverse({ pos: at }, o), 3000),
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   /** `id`: a trip's, with its day, or a ride's name (`ridesOf`) alone. */
   trip: (id: string, date = '') => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** Of a ride whose delay is known: not by the timetable alone. */
   liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
-  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys']) =>
-    call((_, o, rpc) => rpc.refresh({ journeys, t: CLOCK.simS() }, o)),
-  vehicles: (bbox: BBox, t?: number) =>
-    call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
+  /** A station or vehicle chosen by proximity can reveal the traveller's location. */
+  cached: {
+    departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
+      cached((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
+    trip: (id: string, date: string) => cached((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+    liveTrip: (id: string, date: string) => cached((rpc, o) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
+  },
+  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], publicTrip = false) =>
+    publicTrip
+      ? call((_, o, rpc) => rpc.refresh({ journeys, t: CLOCK.simS() }, o))
+      : cached((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, o)),
+  vehicles: (bbox: BBox, t?: number, publicView = false) =>
+    publicView
+      ? call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null })
+      : cached((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>
-    call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
-  plan: (req: KanteAsk<typeof PlanRequestSchema>) =>
-    call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o), {
-      timeout: (req.via?.length ?? 0) > 1 ? 30000 : 15000,
-    }), // through several vias across the country: 12 s seen
+    cached((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), ms || 6000),
+  plan: (req: KanteAsk<typeof PlanRequestSchema>, publicTrip = false) => {
+    const body = req.time != null || req.page ? req : { ...req, time: CLOCK.simS() },
+      timeout = (req.via?.length ?? 0) > 1 ? 30000 : 15000;
+    return publicTrip
+      ? call((rpc, o) => rpc.plan(body, o), { timeout })
+      : cached((rpc, o) => rpc.plan(body, o), timeout);
+  },
   /** Only of use to the engine in the browser; nothing is asked of the server. */
   prepare: (req: KanteAsk<typeof PlanRequestSchema>) =>
     local ? local.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }) : void (likely = req),
-  walk: (req: KanteAsk<typeof WalkRequestSchema>) =>
-    call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
+  walk: (req: KanteAsk<typeof WalkRequestSchema>, publicWalk = false) => {
+    const body = req.time != null ? req : { ...req, time: CLOCK.simS() };
+    return publicWalk ? call((rpc, o) => rpc.planWalk(body, o)) : cached((rpc, o) => rpc.planWalk(body, o));
+  },
   formation: (evu: string, date: string, train: string) =>
     call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
 };

@@ -1427,6 +1427,12 @@ await testAsync(
         };
         const plan = change(QuayPrecision.EDGE),
           spots = (p: { from: { spot?: boolean }; to: { spot?: boolean } }) => [!!p.from.spot, !!p.to.spot];
+        Object.assign(journey, { options: { request: { publicTrip: true } } });
+        const open = change(QuayPrecision.EDGE);
+        eq(
+          [plan.board.publicTrip, plan.alight.publicTrip, open.board.publicTrip, open.alight.publicTrip],
+          [false, false, true, true],
+        );
         eq(
           [spots(plan), plan.from.ll.map((x: number) => +x.toFixed(5)), plan.to.stop],
           [[true, true], pa.map((x) => +x.toFixed(5)), { uic, ref: '8' }],

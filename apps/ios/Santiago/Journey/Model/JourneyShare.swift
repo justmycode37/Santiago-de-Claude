@@ -100,7 +100,9 @@ nonisolated extension JourneyTimeline {
         return SavedJourneyDraft(
             journey: out,
             dep: Int(board == nil ? start : rides[0].from.live(arrival: false) ?? start),
-            arr: Int(end)
+            arr: Int(end),
+            timeline: self,
+            fromBoard: board != nil
         )
     }
 }
@@ -113,7 +115,16 @@ nonisolated struct ShareItems: Identifiable, Sendable {
     var items: [Any] { [text] + [link].compactMap(\.self) }
 }
 
-nonisolated struct SavedJourneyDraft: Sendable { var journey: SharedJourney; var dep: Int; var arr: Int }
+nonisolated struct SavedJourneyDraft: Sendable {
+    var journey: SharedJourney, dep: Int, arr: Int
+    var timeline: JourneyTimeline?
+    var fromBoard = false
+
+    /// Only encode the local copy when saving, never when checking the bookmark.
+    var plan: KeptJourney? {
+        timeline.flatMap { KeptJourney($0, withLive: true, fromBoard: fromBoard) }
+    }
+}
 
 nonisolated extension SharedJourney {
     /// "Leaves 14:05 · Today" (its first ride), "Arrives by 15:00 · Tomorrow".

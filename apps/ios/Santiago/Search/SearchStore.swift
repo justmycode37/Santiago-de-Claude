@@ -353,7 +353,7 @@ final class SearchStore {
         if let kept = vehicles[key], now - kept.at < 20 { return kept.all }
         var r = Kante_V1_VehiclesRequest()
         r.bbox = key.bbox
-        guard let answer = try? await kante.vehicles(r) else { return nil }
+        guard let answer = try? await kante.cachedVehicles(r) else { return nil }
         if vehicles.count > 8 { vehicles = [:] }
         vehicles[key] = (now, answer.vehicles)
         return answer.vehicles

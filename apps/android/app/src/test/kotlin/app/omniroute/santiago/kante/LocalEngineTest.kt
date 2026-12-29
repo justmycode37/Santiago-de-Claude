@@ -7,12 +7,18 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kante.v1.PlanRequest
 import kante.v1.TripRequest
+import kante.v1.Via
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -37,6 +43,7 @@ class LocalEngineTest {
         @Volatile var replies = mapOf<String, Answer>()
         @Volatile var slowMs = 0L
         @Volatile var workMs = 0L
+        @Volatile var queueMs = 0L
         @Volatile var hasLibrary = true
         /** What it says before anything else. */
         val says: MutableList<EngineTask> = Collections.synchronizedList(mutableListOf())
@@ -105,6 +112,7 @@ class LocalEngineTest {
         override fun memoryIsShort(now: Long) {}
 
         override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+            if (world.queueMs > 0) says += EngineTask.Wait(now + world.queueMs)
             line += Question(id, method, alone)
         }
 
@@ -160,7 +168,7 @@ class LocalEngineTest {
                 for (name in missing) {
                     coming[++ids] = name
                     val path = if (name.startsWith("live/")) name else "client/$RELEASE/$name.bin"
-                    says += EngineTask.Get(ids, path, "", 20_000)
+                    says += EngineTask.Get(ids, path, "", 20_000, diskOnly = q.method.startsWith("Cached"))
                 }
                 return EngineTask.More
             }
@@ -207,6 +215,64 @@ class LocalEngineTest {
         w.isOff = true
         assertEquals("none", w.opened().said("Plan", alone = true))
         assertEquals(listOf("ground/1 200 file", "ground/3 0 "), w.got.sorted())
+    }
+
+    @Test
+    fun privateLookupsUseFilesFromAnEarlierSessionAndReportMissesWithoutDownloads() = runBlocking {
+        val w = world()
+        w.wants = listOf("ground/1")
+        assertEquals("Plan ground/1 live", w.opened().said("Plan"))
+        w.loaded.clear()
+        w.got.clear()
+
+        val restarted = w.opened()
+        assertEquals("CachedPlan ground/1 live", restarted.said("CachedPlan", alone = true))
+        w.wants = listOf("ground/2", "live/now")
+        assertEquals("none", restarted.said("CachedReverse", alone = true))
+        assertEquals(listOf("ground/1 200 file", "ground/2 0 ", "live/now 0 "), w.got.sorted())
+        assertTrue(w.loaded.isEmpty())
+
+        w.wants = listOf("ground/2")
+        assertEquals("Plan ground/1,ground/2 live", restarted.said("Plan"))
+        assertEquals(listOf("client/$RELEASE/ground/2.bin"), w.loaded.toList())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun privatePlanGetsItsFullBudgetAfterOpeningAndMoreTimeForSeveralVias() = runTest {
+        val w = world()
+        w.replies = mapOf("CachedPlan" to Answer.Done(NONE, false))
+        val engine =
+            LocalEngine(
+                LocalEngine.Parts(
+                    folder = w.own,
+                    session = { _, _, _ -> Session(w) },
+                    get = { _, _, _ -> error("unexpected download") },
+                    clockMs = { testScheduler.currentTime },
+                    worker = StandardTestDispatcher(testScheduler),
+                ),
+            )
+        val client = KanteClient(sides = EngineSides(engine))
+        launch {
+            delay(10_000)
+            engine.isInFront(true)
+        }
+        val direct = PlanRequest.getDefaultInstance()
+        val via = Via.getDefaultInstance()
+        val several = direct.toBuilder().addVia(via).addVia(via).build()
+        w.queueMs = 14_000
+        client.cachedPlan(direct)
+        assertEquals(24_000L, testScheduler.currentTime)
+        w.queueMs = 29_000
+        client.cachedPlan(several)
+        assertEquals(53_000L, testScheduler.currentTime)
+
+        w.queueMs = 40_000
+        assertEquals(14, refusal { client.cachedPlan(direct) }.code)
+        assertEquals(68_000L, testScheduler.currentTime)
+        assertEquals(14, refusal { client.cachedPlan(several) }.code)
+        assertEquals(98_000L, testScheduler.currentTime)
+        assertTrue(w.loaded.isEmpty())
     }
 
     @Test

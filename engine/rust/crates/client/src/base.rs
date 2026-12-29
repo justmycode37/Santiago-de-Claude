@@ -1,5 +1,5 @@
 //! The timetable of the whole country, and what of the map is needed before any part of it is.
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use kante_answer::file::put;
 use kante_answer::file::{get, get_steps, get_vec, put_steps, In, Out};
@@ -162,6 +162,7 @@ pub fn get_shapes(r: &mut In) -> Result<Shapes> {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kept {
     use super::*;
+    use anyhow::Context;
     use std::io::Read;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};

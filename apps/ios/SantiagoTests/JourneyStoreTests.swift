@@ -13,6 +13,9 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
+        private var _publicBatches: [Int] = []
+        var publicBatches: [Int] { lock.withLock { _publicBatches } }
+        var publicRefreshes: Int { publicBatches.count }
         private var _reversed = 0
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         /// How many places of links were asked for.
@@ -35,26 +38,34 @@ final class JourneyStoreTests: XCTestCase {
         var isOnline = true
         var fetched = 0
         var engine: JourneyEngine {
-            JourneyEngine(known: { self.meta }, ready: { self.meta },
-                          plan: { r in
-                              self.lock.withLock { self._plans.append(r) }
-                              let answer = Result { Fx.chosen(try self.plan(r), for: r) }
-                              await self.gate?.wait()
-                              return try answer.get()
-                          },
-                          walk: { r in
-                              self.lock.withLock { self._walks += 1 }; if self
-                                  .isHeld(r) { await self.walkGate?.wait() }; return .with {
-                                  $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
-                              }
-                          },
-                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) },
-                          reverse: { r in
-                              self.lock.withLock { self._reversed += 1 }
-                              await self.gate?.wait()
-                              let name = try self.place()
-                              return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
-                          })
+            var engine = JourneyEngine(known: { self.meta }, ready: { self.meta },
+                                       plan: { r in
+                                           self.lock.withLock { self._plans.append(r) }
+                                           let answer = Result { Fx.chosen(try self.plan(r), for: r) }
+                                           await self.gate?.wait()
+                                           return try answer.get()
+                                       },
+                                       walk: { r in
+                                           self.lock.withLock { self._walks += 1 }; if self
+                                               .isHeld(r) { await self.walkGate?.wait() }; return .with {
+                                               $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
+                                           }
+                                       },
+                                       trip: { r in
+                                           self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r)
+                                       },
+                                       reverse: { r in
+                                           self.lock.withLock { self._reversed += 1 }
+                                           await self.gate?.wait()
+                                           let name = try self.place()
+                                           return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
+                                       })
+            let refresh = engine.publicRefresh
+            engine.publicRefresh = { journeys in
+                self.lock.withLock { self._publicBatches.append(journeys.count) }
+                return try await refresh(journeys)
+            }
+            return engine
         }
     }
     /// Holds answers back until it is opened.
@@ -128,6 +139,33 @@ final class JourneyStoreTests: XCTestCase {
     }
     private func plan() async {
         store.plan(); await store.settled()
+    }
+
+    private func station(_ p: AppPlace) -> AppPlace {
+        var s = p
+        s.kind = .stop
+        s.kanteID = "st:" + s.id
+        s.isPublicStation = true
+        return s
+    }
+
+    func testAnOnboardOrPrivateRideInheritedThePublicSearchWithTheSameID() async throws {
+        let j = Fx.direct("same", dep: 10)
+        answer(j)
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        XCTAssertTrue(try XCTUnwrap(engine.plans.last).stationsOnly)
+        await store.poll()
+        XCTAssertEqual(engine.publicRefreshes, 1)
+        store.showOnboard(.init(journey: Journey(j), via: nil))
+        await store.poll()
+        app.from = bern
+        app.to = zurich
+        await plan()
+        await store.poll()
+        XCTAssertEqual(engine.trips, ["trip-same", "trip-same", "trip-same"])
+        XCTAssertEqual(engine.publicRefreshes, 1)
     }
 
     func testAPlanHasItsJourneysAsSteps() async {
@@ -322,6 +360,32 @@ final class JourneyStoreTests: XCTestCase {
         $0.serviceDate,
         $0.cancelled
     ) = (r.id, r.date, true) } } }
+
+    func testPublicLeaveReminderLostLiveTimesOffPageAndMustExcludePrivateTripsOnTheSameTrain() async throws {
+        let j = Fx.direct("same", dep: 10)
+        answer(j)
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        let t = try XCTUnwrap(store.timeline)
+        var rules = TripReminders()
+        _ = rules.toggleLeave(t, journey: store.keepable(t), now: engine.now.timeIntervalSince1970)
+        let leave = try XCTUnwrap(rules.leave)
+        store.clear()
+        await store.startAwaiting(leave)
+        store.showOnboard(.init(journey: Journey(j), via: nil))
+        app.path = [.events]
+        engine.trip = cancelled
+        await ask(for: leave)
+        XCTAssertEqual(engine.publicBatches, [1])
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+
+        store.forgetAwaited()
+        let restored = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave))
+        await ask(for: restored)
+        XCTAssertEqual(engine.trips, ["trip-same", "trip-same"])
+        XCTAssertEqual(engine.publicBatches, [1])
+    }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
     func testAJourneyThatIsWaitedForIsKeptUpToDate() async throws {
@@ -962,6 +1026,10 @@ final class JourneyStoreTests: XCTestCase {
             await plan()
             let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
             XCTAssertEqual(store.asked(for: own), asked)
+            var publicTrip = own
+            publicTrip.to.isPublicStation = true
+            app.to = publicTrip.to.place
+            XCTAssertEqual(store.asked(for: publicTrip), asked)
             let deadline = store.deadline
             let k = KeptTrip(
                 journey: store.keepable(t, of: own),
@@ -1117,6 +1185,10 @@ final class JourneyStoreTests: XCTestCase {
         engine.plan = { _ in throw KanteError(reason: .off) }
         await plan()
         XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
+        XCTAssertFalse(store.canRetry)
+        engine.plan = { _ in throw KanteError(reason: .private) }
+        await plan()
+        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.privateData))
         XCTAssertFalse(store.canRetry)
     }
 
@@ -1666,6 +1738,28 @@ final class JourneyStoreTests: XCTestCase {
         return try XCTUnwrap(link(j).link)
     }
 
+    func testOnlyAnIncomingStationLinkCanAskForItsRidesByID() async throws {
+        try RulesDoor.open()
+        let j = Fx.direct("b", dep: 40)
+        answer(j)
+        var s = link(j)
+        s.from.kanteID = "st:Parentch:1:sloid:7000"
+        s.to.kanteID = "st:Parentch:1:sloid:3000"
+        s.from.isPublicStation = true
+        s.to.isPublicStation = true
+        let restored = try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s))
+        XCTAssertNil(restored.from.publicStart(to: restored.to))
+        _ = await store.reopen(restored)
+        await store.open(link: try XCTUnwrap(s.link))
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
+        let saved = try XCTUnwrap(engine.plans.first), incoming = try XCTUnwrap(engine.plans.last)
+        XCTAssertTrue(saved.from.hasPos && !saved.from.exact && saved.choose.hasWanted)
+        XCTAssertTrue(incoming.stationsOnly && incoming.choose.hasWanted)
+        XCTAssertEqual(incoming.from.id, s.from.kanteID)
+        XCTAssertEqual(incoming.to.id, s.to.kanteID)
+    }
+
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {
         let b = Fx.direct("b", dep: 40)
         answer(Fx.direct("a", dep: 10), b)
@@ -1878,8 +1972,11 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     func testALinkThatCannotBeRead() async throws {
-        let url = try link(to: Fx.direct("b", dep: 40))
-        // its places are none, or cannot be asked for: then it is opened with "Try again"
+        try RulesDoor.open()
+        var shared = link(Fx.direct("b", dep: 40))
+        shared.from.kanteID = "st:Parentch:1:sloid:7000"
+        let url = try XCTUnwrap(shared.link)
+        // A station needs an answer. A point can be used without a label.
         engine.place = { throw KanteError(reason: .refused) }
         await store.open(link: url)
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)

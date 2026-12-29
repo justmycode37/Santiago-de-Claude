@@ -49,10 +49,11 @@ actor LocalEngine {
 
     /// The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that.
     private var isSoon = true, isNeeded = false
-    private var pause: Task<Void, Never>?, early: [CheckedContinuation<Void, Never>] = []
+    private var pause: Task<Void, Never>?, early: [UInt64: AsyncStream<Void>.Continuation] = [:]
     private var session: (any EngineSession)?
     private var isGoing = false, waking: Task<Void, Never>?
     private var waiting: [UInt64: CheckedContinuation<Answer, Never>] = [:], ids: UInt64 = 0
+    private var opening: [UInt64: AsyncStream<Void>.Continuation] = [:]
     private var coming: [String: Task<EngineFile, Never>] = [:]
 
     init(_ parts: Parts) {
@@ -66,8 +67,8 @@ actor LocalEngine {
             session = parts.session(try? Data(contentsOf: noted), parts.now)
         }
         tell { $0.front(on, $1) }
-        early.forEach { $0.resume() }
-        (isSoon, isNeeded, pause, early) = (false, false, nil, [])
+        for signal in early.values { signal.finish() }
+        (isSoon, isNeeded, pause, early) = (false, false, nil, [:])
     }
     /// Before `isInFront`: so long goes by, unless somebody asks who has no server.
     func notYet(_ s: Double) async {
@@ -85,23 +86,31 @@ actor LocalEngine {
     func again(atOnce: Bool = false) {
         tell { $0.again(online: atOnce, $1) }
     }
-    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
-    func prepare(_ request: Data, wakes: Bool) {
-        tell { $0.prepare(request, wakes: wakes, $1) }
+    /// The engine may have fallen asleep since the place was chosen.
+    func prepare(_ request: Data) {
+        tell { $0.prepare(request, wakes: false, $1) }
     }
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
-    func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
+    func ask(_ method: String, _ request: Data, alone: Bool,
+             opened: AsyncStream<Void>.Continuation? = nil) async -> Answer
+    {
+        defer { opened?.finish() }
+        ids += 1
+        let id = ids
         if alone, isSoon {
             isNeeded = true
             pause?.cancel()
-            await withCheckedContinuation { early.append($0) }
+            let signal = AsyncStream<Void>.makeStream()
+            early[id] = signal.continuation
+            var events = signal.stream.makeAsyncIterator()
+            _ = await events.next()
+            early[id] = nil
         }
-        ids += 1
-        let id = ids
         return await withTaskCancellationHandler {
             await withCheckedContinuation { answer in
                 guard session != nil, !Task.isCancelled else { return answer.resume(returning: .none) }
+                if state == .open { opened?.finish() } else { opening[id] = opened }
                 waiting[id] = answer
                 tell { $0.ask(id, method, request, alone: alone, $1) }
             }
@@ -113,6 +122,7 @@ actor LocalEngine {
         tell { $0.cancel(id, $1) }
     }
     private func give(_ id: UInt64, _ answer: Answer) {
+        opening.removeValue(forKey: id)?.finish()
         waiting.removeValue(forKey: id)?.resume(returning: answer)
     }
 
@@ -139,7 +149,7 @@ actor LocalEngine {
                 return
             // (what happened meanwhile is told first)
             case .more: await Task.yield()
-            case .get(let id, let path, let etag, let pauseS): get(id, path, etag, pauseS)
+            case .get(let id, let path, let etag, let pauseS, let diskOnly): get(id, path, etag, pauseS, diskOnly)
             case .drop(let path): place(path).map { try? FileManager.default.removeItem(at: $0) }
             case .note(let what): Self.keep(what, at: noted)
             case .room: session.room(memory: parts.hasRoom(), storage: parts.hasStorage())
@@ -161,29 +171,34 @@ actor LocalEngine {
     }
     private func now(_ state: State) {
         said.withLock { $0 = state }
+        if state == .open {
+            for signal in opening.values { signal.finish() }
+            opening.removeAll()
+        }
         tellState.yield(state)
     }
 
     // MARK: Files
 
-    private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double) {
+    private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) {
+        Task { [weak asks = session] in
+            let file = await fetched(path, etag, pauseS, diskOnly)
+            // (one that ended has no use for it, and a new one counts from the start)
+            guard let asks, session === asks else { return }
+            tell { $0.got(id, file, $1) }
+        }
+    }
+    private func fetched(_ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) async -> EngineFile {
+        // A private question cannot start or join a network fetch, even when a file is locked or missing.
+        if diskOnly { return await Self.onDisk(place(path)) ?? EngineFile(code: 0, data: Data()) }
         var r = URLRequest(
             url: parts.server.appending(path: path),
             cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: pauseS
         )
         if !etag.isEmpty { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        Task { [weak asks = session] in
-            let file = await fetched(path, r)
-            // (one that ended has no use for it, and a new one counts from the start)
-            guard let asks, session === asks else { return }
-            tell { $0.got(id, file, $1) }
-        }
-    }
-    /// What is on its way for one is there for the next as well, and is kept also when nobody waits any more.
-    private func fetched(_ path: String, _ r: URLRequest) async -> EngineFile {
         guard let at = place(path) else { return await Self.asked(r, parts) }
-        let load = coming[path] ?? Task {
+        let load = coming[path] ?? Task { [r] in
             defer { coming[path] = nil }
             return await Self.kept(at, or: r, parts)
         }
@@ -191,9 +206,14 @@ actor LocalEngine {
         return await load.value
     }
     @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts) async -> EngineFile {
-        if let data = try? Data(contentsOf: at) {
+        if let file = await onDisk(at) { return file }
+        let file = await asked(r, parts)
+        if file.code == 200 { keep(file.data, at: at) }
+        return file
+    }
+    @concurrent private nonisolated static func onDisk(_ at: URL?) async -> EngineFile? {
+        if var at, let data = try? Data(contentsOf: at) {
             // (when it was used last, for `tidy`: to the day)
-            var at = at
             if let used = try? at.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                Date().timeIntervalSince(used) > dayS
             {
@@ -203,9 +223,7 @@ actor LocalEngine {
             }
             return EngineFile(code: 200, data: data)
         }
-        let file = await asked(r, parts)
-        if file.code == 200 { keep(file.data, at: at) }
-        return file
+        return nil
     }
     /// (away from the engine's own thread: a long question may keep that busy, and what came is not newer for it)
     @concurrent private nonisolated static func asked(_ r: URLRequest, _ parts: Parts) async -> EngineFile {

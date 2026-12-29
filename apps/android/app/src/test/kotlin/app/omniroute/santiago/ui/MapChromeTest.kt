@@ -164,6 +164,8 @@ class MapChromeTest {
             listOf(
                 CornerMenuSlot.Nearby,
                 CornerMenuSlot.Saved,
+                CornerMenuSlot.Now,
+                CornerMenuSlot.Explore,
                 CornerMenuSlot.Addons,
                 CornerMenuSlot.Settings,
                 CornerMenuSlot.Views,
@@ -174,6 +176,8 @@ class MapChromeTest {
             listOf(
                 CornerMenuSlot.Nearby,
                 CornerMenuSlot.Saved,
+                CornerMenuSlot.Now,
+                CornerMenuSlot.Explore,
                 CornerMenuSlot.Events,
                 CornerMenuSlot.Addons,
                 CornerMenuSlot.Settings,
@@ -634,7 +638,14 @@ class MapChromeTest {
                         },
                 )
                 .fetchSemanticsNodes()
-        assertEquals(7, unhiddenButtons.size) // More + Nearby + Saved + Events and places + Add-ons + Settings + Views
+        assertEquals(9, unhiddenButtons.size)
+        for (label in listOf("Now", "Explore")) {
+            assertEquals(
+                label,
+                1,
+                unhiddenButtons.count { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) },
+            )
+        }
 
         val viewsFab = ui.onNodeWithContentDescription("Views")
         assertEquals(
@@ -1013,7 +1024,6 @@ class MapChromeTest {
                         onPlaces = {},
                         onDirections = {},
                         onClose = {},
-                        onWeb = { _, _ -> },
                         modifier = Modifier.height(360.dp),
                     )
                     Box(Modifier.weight(1f).testTag("test-chrome-bar"), contentAlignment = Alignment.BottomCenter) {

@@ -25,7 +25,6 @@ import { announce, type Said } from '../announce.ts';
 import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
-import { seeRides } from './trip-reminders.ts';
 import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
 
@@ -177,9 +176,9 @@ export async function livePoll() {
   if (!todo.length || same(asking)) return;
   const question = held(conn),
     mine = (asking = { id, on: were });
-  [() => seeLive(conn), seeRides].forEach((f) => f());
+  seeLive(conn);
   polling++;
-  const answer = await KANTE.refresh([question]).catch(() => null);
+  const answer = await KANTE.refresh([question], journey.options?.request?.publicTrip).catch(() => null);
   polling--;
   if (asking === mine) asking = null;
   if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
@@ -200,6 +199,8 @@ export async function livePoll() {
 /** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
 export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   const before = liveSig();
+  // The replacement comes from GPS, even when both ends of the original plan were public.
+  if (journey.options?.request) journey.options.request.publicTrip = false;
   KanteJourney.rideOn(s, trip, tripAt);
   showLive(before);
   renderHead();

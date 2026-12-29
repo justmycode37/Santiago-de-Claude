@@ -28,7 +28,6 @@ export interface Settings {
   twoFingerTurn: boolean;
   alternativeSettings: boolean;
   alightBuzz: boolean;
-  tripNotice: boolean;
   newcomer: boolean;
   lowVision: boolean;
   freeFood: boolean;
@@ -63,7 +62,6 @@ export const DEFAULTS: Settings = {
   twoFingerTurn: true,
   alternativeSettings: false,
   alightBuzz: true,
-  tripNotice: true,
   newcomer: false,
   lowVision: false,
   freeFood: false,

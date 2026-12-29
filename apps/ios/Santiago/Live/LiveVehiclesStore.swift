@@ -75,6 +75,7 @@ final class LiveVehiclesStore {
     /// The one they are in, as it was last heard of.
     @ObservationIgnored private var mine: MapVehicle?
     @ObservationIgnored private var box: LiveBox?
+    @ObservationIgnored private var localBox = true
     @ObservationIgnored private var mode = ""
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -137,9 +138,10 @@ final class LiveVehiclesStore {
         let mode = line.map { "line:\($0.id)" } ?? trips
             .map { "trips:" + $0.sorted().joined(separator: ",") } ??
             (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
-        // The one somebody is in may be far ahead by the engine's times, or behind, and not in their view: while they go somewhere the ones around that are asked for, too. (It is the map's view that is made larger: where the phone is it does not tell.)
+        // Only a map moved by hand can stream. A followed ride or line can still have a box from an earlier fix.
+        let localBox = line != nil || trips != nil || followedKey != nil || !app.publicPlaceMap
         let isGoing = mode == "map" && own.isGoing
-        if mode == self.mode, let box,
+        if mode == self.mode, localBox == self.localBox, let box,
            box
                .contains(isGoing ? view.grown(by: Self.roomM.least) : view)
         {
@@ -147,6 +149,7 @@ final class LiveVehiclesStore {
         } // still covered: the stream or poll goes on as it is
         if mode != self.mode { stop() } else { cancelFetching() }
         self.mode = mode
+        self.localBox = localBox
         // (with a margin where the engine allows one: a long ride's box may be as large as it answers for)
         guard var padded = VehicleMotion.askable(view, line != nil ? 0 : trips != nil ? 0.3 : 0.35)
         else { box = nil; return }
@@ -154,7 +157,8 @@ final class LiveVehiclesStore {
         box = padded
         generation += 1
         let id = generation
-        streamTask = Task { [weak self] in await self?.runStream(padded, id) }
+        if localBox { startPolling(padded, id, local: true) }
+        else { streamTask = Task { [weak self] in await self?.runStream(padded, id) } }
         startTicking()
     }
 
@@ -348,7 +352,7 @@ final class LiveVehiclesStore {
         }
     }
 
-    private func startPolling(_ box: LiveBox, _ id: Int) {
+    private func startPolling(_ box: LiveBox, _ id: Int, local: Bool = false) {
         // (`runStream` of a box that was given up before it had begun still comes here: it would take the place of the one that is wanted, and nobody would ask)
         guard !Task.isCancelled, id == generation, pollTask == nil else { return }
         pollTask = Task { [weak self] in
@@ -357,7 +361,8 @@ final class LiveVehiclesStore {
                 guard let self, id == generation else { return }
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                let answer = try? await kante.vehicles(request)
+                let answer = if local { try? await kante.cachedVehicles(request) }
+                else { try? await kante.vehicles(request) }
                 guard id == generation, !Task.isCancelled else { return }
                 fails = answer == nil ? fails + 1 : 0
                 if let answer { await apply(answer, id) }

@@ -149,8 +149,13 @@ results() { # results <result file> <how many there are at least> [file for the 
   xcrun xcresulttool get test-results tests --path "$1" >"$1.json" 2>/dev/null
   xcrun xcresulttool get test-results summary --path "$1" 2>/dev/null | python3 -c '
 import json, sys
-def cases(n): return (n.get("nodeType") == "Test Case") + sum(map(cases, n.get("children", [])))
-try: d, ran = json.load(sys.stdin), sum(map(cases, json.load(open(sys.argv[1]))["testNodes"]))
+def cases(nodes):
+    for n in nodes:
+        if n.get("nodeType") == "Test Case": yield n
+        yield from cases(n.get("children", []))
+try:
+    d, tests = json.load(sys.stdin), list(cases(json.load(open(sys.argv[1]))["testNodes"]))
+    ran = len(tests)
 except ValueError: sys.exit("INCOMPLETE: no result, see the log")
 failed = d.get("testFailures", [])
 for f in failed: print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
@@ -162,6 +167,17 @@ if len(sys.argv) > 4:
 # (xcodebuild ends with 65 when a test failed; a parameterized test counts once, however many values it is given)
 if ran < int(sys.argv[2]) or not all(map(all, names)) or sys.argv[3] != ("65" if d["failedTests"] else "0"):
     sys.exit("INCOMPLETE: %d of %s tests ran, xcodebuild ended with %s" % (ran, sys.argv[2], sys.argv[3]))
+if len(sys.argv) > 4 and not d["failedTests"]:
+    # A green group can contain skips. Keep each affected suite for main.
+    passed, other = set(), set()
+    for t in tests:
+        name = t["nodeIdentifier"].removesuffix("()")
+        (passed if t["result"] == "Passed" else other).update((name, name.split("/")[0]))
+    base = sys.argv[4].removesuffix(".failed")
+    with open(base + ".covered", "w") as out:
+        passed -= other
+        for line in open(base + ".tests"):
+            if line.strip().split("/", 1)[1] in passed: out.write(line)
 sys.exit(d["failedTests"] > 0)' "$1.json" "$2" "${ended:-1}" ${3+"$3"} 2>&1
 }
 
@@ -276,6 +292,8 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
 import glob, os, re, sys
 out, here, how = sys.argv[1], sys.argv[2], sys.argv[3:]
+receipt = os.environ.get("SANTIAGO_COVERED") if not how else None
+covered = set(open(receipt).read().splitlines()) if receipt else set()
 def suites(name):  # {suite: how many tests}
     text = open(name, encoding="utf8").read()
     found = re.split(r"^(?!\s).*\b(?:class|struct|extension) (\w+Tests)\b", text, flags=re.M)
@@ -294,21 +312,50 @@ if how:
         suite, test = t.split("/")
         if f"func {test}(" not in open(f"{here}/SantiagoUITests/{suite}.swift", encoding="utf8").read(): sys.exit(f"there is no {t} any more")
         if suite not in taps: taps[t] = 1
-parts, n = [("SantiagoTests", app)], 99
-for s in sorted(taps):
-    if n + taps[s] > 6: parts.append(("SantiagoUITests", {})); n = 0
-    parts[-1][1][s] = taps[s]; n += taps[s]
-for i, (target, p) in enumerate(parts, 1):
-    open(f"{out}/{i:02}.tests", "w").write("".join(f"-only-testing:{target}/{s}\n" for s in p)); open(f"{out}/{i:02}.count", "w").write(str(sum(p.values())))
-print(sum(app.values()) + sum(taps.values()), "tests in", len(parts), "parts")
+parts = []
+for target, selected in [("SantiagoTests", app), ("SantiagoUITests", taps)]:
+    group = None
+    for suite, count in sorted(selected.items()):
+        only = f"-only-testing:{target}/{suite}"
+        if only in covered: continue
+        # Quick runs can cover individual methods of a larger screen suite.
+        args = [only]
+        if any(s.startswith(only + "/") for s in covered):
+            text = open(f"{here}/{target}/{suite}.swift", encoding="utf8").read()
+            methods = re.findall(r"^\s*(?:@\w+ )*func (test\w+)\(", text, re.M)
+            if len(set(methods)) != count: sys.exit(f"invalid test list for {suite}")
+            args = [f"{only}/{m}" for m in methods if f"{only}/{m}" not in covered]
+            count = len(args)
+        if not count: continue
+        if group is None or (target == "SantiagoUITests" and group[1] + count > 6):
+            group = [[], 0]
+            parts.append(group)
+        group[0].extend(args)
+        group[1] += count
+for i, (args, count) in enumerate(parts, 1):
+    open(f"{out}/{i:02}.tests", "w").write("\n".join(args) + "\n")
+    open(f"{out}/{i:02}.count", "w").write(str(count))
+print(sum(n for _, n in parts), "tests in", len(parts), "parts")
 PY
-    # (optimised, as the app people get: it is quicker by far under a test. What was compiled once is not again, on whichever branch)
-    xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
-    ok=$?
-    summary <"$parts/build.log"
-    built $ok
-    echo "built $(date +%T)"
-    plan=$(ls -t "$dd"/Build/Products/*.xctestrun | head -1)
+    products="$dd/Build/Products"
+    if [ -n "${SANTIAGO_COVERED:-}" ]; then
+      [ -f "$parts/01.tests" ] || {
+        echo "All simulator tests already passed"; exit 0
+      }
+      products="${SANTIAGO_COVERED%/*}/Products"
+      app="$products/Debug-iphonesimulator/Santiago.app"
+      echo "using the verified simulator build"
+    else
+      [ -s "$parts/01.tests" ] || {
+        echo "INCOMPLETE: no simulator tests"; exit 1
+      }
+      xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
+      ok=$?
+      summary <"$parts/build.log"
+      built $ok
+      echo "built $(date +%T)"
+    fi
+    plan=$(ls -t "$products"/*.xctestrun | head -1)
     phone() { # takes a free simulator
       in_slot
       id=$(device $SLOT)
@@ -342,12 +389,8 @@ PY
       for f in "$parts"/[0-9]*.tests; do
         name=$(basename "$f" .tests)
         mkdir "$parts/$name.taken" 2>/dev/null || continue
-        # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
-        ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
         echo "part $name $(date +%T)"
-        part "$name" && {
-          shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
-        }
+        part "$name" && continue
         # (what did not run has no name to try once more)
         [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
           echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"

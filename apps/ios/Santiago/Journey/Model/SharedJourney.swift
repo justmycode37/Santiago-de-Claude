@@ -12,6 +12,13 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
     var longitude: Double
     /// The engine's id ("st:…" for a station).
     var kanteID: String?
+    /// Kept only while planning from fresh results. A saved trip or a link never grants this.
+    var isPublicStation = false
+    private enum CodingKeys: String, CodingKey { case title, subtitle, latitude, longitude, kanteID }
+
+    func publicStart(to end: JourneyEnd) -> String? {
+        isPublicStation && end.isPublicStation && end.station != nil ? station : nil
+    }
 
     init(title: String, subtitle: String? = nil, latitude: Double, longitude: Double, kanteID: String? = nil) {
         self.title = title
@@ -114,12 +121,7 @@ nonisolated struct JourneyVia: Hashable, Sendable {
         return v
     }
     /// It without what its places are called: a name makes no other trip.
-    var unnamed: JourneyVia { renamed { JourneyEnd(
-        title: "",
-        latitude: $0.latitude,
-        longitude: $0.longitude,
-        kanteID: $0.kanteID
-    ) } }
+    var unnamed: JourneyVia { renamed { var end = $0; end.title = ""; end.subtitle = nil; return end } }
 
     var isValid: Bool {
         let vias = all
@@ -311,9 +313,14 @@ nonisolated extension LinkTrip.End {
     ) async throws -> JourneyEnd {
         let point = CLLocationCoordinate2D(latitude: lat ?? 0, longitude: lon ?? 0)
         if let title { return JourneyEnd(title: title, at: point, kanteID: id) }
-        let p = try await reverse(.with { if let id { $0.station = id } else { $0.pos = Kante_V1_Coord(point) } })
-        return id == nil ? JourneyEnd(title: p.nameAtPoint ?? name, at: point)
-            : JourneyEnd(title: p.name, at: p.pos.coordinate, kanteID: id)
+        if let id {
+            let p = try await reverse(.with { $0.station = id })
+            return JourneyEnd(title: p.name, at: p.pos.coordinate, kanteID: id)
+        }
+        // A point already has its position. Its label may be missing from the phone.
+        let p = try? await reverse(.with { $0.pos = Kante_V1_Coord(point) })
+        try Task.checkCancellation()
+        return JourneyEnd(title: p?.nameAtPoint ?? name, at: point)
     }
 }
 

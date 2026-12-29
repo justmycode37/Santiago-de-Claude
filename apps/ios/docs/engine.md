@@ -35,7 +35,8 @@ Swift handles the requests, timers and cancellation. The app announces when it f
 
 ## Memory, data, battery
 
-- It is open while the app is in front: opened 3 s after the start, or at once when somebody asks and there is no server; closed in the background.
+- The app opens the engine 3 s after launch or immediately if a request has no server. In the background it releases the engine.
+  A [private ride refresh](../../../engine/client/README.md#who-answers) can reopen the stored timetable just for that request.
 - What it unpacks of the timetable is in files (`base.kept`, 104 MB, in `Caches/Kante`; checked as a whole before each use) that iOS reads as they are needed, which does not count as memory
   of the app. 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again with the next
   question, or when a trip is being chosen. How much it takes: [`engine/client/README.md`](../../../engine/client/README.md#memory).

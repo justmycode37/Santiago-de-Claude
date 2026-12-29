@@ -83,6 +83,23 @@ final class JourneyPlannerTests: XCTestCase {
         XCTAssertEqual(pages, ["", "", "e1", "e1"])
     }
 
+    func testLeavingOutASavedStationKeepsTheRetryAndPagesPrivate() async throws {
+        let js = [Fx.direct("a", dep: 10)], refusal = atEnd
+        let e = Engine { r in
+            if !r.via.isEmpty { throw refusal }
+            return .with { $0.journeys = js; $0.earlier = "e1" }
+        }
+        let request = JourneyPlanning.request(
+            from: bern, fromStation: "st:b", to: zurich, toKanteID: "st:z",
+            at: nil, arriveBy: false, options: .init(), via: olten
+        )
+        let found = try await e.planner.journeys(request, lessOutside: false)
+        _ = try await e.planner.more(XCTUnwrap(found), earlier: true, lessOutside: false)
+        let asked = await e.asked
+        XCTAssertEqual(asked.map { $0.via.count }, [1, 0, 1, 0])
+        XCTAssertTrue(asked.allSatisfy { $0.from.hasPos && !$0.from.exact })
+    }
+
     func testOneOfSeveralViasIsNotLeftOut() async throws {
         let both = JourneyVia.chain([pin, olten])!
         XCTAssertEqual(request(via: both).via.map(\.stayS), [pin.stayS, olten.stayS].map(UInt32.init))
@@ -141,12 +158,15 @@ final class JourneyPlannerTests: XCTestCase {
         let e = Engine { r in
             .with { $0.journeys = r.page.isEmpty ? [now] : [theirs]; if r.page.isEmpty { $0.earlier = "p" } }
         }
-        let first = try await e.planner.journeys(
-            request(),
-            lessOutside: false,
-            wanted: Journey(theirs).ridesKey
+        let trip = JourneyPlanning.request(
+            from: bern, fromStation: "st:b", to: zurich, toKanteID: "st:z",
+            at: nil, arriveBy: false, options: .init(), via: .chain([olten, pin])
         )
+        let first = try await e.planner.journeys(trip, lessOutside: false, wanted: Journey(theirs).ridesKey)
         let more = try await e.planner.more(XCTUnwrap(first), earlier: true, lessOutside: false)
+        let asked = await e.asked
+        XCTAssertEqual(asked.map { $0.via.map(\.stayS) }, [[0, 900], [0, 900]])
+        XCTAssertTrue(asked.allSatisfy { $0.from.hasPos && !$0.from.exact && $0.via.last?.place.hasPos == true })
         XCTAssertEqual(more?.result.shared?.id, "theirs")
         XCTAssertEqual(more?.result.best.id, "theirs")
         XCTAssertNil(more?.result.earlier)

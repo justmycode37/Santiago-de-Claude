@@ -2,11 +2,7 @@
   "name": "santiago-android",
   "private": true,
   "scripts": {
-    "assets": "node ../web/scripts/build.mts --release && node tools/assets.mjs"
-  },
-  "dependencies": {
-    "@capacitor/android": "6.2.4",
-    "@capacitor/core": "6.2.4"
+    "assets": "node tools/assets.mjs"
   },
   "devDependencies": {
     "acorn": "^8.19.2"

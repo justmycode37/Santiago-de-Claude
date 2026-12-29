@@ -22,6 +22,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.json
 import app.omniroute.santiago.sharing.readTrip
+import app.omniroute.santiago.storage.sameVias
 import java.util.UUID
 import kante.v1.AlertKind
 import kante.v1.Journey
@@ -39,16 +40,24 @@ private const val MOVE_MS = 30_000L
 private const val TAP_WINDOW = 2 * 60 * 60_000L
 
 /** The first ride of a trip without where one gets off: "st:…@1798459620@IC1". Null on foot. */
-internal fun SharedTrip.boarding(): String? {
+private fun SharedTrip.boarding(): String? {
     val (station, dep, _, line) = rides?.substringBefore(' ')?.split('|')?.takeIf { it.size == 4 } ?: return null
     return "$station@$dep@$line"
 }
 
 /** Keep the same bell through updates to the first ride's timing or later transfers. */
 internal fun sameDeparture(a: SharedTrip, b: SharedTrip): Boolean {
-    if (a.to.name != b.to.name || a.to.pos != b.to.pos) return false
-    return a.boarding() == b.boarding() && (a.boarding() != null || a.at == b.at && a.from.pos == b.from.pos)
+    if (a.from.id != b.from.id || a.from.name != b.from.name || a.from.pos != b.from.pos) return false
+    if (a.to.name != b.to.name || a.to.pos != b.to.pos || !a.sameVias(b)) return false
+    val boarding = a.boarding()
+    return boarding == b.boarding() && (boarding != null || a.at == b.at)
 }
+
+private val Journey.startsOnFoot
+    get() = legsList.firstOrNull()?.hasWalk() == true
+
+internal fun Effect.Reminder.matches(current: SharedTrip, active: Journey) =
+    sameDeparture(trip, current) && journey.startsOnFoot == active.startsOnFoot
 
 internal data class DepartureBell(
     val trip: SharedTrip,
@@ -77,22 +86,17 @@ internal data class DepartureBell(
         }
 
     fun changed(next: DepartureBell) =
-        abs(fireMs - next.fireMs) >= MOVE_MS ||
-            board / 60 != next.board / 60 ||
-            line != next.line ||
-            stop != next.stop ||
-            walk != next.walk
+        abs(fireMs - next.fireMs) >= MOVE_MS || board / 60 != next.board / 60 || line != next.line || stop != next.stop
 
     fun due(now: Long) = !delivered && now - fireMs in -2_000L..LEAD_MS
 }
 
 internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
     val legs = journey.legsList
-    val first = legs.firstOrNull()
     val ride = legs.firstOrNull { it.hasRide() }?.ride
-    val walk = first?.hasWalk() == true
+    val walk = journey.startsOnFoot
     val board = ride?.from?.departure ?: 0
-    val leave = if (walk) first.walk.dep else board
+    val leave = if (walk) legs.first().walk.dep else board
     val leaveMs = (leave.takeIf { it > 0 } ?: journey.dep) * 1000L
     return DepartureBell(
         trip,
@@ -148,10 +152,12 @@ private fun Context.keep(item: DepartureBell) {
         .apply()
 }
 
-internal fun Context.isReminderSet(trip: SharedTrip, journey: Journey? = null): Boolean {
-    if (journey != null && DepartureBridge.matches(this, trip, journey)) return true
+internal fun Context.isReminderSet(trip: SharedTrip, journey: Journey): Boolean {
     val kept = keptDeparture() ?: return false
-    return !kept.delivered && kept.fireMs > System.currentTimeMillis() && sameDeparture(kept.trip, trip)
+    return !kept.delivered &&
+        kept.fireMs > System.currentTimeMillis() &&
+        kept.walk == journey.startsOnFoot &&
+        sameDeparture(kept.trip, trip)
 }
 
 // Make each Intent's identity unique. An already-dispatched old Intent must never read the
@@ -183,15 +189,8 @@ private fun Context.cancelBell(saved: DepartureBell) {
 
 /** Backing out of a plan removes its alert. A new plan to the same destination can keep it. */
 internal fun Context.forgetDeparture(destination: String? = null, otherDestinations: Boolean = false): Boolean {
-    if (DepartureBridge.forget(this, destination, otherDestinations)) return true
     val saved = keptDeparture() ?: return false
     if (destination != null && (saved.trip.to.name == destination) == otherDestinations) return false
-    if (!saved.delivered) DepartureBridge.nativeEdited(this)
-    return forgetNativeDeparture()
-}
-
-internal fun Context.forgetNativeDeparture(): Boolean {
-    val saved = keptDeparture() ?: return false
     cancelBell(saved)
     bellPrefs.edit().clear().apply()
     return true
@@ -233,7 +232,6 @@ private fun Context.setBell(next: DepartureBell, previous: DepartureBell?): Deli
         }
     }
     keep(next)
-    DepartureBridge.nativeEdited(this)
     if (previous != null && previous.token != next.token) cancelBell(previous)
     return if (exact) Delivery.EXACT else Delivery.APPROXIMATE
 }
@@ -279,19 +277,18 @@ internal fun Context.syncDeparture(
     journey: Journey,
     onCancelled: () -> Unit = {},
 ): Boolean {
-    val previous = keptDeparture()
-    val fromClassic = DepartureBridge.matches(this, trip, journey)
-    if (!fromClassic && (previous == null || previous.delivered || !sameDeparture(previous.trip, trip))) return false
+    val previous = keptDeparture() ?: return false
+    if (previous.delivered || !sameDeparture(previous.trip, trip)) return false
     val now = System.currentTimeMillis()
+    // A cancelled boarding invalidates the bell even if the answer omits the walk to it.
     if (journey.boardingCancelled()) {
         val removed = forgetDeparture()
         if (removed) onCancelled()
         return removed
     }
+    if (previous.walk != journey.startsOnFoot || previous.fireMs <= now) return false
     val item = departureFor(trip, journey)
-    if (fromClassic) {
-        if (!DepartureBridge.timeChanged(this, item)) return false
-    } else if (previous == null || previous.fireMs <= now || !previous.changed(item)) return false
+    if (!previous.changed(item)) return false
     if (EngineClock.onPhone(item.leaveMs) <= now) return forgetDeparture()
     return when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {
         Delivery.EXACT,

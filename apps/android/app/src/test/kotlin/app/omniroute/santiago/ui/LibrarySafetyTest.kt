@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.now.WrittenDetails
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.RemovedRecent
@@ -138,6 +139,22 @@ class LibrarySafetyTest {
 
         ui.onNodeWithText("Clear").performClick()
         assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun writtenBookmarkCanOpenTheSavedJourneyWithoutALiveCard() {
+        val from = Place.newBuilder().setName("Bern").build()
+        val to = Place.newBuilder().setName("Biel").build()
+        val trip = SharedTrip(from, to, 1_800_000_000, "st:1|1800000060|st:2|IC1", description = "IC 1")
+        val saved = SavedTrip("t1", trip, trip.at, trip.at + 1800, 1_000L)
+        var closed = false
+        var opened: SharedTrip? = null
+        show { WrittenDetails(saved, { opened = it }) { closed = true } }
+
+        ui.onNodeWithText("IC 1").assertIsDisplayed()
+        ui.onNodeWithText("Show journey").performClick()
+        assertTrue(closed)
+        assertEquals(trip, opened)
     }
 
     @Test

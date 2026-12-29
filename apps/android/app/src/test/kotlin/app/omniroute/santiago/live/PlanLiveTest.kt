@@ -346,6 +346,23 @@ class PlanLiveTest {
     }
 
     @Test
+    fun anotherTripsNewsDoesNotRefreshAMissingForecast() = runBlocking {
+        var news = listOf(answer(train, late = 125), answer(bus))
+        val reader = PlanLive({ answers(news, says(185)) }) { j, _ -> j }
+        val late = reader.update(plan, first, opts, now, false)
+        assertEquals(true, late.answered)
+        news = listOf(answer(bus, late = 90))
+        val partial = reader.update(late.plan, late.selected, opts, now + 1000, false, force = true)
+        assertEquals(false, partial.answered)
+        assertEquals(T + 185, partial.selected.getLegs(0).ride.from.dep)
+        assertEquals(T + 930, partial.selected.getLegs(2).ride.from.dep)
+        news = listOf(answer(train), answer(bus))
+        val recovered = reader.update(partial.plan, partial.selected, opts, now + 2000, false)
+        assertEquals(true, recovered.answered)
+        assertEquals(T + 60, recovered.selected.getLegs(0).ride.from.dep)
+    }
+
+    @Test
     fun wrongTripDateNeverReplacesAStop() = runBlocking {
         val tomorrow = answer(train, late = 260).toBuilder().setServiceDate("20270116").build()
         val reader = PlanLive({ answers(listOf(tomorrow), says(60), says(60)) }) { j, _ -> j }

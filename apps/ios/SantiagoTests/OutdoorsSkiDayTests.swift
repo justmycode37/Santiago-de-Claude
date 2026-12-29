@@ -4,6 +4,10 @@ import XCTest
 
 /// Which valley station, and which journey there, against the web's cases (apps/web/tests/test_extensions.mts, "Ski day").
 final class OutdoorsSkiDayTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private static let verbier = "4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon"
 
     /// An area as the site has it.
@@ -12,7 +16,7 @@ final class OutdoorsSkiDayTests: XCTestCase {
             .appending(path: "../../..").standardized
         return try SportParsing.area(Data(contentsOf: repo.appending(path: "data/ski/\(id).json")), id: id, sport: .ski)
     }
-    private func names(_ id: String, max: Int = SkiDay.maxPlans) throws -> [String] {
+    private func names(_ id: String, max: Int? = nil) throws -> [String] {
         SkiDay.valleys(
             try real(id),
             max: max
@@ -23,13 +27,13 @@ final class OutdoorsSkiDayTests: XCTestCase {
         let adelboden = try names("adelboden-lenk", max: 99)
         XCTAssertEqual(adelboden.first, "Oey-Bergläger")
         XCTAssertFalse(adelboden.contains { $0.contains("Tschenten") }, "a small part on its own")
-        XCTAssertLessThanOrEqual(try names("adelboden-lenk").count, SkiDay.maxPlans)
+        XCTAssertLessThanOrEqual(try names("adelboden-lenk").count, 5)
         // (a village's walk between two lifts, and a side that reaches 39 % of the area, are not cut off)
         XCTAssertTrue(try names("flumserberg").contains { $0.contains("Unterterzen") })
         XCTAssertTrue(try names("hoch-ybrig").contains { $0.contains("Weglosen") })
         // (no stop near any lift, as in Braunwald, up a funicular: all are compared)
         XCTAssertFalse(SkiDay.valleys(try real("braunwald")) { _ in
-            .init(metres: SkiDay.stopM + 1, hasTrain: false)
+            .init(metres: .infinity, hasTrain: false)
         }.isEmpty)
     }
 
@@ -62,14 +66,14 @@ final class OutdoorsSkiDayTests: XCTestCase {
         }
         let all = valleys(99), five = valleys(5)
         let near = try XCTUnwrap(all.dropFirst(5).first { v in
-            !five.contains { SportGeo.distM($0.at, v.at) <= SkiDay.nearM }
+            !five.contains { SportGeo.distM($0.at, v.at) <= 1500 }
         }), with = valleys(
             5,
             near.at
         )
         XCTAssertEqual(with.count, 5)
         XCTAssertEqual(Array(with.prefix(4)), Array(five.prefix(4)))
-        XCTAssertLessThanOrEqual(SportGeo.distM(with[4].at, near.at), SkiDay.nearM)
+        XCTAssertLessThanOrEqual(SportGeo.distM(with[4].at, near.at), 1500)
         XCTAssertEqual(valleys(5, five[1].at), five, "it is one of them anyway")
         XCTAssertEqual(valleys(5, Out.p(9, 47)), five)
     }
@@ -80,33 +84,40 @@ final class OutdoorsSkiDayTests: XCTestCase {
         let all = SkiDay.valleys(area) { .init(metres: 50, hasTrain: SportGeo.distM($0, foot) < 300) },
             first = try XCTUnwrap(all.first)
         XCTAssertLessThan(SportGeo.distM(first.at, foot), 300, "\(all.map(\.name))")
+        let isolated = SkiDay.valleys(area) {
+            .init(metres: SportGeo.distM($0, foot) < 100 ? 800 : .infinity, hasTrain: false)
+        }
+        XCTAssertEqual(isolated.map(\.lift), [first.lift])
         // closed only when no gondola there is open: Le Châble has two
         let other = try XCTUnwrap(area.lifts.firstIndex { $0.name == "Châble - Verbier" })
         XCTAssertNotEqual(other, first.lift)
-        XCTAssertEqual([true, false, nil].map { state -> Bool in
-            SkiDay.isShut(
-                area,
-                first,
-                open: area.lifts.indices.map { $0 == first.lift ? false : $0 == other ? state : nil }
-            )
+        let comparison = SkiDay.Comparison(
+            lifts: area.lifts.map { SkiDay.Lift($0) },
+            offers: [.init(lift: first.lift, km: first.km, trips: [], walk: 60)],
+            from: 0, by: 300, longest: 60, soonest: false
+        )
+        XCTAssertEqual([true, false, nil].map { (state: Bool?) -> Bool? in
+            let open = area.lifts.indices.map { $0 == first.lift ? false : $0 == other ? state : nil }
+            return comparison.ranked(open: open).first?.shut
         }, [false, true, true])
-        XCTAssertFalse(SkiDay.isShut(area, first, open: area.lifts.map { _ in nil }), "not known is not closed")
+        XCTAssertEqual(comparison.ranked().first?.shut, false, "not known is not closed")
     }
 
-    private typealias Choice = (valley: SkiDay.Valley, trip: SkiDay.Trip)
-    /// A station that reaches `km`, left and reached at these minutes.
+    private let lift = SkiDay.Lift(Out.lift("Lift", "gondola", [Out.p(8, 46), Out.p(8, 46.01)]))
+    private typealias Choice = (name: String, km: Double, trip: SkiDay.Trip)
     private func choice(_ name: String, _ km: Double, _ dep: Double, _ arr: Double, _ changes: Int = 0) -> Choice {
-        (
-            .init(lift: 0, name: name, kind: "gondola", at: Out.p(8, 46), km: km),
-            .init(dep: dep * 60, arr: arr * 60, changes: changes)
-        )
+        (name, km, .init(dep: dep * 60, arr: arr * 60, changes: changes))
     }
-    private func order(_ list: Choice...,
-                       soonest: Bool = false) -> [String?]
-    {
-        SkiDay.ranked(list, soonest: soonest) { $0 }.map(
-            \.valley.name
-        )
+
+    private func order(_ list: Choice..., soonest: Bool = false) -> [String] {
+        let offers = list.enumerated().map { i, c in
+            SkiDay.Offer(lift: i, km: c.km, trips: [c.trip], walk: nil)
+        }
+        return SkiDay.Comparison(
+            lifts: Array(repeating: lift, count: list.count),
+            offers: offers,
+            from: 0, by: 10000, longest: 600, soonest: soonest
+        ).ranked().map { list[$0.lift].name }
     }
 
     func testWhichIsBest() {
@@ -119,16 +130,15 @@ final class OutdoorsSkiDayTests: XCTestCase {
     }
 
     func testWhichJourney() {
-        func pick(_ list: [(Double, Double)], _ walk: Double?, _ from: Double, _ by: Double,
+        func pick(_ list: [(Double, Double)], _ walk: Int?, _ from: Int, _ by: Int,
                   soonest: Bool = false) -> [Double]?
         {
-            SkiDay.pick(
-                list.map { .init(dep: $0.0, arr: $0.1, changes: 1) },
-                walkS: walk,
-                from: from,
-                by: by,
-                soonest: soonest
-            ).map { [$0.trip.dep, $0.trip.arr, $0.index == nil ? 0 : 1] }
+            let trips = list.map { SkiDay.Trip(dep: $0.0, arr: $0.1, changes: 1) }
+            return SkiDay.Comparison(
+                lifts: [lift],
+                offers: [.init(lift: 0, km: 10, trips: trips, walk: walk)],
+                from: from, by: by, longest: 600, soonest: soonest
+            ).ranked().first.map { [$0.dep, $0.arr, $0.index == nil ? 0 : 1] }
         }
         XCTAssertEqual(pick([(100, 200), (150, 260), (250, 310)], nil, 0, 300), [150, 260, 1])
         XCTAssertNil(pick([(100, 200)], nil, 120, 300))
@@ -162,5 +172,6 @@ final class OutdoorsSkiDayTests: XCTestCase {
             updated: at("2026-12-24", "15:00")
         )
         XCTAssertEqual(SkiDay.openToday(s, now: at("2026-12-25", "18:00")), [nil, true, nil, nil, nil])
+        XCTAssertEqual(SkiDay.openToday(s, now: at("2026-12-25", "09:00")), [nil, nil, nil, nil, nil])
     }
 }

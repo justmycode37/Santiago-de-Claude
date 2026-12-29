@@ -38,6 +38,15 @@ class SkiRouterTest {
     private val top = LngLat(7.000, 46.010)
 
     @Test
+    fun valleyMeasuresOnlyRunsReachableByTheLiftsStillInService() {
+        val area = skiArea()
+        val open = SkiRouter.reach(area, listOf(0), emptySet()).single()
+        assertEquals(area.gradedKm, open.km, 0.001)
+        assertEquals(0.0, open.down, 0.001)
+        assertEquals(0.0, SkiRouter.reach(area, listOf(0), setOf(0)).single().km, 0.001)
+    }
+
+    @Test
     fun skiingDownOffersTheQuickerRedRunOnlyWhenItIsAMinuteQuicker() {
         val options = SkiRouter.options(skiArea(), top, base, 25.0)
         assertEquals(2, options.size)
