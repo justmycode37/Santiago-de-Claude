@@ -473,6 +473,12 @@ constructor(
     val routeWaitsForNetwork
         get() = !loading && (planError == NOT_REACHED || isStillLoading(planError)) && networkReturns > routeSince
 
+    /** How often the engine in the app had been opened when the last route failed. */
+    private var routeOpened by mutableIntStateOf(0)
+
+    /** What the last route waited for came after all: the engine in the app has just [opened] once more. */
+    fun routeIsReady(opened: Int) = !loading && isStillLoading(planError) && opened > routeOpened
+
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
     private var lastShared: SharedTrip? = null
@@ -1983,47 +1989,15 @@ constructor(
         if (settings.prefs.searchHistory && from != null && ride == null && shared == null) library.remember(to, from)
         planJob = viewModelScope.launch {
             try {
-                var openWaits = 0
-                var footpathRetries = 0
-                var result: PlanResponse
-                while (true) {
-                    try {
-                        result =
-                            client.planJourneys(
-                                request,
-                                prefs.lessOutside,
-                                shared?.rides,
-                                context = getApplication(),
-                                cacheOnly = cacheOnly,
-                            )
-                        break
-                    } catch (e: KanteException) {
-                        if (!e.notReady || local == null) throw e
-                        val reason = local.closedReason.value
-                        if (reason != LocalEngine.ClosedReason.None) {
-                            throw KanteException(14, e.message.orEmpty(), closedReason = reason)
-                        }
-                        loadingTimetable = true
-                        if (local.state.value != LocalEngine.State.Open) {
-                            if (openWaits++ >= 1) throw e
-                            local.again()
-                            val changed =
-                                withTimeoutOrNull(20_000L) {
-                                    combine(local.state, local.closedReason) { state, why -> state to why }
-                                        .first { (state, why) ->
-                                            state == LocalEngine.State.Open || why != LocalEngine.ClosedReason.None
-                                        }
-                                }
-                            if (changed == null) throw e
-                            if (changed.second != LocalEngine.ClosedReason.None) {
-                                throw KanteException(14, e.message.orEmpty(), closedReason = changed.second)
-                            }
-                        } else {
-                            if (footpathRetries++ >= 6) throw e
-                            delay(2_500L)
-                        }
-                    }
-                }
+                suspend fun ask() =
+                    client.planJourneys(
+                        request,
+                        prefs.lessOutside,
+                        shared?.rides,
+                        context = getApplication(),
+                        cacheOnly = cacheOnly,
+                    )
+                val result = local?.whenReady(onWait = { loadingTimetable = true }) { ask() } ?: ask()
                 val chosen =
                     (result.journeysList + listOfNotNull(result.walkOnly.takeIf { result.hasWalkOnly() })).find {
                         result.choice.hasWanted() && it.id == result.choice.wanted
@@ -2046,6 +2020,7 @@ constructor(
                 }
             } catch (e: IOException) {
                 ensureActive()
+                routeOpened = client.sides?.local?.opened?.value ?: 0
                 planError = e.readable()
             } finally {
                 if (isActive) {
@@ -2521,6 +2496,10 @@ internal const val NOT_REACHED = "Could not reach the journey planner. Check you
 internal const val NO_STORAGE = "Not enough storage space for the timetable. Free up some space and try again."
 internal const val UPDATE_NEEDED = "Update the app to load the timetable."
 internal const val NO_MEMORY = "Not enough free memory for the timetable. Close other apps and try again."
+internal const val SAVES_DATA =
+    "Data Saver is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once."
+internal const val LEFT_ALONE =
+    "Santiago quit unexpectedly several times, so it does not open the timetable for a few days."
 internal const val TIMETABLE_LATER = "The timetable is still loading on this device. Try again in a moment."
 internal const val PATHS_LATER =
     "The paths with few or no stairs are still loading on this device. Try again in a moment."
@@ -2528,11 +2507,17 @@ internal const val PATHS_LATER =
 /** One of the messages for what comes by itself: it is asked for again once it is there. */
 internal fun isStillLoading(message: String?) = message == TIMETABLE_LATER || message == PATHS_LATER
 
+/** One of the reasons below: no connection would change it. */
+internal fun isWhyClosed(message: String?) =
+    message != null && LocalEngine.ClosedReason.entries.any { it.readable() == message }
+
 internal fun LocalEngine.ClosedReason.readable(): String? =
     when (this) {
         LocalEngine.ClosedReason.NoStorage -> NO_STORAGE
         LocalEngine.ClosedReason.UpdateNeeded -> UPDATE_NEEDED
         LocalEngine.ClosedReason.LowMemory -> NO_MEMORY
+        LocalEngine.ClosedReason.DataSaver -> SAVES_DATA
+        LocalEngine.ClosedReason.LeftAlone -> LEFT_ALONE
         LocalEngine.ClosedReason.None -> null
     }
 

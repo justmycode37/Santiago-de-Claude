@@ -8,6 +8,10 @@ import kante.v1.Formation
 import kante.v1.FormationRequest
 import kante.v1.Trip
 import kante.v1.TripRequest
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Thin abstraction over [KanteClient] limited strictly to the RPCs needed by the departure board, trip detail, and
@@ -15,6 +19,13 @@ import kante.v1.TripRequest
  * logic without instantiating network transports.
  */
 internal interface BoardDataSource {
+    /** How often the engine in the app was opened, where a board waits for that. */
+    val opened: StateFlow<Int>?
+        get() = null
+
+    /** It should be open: it is tried again, unless that was just done. */
+    fun reopen() {}
+
     suspend fun departures(request: DeparturesRequest): DeparturesResponse
 
     suspend fun getTrip(request: TripRequest): Trip
@@ -29,6 +40,14 @@ internal class KanteBoardDataSource(
     private val client: KanteClient,
     private val localOnly: Boolean = false,
 ) : BoardDataSource {
+    private val local = client.sides?.local?.takeIf { localOnly }
+
+    override val opened = local?.opened
+
+    override fun reopen() {
+        if (local?.isReady == false) local.again()
+    }
+
     override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
         if (localOnly) client.cachedDepartures(request) else client.departures(request)
 
@@ -94,3 +113,28 @@ internal fun classifyRpcFailure(throwable: Throwable): RpcFailureKind {
         else -> RpcFailureKind.TRANSIENT
     }
 }
+
+/**
+ * While a board waits for the timetable of the app ([isWaiting]) it is loaded again now and then, for a minute. After
+ * that it is left to who looks at it, and to the engine: once that was opened it is loaded again.
+ */
+internal suspend fun awaitTimetable(source: BoardDataSource, isWaiting: () -> Boolean, load: suspend () -> Unit) {
+    var seen = source.opened?.value ?: 0
+    var pause = AGAIN_MS
+    var left = AGAIN_FOR_MS
+    while (isWaiting()) {
+        if (left <= 0) (source.opened ?: return).first { it > seen }
+        else {
+            withTimeoutOrNull(pause) { source.opened?.first { it > seen } ?: awaitCancellation() }
+            left -= pause
+            pause = (pause * 2).coerceAtMost(AGAIN_MOST_MS)
+        }
+        seen = source.opened?.value ?: 0
+        source.reopen()
+        load()
+    }
+}
+
+private const val AGAIN_MS = 2_000L
+private const val AGAIN_MOST_MS = 16_000L
+private const val AGAIN_FOR_MS = 60_000L

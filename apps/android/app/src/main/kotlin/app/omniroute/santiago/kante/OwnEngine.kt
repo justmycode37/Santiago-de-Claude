@@ -55,11 +55,25 @@ internal object EngineRoom {
 
     fun isFree(app: Context, isUnpacked: Boolean) = left(app) >= if (isUnpacked) FREE_BYTES else UNPACK_BYTES
 
-    /** The newest release in the engine's [folder] was unpacked before. */
-    fun isUnpacked(folder: File): Boolean =
+    /**
+     * The newest release in the engine's [folder] is unpacked, whole and for this app ([updatedMs]: when that was
+     * installed). In doubt it is not: the library unpacks again what is cut off or laid out in another way, and needs
+     * the memory for it. (base.sum is written last, and touched whenever it was opened: see [wasOpen].)
+     */
+    fun isUnpacked(folder: File, updatedMs: Long = 0): Boolean =
         folder.listFiles()?.filter(File::isDirectory)?.maxByOrNull(File::lastModified)?.let {
-            File(it, "base.kept").exists()
+            val (kept, sum) = File(it, "base.kept") to File(it, "base.sum")
+            kept.length() > 0 &&
+                sum.length() == SUM_BYTES &&
+                sum.lastModified() >= maxOf(kept.lastModified(), updatedMs)
         } == true
+
+    /** The library has opened what lies in the folder of this [release]. */
+    fun wasOpen(release: File) {
+        File(release, "base.sum").takeIf { it.length() == SUM_BYTES }?.setLastModified(System.currentTimeMillis())
+    }
+
+    private const val SUM_BYTES = 8L
 
     /** (since Android 14 nobody tells an app on the screen that memory is short: it has to look) */
     fun isShort(app: Context) = left(app) < SPARE_BYTES
@@ -97,6 +111,10 @@ internal object OwnEngine {
         val url = server.toHttpUrl()
         val dirName = "Kante/${url.host}_${url.port}"
         val folder = lazy { File(app.cacheDir, dirName) }
+        val updatedMs by lazy {
+            runCatching { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }
+                .getOrDefault(Long.MAX_VALUE)
+        }
         return LocalEngine(
             LocalEngine.Parts(
                 folderProvider = { folder.value },
@@ -114,12 +132,13 @@ internal object OwnEngine {
                     )
                 },
                 get = EngineFiles(app, server)::get,
-                hasRoom = { EngineRoom.isFree(app, EngineRoom.isUnpacked(folder.value)) },
+                hasRoom = { EngineRoom.isFree(app, EngineRoom.isUnpacked(folder.value, updatedMs)) },
                 hasStorage = {
                     (folder.value.takeIf(File::exists)?.usableSpace ?: app.cacheDir.usableSpace) >=
                         EngineRoom.STORAGE_BYTES
                 },
                 log = { Log.i(TAG, it) },
+                savesData = { EngineFiles.savesData(app) },
             ),
         )
     }

@@ -199,6 +199,10 @@ export const matching = (typed: string, n: number, filter: HistoryFilter = all, 
 export const remove = (id: string): boolean => removeById(KEY, list(), id);
 export const clear = (): boolean => KEY.remove(),
   count = () => list().length;
+/** Puts back what was cleared, behind what has been searched for since. Not once searches are no longer remembered. */
+export const restore = (old: HistoryEntry[]): boolean =>
+  isOn() &&
+  ((now) => KEY.set([...now, ...old.filter((e) => !now.some((x) => sameItem(x, e)))].slice(0, MAX_ENTRIES)))(list());
 export const SEARCH_HISTORY = {
   KEY,
   record,
@@ -207,6 +211,7 @@ export const SEARCH_HISTORY = {
   matching,
   remove,
   clear,
+  restore,
   count,
   list,
   rememberWhen,

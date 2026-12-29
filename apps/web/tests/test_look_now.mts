@@ -33,6 +33,8 @@ import {
   type NowOption,
   type Place,
 } from '../src/shell/now-rules.ts';
+import { BOARDS_KEY, boardsHeld, boardsStillGood, boardsToKeep, cleanBoards } from '../src/shell/now-kept.ts';
+import * as nowForget from '../src/now-forget.ts';
 import { swipeBegins, swipeRules } from '../src/shell/now-swipe.ts';
 import {
   NOW_PINS,
@@ -723,6 +725,156 @@ test('a departure goes half a minute after it has left; an old board says so', (
     ['loading', 'unavailable', 'none', 'loading', 'unavailable'],
   );
   eq(boardNext(board(1, 2), T0 + 95).length, 1);
+});
+test('the boards of the last visit: with their time, never as live, at most 12 hours, and only what is still to come', () => {
+  const stops = [
+      { id: 'a', name: 'Bern', ll: [7.44, 46.95] as LngLat },
+      { id: 'b', name: 'Wankdorf', ll: [7.46, 46.96] as LngLat },
+      { id: 'c', name: 'Not asked yet', ll: [7.47, 46.96] as LngLat },
+    ],
+    boards: Record<string, NearbyBoard> = { a: board(-1, 5, 700), b: board(-1) },
+    dated = (b: NearbyBoard) => ({
+      ...b,
+      departures: b.departures.map((d) => ({
+        ...d,
+        serviceDate: '2026-01-01',
+        seq: 1,
+        shown: { ...d.shown, name: 'S3' },
+      })),
+    });
+  const kept = boardsToKeep(stops, (id) => boards[id] && dated(boards[id]), T0),
+    back = cleanBoards(JSON.parse(JSON.stringify(kept)))!;
+  deepEq(
+    back.stops.map((s) => [s.name, s.departures.map((d) => [d.headsign, d.live])]),
+    [
+      [
+        'Bern',
+        [
+          ['To 1', false],
+          ['To 2', false],
+        ],
+      ],
+    ],
+  );
+  const shown: NearbyBoard = { departures: back.stops[0].departures, at: back.stops[0].at, isKept: true };
+  eq(onBoard(shown, 1), 'To 1, To 2 as of then');
+  deepEq(
+    boardsToKeep(stops.slice(0, 1), () => shown, T0 + 200).stops.map((s) => s.at),
+    [T0],
+    'an old one is kept with its own time',
+  );
+  deepEq(
+    [60, 11 * 3600, 12 * 3600 + 1, -13 * 3600].map((s) => boardsStillGood(back, T0 + s).length),
+    [1, 1, 0, 0],
+  );
+  deepEq([cleanBoards(null), cleanBoards({ stops: [{ id: 'a' }, null] })?.stops], [undefined, []]);
+});
+useBackend(memStorage());
+const HELD_STOPS = [
+    { id: 'a', name: 'Bern', ll: [7.44, 46.95] as LngLat },
+    { id: 'b', name: 'Wankdorf', ll: [7.46, 46.96] as LngLat },
+  ],
+  readAt = (s: number, ...mins: number[]): NearbyBoard => {
+    const b = board(...mins);
+    return {
+      at: T0 + s,
+      departures: b.departures.map((d) => ({
+        ...d,
+        serviceDate: '2026-01-01',
+        seq: 1,
+        shown: { ...d.shown, name: 'S3' },
+      })),
+    };
+  },
+  keptTimes = () => BOARDS_KEY.get().stops.map((s) => [s.id, s.at - T0]);
+test('a refresh that fails, wholly or for one stop: each board keeps the time it was read at, and none is lost', () => {
+  BOARDS_KEY.remove();
+  let now = T0;
+  const visit = () => boardsHeld({ isOn: () => true, now: () => now }),
+    first = visit();
+  for (const { id } of HELD_STOPS) first.put(id, readAt(0, 30, 60), first.era());
+  first.save(HELD_STOPS);
+  now = T0 + 1200;
+  first.save(HELD_STOPS); // (none answered)
+  deepEq(keptTimes(), [
+    ['a', 0],
+    ['b', 0],
+  ]);
+  first.put('b', readAt(1200, 40), first.era());
+  first.save(HELD_STOPS); // (one did)
+  deepEq(keptTimes(), [
+    ['a', 0],
+    ['b', 1200],
+  ]);
+  now = T0 + 1500;
+  const next = visit();
+  deepEq(
+    next.last().map((s) => [s.id, s.at - T0]),
+    [
+      ['a', 0],
+      ['b', 1200],
+    ],
+  );
+  next.save(HELD_STOPS); // (the next visit, without a network)
+  deepEq(keptTimes(), [
+    ['a', 0],
+    ['b', 1200],
+  ]);
+  eq(boardShown(next.of('a'), true, now).is === 'departures' && next.of('a')!.at, T0);
+  next.save([{ id: 'new', name: 'Thun', ll: [7.63, 46.75] }]);
+  deepEq(
+    keptTimes(),
+    [
+      ['a', 0],
+      ['b', 1200],
+    ],
+    'nothing read: those of before stay',
+  );
+});
+test('kept departures that have all left say nothing any more: their stops go, and are not waited for', () => {
+  BOARDS_KEY.remove();
+  let now = T0;
+  const held = boardsHeld({ isOn: () => true, now: () => now });
+  held.put('a', readAt(0, 5), held.era());
+  held.put('b', readAt(0, 20), held.era());
+  held.save(HELD_STOPS);
+  const back = boardsHeld({ isOn: () => true, now: () => now }),
+    stops = back.last(),
+    ids = () =>
+      back
+        .telling(stops)
+        .map((s) => s.id)
+        .join();
+  eq(ids(), 'a,b');
+  now = T0 + 5 * 60 + 31;
+  eq(ids(), 'b');
+  now = T0 + 20 * 60 + 31;
+  eq(ids(), '');
+  deepEq(back.last(), []);
+});
+test('clearing the history clears the boards too, and what was asked before is not kept afterwards', () => {
+  BOARDS_KEY.remove();
+  const held = boardsHeld({ isOn: () => true, now: () => T0 }),
+    asked = held.era();
+  held.put('a', readAt(0, 30), asked);
+  held.save(HELD_STOPS);
+  held.forget();
+  deepEq(keptTimes(), []);
+  held.put('b', readAt(0, 30), asked); // (its answer comes only now)
+  held.save(HELD_STOPS);
+  deepEq(keptTimes(), []);
+  assert(!!held.of('b'), 'but it is shown');
+  held.put('b', readAt(1, 30), held.era());
+  held.save(HELD_STOPS);
+  deepEq(keptTimes(), [['b', 1]]);
+  let switched: (patch: { searchHistory?: boolean }) => void = () => {};
+  nowForget.start({ onChange: (then) => (switched = then) }); // (as the app does in either look)
+  SEARCH_HISTORY.clear();
+  deepEq(keptTimes(), []);
+  held.save(HELD_STOPS);
+  deepEq(keptTimes(), [['b', 1]]);
+  switched({ searchHistory: false });
+  deepEq(keptTimes(), []);
 });
 test('drawn again just after the minute, or when something goes', () => {
   const ticks = (from: number, goes: number[] = []) => {

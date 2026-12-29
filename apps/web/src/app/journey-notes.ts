@@ -167,6 +167,7 @@ export const isGuessed = (st: {
 }) => !!st.walks?.length && st.walks.every((w) => !!w?.approx && w.walkS != null);
 const STEP_FREE_UNKNOWN = 'Step-free access not checked: part of this walk is not mapped';
 const STAIRS_UNKNOWN = 'Stairs not checked: part of this walk is not mapped';
+export const NEW_WAY_UNKNOWN = 'Platform changed. Check the station signs for the new walking route.';
 export const officialShort = (waitS: number | null, officialMinS: number | null | undefined) =>
   waitS != null && officialMinS != null && officialMinS > 0 && waitS < officialMinS
     ? `Shorter than the official ${Math.ceil(officialMinS / 60)} min change time here`
