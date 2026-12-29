@@ -44,6 +44,8 @@ pub(super) fn cached_method(method: &str) -> Option<&str> {
         "CachedVehicles" => Some("Vehicles"),
         "CachedRefresh" => Some("Refresh"),
         "CachedDue" => Some("Due"),
+        "CachedGetTrip" => Some("GetTrip"),
+        "CachedDepartures" => Some("Departures"),
         "CachedIdentify" => Some("Identify"),
         "CachedReverse" => Some("Reverse"),
         PREPARE => Some(PREPARE),
