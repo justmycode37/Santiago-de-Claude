@@ -82,6 +82,8 @@ function stopRow(stop: Stop, now: number) {
         `${navigator.onLine === false ? 'No connection · departures' : 'Departures'} as of ${fmtTime(stop.asOf)}`,
       ),
     );
+  else if ([...services.values()].some((d) => d.isPlanOnly))
+    section.append(h('p', null, 'Timetable only, no live data'));
   return section;
 }
 export function start() {

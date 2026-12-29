@@ -149,7 +149,13 @@ internal constructor(
             if (request is PlanRequest) local.planLocally(method, request)
             else withTimeoutOrNull(9_000) { local.ask(method, request.toByteArray(), alone = true) }
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
-        if (answer is LocalEngine.Answer.Later) throw KanteException(NOT_READY, "The timetable is still loading.")
+        when (answer) {
+            LocalEngine.Answer.Later -> throw KanteException(NOT_READY, "The timetable is still loading.")
+            LocalEngine.Answer.PathsLater ->
+                throw KanteException(PATHS_NOT_READY, "The paths without stairs are still loading.")
+            LocalEngine.Answer.PathsHeld -> throw KanteException(NO_PATHS, "The paths without stairs are missing.")
+            else -> {}
+        }
         if (answer !is LocalEngine.Answer.Done || liveOnly && !answer.isLive)
             throw KanteException(14, "No cached answer.")
         return parser.parseFrom(answer.data)

@@ -2116,6 +2116,7 @@ await testAsync(
       platforms = new Map<string, unknown>();
     let now = T,
       up = true,
+      isPlanOnly = false,
       loaded = false,
       list!: HomeEl;
     const auto: boolean[] = [],
@@ -2136,7 +2137,8 @@ await testAsync(
       Object.assign(h('button', cls, ...kids), { click: fn });
     const dep = (at: number, to: string) => ({
       time: at,
-      live: true,
+      live: !isPlanOnly,
+      isPlanOnly,
       cancelled: false,
       shown: line,
       headsign: to,
@@ -2257,13 +2259,22 @@ await testAsync(
               /Departures unavailable/.test(await online()) && !/as of/.test(list.textContent),
               `all left: ${list.textContent}`,
             );
-            [up, now] = [true, T];
+            [up, now, isPlanOnly] = [true, T, true];
+            assert(
+              /5 min.*Timetable only, no live data/.test(await online()) && !/Live|Try again/.test(list.textContent),
+              `by the timetable: ${list.textContent}`,
+            );
+            isPlanOnly = false;
             panned = true;
             assert(
-              /Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent),
+              /Live 5 min/.test(await online()) && !/as of|Try again|Timetable/.test(list.textContent),
               `fresh again: ${list.textContent}`,
             );
-            eq(boards, ['local', 'local', 'local', 'local', 'public'], 'only a manual pan permits a server read');
+            eq(
+              boards,
+              ['local', 'local', 'local', 'local', 'local', 'public'],
+              'only a manual pan permits a server read',
+            );
           },
         ),
     );
