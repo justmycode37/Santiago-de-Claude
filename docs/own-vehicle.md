@@ -9,8 +9,8 @@ Positions are in no request, no log and no error.
 | | Uses | Says "Get off now" |
 | --- | --- | --- |
 | iPhone | its own Swift (`OwnTracker`, `GetOffNow`), which the Rust was written after | also with the phone locked |
-| Website | not yet (#852) | no |
-| Android | not yet (#852) | the notice before their stop only |
+| Website | `apps/web/src/own.ts`, `app/own-vehicle.ts` (map), `app/own-ride.ts` (followed journey) | only while the page is open: [below](#on-the-website) |
+| Android | not yet: [android-parity.md](android-parity.md) | the notice before their stop only |
 
 ## What is asked
 
@@ -46,3 +46,13 @@ What is not the same, and why:
   train halts.
 - **Order.** Of vehicles as likely as each other Swift takes them in a dictionary's order, which is another one at each start. Rust goes by their names.
 - **Kept as it is:** where a tram or bus has not yet stood at a stop with them, Swift's `max(-4, .nan)` takes 4 off its score. Rust does the same. It looks unintended.
+
+## On the website
+
+- It begins as soon as the page has fixes faster than a walk, or a journey is open. Without the rules' file, a fix or a vehicle near, all is as without it.
+- Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
+- Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, as it is while a journey is followed.
+- The followed ride goes by the place of its vehicle. What the engine answered is kept beside it, and holds again once they are off.
+- "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site.
+- **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
+- No steps are counted: browsers tell of none. Who has got off is known by the fixes.

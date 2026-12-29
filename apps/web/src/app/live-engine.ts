@@ -27,6 +27,7 @@ import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
+import { correctTimes } from './own-ride.ts';
 
 const MODE_NAME: Record<string, string> = { tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 let saidFor: Journey | null = null,
@@ -191,6 +192,7 @@ export async function livePoll() {
     else k.fails++;
   }
   hear(conn, answer?.said[0]);
+  correctTimes(rides(conn)); // (the vehicle they sit in goes by its place)
   showLive(before);
   renderHead();
   sayLiveChanges(conn);
@@ -206,6 +208,14 @@ export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   renderHead();
   refineWalks(journey.req, true);
   void livePoll(); // (what the trip says with this one)
+}
+/** The place of the vehicle they sit in makes other times (`correct`), or there is another word for it. */
+export function ownTimesCame(correct: boolean) {
+  if (!journey.conn) return;
+  const before = liveSig();
+  if (correct && !correctTimes(rides())) return;
+  showLive(before);
+  renderHead();
 }
 function showLive(before: string) {
   const id = journey.req;

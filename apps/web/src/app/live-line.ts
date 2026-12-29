@@ -194,7 +194,7 @@ function boarding(
 const SOON_OFF_MS = 5 * 60000;
 /** As near by position: on a vehicle before the planned one, or ahead of its times, the stop comes sooner than they say. By the share of the way from
  *  the stop before that is left, of the time it takes. */
-function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
+export function isClose(st: JourneyRideStep, km: number, kms = stopKms(st)): boolean {
   const { stops } = st.s,
     end = kms.length - 1,
     last = kms.findLastIndex((_, m) => m < end && !stops[st.stopIdx[m]].skipped);
@@ -221,7 +221,8 @@ function onRide(
     arr = liveMs(st.s.to, 'arr'),
     at = fmtTime(arr),
     end = n <= 1,
-    soon = end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km))),
+    isNow = tracking.getOff === st.s,
+    soon = isNow || (end && (arr == null || arr - now <= SOON_OFF_MS || (km != null && isClose(st, km)))),
     idx = journey.steps.indexOf(st);
   const label = (name: string) => rideStopLabel(stopName(st.s.from), dest, name),
     late = lateTag(lateMin(st.s.to, 'arr'));
@@ -232,7 +233,7 @@ function onRide(
   const parts =
     following && TRIP.look
       ? steer(
-          ['Get off at ', to],
+          [isNow ? 'Get off now: ' : 'Get off at ', to],
           [kBadge(j, 'lg')],
           [
             strong(n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null),
@@ -255,7 +256,7 @@ function onRide(
         )
       : following
         ? guide(
-            ['Get off at ', to],
+            [isNow ? 'Get off now: ' : 'Get off at ', to],
             kBadge(j, 'lg'),
             n === 1 ? 'Next stop' : n > 1 ? `${n} stops` : null,
             at ? h('span', 'guide-arrival', at) : null,
@@ -274,16 +275,18 @@ function onRide(
                 )
               : null,
           )
-        : end
-          ? [
-              kBadge(j),
-              n === 1 ? ' Next stop: ' : ' Get off at ',
-              to,
-              soon ? (n === 1 ? ' · get off' : null) : ` · ${at}`,
-              soon ? null : late,
-            ]
-          : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
-  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}`, parts };
+        : isNow
+          ? [kBadge(j), ' Get off now: ', to]
+          : end
+            ? [
+                kBadge(j),
+                n === 1 ? ' Next stop: ' : ' Get off at ',
+                to,
+                soon ? (n === 1 ? ' · get off' : null) : ` · ${at}`,
+                soon ? null : late,
+              ]
+            : [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, late];
+  return { kind, alight: soon, alightKey: `${idx}|${j.name}|${dest}${isNow ? '|now' : ''}`, parts };
 }
 const stopsAfter = (st: JourneyRideStep, km: number, kms = stopKms(st)) =>
   st.stopIdx.flatMap((k, m) => (kms[m] > km + 0.03 && !st.s.stops[k].skipped ? [st.s.stops[k]] : []));
