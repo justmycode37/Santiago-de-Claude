@@ -7,6 +7,7 @@ mod explore;
 mod fares;
 mod guidance;
 mod hike;
+mod join;
 mod now;
 mod ranking;
 mod sides;
@@ -25,6 +26,7 @@ enum Question {
     Fares(fares::Question),
     Guidance(guidance::Question),
     Hike(hike::Question),
+    Join(join::Question),
     Now(now::Question),
     Ranking(ranking::Question),
     Sides(sides::Question),
@@ -40,6 +42,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
         Ok(Question::Guidance(q)) => Ok(json(q.next())),
         Ok(Question::Hike(q)) => Ok(q.answer()),
+        Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::Sides(q)) => Ok(json(q.next())),
