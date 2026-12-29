@@ -21,10 +21,15 @@ struct TripStepsPage: View {
                 Button { isAsking = true } label: { Text(verbatim: words.end).frame(maxWidth: .infinity) }
                     .padding(.horizontal, WatchSize.side).padding(.top, 16).id("end")
             }
+            #if DEBUG
+                .task {
+                    guard model.made.isDown, model.made.isAtEnd else { return }
+                    try? await Task.sleep(for: .seconds(0.8))
+                    scroll.scrollTo("end", anchor: .bottom)
+                    isAsking = model.made.isAsking
+                }
+            #endif
         }
-        #if DEBUG
-            .onAppear { isAsking = model.made.isAsking }
-        #endif
         .confirmationDialog(Text(verbatim: words.destination), isPresented: $isAsking, titleVisibility: .visible) {
             Button(role: .destructive) { model.endTrip() } label: { Text(verbatim: words.end) }
         }

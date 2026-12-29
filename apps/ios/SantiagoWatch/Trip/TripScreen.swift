@@ -219,9 +219,9 @@ private struct TripEnds: View {
                     Text(verbatim: now.place ?? now.title).font(.system(size: 28 * k, weight: .bold))
                         .minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                 }
-                HStack(spacing: 7) {
-                    if isTrouble, let badge = now.badge, !now.title.contains(badge.label) { TripBadge(badge: badge) }
-                    Text(verbatim: page.words.line((isTrouble ? now.detail : now.verb) ?? "")).foregroundStyle(Palette.small)
+                ViewThatFits(in: .horizontal) {
+                    ForEach(TripNow.shorter((isTrouble ? now.detail : now.verb) ?? ""), id: \.self) { said($0).fixedSize() }
+                    said(isTrouble ? now.detail ?? "" : now.verb ?? "")
                 }
                 .font(.callout).padding(.top, 3)
                 MainButton(title: isTrouble ? page.words.otherWay ?? model.watchWords.otherWay : page.words.end) {
@@ -231,6 +231,13 @@ private struct TripEnds: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, WatchSize.side)
+        }
+    }
+
+    private func said(_ s: String) -> some View {
+        HStack(spacing: 7) {
+            if page.now.tone == .trouble, let badge = page.now.badge, !page.now.title.contains(badge.label) { TripBadge(badge: badge) }
+            Text(verbatim: page.words.line(s)).foregroundStyle(Palette.small)
         }
     }
 }
