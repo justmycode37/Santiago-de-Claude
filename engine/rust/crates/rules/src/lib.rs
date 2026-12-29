@@ -105,4 +105,115 @@ mod tests {
         assert_eq!(ask(json!({ "sight": { "camera": 901, "ask": "forget" } })), json!({ "is": null }));
         assert_eq!(camera(901, "compare", seen)["wrong"], "no departures given");
     }
+
+    #[test]
+    fn dispatch_accepts_all_fourteen_modules_with_is_envelope() {
+        let cases: [(&str, Value); 14] = [
+            ("explore", json!({ "explore": { "season": 1 } })),
+            ("fares", json!({ "fares": { "shown": { "quote": { "fare": 74 }, "last": null, "card": "ga" } } })),
+            (
+                "guidance",
+                json!({
+                    "guidance": {
+                        "state": null,
+                        "step": 0,
+                        "version": 0,
+                        "now": 1000,
+                        "event": { "reply": { "id": 99, "result": "drop" } }
+                    }
+                }),
+            ),
+            (
+                "hike",
+                json!({
+                    "hike": {
+                        "line": [[0, 0, 0], [0.009, 0, 1]],
+                        "gap": 0,
+                        "heights": [],
+                        "speed": 4.7,
+                        "fix": { "ll": [0, 0], "acc": 5, "t": 1000 },
+                        "now": 1000
+                    }
+                }),
+            ),
+            ("join", json!({ "join": { "change": { "by": 1000, "arr": 800, "walkS": 120 } } })),
+            ("now", json!({ "now": { "hours": { "hour": 19 } } })),
+            ("ranking", json!({ "ranking": { "text": "bern" } })),
+            ("ride", json!({ "ride": { "ask": "detect", "fixes": [], "now": 1000 } })),
+            ("share", json!({ "share": { "read": { "link": "not-a-link", "now": 1000 } } })),
+            (
+                "sides",
+                json!({
+                    "sides": {
+                        "method": "Other",
+                        "ready": true,
+                        "awayForMs": null,
+                        "event": "start"
+                    }
+                }),
+            ),
+            ("sight", json!({ "sight": { "camera": 9901, "ask": "forget" } })),
+            ("ski-day", json!({ "ski-day": { "usual": { "hour": 8 } } })),
+            (
+                "slope",
+                json!({
+                    "slope": {
+                        "at": { "origin": [7.44, 46.95], "p": [7.44, 46.95], "acc": 5.0, "age": 1000.0, "metres": 2.0 }
+                    }
+                }),
+            ),
+            ("ways", json!({ "ways": { "ask": { "id": 0, "what": "closed" } } })),
+        ];
+
+        for (name, question) in cases {
+            let reply = ask(question);
+            let obj = reply.as_object().unwrap_or_else(|| panic!("{name}: expected JSON object, got {reply}"));
+            assert_eq!(obj.len(), 1, "{name}: expected single-key envelope, got {reply}");
+            assert!(obj.contains_key("is"), "{name}: expected 'is' key, got {reply}");
+            assert!(!obj.contains_key("wrong"), "{name}: unexpected 'wrong' key in {reply}");
+        }
+
+        // Spot-check concrete values on kebab-case and representative modules.
+        assert_eq!(ask(json!({ "ski-day": { "usual": { "hour": 8 } } })), json!({ "is": { "days": 1, "hour": 9 } }));
+        assert_eq!(
+            ask(json!({ "join": { "change": { "by": 1000, "arr": 800, "walkS": 120 } } })),
+            json!({ "is": { "fits": true, "by": 880 } })
+        );
+        assert_eq!(
+            ask(json!({ "ways": { "ask": { "id": 0, "what": "closed" } } })),
+            json!({ "is": { "expired": true } })
+        );
+    }
+
+    #[test]
+    fn dispatch_returns_clean_wrong_envelope_on_malformed_or_unknown_input() {
+        let bad_inputs = [
+            "",
+            "{",
+            "<html>",
+            "null",
+            "[]",
+            "{}",
+            "42",
+            r#"{"unknown-module":{}}"#,
+            r#"{"ski_day":{"usual":{"hour":8}}}"#,
+            r#"{"join":{"noSuchVariant":{}}}"#,
+            r#"{"now":"bad"}"#,
+            r#"{"ways":{"ask":{"id":"not-a-number","what":"closed"}}}"#,
+            r#"{"sight":{"camera":9902,"ask":"compare","with":{"texts":[],"quality":1}}}"#,
+        ];
+
+        for raw in bad_inputs {
+            let reply: Value =
+                serde_json::from_str(&answer(raw)).unwrap_or_else(|e| panic!("invalid JSON for {raw:?}: {e}"));
+            let obj = reply.as_object().unwrap_or_else(|| panic!("expected object for {raw:?}, got {reply}"));
+            assert_eq!(obj.len(), 1, "expected single-key envelope for {raw:?}, got {reply}");
+            assert!(
+                obj.get("wrong").and_then(Value::as_str).is_some_and(|s| !s.is_empty()),
+                "expected non-empty 'wrong' string for {raw:?}, got {reply}"
+            );
+            assert!(!obj.contains_key("is"), "unexpected 'is' key for {raw:?}: {reply}");
+        }
+        assert_eq!(ask(json!({ "sight": { "camera": 9902, "ask": "forget" } })), json!({ "is": null }));
+    }
 }

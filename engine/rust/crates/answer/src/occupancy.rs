@@ -76,3 +76,42 @@ impl App {
         f.at(operator, date, number, uic, tt.dep(trip, pos))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forecast_lookup_handles_slack_midnight_wrap_and_zero_levels() {
+        let mut f = Forecast::default();
+        assert!(!f.loaded());
+
+        // Train on day 20_000 with two calls at same UIC: picks closest within SLACK_S (20 min).
+        f.calls.extend([
+            Call { uic: 8507000, secs: 36_000, first: 1, second: 2 },
+            Call { uic: 8507000, secs: 36_600, first: 3, second: 3 },
+            // Midnight-crossing call on day 20_000 (00:05 next morning = DAY + 300).
+            Call { uic: 8503000, secs: DAY + 300, first: 2, second: 1 },
+            // Zero levels mean unknown occupancy and are filtered out.
+            Call { uic: 8500010, secs: 40_000, first: 0, second: 0 },
+            // Early-morning call on day 20_001 matched from day 20_000 past midnight.
+            Call { uic: 8507000, secs: 180, first: 1, second: 0 },
+        ]);
+        f.trains.insert((11, 20_000, 701), (0, 4));
+        f.trains.insert((11, 20_001, 701), (4, 1));
+        assert!(f.loaded());
+
+        assert_eq!(f.at(11, 20_000, 701, 8507000, 36_100), Some((1, 2)));
+        assert_eq!(f.at(11, 20_000, 701, 8507000, 36_500), Some((3, 3)));
+        assert_eq!(f.at(11, 20_000, 701, 8507000, 36_000 - SLACK_S), Some((1, 2)));
+        assert_eq!(f.at(11, 20_000, 701, 8507000, 36_000 - SLACK_S - 1), None);
+
+        // Shift -1 (stored on day 20_000 at DAY+300, queried on day 20_001 at 300).
+        assert_eq!(f.at(11, 20_001, 701, 8503000, 300), Some((2, 1)));
+        // Shift +1 (stored on day 20_001 at 180, queried on day 20_000 at DAY+180).
+        assert_eq!(f.at(11, 20_000, 701, 8507000, DAY + 180), Some((1, 0)));
+
+        // Both levels zero -> None.
+        assert_eq!(f.at(11, 20_000, 701, 8500010, 40_000), None);
+    }
+}

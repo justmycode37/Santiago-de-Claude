@@ -89,3 +89,110 @@ pub fn read_one<T: DeserializeOwned>(data: &[u8], release: u64) -> Result<T> {
     ensure!(r.is_empty(), "more in the file than expected");
     Ok(v)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gzip_raw(raw: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = GzEncoder::new(&mut out, Compression::fast());
+        enc.write_all(raw).unwrap();
+        enc.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn write_and_read_one_round_trip_and_wildcard_release() {
+        let payload = (42u32, "Bern".to_string(), vec![-1i32, 0, 7]);
+        let bytes = write_one(0x1234, &payload).unwrap();
+
+        let exact: (u32, String, Vec<i32>) = read_one(&bytes, 0x1234).unwrap();
+        assert_eq!(exact, payload);
+
+        let any: (u32, String, Vec<i32>) = read_one(&bytes, 0).unwrap();
+        assert_eq!(any, payload);
+
+        let (own, streamed): (u64, (u32, String, Vec<i32>)) = read(&bytes, 0, |r| get(r)).unwrap();
+        assert_eq!((own, streamed), (0x1234, payload));
+    }
+
+    #[test]
+    fn magic_and_truncated_input_are_rejected() {
+        // Non-gzip garbage and truncated gzip streams.
+        assert!(read(&b"not gzip"[..], 0, |r| get::<u32>(r)).is_err());
+        assert!(read_one::<u32>(&b"not gzip"[..], 0).is_err());
+        assert!(read(&gzip_raw(b"KANTE"), 0, |r| get::<u32>(r)).is_err());
+        assert!(read_one::<u32>(&gzip_raw(b"KANTE-B1\x01\x02"), 0).is_err());
+
+        // Valid gzip stream with wrong 8-byte magic.
+        let mut bad = Vec::new();
+        bad.extend_from_slice(b"KANTE-B2");
+        bad.extend_from_slice(&1u64.to_le_bytes());
+        put(&mut bad, &99u32).unwrap();
+        let gz = gzip_raw(&bad);
+
+        let e_stream = read(&gz, 1, |r| get::<u32>(r)).unwrap_err().to_string();
+        assert!(e_stream.contains("another version"), "unexpected error: {e_stream}");
+        let e_one = read_one::<u32>(&gz, 1).unwrap_err().to_string();
+        assert!(e_one.contains("another version"), "unexpected error: {e_one}");
+    }
+
+    #[test]
+    fn release_mismatch_is_rejected() {
+        let bytes = write_one(0x1111, &7u32).unwrap();
+        let e_stream = read(&bytes, 0x2222, |r| get::<u32>(r)).unwrap_err().to_string();
+        assert!(e_stream.contains("another release"), "unexpected error: {e_stream}");
+        let e_one = read_one::<u32>(&bytes, 0x2222).unwrap_err().to_string();
+        assert!(e_one.contains("another release"), "unexpected error: {e_one}");
+    }
+
+    #[test]
+    fn trailing_bytes_are_rejected() {
+        let bytes = write(7, |w| {
+            put(w, &1u32)?;
+            put(w, &2u32)
+        })
+        .unwrap();
+
+        let e_stream = read(&bytes, 7, |r| get::<u32>(r)).unwrap_err().to_string();
+        assert!(e_stream.contains("more in the file"), "unexpected error: {e_stream}");
+        let e_one = read_one::<u32>(&bytes, 7).unwrap_err().to_string();
+        assert!(e_one.contains("more in the file"), "unexpected error: {e_one}");
+    }
+
+    #[test]
+    fn delta_columns_round_trip_and_validate_lengths() {
+        let cases: &[&[i32]] = &[&[], &[0], &[0, 10, 10, -5, 1000, i32::MAX, i32::MIN, i32::MAX, 0, -1]];
+        for &vals in cases {
+            let bytes = write(9, |w| {
+                put_steps(w, vals.iter().copied())?;
+                put_steps(w, vals.iter().copied())
+            })
+            .unwrap();
+
+            let (own, (by_steps, by_vec)) = read(&bytes, 9, |r| {
+                let mut dst = vec![0i32; vals.len()];
+                get_steps(r, vals.len(), |i, v| dst[i] = v)?;
+                let mapped = get_vec(r, |v| i64::from(v) * 2)?;
+                Ok((dst, mapped))
+            })
+            .unwrap();
+            assert_eq!(own, 9);
+            assert_eq!(by_steps, vals);
+            assert_eq!(by_vec, vals.iter().map(|&v| i64::from(v) * 2).collect::<Vec<_>>());
+        }
+
+        // Length mismatch in `get_steps`.
+        let three = write(9, |w| put_steps(w, [1, 2, 3].into_iter())).unwrap();
+        for wrong_len in [2, 4] {
+            let err = read(&three, 9, |r| get_steps(r, wrong_len, |_, _| {})).unwrap_err().to_string();
+            assert!(err.contains("different lengths"), "unexpected error for len {wrong_len}: {err}");
+        }
+
+        // Overlong column header rejected by `get_vec`.
+        let huge = write(9, |w| put(w, &usize::MAX)).unwrap();
+        let err = read(&huge, 9, |r| get_vec(r, |v| v)).unwrap_err().to_string();
+        assert!(err.contains("too long a column"), "unexpected error: {err}");
+    }
+}

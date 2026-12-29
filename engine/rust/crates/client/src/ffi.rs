@@ -359,6 +359,72 @@ mod tests {
     }
 
     #[test]
+    fn a_valid_held_journey_and_refresh_response_encode_journey_said() {
+        use kante_answer::{pb, said};
+        use prost::Message;
+
+        const T: u32 = 1_800_000_000;
+        let stop_call = |seq, arr, dep, aimed_arr, aimed_dep, live| pb::StopCall {
+            seq,
+            quay: Some(pb::Quay { label: "4".into(), ..Default::default() }),
+            arr,
+            dep,
+            aimed_arr,
+            aimed_dep,
+            live,
+            ..Default::default()
+        };
+        let make_trip = |id: &str, dep: u32, arr: u32, delay: u32, live: bool| pb::Trip {
+            trip_id: id.into(),
+            service_date: "2026-12-28".into(),
+            calls: vec![
+                stop_call(0, None, Some(dep + delay), None, Some(dep), live),
+                stop_call(1, Some(arr + delay), None, Some(arr), None, live),
+            ],
+            live: if live { pb::LiveState::Predicted } else { pb::LiveState::Timetable } as i32,
+            ..Default::default()
+        };
+        let ride_leg = |t: &pb::Trip| pb::Leg {
+            kind: Some(pb::leg::Kind::Ride(pb::RideLeg {
+                trip_id: t.trip_id.clone(),
+                service_date: t.service_date.clone(),
+                from: t.calls.first().cloned(),
+                to: t.calls.last().cloned(),
+                ..Default::default()
+            })),
+        };
+        let walk_leg = pb::Leg {
+            kind: Some(pb::leg::Kind::Walk(pb::Walk {
+                kind: pb::WalkKind::Transfer as i32,
+                dep: T + 600,
+                arr: T + 720,
+                duration_s: 120,
+                ..Default::default()
+            })),
+        };
+
+        let a = make_trip("t1", T, T + 600, 0, true);
+        let b = make_trip("t2", T + 1200, T + 1800, 0, true);
+        let legs = [ride_leg(&a), walk_leg, ride_leg(&b)];
+        let journey =
+            pb::Journey { legs: legs.to_vec(), said: Some(said::say(&legs, T, T + 1800, &[])), ..Default::default() };
+        let held = said::hold(&journey).encode_to_vec();
+        let refresh = pb::RefreshResponse { trips: vec![make_trip("t1", T, T + 600, 300, true)], ..Default::default() }
+            .encode_to_vec();
+
+        let t = unsafe { kante_said(held.as_ptr(), held.len(), refresh.as_ptr(), refresh.len()) };
+        assert_eq!((t.kind, t.code), (What::Done as i32, 0));
+        let out = pb::JourneySaid::decode(unsafe { bytes(t.data, t.len) }).expect("valid JourneySaid");
+        unsafe { kante_task_free(t) };
+
+        assert_eq!((out.leave, out.arrive, out.late_min), (T + 300, T + 1800, Some(5)));
+        assert_eq!(out.rides.len(), 2);
+        assert_eq!(out.rides[0].alight.as_ref().and_then(|s| s.late_min), Some(5));
+        assert_eq!(out.changes.len(), 1);
+        assert_eq!((out.changes[0].level(), out.changes[0].spare_s), (pb::ChangeLevel::Ok, Some(180)));
+    }
+
+    #[test]
     fn the_rules_answer_without_a_session() {
         let question = br#"{"fares":{"shown":{"quote":{"fare":74},"last":null,"card":"ga"}}}"#;
         let t = unsafe { kante_rules(question.as_ptr(), question.len()) };
