@@ -24,6 +24,9 @@ enum TrafficShader {
         /// How far it looks ahead, -1…1: for which of a model's pictures it shows.
         float ahead;
         uint mix [[flat]];
+        /// How high its floor is there, how clear it is, how much a station's level leaves it out, and how much of its paint there is.
+        float foot, clear;
+        float cut [[flat]], fresh [[flat]];
     };
 
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
@@ -78,6 +81,9 @@ enum TrafficShader {
         o.flags = c.flags; o.doors = c.doors;
         o.width = c.width; o.ahead = isRoof ? 0 : out.y;
         o.mix = mixOf(c, which[i]);
+        o.foot = footOf(o.p, a, u);
+        o.clear = mix(c.sight.y, c.sight.z, saturate(at.y / len));
+        o.cut = c.sight.x; o.fresh = c.sight.w;
         o.at = clipOf(w, o.p);
         // It stands on the land, whose mesh is a little off, or on tracks that do the same.
         o.at = forward(w, o.at, o.p, c.before);
@@ -107,10 +113,10 @@ enum TrafficShader {
         uint page = uint(max(m.page, 0.0));
         float4 t = pages[page / kLayers].sample(paints, clamp(mix(r.xy, r.zw, q), r.xy + rim, r.zw - rim), page % kLayers, level(log2(max(points, 1e-3))));
         if (m.page < 0) return plain;
-        return mix(plain, painted(w, t.rgb, t.a, n, in.p, 1), freshOf(w, m));
+        return mix(plain, painted(w, t.rgb, t.a, n, in.p, 1), in.fresh);
     }
 
-    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Car* cars [[buffer(5)]], Pages pages [[texture(4)]]) {
+    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Car* cars [[buffer(5)]], Pages pages [[texture(4)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         float3 n = normalize(in.n), c = in.colour;
         bool isModel = in.flags >> 16;
         if (isModel) c = unpainted(w);
@@ -132,12 +138,12 @@ enum TrafficShader {
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
         if (in.flags & kJoint) c = jointed(w, n);
         else if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
-        return { softly(standing(w, c, in.p, in.mix), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
+        return { softly(standing(w, c, in.p, in.clear), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(in.there * outOf(w, cut, float3(in.p.xy, in.foot), in.cut, 0), in.at) & partOf(in.mix, in.at) };
     }
 
     // What stands before a vehicle lets it through. Wherever something is before the far side of the room a part takes up, some of the pixel's samples get the depth of that far side:
     // the vehicles are drawn once, all alike, and what of them was hidden comes through in those samples, the nearest of it as everywhere. So it is the same vehicle there, only paler.
-    struct Mark { float4 at [[position]]; float there [[flat]]; };
+    struct Mark { float4 at [[position]]; float3 foot; float there [[flat]], cut [[flat]]; };
 
     /// `hidden`: how much of a pixel that is. A box round the part with all it carries, of which the far faces are drawn: larger than need be does no harm, for only the vehicle itself is seen in it.
     vertex Mark markVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
@@ -153,12 +159,17 @@ enum TrafficShader {
         float3 p = a + u * along + r * (isRight ? aside : -aside) + up * (high * t.rise);
         Mark o;
         o.at = forward(w, clipOf(w, p), p, c.before);
+        o.foot = float3(p.xy, footOf(p, a, u));
+        o.cut = c.sight.x;
         // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
         float there = float(c.colour >> 24) / 255;
         o.there = c.flags & kAside ? there : min(1.0, c.flags & kFaded ? 2 * there : there) * hidden;
         return o;
     }
     struct Marked { uint samples [[sample_mask]]; };
-    fragment Marked markFragment(Mark in [[stage_in]]) { return { samplesOf(in.there, in.at) }; }
+    /// (the far side of the box lies some metres behind the vehicle that is seen before it: so much later it ends)
+    fragment Marked markFragment(Mark in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        return { outOf(w, cut, in.foot, in.cut, 5) > 0 ? samplesOf(in.there, in.at) : 0 };
+    }
     """
 }

@@ -18,6 +18,14 @@ nonisolated final class Traffic {
         var link: Float
         /// Metres from its rear to its doors on the right side; below 0: none.
         var doors: SIMD4<Float>
+        /// How it is seen where one looks at a level of a station (`LevelSight.seen`): how much that level leaves it out, 1 as all that stands on the land; how clear its rear and its front are, 1 on the
+        /// level itself: there it does not step back with all that is round that. And how much of its paint there is while its models come (`TrafficPart` sets it).
+        private var sight = SIMD4<Float>(1, 0, 0, 1)
+        var cut: Float { get { sight.x } set { sight.x = newValue } }
+        var clear: (rear: Float, front: Float) {
+            get { (sight.y, sight.z) } set { (sight.y, sight.z) = (newValue.rear, newValue.front) }
+        }
+        var paint: Float { get { sight.w } set { sight.w = newValue } }
 
         /// The middle of its floor at its rear and at its front.
         var rear: SIMD3<Float> { SIMD3(rearWidth.x, rearWidth.y, rearWidth.z) }
@@ -53,8 +61,6 @@ nonisolated final class Traffic {
             UInt32(look.car + 1) << 16 |
                 (look.isTurned ? turned : 0)
         }
-        /// It is on the level of a station one looks at: it does not step back with all that is round that (`LevelSight.seen`).
-        static let clear: UInt32 = 256
         /// While one shape takes the place of another: how much of the finer one is there, 0…255 in steps of two (bits 9 to 15; `TrafficPart` sets it).
         var mix: UInt32 {
             get { (flags >> 9 & 0x7f) * 255 / 127 } set { flags = flags & ~0xfe00 | (min(255, newValue) >> 1) << 9 }

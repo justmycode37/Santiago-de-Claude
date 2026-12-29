@@ -464,8 +464,10 @@ final class SightLayer: MLNCustomStyleLayer {
         way.count > 1 ? lines.height(along: way, mode, metres: metres, land: renderer.context.height(at: c)) : nil
     }
 
-    var drives: Double { traffic.share }
-    var takes: Bool { traffic.canDraw && renderer.context.ground?.isThere == true }
+    /// (built is not drawn: it comes into the picture together with the other parts, and until then the map goes on drawing the vehicles)
+    private var draws: Bool { traffic.canDraw && renderer.parts.contains { $0 === traffic } }
+    var drives: Double { draws ? traffic.share : 0 }
+    var takes: Bool { draws && renderer.context.ground?.isThere == true }
     func drive(_ t: Traffic, now: Bool) {
         traffic.drive(t)
         if now, !isCovered, traffic.isNew, renderer.blend > 0 { asksForFrame() }
@@ -607,7 +609,9 @@ final class SightLayer: MLNCustomStyleLayer {
                         isRound: s.cap == .round,
                         passed: s.passed?.now(renderer?.frame?.time ?? CACurrentMediaTime()),
                         pale: s.passed?.pale ?? 1,
-                        paper: paper
+                        paper: paper,
+                        isEdge: s.isEdge,
+                        piece: s.piece
                     )
                 }
             }

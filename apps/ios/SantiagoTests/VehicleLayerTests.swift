@@ -344,8 +344,25 @@ struct VehicleLayerTests {
         #expect(car.rear.z == car.front.z && abs(long - make.length) < 0.05, "\(car.rear) \(car.front)")
     }
 
-    /// The real vehicles' pictures are drawn a few in each frame: until it is its turn a part is a plain one, as long as the real one, and in the end all are real.
-    @Test func theirPicturesComeOneByOne() async throws {
+    /// On a tilted map the world is not there for (it is loading, was given up in the background, or cannot be had) a train is its model on all sides or a plain shape on all sides, in every frame while its pictures come: never a real roof
+    /// on plain walls, nor some of its coaches real.
+    @Test(arguments: ["sbb-512-6", "rabe511-6", "rabe511re-4", "rabe514-4", "dpz", "dpz-lion", "sbb-ic2000-8"])
+    func withoutTheWorldATrainIsAllOneThing(name: String) async throws {
+        let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make(name))
+        await start(["a": Self.at(0, 0)], mode: .rail, zoom: 18, pitch: 55)
+        source.vehicles[0].make = make
+        layer.themeChanged(host.theme)
+        var mixed = 0
+        let isReal = await until {
+            let m = layer.debugModel("a")
+            if Set(m.flatMap { [$0.roof, $0.side] }).count > 1 { mixed += 1 }
+            return !m.isEmpty && m.allSatisfy { $0.roof && $0.side }
+        }
+        #expect(isReal && mixed == 0, "\(mixed) times half a train")
+    }
+
+    /// The real vehicles' pictures are drawn a few in each frame, and all parts go over to them at once.
+    @Test func theirPicturesComeTogether() async throws {
         let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make("sbb-ic2000-8")),
             c = Self.at(
                 0,
@@ -354,9 +371,13 @@ struct VehicleLayerTests {
         await start(["a": c], mode: .rail, zoom: 17.3)
         source.vehicles[0].make = make
         layer.themeChanged(host.theme)
+        var mixed = 0
         #expect(await until {
-            layer.debugArt("a").count == make.parts.count && layer.debugArt("a").allSatisfy { $0.top != nil }
+            let art = layer.debugArt("a")
+            if Set(art.map { $0.top != nil }).count > 1 { mixed += 1 }
+            return art.count == make.parts.count && art.allSatisfy { $0.top != nil }
         })
+        #expect(mixed == 0)
         #expect(zip(layer.debugArt("a"), make.looks)
             .allSatisfy { $0.top == $1.car && $0.isTurned == $1.isTurned } && !layer.isComing)
         // one that stands asks for them no more, so they may go: what is drawn of them stays, also when it is laid anew
@@ -403,6 +424,19 @@ struct VehicleLayerTests {
         source.isStale = true
         layer.themeChanged(host.theme)
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
+    }
+
+    /// At Zürich HB one in the tunnel lay pale over the one in the hall above it, which looked like the same train twice: it is under it, also where it is the nearer one.
+    @Test(arguments: [0, 50]) func aTrainInATunnelLiesUnderTheOthers(pitch: Double) async throws {
+        await start(["above": Self.hb, "deep": Self.at(0, -9)], mode: .rail, zoom: 17, pitch: pitch)
+        func lies(_ first: String, over second: String) -> Bool {
+            guard let a = layer.debugDepth(first), let b = layer.debugDepth(second) else { return false }
+            return a > b
+        }
+        if pitch > 0 { #expect(await until { lies("deep", over: "above") }, "the nearer one, while both are up") }
+        source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, -9), Self.at(1000, -9)]])
+        layer.themeChanged(host.theme)
+        #expect(await until { lies("above", over: "deep") })
     }
 
     /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.
@@ -1166,9 +1200,9 @@ struct VehicleLayerTests {
 
     /// The frames of the parts that are drawn, as large as they come out.
     private func parts(_ content: CALayer) -> [CGRect] {
-        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies)
+        // (a car's picture lies in the roofs, the last of what the vehicle's body has, in the sheet's bodies: those beside an open level, or those on it)
         var level = [content]
-        for _ in 0 ..< 2 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
+        for _ in 0 ..< 3 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
         level = level.compactMap(\.sublayers?.last).flatMap { $0.sublayers ?? [] }
         return level.filter { !$0.isHidden && $0.contents != nil }.map { content.convert($0.bounds, from: $0) }
     }
