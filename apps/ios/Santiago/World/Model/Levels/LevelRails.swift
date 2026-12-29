@@ -149,18 +149,22 @@ nonisolated struct LevelSight {
     /// How much there is to be seen of what stands there and is on no part of this level, 0…1: all of it as far as the rim, none within, and none of what stands between the eye and the level. The
     /// shaders ask the same for each pixel (`outOf` in `WorldShaders.common`), so a train ends in one soft edge, wherever its coaches begin and end.
     func out(_ p: SIMD2<Double>, sea: Double) -> Float {
+        out(p, sea: sea, from: eye.map { scene.frame.metres($0.place) })
+    }
+    /// - Parameter e: where the eye is on the station's plan
+    private func out(_ p: SIMD2<Double>, sea: Double, from e: SIMD2<Double>?) -> Float {
         let f = scene.mesh.floors[floor], top = scene.sea + f.top, own = Self.rim(f.field.at(p))
-        guard let eye, sea > top, eye.height > sea + 0.1, eye.height > top + 0.5 else { return own }
-        let e = scene.frame.metres(eye.place)
+        guard let eye, let e, sea > top, eye.height > sea + 0.1, eye.height > top + 0.5 else { return own }
         return min(own, Self.rim(f.field.at(e + (p - e) * ((eye.height - top) / (eye.height - sea)))))
     }
     private static let steps = 5
     /// The same of a whole vehicle: the share of its length.
     func out(_ parts: [Traffic.Coach], round zero: LocalFrame) -> Float {
+        let e = eye.map { scene.frame.metres($0.place) }
         var sum: Float = 0
         for c in parts { for k in 0 ..< Self.steps {
             let v = c.rear + (c.front - c.rear) * ((Float(k) + 0.5) / Float(Self.steps))
-            sum += 1 - c.cut * (1 - out(place(v, zero), sea: Double(v.z)))
+            sum += 1 - c.cut * (1 - out(place(v, zero), sea: Double(v.z), from: e))
         } }
         return parts.isEmpty ? 1 : sum / Float(parts.count * Self.steps)
     }
@@ -173,7 +177,7 @@ nonisolated struct LevelSight {
         }
     }
     private func place(_ v: SIMD3<Float>, _ zero: LocalFrame) -> SIMD2<Double> {
-        scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y))))
+        zero.metres(SIMD2(Double(v.x), Double(v.y)), in: scene.frame)
     }
 
     /// Which level a vehicle is on, with all of it: that of the track most of its parts are on. One that is under the ground and only comes, or has nearly left, is on that of the track it goes to.

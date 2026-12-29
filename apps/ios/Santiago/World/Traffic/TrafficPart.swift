@@ -167,8 +167,12 @@ final class TrafficPart: WorldPart {
         }
         for v in t.vehicles {
             // (one file that is missing: a plain shape in its line's colour, all of it)
-            let isOwn = hasModels && v.allSatisfy { t.coaches[$0].model.map(models.has) ?? true },
-                share = !isOwn ? 0 : v.reduce(1) { min($0, t.coaches[$1].model.map(models.share) ?? 1) }
+            var isOwn = hasModels, share: Float = hasModels ? 1 : 0
+            if isOwn { for j in v {
+                guard let car = room.values[Int(spot[j])].model else { continue }
+                guard models.has(car) else { (isOwn, share) = (false, 0); break }
+                share = min(share, models.share(car))
+            } }
             for j in v {
                 let i = Int(spot[j])
                 if !isOwn { room.values[i].flags &= 0xffff }
