@@ -258,7 +258,7 @@ class FollowSheetTest {
         val itWords = TranslationAssets.immediateOfflineDictionary("it")
         val lateIt = computeHurryCue(lateState, nowMs, "it") { TranslateRules.resolveTranslation(it, itWords) ?: it }!!
         assertEquals(HurryLevel.LATE, lateIt.level)
-        assertEquals("Fretta: mancano circa 2 min", lateIt.text)
+        assertEquals("Sbrigati: mancano circa 2 min", lateIt.text)
 
         // Under 30 m remaining at the platform: hurry cue steps aside
         assertNull(computeHurryCue(base.copy(walk = walkGuidance.copy(leftM = 20)), nowMs, "en") { it })
