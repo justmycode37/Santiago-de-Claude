@@ -391,6 +391,7 @@ final class LiveSessionTests: XCTestCase {
 
     /// "Walk downhill" at the start of a walk comes as soon as the land there is known, and is looked up once.
     func testTheFirstStepsDownhill() async throws {
+        try RulesDoor.open()
         let world = MapHostTests.World("world")
         app.map.hostView().world = world
         list("a", in: 10, walk: 600)

@@ -543,7 +543,11 @@ final class TrackingStore {
         keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
         var g = f.guidance(now: now, edges: edges)
-        if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(of: w.way, "\(journeyID)|\(w.step)", app.map.world) }
+        if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(
+            of: w.way,
+            "\(journeyID)|\(w.step)|\(f.version)",
+            app.map.world
+        ) }
         let at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
         set(\.wantsReplan, g?.replan == true)
