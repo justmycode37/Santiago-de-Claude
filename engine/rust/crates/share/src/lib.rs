@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 mod digits;
 mod old;
 mod rides;
+pub mod snapshot;
 pub use rides::{line_check, same_line, Ride};
 
 use digits::{Digits, Fields};
@@ -199,6 +200,9 @@ pub fn write(trip: &Trip) -> Option<String> {
 
 /// What a link says, "#" and all before it left out. `now`: in seconds since 1970. None: it is none, or not whole any more.
 pub fn read(link: &str, now: u32) -> Option<Trip> {
+    if link.starts_with("j1.") {
+        return Some(snapshot::open(link)?.trip);
+    }
     if let Some(old) = link.strip_prefix("r=") {
         return old::read(old);
     }

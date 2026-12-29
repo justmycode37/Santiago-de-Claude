@@ -88,6 +88,9 @@ impl Core for Handle {
     fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.run(|e| e.ask(method, request))
     }
+    fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
+        self.run(|e| e.ask_roughly(request))
+    }
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
         self.run(|e| e.add(name, data))
     }

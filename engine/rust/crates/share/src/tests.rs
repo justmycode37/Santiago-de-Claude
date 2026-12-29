@@ -130,3 +130,47 @@ fn an_older_link_still_says_from_where_to_where_and_when() {
     let its_own = read(&link.replace("Olten", "Olten%7EOst"), NOW).unwrap(); // (one of a title)
     assert_eq!(its_own.via[0].end.title.as_deref(), Some("Olten~Ost"));
 }
+
+#[test]
+fn the_snapshot_reads_without_the_timetable_or_todays_date() {
+    const LINK: &str = "j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO";
+    let mut snap = snapshot::open(LINK).unwrap();
+    let schedule = &mut snap.schedule;
+    assert_eq!((&*schedule.from, &*schedule.to), ("Zürich HB", "Olten"));
+    assert_eq!((schedule.rides[0].dep, schedule.rides[0].arr), (DEP, DEP + 1800));
+    assert_eq!(schedule.rides[0].from.pos, Some([4737820, 854000]));
+    assert_eq!(schedule.rides[0].to.platform, "7");
+    assert_eq!(schedule.rides[0].towards, "Bern");
+    let t = read(LINK, DEP + 10 * 365 * 86400).unwrap();
+    assert_eq!(t.rides, Some(ride(3000, DEP, 218, "IC8").to_string()));
+    assert_eq!(snapshot::pack(&t, schedule).as_deref(), Some(LINK));
+    for i in 0..LINK.len() {
+        assert!(snapshot::open(&LINK[..i]).is_none());
+        let mut bad = LINK.to_string();
+        bad.replace_range(i..=i, if LINK.as_bytes()[i] == b'x' { "y" } else { "x" });
+        assert!(snapshot::open(&bad).is_none());
+    }
+    for bad in ["j1.", "j1.☃.x", "j1...000", &"x".repeat(1801)] {
+        assert!(snapshot::open(bad).is_none());
+    }
+    schedule.rides[0].line = "IC1".into();
+    assert!(snapshot::pack(&t, schedule).is_none());
+}
+
+#[test]
+fn a_snapshot_keeps_seconds_and_literal_names() {
+    let t = trip(station(3000), station(218), &[ride(3000, DEP + 23, 218, "IC8")]);
+    let mut schedule = snapshot::open("j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO").unwrap().schedule;
+    schedule.rides[0].dep += 23;
+    schedule.rides[0].from.name = "Étoile près du marché".into();
+    schedule.rides[0].from.platform = "A-12".into();
+    schedule.rides[0].to.pos = Some([4737000, 850000]);
+    schedule.rides[0].arr += 1234;
+    let link = snapshot::pack(&t, &schedule).unwrap();
+    assert_eq!(snapshot::open(&link).unwrap().schedule, schedule);
+    schedule.rides.clear();
+    assert!(
+        snapshot::pack(&trip(station(3000), station(218), &[]), &schedule).is_none(),
+        "on foot there is no timetable"
+    );
+}
