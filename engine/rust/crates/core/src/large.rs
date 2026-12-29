@@ -32,6 +32,14 @@ fn map(at: *mut u8, len: usize) -> *mut u8 {
         p.cast()
     }
 }
+// (the crate `libc` does not have it for Android)
+#[cfg(any(target_os = "linux", target_os = "android"))]
+extern "C" {
+    fn mremap(p: *mut libc::c_void, had: usize, wants: usize, how: libc::c_int, ...) -> *mut libc::c_void;
+}
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const MAY_MOVE: libc::c_int = 1;
+
 /// # Safety
 /// `len` bytes from `p` on came from `map`, and nobody uses them any more.
 unsafe fn unmap(p: *mut u8, len: usize) {
@@ -240,7 +248,7 @@ unsafe impl GlobalAlloc for Straight {
                 #[cfg(any(target_os = "linux", target_os = "android"))]
                 {
                     // SAFETY: the whole mapping, which only the caller has.
-                    let q = unsafe { libc::mremap(p.cast(), had, wants, libc::MREMAP_MAYMOVE) };
+                    let q = unsafe { mremap(p.cast(), had, wants, MAY_MOVE) };
                     return if q == libc::MAP_FAILED { null_mut() } else { q.cast() };
                 }
                 #[cfg(not(any(target_os = "linux", target_os = "android")))]
