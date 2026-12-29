@@ -1322,7 +1322,11 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
         ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
         ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])],
         ['geo.ts', stub(['lengthKm']), SRC_URL],
-        ['shared-journey.ts', stub(['chainVias', 'linkPage', 'linkTrip', 'namedForAll', 'senders'], { viasOf }), SRC_URL],
+        [
+          'shared-journey.ts',
+          stub(['chainVias', 'linkPage', 'linkTrip', 'namedForAll', 'senders'], { viasOf }),
+          SRC_URL,
+        ],
         ['engine.ts', stub(['KANTE']), SRC_URL],
         ['pricing-history.ts', stub(['PRICING_HISTORY']), SRC_URL],
         ['extensions/slots.ts', stub(['SLOTS']), SRC_URL],
