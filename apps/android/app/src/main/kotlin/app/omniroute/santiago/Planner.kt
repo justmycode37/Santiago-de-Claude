@@ -24,6 +24,7 @@ import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.publicOriginRef
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.*
@@ -218,6 +219,9 @@ internal val Panel?.overMap
     get() = this == Panel.Time || this is Panel.Station || this is Panel.Addon && id == "ar"
 internal val Place.isStation: Boolean
     get() = kind == PlaceKind.PLACE_KIND_STATION || id.startsWith("st:")
+
+/** A live start records where you were, not a place you chose. */
+internal fun Place.isLiveStart(): Boolean = name == "Your location" && id.isBlank()
 
 internal fun Quay.asPlace(): Place =
     Place.newBuilder()
@@ -414,8 +418,10 @@ constructor(
 
     private var frameNextSearch = false
 
+    data class GuidanceQuery(val from: Place?, val to: Place, val vias: List<Via>, val publicTrip: Boolean)
+
     /** A tap on a clock in the progress pill only seeds the editor. Cancel keeps the original plan. */
-    data class TappedTime(val seconds: Int, val arrive: Boolean)
+    data class TappedTime(val seconds: Int, val arrive: Boolean, val guidance: GuidanceQuery? = null)
 
     var tappedTime: TappedTime? = null
         private set
@@ -571,6 +577,8 @@ constructor(
         // Stop at the first temporary screen. Back must return to the actual
         // preceding connection, never to an unrelated add-on or camera.
         for (i in 0 until minOf(stack.size, 24)) {
+            // The private draft is transient. A restored editor would submit the underlying query.
+            if (stack[i] == Panel.Time && tappedTime?.guidance != null) break
             saved.addPages(stack[i].savePage(stack.fractionAt(i)) ?: break)
         }
         val result = plan
@@ -1052,6 +1060,7 @@ constructor(
         clearResult()
         trip = null
         stack.clear()
+        tappedTime = null
         pins = emptyList()
         trails = emptyList()
         hikePins = null
@@ -1750,12 +1759,61 @@ constructor(
         route(custom = request.options.takeIf { request.hasOptions() })
     }
 
-    fun editJourneyTime(seconds: Int, arrive: Boolean) {
+    fun guidanceQuery(follow: FollowState): GuidanceQuery? {
+        val journey = follow.journey
+        val preview = joinPreview?.takeIf { it.guiding(follow) }
+        val first = journey.legsList.firstOrNull() ?: return null
+        val last = journey.legsList.last()
+        // A restored follow session has endpoint names even when the temporary join preview is gone.
+        val sameRoute =
+            joinPreview == null &&
+                !first.ride.onboard &&
+                active?.sameGuidedRoute(journey) == true &&
+                (follow.from.isBlank() || follow.from == plannedFrom?.name) &&
+                (follow.to.isBlank() || follow.to == plannedTo?.name)
+        val from =
+            preview?.from
+                ?: plannedFrom?.takeIf { sameRoute }
+                ?: when {
+                    first.hasRide() -> first.ride.from.quay.asPlace()
+                    first.walk.from.hasPos() -> coordinatePlace(first.walk.from.pos, follow.from)
+                    else -> null
+                }
+        val to =
+            preview?.to
+                ?: plannedTo?.takeIf { sameRoute }
+                ?: when {
+                    last.hasRide() -> last.ride.to.quay.asPlace()
+                    last.walk.to.hasPos() -> coordinatePlace(last.walk.to.pos, follow.to)
+                    else -> return null
+                }
+        // Only an existing public plan can authorize the same query. A join or a detected vehicle stays local.
+        val publicTrip =
+            sameRoute &&
+                publicRequest &&
+                from == origin &&
+                to == destination &&
+                journey.viaList == viasTo(to) &&
+                plan?.lists(journey) == true
+        return GuidanceQuery(from?.takeUnless { it.isLiveStart() }, to, journey.viaList, publicTrip)
+    }
+
+    fun editJourneyTime(seconds: Int, arrive: Boolean, follow: FollowState? = null) {
+        val guidance = follow?.let { guidanceQuery(it) ?: return tell("Connections could not be loaded") }
         push(Panel.Time)
-        tappedTime = TappedTime(seconds, arrive)
+        tappedTime = TappedTime(seconds, arrive, guidance)
     }
 
     fun updateTime(seconds: Int?, arrive: Boolean) {
+        if (panel == Panel.Time)
+            tappedTime?.guidance?.let { query ->
+                origin = query.from
+                destination = query.to
+                onboard = null
+                onLine = ""
+                sharedVias = query.to to query.vias
+                tripEnds = TripEnds(origin, destination, query.publicTrip)
+            }
         time = seconds
         arriveBy = arrive && seconds != null
         if (seconds != null) settings.rememberTimeMode(arrive)
@@ -2029,7 +2087,9 @@ constructor(
     }
 
     fun focusLeg(index: Int, step: Int? = null) {
-        val leg = (joinPreview?.shown(Follow.state.value) ?: active)?.legsList?.getOrNull(index) ?: return
+        val follow = Follow.state.value
+        val journey = if (panel == Panel.FollowRide) follow?.journey else joinPreview?.shown(follow) ?: active
+        val leg = journey?.legsList?.getOrNull(index) ?: return
         highlightedLeg = index
         val point =
             if (leg.hasRide()) leg.ride.from.quay.pos

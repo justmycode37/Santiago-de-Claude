@@ -3,6 +3,10 @@ package app.omniroute.santiago.journeys
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.LiveTrip
+import app.omniroute.santiago.tracking.applyTrips
+import app.omniroute.santiago.tracking.tripKey
 import app.omniroute.santiago.transfers.encodePath
 import com.google.protobuf.MessageLite
 import java.io.IOException
@@ -115,7 +119,24 @@ class JoinPlanningTest {
         assertEquals(encodePath(path), ride.path)
         assertEquals(listOf(0, 2, 3), ride.pathAtList)
         assertEquals(listOf(1), ride.straightHopsList)
-        assertEquals(JoinMeeting("Bern", T + 900, T + 3900, 3000, 0), result.meeting)
+        val key = tripKey("IC", "20270115")
+        val call = JoinCall(key, 1)
+        assertEquals(JoinMeeting("Bern", T + 900, T + 3900, 3000, 0, call), result.meeting)
+
+        val preview = JoinPreview(friend, result, start, to).apply { startedAtMs = 42 }
+        fun following(meet: StopCall): FollowState {
+            val delayed = train(before, meet).toBuilder().setCalls(2, end.toBuilder().setArr(T + 4020)).build()
+            val live = applyTrips(result.journey, mapOf(key to LiveTrip(delayed, 100)))
+            return FollowState(live, 0, null, null, liveAtMs = 100, startedAtMs = 42)
+        }
+        val live = following(board.toBuilder().setDep(T + 1200).build())
+        val label = requireNotNull(preview.label(live))
+        assertTrue(label.checked)
+        assertEquals(JoinMeeting("Bern", T + 1200, T + 4020, 2820, 0, call), label.meeting)
+        assertFalse(requireNotNull(preview.label(live.copy(liveStale = true))).checked)
+        assertNull(preview.label(following(board.toBuilder().setSkipped(true).build())))
+        assertNull(call.meeting(trip("other", ride("IC", 900, 3900) { setServiceDate("20270116") })))
+        assertEquals(result, preview.label(live.copy(startedAtMs = 43)))
     }
 
     @Test

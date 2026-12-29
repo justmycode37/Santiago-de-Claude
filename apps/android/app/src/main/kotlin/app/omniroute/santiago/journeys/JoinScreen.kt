@@ -53,6 +53,19 @@ internal class JoinPreview(val friend: Journey, val option: JoinOption, val from
     fun guiding(follow: FollowState?) = follow != null && startedAtMs == follow.startedAtMs
 
     fun shown(follow: FollowState?) = follow?.takeIf { guiding(it) }?.journey ?: journey
+
+    fun label(follow: FollowState?): JoinOption? {
+        if (follow == null || !guiding(follow)) return option
+        val live = follow.journey
+        val meeting =
+            option.meeting?.let {
+                // The solo comparison was calculated for the original departure only.
+                val extra = if (live.dep == journey.dep) it.extraS else 0
+                it.call.meeting(live, extra) ?: return null
+            }
+        val checked = follow.liveAtMs != null && !follow.liveStale && !follow.offline
+        return option.copy(journey = live, meeting = meeting, checked = checked).takeIf { it.runs }
+    }
 }
 
 /** Matching ride calls alone would also pick a friend's journey with a different walk to the same train. */

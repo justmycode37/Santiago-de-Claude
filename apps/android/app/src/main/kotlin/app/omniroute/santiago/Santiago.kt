@@ -1531,12 +1531,12 @@ private fun MapWorkspace(
             else if (guidance != null)
                 JourneyProgressPill(
                     guidance,
-                    onEdit = { model.push(Panel.Details) },
+                    onEdit = { openGuidanceDetails(model, guidance) },
                     onTimeClick = { arrive ->
                         val seconds =
                             if (arrive) guidance.arrivalMs?.let { (it / 1000).toInt() } ?: guidance.journey.shownArr
                             else guidance.journey.dep
-                        model.editJourneyTime(seconds, arrive)
+                        model.editJourneyTime(seconds, arrive, guidance)
                     },
                     onLegClick = { model.focusLeg(it) },
                     modifier = bar,

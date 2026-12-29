@@ -9,6 +9,7 @@ import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
+import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
 import java.io.IOException
@@ -108,7 +109,7 @@ internal class JoinPlanner(
         return null
     }
 
-    private data class Found(val journey: Journey, val boarding: Int, val meet: StopCall)
+    private data class Found(val journey: Journey, val meet: JoinCall)
 
     private suspend fun ways(friend: Journey, query: PlanRequest): List<Found> {
         val indices = friend.legsList.indices.filter { friend.getLegs(it).hasRide() }
@@ -160,7 +161,7 @@ internal class JoinPlanner(
                     )
                 if (rule("keep", keep) != true) return@inParallel null
                 val journey = joinedJourney(friend, indices[r], trip, index, feeder) ?: return@inParallel null
-                Found(journey, feeder.legsCount, meet)
+                Found(journey, JoinCall(rides[r].key, meet.seq))
             }
             .filterNotNull()
     }
@@ -178,17 +179,12 @@ internal class JoinPlanner(
                     answer?.tripsList.orEmpty().associate {
                         tripKey(it.tripId, it.serviceDate) to LiveTrip(it, EngineClock.nowMs())
                     }
-                ways.mapIndexed { j, way ->
+                ways.mapIndexedNotNull { j, way ->
                     val said = answer?.saidList?.getOrNull(j)?.takeIf { it.leave != 0 }
                     val journey =
                         if (said == null) way.journey
                         else applyTrips(way.journey, trips).saying(said).retimeWalks(options, trips.keys)
-                    val ride = journey.getLegs(way.boarding).ride
-                    val meet =
-                        if (ride.from.seq == way.meet.seq) ride.from
-                        else ride.intermediateList.find { it.seq == way.meet.seq } ?: way.meet
-                    val meeting =
-                        JoinMeeting(meet.quay.stationName, meet.departure ?: meet.arr, journey.lastRideTime(), 0, 0)
+                    val meeting = way.meet.meeting(journey) ?: return@mapIndexedNotNull null
                     JoinOption(journey, meeting, checked = said != null)
                 }
             }

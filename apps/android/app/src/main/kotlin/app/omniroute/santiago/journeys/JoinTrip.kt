@@ -1,6 +1,7 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.tracking.OnboardJourney
+import app.omniroute.santiago.tracking.key
 import kante.v1.Journey
 import kante.v1.JourneySaid
 import kante.v1.Leg
@@ -10,7 +11,31 @@ import kante.v1.Trip
 import kante.v1.Walk
 import kante.v1.WalkKind
 
-internal data class JoinMeeting(val stop: String, val at: Int, val until: Int, val togetherS: Int, val extraS: Int)
+/** You can board earlier than your friend, so the meeting can be an intermediate call. */
+internal data class JoinCall(val tripKey: String, val seq: Int) {
+    fun meeting(journey: Journey, extraS: Int = 0): JoinMeeting? {
+        for (leg in journey.legsList) {
+            if (!leg.hasRide() || leg.ride.key != tripKey) continue
+            val ride = leg.ride
+            val call = if (ride.from.seq == seq) ride.from else ride.intermediateList.find { it.seq == seq } ?: continue
+            if (call.skipped) return null
+            val at = call.departure ?: call.arrival ?: return null
+            val until = journey.lastRideTime()
+            if (until <= at) return null
+            return JoinMeeting(call.quay.stationName, at, until, until - at, extraS, this)
+        }
+        return null
+    }
+}
+
+internal data class JoinMeeting(
+    val stop: String,
+    val at: Int,
+    val until: Int,
+    val togetherS: Int,
+    val extraS: Int,
+    val call: JoinCall,
+)
 
 internal data class JoinOption(
     val journey: Journey,

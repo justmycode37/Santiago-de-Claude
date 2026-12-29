@@ -16,6 +16,7 @@ import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.ui.DetailScreen
 import app.omniroute.santiago.ui.SantiagoTheme
 import kante.v1.WalkPoint
@@ -58,7 +59,7 @@ class JoinActionTest {
             model.active = friend
             model.stack.add(Panel.Results)
             model.stack.add(Panel.Details)
-            val meeting = JoinMeeting("Bern", friend.dep, friend.arr, 2700, 0)
+            val meeting = requireNotNull(JoinCall(friend.getLegs(0).ride.key, 1).meeting(mine))
             model.showJoinPreview(JoinPreview(friend, JoinOption(mine, meeting, checked = true), from, to))
             assertTrue(model.camera?.fit == true)
             host.get().setContent {

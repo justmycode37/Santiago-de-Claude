@@ -13,6 +13,7 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.system.Fix
+import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.openJourneyOptions
 import app.omniroute.santiago.ui.openJourneyTime
 import app.omniroute.santiago.ui.replanJourneyPreservingConstraints
@@ -465,6 +466,93 @@ class JourneyRecoveryTest {
     }
 
     // ---- 5. More -> Date and time, Travel options, and shareRecord stay bound to the displayed journey
+
+    @Test
+    fun guidanceTimeDraftUsesJoinedEndpointsOnlyOnSubmitAndKeepsStationPairsPrivate() {
+        val model = planner()
+        val friend = trip("friend", ride("IC", 900, 3900))
+        val mine = trip("own", ride("S3", 300, 700), friend.getLegs(0))
+        model.origin = basel
+        model.destination = geneva
+        model.onboard = onboardRef
+        model.time = T + 60
+        model.active = friend
+        model.stack.add(Panel.FollowRide)
+        model.showJoinPreview(
+            JoinPreview(friend, JoinOption(mine, checked = true), bern, zurich).apply {
+                startedAtMs = 42
+            },
+        )
+        val follow = FollowState(mine, 0, null, null, startedAtMs = 42)
+        val pages = model.snapshot().pagesList
+        model.editJourneyTime(mine.arr, true, follow)
+        assertEquals(bern, model.tappedTime?.guidance?.from)
+        assertEquals(zurich, model.tappedTime?.guidance?.to)
+        assertEquals(pages, model.snapshot().pagesList)
+        assertTrue(model.back())
+        assertNull(model.tappedTime)
+        assertEquals(basel, model.origin)
+        assertEquals(geneva, model.destination)
+        assertEquals(onboardRef, model.onboard)
+        assertEquals(T + 60, model.time)
+
+        model.editJourneyTime(mine.arr, true, follow)
+        model.updateTime(T + 4200, true)
+        val request = requireNotNull(model.request)
+        assertEquals(bern.pos, request.from.pos)
+        assertEquals(zurich.id, request.to.id)
+        assertEquals(T + 4200, request.time)
+        assertTrue(request.arriveBy)
+        assertFalse(request.hasOnboard())
+        assertFalse(model.snapshot().publicRequest)
+    }
+
+    @Test
+    fun guidanceWithTheSameRidesUsesTheCurrentFixOnlyForTheJoinedStart() {
+        val model = planner()
+        model.origin = bern
+        model.destination = zurich
+        model.route()
+        awaitPlan(model, 0)
+        val publicRide = requireNotNull(model.active)
+        val follow = FollowState(publicRide, 0, null, null, startedAtMs = 42)
+        assertTrue(requireNotNull(model.guidanceQuery(follow)).publicTrip)
+        val oldSpot = coordinatePlace(basel.pos, "Your location")
+        model.showJoinPreview(
+            JoinPreview(publicRide, JoinOption(publicRide, checked = true), oldSpot, zurich).apply { startedAtMs = 42 },
+        )
+        model.fix = fixAt(46.0, 8.95)
+        model.editJourneyTime(publicRide.dep, false, follow)
+        assertNull(requireNotNull(model.tappedTime?.guidance).from)
+        model.updateTime(null, false)
+        assertEquals(model.fix?.point, requireNotNull(model.request).from.pos)
+        assertFalse(model.snapshot().publicRequest)
+    }
+
+    @Test
+    fun guidanceAfterAcceptingAnotherRideUsesTheNewBoardingAndAlightingStops() {
+        val model = planner()
+        model.origin = basel
+        model.destination = geneva
+        model.plannedFrom = basel
+        model.plannedTo = geneva
+        model.active = trip("friend", ride("IC", 900, 3900))
+        model.stack.add(Panel.FollowRide)
+        val other =
+            ride("RE", 1200, 4200) {
+                setOnboard(true)
+                setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setStationId(bern.id).setPos(bern.pos)))
+                setTo(to.toBuilder().setQuay(to.quay.toBuilder().setStationId(zurich.id).setPos(zurich.pos)))
+            }
+        val replacement = trip("replacement", other)
+        model.editJourneyTime(replacement.dep, false, FollowState(replacement, 0, null, null))
+        model.updateTime(null, false)
+        val request = requireNotNull(model.request)
+        assertEquals(bern.pos, request.from.pos)
+        assertEquals(zurich.id, request.to.id)
+        assertFalse(request.hasTime())
+        assertFalse(model.snapshot().publicRequest)
+    }
 
     @Test
     fun moreTimeOnDetachedDetailsReroutesDisplayedJourneyNotClosedSearch() {

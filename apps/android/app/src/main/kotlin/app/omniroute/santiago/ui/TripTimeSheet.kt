@@ -138,7 +138,7 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
         initialDraft = initialDraft,
         nowMs = nowMs,
         coverage = coverage,
-        hasDestination = model.destination != null,
+        hasDestination = model.tappedTime?.guidance != null || model.destination != null,
         onClose = { if (model.panel == Panel.Time) model.back() },
         onLeaveNow = {
             if (model.panel == Panel.Time) {
@@ -157,9 +157,13 @@ internal fun TripTimeSheet(model: Planner, modifier: Modifier = Modifier) {
 /** Preview the exact result here. updateTime would start a second, potentially remote plan. */
 @Composable
 private fun LastConnectionAction(model: Planner, day: LocalDate, enabled: Boolean) {
-    val to = model.destination ?: return
-    if (model.panel != Panel.Time || model.onboard != null || (model.request?.viaCount ?: 0) > 0) return
-    val origin = model.origin
+    if (model.panel != Panel.Time) return
+    val guidance = model.tappedTime?.guidance
+    if (guidance != null) {
+        if (guidance.vias.isNotEmpty()) return
+    } else if (model.onboard != null || (model.request?.viaCount ?: 0) > 0) return
+    val to = guidance?.to ?: model.destination ?: return
+    val origin = if (guidance != null) guidance.from else model.origin
     if (origin == null && model.fix?.current != true) return
     val prefs = model.settings.prefs
     val focus = LocalFocusManager.current

@@ -22,7 +22,6 @@ import app.omniroute.santiago.board.BoardSheet
 import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
@@ -748,7 +747,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         transferMarginS = shownTransferMarginS,
         fare = {
             if (preview != null) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { JoinMeetingLabel(preview.option) }
+                preview.label(follow)?.let { row ->
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { JoinMeetingLabel(row) }
+                }
             } else
                 app.omniroute.santiago.fares.JourneyFare(
                     journey,
@@ -788,7 +789,10 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     { model.push(Panel.Addon("fares")) }
                 } else null,
             onOptions = { openJourneyOptions(model, journey, from, to, isSportDetail) },
-            onTime = { openJourneyTime(model, journey, from, to, isSportDetail) },
+            onTime = {
+                if (following && follow != null) model.editJourneyTime(follow.journey.dep, false, follow)
+                else openJourneyTime(model, journey, from, to, isSportDetail)
+            },
         )
     }
 }
@@ -803,9 +807,6 @@ private fun activeConstraintsSummary(prefs: app.omniroute.santiago.storage.Prefe
 
 /** The ride you sit on when a plan was made from on board (`RideLeg.onboard`), always its first leg. */
 private fun Journey.onboardRide(): RideLeg? = legsList.firstOrNull()?.takeIf { it.hasRide() && it.ride.onboard }?.ride
-
-/** The start `Planner.route()` makes from a live fix. It records where you were, not a place you chose. */
-private fun kante.v1.Place.isLiveStart(): Boolean = name == "Your location" && id.isBlank()
 
 /**
  * Ensures [model]'s query state describes the displayed [journey] rather than an unrelated closed search. When
@@ -1019,6 +1020,23 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
     )
 }
 
+internal fun openGuidanceDetails(model: Planner, follow: FollowState) {
+    if (model.joinPreview?.guiding(follow) == true) {
+        model.gesture()
+        if (model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Details) model.back()
+        else model.push(Panel.Details)
+        model.move(fit = true)
+        return
+    }
+    if (model.active?.sameGuidedRoute(follow.journey) != true) {
+        val query = model.guidanceQuery(follow)
+        model.plannedFrom = query?.from
+        model.plannedTo = query?.to
+    }
+    prepareJourneyQueryContext(model, follow.journey, model.plannedFrom, model.plannedTo, clearIfNoDestination = true)
+    model.details(follow.journey)
+}
+
 @Composable
 internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier = Modifier, hillMap: HillMap? = null) {
     val context = LocalContext.current
@@ -1040,34 +1058,7 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
             model.move(follow.position, 17.0, follow.bearing?.toDouble())
         },
         onReroute = { model.resumeDirections(follow) },
-        onDetails = details@{
-                if (model.joinPreview?.guiding(follow) == true) {
-                    model.gesture()
-                    if (model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Details) model.back()
-                    else model.push(Panel.Details)
-                    model.move(fit = true)
-                    return@details
-                }
-                if (model.active?.sameGuidedRoute(follow.journey) != true) {
-                    val j = follow.journey
-                    val a = j.legsList.firstOrNull()
-                    val b = j.legsList.lastOrNull()
-                    model.plannedFrom =
-                        if (a?.hasWalk() == true) coordinatePlace(a.walk.from.pos, follow.from)
-                        else a?.ride?.from?.quay?.asPlace()
-                    model.plannedTo =
-                        if (b?.hasWalk() == true) coordinatePlace(b.walk.to.pos, follow.to)
-                        else b?.ride?.to?.quay?.asPlace()
-                }
-                prepareJourneyQueryContext(
-                    model,
-                    follow.journey,
-                    model.plannedFrom,
-                    model.plannedTo,
-                    clearIfNoDestination = true,
-                )
-                model.details(follow.journey)
-            },
+        onDetails = { openGuidanceDetails(model, follow) },
         onAr = {
             if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar")) else model.push(Panel.Addons)
         },
