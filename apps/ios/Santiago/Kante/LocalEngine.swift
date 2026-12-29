@@ -9,11 +9,15 @@ actor LocalEngine {
         case done(Data, isLive: Bool), refused(Int, String)
         /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
         case none
-        /// The timetable, or the ways without stairs, are still on their way.
+        /// The timetable is still on its way.
         case notYet
+        /// All that is missing are the ways for few stairs and none.
+        case noWays(Ways)
         /// Only the server can answer this.
         case servers
     }
+    /// The ways for few stairs and none: `held`, they are missing and are not being loaded.
+    enum Ways: Int, Sendable { case held, loading, there }
     /// `asleep`: nobody asked for a while; it has given its memory back, and opens with the next question.
     enum State: Int, Sendable { case closed, open, asleep }
     /// What it is made of; the tests bring their own.
@@ -276,8 +280,11 @@ actor LocalEngine {
                 let memory = parts.hasRoom(), storage = parts.hasStorage()
                 see { $0.room(memory: memory, storage: storage) }
                 session.room(memory: memory, storage: storage)
-            case .said(let id, let answer): give(id, answer)
+            case .said(let id, let answer):
+                if case .noWays(let ways) = answer { see { $0.waysAre(ways) } }
+                give(id, answer)
             case .state(let state): now(state)
+            case .ways(let ways): see { $0.waysAre(ways) }
             case .tidy(let release):
                 // (looked up now: a newer release may be on its way)
                 let folder = parts.folder,
@@ -313,7 +320,9 @@ actor LocalEngine {
             let file = await fetched(path, etag, pauseS, diskOnly)
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
+            // (only where it could be kept: else it would be loaded again and again)
             let isLate = EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
+                && place(path).map { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) } == true
             see { $0.got(path, file) }
             tell { $0.got(id, file, $1) }
             // (it had given up waiting for it: now it is kept here)
@@ -336,8 +345,10 @@ actor LocalEngine {
         if EngineWatch.isBase(path) {
             tells = { [weak self] part in Task { [weak self] in await self?.came(path, part) } }
         }
-        // (these the session reads from here alone: where they cannot be kept, they have not come)
+        // (these are only loaded to be kept, and are read from here)
         let isRead = EngineWatch.isWays(path) || path.contains("/shapes/")
+        // (as the timetable: only a line on which nothing comes ends them)
+        if isRead { tells = { _ in } }
         let load = coming[path] ?? Task<EngineFile, Never> { [r, tells] in
             defer { coming[path] = nil }
             return await Self.kept(at, or: r, parts, mustStay: isRead, came: tells)
@@ -365,7 +376,7 @@ actor LocalEngine {
         let file = await asked(r, parts, came: came)
         if file.code == 200, !keep(file.data, at: at), mustStay {
             parts.log("A file could not be kept")
-            return EngineFile(code: 0, data: Data())
+            return EngineFile(code: EngineFile.notKept, data: file.data)
         }
         return file
     }

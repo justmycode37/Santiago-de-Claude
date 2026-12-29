@@ -12,6 +12,8 @@ final class EngineStanding {
     private(set) var ways: EngineStand?
     /// How often a trip that failed for want of these ways is worth planning again: they have come, or are wanted now.
     private(set) var plansAgain = 0
+    /// Counts both: what had no answer may have one now.
+    var news: Int { opened + plansAgain }
     @ObservationIgnored private let local: LocalEngine?
 
     init(_ local: LocalEngine?) {

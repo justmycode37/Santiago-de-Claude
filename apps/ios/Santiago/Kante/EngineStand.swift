@@ -108,6 +108,14 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     mutating func loadsWays() {
         if ways != nil { ways = .waysComing }
     }
+    /// The session itself says how they stand. (Why they are not loaded, Low Data Mode or not, it does not know.)
+    mutating func waysAre(_ new: LocalEngine.Ways) {
+        switch new {
+        case .there: ways = nil
+        case .loading: if ways != .waysHeldBack { ways = .waysComing }
+        case .held: if ways != .waysHeldBack { ways = .waysFailed }
+        }
+    }
     mutating func got(_ path: String, _ file: EngineFile) {
         isBack = false
         if path == Self.release {
