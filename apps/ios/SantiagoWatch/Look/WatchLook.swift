@@ -179,6 +179,29 @@ struct MainButton: View {
     }
 }
 
+/// Has the iPhone open what is on the page: only for what it knows too. It says so there with a notification, now or once it is near.
+struct PhoneButton: View {
+    let link: OutsideLink
+    @Environment(WatchModel.self) private var model
+    @State private var isTold = false
+
+    var body: some View {
+        Button {
+            if !model.phone.ask(.open(link)) { model.phone.leave(.open(link)) }
+            WKInterfaceDevice.current().play(.success)
+            isTold = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isTold ? "checkmark" : "iphone").accessibilityHidden(true)
+                Text(verbatim: model.watchWords.onPhone).lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .font(.callout).frame(maxWidth: .infinity)
+        }
+        .tint(nil)
+        .disabled(isTold)
+    }
+}
+
 extension View {
     /// A row of ours in a list: without the grey ground of the system's, held apart by room.
     func plainRow(top: CGFloat = 5, bottom: CGFloat = 5) -> some View {

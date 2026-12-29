@@ -6,9 +6,11 @@ import Observation
     /// By where they go, so that a place that has moved has none.
     private(set) var kept: [WatchSpot: KeptWays] = [:]
     @ObservationIgnored private var asked: Set<WatchSpot> = []
-    /// Those of the last few places outlast the app, so that a page opened again has something to show at once.
+    /// The saved places: what was found for them outlasts the app, so that a page opened again has something to show at once. Of others, and of a place that is no
+    /// longer saved, nothing is kept.
+    @ObservationIgnored var saved: Set<WatchSpot> = [] { didSet { if saved != oldValue, !isMadeUp { write() } } }
     private let own: UserDefaults
-    private static let key = "ways.kept.v1", most = 4
+    private static let key = "ways.kept.v1"
     private struct Kept: Codable { var place: WatchSpot, ways: KeptWays }
 
     init(own: UserDefaults) {
@@ -52,9 +54,11 @@ import Observation
         guard !Task.isCancelled else { return }
         kept[place.spot] = (kept[place.spot] ?? KeptWays())
             .after(answer, from: how.from, now: Date.now.timeIntervalSince1970)
-        guard case .success = answer else { return }
-        let newest = kept.filter { $0.value.at != nil }.sorted { $0.value.at ?? 0 > $1.value.at ?? 0 }.prefix(Self.most)
-        own.set(try? JSONEncoder().encode(newest.map { Kept(place: $0.key, ways: $0.value) }), forKey: Self.key)
+        if case .success = answer { write() }
+    }
+    private func write() {
+        let all = kept.filter { saved.contains($0.key) && $0.value.at != nil }
+        own.set(all.isEmpty ? nil : try? JSONEncoder().encode(all.map { Kept(place: $0.key, ways: $0.value) }), forKey: Self.key)
     }
 
     #if DEBUG

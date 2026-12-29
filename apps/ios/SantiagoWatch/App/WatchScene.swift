@@ -132,7 +132,8 @@
                     "work": WatchSpot(latitude: 47.3780, longitude: 8.5400),
                 ],
                 journeys: [.sample(now: now)],
-                stops: [OutsideStop(uic: "8507000", name: "Bern"), OutsideStop(uic: "8503000", name: "Zürich HB")]
+                stops: [OutsideStop(uic: "8503125", name: "Uster"), OutsideStop(uic: "8503000", name: "Zürich HB")],
+                last: OutsideStop(uic: "8503125", name: "Uster")
             )
         }
     }
@@ -242,8 +243,7 @@
                     content.task {
                         try? await Task.sleep(for: .seconds(0.8))
                         scroll.scrollTo("end", anchor: .bottom)
-                        scroll.scrollTo("8503000", anchor: .bottom)
-                        scroll.scrollTo(7, anchor: .bottom)
+                        scroll.scrollTo("8503125", anchor: .bottom)
                     }
                 }
             } else { content }

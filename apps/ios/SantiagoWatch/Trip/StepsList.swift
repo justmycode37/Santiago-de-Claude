@@ -19,9 +19,10 @@ struct TripStepsPage: View {
                 }
                 .padding(.horizontal, WatchSize.side)
                 if isSilent { Says(text: model.watchWords.noNotices, symbol: "bell.slash").padding(.horizontal, WatchSize.side).padding(.top, 12) }
+                if model.trip.isPhones { PhoneButton(link: .journey(OutsideJourney.followed)).padding(.horizontal, WatchSize.side).padding(.top, 16) }
                 // (at the end of everything, and it asks: nobody ends a trip by chance)
                 Button { isAsking = true } label: { Text(verbatim: words.end).frame(maxWidth: .infinity) }
-                    .padding(.horizontal, WatchSize.side).padding(.top, 16).id("end")
+                    .padding(.horizontal, WatchSize.side).padding(.top, model.trip.isPhones ? 4 : 16).id("end")
             }
             #if DEBUG
                 .task {

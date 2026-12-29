@@ -6,8 +6,9 @@ struct HomeScreen: View {
 
     var body: some View {
         let words = model.words, w = model.watchWords, near = model.near.stops,
-            // (the iPhone names the one opened last first, then those with a star)
-            told = model.news?.stops ?? [], others = (told.dropFirst() + told.prefix(1)).filter { s in !near.contains { $0.id == s.uic } }
+            // (the starred ones, then the one that was opened last on the iPhone)
+            last = model.news?.last, others = ((model.news?.stops ?? []).filter { $0 != last } + [last].compactMap(\.self))
+            .filter { s in !near.contains { $0.id == s.uic } }
         Ticking(turns: model.tripPage?.turns ?? []) { now in
             List {
                 if let trip = model.tripPage {
@@ -23,7 +24,7 @@ struct HomeScreen: View {
                 if model.whereabouts == .refused { Says(text: w.allowPosition, symbol: "location.slash").plainRow() }
                 // (which town they are in they know)
                 ForEach(near) { StopRow(stop: $0.stop, name: $0.shortName, walk: WatchMinutes.walk($0.metres)) }
-                ForEach(others, id: \.uic) { StopRow(stop: $0, symbol: $0 == told.first ? "clock" : "star") }
+                ForEach(others, id: \.uic) { StopRow(stop: $0, symbol: $0 == last ? "clock" : "star") }
                 if places.isEmpty { Says(text: w.noPlace, symbol: "iphone").plainRow() }
             }
             .listStyle(.plain)
