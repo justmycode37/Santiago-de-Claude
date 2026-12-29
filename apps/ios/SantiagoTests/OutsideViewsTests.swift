@@ -69,6 +69,10 @@ struct OutsideViewsTests {
             .asOf == "As of \(OutsideClock.hm(now))")
         #expect(home(14).way == nil && home(14).title == "Home", "it has left: the place alone")
         #expect(home(0).spoken(words).contains("\(words.leaveAt) \(OutsideClock.hm(now.addingTimeInterval(13 * 60)))"))
+        let locked = home(0).spoken(words, isLocked: true)
+        #expect(locked.hasPrefix("Home, \(words.leaveAt)") && !locked.contains("Stettbach"))
+        let star = PlaceShown.list(state, chosen: ["m1"], limit: 1)[0]
+        #expect(star.spoken(words, isLocked: true).isEmpty && star.spoken(words) == "Climbing")
         #expect(
             PlaceShown.list(.none, chosen: [], limit: 1, ways: ways, now: t)[0].way == nil,
             "Home is not set any more"

@@ -397,10 +397,78 @@ struct OutsideJourneyTests {
         #expect(says(25, journey().with(h)).title == "S3 is cancelled")
     }
 
+    /// An answer that leaves out a ride still ahead brings its news, but its times are no newer for that.
+    @Test func theAgeMovesOnlyWithAllRidesAhead() async throws {
+        let trip = Kante_V1_Trip.with { t in
+            (t.line, t.headsign) = (Fx.line("IC8", category: "IC", mode: .rail), "Romanshorn")
+            (t.fromSeq, t.toSeq) = (1, 5)
+            t.calls = [
+                Fx.call(1, "Bern", dep: Fx.at(46), aimedDep: Fx.at(43), live: true),
+                Fx.call(5, "Zürich HB", arr: Fx.at(102), aimedArr: Fx.at(99), live: true)
+            ]
+        }
+        let answer = body(try trip.serializedData()), ok = ok, unknown = HTTPURLResponse(
+            url: ok.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["grpc-status": "5"]
+        )!
+        func asked(_ m: Double, _ before: OutsideHeard?) async throws -> OutsideJourney {
+            let s = store()
+            s.tell([journey()])
+            if let before { s.keep(before, of: "a") }
+            let heard = await OutsideTrip.ask(s, now: at(m)) { q in
+                let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
+                return t.id == "st:IC 8" ? (answer, ok) : (Data(), unknown)
+            }
+            return journey().with(try #require(heard["a"]))
+        }
+        let before = OutsideHeard(rides: journey().rides, at: at(-25), tried: at(-25))
+        let ahead = try await asked(10, before)
+        #expect(ahead.rides[1].late == 3 && ahead.asOf == at(-25) && ahead.isOld(at(10)))
+        let never = try await asked(10, nil)
+        #expect(never.rides[1].late == 3 && never.asOf == nil && never.isOld(at(10)))
+        // (the first ride is over: nothing more is to be heard of it)
+        let later = try await asked(36, before)
+        #expect(later.rides[1].late == 3 && later.asOf == at(36) && !later.isOld(at(36)))
+    }
+
+    /// What does not work says its day and its age; the smallest say the age too, and VoiceOver what is shown.
+    @Test func theSmallestSayTheAgeAndTheDayOfWhatIsOff() throws {
+        func shown(_ m: Double, _ asOf: Double?, _ j: OutsideJourney? = nil) -> TripShown {
+            var j = j ?? journey()
+            j.asOf = asOf.map(at)
+            return TripShown([j], words: w, now: at(m))
+        }
+        let read = OutsideClock.hm(Date(timeIntervalSince1970: at(-40)))
+        let old = shown(0, -40), fresh = shown(0, -5)
+        #expect(old.line == "12:10 · As of \(read)" && old.age?.text == "As of \(read)" && old.age?.time == read)
+        #expect(fresh.line == "12:10 Münchenbuchsee" && fresh.age == nil && shown(0, nil).age?.time == "")
+        let off = journey(first: { $0.trouble = .cancelled })
+        let tomorrow = shown(-24 * 60, -24 * 60, off), today = shown(0, -40, off)
+        #expect(tomorrow.line == "Tomorrow · S3 is cancelled")
+        #expect(tomorrow.now?.detail == "Tomorrow 12:20 · Münchenbuchsee" && today.now?
+            .detail == "12:20 · Münchenbuchsee")
+        #expect(shown(-72 * 60, -72 * 60, off).now?.day == "Tue 8 Dec" && today.now?.day == nil)
+        #expect(today.spoken().hasSuffix("As of \(read)") && today.line == "S3 is cancelled")
+        for m in [0.0, 12, 25, 36, 60, 100] {
+            for j in [journey(), off, journey(first: { $0.trouble = .from })] {
+                let text = shown(m, -40, j).spoken(isLocked: true)
+                for name in ["Münchenbuchsee", "Bern", "Zürich", "Uster", "Rapperswil"] {
+                    #expect(!text.contains(name), "\(m): \(text)")
+                }
+            }
+        }
+        #expect(shown(0, -5).spoken(isLocked: true) == "Leave at 12:10, Train S3")
+        #expect(shown(0, -5).spoken().contains("Münchenbuchsee"))
+    }
+
     /// The Lock Screen's smallest: a trip of another day says so, and the time of getting off has the stop beside it, not the next line.
     @Test func theSmallestSaysTheDayAndTheStop() {
         func shown(_ m: Double, _ j: OutsideJourney? = nil) -> TripShown {
-            TripShown([j ?? journey()], words: w, now: at(m))
+            var j = j ?? journey()
+            j.asOf = at(m)
+            return TripShown([j], words: w, now: at(m))
         }
         #expect([shown(0).circle, shown(0).line] == ["S3", "12:10 Münchenbuchsee"])
         #expect([shown(-24 * 60).circle, shown(-24 * 60).line] == ["Tomorrow", "Tomorrow 12:10 Münchenbuchsee"])

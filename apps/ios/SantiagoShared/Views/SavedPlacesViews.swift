@@ -64,7 +64,20 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
         return all.isEmpty ? nil : all.joined(separator: " · ")
     }
 
-    func spoken(_ w: OutsideWords) -> String {
+    /// What VoiceOver says: what the widget shows.
+    /// - Parameter isLocked: the names are hidden
+    func spoken(_ w: OutsideWords, isLocked: Bool = false) -> String {
+        if isLocked {
+            let all: [String?] = [
+                isPrivate ? nil : title,
+                way.map { way in
+                    way.ride == nil ? w.walk :
+                        "\(w.leaveAt) \(OutsideClock.hm(Date(timeIntervalSince1970: way.leave)))"
+                },
+                way?.ride.map { "\(w.mode($0.line.mode)) \($0.line.label)" }
+            ]
+            return all.compactMap(\.self).joined(separator: ", ")
+        }
         guard let way else { return isSet || detail.isEmpty ? title : "\(title), \(detail)" }
         let ride = way.ride
             .map { r in
@@ -200,6 +213,7 @@ private struct WayClock: View {
 
 /// One place: when to leave for it, and with what; else the place alone, and a tap plans the way.
 struct PlaceSmall: View {
+    @Environment(\.redactionReasons) private var hidden
     let place: PlaceShown
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -259,13 +273,14 @@ struct PlaceSmall: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: place.spoken(words)))
+        .accessibilityLabel(Text(verbatim: place.spoken(words, isLocked: hidden.contains(.privacy))))
         .accessibilityHint(Text(verbatim: words.plans))
     }
 }
 
 /// Two places below each other, or up to four that were chosen; each its own link.
 struct PlacesWide: View {
+    @Environment(\.redactionReasons) private var hidden
     let places: [PlaceShown]
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -282,7 +297,7 @@ struct PlacesWide: View {
                     alignment: .leading
                 ).contentShape(Rectangle()) }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: p.spoken(words)))
+                    .accessibilityLabel(Text(verbatim: p.spoken(words, isLocked: hidden.contains(.privacy))))
                     .accessibilityHint(Text(verbatim: words.plans))
                     .accessibilityAddTraits(.isLink)
             }
@@ -381,6 +396,7 @@ struct PlaceCircle: View {
 }
 
 struct PlaceRectangle: View {
+    @Environment(\.redactionReasons) private var hidden
     let place: PlaceShown
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
@@ -415,7 +431,7 @@ struct PlaceRectangle: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: place.spoken(words)))
+        .accessibilityLabel(Text(verbatim: place.spoken(words, isLocked: hidden.contains(.privacy))))
     }
 }
 
@@ -432,8 +448,8 @@ struct PlaceLine: View {
                 Text(
                     verbatim: "\(place.title) \(way.about)\(OutsideClock.hm(Date(timeIntervalSince1970: way.leave))), \(r.line.label)"
                 )
-                .privacySensitive(place.isPrivate)
-            } else { Text(verbatim: place.title).privacySensitive(place.isPrivate) }
+                .hiddenName(place.isPrivate)
+            } else { Text(verbatim: place.title).hiddenName(place.isPrivate) }
         } icon: { Image(symbol: place.symbol) }
     }
 }

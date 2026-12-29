@@ -139,7 +139,7 @@ struct BoardSmall: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FittedName(name: shown.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable()
-                .privacySensitive(shown.isPrivate)
+                .hiddenName(shown.isPrivate)
             Spacer(minLength: 4)
             if let d = shown.first {
                 VStack(alignment: .leading, spacing: 5) {
@@ -249,7 +249,7 @@ struct BoardWide: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 FittedName(name: shown.name, size: WidgetSize.wide).foregroundStyle(ink.ink).widgetAccentable()
-                    .privacySensitive(shown.isPrivate).frame(
+                    .hiddenName(shown.isPrivate).frame(
                         maxWidth: .infinity,
                         alignment: .leading
                     )
@@ -324,7 +324,8 @@ struct BoardCircle: View {
             .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? shown
                     .spoken(d) : "\(shown.name), \(shown.spoken(d))"))
         } else {
-            Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
+            Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown
+                    .empty ?? (shown.isPrivate && hidden.contains(.privacy) ? shown.words.departures : shown.name)))
         }
     }
 }
@@ -345,7 +346,7 @@ struct LockCircle: View {
         VStack(spacing: isFar ? 1 : -1) {
             WidgetClock(until: until, words: words, size: isFar ? 17 : 21).fixedSize()
             Text(verbatim: label).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                .widgetAccentable().privacySensitive(isPrivate)
+                .widgetAccentable().hiddenName(isPrivate)
             if let age {
                 ViewThatFits(in: .horizontal) {
                     Text(verbatim: age.text).fixedSize()
@@ -370,7 +371,7 @@ struct BoardRectangle: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 FittedName(name: shown.name, size: 17, isOneLine: true).widgetAccentable()
-                    .privacySensitive(shown.isPrivate).frame(
+                    .hiddenName(shown.isPrivate).frame(
                         maxWidth: .infinity,
                         alignment: .leading
                     )
@@ -423,7 +424,7 @@ struct BoardLine: View {
                 Image(systemName: shown.isOld ? "clock.arrow.circlepath" : "tram")
             }
         } else {
-            Label { Text(verbatim: shown.name).privacySensitive(shown.isPrivate) } icon: { Image(systemName: "tram") }
+            Label { Text(verbatim: shown.name).hiddenName(shown.isPrivate) } icon: { Image(systemName: "tram") }
         }
     }
 }

@@ -209,7 +209,7 @@ nonisolated extension OutsideJourney {
         ) }
         if let asOf { n.asOf = Self.date(asOf) }
         n.asOfText = asOf.map { OutsideWords.fill(w.asOf, Self.hm($0)) } ?? w.offline
-        if let off = off(now) { trouble(&n, off, w) }
+        if let off = off(now) { trouble(&n, off, w, now: now) }
         else if now < rides[0].dep { ahead(&n, w, isRightToLeft, now: now) } else { underWay(
             &n,
             w,
@@ -224,7 +224,7 @@ nonisolated extension OutsideJourney {
         return n
     }
 
-    private func trouble(_ n: inout TripNow, _ off: Off, _ w: OutsideWords) {
+    private func trouble(_ n: inout TripNow, _ off: Off, _ w: OutsideWords, now: Double) {
         (n.tone, n.symbol) = (.trouble, "exclamationmark.triangle")
         let r: Ride
         switch off {
@@ -234,7 +234,9 @@ nonisolated extension OutsideJourney {
         case .missed(let i): r = rides[i]; n.title = OutsideWords.fill(w.noTime, r.from)
         }
         n.badge = r.badge(w)
-        n.detail = "\(Self.hm(r.dep)) · \(r.from)"
+        let when = Self.day(r.dep, now: now, day, w).flatMap { $0.isEmpty ? nil : $0 }
+        n.day = when
+        n.detail = [[when, Self.hm(r.dep)].compactMap(\.self).joined(separator: " "), r.from].joined(separator: " · ")
     }
 
     /// Before the first ride: from where, and when to set out.
@@ -404,6 +406,9 @@ nonisolated struct OutsideHeard: Codable, Equatable, Sendable {
     var at: Double?
     var tried: Double
     var fails = 0
+    /// The last answer said nothing of a ride still ahead: its times are as of `since`, as before it (nil: never heard), not as of `at`.
+    var isPart: Bool?
+    var since: Double?
 }
 
 nonisolated extension OutsideJourney {
@@ -417,12 +422,18 @@ nonisolated extension OutsideJourney {
         return zip(new, rides).map { $0 ?? ($1.ask == nil ? nil : $1) }
     }
 
+    /// Whether an answer says something of every ride still ahead that can be asked for: only then its times are as of now.
+    func isWhole(_ new: [Ride?], now: Double) -> Bool {
+        new.count == rides.count && zip(new, rides).allSatisfy { $0 != nil || $1.ask == nil || $1.arr <= now }
+    }
+
     /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
     func with(_ heard: OutsideHeard?) -> OutsideJourney {
         guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count,
               heard.rides.contains(where: { $0 != nil }) else { return self }
         var j = self
-        j.asOf = at
+        // (`at` says which news is the newer one, the age how far all of it can be gone by)
+        j.asOf = heard.isPart == true ? [heard.since, asOf].compactMap(\.self).max() : at
         for (i, r) in heard.rides.enumerated() {
             guard var r else { continue }
             guard let ask = r.ask, ask == rides[i].ask else { return self }
