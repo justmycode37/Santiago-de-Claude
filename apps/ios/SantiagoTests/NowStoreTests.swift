@@ -9,6 +9,7 @@ final class NowStoreTests: XCTestCase {
         private let lock = NSLock()
         private var _asked: [Kante_V1_PlanRequest] = [], _trips: [String] = []
         var trips: [String] { lock.withLock { _trips } }
+        var liveTrips: [Kante_V1_Trip] = []
         var asked: [Kante_V1_PlanRequest] {
             get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } }
         }
@@ -35,7 +36,7 @@ final class NowStoreTests: XCTestCase {
             }, publicRefresh: { _ in throw KanteError(reason: .private) },
             reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
-                return .with { $0.realtime = true; $0.said = q.map(\.said) }
+                return SaidStandIn.refresh(q, self.liveTrips)
             })
         }
     }
@@ -136,6 +137,11 @@ final class NowStoreTests: XCTestCase {
             Fx.ride("ic6", line: Fx.ic, headsign: "Thun", from: Fx.call(1, "Bern", dep: Fx.at(20)),
                     to: Fx.call(2, "Thun", arr: Fx.at(40)))
         ])), destination: "Thun")
+        let ride = line.rides[0].legs[0]
+        answers.liveTrips = [.with {
+            ($0.tripID, $0.serviceDate, $0.calls) = (ride.tripID, ride.serviceDate, ride.calls)
+            $0.calls[0].live = true
+        }]
         let j = SharedJourney(
             from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace),
             to: end,
@@ -336,7 +342,7 @@ final class NowStoreTests: XCTestCase {
             off.legs[1].ride.cancelled = true
             var late = Fx.direct("b", dep: 10, late: 4)
             late.legs[1].ride.from.live = true
-            return [off, late]
+            return [SaidStandIn.said(off), SaidStandIn.said(late)]
         }
         let s = newStore()
         s.update()
