@@ -71,6 +71,45 @@ import UIKit
         #expect(r.files.isEmpty && !FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// The lines wait for each other, and are in the file as soon as the app may be ended: out of sight, at its end, and when there are many.
+    @Test func theLinesAreWrittenTogetherAndInTime() async throws {
+        let r = RideRecorder(folder: folder), center = NotificationCenter()
+        r.appStarts(center)
+        r.start()
+        let url = try #require(r.files.first).url
+        func lines() throws -> Int {
+            RideLog.read(try Data(contentsOf: url)).count
+        }
+        for k in 1 ... 5 { r.note(.fix(fix), at: Double(k)) }
+        #expect(try lines() == 0, "they wait")
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(try lines() == 6, "with its first line")
+        // (in the background it goes on)
+        r.note(.fix(fix), at: 6)
+        center.post(name: UIApplication.willTerminateNotification, object: nil)
+        #expect(try lines() == 7)
+        for k in 0 ..< 1000 { r.note(.fix(fix), at: Double(10 + k)) }
+        r.stop()
+        #expect(try lines() == 1007, "each once, also those written on the way")
+        r.deleteAll()
+    }
+
+    /// A phone that lies still tells nothing more: what was told is written all the same.
+    @Test(.timeLimit(.minutes(1))) func whatWaitsIsWrittenByItself() async throws {
+        let file = try #require(RideFile(in: folder, at: .now)), began = ContinuousClock.now
+        file.write(.walks, at: 1)
+        let url = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first)
+        while try Data(contentsOf: url).isEmpty, began.duration(to: .now) < .seconds(30) {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let took = began.duration(to: .now)
+        #expect(file.bytes > 0 && RideLog.read(try Data(contentsOf: url)).count == 1)
+        #expect(took > .seconds(RideFile.waitsS - 1) && took < .seconds(15), "\(took)")
+        file.close()
+        try FileManager.default.removeItem(at: folder)
+    }
+
     @Test func itEndsTenMinutesAfterTheRide() {
         let r = RideRecorder(folder: folder), now = Date().timeIntervalSince1970
         r.start()

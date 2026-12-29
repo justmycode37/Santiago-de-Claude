@@ -632,6 +632,7 @@ back is handed out again only after the frame that last read it is done (`WorldA
 
 **Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
 6 GB or more. The multisampled targets are memoryless. Measured on the Mac: Zürich's 8,988 buildings 57 MB, Bern's 6,429 28 MB. A part that gets no room keeps what it has and asks again later: coarser, not empty.
+On iPhones with 3 or 4 GB (`CacheRoom`) land and buildings also let go above 56 and 72 MB of what nobody has drawn for long; the limits themselves are the same everywhere, or a town would have holes. The buffers the ground's pages come through (11 MB) go back at a memory warning and are made again for the next pages (`GroundMaker.giveBack`).
 On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 140 — 40 each for base and relief vector tiles and 15 per look for LZ4 rendered pages — plus 20 for glyphs, trees 60) and loses its oldest first; iOS may take all of it.
 
 | | What happens |
@@ -653,6 +654,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
+  It is written when 3D opens, closes, is all there, the system warns of memory, the heat or the draws there is time for (`Budget.room`) change or the memory has grown by 64 MB, and in between after 3 s, 6 s, 12 s … and at last once a minute (`DiaryPace`). After a fall the mark is always there; the numbers may lack the last half of the time in 3D, a minute at most.
 - **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it (what is made behind that has a mark of its own, `WorldAhead`), or the app is not in front any more. Is the mark still set at the next start of the same
   build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
   why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.

@@ -31,6 +31,8 @@ const WAYS_AT_MOST: usize = 300_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
 const SHAPES_AT_REST: usize = 4;
+/// Without the map a walk is guessed from its length as the crow flies, which was up to 17 % too short: so much is added.
+const GUESSED: f32 = 1.25;
 
 pub enum Answer {
     /// The response message.
@@ -353,7 +355,7 @@ impl Engine {
             if cached.is_some() {
                 wants.retain(|name| !name.starts_with("occupancy/"));
             }
-            if method == session::UNSEEN {
+            if matches!(method, session::UNSEEN | session::BARE) {
                 wants.retain(|name| !name.starts_with("shapes/"));
             }
             if wants.is_empty() {
@@ -381,16 +383,52 @@ impl Engine {
     /// Where pieces of the map cannot be had: the trip that a `Plan` names by its rides, without the map (`Plan::known`). No other one.
     pub fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>> {
         let asked = to(request)?;
+        let known = self.without_map(|app| answers::Plan::asked(app, asked).map(|p| p.known(app)));
+        // (stairs are never guessed; a line is only drawn)
+        let is_wrong = self.ground.take().iter().any(|w| w.starts_with("footpaths/"));
+        Ok(known.ok().flatten().filter(|_| !is_wrong).map(|m| m.encode_to_vec()))
+    }
+    /// A `Plan` without the map: by the timetable, with every walk guessed from the distance and marked so (`Walk.approximate`). It wants no piece of the
+    /// map, but still the footpaths between the stops for who cannot take stairs, and with `lines` those the vehicles run on.
+    pub fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer> {
+        let asked: pb::PlanRequest = to(request)?;
+        self.ground.take();
+        let has_wanted = |r: &pb::PlanResponse| r.choice.as_ref().is_some_and(|c| c.wanted.is_some());
+        let answer = self.without_map(|app| {
+            app.guess = GUESSED;
+            let whole = answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app));
+            app.guess = 1.0;
+            // The trip somebody has already is not lost because a walk is guessed longer.
+            let is_lost = asked.choose.as_ref().is_some_and(|c| c.wanted.is_some())
+                && !app.short()
+                && !whole.as_ref().is_ok_and(has_wanted);
+            let known = if is_lost { answers::Plan::asked(app, asked).ok().and_then(|p| p.known(app)) } else { None };
+            known.map_or(whole, Ok)
+        });
+        if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
+            self.ground.want("live/profiles".into());
+        }
+        let mut wants = self.ground.take();
+        wants.retain(|w| !w.starts_with("occupancy/") && (lines || !w.starts_with("shapes/")));
+        if !wants.is_empty() {
+            return Ok(Answer::Wants(wants));
+        }
+        Ok(match answer {
+            Ok(m) => Answer::Done(m.encode_to_vec()),
+            Err(s) => Answer::Refused(s),
+        })
+    }
+    fn without_map<T>(&mut self, ask: impl FnOnce(&mut App) -> T) -> T {
         self.give_up();
         // (what is guessed is not kept with what was found)
         let reaches = std::mem::take(self.app.reaches.get_mut());
         let map = (self.app.walk.take(), self.app.doors.take());
         self.ground.is_all.store(true, Relaxed);
-        let known = answers::Plan::asked(&self.app, asked).map(|p| p.known(&self.app));
+        let answer = ask(&mut self.app);
         self.ground.is_all.store(false, Relaxed);
         (self.app.walk, self.app.doors) = map;
         *self.app.reaches.get_mut() = reaches;
-        Ok(known.ok().flatten().map(|m| m.encode_to_vec()))
+        answer
     }
     fn drop_question(&mut self) {
         self.was = None;
@@ -418,9 +456,11 @@ impl Engine {
         }
         kante_core::pool::released();
     }
-    /// How many pieces the lines are cut in.
-    pub fn lines(&self) -> usize {
-        self.app.shapes.as_ref().and_then(|s| s.lazy.as_ref()).map_or(0, |l| l.blocks.len())
+    /// The files every device loads as one set, in this order: the footpaths for few stairs and none, and the lines that the vehicles run on.
+    pub fn set(&self) -> Vec<String> {
+        let lines = self.app.shapes.as_ref().and_then(|s| s.lazy.as_ref()).map_or(0, |l| l.blocks.len());
+        let paths = ["footpaths/step-free", "footpaths/few"].map(String::from);
+        paths.into_iter().chain((0..lines).map(|n| format!("shapes/{n}"))).collect()
     }
     fn trim_shapes(&mut self, kept: usize) {
         if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
@@ -520,11 +560,7 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         Ok(r.map(|m| m.encode_to_vec()))
     }
     match method {
-        "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| {
-            let trips = p.trips(app)?;
-            let second = if app.short() { Vec::new() } else { p.second(app) };
-            Ok(p.answer(trips, second))
-        })),
+        "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| p.whole(app))),
         "Prepare" => answers::Plan::prepare(app, &to(request)?).map_or_else(|e| Ok(Err(e)), |()| Ok(Ok(Vec::new()))),
         "PlanWalk" => bytes(answers::plan_walk(app, to(request)?).and_then(|f| f(app))),
         "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
@@ -604,6 +640,9 @@ mod web {
         fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
             Engine::ask_roughly(self, request).map_err(failed)
         }
+        fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
+            Engine::estimate(self, request, lines).map_err(failed)
+        }
         fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
             Engine::add(self, name, data).map_err(failed)
         }
@@ -617,8 +656,8 @@ mod web {
             Engine::rest(self);
             Ok(())
         }
-        fn lines(&self) -> usize {
-            Engine::lines(self)
+        fn set(&self) -> Vec<String> {
+            Engine::set(self)
         }
     }
     pub struct Files;
@@ -676,6 +715,7 @@ mod web {
                         Task { id, code: format!("{code:?}"), text: message, ..of("refused") }
                     }
                     Said::None => Task { id, ..of("none") },
+                    Said::Later => Task { id, code: "Later".into(), ..of("none") },
                     Said::Servers => Task { id, ..of("servers") },
                 }
             }
@@ -806,6 +846,9 @@ mod tests {
     }
 
     fn engine() -> Engine {
+        engine_with(Default::default())
+    }
+    fn engine_with(tt: kante_core::Timetable) -> Engine {
         let map = base::Map {
             cells: Vec::new(),
             lifts: Default::default(),
@@ -815,9 +858,29 @@ mod tests {
             near: None,
             text: None,
         };
-        let links = kante_answer::state::StopLinks { links: Default::default(), side_strings: Default::default() };
-        let paths = Footpaths { off: vec![0].into(), ..Default::default() };
-        Engine::of(1, base::Base { map, tt: Default::default(), links, paths, shapes: Default::default() }).unwrap()
+        let link = kante_core::walk::FlatStopLink {
+            osm_id: 0,
+            snap_edge: u32::MAX,
+            snap_frac: 0.0,
+            snap_pos: LatLon { lat: 0, lon: 0 },
+            snap_dist_m: 0.0,
+            side_street: 0,
+            side_place: 0,
+            side_dist_m: 0.0,
+            side_line_bearing: 0,
+            matched: kante_core::walk::LinkMatch::None,
+            level: Default::default(),
+            osm_type: 0,
+            side_side: 0,
+            side_ref_kind: 0,
+            pad: 0,
+        };
+        let links = kante_answer::state::StopLinks {
+            links: vec![link; tt.stops.len()].into(),
+            side_strings: Default::default(),
+        };
+        let paths = Footpaths { off: vec![0; tt.stops.len() + 1].into(), ..Default::default() };
+        Engine::of(1, base::Base { map, tt, links, paths, shapes: Default::default() }).unwrap()
     }
 
     #[test]
@@ -851,6 +914,69 @@ mod tests {
         (e.ways, e.stale) = (WAYS_KEPT + 1, false);
         e.rest();
         assert_eq!((e.ways, e.tiles.len()), (0, 0));
+    }
+
+    #[test]
+    fn an_estimate_wants_no_map_and_takes_a_quarter_longer_on_foot() {
+        // (30 December 2026 and the days round it)
+        let mut tt = kante_core::Timetable { start_date: 20_816, n_days: 3, ..Default::default() };
+        // A stop at either end, where nothing runs.
+        for (i, lat) in [469_500_000, 469_550_000].into_iter().enumerate() {
+            let pos = LatLon { lat, lon: 74_400_000 };
+            tt.stations.push(kante_core::Station {
+                gtfs_id: format!("{i}"),
+                name: format!("Stop {i}"),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 1,
+                modes: 1,
+            });
+            tt.stops.push(kante_core::Stop {
+                gtfs_id: format!("{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: kante_core::Precision::Edge,
+                compass: -1,
+                access: kante_core::QuayAccess::Unknown,
+                modes: 1,
+            });
+        }
+        tt.stop_pattern_off = vec![0; 3].into();
+        let mut e = engine_with(tt);
+        let at =
+            |lat: i32| pb::PlaceRef { pos: Some(pb::Coord { lat_e7: lat, lon_e7: 74_400_000 }), ..Default::default() };
+        let mut asked = pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(at(469_500_000))),
+            to: Some(at(469_550_000)),
+            time: Some(1_798_614_000),
+            ..Default::default()
+        };
+        let of = |a: Answer| match a {
+            Answer::Done(m) => pb::PlanResponse::decode(&m[..]).unwrap(),
+            Answer::Wants(w) => panic!("it wants {w:?}"),
+            Answer::Refused(s) => panic!("{s}"),
+        };
+        let direct = |a: &pb::PlanResponse| match &a.walk_only.as_ref().unwrap().legs[0].kind {
+            Some(pb::leg::Kind::Walk(w)) => w.clone(),
+            _ => panic!("no walk"),
+        };
+        let walk = direct(&of(e.estimate(&asked.encode_to_vec(), true).unwrap()));
+        assert!(walk.approximate && !walk.step_free && walk.steps.len() == 1);
+        // With the map as it was, and nobody else's walk guessed longer.
+        assert!(e.app.walk.is_some() && e.app.doors.is_some() && e.app.guess == 1.0 && !e.ground.is_all.load(Relaxed));
+        let plain = e.without_map(|app| answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app))).unwrap();
+        let ratio = walk.duration_s as f32 / direct(&plain).duration_s as f32;
+        assert!((ratio - GUESSED).abs() < 0.01, "{ratio}");
+        // Stairs are not guessed: without the footpaths there is no answer, only what it wants.
+        e.ground.take();
+        asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
+        let Answer::Wants(w) = e.estimate(&asked.encode_to_vec(), true).unwrap() else { panic!("guessed stairs") };
+        assert_eq!(w, ["footpaths/step-free"]);
+        assert_eq!(e.set(), ["footpaths/step-free", "footpaths/few"]);
     }
 
     #[test]

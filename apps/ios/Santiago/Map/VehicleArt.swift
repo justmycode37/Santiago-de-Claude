@@ -9,8 +9,6 @@ enum VehicleArt {
         var length: CGFloat, width: CGFloat
         /// A cab at that end: rounder, with a windscreen.
         var front: Bool, back: Bool
-        /// Below ground: see-through.
-        var tunnel = false
         /// Points from the rear to each door.
         var doors: [CGFloat] = []
         /// The real vehicle's car it is (`VehicleRoster.cars`), once its picture is there: drawn instead of the plain shape.
@@ -81,7 +79,6 @@ enum VehicleArt {
             g.setFillColor(UIColor(hex: color).withAlphaComponent(alpha).cgColor)
             g.fillPath()
         }
-        if c.tunnel { return fill(body, c.fill, 0.4) }
         let picture = c.top.flatMap(VehicleTops.shared.picture)
         g.saveGState()
         g.setShadow(

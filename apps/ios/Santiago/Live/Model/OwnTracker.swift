@@ -71,6 +71,8 @@ nonisolated struct OwnTracker: Sendable {
     /// So many steps (`seen`: the vehicle stands there by the fixes; else only its times have it there), since so long after it came (s).
     /// …and so few where they go up or down by so many metres as well: on the stairs, an escalator or in a lift.
     private static let walksOff = (seen: 10.0, blind: 18.0, doorsS: 5.0), climbs = (steps: 5.0, metres: 2.5)
+    /// So many steps a second somebody makes who walks slowly.
+    private static let paceHz = 1.5
 
     init() {}
 
@@ -107,7 +109,8 @@ nonisolated struct OwnTracker: Sendable {
     }
     /// They walk on the ways of a station: then they are out of it. - Returns: false: they cannot be, it goes with them
     mutating func walks(at now: Double) -> Bool {
-        guard !isUnderWay(at: now) else { return false }
+        // (nor while nobody but its first metres says that they are in it: the station still has the walk from before)
+        guard trial == nil, !isUnderWay(at: now) else { return false }
         leave(now, .onFoot)
         return true
     }
@@ -161,7 +164,8 @@ nonisolated struct OwnTracker: Sendable {
            ways[old] != nil { ways[old]!.t = detect.fixes.last.map { $0.time / 1000 } ?? 0 }
         if let old = plan, let to = old.to, old.id != p?.id { before = (old.id, to) }
         plan = p
-        guard let p else { return }
+        // (nobody follows a journey any more: the next one, or the same again, begins anew)
+        guard let p else { gotOff = nil; return }
         if ride?.id == p.id { ride?.take(p.hops); return }
         var way = OwnWay(mode: p.mode)
         way.take(p.hops)
@@ -210,11 +214,11 @@ nonisolated struct OwnTracker: Sendable {
             let stays = isExit ? Self.staysS.other : isTheirs ? Self.staysS.planned : r.waitsLong ? Self.staysS
                 .long : Self
                 .staysS.other
-            let isOver = r.isOver(t, by: stays) || isExit && t - r.waits!.since > Self.getsOffS
+            let isOver = r.isOver(t, by: stays) || isExit && r.isAt.map { t - $0.since > Self.getsOffS } == true
             ride = r
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
             // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
-            if let ride, let w = ride.waits, w.seq == exit, detect.isWalking(since: w.since) { leave(t, .onFoot) }
+            if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(since: w.since) { leave(t, .onFoot) }
             // (nobody has left with them: it goes without them, and they may still get into it, or into the next one)
             if let ride,
                trial?.holds(fix) == false || trial != nil && OwnStart
@@ -362,14 +366,16 @@ nonisolated struct OwnTracker: Sendable {
     mutating func step(_ n: Int, up: Double? = nil, at t: Double) {
         // (the steps are told of a little later than the height)
         let t = max(t, (steps.last?.t ?? -.infinity) + 0.01)
-        steps = steps.filter { t - $0.t < 120 && $0.n <= Double(n) } + [(t, Double(n), up)]
+        // (the last one of before stays: the steps to come are counted from there)
+        let from = steps.last { t - $0.t >= 120 }?.t ?? -.infinity
+        steps = steps.filter { $0.t >= from && $0.n <= Double(n) } + [(t, Double(n), up)]
         _ = show(at: t)
         if hasWalkedOff(t) { leave(t, .onFoot) }
     }
     /// At the stop where they want to get off, and nowhere else: whoever walks about in the moving vehicle stays in it.
     private func hasWalkedOff(_ t: Double) -> Bool {
         guard let ride, let exit else { return false }
-        if let w = ride.waits, w.seq == exit { return hasGone(since: w.since, to: t, Self.walksOff.seen) }
+        if let w = ride.isAt, w.seq == exit { return hasGone(since: w.since, to: t, Self.walksOff.seen) }
         guard !ride.isSeen(t), let since = ride.coastedTo, since.seq == exit else { return false }
         return hasGone(since: since.t, to: t, Self.walksOff.blind)
     }
@@ -391,7 +397,9 @@ nonisolated struct OwnTracker: Sendable {
         func at(_ t: Double) -> Double? {
             guard let k = steps.firstIndex(where: { $0.t >= t }) else { return steps.last?.n }
             guard k > 0, case let (p, q) = (steps[k - 1], steps[k]) else { return steps[k].n }
-            return p.n + (q.n - p.n) * (t - p.t) / (q.t - p.t)
+            // (they are told of as they are made: after a while of none they are the last ones, and not spread over it)
+            let from = max(p.t, q.t - (q.n - p.n) / Self.paceHz)
+            return t <= from ? p.n : p.n + (q.n - p.n) * (t - from) / (q.t - from)
         }
         return a < b ? at(b).flatMap { n in at(a).map { n - $0 } } ?? 0 : 0
     }
@@ -454,7 +462,7 @@ nonisolated struct OwnTracker: Sendable {
         (unlikely, rival, out) = (nil, nil, why)
         let to = exit, isExit = to != nil && (r.waits?.seq == to || !r.isSeen(t) && r.coastedTo?.seq == to)
         gotOut = here.map { (r.id, t, $0.at, isExit) }
-        if isExit, let to { gotOff = GotOff(
+        if isExit, plan != nil, let to { gotOff = GotOff(
             id: r.id,
             seq: to,
             t: t,

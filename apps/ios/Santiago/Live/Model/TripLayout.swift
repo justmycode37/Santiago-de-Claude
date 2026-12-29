@@ -12,6 +12,39 @@ nonisolated struct WalkedPiece: Sendable {
     /// No way is mapped there: a straight line.
     var guess = false
     var lengthKm: Double { LiveGeo.lengthKm(coordinates) }
+    /// One for each point; the street's where none is known.
+    var allLevels: [Double] {
+        levels.count == coordinates.count ? levels : coordinates.map { _ in 0 }
+    }
+
+    /// Who comes past a place again has gone round: what is drawn behind them is one line from there on, without the loop. `near` metres is the same place, on the same level.
+    static func withoutLoops(_ all: [WalkedPiece], near: Double = 6) -> [WalkedPiece] {
+        guard let end = all.last?.coordinates.last, let top = all.last?.allLevels.last else { return all }
+        var gone = 0.0
+        let whole = all.reduce(0) { $0 + $1.lengthKm } * 1000
+        for (k, p) in all.enumerated() {
+            let levels = p.allLevels
+            for i in p.coordinates.indices.dropFirst() {
+                let a = p.coordinates[i - 1], b = p.coordinates[i], q = LiveGeo.project(end, onSegment: a, b),
+                    len = LiveGeo.distM(a, b)
+                defer { gone += len }
+                // (nor a corner they came round just now)
+                guard q.d < near, whole - gone - q.t * len > 3 * near, abs(levels[i - 1] - top) < 0.6,
+                      abs(levels[i] - top) < 0.6 else { continue }
+                let at = CLLocationCoordinate2D(
+                    latitude: a.latitude + q.t * (b.latitude - a.latitude),
+                    longitude: a.longitude + q.t * (b.longitude - a.longitude)
+                )
+                var cut = p
+                (cut.coordinates, cut.levels) = (
+                    Array(p.coordinates[..<i]) + [at, end],
+                    Array(levels[..<i]) + [top, top]
+                )
+                return Array(all[..<k]) + [cut]
+            }
+        }
+        return all
+    }
 }
 
 /// A GPS position on the trip.
@@ -91,9 +124,11 @@ nonisolated struct TripLayout: Sendable {
         st.lines.flatMap { l -> [WalkedPiece] in
             guard l.count > 1 else { return [] }
             guard st.routed, let p = st.parts, !p.approximate else { return [WalkedPiece(coordinates: l, guess: true)] }
-            let (a, b) = routedSpan(p, count: l.count)
+            let (a, b) = routedSpan(p, count: l.count),
+                levels = st.lines.count == 1 && p.levels.count == l.count ? p.levels.map { $0 ?? 0 } : []
             return [(0, a, true), (a, b, false), (b, l.count - 1, true)].filter { $0.1 > $0.0 }.map { WalkedPiece(
                 coordinates: Array(l[$0.0 ... $0.1]),
+                levels: levels.isEmpty ? [] : Array(levels[$0.0 ... $0.1]),
                 guess: $0.2
             ) }
         }

@@ -451,6 +451,12 @@ impl Plan {
             .map(|r| r.journeys)
             .unwrap_or_default()
     }
+    /// The whole answer.
+    pub fn whole(&self, app: &App) -> Result<pb::PlanResponse, Status> {
+        let trips = self.trips(app)?;
+        let second = if app.short() { Vec::new() } else { self.second(app) };
+        Ok(self.answer(trips, second))
+    }
     /// Only the journey that is asked for by its rides, if they still run: for an engine without the map, whose walks are guessed
     /// (`Walk.approximate`). They do for a trip somebody already has, not to choose one by.
     pub fn known(&self, app: &App) -> Option<pb::PlanResponse> {

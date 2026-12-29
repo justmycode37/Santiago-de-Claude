@@ -207,7 +207,10 @@ final class SightLayer: MLNCustomStyleLayer {
             ] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
             center
                 .addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
-                             queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
+                             queue: .main)
+                { [weak self] _ in
+                    MainActor.assumeIsolated { self?.strain(); self?.renderer.watch?.heated() }
+                },
             center.addObserver(
                 forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
                 object: nil,
@@ -571,6 +574,9 @@ final class SightLayer: MLNCustomStyleLayer {
         levels.stand(scene)
         levels.show(floor)
         asksForFrame()
+    }
+    func opened(_ station: String, _ floor: Int) -> Double {
+        levels.opened(station, floor)
     }
 
     func linesMoved() {

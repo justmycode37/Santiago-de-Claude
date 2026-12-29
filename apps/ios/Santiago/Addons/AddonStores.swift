@@ -92,6 +92,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: mapState) { _, _ in refreshMap() }
             // (places that could not be loaded without a network)
             .onChange(of: app.journeys.isOnline) { _, isOnline in if isOnline { refreshMap() } }
+            .task(id: loadsPlaces) { if loadsPlaces { await loadPlaces() } }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in
                 measurePace(on)
@@ -113,6 +114,25 @@ struct AddonStores: ViewModifier {
                     app.settings.settings.walkKmh = kmh
                 }
             }
+    }
+
+    /// The whole set of places is loaded while the app is in front.
+    private var loadsPlaces: Bool { scenePhase == .active && app.journeys.isOnline }
+    /// After the timetable and the lines, which journeys need: not before the engine on this device has had what it asks for, or cannot be had.
+    private func loadPlaces() async {
+        #if DEBUG
+            if DebugScene.requested != nil { return }
+        #endif
+        let local = app.kante.sides?.local
+        // (at most so long: a slow line is not to keep them away for good)
+        for _ in 0 ..< 60 {
+            if (try? await Task.sleep(for: .seconds(5))) == nil { return }
+            guard let local, app.engine.stand.isComing || app.engine.stand == .ready else { break }
+            if app.engine.stand == .ready, await local.isSettled { break }
+        }
+        await places.loadSet()
+        guard !Task.isCancelled else { return }
+        refreshMap()
     }
 
     /// (not by watching `location` in `body`, which would run with every fix, measuring or not)

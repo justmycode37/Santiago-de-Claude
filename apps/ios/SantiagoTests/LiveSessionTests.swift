@@ -34,10 +34,14 @@ final class LiveSessionTests: XCTestCase {
         func name(_ categories: Set<UNNotificationCategory>) {
             buttons = categories.flatMap { $0.actions.map(\.title) }
         }
+        /// The question is on the screen: until it is answered iOS keeps nothing.
+        var isAsking = false
         func authorize() async -> Bool {
-            true
+            while isAsking { try? await Task.sleep(for: .milliseconds(10)) }
+            return !denied
         }
         func add(_ r: UNNotificationRequest) {
+            guard !isAsking, !denied else { return }
             pending[r.identifier] = r
         }
         /// (iOS takes a moment)
@@ -312,6 +316,26 @@ final class LiveSessionTests: XCTestCase {
             online: online
         )
     }
+    /// The first journey ever: both notices of its ride are there once iOS may show them, and again after they were refused for a while.
+    func testBothNoticesAreBookedAfterThePermission() async {
+        func offs() -> Int {
+            notices.pending.keys.count { $0.hasPrefix(GetOffNow.prefix) }
+        }
+        notices.isAsking = true
+        list("first", in: 5)
+        tracking.start(journeyID: "first")
+        try? await Task.sleep(for: .milliseconds(1200))
+        XCTAssertEqual([notices.stops.count, offs()], [0, 0])
+        notices.isAsking = false
+        await until("both are booked") { notices.stops.count == 1 && offs() == 1 }
+        notices.denied = true
+        await reminders.readPermission()
+        notices.remove(Array(notices.pending.keys))
+        notices.denied = false
+        await reminders.readPermission()
+        await until("both again") { notices.stops.count == 1 && offs() == 1 }
+    }
+
     /// The app was ended while the train `id` was followed, and is started again.
     private func leaveOff(
         _ id: String = "old",

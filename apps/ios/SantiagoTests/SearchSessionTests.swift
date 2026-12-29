@@ -196,6 +196,41 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertEqual(s.message?.text, "No results")
     }
 
+    /// While the set of places is on its way "No results" would not be true; once it is there it is looked in.
+    func testThePlacesAreStillLoading() async {
+        start = LatLon(lat: 46.949, lon: 7.45)
+        engine.answers { _ in [] }
+        tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
+        let s = session()
+        for (state, text) in [(PlaceSet.State.coming, "The places are still loading."),
+                              (.heldBack, "The places are not loaded in Low Data Mode."),
+                              (.failed, "Places could not be loaded.")]
+        {
+            tiles.setState = state
+            await search(s, "kramgassb\(state)")
+            XCTAssertEqual(s.message?.text, text)
+        }
+        tiles.setState = .coming
+        await search(s, "kramgassb")
+        tiles.setState = .whole
+        tiles.add("Kramgassbrunnen", 0, here)
+        s.placesCame()
+        await eventually { s.isDone && !s.results.isEmpty }
+        XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
+        XCTAssertEqual(tiles.loads, 0)
+        // a category says the same
+        tiles.places = []
+        tiles.setState = .coming
+        let water = SearchCategory(
+            key: "q:drinking water",
+            label: "Drinking water",
+            icon: .init(symbol: "drop"),
+            query: "drinking water"
+        )
+        let best = await s.best(of: water, inView: false)
+        XCTAssertEqual(best.missing, .placesComing)
+    }
+
     func testNoConnectionAndAgainOnceOnline() async {
         (online, engine.isDown) = (false, true)
         let answers = web.answers

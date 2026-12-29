@@ -35,6 +35,7 @@ import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney, walkQuay, type Journey } from '../engine-journey.ts';
 import { coord } from '../kante-api.ts';
+import { isGuessed } from './journey-notes.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
@@ -303,6 +304,8 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
     setKante: boolean,
   ) => {
     if (!walks.every(answered) && asked === st._netFor && walkEnds(st) === st._netEnds) return void current.retry();
+    // (the engine's own estimate has time in hand, which a line drawn here has not)
+    if (!walks.every(answered) && !st.walked && isGuessed(st)) return void current.retry();
     Object.assign(st, {
       lines: nextLines,
       walks,

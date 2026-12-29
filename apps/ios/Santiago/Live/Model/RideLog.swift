@@ -136,11 +136,12 @@ nonisolated enum RideLog {
                 last = (s, t)
                 line.said = s
             }
-            out.append(Self.data(line))
+            out.append(data(line))
             return out
         }
 
-        private static func data(_ l: Line) -> Data {
+        /// One for all of its lines: to make one costs more than a short line does.
+        private let encoder: JSONEncoder = {
             let e = JSONEncoder()
             e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             // (a number that is none must not cost the whole line)
@@ -149,7 +150,10 @@ nonisolated enum RideLog {
                 negativeInfinity: "-inf",
                 nan: "nan"
             )
-            return ((try? e.encode(l)) ?? Data()) + Data([0x0A])
+            return e
+        }()
+        private func data(_ l: Line) -> Data {
+            ((try? encoder.encode(l)) ?? Data()) + Data([0x0A])
         }
 
         /// A way's number; one that is new is written before what goes on it.
@@ -159,7 +163,7 @@ nonisolated enum RideLog {
             paths[p] = paths.count
             var l = Line(t: t)
             l.path = Path(p)
-            out.append(Self.data(l))
+            out.append(data(l))
             return paths.count - 1
         }
         private mutating func way(_ w: HopWayData?, _ out: inout Data, _ t: Double) -> Way? {

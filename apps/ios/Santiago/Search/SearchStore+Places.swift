@@ -63,9 +63,14 @@ extension SearchStore {
             let answer = await search.best(of: c, inView: inView)
             guard let self, id == listID else { return }
             if answer.places.isEmpty {
-                let why = PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)
+                let why = answer.missing.map(\.text)
+                    ?? PlaceList.nothing(of: c, answered: answer.answered, isOnline: isOnline)
                 list?.loading = false
-                if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
+                if inView { flash(why) } else {
+                    list?.message = why
+                    list?.waitsForPlaces = answer.missing != nil
+                    Haptics.play(.warning)
+                }
                 return
             }
             show(

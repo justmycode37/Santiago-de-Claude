@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// The engine's walking directions in the language of the app. It writes them in English, by a small grammar ("Turn left
@@ -67,6 +68,16 @@ nonisolated enum WalkWords {
             String(s),
             isRightToLeft: AppText.language.isRightToLeft
         )
+    }
+
+    /// "Head north-east": where `b` lies from `a`, as the crow flies.
+    static func towards(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> String? {
+        let east = (b.longitude - a.longitude) * cos((a.latitude + b.latitude) / 2 * .pi / 180)
+        let north = b.latitude - a.latitude
+        guard east != 0 || north != 0 else { return nil }
+        let names = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+        let turn = atan2(east, north) / (.pi / 4)
+        return compass(Substring(names[(Int(turn.rounded()) + 8) % 8])).map { String(localized: "Head \($0)") }
     }
 
     private static func compass(_ s: Substring) -> String? {

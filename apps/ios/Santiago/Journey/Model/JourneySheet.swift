@@ -8,6 +8,8 @@ import Foundation
 nonisolated struct SheetContext: Sendable {
     var now: Double
     var stepFree = false
+    /// Few stairs, or none, are asked for.
+    var fewerStairs = false
     var lessOutside = false
     var maxWalkMin = 20
     /// The name of the start.
@@ -287,6 +289,23 @@ nonisolated extension JourneyTimeline {
     /// The directions of a walk, with a change of floor its line does not have, and the arrival.
     func directions(_ i: Int) -> [WalkDirection] {
         let st = steps[i], line = st.lines.flatMap { $0 }
+        // (of a way that is not known only where it leads to: no turns)
+        if st.isGuess, let a = line.first, let b = line.last {
+            let far = Double(walkMetres(i) ?? 0)
+            return [
+                WalkDirection(
+                    kind: .depart,
+                    text: [WalkWords.towards(a, b), far > 0 ? Self.distance(far) : nil].compactMap(\.self)
+                        .joined(separator: " · "),
+                    coordinates: [a]
+                ),
+                WalkDirection(
+                    kind: .arrive,
+                    text: String(localized: "Arrive at \(walkTarget(i).text)"),
+                    coordinates: [b]
+                )
+            ]
+        }
         var out = st.parts?.directions ?? []
         if st.parts?.floors.isEmpty ?? true, let l = levelChange(i) {
             let at = st.kind == .walk ? (st.isFinal || st.via == .to ? 0 : out.count) : (out.count + 1) / 2
@@ -346,8 +365,11 @@ nonisolated extension JourneyTimeline {
             let serious = a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue
             return StepNote(icon: serious ? .alert : .info, warning: serious, text: a.text, isOperators: true)
         }
-        if c.stepFree, st.parts?.isUnchecked == true,
-           !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue })
+        // (none of it was looked at for stairs, however few of them are asked for)
+        if st.parts?.approximate == true, st.walks.contains(where: \.approximate), c.stepFree || c.fewerStairs {
+            out.append(StepNote(icon: .alert, warning: c.stepFree, text: JourneyNotes.stairsUnknownText))
+        } else if c.stepFree, st.parts?.isUnchecked == true,
+                  !said.contains(where: { $0.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue })
         {
             out.append(StepNote(icon: .alert, warning: true, text: JourneyNotes.stepFreeUnknownText))
         }
@@ -399,6 +421,7 @@ nonisolated extension JourneyTimeline {
             }
         }
         if metres > 0 { meta.append(Self.distance(Double(metres))) }
+        if st.isGuess { meta.append(JourneyNotes.guessText) }
         if climb > 0 { meta.append("↑ \(climb) m") }
         if let level { meta.append(level.short) }
         if !feats.text.isEmpty { meta.append(feats.text.joined(separator: ", ")) }
@@ -406,6 +429,7 @@ nonisolated extension JourneyTimeline {
         var spoken = "\(lead) \(target.text), \(dur(seconds))"
         if let platforms { spoken += ", \(platforms)" }
         if metres > 0 { spoken += ", \(Self.distance(Double(metres)))" }
+        if st.isGuess { spoken += ", \(JourneyNotes.guessText)" }
         if climb > 0 { spoken += ", \(String(localized: "\(climb) m uphill"))" }
         if let level { spoken += ", \(SignedNumber.spoken(level.short))" }
         if !feats.text.isEmpty { spoken += ", \(feats.text.joined(separator: ", "))" }

@@ -4,6 +4,7 @@ import CoreLocation
 import Foundation
 import Metal
 import simd
+import Synchronization
 import Testing
 @testable import Santiago
 
@@ -131,6 +132,9 @@ import Testing
         #expect(opened.go(true, isNew: true, now: 5) && opened.on == 0)
     }
 
+    /// Whether the file that was missing can be read.
+    private final class Door: Sendable { let isOpen = Mutex(false) }
+
     /// All kinds of vehicles, each of their cars in both of its shapes: a train is one thing, as long as any of its files is still to come it is plain, with it all of it goes over, and where one is missing all of it stays plain.
     @MainActor @Test func aTrainIsNeverHalfAModel() async throws {
         let fleet = try #require(VehicleRosterTests.fleet), here = CLLocationCoordinate2D(
@@ -142,15 +146,26 @@ import Testing
         #expect(!mixed.isEmpty)
         for (name, make) in mixed.prefix(6) {
             let file = try #require(make.looks.last.map { fleet.cars[$0.car].file }), traffic = Traffic(),
-                trains = TrafficPart(roster: { fleet }, files: { $0 == file ? nil : VehicleRosterTests.file($0) })
+                door = Door(),
+                trains = TrafficPart(
+                    roster: { fleet },
+                    files: { $0 == file && !door.isOpen.withLock { $0 } ? nil : VehicleRosterTests.file($0) }
+                )
             let made = await WorldPicture(feed: TileFeed(folder: URL.temporaryDirectory.appending(path: "no-world"))) {
                 $0.add(trains)
             }
             let p = try #require(made), camera = p.camera(here.latitude, here.longitude, 19, 50)
             trains.blend = { 1 }
-            for _ in 0 ..< 60 {
+            trains.models.again = 0
+            // (its last cars are in the middle of the picture: those of the file that is missing, and the one before them)
+            let last = make.looks.lastIndex { fleet.cars[$0.car].file != file } ?? 0,
+                joint = make.parts[...last].reduce(0) { $0 + $1 + make.gap }
+            var seen = 0, isReal = false
+            for k in 0 ..< 1000 where !isReal {
+                if k == 60 { door.isOpen.withLock { $0 = true } }
+                p.renderer.gpu.arena.pause = 0
                 traffic.begin(round: here)
-                var x: Float = -20
+                var x = Float(-joint)
                 traffic.add(make.looks.enumerated().map { i, l in
                     defer { x += Float(make.parts[i] + make.gap) }
                     return Traffic.Coach(
@@ -164,9 +179,18 @@ import Testing
                 })
                 trains.drive(traffic)
                 await p.draw(camera)
-                #expect(trains.counts.whole + trains.counts.simple == 0, "\(name)")
+                let c = trains.counts, models = c.whole + c.simple
+                if k == 0 { seen = c.plain }
+                // (with the file they all go over in the same frame)
+                #expect(
+                    k < 60 ? models == 0 && c.plain == seen : models == 0 && c.plain == seen || models == seen && c
+                        .plain == 0,
+                    "\(name), \(k): \(c)"
+                )
+                isReal = models == seen && !trains.isBetween
                 try await Task.sleep(for: .milliseconds(5))
             }
+            #expect(seen >= 2 && isReal, "\(name): \(seen) coaches")
         }
     }
 

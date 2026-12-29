@@ -98,6 +98,18 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertEqual(m.f.trip.steps[0].t1, eta)
     }
 
+    /// Off the route the clock says how far they are; the detour they have made is behind them whatever it says, and not drawn as if it were ahead.
+    func testADetourStaysBehindThemOffTheRoute() throws {
+        var m = town()
+        let w = walkOff(&m, upTo: 50)
+        XCTAssertGreaterThan(m.f.walkedKm(0) * 1000, 55)
+        m.answer = approx
+        for k in 1 ... 70 { m.fix(60, 50 + 1.3 * Double(k), w.t + Double(k)) }
+        XCTAssertEqual(m.f.track?.off, true)
+        let p = try XCTUnwrap(m.f.mapProgress(now: NOW + 1))
+        XCTAssertGreaterThanOrEqual(p.km, m.f.walkedKm(0) - 0.006, "a second after the start, by the clock")
+    }
+
     func testWhereTheEngineHasThemOnNoWayTheyAreOffTheRoute() throws {
         var m = town(answer: approx)
         let w = walkOff(&m, upTo: 56), last = try XCTUnwrap(w.out.last), lastOn = try XCTUnwrap(m.f.track?.lastOn)

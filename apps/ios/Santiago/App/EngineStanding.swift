@@ -1,0 +1,32 @@
+import Observation
+
+/// Whether the engine in the app can answer, for the screens (`EngineInFront` keeps it so).
+@Observable
+final class EngineStanding {
+    private(set) var stand: EngineStand
+    /// How often it has opened since the start: what had to do without it asks again then.
+    private(set) var opened = 0
+    /// How often somebody wanted it to try again.
+    private(set) var asksAgain = 0
+    @ObservationIgnored private let local: LocalEngine?
+
+    init(_ local: LocalEngine?) {
+        self.local = local
+        stand = local?.stand ?? .unfit
+    }
+
+    func `is`(_ new: EngineStand) {
+        guard new != stand else { return }
+        stand = new
+        if new == .ready { opened += 1 }
+    }
+
+    /// The button under why it is not there.
+    func act() {
+        switch stand {
+        case .heldBack: Task { await local?.load() }
+        case .offline: Task { await local?.again(atOnce: true) }
+        default: asksAgain += 1
+        }
+    }
+}

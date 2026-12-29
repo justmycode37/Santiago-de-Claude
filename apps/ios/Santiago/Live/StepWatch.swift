@@ -16,14 +16,17 @@ final class StepWatch {
         }
         let p = CMPedometer()
         pedometer = p
-        p.startUpdates(from: .now) { data, _ in
+        // (it is called on a queue of its own)
+        p.startUpdates(from: .now) { @Sendable [weak self] data, _ in
             guard let data, case let (n, at) = (data.numberOfSteps.intValue, data.endDate) else { return }
-            Task { @MainActor [weak self] in
+            Task { @MainActor in
                 guard let self, pedometer != nil else { return }
                 steps = n
                 took(n, up, at)
             }
         }
+        // (what it tells of first are steps from here on)
+        took(0, nil, .now)
         guard CMAltimeter.isRelativeAltitudeAvailable() else { return }
         let a = CMAltimeter()
         altimeter = a

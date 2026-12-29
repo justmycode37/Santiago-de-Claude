@@ -8,6 +8,7 @@ export interface Task {
   ms?: number;
   text: string;
   etag: string;
+  /** Of a refusal; `Later` with `none`: not ready yet, worth asking again. */
   code: string;
   live: boolean;
   /** Where it is closed: worth another try before long. */
