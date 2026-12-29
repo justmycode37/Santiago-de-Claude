@@ -98,7 +98,11 @@ internal class LevelRails(
         if (!anyInStationBox && !anyInActiveCut) return VehicleLevelSight.Outside
 
         val isRail =
-            mode == Mode.MODE_RAIL || mode == Mode.MODE_SUBWAY || mode == Mode.MODE_FUNICULAR || mode == Mode.MODE_CABLE
+            mode == Mode.MODE_RAIL ||
+                mode == Mode.MODE_METRO ||
+                mode == Mode.MODE_RACK ||
+                mode == Mode.MODE_FUNICULAR ||
+                mode == Mode.MODE_CABLEWAY
         if (!isRail) {
             // Trams, buses, and boats live at street level (or at a modelled non-rail stop level).
             val targetZ = if (tilted) activeZ else 0.0

@@ -142,7 +142,8 @@ internal class LevelGuide {
                         else {
                             val isTrain =
                                 ride.line.mode == Mode.MODE_RAIL ||
-                                    ride.line.mode == Mode.MODE_SUBWAY ||
+                                    ride.line.mode == Mode.MODE_METRO ||
+                                    ride.line.mode == Mode.MODE_RACK ||
                                     ride.line.mode == Mode.MODE_FUNICULAR
                             scene.floorForPlatform(quay.label, isTrain = isTrain)
                                 ?: if (!isTrain && scene.floor(0.0) != null) 0.0 else null
