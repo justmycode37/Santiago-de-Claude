@@ -39224,24 +39224,24 @@
         }
       }
     },
-    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open, and the trains of the journey it follows, also while the app is closed.": {
+    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open or its watch face shows, and the trains of the journey it follows and of your next saved ones, also while the app is closed.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago auf einer Apple Watch fragt unseren Server selbst. Solange die erste Seite offen ist: Ihr genauer Standort zusammen mit Zuhause und Arbeit, etwa alle anderthalb Minuten. Wenn Sie den Weg zu einem Ort öffnen: Ihr Standort zusammen mit diesem Ort. Ausserdem die Haltestellen, deren Abfahrten Sie öffnen, und die Züge der Reise, die mitverfolgt wird, auch wenn die App geschlossen ist."
+            "value": "Santiago auf einer Apple Watch fragt unseren Server selbst. Solange die erste Seite offen ist: Ihr genauer Standort zusammen mit Zuhause und Arbeit, etwa alle anderthalb Minuten. Wenn Sie den Weg zu einem Ort öffnen: Ihr Standort zusammen mit diesem Ort. Ausserdem die Haltestellen, deren Abfahrten Sie öffnen oder das Zifferblatt zeigt, und die Züge der Reise, die mitverfolgt wird, und Ihrer nächsten gespeicherten Reisen, auch wenn die App geschlossen ist."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago sur une Apple Watch interroge elle-même notre serveur. Tant que sa première page est ouverte : votre position exacte avec Domicile et Travail, environ toutes les minutes et demie. Quand vous ouvrez le chemin vers un lieu : votre position avec ce lieu. Aussi les arrêts dont vous ouvrez les départs, et les trains du trajet suivi, même quand l’app est fermée."
+            "value": "Santiago sur une Apple Watch interroge elle-même notre serveur. Tant que sa première page est ouverte : votre position exacte avec Domicile et Travail, environ toutes les minutes et demie. Quand vous ouvrez le chemin vers un lieu : votre position avec ce lieu. Aussi les arrêts dont vous ouvrez les départs ou que le cadran affiche, et les trains du trajet suivi et de vos prochains trajets enregistrés, même quand l’app est fermée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Santiago su un Apple Watch interroga da solo il nostro server. Finché la prima pagina è aperta: la tua posizione esatta insieme a Casa e Lavoro, circa ogni minuto e mezzo. Quando apri il percorso verso un luogo: la tua posizione insieme a quel luogo. Anche le fermate di cui apri le partenze e i treni del viaggio seguito, anche ad app chiusa."
+            "value": "Santiago su un Apple Watch interroga da solo il nostro server. Finché la prima pagina è aperta: la tua posizione esatta insieme a Casa e Lavoro, circa ogni minuto e mezzo. Quando apri il percorso verso un luogo: la tua posizione insieme a quel luogo. Anche le fermate di cui apri le partenze o che il quadrante mostra, e i treni del viaggio seguito e dei tuoi prossimi viaggi salvati, anche ad app chiusa."
           }
         }
       }

@@ -441,3 +441,7 @@ nonisolated extension OutsideStore {
         write(all, Self.heardKey)
     }
 }
+
+// (Reading.swift)
+/// (read only where it need not be there: an unknown trouble is none, and the watch asks for the ride's times itself)
+nonisolated extension OutsideJourney.Ride.Trouble: OpenCases { static var other: Self { .cancelled } }

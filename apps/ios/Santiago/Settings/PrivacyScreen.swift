@@ -98,7 +98,7 @@ struct PrivacyScreen: View {
                     "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them."
                 )
                 paragraph(
-                    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open, and the trains of the journey it follows, also while the app is closed."
+                    "Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open or its watch face shows, and the trains of the journey it follows and of your next saved ones, also while the app is closed."
                 )
                 paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
                 paragraph("Your IP address, as every website does.")

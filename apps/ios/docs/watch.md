@@ -8,7 +8,7 @@ the iPhone at home. No map and no engine library: it has the small readers of th
 | `SantiagoWatch/App` | The start, `WatchModel` (what it knows, which page is open), the position, the lines to the server (`WatchLine`) and to the iPhone (`PhoneLink`) |
 | `SantiagoWatch/Trip`, `Home`, `Board`, `Ways`, `Look` | The pages |
 | `SantiagoWatchWidgets` | The bundle of the complications; their definitions are the iPhone's (`SantiagoWidgets`) with the watch's sizes (`SantiagoShared/Views/WatchFaceViews.swift`) |
-| `SantiagoShared/Model/Watch*.swift`, `OutsidePlan.swift`, `NearStops.swift` | Its rules, without a screen: tested on the Mac |
+| `SantiagoShared/Model/Watch` | Its rules, without a screen: tested on the Mac. The iPhone's widgets and share sheet leave this folder out (`project.yml`): what only the watch needs belongs here |
 | `Santiago/Outside/Watch` | The iPhone's side |
 
 ## The pages

@@ -1707,7 +1707,7 @@
 {"key":"Santiago has no departures for this stop."},
 {"key":"Santiago needs your exact position for this. Switch on Precise Location in the watch’s Settings."},
 {"key":"Santiago needs your position for this. Allow it in the watch’s Settings."},
-{"key":"Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open, and the trains of the journey it follows, also while the app is closed."},
+{"key":"Santiago on an Apple Watch asks our server itself. While its first page is open: your exact position together with Home and Work, about every minute and a half. When you open the way to a place: your position together with that place. Also the stops whose departures you open or its watch face shows, and the trains of the journey it follows and of your next saved ones, also while the app is closed."},
 {"key":"Santiago reads stop signs and the displays of buses, trams and trains to show you your stop, your vehicle and the way. The pictures stay on your iPhone."},
 {"key":"Santiago searches for this place, and you pick the right one."},
 {"key":"Sat"},

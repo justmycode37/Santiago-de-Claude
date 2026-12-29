@@ -187,3 +187,8 @@ nonisolated struct TripNowWords: Codable, Hashable, Sendable {
         LineOrder.line(s, isRightToLeft: isRightToLeft == true)
     }
 }
+
+// (Reading.swift)
+nonisolated extension TripNow.Tone: OpenCases { static var other: Self { .ride } }
+nonisolated extension TripNow.Level: OpenCases { static var other: Self { .late } }
+nonisolated extension TripNow.Clock: OpenCases { static var other: Self { .arrival } }

@@ -39,8 +39,3 @@ nonisolated extension KeyedDecodingContainer {
 
 nonisolated extension OutsidePlace.Role: OpenCases { static var other: Self { .star } }
 nonisolated extension OutsideDeparture.Kind: OpenCases { static var other: Self { .platform } }
-/// (read only where it need not be there: an unknown trouble is none, and the watch asks for the ride's times itself)
-nonisolated extension OutsideJourney.Ride.Trouble: OpenCases { static var other: Self { .cancelled } }
-nonisolated extension TripNow.Tone: OpenCases { static var other: Self { .ride } }
-nonisolated extension TripNow.Level: OpenCases { static var other: Self { .late } }
-nonisolated extension TripNow.Clock: OpenCases { static var other: Self { .arrival } }
