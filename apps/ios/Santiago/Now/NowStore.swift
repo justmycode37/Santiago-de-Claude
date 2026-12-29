@@ -225,8 +225,8 @@ final class NowStore {
             // (also with an answer of just before, which is no reason to wait)
             owed.insert(cards[i].id)
         }
-        journeys.engineOpened()
-        async let saved: Void = isOnline ? journeys.refresh() : ()
+        let savedWaiting = journeys.engineOpened()
+        async let saved: Void = isOnline ? journeys.refresh(but: savedWaiting) : ()
         await refresh(but: waiting)
         await saved
     }
