@@ -64,6 +64,11 @@ const PALETTE = 'apps/ios/Santiago/Design/Palette.swift',
   SWIFT_SERVER = 'apps/ios/SantiagoShared/Model/OwnServer.swift';
 const COPIES: Copy[] = [
   {
+    from: 'shared/catalogs/map-layers.mts',
+    to: ['apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt'],
+    make: () => node('apps/android/tools/community-catalog.mjs'),
+  },
+  {
     from: 'data/stations3d/index.js',
     to: [`${DATA}/Journey/journey-station3d.json`],
     make: () => node('apps/ios/scripts/build-journey-data.mjs'),
@@ -77,7 +82,7 @@ const COPIES: Copy[] = [
     },
   },
   {
-    from: 'the event lists and apps/web/src/extensions/events/index.ts',
+    from: 'data/events/ and shared/catalogs/events.mts',
     to: [`${DATA}/Events/community-events.json`],
     make: () => node('apps/ios/scripts/build-events-json.mjs'),
   },
@@ -108,6 +113,8 @@ const COPIES: Copy[] = [
       fs.writeFileSync(at(SWIFT_SERVER), swiftServer((JSON.parse(read(SERVER)) as { engine: string }).engine)),
   },
 ];
+export const sharedCopies = new Set(COPIES.flatMap(({ to }) => to));
+
 /** What a file says, whatever its line ends; the platforms, however they were zipped. */
 const said = (f: string, b: Buffer) =>
   f === PLATFORMS

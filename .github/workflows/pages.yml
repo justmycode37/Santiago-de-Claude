@@ -1,4 +1,4 @@
-# On every pull request and push to main: the site builds, the types check and the tests pass. On a push to main
+# Check the site on relevant PRs and every push to main. On a push to main
 # (or by hand) the site that was built is published to GitHub Pages; a type error or a failing test does not hold
 # the deploy back, it is reported next to it.
 #
@@ -18,7 +18,13 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/format.yml
+
   build:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,6 +76,8 @@ jobs:
           path: apps/web/dist
 
   check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.check != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -90,7 +98,7 @@ jobs:
   # starts once the upload is done, and "Re-run failed jobs" re-runs only the deploy, with the artifact already there.
   deploy:
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

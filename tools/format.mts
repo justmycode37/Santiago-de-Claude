@@ -1,8 +1,8 @@
 // All code in one form: npm run format, or npm run format:check to only ask (GitHub does: .github/workflows/format.yml).
 // One formatter per language, each at the version written here, fetched once and checked by its hash. Their settings lie where editors
 // look for them: biome.json, ruff.toml, engine/rust/rustfmt.toml, apps/ios/.swiftformat, apps/android/.editorconfig.
-//   node tools/format.mts [--check] [ts|rust|swift|kotlin|java|python|shell …]
-// Left alone: what a program wrote (`linguist-generated` in .gitattributes), data/ and shared/.
+//   node tools/format.mts [--check [--changed]] [ts|rust|swift|kotlin|java|python|shell …]
+// Left alone: what a program wrote (`linguist-generated` in .gitattributes), data/ and the fixtures in shared/.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -224,8 +224,11 @@ function filesOf({ ends }: Language) {
     '--',
     ...ends.map((e) => `*.${e}`),
     ':!data',
-    ':!shared',
-  ]).filter((f) => f && fs.existsSync(path.join(ROOT, f)));
+    ':!shared/example-trips',
+    ':!shared/example-fares',
+    ':!shared/ar-cases',
+  ]).filter((f) => f && (!changed || changed.has(f)) && fs.existsSync(path.join(ROOT, f)));
+  if (!all.length) return [];
   const told = git(['check-attr', '-z', '--stdin', 'linguist-generated'], all.join('\0')),
     generated = new Set<string>();
   for (let i = 0; i + 2 < told.length; i += 3)
@@ -235,7 +238,17 @@ function filesOf({ ends }: Language) {
 
 const args = process.argv.slice(2),
   asks = args.includes('--check'),
-  only = args.filter((a) => a !== '--check');
+  only = args.filter((a) => a !== '--check' && a !== '--changed');
+if (args.includes('--changed') && !asks) throw new Error('--changed requires --check');
+// Changes to formatters, their settings or which files are generated affect untouched files too.
+const diff = args.includes('--changed') ? (await import('./pr-checks.mts')).changedFiles() : null;
+function affectsAll(file: string) {
+  if (['tools/format.mts', 'tools/pr-checks.mts', '.github/workflows/format.yml'].includes(file)) return true;
+  return /^(\.gitattributes|\.gitignore|\.editorconfig|\.swiftformat|biome\.jsonc?|\.?ruff\.toml|\.?rustfmt\.toml|pyproject\.toml)$/.test(
+    path.basename(file),
+  );
+}
+const changed = diff && !diff.some(affectsAll) ? new Set(diff) : null;
 for (const o of only) if (!LANGUAGES[o]) throw new Error(`${o}? One of: ${Object.keys(LANGUAGES).join(', ')}`);
 const bad = await Promise.all(
   Object.entries(LANGUAGES)

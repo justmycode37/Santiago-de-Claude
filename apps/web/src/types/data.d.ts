@@ -63,34 +63,8 @@ interface MapPlaceTileFile {
   d: Partial<Record<keyof MapPlaceDetails, [rows: number[], values: unknown[]]>>;
 }
 
-interface EventListing {
-  id: string;
-  cat: 'language' | 'food' | 'legal' | 'jobs' | 'workshop' | 'community' | 'sport' | 'kids' | 'health';
-  title: string;
-  coordinates: LngLat;
-  city: string;
-  venue: string;
-  when: string;
-  through?: string;
-  cost?: string;
-  attendance?: string;
-  about: string;
-  audience: string;
-  tags: string[];
-  url: string;
-  image?: string;
-  imageSource?: string;
-  areaOnly?: boolean;
-}
-interface EventSession {
-  id: string;
-  when: string;
-  url: string;
-  through?: string;
-  cost?: string;
-  attendance?: string;
-}
-type EventSeries = Omit<EventListing, keyof EventSession> & { sessions: EventSession[] };
+type EventListing = import('../../../../shared/catalogs/events.mts').EventListing;
+type EventSeries = import('../../../../shared/catalogs/events.mts').EventSeries;
 
 type XY = [x: number, y: number];
 type XYL = [x: number, y: number, level: number];

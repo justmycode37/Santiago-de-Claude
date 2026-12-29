@@ -4,13 +4,12 @@
 //   import { bundleCommunity } from './community.mjs';
 //   bundleCommunity('/abs/path/to/repo', '/abs/path/to/android/app/build/santiagoAssets');
 //
-// Reads (all under `root`): data/events/swiss-workshops.js, data/events/bern-events.js, data/events/community-programmes.js and the `listings` array of
-// apps/web/src/extensions/events/index.ts, the same lists apps/web/src/extensions/events/index.ts builds its cards from. Writes the file
-// above, and copies the referenced event pictures (data/event-images/…) and place tiles into <assets>/public/.
+// Reads the scripts in data/events/ and the listings in shared/catalogs/events.mts.
+// Copies the referenced pictures and place tiles into <assets>/public/.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { webValue } from './web-source.mjs';
+import { expandSeries, listings } from '../../../shared/catalogs/events.mts';
 
 const CATEGORIES = ['language', 'food', 'legal', 'jobs', 'workshop', 'community', 'sport', 'kids', 'health'];
 const SWITZERLAND = { west: 5.9, south: 45.7, east: 10.6, north: 47.9 };
@@ -86,14 +85,10 @@ export function bundleCommunity(root, assets) {
     ...runScript(path.join(root, 'data/events/bern-events.js'), ['BERN_EVENTS']),
     ...runScript(path.join(root, 'data/events/community-programmes.js'), ['COMMUNITY_PROGRAMMES']),
   };
-  // an event that takes place several times: each session with the rest of the series is one event
-  const sessions = data.SWISS_EVENT_SERIES.flatMap(({ sessions: list, ...series }) =>
-    list.map((session) => ({ ...series, ...session })),
-  );
   const all = [
-    ...webValue(root, 'apps/web/src/extensions/events/index.ts', 'listings'),
+    ...listings,
     ...data.SWISS_WORKSHOPS,
-    ...sessions,
+    ...expandSeries(data.SWISS_EVENT_SERIES),
     ...data.COMMUNITY_PROGRAMMES,
     ...data.BERN_EVENTS,
   ];
