@@ -271,8 +271,9 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
   early, and none leaves a stop before its time; what it was held for on the open line does not count against it) and its **stops** (where they stood when it was at one, each time at the same place in it; those it went through; halts elsewhere). The ride of their journey has 3 more, the one they are in 2 more. The one that has at least 4, and 2 more than
   every other, for 4 s, is taken. Rather none than a wrong one: without a journey, until it has stood at a stop with them on their way, it needs 5, and it is not taken where they are more than 12 m beside it or where another one that is late could be theirs (then it has to be 5 clearer than that one, and 3.5 from the second stop on). In the street the place says next to nothing, and it takes a second stop.
   One that would be more than 10 min late is never theirs unless somebody knows of it. They are not taken out of the ride of their journey for one on the next track unless that one is 5 clearer, or left the stop where theirs stood last.
-- **The first metres** (`OwnStart`): who stood at a stop and goes off along the way of a vehicle that is due there, faster than anybody on foot (3, then 4.4 m/s after having stood; without a speed three fixes one after the other, each further away), is in it at once: the ride of their journey up to 2 min before its time and 15 min after, any other only where they came on foot and
-  had waited, 1 min before to 3 min after. It has to be 2 clearer than any other that leaves there then. **It is on trial** until the rule above says so too: no times are written, any clearer one takes its place at once, and where they stand or walk again before they have gone faster than anybody runs (7 m/s) or farther than the platform, it goes without them, and may be theirs again.
+- **The first metres** (`OwnStart`): who stood at a stop and goes off along the way of a vehicle that is due there, faster than anybody on foot (2.7, then 3.3 m/s after having stood, and 8 m on; an iPhone gives no speed at all while it rests, which counts as standing; without any speed four fixes one after the other, each further away, 40 m or more), is in it at once: the ride of their journey up to
+  2 min before its time and 10 min after, any other only where they came on foot and had waited, 1 min before to 3 min after. Another one has to be 2 clearer than that of their journey to be taken for it, and 2 clearer than any other without one. **It is on trial** until the rule above says so too (for the ride of their journey that needs 20 m and 4 s) and they have gone faster than anybody runs (7 m/s) or
+  farther than the platform: no times are written, any clearer one takes its place at once, and where they stand or walk again before, it goes without them, and may be theirs again. For a minute and a half the others around are still looked at each second.
 - **The vehicle comes to the phone, never the dot to the vehicle**: as they are taken into it, it is drawn from where it was to where they are within 1.2 s (`OwnRide.Entry`), and the dot goes on from where it was, only forwards. The camera goes over as slowly (`FollowGlide`).
 - **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (3 min where the train turns round, and on a ship, 10 min before the stop where their journey gets off, 60 s at that one), or when for
   40 s it is likelier that they are in none. A train that waits on the open line keeps them. The one they got out of is not theirs again for 15 min while they are within 300 m of there (800 m where their journey gets off): it goes on past them. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
@@ -351,10 +352,10 @@ The train is less exact than the dot: how far from the middle of the platform it
 | A car 9 to 25 m beside the railway, along with a train | 0 of 36 |
 | …with bad fixes | 0 of 36 |
 
-**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and now (29 December 2026).
+**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and of version 18 (29 December 2026).
 The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`; with `OWN_NONE=1` everybody is in a car beside the line. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`). Who changes the rules takes other numbers for the table.
 
-| 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Now |
+| 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Version 18 |
 |---|---|---|
 | Times written though they were not in it: rides, the longest | 63, 380 s | 19, 117 s |
 | Of the time they are shown in the vehicle they sit in, its times are given for (else the engine's stay) | 95 % | 94 % |
@@ -368,6 +369,35 @@ The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios
 | Taken out of theirs though they sat in it | 32 | 32 |
 | Never found: with a journey · without | 81 · 374 | 57 · 364 |
 | Found after, half / 90 % | 36 / 421 s | 39 / 423 s |
+
+Since then the first metres count (`OwnStart`). Others that nothing was tuned on, 33001 to 36000:
+
+| 3000 rides, 1321 with a journey, 1361 without, 318 in none | Version 18 | Now |
+|---|---|---|
+| Found after, with a journey, half / 90 % | 22 / 104 s | 13 / 89 s |
+| Never found: with a journey · without | 53 · 349 | 39 · 349 |
+| In a wrong one for more than 5 s: with a journey · without · in none | 7 · 31 · 2 | 8 · 34 · 2 |
+| The same rides, all on the road beside it: in a wrong one | 22 | 23 |
+| Taken out of theirs though they sat in it | 37 | 43 |
+| Let go later than 90 s after they were 50 m clear of it | 58 of 1221 | 61 of 1228 |
+| The dot off by, half / 95 % | 9 / 47 m | 9 / 50 m |
+| Times written though they were not in it: rides, the longest | 11, 112 s | 9, 112 s |
+| Of the time they are shown in it, its times are given for (not while it is on trial) | 94 % | 92 % |
+
+**The departure** (`OwnStartTests`, a hundred of each; from the moment the vehicle moves, half / 90 % of them; their journey is followed and in time):
+
+| | Known after | …and metres | The dot went back | The dot's largest leap |
+|---|---|---|---|---|
+| A tram, version 18 | 15 / 15 s | 108 / 117 m | 18 rides, up to 58 m | 80 m |
+| …now | 6 / 6 s | 16 / 22 m | never | 3 m |
+| …between houses: slow, fixes 14 m off that leap by 20 | 6 / 9 s | 17 / 34 m | never | 4 m |
+| A train in the open, version 18 | 17 / 18 s | 103 / 122 m | 33 rides, up to 51 m | – |
+| …now | 6 / 8 s | 16 / 31 m | never | 6 m |
+| A train below ground, version 18 | 21 / 26 s | 170 / 272 m | 22 rides, up to 61 m | 160 m |
+| …now | 15 / 18 s | 86 / 128 m | never | 91 m, forwards |
+
+Without a journey 89 of 100 trams, 88 trains in the open and some 30 below ground are known in the first minute and a half (37, 59 and none before). **Who stays behind**: nobody who stands or walks there in the open is taken along; below ground, or with fixes that leap, up to 4 of 100, for 15 s at most. Who runs beside it is in it while they run and until they have stood for some seconds: 11 to 20 s in most, 34 s at most (one of 400, a phone whose fixes leap).
+**The train on the next track** that leaves at the same time is not told from theirs by its place: who has got into that one by mistake is shown in the one of their journey until the two part or halt elsewhere, as before (a minute in the replays). A rule that weighed the metres to the side found it out some 10 s sooner and put four more of 1321 rides into a wrong train, one of them for half an hour: it was left out.
 
 The times at the next stop are counted where nothing is still to come that nobody can know of, as a halt on the open line.
 

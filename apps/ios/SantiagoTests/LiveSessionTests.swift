@@ -2078,14 +2078,14 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "a")
         await until("its alarm is booked") { notices.stops.count == 1 }
         let id = notices.stops[0]
-        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [.banner, .sound])
+        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [.banner, .sound, .list])
         XCTAssertEqual(reminders.shown(TripReminders.changeID, TripNotice.Kind.change.rawValue), [], "the page says it")
         XCTAssertEqual(reminders.shown(TripReminders.leaveID, TripNotice.Kind.leave.rawValue), [.banner, .sound, .list])
         tracking.stop()
         XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [], "over")
         // the app was ended and is open again, unanswered: heard as well
         await leaveOff("b", in: -27) { _ in .gone }
-        XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
+        XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound, .list])
     }
 
     /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once.

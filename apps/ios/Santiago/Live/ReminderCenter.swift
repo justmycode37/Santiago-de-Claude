@@ -263,7 +263,8 @@ final class ReminderCenter: NSObject {
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
         case .leave, .off, .home: return [.banner, .sound, .list]
-        case .stop:
+        // (one of a trip that is over by now says nothing any more)
+        case .stop where rules.stopIDs.contains(id) || rules.offs.ids.contains(id):
             if id.hasPrefix(GetOffNow.prefix) { getsOff?() } else if rules.isHeardOnScreen(id) { heard?() }
             return [.banner, .sound, .list]
         default: return []

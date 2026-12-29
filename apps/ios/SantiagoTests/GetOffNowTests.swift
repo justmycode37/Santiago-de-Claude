@@ -98,7 +98,7 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0 + 1140
         let said = ride(&m, &r, from: 3700, to: 3985, 4)
         XCTAssertNotEqual(m.says?.action, .arrived)
-        XCTAssertTrue(said.contains("now at once"))
+        XCTAssertNotNil(r.offs.rides.values.first?.came, "it came before that, booked or at once: \(said)")
         for _ in 0 ..< 3 { m.fix(3992, 0, m.now + 1, speed: 0) }
         XCTAssertEqual(m.says?.action, .arrived)
         m.now += 200

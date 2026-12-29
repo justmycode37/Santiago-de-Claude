@@ -464,7 +464,7 @@ nonisolated struct OwnRide: Sendable {
 
     /// Moves what is shown on to `now`.
     mutating func show(at now: Double) -> Now {
-        let since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
+        let isFirst = at == nil, since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
         // (nobody has seen it for a while: it is where it is)
         if since > 2.5 { place = nil }
         at = max(at ?? now, now)
@@ -491,7 +491,8 @@ nonisolated struct OwnRide: Sendable {
         let gap = to.s - was
         // (far behind where it is drawn: it waits there until the train has come, and goes back only where good fixes say so for a while, or rough ones for long)
         behind = gap < -max(45, 5 * to.v) ? behind ?? now : nil
-        if let b = behind, now - b < (gap > -300 && weighed.map { $0.accuracy > 25 } ?? true ? 45 : 4) {
+        // (nor does it wait as they get in)
+        if !isFirst, let b = behind, now - b < (gap > -300 && weighed.map { $0.accuracy > 25 } ?? true ? 45 : 4) {
             speed = max(0, speed - 4 * dt)
             place = was + speed * dt
             return Now(s: place!, v: speed, seat: seatDrawn)

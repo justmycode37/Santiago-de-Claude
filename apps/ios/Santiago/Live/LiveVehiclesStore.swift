@@ -602,7 +602,7 @@ final class LiveVehiclesStore {
     func carried() -> CLLocationCoordinate2D? {
         guard let id = own.id, let v = vehicles.first(where: { $0.id == id }) else { return nil }
         layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
-        return layout.isGoing(id) || app.map.carried?.isEntering == true ? own.place() : layout.middle(of: v, ahead: app.map.carried?.metres ?? 0)
+        return layout.isGoing(id) || own.isComing ? own.place() : layout.middle(of: v, ahead: app.map.carried?.metres ?? 0)
     }
 
     /// Where it is shown now.

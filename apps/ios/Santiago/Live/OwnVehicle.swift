@@ -22,7 +22,7 @@ final class OwnVehicle {
     /// Writes down what the tracker is told, where its owner has turned that on.
     @ObservationIgnored private let rides = RideRecorder.shared
     /// It was put elsewhere: it fades out where it was and in where it is (`VehicleMotion.Shown.change`).
-    @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown)?
+    @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown, isEntry: Bool)?
 
     init(map: MapModel, clock: EngineClock, layout: VehicleLayout) {
         (self.map, self.clock, self.layout) = (map, clock, layout)
@@ -150,6 +150,9 @@ final class OwnVehicle {
         map.carried = to
     }
 
+    /// It still comes to them, or fades out where it was: they are where the phone is, and not there.
+    var isComing: Bool { fade != nil || tracker.ride?.isEntering == true }
+
     /// Where the traveller is in it, some seconds from now.
     func place(ahead s: Double = 0) -> CLLocationCoordinate2D? {
         // (only while the map has it: else the dot is where the fixes are)
@@ -182,10 +185,7 @@ final class OwnVehicle {
         )
         if now.jumped, fade == nil, let was,
            LiveGeo.distM(was.coordinate, new.coordinate) > VehicleMotion.beside
-        { fade = (
-            tNow,
-            was
-        ) }
+        { fade = (tNow, was, r.isEntering) }
         guard let on = fade else { return new }
         let c = tNow - on.since
         if c >= VehicleMotion.changeS || c < 0 { fade = nil; return new }
@@ -201,7 +201,8 @@ final class OwnVehicle {
             speed: now.v,
             before: before,
             change: c,
-            left: LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was.coordinate
+            // (as they get in the vehicle comes to them: the camera is with them already, and is not to go back to where it was drawn)
+            left: on.isEntry || LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was.coordinate
         )
         return new
     }
