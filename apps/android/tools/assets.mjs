@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { platformsBin } from '../../web/scripts/build.mts';
 import { cached, fetchModels, models } from '../../web/scripts/models.mts';
-import { LINE_COLOR_DATA } from '../../web/src/line-color-data.ts';
+import { catalogue } from '../../../shared/lines/build.mts';
 import { hfFile } from '../../web/src/util.ts';
 import { bundleCommunity } from './community.mjs';
 import { bundleStations } from './stations.mjs';
@@ -61,7 +61,7 @@ for (const pattern of patterns) {
 await fetchModels();
 for (const model of models()) copy(cached(model), hfFile(model));
 
-fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
+fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(catalogue('android')));
 const categories = webValue(root, 'apps/web/src/places.ts', 'CATEGORIES');
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
 fs.writeFileSync(

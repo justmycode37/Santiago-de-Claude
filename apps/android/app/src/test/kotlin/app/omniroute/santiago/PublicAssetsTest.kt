@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.i18n.TranslationAssetSource
 import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.map.platformPack
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -110,6 +111,9 @@ class GeneratedPublicAssetsTest {
         val names = publicNames { assets.open(it) }
         assertTrue("public-files.json is missing or unreadable", names.isNotEmpty())
         assertEquals(packaged, names)
+        val lines = JourneyData.readColors(assets)
+        assertEquals("#FDC300", lines.getValue("städtische verkehrsbetriebe bern").getValue("9").single().color.bg)
+        assertTrue(lines.values.flatMap { it.values }.flatten().any { "Bülach" in it.ends })
         assertNotNull(platformPack(names))
         assertTrue(names.any { it.startsWith("i18n-") })
     }

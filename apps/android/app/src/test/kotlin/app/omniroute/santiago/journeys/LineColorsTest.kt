@@ -17,11 +17,16 @@ class LineColorsTest {
 
     @Test
     fun matchingNormalizesOperatorsAndNumbersAndRespectsDirection() {
-        val table =
+        fun choice(bg: String, vararg ends: String) = LineChoice(LineColors(bg, "", "", ""), ends.toList())
+        val table: LineTable =
             mapOf(
-                "städtische verkehrsbetriebe bern" to mapOf("9" to "FDC210"),
-                "sbb" to mapOf("S3" to "012345@Wetzikon ZH;Bülach|FAC223@Laufen;Olten"),
-                "postauto" to mapOf("*" to "FECA00"),
+                "städtische verkehrsbetriebe bern" to mapOf("9" to listOf(choice("#FDC210"))),
+                "sbb" to
+                    mapOf(
+                        "S3" to
+                            listOf(choice("#012345", "Wetzikon ZH", "Bülach"), choice("#FAC223", "Laufen", "Olten")),
+                    ),
+                "postauto" to mapOf("*" to listOf(choice("#FECA00"))),
             )
         val bern = testLine(name = "009", operator = "  Städtische Verkehrsbetriebe BERN ")
         assertEquals("#FDC210", colorsFor(bern, "Wabern", table).bg)
@@ -32,14 +37,5 @@ class LineColorsTest {
         val rural = testLine(Mode.MODE_BUS, "B", "99999", "PostAuto")
         assertEquals("#FECA00", colorsFor(rural, "", table).bg)
         assertEquals("#EB0000", colorsFor(testLine(Mode.MODE_RAIL, "IC", "3", "SBB"), "Olten", table).bg)
-    }
-
-    @Test
-    fun badgesAndMapLinesRemainLegibleOnLightAndDarkSurfaces() {
-        assertEquals(LineColors("#FFFFFF", "#14161A", "#14161A", "#FFFFFF"), colorsOf(0xFFFFFF))
-        assertEquals(LineColors("#000000", "#FFFFFF", "#000000", "#FFFFFF"), colorsOf(0x000000))
-        assertEquals(LineColors("#FDC210", "#14161A", "#FDC210", "#FDC210"), colorsOf(0xFDC210))
-        assertEquals("#370033", colorsOf(0xFFF9D1, 0x370033).fg)
-        assertEquals("#14161A", colorsOf(0xFFF9D1, 0xFFFFFF).fg)
     }
 }

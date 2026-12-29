@@ -16,7 +16,7 @@ data/vehicles3d/*.json -text
 # The engine's stored answers of the example trips (npm run examples)
 shared/example-trips/**/*.bin binary linguist-generated=true
 apps/ios/Santiago/Kante/Generated/** linguist-generated=true
-apps/web/src/line-color-data.ts linguist-generated=true
+shared/lines/operators.mts linguist-generated=true
 **/vendor/** linguist-generated=true
 # Written by programs: not formatted either (tools/format.mts)
 apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true

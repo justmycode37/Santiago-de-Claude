@@ -8,15 +8,11 @@ pub const H: u32 = 630;
 const MOST_RIDES: usize = 4;
 const GROUND: &str = "#151719";
 const PETROL: &str = "176B87";
-const VBZ: &str = "verkehrsbetriebe zürich";
-const VBZ_INFO: &str = "verkehrsbetriebe zürich info+";
-const VBG: &str = "verkehrsbetriebe glattal";
-
 pub struct Ride {
     /// "IC 1", "S3", "9"
     pub label: String,
     /// Of its badge, and of the text on it.
-    pub color: (String, String),
+    pub color: &'static Color,
 }
 /// Where one gets on, at the time it leaves, and at last where one gets off, at the time it arrives.
 pub struct Stop {
@@ -29,8 +25,29 @@ pub struct Card {
     pub rides: Vec<Ride>,
 }
 
-/// apps/web/src/line-color-data.ts as `npm run shared` writes it.
-static COLORS: LazyLock<HashMap<String, HashMap<String, String>>> =
+#[derive(serde::Deserialize)]
+pub struct Color {
+    bg: String,
+    fg: String,
+    line: String,
+    edge: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Choice {
+    color: String,
+    ends: Option<Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+struct Catalogue {
+    operators: HashMap<String, HashMap<String, Vec<Choice>>>,
+    trams: HashMap<String, HashMap<String, String>>,
+    palette: HashMap<String, Color>,
+}
+
+/// The same palette as the apps, compiled for the card's background by shared/lines/build.mts.
+static COLORS: LazyLock<Catalogue> =
     LazyLock::new(|| serde_json::from_str(include_str!("line-colors.json")).expect("the line colours"));
 static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     usvg::FontdbResolver::new(|| {
@@ -45,32 +62,8 @@ fn tree(svg: &str) -> Option<usvg::Tree> {
     usvg::Tree::from_str(svg, &usvg::Options::default(), &with).ok()
 }
 
-fn channels(hex: &str) -> [f64; 3] {
-    let n = u32::from_str_radix(hex, 16).unwrap_or(0);
-    [16, 8, 0].map(|s| f64::from(n >> s & 255) / 255.0)
-}
-fn contrast(a: &str, b: &str) -> f64 {
-    let light = |hex: &str| {
-        let [r, g, b] = channels(hex).map(|v| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
-        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
-    };
-    let (a, b) = (light(a), light(b));
-    a.max(b) / a.min(b)
-}
-/// `hex` as a line on the dark ground: lighter, until it is seen there (`onGround` of line-colors.ts).
-fn on_dark(hex: &str) -> String {
-    let c = channels(hex);
-    (0..=10)
-        .map(|t| {
-            let [r, g, b] = c.map(|v| ((v + (0.95 - v) * f64::from(t) / 10.0) * 255.0).round() as u8);
-            format!("{r:02X}{g:02X}{b:02X}")
-        })
-        .find(|h| contrast(h, "16191E") >= 2.6)
-        .unwrap_or_else(|| "F2F3F5".into())
-}
-
 /// The colour a line is known by, and that of the text on it: `lineColorOf` of apps/web/src/line-colors.ts.
-pub fn color_of(operator: &str, category: &str, number: &str, tram: bool, to: &str) -> (String, String) {
+pub fn color_of(operator: &str, category: &str, number: &str, tram: bool, to: &str) -> &'static Color {
     let op = operator.trim().to_lowercase();
     let plain = |s: &str| {
         let s: String = s.split_whitespace().collect::<String>().to_uppercase();
@@ -81,35 +74,24 @@ pub fn color_of(operator: &str, category: &str, number: &str, tram: bool, to: &s
             s
         }
     };
-    let of = |op: &str, line: &str| COLORS.get(op).and_then(|lines| lines.get(line)).map(String::as_str);
-    let zurich = || {
-        if !tram || ![VBZ, VBZ_INFO, VBG].contains(&op.as_str()) {
-            return None;
+    let lines = COLORS.operators.get(&op);
+    let mut key = None;
+    if !number.is_empty() {
+        let n = plain(number);
+        if tram {
+            key = COLORS.trams.get(&op).and_then(|t| t.get(&n));
         }
-        let (n, current) = (plain(number), if plain(number) == "12" { VBG } else { VBZ });
-        match () {
-            _ if n == "6" && op != VBG => Some("D89D3E"),
-            _ if op == current => of(VBZ_INFO, &n),
-            _ if op == VBZ_INFO => of(current, &n),
-            _ => None,
+        if key.is_none() {
+            key = lines
+                .and_then(|l| l.get(&plain(&format!("{category}{number}"))).or_else(|| l.get(&n)))
+                .and_then(|choices| {
+                    choices.iter().find(|c| c.ends.as_ref().is_none_or(|ends| ends.iter().any(|e| e == to)))
+                })
+                .map(|c| &c.color);
         }
-    };
-    let mut entry = zurich()
-        .or_else(|| of(&op, &plain(&format!("{category}{number}"))))
-        .or_else(|| of(&op, &plain(number)))
-        .filter(|_| !number.is_empty());
-    if let Some(several) = entry.filter(|e| e.contains('@')) {
-        entry = several
-            .split('|')
-            .filter_map(|l| l.split_once('@'))
-            .find(|(_, ends)| ends.split(';').any(|e| e == to))
-            .map(|l| l.0);
     }
-    let entry = entry.or_else(|| of(&op, "*")).unwrap_or(PETROL);
-    let (bg, text) = entry.split_once(' ').unwrap_or((entry, ""));
-    let fg =
-        [text, "FFFFFF", "14161A"].into_iter().find(|t| !t.is_empty() && contrast(bg, t) >= 4.5).unwrap_or("000000");
-    (bg.into(), fg.into())
+    let default = || lines?.get("*")?.first().map(|c| &c.color);
+    &COLORS.palette[key.or_else(default).map_or(PETROL, String::as_str)]
 }
 
 pub fn escape(s: &str) -> String {
@@ -178,7 +160,7 @@ pub fn svg(card: &Card) -> Option<String> {
             r##"<path d="M{RAIL} {}V{}" stroke="#{}" stroke-width="22"/>"##,
             y(i),
             y(i + 1),
-            on_dark(&ride.color.0)
+            ride.color.line
         );
     }
     let last_row = rows.len() - 1;
@@ -202,8 +184,8 @@ pub fn svg(card: &Card) -> Option<String> {
         out += &text(NAME, y(i) + size * 0.355, size, weight, fill, &name);
         if let Some((ride, label)) = badge {
             let (x, cy) = if beside { (W as f32 - LEFT - badge_w, y(i)) } else { (NAME, y(i) + step / 2.0) };
-            let (bg, fg) = &ride.color;
-            let edge = if contrast(bg, "151719") < 1.6 { r##" stroke="#8B929C" stroke-width="2""## } else { "" };
+            let Color { bg, fg, .. } = ride.color;
+            let edge = if ride.color.edge { r##" stroke="#8B929C" stroke-width="2""## } else { "" };
             let _ = write!(
                 out,
                 r##"<rect x="{x}" y="{}" width="{badge_w}" height="56" rx="14" fill="#{bg}"{edge}/>"##,
@@ -279,9 +261,12 @@ mod tests {
 
     #[test]
     fn a_line_has_the_colour_it_is_known_by() {
-        assert_eq!(color_of(BERN, "T", "9", true, ""), ("FDC300".into(), "14161A".into()));
-        assert_eq!(color_of(SBB, "IC", "1", false, "").0, "DD3327");
-        assert_eq!(color_of("Nobody", "B", "1", false, "").0, PETROL);
-        assert_eq!(color_of("PostAuto AG", "B", "1", false, "Delémont, gare").0, "305FEF");
+        let bern = color_of(BERN, "T", "9", true, "");
+        assert_eq!(bern.bg, "FDC300");
+        assert_eq!(bern.fg, "14161A");
+        assert_eq!(color_of("Verkehrsbetriebe Zürich", "T", "06", true, "").bg, "D89D3E");
+        assert_eq!(color_of(SBB, "IC", "1", false, "").bg, "DD3327");
+        assert_eq!(color_of("Nobody", "B", "1", false, "").bg, PETROL);
+        assert_eq!(color_of("PostAuto AG", "B", "1", false, "Delémont, gare").bg, "305FEF");
     }
 }

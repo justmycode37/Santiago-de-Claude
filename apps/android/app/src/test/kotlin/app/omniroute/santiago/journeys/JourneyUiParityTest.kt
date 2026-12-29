@@ -85,10 +85,10 @@ class JourneyUiParityTest {
 
     @Test
     fun badgeEdgeColorAndChainModeIconMatchWebRules() {
-        val white = colorsOf(0xFFFFFF)
-        val black = colorsOf(0x000000)
-        val yellow = colorsOf(0xFDC210)
-        val sbbRed = colorsOf(0xEB0000)
+        val white = LineColors("#FFFFFF", "#14161A", "#14161A", "#FFFFFF")
+        val black = LineColors("#000000", "#FFFFFF", "#000000", "#FFFFFF")
+        val yellow = LineColors("#FDC210", "#14161A", "#FDC210", "#FDC210")
+        val sbbRed = LineColors("#EB0000", "#FFFFFF", "#EB0000", "#EB0000")
 
         assertNotNull(badgeEdgeColor(white, dark = false))
         assertNull(badgeEdgeColor(white, dark = true))

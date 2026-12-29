@@ -21,7 +21,7 @@ import {
 import { DrawnLines, MAX_TILES, layRoad, lineTiles, railTunnels, tileLines } from '../src/live-lines.ts';
 import { GpsFilter, GPS_FILTER, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
-import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
+import { LINE_COLOR_DATA } from '../../../shared/lines/operators.mts';
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
 import { distKm, tileKey, tileLat, tileLng } from '../src/geo.ts';
 import {

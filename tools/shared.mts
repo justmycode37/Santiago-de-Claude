@@ -1,6 +1,6 @@
 // The data the apps share is kept once; the copies an app needs in a form of its own are written from it here:
 // node tools/shared.mts (after changing any of `from`), or --check: fails if a copy is not what its source makes. See docs/development.md.
-import { LINE_COLOR_DATA } from '../apps/web/src/line-color-data.ts';
+import { catalogue } from '../shared/lines/build.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -64,14 +64,17 @@ const PALETTE = 'apps/ios/Santiago/Design/Palette.swift',
   SWIFT_SERVER = 'apps/ios/SantiagoShared/Model/OwnServer.swift';
 const COPIES: Copy[] = [
   {
-    from: 'apps/web/src/line-color-data.ts, data/stations3d/index.js',
-    to: ['line-colors', 'station3d'].map((n) => `${DATA}/Journey/journey-${n}.json`),
+    from: 'data/stations3d/index.js',
+    to: [`${DATA}/Journey/journey-station3d.json`],
     make: () => node('apps/ios/scripts/build-journey-data.mjs'),
   },
   {
-    from: 'apps/web/src/line-color-data.ts',
-    to: [LINE_COLORS],
-    make: () => fs.writeFileSync(at(LINE_COLORS), JSON.stringify(LINE_COLOR_DATA)),
+    from: 'shared/lines/',
+    to: [LINE_COLORS, `${DATA}/Journey/journey-line-colors.json`],
+    make() {
+      fs.writeFileSync(at(this.to[0]), JSON.stringify(catalogue('card')));
+      fs.writeFileSync(at(this.to[1]), JSON.stringify(catalogue('ios')));
+    },
   },
   {
     from: 'the event lists and apps/web/src/extensions/events/index.ts',
@@ -123,13 +126,14 @@ const isSame = (f: string, a: Buffer, b: Buffer) => {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');
   let old = 0;
-  for (const { from, to, make } of COPIES) {
+  for (const copy of COPIES) {
+    const { from, to } = copy;
     const were = to.map((f) => (fs.existsSync(at(f)) ? fs.readFileSync(at(f)) : null));
     const back = (f: string, was: Buffer | null) =>
       was ? fs.writeFileSync(at(f), was) : fs.rmSync(at(f), { force: true });
     let isMade = false;
     try {
-      make();
+      copy.make();
       isMade = true;
     } finally {
       // (failed half way: as it was)

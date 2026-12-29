@@ -32,24 +32,24 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(LineColors.contrast(c.line, 0xFFFFFF), 1.25)
     }
 
-    func testTheCategoryAndNumberAreTriedBeforeTheNumber() {
-        let t: LineColors.Table = ["bls ag (bls)": ["S1": "4FAE30", "1": "000001"]]
+    func testTheCategoryAndNumberAreTriedBeforeTheNumber() throws {
+        var t = try table()
+        t.operators["bls ag (bls)"]?["1"] = [.init(color: "000000", ends: nil)]
         let s1 = ShownLine(category: "S", number: "1", operator: "BLS AG (BLS)")
         XCTAssertEqual(LineColors.color(for: s1, table: t).bg, 0x4FAE30)
-        // a tram 1 of the same operator is the number's
         let tram = ShownLine(category: "T", number: "1", operator: "BLS AG (BLS)")
-        XCTAssertEqual(LineColors.color(for: tram, table: t).bg, 0x000001)
+        XCTAssertEqual(LineColors.color(for: tram, table: t).bg, 0x000000)
     }
 
-    func testTextColourOfTheTableIsUsedWhereItCanBeRead() {
-        let t: LineColors.Table = ["x": ["5": "FFFAD3 470934"]]
-        let c = LineColors.color(for: ShownLine(category: "B", number: "5", operator: "x"), table: t)
+    func testTextColourOfTheTableIsUsedWhereItCanBeRead() throws {
+        let line = ShownLine(category: "B", number: "M71", operator: "Städtische Verkehrsbetriebe Bern")
+        let c = LineColors.color(for: line, table: try table())
         XCTAssertEqual(c.bg, 0xFFFAD3)
         XCTAssertEqual(c.fg, 0x470934)
     }
 
-    func testSeveralLinesUnderOneNumberAreToldApartByWhereTheyGo() {
-        let t: LineColors.Table = ["bls ag (bls)": ["S6": "0066B3@Luzern;Langnau i.E.|E64C50@Schwarzenburg;Bern"]]
+    func testSeveralLinesUnderOneNumberAreToldApartByWhereTheyGo() throws {
+        let t = try table()
         func bg(_ to: String) -> UInt32 {
             LineColors.color(
                 for: ShownLine(category: "S", number: "6", operator: "BLS AG (BLS)", to: to),
@@ -64,14 +64,13 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertEqual(bg("Nowhere"), LineColors.plain.bg)
     }
 
-    func testLongDistanceTrainsAreNeverLookedUp() {
-        let t: LineColors.Table = ["sbb": ["IC8": "00FF00", "8": "00FF00"]]
-        let c = LineColors.color(for: ShownLine(category: "IC", number: "8", operator: "SBB"), table: t)
-        XCTAssertEqual(c, LineColors.plain)
+    func testLongDistanceTrainsAreNeverLookedUp() throws {
+        let line = ShownLine(category: "IC", number: "1", operator: "Schweizerische Bundesbahnen SBB")
+        XCTAssertEqual(LineColors.color(for: line, table: try table()), LineColors.plain)
     }
 
     func testLinesWithoutAColourAreBlueWhateverTheirKind() {
-        let empty: LineColors.Table = [:]
+        let empty = LineColors.Table()
         for (category, number) in [("RE", "5"), ("S", "3"), ("B", "10"), ("R", "")] {
             XCTAssertEqual(
                 LineColors.color(for: ShownLine(category: category, number: number), table: empty),
@@ -81,16 +80,32 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.plain.bg, LineColors.plain.fg), 4.5)
     }
 
-    func testOperatorsCatchAllColour() {
-        let t: LineColors.Table = ["postauto": ["*": "FFCC00 000000"]]
-        let c = LineColors.color(for: ShownLine(category: "B", number: "99", operator: "PostAuto"), table: t)
-        XCTAssertEqual(c.bg, 0xFFCC00)
+    func testOperatorsCatchAllColour() throws {
+        let line = ShownLine(category: "B", number: "99999", operator: "PostAuto AG")
+        XCTAssertEqual(LineColors.color(for: line, table: try table()).bg, 0xFFCC00)
+    }
+
+    func testZurichTramsUseTheCurrentOperator() throws {
+        let t = try table()
+        let info = "verkehrsbetriebe zürich info+", vbz = "verkehrsbetriebe zürich", vbg = "verkehrsbetriebe glattal"
+        func bg(_ op: String, _ ref: String) -> UInt32 {
+            LineColors.colorOf(operator: op, refs: [ref, String(ref.filter { $0.isNumber })], table: t).bg
+        }
+        XCTAssertEqual(bg(vbz, "T10"), 0xCE1F75)
+        XCTAssertEqual(bg(info, "T10"), bg(vbz, "T10"))
+        XCTAssertEqual(bg(vbg, "T12"), 0x92D6E3)
+        XCTAssertEqual(bg(info, "T12"), bg(vbg, "T12"))
+        XCTAssertEqual(bg(vbz, "TRAM06"), 0xD89D3E)
+        XCTAssertEqual(bg(vbz, "10"), LineColors.plain.bg)
     }
 
     func testTheBundledTableHasTheOperatorsAndMostLinesResolve() throws {
         let t = try table()
-        XCTAssertGreaterThan(t.count, 100)
-        XCTAssertNotNil(t["basler verkehrsbetriebe"])
+        XCTAssertGreaterThan(t.operators.count, 100)
+        XCTAssertNotNil(t.operators["basler verkehrsbetriebe"])
+        for lines in t.operators.values {
+            for choice in lines.values.joined() { XCTAssertNotNil(t.palette[choice.color]) }
+        }
     }
 
     func testContrast() {
@@ -98,47 +113,27 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertEqual(LineColors.contrast(0x123456, 0x123456), 1, accuracy: 0.001)
     }
 
-    func testBadgeTextIsWhiteOnDarkAndInkOnLight() {
-        XCTAssertEqual(LineColors.colorsOf(bg: 0x344D77).fg, 0xFFFFFF)
-        XCTAssertEqual(LineColors.colorsOf(bg: 0xFFD34B).fg, LineColors.ink)
-    }
-
-    func testAWhiteLineIsMovedOffTheWhiteMapAndABlackOneOffTheDarkOne() {
-        let white = LineColors.colorsOf(bg: 0xFFFFFF)
-        XCTAssertGreaterThanOrEqual(LineColors.contrast(white.line, 0xFFFFFF), 1.25)
-        XCTAssertNotNil(white.edge, "a badge that is the page's colour is outlined")
-        let black = LineColors.colorsOf(bg: 0x000000)
-        XCTAssertGreaterThanOrEqual(LineColors.contrast(black.darkLine, LineColors.night), 2)
+    func testLightAndDarkBadges() throws {
+        let palette = try table().palette
+        let white = try XCTUnwrap(palette["FFFFFF"])
+        XCTAssertNotNil(white.edge)
+        XCTAssertNil(white.darkEdge)
+        let black = try XCTUnwrap(palette["000000"])
         XCTAssertNil(black.edge)
-        XCTAssertNotNil(black.darkEdge, "Bern's S8 is outlined on the dark theme only")
-    }
-
-    func testAFilledBadgeStandsOutFromItsCard() {
-        for bg: UInt32 in [0xFFFFFF, 0x000000, 0xFFD34B, 0xFFCC00, 0x344D77, 0xE3000F, 0x808080, 0x176B87] {
-            let c = LineColors.colorsOf(bg: bg)
+        XCTAssertNotNil(black.darkEdge)
+        for c in Array(palette.values) + [LineColors.plain] {
+            XCTAssertGreaterThanOrEqual(LineColors.contrast(c.bg, c.fg), 4.5)
+            XCTAssertGreaterThanOrEqual(LineColors.contrast(c.line, 0xFFFFFF), 1.25)
+            XCTAssertGreaterThanOrEqual(LineColors.contrast(c.darkLine, LineColors.night), 2)
             XCTAssertEqual(LineColors.edge(c, dark: false, strong: false), c.edge)
             XCTAssertEqual(LineColors.edge(c, dark: true, strong: false), c.darkEdge)
-            for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
-                XCTAssertGreaterThanOrEqual(
-                    LineColors.contrast(LineColors.edge(c, dark: dark, strong: true) ?? bg, ground),
-                    3,
-                    "\(String(bg, radix: 16)) \(dark)"
-                )
-            }
-        }
-    }
-
-    func testTheOutlineOfABadgeStandsOutWithIncreaseContrast() {
-        for bg: UInt32 in [0xFFFFFF, 0x000000, 0xFFD34B, 0xFFCC00, 0x344D77, 0xE3000F, 0x808080, 0x176B87] {
-            let c = LineColors.colorsOf(bg: bg)
             XCTAssertEqual(LineColors.outline(c, dark: false, strong: false), c.line)
             XCTAssertEqual(LineColors.outline(c, dark: true, strong: false), c.darkLine)
             for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
-                XCTAssertGreaterThanOrEqual(
-                    LineColors.contrast(LineColors.outline(c, dark: dark, strong: true), ground),
-                    3,
-                    "\(String(bg, radix: 16)) \(dark)"
-                )
+                let outline = LineColors.outline(c, dark: dark, strong: true)
+                let edge = LineColors.edge(c, dark: dark, strong: true) ?? c.bg
+                XCTAssertGreaterThanOrEqual(LineColors.contrast(outline, ground), 3)
+                XCTAssertGreaterThanOrEqual(LineColors.contrast(edge, ground), 3)
             }
         }
     }

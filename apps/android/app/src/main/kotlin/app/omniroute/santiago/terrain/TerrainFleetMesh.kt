@@ -3,6 +3,7 @@ package app.omniroute.santiago.terrain
 import app.omniroute.santiago.bridges.DeckIndex
 import app.omniroute.santiago.bridges.metres
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.LineTable
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -192,7 +193,7 @@ internal class TerrainFleetMotions(
 ) {
     private var list: List<Vehicle>? = null
     private var time: Int? = null
-    private var colorTable: Map<String, Map<String, String>>? = null
+    private var colorTable: LineTable? = null
     private var listAt = 0L
     private var centreLat = Double.NaN
     private var centreLon = Double.NaN

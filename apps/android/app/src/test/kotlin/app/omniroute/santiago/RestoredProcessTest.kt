@@ -19,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.LineChoice
+import app.omniroute.santiago.journeys.LineColors
 import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.ride
@@ -258,10 +260,11 @@ class RestoredProcessTest {
         fun field(name: String) = JourneyData::class.java.getDeclaredField(name).apply { isAccessible = true }
         val names = listOf("colorSource", "colorTask", "colors")
         val before = names.map { field(it).get(JourneyData) }
-        val table = mapOf("test" to mapOf("1" to "ff0000 ffffff"))
+        val table =
+            mapOf("test" to mapOf("1" to listOf(LineChoice(LineColors("#FF0000", "#FFFFFF", "#FF0000", "#FF0000")))))
         try {
             field("colorTask").set(JourneyData, null)
-            field("colors").set(JourneyData, emptyMap<String, Map<String, String>>())
+            field("colors").set(JourneyData, emptyMap<String, Any>())
             field("colorSource")
                 .set(
                     JourneyData,

@@ -8,7 +8,7 @@ same colour is on its badge, on its ride on the map and in the timeline, and on 
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `apps/web/src/line-color-data.ts`:
+`tools/build-line-colors.mts` into `shared/lines/operators.mts`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -128,7 +128,7 @@ to the land round its stops and keep no route whole). They are downloaded once t
 Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
 moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
 Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
-`apps/web/src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+`shared/lines/operators.mts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
 fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
 N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 

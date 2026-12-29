@@ -165,7 +165,7 @@ are cut to the land round its stops, which keeps no relation whole), each elemen
 
 | Build | Overpass / OSM API | Extracts | Verdict |
 |---|---:|---:|---|
-| `build-line-colors.mts`: relations with a colour | 11,318 | 11,318 | **Switched.** The same relations and tags; the same centre for 11,288, the other 30 reach beyond the regions read (ICE to Berlin and Hamburg, EuroVelo 5) and decide no line. `apps/web/src/line-color-data.ts` byte-identical: 1,842 lines of 126 operators (also against Overpass's live answer of 9 Dec) |
+| `build-line-colors.mts`: relations with a colour | 11,318 | 11,318 | **Switched.** The same relations and tags; the same centre for 11,288, the other 30 reach beyond the regions read (ICE to Berlin and Hamburg, EuroVelo 5) and decide no line. `shared/lines/operators.mts` byte-identical: 1,842 lines of 126 operators (also against Overpass's live answer of 9 Dec) |
 | `build_station3d.py`: `out body geom` in the box of each of the 10 stations | 32,825 | 32,825 | **Switched.** Element for element the same, in the same order (ids, tags, nodes, geometry, bounds, members). The 10 models are byte-identical but for their first line, which now gives the extract's date (8 Dec) where Overpass gave its server's (9 Dec) |
 | `build_station_layouts.py`: the 45 stations it asks for a map of (across the border, or with sparse platform mapping) | 173,886 | 173,847 | **Switched.** 173,817 elements the same. The others are edits after the extract: one changeset at 03:41 on 9 Dec at Chemex (55 elements added, 10 changed, a way deleted with its 7 nodes, 8 nodes taken out of another) and 4 tag edits at three other stations. All 108 output files (1,790 layouts) byte-identical |
 
