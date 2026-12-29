@@ -848,7 +848,7 @@ async function departures(c: StopVisionCandidate) {
   setEv(c.uic, { depBusy: true });
   try {
     if (!app?.board) throw Object.assign(new Error('no departure boards on this page'), { reason: 'off' });
-    const deps = (await app.board.load(c.uic, c.st))
+    const deps = (await app.board.nearby(c.uic, c.st))
       .filter((d) => !d.cancelled)
       .map((d) => ({
         time: d.time,

@@ -172,7 +172,7 @@ async function tripOf(v: { tripId: string; serviceDate: string }): Promise<Trip 
   const k = tripKey(v),
     had = tripCache.get(k);
   if (had && Date.now() - had.at <= 60000) return had.trip;
-  const trip = KANTE ? await KANTE.trip(v.tripId, v.serviceDate).catch(() => null) : null;
+  const trip = KANTE ? await KANTE.cached.trip(v.tripId, v.serviceDate).catch(() => null) : null;
   if (trip) {
     tripCache.set(k, { trip, at: Date.now() });
     if (tripCache.size > 30) tripCache.delete(tripCache.keys().next().value!);
@@ -492,7 +492,7 @@ async function take(o: RideOffer, been: number) {
     trip = o.trip;
   try {
     let at = o.tripAt;
-    const fresh = await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
+    const fresh = await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) tripCache.set(o.key, { trip: (trip = fresh), at: (at = Date.now()) });
     try {
       opts = await planOnboard(trip, at, o.match, o.dest, journey.via);

@@ -198,6 +198,8 @@ export async function livePoll() {
 /** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
 export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   const before = liveSig();
+  // The replacement comes from GPS, even when both ends of the original plan were public.
+  if (journey.options?.request) journey.options.request.publicTrip = false;
   KanteJourney.rideOn(s, trip, tripAt);
   showLive(before);
   renderHead();

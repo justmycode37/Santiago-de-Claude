@@ -2113,9 +2113,15 @@ await testAsync(
     let now = T,
       up = true,
       loaded = false,
-      asked = 0,
       list!: HomeEl;
-    const auto: boolean[] = [];
+    const auto: boolean[] = [],
+      boards: string[] = [];
+    let panned = false;
+    const board = async (source: string) => {
+      boards.push(source);
+      if (!up) throw new Error('down');
+      return [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')];
+    };
     const h = (tag: string, cls?: string | null, ...kids: (HomeEl | string | null)[]) => {
       const e = new HomeEl(tag, cls ?? '');
       e.append(...kids);
@@ -2164,12 +2170,11 @@ await testAsync(
               nearbyServices,
               KANTE_BOARD: {
                 recent: () => null,
-                load: async () => (
-                  asked++,
-                  up ? [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')] : Promise.reject(new Error('down'))
-                ),
+                load: () => board('public'),
+                nearby: () => board('local'),
               },
             },
+            'search-map.ts': { publicMap: () => panned },
             'now.ts': { nowMs: () => now },
             'geo.ts': { distM: () => 0 },
             'util.ts': { fmtDist: () => '0 m' },
@@ -2232,7 +2237,7 @@ await testAsync(
             now = T + 2 * min;
             const stale = await online();
             assert(
-              asked === 2 &&
+              boards.length === 2 &&
                 /3 min/.test(stale) &&
                 !/Live|unavailable/.test(stale) &&
                 /Departures as of 09:00.*Try again/.test(stale),
@@ -2249,10 +2254,12 @@ await testAsync(
               `all left: ${list.textContent}`,
             );
             [up, now] = [true, T];
+            panned = true;
             assert(
               /Live 5 min/.test(await online()) && !/as of|Try again/.test(list.textContent),
               `fresh again: ${list.textContent}`,
             );
+            eq(boards, ['local', 'local', 'local', 'local', 'public'], 'only a manual pan permits a server read');
           },
         ),
     );

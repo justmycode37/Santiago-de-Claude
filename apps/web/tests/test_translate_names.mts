@@ -227,6 +227,7 @@ if (isEntry(import.meta.url)) {
     downNext = false,
     meta: object | null = null;
   const toasts: string[] = [],
+    localTrips: string[] = [],
     plansAsked: { via?: { stayS: number }[] }[] = [];
   const { journeyEl, srSay } = installSheetMocks(body, el, {
     'map.ts': {
@@ -304,6 +305,7 @@ if (isEntry(import.meta.url)) {
         failure: () => null,
         ok: () => true,
         ready: async () => meta,
+        cached: { liveTrip: async (id: string) => (localTrips.push(id), null) },
         plan: async (body: (typeof plansAsked)[number]) => {
           plansAsked.push(body);
           if (downNext) {
@@ -933,7 +935,8 @@ if (isEntry(import.meta.url)) {
       `a newer plan meanwhile: the pick's late answer not shown, the card asks afresh (${SC.onboardState().kind})`,
     );
     plansAsked.length = 0;
-    await SC.pickOnboard(picks[0]);
+    await SC.pickOnboard({ ...picks[0], at: clock - 21000 });
+    check(localTrips.join() === 'b10', 'a stale GPS pick asks for a local update and keeps the trip on a miss');
     check(
       plansAsked.at(-1)?.via?.[0]?.stayS === STAY,
       `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`,

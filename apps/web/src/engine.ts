@@ -451,6 +451,13 @@ export const KANTE = {
   trip: (id: string, date = '') => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** Of a ride whose delay is known: not by the timetable alone. */
   liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
+  /** A station or vehicle chosen by proximity can reveal the traveller's location. */
+  cached: {
+    departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
+      cached((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
+    trip: (id: string, date: string) => cached((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+    liveTrip: (id: string, date: string) => cached((rpc, o) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
+  },
   refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], publicTrip = false) =>
     publicTrip
       ? call((_, o, rpc) => rpc.refresh({ journeys, t: CLOCK.simS() }, o))

@@ -54,6 +54,7 @@ let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) =
   departures: [],
   quays: [],
 });
+let nearbyHandler: typeof depHandler = async () => null;
 let tripHandler: () => Promise<unknown> = async () => null;
 let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
@@ -75,6 +76,7 @@ fakeModule(
         return chosen(await planHandler(req), req);
       },
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
+      cached: { departures: (req: Parameters<typeof depHandler>[0]) => nearbyHandler(req) },
     },
   },
   SRC_URL,
@@ -666,6 +668,22 @@ await testAsync(
     );
   },
 );
+await testAsync('nearby board retries stay local and a miss leaves public boards available', async () => {
+  const st = { name: 'Bern', edges: [] },
+    asked: string[] = [];
+  nearbyHandler = async ({ at }) => {
+    asked.push('local ' + at.value);
+    throw Object.assign(new Error('unknown station'), { reason: 'refused', code: 5 });
+  };
+  depHandler = async ({ at }) => {
+    asked.push('public ' + at.value);
+    return { departures: [], quays: [] };
+  };
+  await KANTE_BOARD.nearby('Parentch:1:sloid:7009', st);
+  deepEq(asked, ['local st:Parentch:1:sloid:7009', 'local st:ch:1:sloid:7009']);
+  await KANTE_BOARD.load('Parentch:1:sloid:7009', st);
+  eq(asked.at(-1), 'public st:Parentch:1:sloid:7009');
+});
 await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as one', async () => {
   const st = { name: 'Bern', edges: [] },
     no = (message: string, code: number) => Object.assign(new Error('engine: ' + message), { reason: 'refused', code });

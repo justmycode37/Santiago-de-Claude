@@ -635,6 +635,13 @@ await testAsync('a private question never enters the server race, even after a m
   eq(await code(stale.rpc.cached.refresh({})), 'Unavailable');
   deepEq(stale.took(), ['', 'CachedRefresh alone']);
 });
+await testAsync('nearby vehicles and boards can use a timetable, but a live update needs fresh data', async () => {
+  const { rpc, took } = both(() => ({ done: new Uint8Array(), live: false }));
+  eq(await code(rpc.cached.getTrip({ id: 'near' })), 'answered');
+  eq(await code(rpc.cached.departures(AT)), 'answered');
+  eq(await code(rpc.cached.liveTrip({ id: 'near' })), 'Unavailable');
+  deepEq(took(), ['', 'CachedGetTrip alone,CachedDepartures alone,CachedGetTrip alone']);
+});
 await testAsync('record the browser worker and every network method for personal and public requests', () =>
   stillTime(async (pass) => {
     const sent: string[] = [],
@@ -700,9 +707,22 @@ await testAsync('record the browser worker and every network method for personal
       await k.due({ at: { case: 'near', value: pos } });
       await k.reverse(pos);
       await k.refresh([]);
+      await k.cached.trip('near', '2026-12-13');
+      await k.cached.liveTrip('near', '2026-12-13');
+      await k.cached.departures(AT);
       deepEq(
         local.map((m) => m.method),
-        ['CachedPlan', 'CachedWalk', 'CachedVehicles', 'CachedDue', 'CachedReverse', 'CachedRefresh'],
+        [
+          'CachedPlan',
+          'CachedWalk',
+          'CachedVehicles',
+          'CachedDue',
+          'CachedReverse',
+          'CachedRefresh',
+          'CachedGetTrip',
+          'CachedGetTrip',
+          'CachedDepartures',
+        ],
       );
       assert(local.every((m) => m.alone));
       const start = fromBinary(PlanRequestSchema, local[0].request).start;
@@ -711,10 +731,16 @@ await testAsync('record the browser worker and every network method for personal
       await k.plan({ start: { case: 'from', value: { pos: coord(a) } }, to: { pos: coord(b) } }, publicRoute(a, b));
       await k.due(AT);
       await k.vehicles({ southWest: coord(a), northEast: coord(b) }, undefined, true);
-      deepEq(sent, ['GetMeta', 'Plan', 'Due', 'Vehicles']);
+      await k.trip('public');
+      await k.departures(AT);
+      const ordinary = ['GetMeta', 'Plan', 'Due', 'Vehicles', 'GetTrip', 'Departures'];
+      deepEq(sent, ordinary);
       worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
       eq(await failure(k.plan(body)), 'private');
-      deepEq(sent, ['GetMeta', 'Plan', 'Due', 'Vehicles']);
+      eq(await failure(k.cached.trip('near', '2026-12-13')), 'private');
+      eq(await failure(k.cached.liveTrip('near', '2026-12-13')), 'private');
+      eq(await failure(k.cached.departures(AT)), 'private');
+      deepEq(sent, ordinary);
       assert(k.available());
     });
   }),

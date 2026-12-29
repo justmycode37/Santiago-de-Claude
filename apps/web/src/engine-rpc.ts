@@ -17,7 +17,10 @@ import { loadRules, rulesNow } from './rules.ts';
 export interface EngineRpc {
   client: Client<typeof Engine>;
   /** The open Rust session only. No server race, retries, or fetch on a cache miss. */
-  cached: Pick<Client<typeof Engine>, 'plan' | 'planWalk' | 'vehicles' | 'due' | 'reverse' | 'refresh' | 'identify'>;
+  cached: Pick<
+    Client<typeof Engine>,
+    'plan' | 'planWalk' | 'vehicles' | 'due' | 'reverse' | 'refresh' | 'identify' | 'getTrip' | 'departures'
+  > & { liveTrip: Client<typeof Engine>['getTrip'] };
   /** `getTrip` of a ride whose delay is known: that says more than the timetable, which is no answer here. */
   liveTrip: Client<typeof Engine>['getTrip'];
   /** The same of open journeys. */
@@ -89,21 +92,19 @@ export const engineRpc = (
 ): EngineRpc => {
   const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }),
     both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady, onOnOff) : null;
-  const client = createClient(Engine, both?.transport ?? server);
-  return {
-    client,
-    cached: createClient(Engine, {
+  const client = createClient(Engine, both?.transport ?? server),
+    cached = createClient(Engine, {
       stream() {
         throw new ConnectError('No local streams', Code.Unimplemented);
       },
-      async unary(method, signal, timeoutMs, _header, input) {
+      async unary(method, signal, timeoutMs, _header, input, context) {
         const name = cachedMethod.get(method.name);
         if (!name || !both) throw new ConnectError('Local engine unavailable', Code.Unavailable);
         const bytes = toBinary(method.input, create(method.input, input)),
           reply = await both.askCached(name, bytes, signal, timeoutMs ?? 15000);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
         if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
-        if (!reply.done || (method.name === 'Refresh' && !reply.live))
+        if (!reply.done || (!reply.live && (method.name === 'Refresh' || context?.get(LIVE_ONLY))))
           throw new ConnectError('No local answer', Code.Unavailable);
         return {
           stream: false,
@@ -114,7 +115,10 @@ export const engineRpc = (
           message: fromBinary(method.output, reply.done),
         };
       },
-    }),
+    });
+  return {
+    client,
+    cached: { ...cached, liveTrip: (r, o) => cached.getTrip(r, liveOnly(o)) },
     liveTrip: (r, o) => client.getTrip(r, liveOnly(o)),
     refresh: (r, o) => client.refresh(r, liveOnly(o)),
     local: both,
@@ -130,6 +134,8 @@ const cachedMethod = new Map([
   ['Plan', 'CachedPlan'],
   ['PlanWalk', 'CachedWalk'],
   ['Vehicles', 'CachedVehicles'],
+  ['GetTrip', 'CachedGetTrip'],
+  ['Departures', 'CachedDepartures'],
   ['Due', 'CachedDue'],
   ['Identify', 'CachedIdentify'],
   ['Reverse', 'CachedReverse'],

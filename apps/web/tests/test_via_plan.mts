@@ -266,6 +266,7 @@ let joined: object | null = null,
   cardsEnded = 0,
   trip: object | null = null,
   gone = false; // (`gone`: every ride was measured leaving)
+const refreshPublic: boolean[] = [];
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
@@ -289,9 +290,11 @@ const given: Record<string, Record<string, unknown>> = {
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       available: () => true,
       vehicles: async () => (vehiclesAsked++, around),
-      trip: async () => (tripsAsked++, trip),
-      liveTrip: async () => (tripsAsked++, trip),
-      refresh: async () => null,
+      cached: {
+        trip: async () => (tripsAsked++, trip),
+        liveTrip: async () => (tripsAsked++, trip),
+      },
+      refresh: async (_held: unknown, publicTrip = false) => (refreshPublic.push(publicTrip), null),
       reverse: async (id: string) => {
         const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
         if (stop) return { name: stop.stationName, pos: stop.pos };
@@ -446,7 +449,7 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
     req: number;
     query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null;
-    options: { earlier: boolean; list?: object[] } | null;
+    options: { earlier: boolean; list?: object[]; request: { publicTrip?: boolean } } | null;
     shared: object | null;
     join: object | null;
     from: string;
@@ -2782,9 +2785,12 @@ group(
     let answered = (_: object) => {};
     trip = new Promise<object>((r) => (answered = r));
     st.s.legs[0].tripId = '12-plan';
+    S.journey.options!.request.publicTrip = true;
+    refreshPublic.length = 0;
     const polled = LIVE.livePoll();
     st.s.legs[0].tripId = '12-plan-2';
     LIVE.rideOn(st.s, own, clock);
+    deepEq(refreshPublic, [true, false], 'a GPS replacement stays local even on an originally public route');
     const late = tripOf('12-plan', t + 3000);
     answered(late);
     await polled;
