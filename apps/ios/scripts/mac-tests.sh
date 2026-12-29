@@ -103,8 +103,8 @@ room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 inputs() {
   # A local filter or external fixture may change the cases without changing their count.
   local dir=$1
-  if compgen -e | grep -E '^(SIGN_PHOTOS|WALK_ONLY|STATIONS|STATION_WITHOUT|STATION3D_PARITY|OWN_NONE|OWN_BREAKS|SEARCH_REPLAY|RIDE_LOG|WIDGET_LOOKS|TRIP_STATES|SANTIAGO_CHECK_SHADER_PACK)$' >/dev/null; then return 1; fi
-  [ ! -e "$dd/failed" ] && [ -s "$logic/Package.resolved" ] &&
+  if compgen -e | grep -E '^(TEST_RUNNER_)?(SIGN_PHOTOS|WALK_ONLY|STATIONS|STATION_WITHOUT|STATION3D_PARITY|OWN_NONE|OWN_BREAKS|SEARCH_REPLAY|RIDE_LOG|WIDGET_LOOKS|TRIP_STATES|SANTIAGO_CHECK_SHADER_PACK)$' >/dev/null; then return 1; fi
+  [ -s "$logic/Package.resolved" ] &&
     [ "$runner" = "$(shasum <"$code/apps/ios/scripts/mac-tests.sh")" ] &&
     [ -d "$dir/Products/Debug-iphonesimulator/Santiago.app" ] &&
     [ -s "$(ls -t "$dir"/Products/*.xctestrun | head -1)" ] || return 1
@@ -134,6 +134,7 @@ print(phones)' &&
 # passed on the first attempt. The job log identifies the commit that ran them.
 record_quick() {
   local key part
+  [ ! -e "$dd/failed" ] || return 1
   grep -axq PASSED "$logs/logic.log" && ! grep -aq '^SHAKY' "$logs/logic.log" && [ ! -e "$dd/parts/again.log" ] || return 1
   for part in "$dd"/parts/[0-9]*.tests; do
     grep -aq '^Passed: ' "${part%.tests}.result" || return 1
@@ -261,6 +262,9 @@ case "${1:-}" in
     exit
     ;;
   --status)
+    if [ -n "$(line)" ] && lockf -kst 0 "$home/working" true; then
+      echo "Queue idle. Ask for the waiting branch again to restart the worker."
+    fi
     echo "in the line:"
     line | while read -r t; do
       sha=$(cat "$home/queue/$t")
@@ -272,7 +276,7 @@ case "${1:-}" in
     exit
     ;;
   --work)
-    unset SANTIAGO_COVERED
+    unset SANTIAGO_COVERED TEST_RUNNER_TRIP_STATES TEST_RUNNER_WIDGET_LOOKS
     # Use the same per-user Swift build and lock directories even over SSH.
     TMPDIR=$(getconf DARWIN_USER_TEMP_DIR) || exit 1
     export TMPDIR
