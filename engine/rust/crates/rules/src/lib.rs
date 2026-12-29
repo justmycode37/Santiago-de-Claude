@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 mod explore;
 mod fares;
+mod get_off;
 mod guidance;
 mod hike;
 mod join;
@@ -26,6 +27,7 @@ mod web;
 enum Question {
     Explore(explore::Question),
     Fares(fares::Question),
+    GetOff(get_off::Question),
     Guidance(guidance::Question),
     Hike(hike::Question),
     Join(join::Question),
@@ -44,6 +46,7 @@ pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
         Ok(Question::Explore(q)) => Ok(json(q.choose())),
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
+        Ok(Question::GetOff(q)) => Ok(get_off::answer(q)),
         Ok(Question::Guidance(q)) => Ok(json(q.next())),
         Ok(Question::Hike(q)) => Ok(q.answer()),
         Ok(Question::Join(q)) => Ok(join::answer(q)),
