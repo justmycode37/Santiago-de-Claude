@@ -27,6 +27,7 @@ import {
 } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import { saidLeaveBy, saidWith } from '../said.ts';
+import { tunnelPieces } from '../live-lines.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { delayMinutes, swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -998,8 +999,15 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       const colors = colorsOnMap(lineColor(st.s.line).bg),
         tunnels = showTunnels && journeyRailParts.get(st.path);
       if (tunnels)
-        tunnels.reduce((km, part) => {
-          doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
+        tunnels.reduce((km, part, k) => {
+          if (part.under) {
+            let at = km;
+            // (only a portal that was found is one: next to it the tracks may just not be known)
+            for (const { coords, deep, tier } of tunnelPieces(part.coords, part.portal, !!tunnels[k + 1]?.portal)) {
+              doneLine(coords, 'ride', i, at, { ...colors, under: true, deep, ...(tier && { tier }) });
+              if (tier !== 'far') at += cumOf(coords).at(-1)!;
+            }
+          } else doneLine(part.coords, 'ride', i, km, colors);
           return km + cumOf(part.coords).at(-1)!;
         }, 0);
       else doneLine(st.path, 'ride', i, 0, colors);
@@ -1068,3 +1076,8 @@ export const footPieces = (st: JourneyStep): WalkedPiece[] =>
       .filter(([x, y]) => y > x)
       .map(([x, y, guess]) => ({ coords: l.slice(x, y + 1), guess }));
   });
+/** What is known of the time of these ways. To a platform that changed, a guessed way has a time too, and is still not the way: said until there is a real one. */
+export function wayKnown(st: JourneyWalkStep | JourneyChangeStep, walks: readonly (RoutedWalk | null | undefined)[]) {
+  const walkEst = walks.some((w) => w?.walkS == null || (!!st.newWay && (!!w.approx || !!w.noPath)));
+  return { walkEst, ...(st.newWay && !walkEst && { newWay: false }) };
+}
