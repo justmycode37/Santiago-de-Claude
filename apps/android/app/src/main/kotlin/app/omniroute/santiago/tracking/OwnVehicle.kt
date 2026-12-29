@@ -33,8 +33,8 @@ internal data class OwnStatus(
     val isLooking: Boolean = true,
     /** Near the stop where they want to get off: steps say something now. */
     val isNearExit: Boolean = false,
-    /** The stop at which it stands. */
-    val waitsAt: Int? = null,
+    /** The stop at which it stands as far as can be told: not one before which a signal may hold it. */
+    val standsAt: Int? = null,
     val gotOff: GotOff? = null,
 )
 
@@ -259,7 +259,7 @@ internal class OwnVehicle(
                 isGoing = s.optBoolean("isGoing"),
                 isLooking = s.optBoolean("isLooking", true),
                 isNearExit = s.optBoolean("isNearExit"),
-                waitsAt = s.optJSONObject("waits")?.getInt("seq"),
+                standsAt = s.optJSONObject("stands")?.getInt("seq"),
                 gotOff = off?.let { GotOff(it.getString("id"), it.getInt("seq"), it.getDouble("t"), it.ll("at")) },
             )
     }

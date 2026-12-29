@@ -708,6 +708,8 @@ object Follow {
         /** The step they have got off from, and those they have been seen on. */
         private var gotOff = -1
         private val rode = HashSet<Int>()
+        /** Since when the phone stands still, by the fixes' speed. */
+        private var stoodSince: Long? = null
         /** The trip as the engine answered it, and as the place of its vehicle has it. */
         private var ownTrip: Triple<String, Trip, LiveTrip>? = null
         private var ownTimesAt = Long.MIN_VALUE
@@ -1143,7 +1145,11 @@ object Follow {
                     own.key?.let { key -> model.rides.any { it.index == s.legIndex && it.leg.key == key } } == true
             )
                 rode += s.legIndex
-            val looks = model.getOffLooks(tracker.track, fix, own.status, s.legIndex, gotOff, rode, s.arrived, now)
+            val still = fix?.takeIf { now - it.t < 5_000 && (it.speed ?: 1f) < 0.5f }
+            stoodSince = if (still == null) null else stoodSince ?: now
+            val stoodS = stoodSince?.let { (now - it) / 1000.0 }
+            val looks =
+                model.getOffLooks(tracker.track, fix, own.status, s.legIndex, gotOff, rode, s.arrived, now, stoodS)
             val before = getOff.state
             for (o in getOff.sync(looks, now / 1000.0)) {
                 val leg = looks.firstOrNull { it.key == o.key }?.leg ?: continue

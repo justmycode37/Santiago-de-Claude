@@ -195,7 +195,7 @@ class OwnVehicleTest {
         drive(110, 900.0)
         drive(110, 1800.0)
         assertEquals(key, o.key)
-        assertEquals(2, o.status.waitsAt)
+        assertEquals(2, o.status.standsAt)
         repeat(60) {
             o.at(TestTrips.north(stops[2], 1.4 * it), 1.4, 0f)
             device++
@@ -232,10 +232,16 @@ class OwnVehicleTest {
         assertEquals("$key|2", l.key)
         assertEquals(4820.0, l.arrivesS, 0.0)
         assertTrue(l.isAhead && !l.isThere && !l.isFar && l.leftM == null)
-        assertTrue(looks(OwnStatus(id = key, waitsAt = 2)).isThere)
-        assertFalse(looks(OwnStatus(id = key, waitsAt = 1)).isThere)
-        val past = looks(OwnStatus(id = key, waitsAt = 2), off = 0)
+        assertTrue(looks(OwnStatus(id = key, standsAt = 2)).isThere)
+        assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
+        val past = looks(OwnStatus(id = key, standsAt = 2), off = 0)
         assertTrue(past.wasOn && !past.isAhead && !past.isThere)
+        // (off it at a stop before theirs there is nothing to say)
+        fun gone(at: LL) =
+            model.getOffLooks(null, Fix(at, 8.0, 4_600_000L), OwnStatus(), 1, -1, setOf(0), false, 4_600_000L).single()
+        assertFalse(gone(stops[1]).wasOn)
+        assertTrue(gone(stops[2]).wasOn)
+        assertEquals(9.0, l.usual!!, 0.2)
     }
 
     @Test

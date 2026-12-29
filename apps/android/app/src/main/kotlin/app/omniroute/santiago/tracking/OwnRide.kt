@@ -2,6 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.Rules
 import kante.v1.LiveState
+import kante.v1.Mode
 import kante.v1.ObservedKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
@@ -121,6 +122,10 @@ internal data class GetOffLook(
     val isFar: Boolean,
     val leftM: Double?,
     val speed: Double,
+    /** From the stop before theirs to theirs, all in all (m/s). */
+    val usual: Double? = null,
+    /** For how long (s) a train has stood of which the rules have nobody in it. */
+    val stoodS: Double? = null,
 )
 
 internal data class GetOffOrder(val key: String, val cancel: Boolean, val atS: Double?)
@@ -142,7 +147,12 @@ internal class GetOffNow(var state: String? = null) {
                     .put("wasOn", l.wasOn)
                     .put("isThere", l.isThere)
                     .put("isFar", l.isFar)
-            if (l.leftM != null) look.put("seen", JSONObject().put("left", l.leftM).put("speed", l.speed))
+            if (l.leftM != null) {
+                val seen = JSONObject().put("left", l.leftM).put("speed", l.speed)
+                l.usual?.let { seen.put("usual", it) }
+                l.stoodS?.let { seen.put("stood", it) }
+                look.put("seen", seen)
+            }
             all.put(look)
         }
         val q = JSONObject().put("looks", all).put("now", nowS)
@@ -180,12 +190,28 @@ internal class GetOffNow(var state: String? = null) {
  * the time it takes (the website's isClose).
  */
 internal fun isCloseToExit(r: RideStep, km: Double): Boolean {
+    val (way, ms) = lastWay(r) ?: return false
+    return max(0.0, r.stopKm.last() - km) / max(0.001, way) * ms <= CLOSE_MS
+}
+
+/** How far it is from the stop before theirs to theirs (km), and how long that takes (ms). */
+private fun lastWay(r: RideStep): Pair<Double, Long>? {
     val end = r.stops.lastIndex
-    val last = (end - 1 downTo 0).firstOrNull { !r.stops[it].skipped } ?: return false
-    val arr = r.stops[end].arrMs() ?: return false
-    val dep = r.stops[last].depMs() ?: return false
-    val way = max(0.001, r.stopKm[end] - r.stopKm[last])
-    return max(0.0, r.stopKm[end] - km) / way * (arr - dep) <= CLOSE_MS
+    val last = (end - 1 downTo 0).firstOrNull { !r.stops[it].skipped } ?: return null
+    val arr = r.stops[end].arrMs() ?: return null
+    val dep = r.stops[last].depMs() ?: return null
+    return r.stopKm[end] - r.stopKm[last] to arr - dep
+}
+
+/**
+ * They have got off at the stop of that ride, and not at one before it: by where they are; without a fix, that it
+ * should be there by now.
+ */
+private fun hasGotOffThere(r: RideStep, fix: Fix?, now: Long): Boolean {
+    val f = fix?.takeIf { now - it.t <= 30_000 && it.acc <= POOR_ACC }
+    val stop = r.leg.to.quay.takeIf { it.hasPos() }?.pos?.ll()
+    if (f == null || stop == null) return now >= (r.t1 ?: return false) - 8_000
+    return Geo.distKm(f.ll, stop) * 1000 < (if (r.leg.line.mode == Mode.MODE_RAIL) 300 else 150) + f.acc
 }
 
 private const val CLOSE_MS = 5 * 60_000L
@@ -203,6 +229,7 @@ internal fun TripModel.getOffLooks(
     rode: Set<Int>,
     arrived: Boolean,
     now: Long,
+    stoodS: Double? = null,
 ): List<GetOffLook> =
     rides
         .filter { journey.exitIndex(it.index) == it.index }
@@ -227,10 +254,12 @@ internal fun TripModel.getOffLooks(
                 leg = r.index,
                 arrivesS = t1 / 1000.0,
                 isAhead = !isPast && !isMissed && canAlight(r),
-                wasOn = isPast && r.index in rode,
-                isThere = !isPast && own.waitsAt == r.leg.to.seq && own.id == r.leg.key,
+                wasOn = isPast && r.index in rode && (r.index == off || hasGotOffThere(r, fix, now)),
+                isThere = !isPast && own.standsAt == r.leg.to.seq && own.id == r.leg.key,
                 isFar = placed != null && !isCloseToExit(r, placed.snap.kmIn),
                 leftM = placed?.let { max(0.0, r.lengthKm - it.snap.kmIn) * 1000 },
                 speed = max(0.0, f?.speed?.toDouble() ?: 0.0),
+                usual = lastWay(r)?.takeIf { it.first > 0 && it.second > 0 }?.let { it.first * 1e6 / it.second },
+                stoodS = stoodS?.takeIf { own.id == null && r.leg.line.mode == Mode.MODE_RAIL },
             )
         }

@@ -69,3 +69,4 @@ What is not the same, and why:
 - Steps are counted near their stop only, from the accelerometer and barometer.
 - The engine's library is missing on 32-bit phones: all is as without it there.
 - The [3D terrain](map-terrain.md) still draws the vehicle by its times (#889).
+- Who gets off before their stop is not told so, as on the website (#891).
