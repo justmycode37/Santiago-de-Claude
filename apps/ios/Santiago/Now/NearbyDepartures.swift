@@ -239,6 +239,11 @@ final class NearbyDepartures {
     /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
     var backAfter: Double { stops.contains(where: \.retry.isFailing) ? 0 : Self.justS }
 
+    /// The engine on this device has opened: the stops without an answer are looked for again, and it is no more said that they have none.
+    func engineOpened() {
+        for i in stops.indices where stops[i].retry.isFailing { (stops[i].retry, refreshed) = (NowRetry(), nil) }
+    }
+
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
     func again(_ s: Stop, near c: CLLocationCoordinate2D? = nil, directory: StopDirectory?) async {
         guard directory != nil, c != nil || isStarted else { return }
@@ -519,6 +524,7 @@ struct NearbyDeparturesView: View {
                 }
             }
         }
+        .onChange(of: app.engine.opened) { model.engineOpened() }
         .onChange(of: model.timesDeleted) { _, _ in model.dropKept() }
         .onChange(of: finder.place) { _, place in model.validateKept(place: place, goodFix: app.location.goodFix) }
         .onChange(of: app.location.hasGoodFix) { _, _ in model.validateKept(
@@ -589,18 +595,19 @@ private struct NearbyStopSection: View {
                 now: now
             ) {
             case .loading: NearbySkeleton(rows: 2)
-            // (the page says above that the timetable is on its way)
-            case .unavailable where isOnline && app.engine.stand.isComing: NearbySkeleton(rows: 2)
             case .unavailable:
-                if isOnline {
+                switch NearbyBoard.gap(app.engine.stand, isOnline: isOnline) {
+                // (the page says above that the timetable is on its way, or why there is none; it is asked again as that opens)
+                case .coming: NearbySkeleton(rows: 2)
+                case .saidAbove: EmptyView()
+                case .tryAgain:
                     FlowRows(spacing: 14) {
                         note(Text("Departures unavailable"))
                         Button("Try again", action: again).font(.subheadline.weight(.medium))
                             .foregroundStyle(Palette.accentInk).buttonStyle(PressFade())
                             .padding(.vertical, 8).contentShape(Rectangle().inset(by: -6))
                     }
-                } else {
-                    note(Text("No connection")) // (asked again by itself once it is back)
+                case .noConnection: note(Text("No connection")) // (asked again by itself once it is back)
                 }
             case .none: note(Text("No departures in the next hours."))
             case .departures(let services, let asOf):
