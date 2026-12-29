@@ -32,6 +32,21 @@ fn track(station: u32, label: &str, lat_e7: i32, lon_e7: i32) -> pb::Quay {
     }
 }
 
+fn zurich_41_42() -> pb::Quay {
+    track(3000, "41/42", 473788266, 85387638)
+}
+
+fn predicted_trip(j: &pb::Journey, leg: usize) -> pb::Trip {
+    let Some(Kind::Ride(r)) = &j.legs[leg].kind else { panic!("expected ride at leg {leg}") };
+    pb::Trip {
+        trip_id: r.trip_id.clone(),
+        service_date: r.service_date.clone(),
+        calls: vec![r.from.clone().unwrap(), r.to.clone().unwrap()],
+        live: pb::LiveState::Predicted as i32,
+        ..Default::default()
+    }
+}
+
 fn zurich(stations: &Stations, q: pb::Quay, was: Option<String>, room: u32, published: i32) -> pb::Journey {
     let at = noon(28);
     let (dep, arr) = (at - 600, at + 1000);
@@ -69,7 +84,7 @@ fn zurich(stations: &Stations, q: pb::Quay, was: Option<String>, room: u32, publ
 fn station_transfer_late_at_a_via_keeps_the_published_allowance() {
     use kante_ways::{Change, Limits};
     let (stations, _) = models();
-    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 210, 180);
+    let j = zurich(&stations, zurich_41_42(), None, 210, 180);
     let check = |c: &pb::SaidChange| {
         let timing = |later: f64| {
             Change {
@@ -100,16 +115,9 @@ fn station_transfer_late_at_a_via_keeps_the_published_allowance() {
 #[test]
 fn station_transfer_keeps_the_measurement_after_crossed_forecasts() {
     let (stations, _) = models();
-    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 210, 180);
+    let j = zurich(&stations, zurich_41_42(), None, 210, 180);
     let mut held = said::hold(&j);
-    let Some(Kind::Ride(r)) = &j.legs[0].kind else { panic!() };
-    let mut trip = pb::Trip {
-        trip_id: r.trip_id.clone(),
-        service_date: r.service_date.clone(),
-        calls: vec![r.from.clone().unwrap(), r.to.clone().unwrap()],
-        live: pb::LiveState::Predicted as i32,
-        ..Default::default()
-    };
+    let mut trip = predicted_trip(&j, 0);
     // The app echoes the trip's actual calls. Only the assessment clamps arrival to departure.
     trip.calls[0].dep = Some(noon(28) + 25);
     trip.calls[0].live = true;
@@ -130,21 +138,14 @@ fn station_transfer_keeps_the_measurement_after_crossed_forecasts() {
 fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
     use prost::Message;
     let (stations, _) = models();
-    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 180, 180);
+    let j = zurich(&stations, zurich_41_42(), None, 180, 180);
     let held = said::hold(&j);
     let held = pb::HeldJourney::decode(held.encode_to_vec().as_slice()).unwrap();
     let mut bare = held.clone();
     bare.said.as_mut().unwrap().changes[0].station_walk = None;
     eprintln!("measured change adds {} bytes to Refresh", held.encoded_len() - bare.encoded_len());
     assert_eq!(said::held(&held, &[]), j.said);
-    let Some(Kind::Ride(r)) = &j.legs[0].kind else { panic!() };
-    let mut trip = pb::Trip {
-        trip_id: r.trip_id.clone(),
-        service_date: r.service_date.clone(),
-        calls: vec![r.from.clone().unwrap(), r.to.clone().unwrap()],
-        live: pb::LiveState::Predicted as i32,
-        ..Default::default()
-    };
+    let mut trip = predicted_trip(&j, 0);
     let refresh = |trip: &pb::Trip| said::held(&held, std::slice::from_ref(trip)).unwrap().changes.remove(0);
     let at = noon(28);
     trip.calls[1].live = true;
@@ -169,9 +170,7 @@ fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
     assert!(refresh(&trip).station_walk.is_none());
     trip.calls[1].quay = None;
     assert!(refresh(&trip).station_walk.is_none());
-    let Some(Kind::Ride(out)) = &j.legs[2].kind else { panic!() };
-    trip.trip_id.clone_from(&out.trip_id);
-    trip.calls = vec![out.from.clone().unwrap(), out.to.clone().unwrap()];
+    let mut trip = predicted_trip(&j, 2);
     trip.calls[0].quay.as_mut().unwrap().id.push('B');
     assert!(refresh(&trip).station_walk.is_none());
 }
@@ -179,7 +178,7 @@ fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
 #[test]
 fn station_transfer_drops_an_inconsistent_echo_or_a_replaced_trip() {
     let (stations, _) = models();
-    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 180, 180);
+    let j = zurich(&stations, zurich_41_42(), None, 180, 180);
     let mut held = said::hold(&j);
     let check = |h| {
         let c = said::held(h, &[]).unwrap().changes.remove(0);
@@ -213,7 +212,7 @@ fn station_transfer_uses_the_current_quays_but_keeps_the_published_change() {
         let spare = c.station_walk.as_ref().map(|w| w.spare_s).or(c.spare_s);
         (c.level(), spare, c.missed_over_s, j.alerts.first().map(|a| a.kind()))
     };
-    let a = track(3000, "41/42", 473788266, 85387638);
+    let a = zurich_41_42();
     let mut unknown = a.clone();
     unknown.precision = pb::QuayPrecision::EdgeAtStation as i32;
     assert_eq!(assess(unknown, None, 180, 180).1, Some(0));

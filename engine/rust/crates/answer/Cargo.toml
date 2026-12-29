@@ -31,6 +31,7 @@ prost-build = { version = "0.14", default-features = false }
 protox = "0.10"
 
 [dev-dependencies]
+kante-core = { workspace = true, features = ["test-util"] }
 # the tests read the schema's descriptors (every float a request can carry)
 protox = "0.10"
 prost-types = "0.14"

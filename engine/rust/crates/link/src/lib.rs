@@ -1895,27 +1895,41 @@ pub mod ends {
             let index: Vec<usize> = (0..end.joins.len()).filter(|&k| end.joins[k].doubt == lv).collect();
             let src: Vec<_> =
                 index.iter().map(|&k| (end.joins[k].snap, end.joins[k].extra_m, end.joins[k].pen_s)).collect();
-            for (j, r) in
-                reach_from(router, &src, &left.iter().map(|&i| targets[i]).collect::<Vec<_>>(), profile, max_s, limit_s)
-                    .into_iter()
-                    .enumerate()
-            {
-                out[left[j]] = r.map(|(c, k)| (c, index[k]));
+            let sub: Vec<_> = left.iter().map(|&i| targets[i]).collect();
+            let raw = router.many_to_many_raw(&src, &sub, profile, max_s);
+            let costs = reach_from_raw(router, &src, &index, &sub, &raw, profile, max_s, limit_s);
+            for (i, cost) in left.into_iter().zip(costs) {
+                out[i] = cost;
             }
         }
         out
     }
-    fn preferred(src: &[(Snap, f32, f32)], doubt: &[u8]) -> Vec<usize> {
-        let mut k: Vec<usize> = (0..src.len()).collect();
-        k.sort_by(|&x, &y| doubt[x].cmp(&doubt[y]).then(src[x].1.total_cmp(&src[y].1)).then(x.cmp(&y)));
-        dedup(
-            k.chunk_by(|&x, &y| doubt[x] == doubt[y]).flat_map(|lv| lv.iter().take(PREFER_AT_MOST).copied()).collect(),
-        )
+    fn preferred(src: &[(Snap, f32, f32)], doubt: impl Fn(usize) -> u8) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..src.len()).collect();
+        if indices.len() <= PREFER_AT_MOST {
+            return indices;
+        }
+        indices.sort_by(|&x, &y| doubt(x).cmp(&doubt(y)).then(src[x].1.total_cmp(&src[y].1)).then(x.cmp(&y)));
+        // Keep the closest entrances per level, in source order to break ties consistently.
+        if doubt(indices[0]) == doubt(*indices.last().unwrap()) {
+            indices.truncate(PREFER_AT_MOST);
+            indices.sort_unstable();
+            return indices;
+        }
+        let levels = indices.chunk_by(|&x, &y| doubt(x) == doubt(y));
+        dedup(levels.flat_map(|level| level.iter().take(PREFER_AT_MOST).copied()).collect())
     }
-    fn reach_from(
+
+    /// Finish one level of a reach search. Short and long searches can share the
+    /// first routing pass, but each must apply its own limit and retry missed targets.
+    /// Source indices map the router's local winners back to the original end's joins.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reach_from_raw(
         router: &WalkRouter,
         src: &[(Snap, f32, f32)],
+        source_indices: &[usize],
         targets: &[Snap],
+        raw: &[Option<(usize, WalkCost, f32)>],
         profile: &WalkProfile,
         max_s: f32,
         limit_s: f32,
@@ -1924,16 +1938,12 @@ pub mod ends {
             (profile.speed_mps.max(0.05), vec![None; targets.len()], vec![None; targets.len()]);
         let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
         let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
-        for (i, (k, c, _)) in router
-            .many_to_many_raw(src, targets, profile, max_s)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, r)| r.map(|r| (i, r)))
-        {
+        for (i, result) in raw.iter().enumerate() {
+            let Some((k, c, _)) = *result else { continue };
             won_by[i] = Some(k);
             let c = with_target(c, &targets[i]);
             if within(c) {
-                out[i] = Some((c, k));
+                out[i] = Some((c, source_indices[k]));
             }
         }
         let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
@@ -1952,7 +1962,7 @@ pub mod ends {
         let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
         let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
         if !pref.is_empty() && src.len() > 1 {
-            let ks = preferred(src, &vec![0; src.len()]);
+            let ks = preferred(src, |_| 0);
             let runs: Vec<_> = ks
                 .par_iter()
                 .map(|&k| {
@@ -1981,7 +1991,12 @@ pub mod ends {
             }
         }
         for (i, c, k) in quick {
-            out[i] = Some(pref.iter().position(|&p| p == i).and_then(|j| best[j]).map_or((c, k), |b| (b.1, b.2)));
+            out[i] = Some((c, source_indices[k]));
+        }
+        for (i, preferred) in pref.into_iter().zip(best) {
+            if let Some((_, c, k)) = preferred {
+                out[i] = Some((c, source_indices[k]));
+            }
         }
         out
     }
@@ -2045,10 +2060,7 @@ pub mod ends {
         }
         let mut pick: Option<(f32, Walk)> = None;
         if sa.len() * sb.len() > 1 {
-            let (pa, pb) = (
-                preferred(&sa, &a.joins.iter().map(|j| j.doubt).collect::<Vec<_>>()),
-                preferred(&sb, &b.joins.iter().map(|j| j.doubt).collect::<Vec<_>>()),
-            );
+            let (pa, pb) = (preferred(&sa, |i| a.joins[i].doubt), preferred(&sb, |i| b.joins[i].doubt));
             for (&i, &j) in pa.iter().flat_map(|i| pb.iter().map(move |j| (i, j))) {
                 if let Some((_, _, path, gen)) =
                     router.route_between_heading(&sa[i..=i], &sb[j..=j], profile, a.heading.as_ref())
@@ -2870,6 +2882,22 @@ mod tests {
                 && (door_pen(&e3, 0) - door_pen(&e3, 1)).abs() < 0.1
         );
     }
+    #[test]
+    fn shared_reach_pass_keeps_source_indices_and_applies_each_limit() {
+        let e = scene(&[fw((0., 0.), (200., 0.), 20)], &[], &[]);
+        let src = [(e.snap(10., 0., &NORMAL), 0., 0.), (e.snap(190., 0., &NORMAL), 0., 0.)];
+        let targets = [e.snap(20., 0., &NORMAL), e.snap(130., 0., &NORMAL)];
+        let raw = e.r.many_to_many_raw(&src, &targets, &NORMAL, 120.);
+        let finish =
+            |results: &[_], limit| reach_from_raw(&e.r, &src, &[3, 7], &targets, results, &NORMAL, limit, limit);
+        let far = finish(&raw, 120.);
+        assert_eq!(far[0].unwrap().1, 3);
+        assert_eq!(far[1].unwrap().1, 7);
+        assert_eq!(finish(&raw, 20.), [far[0], None]);
+        // Missing routes go through the quickest-path fallback with the same source mapping.
+        assert_eq!(finish(&[None, None], 120.), far);
+    }
+
     #[test]
     fn point_and_door_reach_limits() {
         let e = scene(

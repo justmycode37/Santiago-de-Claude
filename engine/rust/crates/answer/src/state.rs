@@ -751,7 +751,7 @@ impl App {
 
     fn reach_hours_from(&self, profile: &WalkProfile, near: &[StopIdx], end: &End, max_s: Secs) -> Vec<u32> {
         let Some(walk) = self.walk.as_ref() else { return Vec::new() };
-        let froms: Vec<_> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
+        let froms = end.sources();
         let targets: Vec<_> = near.iter().filter_map(|&s| self.snap(s)).collect();
         walk.hours_within(&froms, &targets, profile, max_s as f32)
     }
@@ -918,71 +918,7 @@ fn finish_reach_from_raw0(
     max_s: f32,
     limit_s: f32,
 ) -> Vec<Option<(WalkCost, usize)>> {
-    use rayon::prelude::*;
-    const PREFER_AT_MOST: usize = 8;
-    let speed = profile.speed_mps.max(0.05);
-    let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
-    let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
-    let (mut out, mut won_by) = (vec![None; targets.len()], vec![None; targets.len()]);
-    for (i, r) in raw0.iter().enumerate() {
-        if let Some((k, c, _)) = *r {
-            won_by[i] = Some(k);
-            let c = with_target(c, &targets[i]);
-            if within(c) {
-                out[i] = Some((c, index0[k]));
-            }
-        }
-    }
-    let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
-    if !left.is_empty() {
-        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
-        let quick: Vec<_> = walk
-            .quickest_many(src0, &sub, profile, limit_s)
-            .into_iter()
-            .enumerate()
-            .filter_map(|(j, r)| {
-                let (k, c) = r?;
-                let c = with_target(c, &sub[j]);
-                within(c).then_some((left[j], c, k))
-            })
-            .collect();
-        let pref: Vec<usize> = quick.iter().map(|q| q.0).filter(|&i| won_by[i].is_some()).collect();
-        let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
-        if !pref.is_empty() && src0.len() > 1 {
-            let mut ks: Vec<usize> = (0..src0.len()).collect();
-            ks.sort_by(|&x, &y| src0[x].1.total_cmp(&src0[y].1).then(x.cmp(&y)));
-            ks.truncate(PREFER_AT_MOST);
-            ks.sort_unstable();
-            let runs: Vec<_> = ks
-                .par_iter()
-                .map(|&k| {
-                    let idxs: Vec<usize> =
-                        pref.iter().enumerate().filter(|&(_, &i)| won_by[i] != Some(k)).map(|(j, _)| j).collect();
-                    let sub_k: Vec<Snap> = idxs.iter().map(|&j| targets[pref[j]]).collect();
-                    let run = if idxs.is_empty() {
-                        Vec::new()
-                    } else {
-                        walk.many_to_many_raw(std::slice::from_ref(&src0[k]), &sub_k, profile, max_s)
-                    };
-                    (idxs, run)
-                })
-                .collect();
-            for (k, (idxs, run)) in ks.into_iter().zip(runs) {
-                for (j, r) in idxs.into_iter().zip(run) {
-                    if let Some((_, c, gen)) = r {
-                        let c = with_target(c, &targets[pref[j]]);
-                        if within(c) && best[j].is_none_or(|b| gen < b.0) {
-                            best[j] = Some((gen, c, k));
-                        }
-                    }
-                }
-            }
-        }
-        for (i, c, k) in quick {
-            let (c, k) = pref.iter().position(|&p| p == i).and_then(|j| best[j]).map(|b| (b.1, b.2)).unwrap_or((c, k));
-            out[i] = Some((c, index0[k]));
-        }
-    }
+    let mut out = ends::reach_from_raw(walk, src0, index0, targets, raw0, profile, max_s, limit_s);
     for &lv in &doubts[1..] {
         let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
         if left.is_empty() {

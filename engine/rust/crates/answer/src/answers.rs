@@ -34,15 +34,11 @@ fn middle(b: &BBox) -> LatLon {
     }
 }
 pub fn onboard_of(app: &App, ob: &pb::OnboardRef) -> Result<(TripIdx, time::Date), Status> {
-    let s = ob.service_date.as_bytes();
-    let well_formed = match s.len() {
-        8 => s.iter().all(u8::is_ascii_digit),
-        10 => s.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }),
-        _ => false,
-    };
-    let date = time::parse_date(&ob.service_date)
-        .filter(|_| well_formed)
-        .ok_or_else(|| Status::invalid_argument("serviceDate must be YYYY-MM-DD"))?;
+    let date = match ob.service_date.len() {
+        8 => time::parse_date(&ob.service_date), // YYYYMMDD is also allowed on board.
+        _ => time::parse_date_iso(&ob.service_date),
+    }
+    .ok_or_else(|| Status::invalid_argument("serviceDate must be YYYY-MM-DD"))?;
     Moment::try_from(i64::from(date) * 86_400 + 43_200).map_err(|e| Status::invalid_argument(e.to_string()))?;
     let trip = app.router.find_trip(&ob.trip_id).ok_or_else(|| Status::not_found("unknown trip"))?;
     if !app.tt.trip_active(trip, date) {

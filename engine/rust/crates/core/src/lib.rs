@@ -4,6 +4,8 @@ pub mod geo;
 pub mod ground;
 pub mod live;
 pub mod store;
+#[cfg(feature = "test-util")]
+pub mod test_util;
 pub mod timetable;
 pub mod trip_ids;
 pub mod util;

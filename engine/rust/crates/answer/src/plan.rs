@@ -2713,65 +2713,12 @@ mod tests {
     }
 
     fn transfer_timetable() -> Timetable {
-        let mk_stop = |id: &str, station: u32, pos: LatLon| Stop {
-            gtfs_id: id.into(),
-            sloid: String::new(),
-            station,
-            pos,
-            label: String::new(),
-            sectors: String::new(),
-            precision: Precision::Edge,
-            compass: -1,
-            access: QuayAccess::Unknown,
-            modes: 0,
-        };
-        let mut tt = Timetable {
-            start_date: 0,
-            n_days: 1,
-            service_words: 1,
-            strings: ["", "t1", "t2"].into_iter().collect(),
-            ..Timetable::default()
-        };
+        let mut bus = kante_core::test_util::BusTimetable::new(0, 1);
         for (n, id) in ["q", "b", "c"].into_iter().enumerate() {
-            let p = LatLon::from_deg(46.949 + 0.009 * n as f64, 7.439);
-            tt.stations.push(Station {
-                gtfs_id: id.into(),
-                name: id.into(),
-                pos: p,
-                didok: 0,
-                stops: vec![n as u32],
-                weight: 1,
-                modes: 0,
-            });
-            tt.stops.push(mk_stop(id, n as u32, p));
+            bus.station(id, id, id, LatLon::from_deg(46.949 + 0.009 * n as f64, 7.439));
         }
-        tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
-        tt.lines = vec![Line {
-            gtfs_route_id: "1".into(),
-            name: "1".into(),
-            category: String::new(),
-            mode: Mode::Bus,
-            route_type: 0,
-            agency: 0,
-        }];
-        tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 2 }];
-        (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2].into(), vec![0; 3].into());
-        let trip = |gtfs_id| Trip {
-            pattern: 0,
-            service: 0,
-            headsign: 0,
-            short_name: 0,
-            gtfs_id,
-            sjyid: 0,
-            flags: 0,
-            headway_s: 0,
-            pad: 0,
-        };
-        tt.trips = vec![trip(1), trip(2)].into();
-        tt.set_times(&[590, 600, 610, 600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
-        tt.service_bits = vec![0b1, 0b1].into();
-        (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
-        tt
+        bus.pattern(&[0, 1, 2], 0, &[590, 600, 610, 600, 610, 620]);
+        bus.build(&[1, 1])
     }
 
     fn transfer_with_egress(app: &App, profile: &WalkProfile) -> pb::Journey {
