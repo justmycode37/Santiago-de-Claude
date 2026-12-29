@@ -19,6 +19,7 @@ import {
   risen,
   type Program,
 } from './buildings.ts';
+import { aim, bindCut, isCutAt, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';
 import { CELL_Z, CORNER, DUG_Z, digging, rampAt, type Dug, type DugCell, type Ramp } from '../dug.ts';
@@ -152,10 +153,10 @@ function free(s: Square) {
 const GRAIN = `float grain(ivec2 p) { int[16] m = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[(p.x & 3) + (p.y & 3) * 4]) + 0.5) / 16.0; }`;
 /** Two metres nearer to the eye, so in the same place of the picture: the land as drawn is some decimetres off, and nothing but land is there yet. */
 const LID_VS = `#version 300 es
-precision highp float; uniform mat4 u_matrix; uniform vec3 u_eye; layout(location = 0) in vec3 a_pos;
-void main() { gl_Position = u_matrix * vec4(a_pos + normalize(u_eye - a_pos) * 2.0, 1.0); }`;
+precision highp float; uniform mat4 u_matrix; uniform vec3 u_eye; layout(location = 0) in vec3 a_pos; out vec3 v_pos;
+void main() { v_pos = a_pos; gl_Position = u_matrix * vec4(a_pos + normalize(u_eye - a_pos) * 2.0, 1.0); }`;
 const LID_FS = `#version 300 es
-precision highp float; uniform float u_far, u_shown; uniform vec3 u_deep; out vec4 fragColor; ${GRAIN}
+precision highp float; uniform float u_far, u_shown; uniform vec3 u_deep; in vec3 v_pos; out vec4 fragColor; ${GRAIN}
 void main() { if (grain(ivec2(gl_FragCoord.xy)) > u_shown) discard; gl_FragDepth = u_far > 0.5 ? 1.0 : gl_FragCoord.z; fragColor = vec4(u_deep, 1.0); }`;
 const DUG_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; layout(location = 0) in vec3 a_pos; layout(location = 1) in vec3 a_is;
@@ -176,22 +177,14 @@ void main() { if (grain(ivec2(gl_FragCoord.xy)) > u_shown) discard;
   if (v_tone != 0 && v_in < 0.0) c *= 1.0 - 0.16 * smoothstep(0.0, 5.0, v_h);
   if (v_in >= 0.0) c = mix(c, u_night, 0.22 + 0.78 * (1.0 - exp(-v_in / 9.0)));
   fragColor = vec4(c, 1.0); }`;
+const LID = ['u_matrix', 'u_eye', 'u_far', 'u_shown', 'u_deep'],
+  DUG = ['u_matrix', 'u_eye', 'u_wall', 'u_roof', 'u_tones', 'u_night', 'u_shown', 'u_land', 'u_laid'];
 function setup(g: WebGL2RenderingContext) {
   if (progs || broken || g.isContextLost()) return !!progs;
   try {
     progs = {
-      lid: program(g, LID_VS, LID_FS, ['u_matrix', 'u_eye', 'u_far', 'u_shown', 'u_deep']),
-      dug: program(g, DUG_VS, DUG_FS, [
-        'u_matrix',
-        'u_eye',
-        'u_wall',
-        'u_roof',
-        'u_tones',
-        'u_night',
-        'u_shown',
-        'u_land',
-        'u_laid',
-      ]),
+      lid: program(g, LID_VS, LID_FS, LID),
+      dug: program(g, DUG_VS, DUG_FS, DUG),
     };
   } catch (e) {
     if (!g.isContextLost()) (broken = true), console.warn('What is dug into the ground: off for this visit:', e);
@@ -306,7 +299,9 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     fading ||= t < 1;
     return rise * t;
   };
-  const { lid, dug } = progs;
+  // (none of it where one looks into a station's level: the land stays there, and the level makes its own room in it)
+  const lid = twin(g, "the ground's lids", progs.lid, (cut) => program(g, LID_VS, pixelwise(LID_FS), [...LID, ...cut])),
+    dug = twin(g, 'what is dug', progs.dug, (cut) => program(g, DUG_VS, pixelwise(DUG_FS), [...DUG, ...cut]));
   if (some.some(isCrossed)) takePicture(g);
   g.enable(g.DEPTH_TEST);
   g.disable(g.BLEND);
@@ -316,6 +311,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   g.enable(g.STENCIL_TEST);
   g.stencilMask(BIT);
   g.useProgram(lid.p);
+  bindCut(g, lid);
   g.uniform3fv(lid.u.u_deep, look.wall);
   for (const far of [0, 1]) {
     g.uniform1f(lid.u.u_far, far);
@@ -327,6 +323,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     for (const w of some) {
       g.uniformMatrix4fv(lid.u.u_matrix, false, w.m);
       eyeTo(lid.u.u_eye, w);
+      aim(g, lid, w.center, EQUATOR_M);
       g.uniform1f(lid.u.u_shown, shown(w));
       g.bindVertexArray(w.gpu!.vaos[0]);
       g.drawArrays(g.TRIANGLES, 0, w.gpu!.counts[0]);
@@ -336,6 +333,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   g.stencilMask(0xff);
   g.depthFunc(g.LEQUAL);
   g.useProgram(dug.p);
+  bindCut(g, dug);
   g.uniform3fv(dug.u.u_wall, look.wall);
   g.uniform3fv(dug.u.u_roof, look.roof);
   g.uniform3fv(dug.u.u_tones, photo ? PHOTO : TONES[dark]);
@@ -345,6 +343,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     g.uniformMatrix4fv(dug.u.u_matrix, false, w.m);
     g.uniform1f(dug.u.u_shown, shown(w));
     eyeTo(dug.u.u_eye, w);
+    aim(g, dug, w.center, EQUATOR_M);
     g.uniform1f(dug.u.u_laid, +w.crossed);
     for (const i of [1, 2]) {
       const n = w.gpu!.counts[i];
@@ -410,7 +409,7 @@ function takePicture(g: WebGL2RenderingContext) {
 }
 /** How high a way lies at a place where it goes down to a tunnel, or `inside` one behind its front: for what drives on it. */
 function wayDown(p: LngLat, to: LngLat, inside: boolean, by: { rail: boolean; road: boolean }) {
-  if (!wanted.length || map.getZoom() < FROM_ZOOM || broken || !seen()) return undefined;
+  if (!wanted.length || map.getZoom() < FROM_ZOOM || broken || !seen() || isCutAt(p)) return undefined;
   const [px, py] = [mercX(p[0]), mercY(p[1])],
     way = [mercX(to[0]) - px, py - mercY(to[1])] as const,
     drives = { ...by, to: way[0] || way[1] ? way : null };

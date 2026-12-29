@@ -18,6 +18,39 @@ import UIKit
         #expect(!r.isOn && !FileManager.default.fileExists(atPath: folder.path))
     }
 
+    /// In TestFlight's app it records while the app is used; turned off by hand it stays off, also in the next start.
+    @Test func inTestFlightItBeginsByItselfUntilItIsTurnedOff() throws {
+        let defaults = try #require(UserDefaults(suiteName: "rides-\(UUID().uuidString)")),
+            center = NotificationCenter()
+        let comesIntoSight = { center.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
+        let r = RideRecorder(folder: folder, defaults: defaults)
+        r.appStarts(center)
+        for origin in [RideKeeping.Origin.debug, .unknown, .appStore] {
+            r.begins(in: origin, isInFront: true)
+            comesIntoSight()
+            #expect(!r.isOn && !r.isWanted)
+        }
+        // (started out of sight, it waits)
+        r.begins(in: .testFlight, isInFront: false)
+        #expect(!r.isOn && r.isWanted)
+        comesIntoSight()
+        #expect(r.isOn)
+        // one that ended by itself is followed by the next
+        r.stop()
+        #expect(r.isWanted)
+        comesIntoSight()
+        #expect(r.isOn)
+        r.turn(false)
+        comesIntoSight()
+        #expect(!r.isOn && !r.isWanted)
+        let next = RideRecorder(folder: folder, defaults: defaults)
+        next.begins(in: .testFlight, isInFront: true)
+        #expect(!next.isOn && !next.isWanted)
+        next.turn(true)
+        #expect(next.isOn && next.isWanted)
+        next.deleteAll()
+    }
+
     @Test func aRecordingIsInNoBackupAndCanBeDeleted() throws {
         let r = RideRecorder(folder: folder)
         var began = 0
@@ -36,6 +69,46 @@ import UIKit
         #expect(!CrashShelf.own.folder.path.contains("Rides"))
         r.deleteAll()
         #expect(r.files.isEmpty && !FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    /// The lines wait for each other, and are in the file as soon as the app may be ended: out of sight, at its end, and when there are many.
+    @Test func theLinesAreWrittenTogetherAndInTime() async throws {
+        let r = RideRecorder(folder: folder), center = NotificationCenter()
+        r.appStarts(center)
+        r.start()
+        let url = try #require(r.files.first).url
+        func lines() throws -> Int {
+            RideLog.read(try Data(contentsOf: url)).count
+        }
+        for k in 1 ... 5 { r.note(.fix(fix), at: Double(k)) }
+        #expect(try lines() == 0, "they wait")
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(try lines() == 6, "with its first line")
+        // (in the background it goes on)
+        r.note(.fix(fix), at: 6)
+        center.post(name: UIApplication.willTerminateNotification, object: nil)
+        #expect(try lines() == 7)
+        for k in 0 ..< 1000 { r.note(.fix(fix), at: Double(10 + k)) }
+        r.stop()
+        #expect(try lines() == 1007, "each once, also those written on the way")
+        r.deleteAll()
+    }
+
+    /// A phone that lies still tells nothing more: what was told is written all the same.
+    @Test(.timeLimit(.minutes(1))) func whatWaitsIsWrittenByItself() async throws {
+        let file = try #require(RideFile(in: folder, at: .now)), began = ContinuousClock.now
+        file.write(.walks, at: 1)
+        let url = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first)
+        while try Data(contentsOf: url).isEmpty, began.duration(to: .now) < .seconds(30) {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let took = began.duration(to: .now)
+        let lines = try RideLog.read(Data(contentsOf: url))
+        #expect(file.bytes > 0 && lines.count == 1)
+        #expect(took > .seconds(RideFile.waitsS - 1) && took < .seconds(15), "\(took)")
+        file.close()
+        try FileManager.default.removeItem(at: folder)
     }
 
     @Test func itEndsTenMinutesAfterTheRide() {

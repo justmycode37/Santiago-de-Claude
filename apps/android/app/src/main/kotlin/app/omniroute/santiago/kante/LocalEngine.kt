@@ -41,13 +41,27 @@ internal class EngineFile(
  */
 internal class LocalEngine(private val parts: Parts) {
     sealed interface Answer {
-        /** [isLive]: with the server's live data, not by the timetable alone. */
-        class Done(val data: ByteArray, val isLive: Boolean) : Answer
+        /**
+         * [isLive]: with the server's live data, not by the timetable alone. [isLate]: without, but there may be some:
+         * it did not come in time, or the server did not answer.
+         */
+        class Done(val data: ByteArray, val isLive: Boolean, val isLate: Boolean = false) : Answer
 
         data class Refused(val code: Int, val said: String) : Answer
 
         /** Something is missing that cannot be had now: a file, or live data (unless `alone`). */
         data object None : Answer
+
+        /**
+         * Not ready yet: what it needs is still on its way, so ask again in a moment. Only for what is asked `alone`.
+         */
+        data object Later : Answer
+
+        /** The same, and all that is missing are the footpaths for few stairs and none. */
+        data object PathsLater : Answer
+
+        /** They are missing, and are not being loaded now: that failed, or there is no room for them. */
+        data object PathsHeld : Answer
 
         /** Only the server can answer this. */
         data object Servers : Answer
@@ -76,6 +90,13 @@ internal class LocalEngine(private val parts: Parts) {
         Open,
         /** Nobody asked for a while: it has given its memory back, and opens with the next question. */
         Asleep,
+    }
+
+    /** The footpaths for few stairs and none: without them there is no trip for who asks for that. */
+    enum class Paths {
+        Held,
+        Loading,
+        There,
     }
 
     /** The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that. */
@@ -201,6 +222,8 @@ internal class LocalEngine(private val parts: Parts) {
                     if (task.state == State.Open && now.value != State.Asleep) openings.value++
                     now.value = task.state
                 }
+                // (who asks again hears it with the answer)
+                is EngineTask.Paths -> {}
                 is EngineTask.Tidy -> {
                     // (looked up now: a newer release may be on its way)
                     val there = parts.folder.listFiles()?.toList().orEmpty()
@@ -251,8 +274,9 @@ internal class LocalEngine(private val parts: Parts) {
                 own.async {
                     try {
                         onDisk(at)
-                            ?: parts.get(task.path, task.pauseMs, null).also {
-                                if (it.code == 200) withContext(Dispatchers.IO) { keep(at, it.data) }
+                            ?: parts.get(task.path, task.pauseMs, null).let {
+                                if (it.code != 200 || withContext(Dispatchers.IO) { keep(at, it.data) }) it
+                                else EngineFile(NOT_KEPT, it.data, it.etag, it.dateS, it.cameMs)
                             }
                     } finally {
                         coming.remove(task.path)
@@ -273,7 +297,9 @@ internal class LocalEngine(private val parts: Parts) {
     val meta: ByteArray?
         get() = kept(File(parts.folder, "meta"))
 
-    fun keepMeta(meta: ByteArray) = keep(File(parts.folder, "meta"), meta)
+    fun keepMeta(meta: ByteArray) {
+        keep(File(parts.folder, "meta"), meta)
+    }
 
     private fun kept(at: File): ByteArray? =
         try {
@@ -286,17 +312,17 @@ internal class LocalEngine(private val parts: Parts) {
             null
         }
 
-    /** Whole or not at all. (A full disk only means that it is loaded again.) */
-    private fun keep(at: File, data: ByteArray) {
+    /** Whole or not at all: false where the disk is full. */
+    private fun keep(at: File, data: ByteArray): Boolean {
         // (two may be at the same file)
         val new = File("${at.path}.${news.incrementAndGet()}.new")
         try {
             at.parentFile?.mkdirs()
             new.writeBytes(data)
-            if (!new.renameTo(at)) new.delete()
-        } catch (_: IOException) {
-            new.delete()
-        }
+            if (new.renameTo(at)) return true
+        } catch (_: IOException) {}
+        new.delete()
+        return false
     }
 
     /**
@@ -315,7 +341,8 @@ internal class LocalEngine(private val parts: Parts) {
         val files = File(parts.folder, release).walk().filter(File::isFile).toList()
         // (what the app left half written when it ended)
         files.filter { it.extension == "new" && it.lastModified() < old }.forEach { it.delete() }
-        val pieces = files.filter { it.extension == "bin" && it.name != "base.bin" }
+        // (the lines are few, and are loaded all or not at all)
+        val pieces = files.filter { it.extension == "bin" && it.name != "base.bin" && it.parentFile?.name != "shapes" }
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
         pieces
@@ -327,6 +354,9 @@ internal class LocalEngine(private val parts: Parts) {
 
     private companion object {
         const val DAY_MS = 86_400_000L
+
+        /** What the session is told of a file that came but could not be kept. */
+        const val NOT_KEPT = 507
         const val FILES_MOST = 4000
         const val FILES_SPARE = 500
     }

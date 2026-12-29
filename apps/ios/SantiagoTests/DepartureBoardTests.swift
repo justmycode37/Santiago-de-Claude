@@ -162,6 +162,43 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertEqual(c.map(\.plannedPlatform), [nil, nil, "A"])
     }
 
+    /// Live data goes and comes again: the timetable alone does not know what is cancelled.
+    func testWhatIsCancelledStaysSoWithoutLiveData() async throws {
+        nonisolated final class Said: @unchecked Sendable { var r = Kante_V1_DeparturesResponse() }
+        let clock = Clock(Date(kante: Fx.noon)), said = Said(), boards = DepartureBoardLoader(now: { clock.t }) { _ in
+            said.r
+        }
+        let planned = [departure("qA", 1, 5), departure("qA", 2, 7)]
+        func off(_ isLive: Bool, _ list: [Kante_V1_Departure]) async throws -> [Bool] {
+            said.r = .with { $0.realtime = isLive; $0.departures = list }
+            return try await boards.load("st:1").map(\.cancelled)
+        }
+        var now = try await off(true, [departure("qA", 1, 5, cancelled: true), planned[1]])
+        XCTAssertEqual(now, [true, false])
+        now = try await off(false, planned)
+        XCTAssertEqual(now, [true, false])
+        let kept = await boards.answer("st:1"), other = try XCTUnwrap(planned.first)
+        XCTAssertEqual(kept?.departures.map(\.cancelled), [true, false], "so it is kept, too")
+        // another day, and another stop of the same trip
+        var tomorrow = other, next = other
+        tomorrow.serviceDate = "2026-12-09"
+        next.seq = 9
+        now = try await off(false, [other, tomorrow, next])
+        XCTAssertEqual(now.filter { $0 }.count, 1)
+        // asked for elsewhere, and in the departures of one platform
+        let marked = await boards.marked(.with { $0.topUps = [.with { $0.departures = planned }] })
+        XCTAssertEqual(marked.topUps.first?.departures.map(\.cancelled), [true, false])
+        now = try await off(true, planned)
+        XCTAssertEqual(now, [false, false], "it runs after all")
+        now = try await off(false, planned)
+        XCTAssertEqual(now, [false, false])
+        // over: nothing is known of it any more
+        _ = try await off(true, [departure("qA", 1, 5, cancelled: true)])
+        clock.t += 5 * 60 + KnownCancellations.afterS + 1
+        now = try await off(false, planned)
+        XCTAssertEqual(now, [false, false])
+    }
+
     func testWhatHasLeftIsNotShownAgain() async throws {
         let clock = Clock(Date(kante: Fx.noon)), quays = [quay("qA", "A", a)], one = departure("qA", 1, 0)
         let boards = DepartureBoardLoader(now: { clock.t }) { _ in .with { $0.quays = quays; $0.departures = [one] } }

@@ -12,7 +12,7 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 | Source | Asked |
 |---|---|
 | Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
-| The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device |
+| The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device. Until the whole set is there "The places are still loading." stands for "No results" ([addons.md](addons.md)) |
 | swisstopo (`SwisstopoSearch`) | only when the engine did not answer |
 | Photon (`PhotonSearch`) | places and a point's name, only when the engine did not answer. Places also while the server is away: the engine in the app has none. As of swisstopo, a result nowhere on earth is left out |
 | The stops that come with the app (`PlatformStore`) | the platform's row of "Bern Gleis 7" |

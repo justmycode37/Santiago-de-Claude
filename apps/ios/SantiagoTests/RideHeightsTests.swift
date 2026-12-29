@@ -1243,6 +1243,28 @@ struct WorldRidesTests {
         #expect(await until { told == 1 })
     }
 
+    /// Who is not drawn until its heights are there stands on them at once; who was drawn before goes over to them softly. And nobody is waited for longer than some two seconds.
+    @Test func whoWaitsForItsHeightsIsThereAtOnce() async throws {
+        let rides = rides(), (waits, goes) = (Self.ride(0), Self.ride(1))
+        #expect(rides.awaits(waits, near: 500, world) && rides.heights(of: goes, near: 500, world) == nil)
+        #expect(await until { !rides.isAtWork })
+        #expect(!rides.awaits(waits, near: 500, world))
+        #expect(try #require(rides.heights(of: waits, near: 500, world)).settles == -.infinity)
+        #expect(try #require(rides.heights(of: goes, near: 500, world)).settles > 0)
+        // there is no land, so they never come
+        world.hasLand = false
+        let never = Self.ride(2), began = ContinuousClock.now
+        #expect(rides.awaits(never, near: 500, world))
+        #expect(await until { !rides.awaits(never, near: 500, world) })
+        #expect(began.duration(to: .now) > .seconds(WorldRides.waits - 0.1))
+        // a train without the survey has none
+        world.hasLand = true
+        let lost = Self.ride(3, .rail)
+        #expect(rides.awaits(lost, near: 500, world))
+        #expect(await until { !rides.isAtWork })
+        #expect(!rides.awaits(lost, near: 500, world))
+    }
+
     /// Without land there is nothing, until there is some; a cable car never has any, nor a train without the survey: it goes straight through its tunnels, not over the mountains.
     @Test func withoutLandThereIsNothing() async throws {
         let rides = rides(), r = Self.ride(0)

@@ -6,7 +6,7 @@ import Foundation
 // again, and where the traveller is on the via's stay.
 
 /// What live data takes from a ride since it was planned: the ride itself, or your stop on it.
-nonisolated enum RideTrouble: String, Codable, Sendable { case cancelled, from, to }
+typealias RideTrouble = OutsideJourney.Ride.Trouble
 
 nonisolated extension JourneyRide {
     /// Your stop on it that is left out now: where you get on (not once you are on board), else where you get off.
@@ -189,7 +189,7 @@ nonisolated extension JourneyTimeline {
     /// "Go up to street level", where a walk ends on another floor than it starts and its line does not say so.
     func levelChange(_ i: Int) -> (from: Double, to: Double, text: String, short: String)? {
         let st = steps[i]
-        guard st.isFoot else { return nil }
+        guard st.isFoot, !st.isWayUnknown else { return nil }
         let toRide = st.kind == .walk && !st.isFinal && st.via != .to
         let before = st.prevRide.map { rides[$0].platform(at: rides[$0].stops.count - 1).level } ?? 0
         let after = st.nextRide.map { rides[$0].platform(at: 0).level } ?? 0

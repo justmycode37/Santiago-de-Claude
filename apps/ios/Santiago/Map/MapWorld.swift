@@ -51,6 +51,10 @@ protocol MapWorld: AnyObject {
     /// nil: nothing yet (then `height(at:toward:_:under:)`). To be asked in every frame: what is not asked for any more goes.
     /// - Parameter metres: where on it the vehicle is: round there it is made on the land there is, and again when finer land has come
     func heights(of ride: RideWay, near metres: Double) -> RideHeights?
+    /// The one that is followed, or that you are in: its heights are made before those of all others.
+    func puts(first ride: RideWay?)
+    /// Whether the heights there will be known in a moment: one that is not in the picture yet comes into it with them, for some seconds at most.
+    func awaits(_ ride: RideWay, near metres: Double) -> Bool
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -91,6 +95,8 @@ protocol MapWorld: AnyObject {
     var heights: WorldHeights? { get }
     /// The station whose levels can be looked at here, and the one that is looked at (of `LevelScene.levels`); nil: the station as it is seen from outside.
     func look(into scene: LevelScene?, floor: Int?)
+    /// How far that level of a station is open in its picture, 0…1: nothing until its pit is there, and less and less while it closes or another one takes its place.
+    func opened(_ station: String, _ floor: Int) -> Double
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
     /// The traveller has gone on along one of them: it asks how far as it draws.
@@ -98,6 +104,10 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
+    func puts(first _: RideWay?) {}
+    func awaits(_: RideWay, near _: Double) -> Bool {
+        false
+    }
     func behind(_ now: Bool) {}
     func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? {
         nil

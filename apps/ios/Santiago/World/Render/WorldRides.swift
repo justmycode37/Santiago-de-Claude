@@ -39,6 +39,8 @@ final class WorldRides {
         var under: RideUnder?, version = SIMD3(repeating: -1)
         /// When it was last asked for, and when it was last looked at.
         var asked = 0.0, looked = -Double.infinity, isBusy = false
+        /// Since when its heights are waited for, and whether nobody is drawn on it until they are there.
+        var since: Double?, isAwaited = false
         func isDue(_ now: Double,
                    _ version: SIMD3<Int>) -> Bool
         {
@@ -56,6 +58,9 @@ final class WorldRides {
     private(set) var made = 0
     /// Some are others now: what stands on them is laid out again, also on a map that stands still. Not more often than twenty times a second, however many there are.
     var changed: () -> Void = {}
+
+    /// Its parts are made before all others.
+    var first: RideWay?
 
     /// Metres of a part; how far to both sides of its middle it lies on what is drawn; and how far from there a vehicle, as long as it is, may stand on it.
     nonisolated static let size = 1000.0, reach = 1500.0, good = 1050.0
@@ -125,6 +130,22 @@ final class WorldRides {
         }
     }
 
+    /// How long one is not drawn at most because its heights are still being made, seconds.
+    static let waits = 2.0
+    /// Whether the heights there are on their way and may still be waited for: whoever comes into the picture in a tunnel would first be up on the land and then sink to its track. When they come it is there at once.
+    func awaits(_ ride: RideWay, near metres: Double, _ world: any RideWorld) -> Bool {
+        guard heights(of: ride, near: metres, world) == nil, let w = ways[Name(path: ride.now, mode: ride.mode)],
+              !w.isBroken, let p = w.parts[Self.index(metres, of: ride.length)] else { return false }
+        let now = CACurrentMediaTime(), since = p.since ?? now
+        (p.since, p.isAwaited) = (since, now - since < Self.waits)
+        return p.isAwaited
+    }
+
+    /// Which part of a way that long a metre of it is in. (What is left at the end, less than a kilometre, belongs to the last one.)
+    private static func index(_ metres: Double, of length: Double) -> Int {
+        min(Int(max(0, min(metres, length, 1e6)) / size), max(0, Int(min(length, 1e6) / size) - 1))
+    }
+
     private static func middle(_ part: Int) -> Double {
         (Double(part) + 0.5) * size
     }
@@ -139,11 +160,8 @@ final class WorldRides {
     ) -> WayHeights? {
         let name = Name(path: path, mode: mode), w = ways[name] ?? { let w = Way(); ways[name] = w; return w }()
         guard !w.isBroken else { return nil }
-        // (what is left at the end, less than a kilometre, belongs to the last one)
-        let metres = max(0, min(metres, length, 1e6)), i = min(
-            Int(metres / Self.size),
-            max(0, Int(min(length, 1e6) / Self.size) - 1)
-        ), p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
+        let i = Self.index(metres, of: length), metres = max(0, min(metres, length, 1e6)),
+            p = w.parts[i] ?? { let p = Part(); w.parts[i] = p; return p }()
         p.asked = now
         if !isStarting, busy < Self.atOnce, p.isDue(now, world.ridesVersion) { startSoon() }
         if sweeper == nil { sweep() }
@@ -172,9 +190,11 @@ final class WorldRides {
             now,
             version
         ) { due.append((name, w, i, p)) } }
+        let own = first.map { Set([$0.behind, $0.now, $0.next].compactMap(\.self)) } ?? []
         due
             .sort { a, b in
-                (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
+                own.contains(a.name.path) != own.contains(b.name.path) ? own.contains(a.name.path) :
+                    (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part
                     .looked
             }
         var same = 0
@@ -249,7 +269,7 @@ final class WorldRides {
                     aside: h.aside,
                     first: part.lowerBound,
                     version: version,
-                    from: before,
+                    from: p.isAwaited ? [] : before,
                     aside: aside,
                     now: now
                 )

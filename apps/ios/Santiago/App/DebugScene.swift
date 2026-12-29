@@ -125,13 +125,16 @@
                 if found == nil { try? await Task.sleep(for: .seconds(1)) }
             }
             guard let p = found else { return nil }
-            return AppPlace(
+            var place = AppPlace(
                 id: p.id,
                 name: p.name,
                 coordinate: p.pos.coordinate,
                 kind: p.kind == .station ? .stop : .poi,
                 kanteID: p.id
             )
+            // (as the search does: a trip between two stations is asked of the server)
+            place.isPublicStation = p.id.hasPrefix("st:")
+            return place
         }
     }
 #endif

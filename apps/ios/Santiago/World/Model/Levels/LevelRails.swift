@@ -78,6 +78,20 @@ nonisolated struct LevelRails: Sendable {
         return best.map { ($0.floor, $0.up) }
     }
 
+    /// The floor of the track nearest to any of these places on the flat map, as far as `reach` metres away.
+    func floor(near all: [XY], reach: Double, where isOn: (Int) -> Bool) -> Int? {
+        var best = (away: reach, floor: -1)
+        for r in [rails, onward].joined() where isOn(r.floor) {
+            for p in all where simd_length(simd_max(simd_max(r.low - p, p - r.high), .zero)) < best.away {
+                for i in 1 ..< r.line.count {
+                    let away = Plane.distance(p, r.line[i - 1], r.line[i])
+                    if away < best.away { best = (away, r.floor) }
+                }
+            }
+        }
+        return best.floor < 0 ? nil : best.floor
+    }
+
     /// The same on the flat map, where only the place is known, and whether that is in a tunnel.
     func floor(at p: XY, where isOn: (Int) -> Bool) -> Int? {
         var best: (away: Double, floor: Int)?
@@ -127,59 +141,153 @@ nonisolated struct LevelSight {
         return f.field.contains(e + (p - e) * ((eye.height - top) / (eye.height - sea)))
     }
 
-    /// The parts of a vehicle that are seen. A train is on one level with all of it: on this one it stays whole, on the level's tracks in here and from there on in its own tunnel, where it is as pale as
-    /// all that is under the ground. One on another level goes where this one is open.
-    func seen(_ parts: [Traffic.Coach], round zero: LocalFrame) -> [Traffic.Coach] {
-        let field = scene.mesh.floors[floor].field, ramp = LineRide.ramp, reach = ramp + LevelRails.beside
-        func at(_ v: SIMD3<Float>) -> SIMD2<Double> {
-            scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y))))
+    /// How much is left so many metres within a level's rim (before it: below 0).
+    static func rim(_ inside: Float) -> Float {
+        let t = min(1, max(0, (inside + LevelField.soft) / LevelField.soft)); return 1 - t * t * (3 - 2 * t)
+    }
+
+    /// How much there is to be seen of what stands there and is on no part of this level, 0…1: all of it as far as the rim, none within, and none of what stands between the eye and the level. The
+    /// shaders ask the same for each pixel (`outOf` in `WorldShaders.common`), so a train ends in one soft edge, wherever its coaches begin and end.
+    func out(_ p: SIMD2<Double>, sea: Double) -> Float {
+        out(p, sea: sea, from: eye.map { scene.frame.metres($0.place) })
+    }
+    /// - Parameter e: where the eye is on the station's plan
+    private func out(_ p: SIMD2<Double>, sea: Double, from e: SIMD2<Double>?) -> Float {
+        let f = scene.mesh.floors[floor], top = scene.sea + f.top, own = Self.rim(f.field.at(p))
+        guard let eye, let e, sea > top, eye.height > sea + 0.1, eye.height > top + 0.5 else { return own }
+        return min(own, Self.rim(f.field.at(e + (p - e) * ((eye.height - top) / (eye.height - sea)))))
+    }
+    private static let steps = 5
+    /// The same of a whole vehicle: the share of its length.
+    func out(_ parts: [Traffic.Coach], round zero: LocalFrame) -> Float {
+        let e = eye.map { scene.frame.metres($0.place) }
+        var sum: Float = 0
+        for c in parts { for k in 0 ..< Self.steps {
+            let v = c.rear + (c.front - c.rear) * ((Float(k) + 0.5) / Float(Self.steps))
+            sum += 1 - c.cut * (1 - out(place(v, zero), sea: Double(v.z), from: e))
+        } }
+        return parts.isEmpty ? 1 : sum / Float(parts.count * Self.steps)
+    }
+    /// Whether nothing of a part is to be seen: it need not be drawn.
+    func covers(_ c: Traffic.Coach, round zero: LocalFrame) -> Bool {
+        let field = scene.mesh.floors[floor].field, n = max(2, Int(simd_distance(c.rear, c.front) / 3))
+        guard c.cut >= 1 else { return false }
+        return (0 ... n).allSatisfy {
+            field.at(place(c.rear + (c.front - c.rear) * (Float($0) / Float(n)), zero)) > c.width / 2 + 1
         }
-        let all = parts.map { c in (p: at((c.rear + c.front) / 2), sea: Double(c.rear.z + c.front.z) / 2) },
-            isIn = all.map { field.contains($0.p) }
-        // Where it is on a track of the station; most of its parts say on which level. One that is under the ground and only comes, or has nearly left, is on that of the track it goes to.
-        let votes = parts.indices
-            .reduce(into: [Int: Int]()) { n, i in if isIn[i], !parts[i].isBar, let r = scene.rails.rail(
-                at: all[i].p,
-                sea: all[i].sea
-            ) { n[r.floor, default: 0] += 1 } }
+    }
+    private func place(_ v: SIMD3<Float>, _ zero: LocalFrame) -> SIMD2<Double> {
+        zero.metres(SIMD2(Double(v.x), Double(v.y)), in: scene.frame)
+    }
+
+    /// Which level a vehicle is on, with all of it: that of the track most of its parts are on. One that is under the ground and only comes, or has nearly left, is on that of the track it goes to.
+    /// - Returns: its level (nil: it is on none of the station's tracks), and whether that is the one that is looked at
+    private func stands(_ parts: [Traffic.Coach], _ zero: LocalFrame) -> (rail: Int?, isHere: Bool) {
+        let field = scene.mesh.floors[floor].field, reach = LineRide.ramp + LevelRails.beside
+        var votes: [Int: Int] = [:], first: Double?
+        for c in parts {
+            let m = (c.rear + c.front) / 2, p = place(m, zero)
+            guard field.contains(p) else { continue }
+            if first == nil { first = Double(m.z) }
+            if !c.isBar, let r = scene.rails.rail(at: p, sea: Double(m.z)) { votes[r.floor, default: 0] += 1 }
+        }
         var rail = votes.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key
         if rail == nil, scene.levels[floor].id < 0 {
             rail = parts.flatMap { [$0.rear, $0.front] }.filter { Double($0.z) < scene.sea - 3 }
                 .compactMap { scene.rails.nearest(
-                    to: at($0),
+                    to: place($0, zero),
                     sea: Double($0.z),
                     on: { scene.levels[$0].id < 0 },
                     reach: reach
                 ) }.min { $0.away < $1.away }?.floor
         }
-        guard rail != nil || isIn.contains(true)
-        else { return zip(parts, all).filter { !stands(before: $1.p, $1.sea) }.map(\.0) }
         // (a tram over the square has no track among the station's: that goes by its height)
-        guard (rail ?? parts.indices.first { isIn[$0] }.flatMap { i in abs(all[i].sea - up) < 1.5 ? floor : nil }) ==
-            floor
-        else {
-            return parts.indices.compactMap { i in
-                guard !isIn[i], !stands(before: all[i].p, all[i].sea) else { return nil }
-                var c = parts[i]
-                // (softly: at the edge there is none of it)
-                let there = min(1, max(0, -field.at(all[i].p) / LevelField.reach))
-                c.colour = c.colour & 0xffffff | UInt32(Float(c.colour >> 24) * there) << 24
-                return c
-            }
+        return (rail, rail.map { $0 == floor } ?? first.map { abs($0 - up) < 1.5 } ?? false)
+    }
+
+    /// The same on the flat map, where only the places are known, and whether it is in a tunnel.
+    func has(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], isUnder: Bool) -> Bool {
+        let field = scene.mesh.floors[floor].field, isOn = { (scene.levels[$0].id < 0) == isUnder }
+        var votes: [Int: Int] = [:]
+        for (a, b) in parts {
+            let p = (scene.frame.metres(a) + scene.frame.metres(b)) / 2
+            guard field.contains(p) else { continue }
+            if let f = scene.rails.floor(at: p, where: isOn) { votes[f, default: 0] += 1 }
         }
+        if let f = votes.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) })?.key { return f == floor }
+        // (one that comes in a tunnel is on that of the track it comes to, before any of it is there)
+        if isUnder,
+           let f = scene.rails.floor(near: parts.flatMap { [scene.frame.metres($0.0), scene.frame.metres($0.1)] },
+                                     reach: LineRide.ramp + LevelRails.beside, where: isOn)
+        {
+            return f == floor
+        }
+        return !isUnder && scene.levels[floor].id == 0
+    }
+    /// How much of its length lies beside the level's plan.
+    func out(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]) -> Float {
+        let field = scene.mesh.floors[floor].field
+        var sum: Float = 0
+        for (a, b) in parts {
+            let a = scene.frame.metres(a), b = scene.frame.metres(b)
+            for k in 0 ..< Self
+                .steps { sum += Self.rim(field.at(a + (b - a) * ((Double(k) + 0.5) / Double(Self.steps)))) }
+        }
+        return parts.isEmpty ? 1 : sum / Float(parts.count * Self.steps)
+    }
+
+    /// Whether a vehicle is on the level that is looked at, with all of it.
+    func has(_ parts: [Traffic.Coach], round zero: LocalFrame) -> Bool {
+        stands(parts, zero).isHere
+    }
+
+    /// A vehicle as it is seen where one looks at this level. None of its parts goes: one that is on the level stays whole, on the level's tracks in here and from there on in its own tunnel, where it is as
+    /// pale as all that is under the ground; one on another level or on the land is left out within the rim, each pixel by itself.
+    /// - Parameter on: how far it counts as being on this level, 0…1: it goes over from one to the other in a moment (`LevelStay`)
+    func seen(_ parts: [Traffic.Coach], round zero: LocalFrame, on: Float) -> [Traffic.Coach] {
+        guard on > 0 else { return parts }
+        let field = scene.mesh.floors[floor].field, rail = stands(parts, zero).rail, ramp = LineRide.ramp,
+            reach = ramp + LevelRails.beside
         // (each end by itself, and only by where it is: two parts that meet are as high there, and nothing jumps as it goes. The journey's line comes to the level over as many metres)
-        func lifted(_ v: SIMD3<Float>) -> SIMD3<Float> {
-            guard let r = scene.rails.nearest(to: at(v), sea: Double(v.z), on: { $0 == rail }, reach: reach)
-            else { return v }
-            let t = max(0, r.away - LevelRails.beside) / ramp
-            return SIMD3(v.x, v.y, v.z + Float((r.up - Double(v.z)) * (1 - t * t * (3 - 2 * t))))
+        func lifted(_ v: SIMD3<Float>) -> (at: SIMD3<Float>, clear: Float) {
+            guard let rail else { return (v, on) }
+            guard let r = scene.rails.nearest(to: place(v, zero), sea: Double(v.z), on: { $0 == rail }, reach: reach)
+            else { return (v, 0) }
+            let t = min(1, max(0, r.away - LevelRails.beside) / ramp), there = Float(1 - t * t * (3 - 2 * t)) * on
+            return (SIMD3(v.x, v.y, v.z + Float(r.up - Double(v.z)) * there), there)
         }
-        return parts.indices.compactMap { i in
-            var c = parts[i]
-            if isIn[i], c.isBar { return nil }
-            c.flags |= Traffic.Coach.clear
-            if rail != nil { c.lies(from: lifted(c.rear), to: lifted(c.front)) }
+        return parts.compactMap { c in
+            if c.isBar, on >= 1, field.contains(place((c.rear + c.front) / 2, zero)) { return nil }
+            var c = c
+            let rear = lifted(c.rear), front = lifted(c.front)
+            c.lies(from: rear.at, to: front.at)
+            (c.cut, c.clear) = (1 - on, (rear.clear, front.clear))
             return c
         }
+    }
+}
+
+/// How far a vehicle counts as being on the level that is looked at: it goes over from one to the other as the levels do, in `LevelStay.takes`, whether another level is opened or the train is found to be on another one.
+nonisolated struct LevelStay: Equatable, Sendable {
+    static let takes = 0.45
+    private(set) var on: Float = 0
+    private var at: Double?
+
+    /// - Parameters:
+    ///   - isNew: the level has only just been opened, and nothing was left out for it before
+    /// - Returns: whether it is still on its way
+    mutating func go(_ isHere: Bool, isNew: Bool, now: Double) -> Bool {
+        let goal: Float = isHere ? 1 : 0
+        // (who was not there before is what it is at once)
+        guard let last = at ?? (isNew ? now : nil) else { (on, at) = (goal, now); return false }
+        // (out of the picture nothing was asked)
+        let step = Float(now - last > 1 ? 1 : max(0, now - last) / Self.takes)
+        on = on < goal ? min(goal, on + step) : max(goal, on - step)
+        at = now
+        return on != goal
+    }
+    /// No level is looked at, nor was one a moment ago.
+    mutating func leave(_ now: Double) {
+        (on, at) = (0, now)
     }
 }

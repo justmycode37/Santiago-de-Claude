@@ -203,6 +203,7 @@ struct Traveller {
         _ n: Int = 0,
         state: Kante_V1_LiveState = .predicted,
         observed: UInt32? = nil,
+        refines: Bool = true,
         _ change: (inout Kante_V1_Trip) -> Void = { _ in }
     ) {
         let leg = f.trip.rides[n].legs[0]
@@ -212,7 +213,7 @@ struct Traveller {
         t.liveInfo.state = state
         if let observed { (t.liveInfo.observedSeq, t.liveInfo.observedKind) = (observed, .dep) }
         change(&t)
-        if hear(t, ride: n) { refineWalks() }
+        if hear(t, ride: n), refines { refineWalks() }
     }
     /// The engine has `trip` for ride `n`, and says what the journey is by it.
     @discardableResult

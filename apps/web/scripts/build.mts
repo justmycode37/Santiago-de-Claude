@@ -104,6 +104,7 @@ const WORKERS = {
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   models: 'src/app/models-worker.ts',
+  levels: 'src/app/levels/worker.ts',
   ppocr: 'src/ppocr-worker.ts',
   yolox: 'src/yolox-worker.ts',
 } as const;
@@ -172,6 +173,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
         ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css'],
       ],
       ['app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']],
+      ['levels.css', '__LEVELS_CSS__', ['styles/levels.css']],
     ] as const
   ).map(([name, def, from]): [string, string, string[], (release: boolean) => Buffer] => [
     name,

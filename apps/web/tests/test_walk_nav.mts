@@ -918,10 +918,9 @@ const doneLen = (stepIdx: number) =>
       [
         coordsOf(of9('wcov')),
         coordsOf(of9('walk').filter((f) => f.properties.under)),
-        coordsOf(of9('portal')),
         of9('lvl').map((f) => f.properties.img),
       ],
-      [[g9.slice(0, 2)], [g9.slice(1, 8)], [g9[1], g9[7]], ['lv|d|−0.5|escalator', 'lv|u|0|ramp']],
+      [[g9.slice(0, 2)], [g9.slice(1, 8)], ['lv|d|−0.5|escalator', 'lv|u|0|ramp']],
     );
     const bands = of9('depth').map((f) => f.properties.band!);
     assert(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'depth shading');
@@ -948,6 +947,17 @@ const doneLen = (stepIdx: number) =>
       parts.every((p, i) => !i || JSON.stringify(parts[i - 1].coords.at(-1)) === JSON.stringify(p.coords[0])),
       'joined boundaries',
     );
+    // The end lies next to tracks that are not known: no portal, so the line stays as pale there as deep in the tunnel.
+    const call = { quay: { name: 'A' } },
+      ridden = { type: 'ride', path: g10, stops: [g10[0], g10[4]], stopIdx: [0, 1], depLL: g10[0], arrLL: g10[4] };
+    JS.journeyRailParts.set(g10, parts);
+    const deeps = (
+      JS.stepFeatures(
+        [{ ...ridden, s: { line: { name: 'S1' }, from: call, to: call, stops: [call, call], legs: [] } }],
+        true,
+      ) as (Feat & { properties: { tier?: string; deep?: number } })[]
+    ).filter((f) => f.properties.tier === 'near');
+    assert(deeps[0].properties.deep! < 0.1 && deeps.at(-1)!.properties.deep === 1, 'pale from the found portal on');
     const st11 = gWalk(legG({ approxStart: 1 }));
     S.journey.steps = [{ type: 'ride', path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null }, st11];
     S.tracking.geoVersion++;

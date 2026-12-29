@@ -402,7 +402,7 @@ pub struct Plan {
 }
 
 impl Plan {
-    pub fn asked(app: &App, req: pb::PlanRequest) -> Result<Plan, Status> {
+    pub fn asked(app: &App, mut req: pb::PlanRequest) -> Result<Plan, Status> {
         let stays: u64 = req.via.iter().map(|v| u64::from(v.stay_s)).sum();
         if req.via.len() > kante_raptor::MAX_VIA
             || req.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:"))
@@ -423,6 +423,32 @@ impl Plan {
         }
         if let Some(why) = crate::choose::refused(&req) {
             return Err(Status::invalid_argument(why));
+        }
+        if let Some(c) = &req.choose {
+            if c.window_s > 0 {
+                let end = req.time.and_then(|t| {
+                    if req.arrive_by {
+                        t.checked_sub(c.window_s)
+                    } else {
+                        t.checked_add(c.window_s)
+                    }
+                });
+                if c.window_s > 25 * 3600
+                    || page.is_some()
+                    || !matches!(req.start, Some(pb::plan_request::Start::From(_)))
+                {
+                    return Err(Status::invalid_argument(
+                        "use a window of at most one day from a place without paging",
+                    ));
+                }
+                in_timetable(
+                    &app.tt,
+                    at(end.ok_or_else(|| Status::invalid_argument("missing or invalid time window"))?)?,
+                )?;
+            }
+            if c.flatter {
+                req.options.get_or_insert_default().hills = pb::Hills::Avoid as i32;
+            }
         }
         Ok(Plan { second: crate::choose::closer(&req), req, time, page, wanted: OnceLock::new() })
     }
@@ -450,6 +476,12 @@ impl Plan {
             .and_then(|q| app.plan(q, self.time, None, None).ok())
             .map(|r| r.journeys)
             .unwrap_or_default()
+    }
+    /// The whole answer.
+    pub fn whole(&self, app: &App) -> Result<pb::PlanResponse, Status> {
+        let trips = self.trips(app)?;
+        let second = if app.short() { Vec::new() } else { self.second(app) };
+        Ok(self.answer(trips, second))
     }
     /// Only the journey that is asked for by its rides, if they still run: for an engine without the map, whose walks are guessed
     /// (`Walk.approximate`). They do for a trip somebody already has, not to choose one by.

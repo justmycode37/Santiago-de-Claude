@@ -3,7 +3,8 @@
 import { MAP_LAYERS } from '../map-layers.ts';
 type Ctx = CanvasRenderingContext2D;
 export type Sign = { img: HTMLCanvasElement; ratio: number };
-const FONT = '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+export const FONT =
+  '-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const TONES = {
   light: {
     sheet: '#FFFFFF',
@@ -210,13 +211,6 @@ export function sign13(parts: string[], dark: boolean): Sign | null {
       });
     case 'arr':
       return sign(14, 14, 0, (c) => (disc(c, 7, 7, 6.5, t.sheet), line(c, 'M5 3.5L9 7 5 10.5', t.ink, 2))); // (points along the way)
-    case 'portal':
-      return sign(14, 13, 0, (c) =>
-        [
-          [t.sheet, 4],
-          [t.ink, 1.75],
-        ].forEach(([colour, w]) => line(c, 'M3 11V6A4 4 0 0 1 11 6V11', colour as string, w as number)),
-      );
     case 'pin': {
       // where the way begins: the drop in outline
       const u = 1.5;

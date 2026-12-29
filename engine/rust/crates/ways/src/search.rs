@@ -95,6 +95,11 @@ pub struct Segment {
     outdoor: bool,
     warn: bool,
 }
+impl Segment {
+    pub(super) fn kind(&self) -> Kind {
+        self.kind
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Route {
@@ -112,6 +117,10 @@ pub struct Route {
     pub through: bool,
     /// Useful for drawing a warning, but cannot replace a journey's walk.
     pub blocked: bool,
+    /// How it is walked and drawn (`walk`), where the caller gave the floors. Lengths,
+    /// times and words stay those of the graph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
     #[serde(skip)]
     cost: f64,
 }
@@ -388,6 +397,7 @@ impl<'a> Search<'a> {
             incomplete: false,
             through: false,
             blocked: false,
+            shape: None,
         }
     }
     fn closest(&self, closed: &[bool]) -> Option<usize> {

@@ -8,7 +8,8 @@ final class WorldWatch {
     private(set) var diary: WorldDiary
     private let defaults: UserDefaults
     private var patience = WorldPatience(), isOpen = false, isNew = true
-    private var openedAt = 0.0, savedAt = 0.0, askedAt: Double?, idle: Double?
+    private var pace = DiaryPace()
+    private var lookedAt = 0.0, askedAt: Double?, idle: Double?
     /// Waits a moment whether the first picture is whole.
     private(set) var settling: Task<Void, Never>?
     private var before = (network: 0, disk: 0)
@@ -44,12 +45,19 @@ final class WorldWatch {
             if patience.frame(interval: interval, due: due, isLeast: budget.isLeast) { tooMuch() }
         }
         (diary.step, diary.lost) = (max(diary.step, budget.step), lost)
-        diary.room = budget.room
+        // (the next start begins with it, also after a fall: written at once)
+        if diary.room != budget.room {
+            diary.room = budget.room
+            write(now)
+        }
         if let askedAt, isWhole {
             if diary.came == nil { diary.came = now - askedAt }
             wait(now, feed)
         }
-        if now - savedAt > 3 { save(now) }
+        if now - lookedAt > 3 {
+            look(now)
+            if pace.isDue(now, memory: diary.memory) { write(now) }
+        }
     }
 
     /// The first picture is there once nothing has been on its way for a moment. (A map at rest draws no more frames then.)
@@ -68,7 +76,8 @@ final class WorldWatch {
 
     private func open(_ now: Double) {
         if isNew { (diary.began, isNew) = (.now, false) }
-        (isOpen, diary.isOpen, openedAt) = (true, true, now)
+        (isOpen, diary.isOpen, lookedAt) = (true, true, now)
+        pace.begin()
         save(now)
     }
 
@@ -90,12 +99,26 @@ final class WorldWatch {
         save(CACurrentMediaTime())
     }
 
+    /// The iPhone has become warmer, or cooler.
+    func heated() {
+        guard isOpen else { return }
+        save(CACurrentMediaTime())
+    }
+
     private func save(_ now: Double) {
-        diary.seen += max(0, now - openedAt)
-        (openedAt, savedAt) = (now, now)
+        look(now)
+        write(now)
+    }
+    /// (often, for the most memory and heat there were; written down much less often)
+    private func look(_ now: Double) {
+        diary.seen += max(0, now - lookedAt)
+        lookedAt = now
         diary.memory = max(diary.memory, Self.memory())
         diary.heat = max(diary.heat, ProcessInfo.processInfo.thermalState.rawValue)
+    }
+    private func write(_ now: Double) {
         diary.keep(in: defaults)
+        pace.wrote(now, memory: diary.memory)
     }
 
     /// Bytes the system counts for the app: what it ends the app for.

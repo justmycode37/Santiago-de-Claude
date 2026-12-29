@@ -19,8 +19,7 @@ final class ReminderCenter: NSObject {
 
     var rules: TripReminders {
         didSet {
-            if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue
-                .stops { keep() }
+            keep(oldValue)
         }
     }
     /// The reminder of tonight's last way home; also once it has come, until its ride leaves.
@@ -31,13 +30,18 @@ final class ReminderCenter: NSObject {
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
+    /// Notifications may be shown again: what was booked while they might not, iOS has not kept.
+    @ObservationIgnored var allowed: (() -> Void)?
     /// An alarm for getting off was heard with the app on screen.
     @ObservationIgnored var heard: (() -> Void)?
+    /// The notice at their stop has come with the app on screen.
+    @ObservationIgnored var getsOff: (() -> Void)?
 
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
     private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops",
+                       offsKey = "santiago.offs",
                        lastWayKey = "santiago.lastway"
 
     /// - Parameter now: the clock the notices' times go by
@@ -58,24 +62,46 @@ final class ReminderCenter: NSObject {
             ) > now() ? $0 : nil }
         }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
-                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
+                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:],
+                              offs: kept(Self.offsKey, GetOffNow.self) ?? GetOffNow())
         lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
         super.init()
         center.attach(self, categories: Self.categories)
         Task { await readPermission() }
     }
 
-    private func keep() {
-        defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey)
-        defaults.set(rules.snoozed.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.snoozedKey)
-        defaults.set(rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops), forKey: Self.stopsKey)
+    /// Only what has changed: on a ride the time to get off moves again and again, and the rest stays.
+    private func keep(_ was: TripReminders) {
+        let leaves = rules.leave != was.leave, snoozes = rules.snoozed != was.snoozed, stops = rules.stops != was.stops,
+            offs = rules.offs != was.offs
+        guard leaves || snoozes || stops || offs else { return }
+        // (the first time all of it: what was read and is over by now goes)
+        let all = !hasKept
+        hasKept = true
+        if all || leaves { defaults.set(
+            rules.leave.flatMap { try? JSONEncoder().encode($0) },
+            forKey: Self.leaveKey
+        ) }
+        if all || snoozes { defaults.set(
+            rules.snoozed.flatMap { try? JSONEncoder().encode($0) },
+            forKey: Self.snoozedKey
+        ) }
+        if all || stops { defaults.set(
+            rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops),
+            forKey: Self.stopsKey
+        ) }
+        if all || offs { defaults.set(
+            rules.offs.rides.isEmpty ? nil : try? JSONEncoder().encode(rules.offs),
+            forKey: Self.offsKey
+        ) }
     }
+    @ObservationIgnored private var hasKept = false
 
     // MARK: Permission
 
     func readPermission() async {
         let denied = await center.isDenied()
-        if isDenied != denied { isDenied = denied }
+        if isDenied != denied { isDenied = denied; if !denied { allowed?() } }
     }
 
     /// Asks when it is first needed; whether notifications may be shown.
@@ -85,7 +111,9 @@ final class ReminderCenter: NSObject {
             if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()
+        let was = isDenied
         isDenied = !may
+        if was, may { allowed?() }
         return may
     }
 
@@ -102,7 +130,9 @@ final class ReminderCenter: NSObject {
 
     /// Alarms for getting off that are no longer known of, from before the app was ended, say: only this trip's may come.
     func removeStrays() async {
-        let there = await center.pendingIDs().filter { $0.hasPrefix(TripReminders.stopPrefix) }, mine = rules.stopIDs
+        let there = await center.pendingIDs()
+            .filter { id in TripReminders.stopPrefixes.contains { id.hasPrefix($0) } },
+            mine = rules.stopIDs.union(rules.offs.ids)
         let strays = there.filter { !mine.contains($0) }
         if !strays.isEmpty { center.remove(strays) }
     }
@@ -253,13 +283,14 @@ final class ReminderCenter: NSObject {
     }
 
     /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
-    /// trip cannot be made and the last way home as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// trip cannot be made and the last way home as well, and so do both notices to get off, also where the app has buzzed itself: a phone on the table is not felt.
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
         case .leave, .off, .home: return [.banner, .sound, .list]
-        case .stop where rules.isHeardOnScreen(id):
-            heard?()
-            return [.banner, .sound]
+        // (one of a trip that is over by now says nothing any more)
+        case .stop where rules.stopIDs.contains(id) || rules.offs.ids.contains(id):
+            if id.hasPrefix(GetOffNow.prefix) { getsOff?() } else if rules.isHeardOnScreen(id) { heard?() }
+            return [.banner, .sound, .list]
         default: return []
         }
     }

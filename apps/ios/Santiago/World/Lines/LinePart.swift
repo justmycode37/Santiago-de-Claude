@@ -16,6 +16,8 @@ final class LinePart: WorldPart {
         var passed: LinePassed?, pale = 1.0
         /// The map's ground, which a pale line lets through instead of what lies under it.
         var paper: SIMD3<Float>?
+        /// The edge of another line; and the piece of the way it is, with how many times as strong its neighbours are.
+        var isEdge = false, piece: LinePiece?
     }
     /// The ground of the map; pictures from the air have none.
     static func paper(dark: Bool,
@@ -396,6 +398,13 @@ extension LineLook {
             Float(p.share * length + p.over),
             Float(max(1, LinePart.soft * metre)),
             Float(k.pale)
+        ) }
+        isEdge = k.isEdge ? 1 : 0
+        if let p = k.piece { ends = SIMD4(
+            Float(p.span.lowerBound * length),
+            Float(p.span.upperBound * length),
+            Float(p.before),
+            Float(p.after)
         ) }
     }
 }

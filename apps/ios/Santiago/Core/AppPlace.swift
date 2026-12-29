@@ -65,6 +65,14 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         self.info = info
     }
 
+    /// It is listed as near, or was picked as the nearest, nobody looked for it by its name: only the engine on this device is asked about it.
+    var isNearest: Bool { info?["nearest"] != nil }
+    func asNearest() -> AppPlace {
+        var p = self
+        p.info = (info ?? [:]).merging(["nearest": "1"]) { $1 }
+        return p
+    }
+
     static let hereID = "here"
     static func currentLocation(_ c: CLLocationCoordinate2D) -> AppPlace {
         AppPlace(id: hereID, name: "My location", coordinate: c, kind: .currentLocation, symbol: "location.fill")

@@ -369,6 +369,15 @@ final class LiveStationWalkTests: XCTestCase {
             "it is as long as it is drawn"
         )
     }
+    /// Back through the passage beside the one they came by, a wall between them: that is no loop, and nothing is cut off. At the same place again it is one.
+    func testTwoPassagesSideBySideAreNoLoop() {
+        func way(_ n: Double) -> [WalkedPiece] {
+            [.init(coordinates: [Town.at(0, 0), Town.at(60, 0), Town.at(60, n), Town.at(20, n)])]
+        }
+        XCTAssertEqual(WalkedPiece.withoutLoops(way(4))[0].coordinates.count, 4)
+        XCTAssertEqual(WalkedPiece.withoutLoops(way(1))[0].coordinates.count, 3)
+    }
+
     /// Metres before the first stairs.
     private static func level(_ r: StationRouter.Route) -> Double {
         var d = 0.0

@@ -9,6 +9,15 @@ import Testing
 
 /// The core of the world: where things land on the screen, what is loaded when, and when detail gives way.
 struct WorldFrameTests {
+    /// The levels ask it for each part of each vehicle in each frame, so it goes without the sines.
+    @Test func aPlaceIsTheSameInAnotherFrame() {
+        let a = LocalFrame(CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5403)),
+            b = LocalFrame(CLLocationCoordinate2D(latitude: 47.3662, longitude: 8.5480))
+        for m in [SIMD2(0, 0), SIMD2(812.5, -1430), SIMD2(-2600, 1900.25)] {
+            #expect(simd_distance(a.metres(m, in: b), b.metres(a.place(m))) < 1e-4)
+        }
+    }
+
     /// On a map that lies flat what is higher still is so for the graphics chip, by a hundredth; on the screen all of it lies in the plane.
     @Test func heightsKeepTheirOrderOnAFlatMap() {
         let at = LocalFrame(zurich), flat = WorldFrame(camera(pitch: 0, bearing: 0), anchor: at, shift: 408),

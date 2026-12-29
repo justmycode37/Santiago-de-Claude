@@ -1,5 +1,10 @@
 import CoreLocation
 
+/// A piece of a line whose neighbours are stronger: from where to where it goes, in shares of the line's length on the map, and how many times as strong what comes before and after it is (1: as strong, or less).
+nonisolated struct LinePiece: Equatable, Sendable {
+    var span: ClosedRange<Double>, before: Double, after: Double
+}
+
 /// A line of the journey through a station whose levels are looked at: which of it is on the level that is shown, and how high it goes there.
 nonisolated struct LevelStretches: Sendable {
     struct Part: Equatable, Sendable {
@@ -82,12 +87,23 @@ nonisolated struct LevelStretches: Sendable {
     }
 
     /// What a piece of the line (nil: all of it) shares with its parts.
-    func pieces(_ trim: ClosedRange<Double>?) -> [(n: Int, trim: ClosedRange<Double>?, strength: Double)] {
+    func pieces(_ trim: ClosedRange<Double>?)
+        -> [(n: Int, trim: ClosedRange<Double>?, strength: Double, piece: LinePiece?)]
+    {
         parts.enumerated().compactMap { n, p in
             guard p.strength > 0 else { return nil }
             let a = max(p.span.lowerBound, trim?.lowerBound ?? 0), b = min(p.span.upperBound, trim?.upperBound ?? 1)
             guard b > a else { return nil }
-            return (n, a <= 0 && b >= 1 ? nil : a ... b, p.strength)
+            func next(_ i: Int) -> Double {
+                parts.indices.contains(i) ? max(1, parts[i].strength / p.strength) : 1
+            }
+            let before = next(n - 1), after = next(n + 1)
+            return (
+                n,
+                a <= 0 && b >= 1 ? nil : a ... b,
+                p.strength,
+                before > 1 || after > 1 ? LinePiece(span: p.span, before: before, after: after) : nil
+            )
         }
     }
 }

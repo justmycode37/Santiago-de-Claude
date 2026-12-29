@@ -16,7 +16,7 @@ import type {
 } from './gen/kante/v1/engine_pb.js';
 import SERVER from '../../../shared/server.json' with { type: 'json' };
 import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
-import { CODE, REQUEST_HEADERS } from './kante-api.ts';
+import { CODE, NO_PATHS, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
 import { defineKey, flagKey } from './store.ts';
@@ -44,6 +44,9 @@ export interface KanteEngineUrl {
 export type KanteFailure = 'off' | 'down' | 'refused' | 'private';
 export interface KanteError extends Error {
   reason: KanteFailure;
+  /** Of 'private': not ready yet, so it is worth asking again. */
+  isSoon?: boolean;
+  noPaths?: boolean;
   code?: Code;
 }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
@@ -352,19 +355,42 @@ async function call<T extends object>(
     stop();
   }
 }
-/** A missing local answer says nothing about the server or its clock. */
-async function cached<T>(ask: (here: EngineRpc['cached'], opts: RpcOptions) => Promise<T>, timeoutMs = 8000) {
+const NOT_READY_MS = 60000,
+  ASK_AGAIN_MS = 3000;
+/** A missing local answer says nothing about the server or its clock. `waits`: where the timetable is not here yet it is asked again, for a minute. */
+async function cached<T>(
+  ask: (here: EngineRpc['cached'], opts: RpcOptions) => Promise<T>,
+  timeoutMs = 8000,
+  waits = false,
+) {
   if (!BASE) throw fail('off', 'engine switched off');
-  const got = await clientWithin(true, LOAD_MS);
-  if ('rpc' in got) {
-    try {
-      return await ask(got.rpc.cached, { timeoutMs });
-    } catch (e) {
-      const err = got.rpc.errorOf(e);
-      if (NO.has(err.code)) throw fail('refused', err.message, err.code);
+  const till = performance.now() + (waits ? NOT_READY_MS : 0);
+  let isSoon = false,
+    noPaths = false;
+  do {
+    if (isSoon) await new Promise((go) => setTimeout(go, ASK_AGAIN_MS));
+    const got = await clientWithin(true, LOAD_MS);
+    isSoon = 'failure' in got && got.failure === 'slow';
+    if ('rpc' in got) {
+      try {
+        return await ask(got.rpc.cached, { timeoutMs });
+      } catch (e) {
+        const err = got.rpc.errorOf(e);
+        if (NO.has(err.code)) throw fail('refused', err.message, err.code);
+        isSoon = err.code === CODE.Aborted;
+        noPaths = err.rawMessage === NO_PATHS;
+      }
     }
-  }
-  throw fail('private', 'This trip needs data that is not available on this device.');
+  } while (isSoon && performance.now() + ASK_AGAIN_MS < till);
+  throw Object.assign(
+    fail(
+      'private',
+      isSoon
+        ? 'The timetable is still loading on this device.'
+        : 'This trip needs data that is not available on this device.',
+    ),
+    { isSoon, noPaths },
+  );
 }
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
@@ -437,6 +463,10 @@ export const KANTE = {
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null =>
     e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null,
+  /** Of a private question without an answer: the timetable is still on its way. */
+  isSoon: (e: unknown) => !!(e as KanteError | null)?.isSoon,
+  /** All that it lacks are the footpaths for few stairs and none. */
+  noPaths: (e: unknown) => !!(e as KanteError | null)?.noPaths,
   meta: () => call((rpc, o) => rpc.getMeta({}, o)),
   search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}) =>
     call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
@@ -473,7 +503,7 @@ export const KANTE = {
       timeout = (req.via?.length ?? 0) > 1 ? 30000 : 15000;
     return publicTrip
       ? call((rpc, o) => rpc.plan(body, o), { timeout })
-      : cached((rpc, o) => rpc.plan(body, o), timeout);
+      : cached((rpc, o) => rpc.plan(body, o), NOT_READY_MS, true); // (it may wait for files that are on their way, and says itself when not)
   },
   /** Only of use to the engine in the browser; nothing is asked of the server. */
   prepare: (req: KanteAsk<typeof PlanRequestSchema>) =>

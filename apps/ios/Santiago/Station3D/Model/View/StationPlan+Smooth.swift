@@ -48,6 +48,7 @@ nonisolated extension StationPlan {
         }
         let N = sw.along.count
         guard N >= 2 else { return nil }
+        if r.isLaid { return sw }
         func same(_ i: Int,
                   _ j: Int) -> Bool
         {

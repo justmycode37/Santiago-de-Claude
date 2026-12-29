@@ -33,15 +33,18 @@ nonisolated extension URLSession {
 
     /// An answer as `data(for:)` gives it, whatever its status, and failing as that does; one longer than `limit` fails as soon as that is known.
     /// (No time limit of its own: those of the request and of the session hold.)
-    /// - Parameter began: told when the answer begins to come
+    /// - Parameters:
+    ///   - part: told how much of it is here (0 to 1), where the server says how long it is, at every hundredth
+    ///   - began: told when the answer begins to come
     @concurrent func data(
         for request: URLRequest,
         upTo limit: Int,
+        part: (@Sendable (Double) -> Void)? = nil,
         began: @Sendable () -> Void = {}
     ) async throws -> (Data, URLResponse) {
-        var body = Data(), response: URLResponse?
-        for try await part in parts(for: request) {
-            switch part {
+        var body = Data(), response: URLResponse?, told = 0
+        for try await piece in parts(for: request) {
+            switch piece {
             case .response(let r):
                 guard r.expectedContentLength <= Int64(limit) else { throw URLError(.dataLengthExceedsMaximum) }
                 body.reserveCapacity(Int(max(r.expectedContentLength, 0)))
@@ -50,6 +53,13 @@ nonisolated extension URLSession {
             case .data(let piece):
                 guard body.count + piece.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
                 body.append(piece)
+                if let part, let all = response?.expectedContentLength, all > 0 {
+                    let now = Int(Double(body.count) / Double(all) * 100)
+                    if now > told {
+                        told = now
+                        part(Double(now) / 100)
+                    }
+                }
             }
         }
         if Task.isCancelled { throw URLError(.cancelled) }

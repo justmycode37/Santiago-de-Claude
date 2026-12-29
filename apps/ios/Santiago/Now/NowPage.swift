@@ -92,6 +92,10 @@ private struct NowPageContent: View {
             if isOnShow { await store.run() }
         }
         .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
+        // (it may have opened while another page was on show)
+        .task(id: isOnShow ? app.engine.news : 0) {
+            if isOnShow { await store.engineOpened(app.engine.news) }
+        }
         // (this page is always there: back from a departure's vehicle the map is as it was)
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(
             from: old,
@@ -138,6 +142,8 @@ private struct NowPageContent: View {
                         4
                     )
                 }
+                // (said once, not on each card and at each stop)
+                if store.here != nil || nearby.phase == .shown, store.isOnline { EngineLine() }
                 ForEach(store.cards) { c in LeaveCard(
                     card: c,
                     shown: store.shown(c, now: now),
@@ -292,6 +298,7 @@ struct LeaveCard: View {
                     }
                     PartsText([String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText]
                         .compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+                    if let walk = next.walkNote { Text(verbatim: walk) }
                 }
                 .opacity(isDim ? 0.5 : 1)
                 if let note { Text(verbatim: note.text) }
@@ -316,7 +323,8 @@ struct LeaveCard: View {
             [next.spokenWhen(now: now),
              [next.lineText, next.quay?.text, next.late > 0 ? SheetTime.spoken(late: next.late) : nil]
                  .compactMap(\.self).joined(separator: ", "),
-             String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, note?.text,
+             String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, next.walkNote,
+             note?.text,
              isDim ? String(localized: "Searching…") : nil]
         case .finding: [String(localized: "Finding where you are…")]
         case .notFound: [String(localized: "No location found")]

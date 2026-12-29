@@ -4,6 +4,7 @@ import SwiftUI
 /// leave and how long, from when to when, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel
+    var comparison = ""
     /// It is the one on the map above the list: the map's symbol says so, and nothing else.
     var isOnMap = false
     /// The time scale of the ways to meet, shared by the rows.
@@ -38,6 +39,7 @@ struct JourneyRow: View {
             .opacity(pale)
             Group {
                 if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
+                if !comparison.isEmpty { Text(verbatim: comparison).font(.subheadline).foregroundStyle(.secondary) }
                 JourneyRowNotes(row: row)
             }
             .opacity(pale)
@@ -87,7 +89,7 @@ struct JourneyRow: View {
 
     /// "Direct · Board 19:07". A line breaks between the parts, not in one.
     private var words: some View {
-        let parts = [row.changes, row.boards.map { String(localized: "Board \($0)") }].compactMap(\.self)
+        let parts = [row.changes, row.boards.map { String(localized: "Board \($0)") }, row.guess].compactMap(\.self)
         return PartsText(parts.map { size.isAccessibilitySize ? $0 : $0.replacingOccurrences(of: " ", with: "\u{A0}") }
             .joined(separator: "\u{A0}· "))
             .foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
@@ -174,6 +176,12 @@ struct JourneyRowNotes: View {
                 .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
                 if row.isAlertTranslated { Text("Translated").font(.footnote).foregroundStyle(.secondary).fixedSize() }
             }
+        }
+        if let stairs = row.stairs {
+            Label { Text(verbatim: stairs).fixedSize(horizontal: false, vertical: true) } icon: {
+                Image(systemName: "stairs")
+            }
+            .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
         }
         if let outside = row.outside {
             Label { Text(verbatim: outside) } icon: { Image(systemName: "thermometer.medium") }

@@ -146,6 +146,11 @@ final class LiveStreamWatchTests: XCTestCase {
     func testWhatFailedIsSoonAskedAgain() {
         XCTAssertEqual((0 ... 6).map { StreamWatch.pause(afterFails: $0, usual: 15) }, [15, 2, 4, 8, 15, 15, 15])
         XCTAssertEqual([1, 5, 6, 1_000].map { StreamWatch.pause(afterFails: $0, usual: 60) }, [2, 32, 60, 60])
+        // (from the phone's own files a miss costs nobody anything)
+        XCTAssertEqual(
+            (0 ... 6).map { StreamWatch.pause(afterFails: $0, usual: 15, isLocal: true) },
+            [15, 2, 2.5, 2.5, 2.5, 2.5, 2.5]
+        )
     }
 
     func testAStreamThatSaysNothingStallsEvenWhilePollsAnswer() {

@@ -182,13 +182,26 @@ final class LevelsMapLayer: MapLayer {
 
     private func listens() {
         listener.asks.isSeen = { [weak self] in self?.app.map.isSeen == true }
-        listener.asks.start = { [weak self] in self.flatMap { $0.here?.start(at: $0.at) } }
+        listener.asks.start = { [weak self] in self?.start() }
         listener.asks.reading = { [weak self] in
             guard let l = self?.app.location else { return .init() }
             return .init(fix: l.location, heading: l.heading, accuracy: l.headingAccuracy)
         }
         listener.heard = { [weak self] in self?.step() }
     }
+    /// The walk or wait the sensors begin with: from where they got off, if that is known soon enough.
+    private func start() -> LevelStep.Start? {
+        guard let here, var start = here.start(at: at) else { return nil }
+        guard let (i, off) = tracking.follower?.gotOff, i + 1 == here.step, let place = off.place else { return start }
+        // (noticed late they have walked on since; once begun there it stays that walk)
+        if offAt != off.t, tracking.now - off.t > Self.fresh { return start }
+        offAt = off.t
+        start.gotOff(at: place, within: off.sigma)
+        return start
+    }
+    private var offAt: Double?
+    /// So long after getting off they are still about where the vehicle let them out, s.
+    private static let fresh = 15.0
 
     // MARK: What is seen
 

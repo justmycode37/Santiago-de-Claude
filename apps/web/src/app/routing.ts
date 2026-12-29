@@ -21,6 +21,7 @@ import {
   type JourneyChangeStep,
   type JourneyStep,
   type JourneyWalkStep,
+  wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { distKm, lengthKm } from '../geo.ts';
@@ -35,6 +36,7 @@ import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney, walkQuay, type Journey } from '../engine-journey.ts';
 import { coord } from '../kante-api.ts';
+import { isGuessed } from './journey-notes.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
@@ -42,6 +44,8 @@ import type { WalkFacts } from './journey-actions.ts';
 
 export interface RoutedWalk {
   levels?: (number | null)[];
+  /** The station whose model `levels` are numbered by (its key); none: they are OpenStreetMap's. */
+  levelsOf?: string;
   coords: LngLat[];
   steps: null;
   dist: number | null;
@@ -223,6 +227,7 @@ async function routeStationWalk(
     });
   walks.push({
     levels: route.points.map((p) => p[2]),
+    levelsOf: plan.key,
     coords: inside,
     steps: null,
     dist: route.length,
@@ -284,7 +289,7 @@ function timeWalk(st: FootStep, walks: RoutedWalk[], steps: JourneyStep[]) {
   );
   Object.assign(
     st,
-    { walkS: s, walkEst: !walks.every(answered) },
+    { walkS: s, ...wayKnown(st, walks) },
     st.type === 'change' ? { walkMin: min } : { min, ...(!st.final && st.t1 != null && { t0: st.t1 - s * 1000 }) },
   );
   applyLiveTimes(steps);
@@ -303,6 +308,8 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
     setKante: boolean,
   ) => {
     if (!walks.every(answered) && asked === st._netFor && walkEnds(st) === st._netEnds) return void current.retry();
+    // (the engine's own estimate has time in hand, which a line drawn here has not)
+    if (!walks.every(answered) && !st.walked && isGuessed(st)) return void current.retry();
     Object.assign(st, {
       lines: nextLines,
       walks,

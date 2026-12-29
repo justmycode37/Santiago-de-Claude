@@ -1,6 +1,7 @@
 // What the map gets with the new look (?look=13), loaded beside its style: the ground's colours, the signs, the camera in 3D, the credit that fades.
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { load } from '../lazy.ts';
+import * as levelPlaces from './levels/places.ts';
 import { map } from './map.ts';
 import * as camera from './map13-camera.ts';
 import * as credit from './map13-credit.ts';
@@ -23,6 +24,7 @@ export function start() {
   evenShade();
   map.on('webglcontextrestored', evenShade);
   map.on('idle', trees);
+  levelPlaces.start(map);
 }
 /** Trees come last, once the map and its first houses stand. */
 function trees() {
