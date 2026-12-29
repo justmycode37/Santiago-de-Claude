@@ -133,7 +133,7 @@ internal constructor(
         }
     }
 
-    /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
+    /** The engine in the app alone answers, also if it sleeps. It fetches the files it lacks. */
     private suspend fun <T : MessageLite> cached(
         method: String,
         request: MessageLite,

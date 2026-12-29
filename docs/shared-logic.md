@@ -44,7 +44,7 @@ The table records the original scope. Line counts are from 28 December 2026, bef
    Stored cards no longer cause remote identity lookups. Category searches around a private point use local places.
 5. **Live guidance.** The [ride rules](../engine/rust/crates/rules/src/ride.rs) match recent fixes against planned and
    nearby trips. The apps keep the fixes, candidate trips and confirmation between calls. Only the local engine looks up
-   vehicles and trips selected by position. For walking, Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
+   vehicles and trips selected by position. It may fetch files for that. For walking, Rust keeps track of repeated fixes, uncertainty and time since the last reroute, and rejects replies
    for the wrong walk. The app still measures distance to the line, obtains fixes and requests a new walk. Keeping coordinates
    out of all those transport requests is tracked in #778.
    Saved journey cards ask for all rides and walks together. The same Rust answer supplies delays, cancellations and

@@ -342,14 +342,9 @@ impl Engine {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
-            let cached = session::cached_method(method);
-            let answer = answer(&self.app, cached.unwrap_or(method), request)?;
+            let answer = answer(&self.app, session::cached_method(method).unwrap_or(method), request)?;
             note("answered");
             let mut wants = self.ground.take();
-            // An occupancy file identifies a travel date. Omit the optional forecast for this question only.
-            if cached.is_some() {
-                wants.retain(|name| !name.starts_with("occupancy/"));
-            }
             if wants.is_empty() {
                 break answer;
             }
