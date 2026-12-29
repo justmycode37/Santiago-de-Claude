@@ -1,0 +1,50 @@
+package app.omniroute.santiago.kante
+
+import java.io.File
+import kante.v1.PlanRequest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+
+internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
+    constructor(answer: LocalEngine.Answer) : this({ answer })
+
+    suspend fun sides(folder: File): EngineSides {
+        val local = LocalEngine(LocalEngine.Parts(folder, { _, _, _ -> this }, { _, _, _ -> error("fetch") }))
+        local.isInFront(true)
+        withTimeout(2_000) { local.state.first { it == LocalEngine.State.Open } }
+        return EngineSides(local)
+    }
+
+    val queries = mutableListOf<PlanRequest>()
+    private val tasks = ArrayDeque<EngineTask>()
+
+    override fun front(on: Boolean, now: Long) {
+        tasks += EngineTask.Is(LocalEngine.State.Open)
+    }
+
+    override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+        val answer =
+            if (method == "CachedPlan" && alone) {
+                val query = PlanRequest.parseFrom(request)
+                queries += query
+                respond(query)
+            } else LocalEngine.Answer.None
+        tasks += EngineTask.Said(id, answer)
+    }
+
+    override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
+
+    override fun again(online: Boolean, now: Long) {}
+
+    override fun memoryIsShort(now: Long) {}
+
+    override fun prepare(request: ByteArray, wakes: Boolean, now: Long) = error("prepare")
+
+    override fun cancel(id: Long, now: Long) {}
+
+    override fun room(memory: Boolean, storage: Boolean) {}
+
+    override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
+
+    override fun free() {}
+}

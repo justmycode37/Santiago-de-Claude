@@ -5,9 +5,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import kante.v1.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okio.Buffer
 import org.json.JSONArray
@@ -72,7 +70,7 @@ class SportsPlanningTest {
         val ride = Journey.newBuilder().setId("train").addLegs(kante.v1.Leg.newBuilder().setRide(RideLeg.newBuilder()))
         val choice = Choice.newBuilder().addOffers(Offer.newBuilder().setId("train")).build()
         val plan = PlanResponse.newBuilder().addJourneys(ride).setEarlier("prev").setChoice(choice).build()
-        val engine = RecordingSession(LocalEngine.Answer.Done(plan.toByteArray(), false))
+        val engine = CachedPlanSession(LocalEngine.Answer.Done(plan.toByteArray(), false))
         val client = client(engine)
         val outbound = compare(client, draft).plans.getValue(0)
         val trip = outbound.open(outbound.trips.single())
@@ -98,7 +96,7 @@ class SportsPlanningTest {
 
     @Test
     fun replacingThePrivateOriginWithAValleyDoesNotAllowFallback() = runBlocking {
-        val engine = RecordingSession(LocalEngine.Answer.Servers)
+        val engine = CachedPlanSession(LocalEngine.Answer.Servers)
         val client = client(engine)
         val start = station.asOriginRef()
         val valley = PlaceRef.newBuilder().setPos(coord(46.5, 7.6)).build()
@@ -116,40 +114,6 @@ class SportsPlanningTest {
         assertEquals(123, sent.single().time)
     }
 
-    private suspend fun client(session: RecordingSession): KanteClient {
-        val local = LocalEngine(LocalEngine.Parts(folder.root, { _, _, _ -> session }, { _, _, _ -> error("fetch") }))
-        local.isInFront(true)
-        withTimeout(2_000) { local.state.first { it == LocalEngine.State.Open } }
-        return KanteClient("https://example.invalid", http, EngineSides(local))
-    }
-
-    private class RecordingSession(val answer: LocalEngine.Answer) : EngineSession {
-        val queries = mutableListOf<PlanRequest>()
-        private val tasks = ArrayDeque<EngineTask>()
-
-        override fun front(on: Boolean, now: Long) {
-            tasks += EngineTask.Is(LocalEngine.State.Open)
-        }
-
-        override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
-            if (method == "CachedPlan" && alone) queries += PlanRequest.parseFrom(request)
-            tasks += EngineTask.Said(id, answer)
-        }
-
-        override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
-
-        override fun again(online: Boolean, now: Long) {}
-
-        override fun memoryIsShort(now: Long) {}
-
-        override fun prepare(request: ByteArray, wakes: Boolean, now: Long) = error("prepare")
-
-        override fun cancel(id: Long, now: Long) {}
-
-        override fun room(memory: Boolean, storage: Boolean) {}
-
-        override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
-
-        override fun free() {}
-    }
+    private suspend fun client(session: CachedPlanSession): KanteClient =
+        KanteClient("https://example.invalid", http, session.sides(folder.root))
 }

@@ -66,7 +66,7 @@ class JoinActionTest {
                     SantiagoTheme(language = "en", dark = false) { DetailScreen(model, null) }
                 }
             }
-            ui.onNodeWithText("Start").performScrollTo().performClick()
+            ui.onNodeWithText("Start").performClick()
             assertEquals(Effect.Follow(mine, from, to), runBlocking { withTimeout(1000) { model.effects.first() } })
             ui.runOnIdle {
                 model.focusLeg(1)

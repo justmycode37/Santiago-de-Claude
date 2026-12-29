@@ -2096,6 +2096,7 @@ constructor(
         }
         origin = shareFrom(share)
         destination = shareTo(share)
+        tripEnds = if (library.findTrip(share) != null) TripEnds(origin, destination, false) else null
         sharedVia = if (share.hasVia()) destination?.let { it to share } else null
         onboard = null
         time = share.at

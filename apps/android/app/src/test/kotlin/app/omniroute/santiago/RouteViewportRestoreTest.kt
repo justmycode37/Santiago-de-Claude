@@ -12,7 +12,9 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.journeys.testLine
 import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.Bounds
 import app.omniroute.santiago.map.CameraState
@@ -77,6 +79,7 @@ class RouteViewportRestoreTest {
 
     private val baseTime = (System.currentTimeMillis() / 1000).toInt()
     private val returnEmptyPlan = AtomicBoolean(false)
+    private val sent = java.util.concurrent.ConcurrentLinkedQueue<PlanRequest>()
     private lateinit var model: Planner
 
     private fun station(name: String, id: String, lat: Double, lon: Double): Place =
@@ -118,8 +121,16 @@ class RouteViewportRestoreTest {
             .chosen()
     }
 
+    private val cached = CachedPlanSession { query ->
+        val to = if (query.to.id == basel.id) basel else zurich
+        LocalEngine.Answer.Done(journeyOffer(bern, to).toByteArray(), false)
+    }
+
+    private val sides by lazy { runBlocking { cached.sides(app.cacheDir) } }
+
     private fun offlineClient(): KanteClient =
         KanteClient(
+            sides = sides,
             http =
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->
@@ -131,6 +142,7 @@ class RouteViewportRestoreTest {
                                     req.body!!.writeTo(raw)
                                     raw.skip(5)
                                     val parsed = PlanRequest.parseFrom(raw.readByteArray())
+                                    sent.add(parsed)
                                     if (returnEmptyPlan.get()) {
                                         PlanResponse.newBuilder().setFrom(bern).setTo(zurich).build()
                                     } else {
@@ -413,6 +425,8 @@ class RouteViewportRestoreTest {
         started.library.remember(zurich, bern)
         started.startFromHistory(started.library.recents.single())
         awaitPlanDone(started)
+        assertTrue("History must never go over HTTP", sent.isEmpty())
+        assertEquals(zurich.id, cached.queries.single().to.id)
         started.details(requireNotNull(started.active))
         started.closeResults()
 
@@ -771,6 +785,8 @@ class RouteViewportRestoreTest {
             Thread.sleep(10)
         }
         awaitPlanDone()
+        assertEquals(listOf(zurich.id), sent.map { it.to.id })
+        assertEquals(basel.id, cached.queries.single().to.id)
         val route2Fit = requireNotNull(model.camera)
         assertTrue(route2Fit.fit)
         assertEquals("the fit is the very next move", route1FitId + 1, route2Fit.id)
