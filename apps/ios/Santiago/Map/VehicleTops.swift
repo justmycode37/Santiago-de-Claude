@@ -33,7 +33,9 @@ final class VehicleTops {
     }
 
     /// Whether the picture of a car (its number in `VehicleRoster`) is there; else it is on its way from now on, or as soon as it is its turn.
-    func has(_ car: Int) -> Bool { has(car, walls: false) }
+    func has(_ car: Int) -> Bool {
+        has(car, walls: false)
+    }
     /// - Parameter walls: those of its sides as well
     func has(_ car: Int, walls: Bool) -> Bool {
         guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car) else { return false }
@@ -151,8 +153,11 @@ final class VehicleTops {
     /// A painted page. The system unpacks what the graphics chip reads (ASTC), once it has the head of such a file.
     nonisolated private static func page(_ m: VehicleModel, _ i: Int) -> CGImage? {
         guard let raw = try? m.page(i) else { return nil }
-        let sizes = m.head.pages[i].levels, from = sizes[..<level].reduce(0, +), side = UInt32(VehicleModel.page >> level)
-        func three(_ n: UInt32) -> [UInt8] { [UInt8(n & 255), UInt8(n >> 8 & 255), UInt8(n >> 16 & 255)] }
+        let sizes = m.head.pages[i].levels, from = sizes[..<level].reduce(0, +),
+            side = UInt32(VehicleModel.page >> level)
+        func three(_ n: UInt32) -> [UInt8] {
+            [UInt8(n & 255), UInt8(n >> 8 & 255), UInt8(n >> 16 & 255)]
+        }
         let block = UInt8(VehicleModel.block)
         var file = Data([0x13, 0xAB, 0xA1, 0x5C, block, block, 1] + three(side) + three(side) + three(1))
         file.append(contentsOf: raw[from ..< from + sizes[level]])

@@ -65,15 +65,19 @@ import UIKit
 
     /// Every car of every vehicle there is has pictures of its roof and its sides, as long and as high as it is, and of its ends where it has a cab.
     @Test func everyCarHasItsWalls() async throws {
-        let t = VehicleTops(files: { VehicleRosterTests.file($0) }), all = Dictionary(grouping: fleet.cars.indices) { fleet.cars[$0].file }
+        let t = VehicleTops(files: { VehicleRosterTests.file($0) }),
+            all = Dictionary(grouping: fleet.cars.indices) { fleet.cars[$0].file }
         var wrong: [String] = []
         // (two files at a time are read: as many are asked for, and what has been looked at may go)
         for (file, cars) in all.sorted(by: { $0.key < $1.key }) {
-            guard await until({ cars.map { t.has($0, walls: true) }.allSatisfy(\.self) }) else { wrong.append(file); continue }
+            guard await until({ cars.map { t.has($0, walls: true) }.allSatisfy(\.self) })
+            else { wrong.append(file); continue }
             for n in cars {
                 let c = fleet.cars[n]
                 guard let top = t.picture(n), let w = t.walls(n) else { wrong.append("\(file) \(c.id)"); continue }
-                for p in [w.side, w.left] where abs(Double(p.width) / Double(p.height) / (c.length / c.height) - 1) > 0.3 {
+                for p in [w.side, w.left]
+                    where abs(Double(p.width) / Double(p.height) / (c.length / c.height) - 1) > 0.3
+                {
                     wrong.append("\(file) \(c.id): \(p.width) × \(p.height), \(c.length) × \(c.height) m")
                 }
                 if top.width < 8 { wrong.append("\(file) \(c.id): no roof") }

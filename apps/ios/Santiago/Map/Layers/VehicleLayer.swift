@@ -404,7 +404,8 @@ final class VehicleLayer: MapLayer {
                        !scene.isUnder(p) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
                     // (on the plan of a level only what runs there)
                     let on = plan.map { onPlan(p, $0, isUnder: scene.isUnder(p)) } ?? (true, 1)
-                    if on.there <= 0, !scene.isMarked(p.vehicle.id) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
+                    if on.there <= 0,
+                       !scene.isMarked(p.vehicle.id) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
                     g.lies(in: plan != nil && on.isHere ? here : aside)
                     if !scene.fills { g.show(scene.isMarked(p.vehicle.id) ? 1 : min(1, on.there * 4)) }
                     // (who is that far from the picture is not laid out before it can be there)
@@ -1608,7 +1609,8 @@ final class VehicleGlyph {
             zoom: artZoom ?? s.artZoom,
             latitude: s.camera.center.latitude
         )
-        let artW = (CGFloat(VehicleLook.width(make, zoom: artZoom ?? s.artZoom, pointsPerMetre: artMetre)) * 2).rounded() / 2
+        let artW = (CGFloat(VehicleLook.width(make, zoom: artZoom ?? s.artZoom, pointsPerMetre: artMetre)) * 2)
+            .rounded() / 2
         let widthM = Double(W) * s.camera.metresPerPoint
         let real = make.looks.map(\.height).max().map { $0 * min(2, widthM / make.width) }
         let up = s.tilted ? CGFloat((real ?? Self.high(v, widthM)) * sin(s.camera.pitch * .pi / 180)) : 0
@@ -1930,7 +1932,9 @@ final class FlatPit {
     /// One unit of the mask is a metre round the station.
     private func place(_ plan: LevelSight, _ s: VehicleLayer.Scene) {
         let f = plan.scene.mesh.floors[plan.floor].field, frame = plan.scene.frame
-        func at(_ x: Double, _ y: Double) -> CGPoint? { s.point(frame.place(SIMD2(x, y))) }
+        func at(_ x: Double, _ y: Double) -> CGPoint? {
+            s.point(frame.place(SIMD2(x, y)))
+        }
         guard let o = at(0, 0), let e = at(100, 0), let n = at(0, 100) else { return }
         mask.anchorPoint = .zero
         mask.position = o
@@ -1943,7 +1947,9 @@ final class FlatPit {
             ty: 0
         ))
         let r = CGRect(x: f.corner.x, y: f.corner.y, width: f.size.x, height: f.size.y), far = Self.far
-        func lay(_ l: CALayer, _ r: CGRect) { (l.position, l.bounds) = (r.origin, CGRect(origin: .zero, size: r.size)) }
+        func lay(_ l: CALayer, _ r: CGRect) {
+            (l.position, l.bounds) = (r.origin, CGRect(origin: .zero, size: r.size))
+        }
         lay(rim, r)
         lay(beside[0], CGRect(x: r.minX - far, y: r.minY - far, width: r.width + 2 * far, height: far))
         lay(beside[1], CGRect(x: r.minX - far, y: r.maxY, width: r.width + 2 * far, height: far))

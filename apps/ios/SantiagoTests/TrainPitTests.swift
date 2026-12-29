@@ -127,14 +127,19 @@ import Testing
 
     /// All kinds of vehicles, each of their cars in both of its shapes: a train is one thing, as long as any of its files is still to come it is plain, with it all of it goes over, and where one is missing all of it stays plain.
     @MainActor @Test func aTrainIsNeverHalfAModel() async throws {
-        let fleet = try #require(VehicleRosterTests.fleet), here = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let fleet = try #require(VehicleRosterTests.fleet), here = CLLocationCoordinate2D(
+            latitude: 46.9489,
+            longitude: 7.4391
+        )
         let mixed = fleet.formations.compactMap { n in fleet.make(n).map { (n, $0) } }
             .filter { Set($0.1.looks.map { fleet.cars[$0.car].file }).count > 1 }
         #expect(!mixed.isEmpty)
         for (name, make) in mixed.prefix(6) {
             let file = try #require(make.looks.last.map { fleet.cars[$0.car].file }), traffic = Traffic(),
                 trains = TrafficPart(roster: { fleet }, files: { $0 == file ? nil : VehicleRosterTests.file($0) })
-            let made = await WorldPicture(feed: TileFeed(folder: URL.temporaryDirectory.appending(path: "no-world"))) { $0.add(trains) }
+            let made = await WorldPicture(feed: TileFeed(folder: URL.temporaryDirectory.appending(path: "no-world"))) {
+                $0.add(trains)
+            }
             let p = try #require(made), camera = p.camera(here.latitude, here.longitude, 19, 50)
             trains.blend = { 1 }
             for _ in 0 ..< 60 {

@@ -362,7 +362,10 @@ struct WorldLineTests {
         )
         // (from the middle outward it only gets less, and by a little from one point to the next)
         let out = [Array(under[12...]), Array(under[...12].reversed())]
-        #expect(out.allSatisfy { zip($0, $0.dropFirst()).allSatisfy { $1 < $0 + 0.02 && $0 - $1 < 0.5 * line.under } }, "\(under)")
+        #expect(
+            out.allSatisfy { zip($0, $0.dropFirst()).allSatisfy { $1 < $0 + 0.02 && $0 - $1 < 0.5 * line.under } },
+            "\(under)"
+        )
     }
 
     /// Behind the traveller it is pale as on paper: what lies under it, a rail, is not seen through it as a second line. Ahead it has its full colour, and between them no step.

@@ -212,8 +212,12 @@ nonisolated struct LevelSight {
         }
         if let f = votes.max(by: { ($0.value, -$0.key) < ($1.value, -$1.key) })?.key { return f == floor }
         // (one that comes in a tunnel is on that of the track it comes to, before any of it is there)
-        if isUnder, let f = scene.rails.floor(near: parts.flatMap { [scene.frame.metres($0.0), scene.frame.metres($0.1)] },
-                                              reach: LineRide.ramp + LevelRails.beside, where: isOn) { return f == floor }
+        if isUnder,
+           let f = scene.rails.floor(near: parts.flatMap { [scene.frame.metres($0.0), scene.frame.metres($0.1)] },
+                                     reach: LineRide.ramp + LevelRails.beside, where: isOn)
+        {
+            return f == floor
+        }
         return !isUnder && scene.levels[floor].id == 0
     }
     /// How much of its length lies beside the level's plan.
@@ -222,13 +226,16 @@ nonisolated struct LevelSight {
         var sum: Float = 0
         for (a, b) in parts {
             let a = scene.frame.metres(a), b = scene.frame.metres(b)
-            for k in 0 ..< Self.steps { sum += Self.rim(field.at(a + (b - a) * ((Double(k) + 0.5) / Double(Self.steps)))) }
+            for k in 0 ..< Self
+                .steps { sum += Self.rim(field.at(a + (b - a) * ((Double(k) + 0.5) / Double(Self.steps)))) }
         }
         return parts.isEmpty ? 1 : sum / Float(parts.count * Self.steps)
     }
 
     /// Whether a vehicle is on the level that is looked at, with all of it.
-    func has(_ parts: [Traffic.Coach], round zero: LocalFrame) -> Bool { stands(parts, zero).isHere }
+    func has(_ parts: [Traffic.Coach], round zero: LocalFrame) -> Bool {
+        stands(parts, zero).isHere
+    }
 
     /// A vehicle as it is seen where one looks at this level. None of its parts goes: one that is on the level stays whole, on the level's tracks in here and from there on in its own tunnel, where it is as
     /// pale as all that is under the ground; one on another level or on the land is left out within the rim, each pixel by itself.
@@ -276,5 +283,7 @@ nonisolated struct LevelStay: Equatable, Sendable {
         return on != goal
     }
     /// No level is looked at, nor was one a moment ago.
-    mutating func leave(_ now: Double) { (on, at) = (0, now) }
+    mutating func leave(_ now: Double) {
+        (on, at) = (0, now)
+    }
 }

@@ -252,7 +252,10 @@ struct LevelStationTests {
         )
         // on another level none of its coaches goes: the shaders end it at the rim
         let other = LevelSight(scene: s, floor: s.floor(of: 0))
-        #expect(!other.has(train, round: s.frame) && other.seen(train, round: s.frame, on: 0).map(\.cut) == Array(repeating: 1, count: 8))
+        #expect(!other.has(train, round: s.frame) && other.seen(train, round: s.frame, on: 0).map(\.cut) == Array(
+            repeating: 1,
+            count: 8
+        ))
     }
 
     /// Into the open level, metre by metre: whole from the first to the last, in one piece, and no part of it jumps, however far its tunnel's survey is from the station's tracks.
