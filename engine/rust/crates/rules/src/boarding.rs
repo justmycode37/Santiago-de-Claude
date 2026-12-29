@@ -81,11 +81,17 @@ struct Seen {
 pub(super) struct Decision {
     state: String,
     there: bool,
+    /// They are, or they stand where by a good position they may well be: the station's walk may still have them on the last stairs. Nobody
+    /// is told to hurry then, though it takes longer to be sure that they are there.
+    fits: bool,
 }
 
 /// So long fixes count (ms); coarser ones (m) say nothing.
 const WINDOW: f64 = 45_000.;
 const COARSE: f64 = 50.;
+/// So good (m) and new (ms) fixes tell at once where somebody stands.
+const CLEAR: f64 = 15.;
+const NEW: f64 = 10_000.;
 /// With stairs still ahead a fix has to be this good (m): from the passage below it looks the same.
 const CLIMBS: f64 = 25.;
 /// A train's platform goes this far behind the place (m), another stop's this far; so near the place the platform is wide.
@@ -254,20 +260,35 @@ impl State {
         ((bx - ax).hypot(by - ay) < STANDS * (mean(b) - mean(a)) / 1000.).then_some(some)
     }
 
+    /// These fixes have them on or beside the platform, and on no other one.
+    fn on_it(&self, q: &Question, axis: &Axis, some: &[Seen]) -> bool {
+        let (at, acc) = middle(some);
+        let on = axis.on(at);
+        let reach = if q.rail && on.along.abs() > CORE {
+            acc.clamp(12., 20.)
+        } else {
+            (acc + 15.).clamp(if q.rail { 25. } else { 30. }, 40.)
+        };
+        // (still where the train let them out: with a walk ahead that is another platform)
+        let came = !self.gone && came(q).is_some_and(|a| a.on(at).d < on.d);
+        let is_before = !q.rail && axis.before(at) > BEFORE && axis.stop(at) > reach;
+        on.d <= reach && !is_before && !came && !other(q, axis, at, acc)
+    }
+
+    /// The last two fixes are good, and have them stand on it.
+    fn fits(&self, q: &Question, axis: &Axis) -> bool {
+        let [.., a, b] = &self.fixes[..] else { return false };
+        q.now - b.at <= NEW
+            && b.at - a.at <= NEW
+            && [a, b].iter().all(|f| f.acc <= CLEAR && f.speed.is_some_and(|v| v < STANDS))
+            && self.on_it(q, axis, &[*a, *b])
+    }
+
     fn arrives(&self, q: &Question, axis: &Axis) -> bool {
         let Some(last) = self.fixes.last() else { return false };
         let near = |some: &[Seen]| {
             let (at, acc) = middle(some);
-            let on = axis.on(at);
-            let reach = if q.rail && on.along.abs() > CORE {
-                acc.clamp(12., 20.)
-            } else {
-                (acc + 15.).clamp(if q.rail { 25. } else { 30. }, 40.)
-            };
-            // (still where the train let them out: with a walk ahead that is another platform)
-            let came = !self.gone && came(q).is_some_and(|a| a.on(at).d < on.d);
-            let is_before = !q.rail && axis.before(at) > BEFORE && axis.stop(at) > reach;
-            on.d <= reach && !is_before && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, at, acc)
+            self.on_it(q, axis, some) && (!q.climbs || acc <= CLIMBS) && !unsure(q, axis, at, acc)
         };
         // (the walk is over, by two fixes)
         if q.left <= OVER && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
@@ -333,8 +354,9 @@ fn other(q: &Question, axis: &Axis, at: (f64, f64), acc: f64) -> bool {
         e.abs() > 3. && (on.side - e).abs() + by < on.side.abs()
     })
 }
-fn nearer(q: &Question, axis: &Axis, at: (f64, f64), acc: f64) -> bool {
-    other(q, axis, at, acc) || q.rail && q.others.is_empty() && q.climbs && axis.on(at).d > acc.min(12.)
+/// With stairs ahead, and nobody knows the other platforms: they have to be right on this one.
+fn unsure(q: &Question, axis: &Axis, at: (f64, f64), acc: f64) -> bool {
+    q.rail && q.others.is_empty() && q.climbs && axis.on(at).d > acc.min(12.)
 }
 
 impl Question {
@@ -344,6 +366,7 @@ impl Question {
             // (the fixes were measured from the other place)
             s = State { key: self.key.clone(), ..State::default() };
         }
+        let mut fits = false;
         if let Some(axis) = Axis::new(&self) {
             let last = s.fixes.last().map_or(f64::NEG_INFINITY, |f| f.at);
             if let Some(f) = self.fix.as_ref().filter(|f| f.acc > 0. && f.acc <= COARSE && f.at > last) {
@@ -364,8 +387,9 @@ impl Question {
             } else {
                 self.on_platform || if s.there { !s.leaves(&self, &axis) } else { s.arrives(&self, &axis) }
             };
+            fits = s.there || s.fits(&self, &axis);
         }
-        Decision { there: s.there, state: serde_json::to_string(&s).unwrap() }
+        Decision { there: s.there, fits, state: serde_json::to_string(&s).unwrap() }
     }
 }
 
@@ -384,6 +408,7 @@ mod tests {
         t: f64,
         q: Value,
         there: bool,
+        fits: bool,
     }
 
     impl Phone {
@@ -394,7 +419,7 @@ mod tests {
             for (k, v) in more.as_object().unwrap() {
                 q[k] = v.clone();
             }
-            Self { state: Value::Null, t: 0., q, there: false }
+            Self { state: Value::Null, t: 0., q, there: false, fits: false }
         }
 
         fn ask(&mut self, fix: Value) -> bool {
@@ -404,6 +429,7 @@ mod tests {
             assert!(a["wrong"].is_null(), "{a}");
             self.state = a["is"]["state"].clone();
             self.there = a["is"]["there"].as_bool().unwrap();
+            self.fits = a["is"]["fits"].as_bool().unwrap();
             self.there
         }
 
@@ -532,6 +558,33 @@ mod tests {
         // it has never known this platform: what the fixes say counts
         let mut q = Phone::new(json!({"matched": true}));
         assert!(q.stands(0., 3., 3., 10., Some(0.), 60).is_some());
+    }
+
+    /// Up on the platform, and the station still has them on the stairs: not there yet, but nobody needs to hurry them.
+    #[test]
+    fn who_stands_there_need_not_hurry_before_it_is_sure() {
+        let stairs =
+            json!({"matched": true, "elsewhere": true, "climbs": true, "others": [at(5., 25.)], "own": at(5., 3.)});
+        let mut p = Phone::new(stairs.clone());
+        p.fix(-1., 4., 9., Some(1.2));
+        assert!(!p.fits, "they still walk");
+        p.fix(0., 4., 9., Some(0.1));
+        assert!(!p.fits, "one fix");
+        p.fix(0., 5., 9., Some(0.1));
+        assert!(p.fits && !p.there);
+        p.t += 15_000.;
+        p.ask(Value::Null);
+        assert!(!p.fits, "nobody knows any more");
+        let fits = |more: Value, x: f64, y: f64, acc: f64| {
+            let mut p = Phone::new(more);
+            p.fix(x, y, acc, Some(0.1));
+            p.fix(x, y, acc, Some(0.1));
+            p.fits
+        };
+        assert!(!fits(stairs.clone(), 0., 4., 30.), "through the roof");
+        assert!(!fits(stairs.clone(), 0., 26., 9.), "on the next platform");
+        assert!(!fits(stairs.clone(), 0., 90., 9.), "far away");
+        assert!(!fits(json!({"left": 400.}), -290., 4., 9.), "far before it");
     }
 
     /// Through the underpass to the next platform while they wait: 25 m, no further than a fix may hop.

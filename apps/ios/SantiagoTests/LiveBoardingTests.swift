@@ -168,6 +168,26 @@ final class LiveBoardingTests: XCTestCase {
         }
     }
 
+    /// Up on the platform while the station still has them on the stairs to it: no hurry once they stand there; but for who stands somewhere else, or still walks.
+    func testNobodyIsHurriedOnThePlatformThoughTheStationIsLate() {
+        for (n, isHurried) in [(3.0, false), (-90, true)] {
+            var m = toTrain(climbs: true)
+            for i in 0 ..< 60 { m.fix(-120 + 2 * Double(i), -40, noon + 440 + Double(i), acc: 12, speed: 1.3) }
+            func onStairs() {
+                m.f.stationAlong(m.f.layout.lens[0] * 1000 - 20, step: 0, now: m.now, isElsewhere: true)
+            }
+            onStairs()
+            for k in 1 ... 25 {
+                m.fix(0, -40 + (n + 40) * Double(k) / 25, m.now + 1, acc: 9, speed: 1.7)
+                onStairs()
+            }
+            XCTAssertNotNil(m.says?.hurry, "\(n): they walk")
+            for _ in 0 ..< 2 { m.fix(0, n, m.now + 1, acc: 9, speed: 0.1); onStairs() }
+            XCTAssertEqual(m.says?.action, .walk)
+            XCTAssertEqual(m.says?.hurry != nil, isHurried, "\(n)")
+        }
+    }
+
     // MARK: Below ground
 
     /// Down from the street to a platform three floors below, and the train from there; then the walk up from the next station like it.

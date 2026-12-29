@@ -450,7 +450,8 @@ nonisolated extension TripFollower {
             if s > -30, s <= Self.hurryLeadS {
                 g.hurry = LiveText.runOrWait(leftS: s, walkS: max(0, walkS(i, left: left) - gone))
             }
-            if g.hurry?.level == .ok { g.hurry = nil }
+            // (nor is who stands on the platform by all that a good fix says)
+            if g.hurry?.level == .ok || boarding.fits == n { g.hurry = nil }
         }
         return g
     }
