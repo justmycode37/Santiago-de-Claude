@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.omniroute.santiago.journeys.LocalFewerStairs
 import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.storage.Settings
@@ -236,6 +237,7 @@ internal fun ProvideLiquidGlassPreference(
         LocalGlassAppearance provides appearance,
         LocalGlassLight provides light,
         // Always provided: adding or removing a provider would rebuild the content.
+        LocalFewerStairs provides settings.prefs.fewerStairs,
         LocalReducedMotion provides (isReducedMotion || effective && appearance.calm),
         content = content,
     )
