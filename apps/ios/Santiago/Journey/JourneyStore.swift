@@ -79,15 +79,12 @@ final class JourneyStore {
     private(set) var phase: Phase = .idle
     var query = TimeQuery()
     var tripPreferences: Kante_V1_Choose?
-    var routePreferences: Kante_V1_Choose {
-        if let tripPreferences { return tripPreferences }
-        let s = app.settings.settings
-        var c = Kante_V1_Choose()
-        c.lessWalking = s.lessWalking
-        c.flatter = s.avoidHills
-        c.fewerChanges = s.fewerChanges
-        c.lessOutside = s.lessOutside
-        return c
+    var routePreferences: Kante_V1_Choose { tripPreferences ?? app.settings.settings.routePreferences }
+    /// The settings, with the hills as this trip wants them.
+    private var routeOptions: Kante_V1_PlanOptions {
+        var o = app.settings.settings.planOptions
+        if routePreferences.flatter { o.hills = .avoid } else if o.hills == .avoid { o.hills = .normal }
+        return o
     }
 
     func comparison(_ row: JourneyRowModel) -> String {
@@ -535,7 +532,6 @@ final class JourneyStore {
     /// When the last sensible connection of the trip leaves on the evening of the Swiss day `day`, to the minute; nil: none was found.
     func lastDeparture(on day: String) async throws -> Date? {
         guard let from = app.origin, let to = app.to.map({ JourneyEnd($0) }) else { return nil }
-        let s = app.settings.settings
         let last = try await JourneyPlanner(plan: engine.plan)
             .lastConnection(
                 from: from.coordinate,
@@ -543,8 +539,8 @@ final class JourneyStore {
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 date: day,
-                options: s.planOptions,
-                lessOutside: s.lessOutside
+                options: routeOptions,
+                preferences: routePreferences
             ).last
         return last.map { Date(kante: $0.dep - $0.dep % 60) }
     }
@@ -643,10 +639,7 @@ final class JourneyStore {
         if reopenedKey == nil { reopenedKey = tripKey } else if reopenedKey != tripKey { isReopening = false }
         copy = isReopening ? JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.shownName, now: now()) :
             nil
-        var options = settings.planOptions
         let preferences = routePreferences
-        if preferences.flatter { options.hills = .avoid }
-        else if options.hills == .avoid { options.hills = .normal }
         let incoming = restoring == nil && join == nil ? shared : nil
         let linked = incoming?.from.station == start.station && incoming?.to.station == end.station
             && end.station != nil && incoming?.via == via
@@ -655,7 +648,7 @@ final class JourneyStore {
             to: end,
             query: query,
             via: join == nil ? via : nil,
-            options: options,
+            options: routeOptions,
             lessOutside: preferences.lessOutside,
             preferences: preferences,
             wanted: (restoring ?? shared)?.rides ?? (back?.waitsForServer == true ? keep?.ridesKey : nil),
@@ -1589,7 +1582,7 @@ final class JourneyStore {
         guard let trip = LinkTrip(link: url, now: now()) else { say(SharedJourney.Message.unreadable); return true }
         clear()
         // (the names of its places are not known yet, and the trip before is over)
-        (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
+        (app.from, app.to, via, query, tripPreferences) = (nil, nil, nil, TimeQuery(), nil)
         let started = generation
         link = url
         self.isAutomatic = isAutomatic
@@ -1777,6 +1770,8 @@ final class JourneyStore {
 
     private func trip(_ s: SharedJourney) {
         (app.from, app.to, via, query) = (s.from.place, s.to.place, s.via, s.query)
+        // (those were the trip's before)
+        tripPreferences = nil
     }
 
     /// The journey on show, to be found again: with the trip's own ends, also while an add-on covers a part of it (`trip()` of apps/web/src/app/state.ts).

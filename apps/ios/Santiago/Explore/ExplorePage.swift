@@ -282,7 +282,7 @@ struct ExplorePage: View {
     }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
     private var options: Int {
-        [settings.settings.planOptions.hashValue, settings.settings.lessOutside.hashValue].hashValue
+        [settings.settings.planOptions.hashValue, settings.settings.routePreferences.hashValue].hashValue
     }
     private var asksLifts: Bool { outdoors.ski.lifts?.isOn == true }
 
@@ -551,7 +551,8 @@ extension ExploreStore {
                     at: to.at.coordinate
                 ), query: query,
                 options: settings.planOptions,
-                lessOutside: settings.lessOutside).plan(engine).result?.best
+                lessOutside: settings.lessOutside,
+                preferences: settings.routePreferences).plan(engine).result?.best
             }
         }
     }

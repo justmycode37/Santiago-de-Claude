@@ -219,7 +219,12 @@ final class LastWayStore {
         let settings = app.settings.settings, to = home.p.at
         guard let turn = self[keyPath: slot].ask(
             from: from,
-            key: .init(date: date, home: to, options: settings.planOptions, lessOutside: settings.lessOutside),
+            key: .init(
+                date: date,
+                home: to,
+                options: settings.planOptions,
+                preferences: settings.routePreferences
+            ),
             now: s
         ) else { return }
         guard online() else { self[keyPath: slot].answered(turn, .failed(isDown: true)); return }
@@ -233,7 +238,7 @@ final class LastWayStore {
                     toKanteID: id,
                     date: date,
                     options: settings.planOptions,
-                    lessOutside: settings.lessOutside
+                    preferences: settings.routePreferences
                 )
                 // (near enough to walk home: no last way)
                 answer = found.walk.map { $0.durationS <= most } == true ? .walk : .found(found.last.map { LastWay(
