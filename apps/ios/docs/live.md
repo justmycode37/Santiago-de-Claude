@@ -45,9 +45,12 @@ While they walk at a station with a model and the app is in front, `TrackingStor
   stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
 - **Below ground a fix comes through the roof.** The walk stays on the station's way there whatever GPS says, also without any for a quarter of an hour: no "off the route", no way through the street above
-  (`TripFollower.isBelow`). They are out with two fixes of 12 m or better by the part of the way in the street, or three anywhere (`comesOut`).
+  (`TripFollower.isBelow`). They are out with two fixes of 12 m or better by the part of the way in the street, or three anywhere (`comesOut`); between high houses also with five of 25 m that go on steadily there for 8 s (`walksOut`).
+  Nothing holds them on it once their ride has left (measured, or a minute after its time), its own tracker says that it goes, a fix is faster than anybody walks, or they have got off (`isLetGo`, `hasDeparted`).
 - **What is said** there is the next change of floor in the way's own words ("Take the escalator up to level −2"). Metres are left out while nobody has seen how far along it they are; the strip then says the change of floor in their place.
-- **They know better**: who looks at another level by hand is offered "I’m on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on from there.
+- **They know better**: who looks at another level by hand is offered "I’m on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on at once from the place there that is nearest to where they were, and without a barometer the level stays the one they said.
+- Its **floors** (the 3D companion) may come later than the model: the first ways then keep the graph's line (`Station3DLoader.model`).
+- **After the app was ended** the way begins where they are. What is behind them is a trace of true positions, and is not kept on the device.
 - Widgets and the kept trip hear of a new way at most every 10 s.
 
 Whoever walks past stairs is seen to have done so only some ten metres later, in the wide halls of Zürich up to 20 s: no better is their place known, and a way that is late is better than one that changes for nothing. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
@@ -67,8 +70,8 @@ platform's own length is not known: the known edges are single points.
 
 Who stands on the platform or at the stop of their next ride is told to wait, not to walk or to hurry; the line ends, and no other way is asked for. One answer says so for all of it, also before the
 planned start: `TripFollower.isAtBoarding`, by the rule `boarding` in Rust (`engine/rust/crates/rules/src/boarding.rs`).
-They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres, and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer, with the station's model
-seeing them on another level, or still on the platform their train brought them to. One fix that hops does not have them leave: that takes 8 s more than 60 m off, or two fixes more than 100 m off.
+They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres, and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer (across the track, on the other side of the street, the next bay), with the station's model
+seeing them on another level or surely on another platform, or still on the platform their train brought them to. One fix that hops does not have them leave: that takes 8 s more than 60 m off, two fixes more than 100 m off, 20 s on another platform, or the station's model, which had them there, having them somewhere else for 3 s. Another platform for the ride is another place, and what the station said of the old one is over.
 
 ## On the screen
 
