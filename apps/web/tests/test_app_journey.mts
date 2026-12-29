@@ -965,12 +965,92 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
           ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
         ],
         async () => {
-          const { setRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
+          const { setRoute, routeLayers, refreshRouteHighlight, TUNNEL_OPACITY, TUNNEL_FEATHER } = await import(
+            new URL('journey-map.ts?t6', APP_URL).href
+          );
           const flush = () => {
             const fn = scheduled;
             scheduled = undefined;
             fn?.();
           };
+          const painted = new Map<string, unknown>();
+          Object.assign(map, {
+            getLayer: () => ({}),
+            getPitch: () => 0,
+            setPaintProperty: (id: string, prop: string, val: unknown) => painted.set(`${id}:${prop}`, val),
+            setGlobalStateProperty: nothing,
+          });
+          // Tunnel layers: no casing in deep tunnels, solid pale soft-rimmed line with portal fade.
+          for (const theme of ['light', 'dark'] as const) {
+            const below = routeLayers(theme).below,
+              by = (id: string) =>
+                below.find((l: { id: string }) => l.id === id) as {
+                  id: string;
+                  filter?: unknown;
+                  layout?: Record<string, unknown>;
+                  paint?: Record<string, unknown>;
+                };
+            const casing = by('route-ride-casing'),
+              casingUnder = by('route-ride-casing-under'),
+              tunnel = by('route-ride-tunnel'),
+              ride = by('route-ride');
+            assert(
+              below.indexOf(casing as never) < below.indexOf(casingUnder as never) &&
+                below.indexOf(casingUnder as never) < below.indexOf(tunnel as never) &&
+                below.indexOf(tunnel as never) < below.indexOf(ride as never),
+              `${theme}: tunnel draws over fading casing and under surface ride`,
+            );
+            assert(JSON.stringify(casingUnder.filter).includes('"deep"'), `${theme}: deep tunnels skip casing`);
+            assert(!('line-dasharray' in (tunnel.paint ?? {})), `${theme}: no dashes in tunnel`);
+            const blur = tunnel.paint?.['line-blur'] as unknown[];
+            assert(
+              Array.isArray(blur) && blur[0] === 'interpolate' && JSON.stringify(blur).includes('"deep"'),
+              `${theme}: soft rim blur uses top-level zoom interpolate`,
+            );
+            assert(
+              JSON.stringify(tunnel.paint?.['line-opacity']).includes(String(1 - TUNNEL_OPACITY)) &&
+                TUNNEL_FEATHER === 0.25,
+              `${theme}: pale tunnel opacity and soft rim ratio`,
+            );
+          }
+          refreshRouteHighlight();
+          assert(
+            JSON.stringify(painted.get('route-ride-tunnel:line-opacity')).includes('"deep"') &&
+              JSON.stringify(painted.get('route-ride-casing-under:line-opacity')).includes('"deep"'),
+            'refreshRouteHighlight preserves deep portal fade on tunnel & casing',
+          );
+          const { tunnelRampSlices } = await import(new URL('live-lines.ts', SRC_URL).href);
+          const longTunnel: LngLat[] = [
+            [7.44, 46.95],
+            [7.44 + 0.005, 46.95],
+          ];
+          const both = tunnelRampSlices(longTunnel, true, true);
+          assert(
+            both.length > 10 &&
+              both[0].deep > 0 &&
+              both[0].deep < 0.05 &&
+              both.some((s: { deep: number }) => s.deep === 1) &&
+              both.at(-1)!.deep > 0 &&
+              both.at(-1)!.deep < 0.05,
+            'tunnelRampSlices fades smoothly at both portals and holds deep=1 inside',
+          );
+          for (let k = 1; k < both.length; k++)
+            assert(
+              both[k].coords[0][0] === both[k - 1].coords.at(-1)![0] &&
+                both[k].coords[0][1] === both[k - 1].coords.at(-1)![1],
+              'adjacent ramp slices meet cleanly',
+            );
+          const closed = tunnelRampSlices(longTunnel, false, false);
+          assert(closed.length === 1 && closed[0].deep === 1, 'no surface portal: single deep=1 stretch');
+          const shortTunnel: LngLat[] = [
+            [7.44, 46.95],
+            [7.44 + 0.00025, 46.95],
+          ];
+          const shortSlices = tunnelRampSlices(shortTunnel, true, true);
+          assert(
+            shortSlices.length >= 2 && shortSlices.every((s: { deep: number }) => s.deep > 0 && s.deep < 0.5),
+            'short underpass dips smoothly without jumping to 1',
+          );
           setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
           flush();
           eq(writes, 1);

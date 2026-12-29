@@ -20,6 +20,7 @@ export interface RouteFeatureProps {
   dedge?: string;
   kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
   under?: boolean;
+  deep?: number;
   band?: number;
   step: number;
   done?: boolean;
@@ -59,8 +60,11 @@ const PINNED_M = 150,
   AT_STATION_M = 700; // (a station's pin may be far from the platform)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 const look13 = lookIs13();
+/** How strong a ride line is deep in a tunnel (iOS `FlatLines.shares.y`), and how much of its width feathers softly at each rim (iOS `LineShader.feather` = 0.5 of half-width). */
+export const TUNNEL_OPACITY = 0.36,
+  TUNNEL_FEATHER = 0.25;
 /** Widths at zoom 10 and 17; the new look's are JourneyMapLayer.swift's, where a walk is dots without an edge (map13-route.ts). */
-const W: Record<'edge' | 'ride' | 'walk' | 'walkEdge', [number, number]> = look13
+export const W: Record<'edge' | 'ride' | 'walk' | 'walkEdge', [number, number]> = look13
   ? { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] }
   : { edge: [12, 13], ride: [7, 8], walk: [3.5, 8], walkEdge: [5, 10.5] };
 const S = {
@@ -84,6 +88,11 @@ const routeOpacity = (dim: number, on = 1): Expr => [
   ['case', eq('done', true), 0.27, 1],
   journey.overview ? on : ['case', eq('step', journey.step), on, dim],
 ];
+const deepOf: Expr = ['coalesce', ['get', 'deep'], 1];
+const tunnelOpacity = (dim: number): Expr => ['*', routeOpacity(dim), ['-', 1, ['*', 1 - TUNNEL_OPACITY, deepOf]]];
+const tunnelCasingOpacity = (dim: number): Expr => ['*', routeOpacity(dim), ['-', 1, deepOf]];
+const tunnelBlur = (a: number, b: number): Expr =>
+  interp(10, ['*', deepOf, a * TUNNEL_FEATHER], 17, ['*', deepOf, b * TUNNEL_FEATHER]);
 const depthOffset = (band: number, pitch: number): [number, number] =>
   SETTINGS.prefs().stations3dMap ? [0, band * 1.65 * Math.sin((pitch * Math.PI) / 180)] : [0, 0];
 const snapAt = (z: number) => (z >= 14 ? 4 : z === 13 ? 8 : z === 12 ? 15 : 30);
@@ -197,12 +206,17 @@ export function routeLayers(theme: Theme): {
         'line-width': zoomW(4, 6),
         'line-dasharray': [1.6, 1.4],
       }),
-      ...pair('route-ride-casing', kind('ride'), edge, ...W.edge, 0.5),
       ln(
-        'route-ride',
+        'route-ride-casing',
         surf(kind('ride')),
-        { 'line-color': ink, 'line-width': zoomW(...W.ride), 'line-opacity': op4 },
-        round,
+        { 'line-color': edge, 'line-width': zoomW(...W.edge), 'line-opacity': routeOpacity(0.5) },
+        join,
+      ),
+      ln(
+        'route-ride-casing-under',
+        ['all', kind('ride'), eq('under', true), ['<', deepOf, 1]],
+        { 'line-color': edge, 'line-width': wOr0(...W.edge, true), 'line-opacity': tunnelCasingOpacity(0.5) },
+        join,
       ),
       ln(
         'route-ride-tunnel',
@@ -210,10 +224,16 @@ export function routeLayers(theme: Theme): {
         {
           'line-color': ink,
           'line-width': wOr0(...W.ride, true),
-          'line-dasharray': [2, 1],
-          'line-opacity': routeOpacity(0.32, 0.76),
+          'line-blur': tunnelBlur(...W.ride),
+          'line-opacity': tunnelOpacity(0.4),
         },
         join,
+      ),
+      ln(
+        'route-ride',
+        surf(kind('ride')),
+        { 'line-color': ink, 'line-width': zoomW(...W.ride), 'line-opacity': op4 },
+        round,
       ),
       ...DEPTH_BANDS.map((band) =>
         ln(
@@ -377,20 +397,16 @@ export function routeLayers(theme: Theme): {
 }
 const LINE_OPACITIES: [string, number, number?][] = look13
   ? [
-      ['route-ride-tunnel', 0.4, 0.75],
       ['route-walk-tunnel', 0.4, 0.5],
       ['route-ride-casing', 0.5],
-      ['route-ride-casing-under', 0.5],
       ['route-ride', 0.4],
       ['route-walk', 0.4],
       ['route-walk-approx', 0.4, 0.6],
       ['route-walk-covered', 0.4, 0.6],
     ]
   : [
-      ['route-ride-tunnel', 0.32, 0.76],
       ['route-walk-tunnel', 0.4],
       ['route-ride-casing', 0.5],
-      ['route-ride-casing-under', 0.5],
       ['route-ride', 0.4],
       ['route-walk-casing', 0.3, 0.75],
       ['route-walk-casing-under', 0.3, 0.75],
@@ -412,6 +428,8 @@ export function refreshRouteHighlight() {
   setP('route-labels', 'text-opacity', routeOpacity(0.7));
   for (const band of DEPTH_BANDS) setP('route-depth-' + band, 'line-opacity', depthOp);
   for (const [id, dim, on] of LINE_OPACITIES) setP(id, 'line-opacity', routeOpacity(dim, on));
+  setP('route-ride-tunnel', 'line-opacity', tunnelOpacity(0.4));
+  setP('route-ride-casing-under', 'line-opacity', tunnelCasingOpacity(0.5));
   for (const id of ['route-lvl', 'route-portals', 'route-walk-arrows', 'route-walk-arrows-under'])
     setP(id, 'icon-opacity', op4);
   for (const id of ['route-door', 'route-stops'])

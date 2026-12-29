@@ -27,6 +27,7 @@ import {
 } from '../engine-journey.ts';
 import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
 import { saidLeaveBy, saidWith } from '../said.ts';
+import { tunnelRampSlices } from '../live-lines.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { delayMinutes, swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -998,8 +999,16 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       const colors = colorsOnMap(lineColor(st.s.line).bg),
         tunnels = showTunnels && journeyRailParts.get(st.path);
       if (tunnels)
-        tunnels.reduce((km, part) => {
-          doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
+        tunnels.reduce((km, part, k) => {
+          if (part.under) {
+            const fromSurface = k > 0 && !tunnels[k - 1].under,
+              toSurface = k + 1 < tunnels.length && !tunnels[k + 1].under;
+            let at = km;
+            for (const slice of tunnelRampSlices(part.coords, fromSurface, toSurface)) {
+              doneLine(slice.coords, 'ride', i, at, { ...colors, under: true, deep: slice.deep });
+              at += cumOf(slice.coords).at(-1)!;
+            }
+          } else doneLine(part.coords, 'ride', i, km, colors);
           if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });
           return km + cumOf(part.coords).at(-1)!;
         }, 0);
