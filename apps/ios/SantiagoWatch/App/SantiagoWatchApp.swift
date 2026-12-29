@@ -4,7 +4,11 @@ import SwiftUI
 /// iPhone near.
 @main
 struct SantiagoWatchApp: App {
-    @State private var model = WatchModel()
+    #if DEBUG
+        @State private var model = WatchScene.model()
+    #else
+        @State private var model = WatchModel()
+    #endif
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -30,20 +34,31 @@ struct SantiagoWatchApp: App {
 /// Home, and what is opened from it.
 struct WatchRoot: View {
     @Environment(WatchModel.self) private var model
+    @State private var left = Date.now
 
     var body: some View {
         @Bindable var model = model
+        // (whoever is on the way sees that first)
         NavigationStack(path: $model.path) {
-            HomeScreen()
+            HomeScreen().sceneLooks()
                 .navigationDestination(for: WatchPage.self) { page in
-                    switch page {
-                    case .trip: TripScreen()
-                    case .board(let stop): BoardScreen(stop: stop)
-                    case .ways(let place): WaysScreen(place: place)
-                    case .way(let journey): WayScreen(journey: journey)
-                    case .search: SearchScreen()
+                    Group {
+                        switch page {
+                        case .trip: TripScreen()
+                        case .board(let stop): BoardScreen(stop: stop)
+                        case .ways(let place): WaysScreen(place: place)
+                        case .way(let journey): WayScreen(journey: journey)
+                        case .search: SearchScreen()
+                        }
                     }
+                    .sceneLooks()
                 }
+        }
+        .onChange(of: model.needsPosition, initial: true) { _, needs in model.position.want(needs) }
+        .onChange(of: model.isUnderWay, initial: true) { _, isUnderWay in if isUnderWay, model.path.isEmpty { model.path = [.trip] } }
+        // (back after a while, the page opened then is no longer what they look for)
+        .onChange(of: model.isInFront) { _, isInFront in
+            if !isInFront { left = .now } else if model.isUnderWay, left.timeIntervalSinceNow < -120 { model.path = [.trip] }
         }
     }
 }

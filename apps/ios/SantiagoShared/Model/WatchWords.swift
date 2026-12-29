@@ -7,6 +7,9 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
     var timeToLeave, rideSoon, getOffNow, arrived: String
     /// With "%@" where the stop goes.
     var changeAt, getOffAt: String
+    var way, otherWay, nothing, locating, noTrip, noNotices: String
+    /// With "%@" where the other trip goes to.
+    var insteadOf: String
 
     static var own: WatchWords {
         let x = "%@"
@@ -25,7 +28,11 @@ nonisolated struct WatchWords: Codable, Hashable, Sendable {
             now: String(localized: "Now"),
             timeToLeave: String(localized: "Time to leave"), rideSoon: String(localized: "Your ride leaves soon"),
             getOffNow: String(localized: "Get off now"), arrived: String(localized: "Arrived"),
-            changeAt: String(localized: "Change at \(x)"), getOffAt: String(localized: "Get off at \(x)")
+            changeAt: String(localized: "Change at \(x)"), getOffAt: String(localized: "Get off at \(x)"),
+            way: String(localized: "Directions"), otherWay: String(localized: "Find another way"),
+            nothing: String(localized: "No results"), locating: String(localized: "Finding where you are…"),
+            noTrip: String(localized: "No journey is being followed."), noNotices: String(localized: "Notifications are off"),
+            insteadOf: String(localized: "Instead of the journey to \(x)?")
         )
     }
 }
@@ -44,5 +51,7 @@ nonisolated extension WatchWords {
         read(.tryAgain, \.tryAgain); read(.now, \.now)
         read(.timeToLeave, \.timeToLeave); read(.rideSoon, \.rideSoon); read(.getOffNow, \.getOffNow)
         read(.arrived, \.arrived); read(.changeAt, \.changeAt); read(.getOffAt, \.getOffAt)
+        read(.way, \.way); read(.otherWay, \.otherWay); read(.nothing, \.nothing); read(.locating, \.locating)
+        read(.noTrip, \.noTrip); read(.noNotices, \.noNotices); read(.insteadOf, \.insteadOf)
     }
 }

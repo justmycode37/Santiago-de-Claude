@@ -29,7 +29,6 @@
 		882C455BEAB08868246695DF /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
 		88C8250CB804A77DCBDD1261 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
 		890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
-		9BD5E3F8774CAF2CD197E2BD /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7432F3CF1D82BDCF47C8BBE4 /* AppIcon.icon */; };
 		9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
 		9CE9CF01DB85F2FE4967AD8D /* SantiagoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B0F928DE97BDFFC17FC97EDD /* SantiagoWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B79BB78B57BA37348721CDEC /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 02D8639F720BFF389203BB59 /* SwiftProtobuf */; };
@@ -139,7 +138,6 @@
 		3CF1337D4E80BC8219AB117F /* PlatformPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformPack.swift; path = Santiago/Core/Model/PlatformPack.swift; sourceTree = "<group>"; };
 		41FC2893B6C19B509892D13D /* SantiagoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SantiagoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		56DF4D5C741011034D765604 /* SearchSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SearchSupport.swift; path = Santiago/Search/Model/SearchSupport.swift; sourceTree = "<group>"; };
-		7432F3CF1D82BDCF47C8BBE4 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; name = AppIcon.icon; path = Santiago/AppIcon.icon; sourceTree = "<group>"; };
 		7565F1997691CA03B9574278 /* ShareScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ShareScreen.swift; path = SantiagoShare/ShareScreen.swift; sourceTree = "<group>"; };
 		79E6020D492D1A25E532DEA5 /* LineColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LineColors.swift; path = Santiago/Journey/Model/LineColors.swift; sourceTree = "<group>"; };
 		8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SantiagoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -350,7 +348,6 @@
 		B64A8AB4F511B06A84974D49 /* SantiagoExtensions */ = {
 			isa = PBXGroup;
 			children = (
-				7432F3CF1D82BDCF47C8BBE4 /* AppIcon.icon */,
 				AC152FAF868CA14758D39599 /* AppSymbol.swift */,
 				986E25776D50C0DA52010C9F /* Assets.xcassets */,
 				F4F55D0597AD1E5959D77581 /* DeparturesWidget.swift */,
@@ -654,7 +651,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9BD5E3F8774CAF2CD197E2BD /* AppIcon.icon in Resources */,
 				CBBCC3EB2031C17030A0FE93 /* Assets.xcassets in Resources */,
 				0490DCB86C8C9C310E8DB921 /* journey-line-colors.json in Resources */,
 				C7A9B7DC70F49F2C1DFEC170 /* platforms.bin in Resources */,
