@@ -164,8 +164,10 @@ struct EngineStandTests {
         #expect(EngineStand.outdated.button == nil && EngineStand.unfit.button == nil)
         #expect(EngineStand.loading(0.42).text == "Loading the timetable: 42%")
         #expect(EngineStand.ready.text == nil)
-        #expect([EngineStand.opening, .loading(nil), .ready, .away, .offline].allSatisfy(\.mayCome))
-        #expect(![EngineStand.heldBack, .noStorage, .closed, .leftAlone, .outdated, .unfit].contains(where: \.mayCome))
+        for s in [EngineStand.opening, .loading(nil), .ready, .away, .offline] { #expect(s.mayCome, "\(s)") }
+        for s in [EngineStand.heldBack, .noStorage, .closed, .leftAlone, .outdated, .unfit] {
+            #expect(!s.mayCome, "\(s)")
+        }
     }
 
     // MARK: Waiting
