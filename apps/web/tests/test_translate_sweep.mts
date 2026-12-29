@@ -398,6 +398,8 @@ if (isEntry(import.meta.url)) {
     [
       ...TESTED,
       'app/sheet.ts',
+      'app/ui-bits.ts',
+      'util.ts',
       'app/state.ts',
       'dom.ts',
       'kante-api.ts',
@@ -432,7 +434,6 @@ if (isEntry(import.meta.url)) {
     },
     '../now.ts': { nowMs: () => Date.now(), engineNow: () => Date.now() / 1000 },
     '../geo.ts': { distKm: () => 0.3 },
-    '../util.ts': { fmtDist: (m: number) => `${Math.round(m)} m`, platformKey: () => '' },
     'journey-steps.ts': {
       lineLabel: (j: { name?: string }) => j.name || '',
       modeOf: () => 'bus',
