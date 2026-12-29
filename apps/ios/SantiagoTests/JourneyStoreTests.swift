@@ -1188,6 +1188,24 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNotEqual(store.planSettings, before)
     }
 
+    func testThePreferencesOfATripAreNotThoseOfALink() async throws {
+        let b = Fx.direct("b", dep: 40)
+        answer(b)
+        let url = try link(to: b)
+        store.tripPreferences = .with { ($0.lessOutside, $0.flatter) = (true, true) }
+        await store.open(link: url)
+        await store.settled()
+        XCTAssertNil(store.tripPreferences)
+        XCTAssertEqual(engine.plans.last?.choose.lessOutside, false)
+        XCTAssertEqual(engine.plans.last?.options.hills, .normal)
+        // nor of a journey that is opened again
+        let kept = store.keepable(try XCTUnwrap(store.timelines["b"]))
+        store.tripPreferences = .with { $0.lessOutside = true }
+        _ = await store.reopen(kept)
+        XCTAssertNil(store.tripPreferences)
+        XCTAssertEqual(engine.plans.last?.choose.lessOutside, false)
+    }
+
     func testAnswersThatHaveNoJourney() async {
         engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
         await plan()

@@ -180,6 +180,16 @@ struct Settings: Codable, Equatable, Sendable {
         if let modes = s.modes, !modes.isEmpty { o.modes = modes.flatMap(\.kanteModes) }
         return o
     }
+
+    /// What the engine chooses journeys by, wherever a trip has no preferences of its own.
+    var routePreferences: Kante_V1_Choose {
+        .with {
+            $0.lessWalking = lessWalking
+            $0.flatter = avoidHills
+            $0.fewerChanges = fewerChanges
+            $0.lessOutside = lessOutside
+        }
+    }
 }
 
 /// The settings as the app observes them; every change is saved.
