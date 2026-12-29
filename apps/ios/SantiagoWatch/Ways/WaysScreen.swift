@@ -6,13 +6,21 @@ struct WaysScreen: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        let kept = model.ways.kept[place.spot], words = model.words
-        Ticking { now in
-            let left = kept?.left(now, here: model.here) ?? []
+        let kept = model.ways.kept[place.key], words = model.words
+        // (read here, so that a change of it draws the page: what is in `Ticking` is made later)
+        let _ = model.whereabouts
+        Ticking(
+            turns: (kept?.ways ?? []).map { $0.goesAt + OutsideJourney.grace + 0.1 }, error: model.clockError
+        ) { now in
+            let shown = model.shown(place, now: now), left = shown.ways
             List {
                 VStack(alignment: .leading, spacing: 2) {
                     FittedName(name: place.title, size: 20 * WatchSize.k).accessibilityAddTraits(.isHeader)
-                    if !left.isEmpty, let age = kept?.status(words, now: now) { Age(age, at: kept?.at, words) }
+                    if let start = leavesFrom(now) {
+                        Text(verbatim: start).font(.footnote).foregroundStyle(Palette.small)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let age = shown.age { Age(age, at: kept?.at, words) }
                     // (once for all of them what the two numbers of a row are)
                     if let first = left.first(where: { !$0.isOnFoot }) {
                         HStack {
@@ -26,10 +34,10 @@ struct WaysScreen: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .plainRow(top: -6, bottom: left.isEmpty ? 4 : -5)
-                if left.isEmpty { says(kept).plainRow() }
+                if let why = shown.why { says(why).plainRow() }
                 ForEach(Array(left.enumerated()), id: \.element.id) { i, j in
-                    NavigationLink(value: WatchPage.way(j)) {
-                        WayRow(journey: j, now: now, words: words, isFirst: i == 0)
+                    NavigationLink(value: WatchPage.way(j, to: place)) {
+                        WayRow(journey: j, now: now, words: words, isFirst: i == 0, isPale: shown.isPale)
                     }.plainRow(
                         top: 3,
                         bottom: 3
@@ -39,21 +47,38 @@ struct WaysScreen: View {
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
         }
-        .refreshable { if let ask = model.ask(place) { await model.ways.ask(place, ask) } }
-        .task(id: [model.isOnShow(.ways(place)), model.here != nil]) {
+        .refreshable {
+            if let ask = model.ask(place) { await model.ways.ask(place, ask) } else { model.position.retry() }
+        }
+        .task(id: model.isOnShow(.ways(place))) {
             if model.isOnShow(.ways(place)) { await model.ways.keep(place) { model.ask(place) } }
         }
     }
 
-    @ViewBuilder private func says(_ kept: KeptWays?) -> some View {
+    /// "from Olten · 14:30": where they do not leave from where they are now.
+    private func leavesFrom(_ now: Double) -> String? {
+        guard let from = place.from, let start = place.start(here: model.here, now: now), start.spot == from.spot
+        else { return nil }
+        let time = start.time.map { OutsideClock.hm(Date(timeIntervalSince1970: $0)) }
+        return LineOrder.line(
+            [OutsideWords.fill(model.watchWords.from, from.name), time].compactMap(\.self).joined(separator: " · "),
+            isRightToLeft: model.state.isRightToLeft
+        )
+    }
+
+    @ViewBuilder private func says(_ why: WaysShown.Why) -> some View {
         let w = model.watchWords
-        if let why = model.noPosition, place.from == nil { Says(text: why, symbol: "location.slash") }
-        else if let kept, kept.fails >= WatchAsks.pausesS.count {
-            Says(text: kept.isOffline ? model.words.offline : w.noWay, symbol: kept.isOffline ? "wifi.slash" : nil)
-        } else if kept?.at != nil { Says(text: w.noWay) } else if model.whereabouts == .unknown, place.from == nil {
+        switch why {
+        case .noWay: Says(text: w.noWay)
+        case .offline: Says(text: model.words.offline, symbol: "wifi.slash")
+        case .failed: Says(text: w.failed)
+        case .refused: Says(text: model.noPosition ?? w.noPosition, symbol: "location.slash")
+        case .missing:
             Says(text: w.noPosition, symbol: "location.slash")
-            MainButton(title: w.tryAgain) { model.position.want(true) }
-        } else { Says(text: model.ask(place) == nil ? w.locating : w.asking) }
+            MainButton(title: w.tryAgain) { model.position.retry() }
+        case .locating: Says(text: w.locating)
+        case .asking: Says(text: w.asking)
+        }
     }
 }
 
@@ -63,6 +88,8 @@ struct WayRow: View {
     let now: Double
     let words: OutsideWords
     var isFirst = false
+    /// The minutes are those from somewhere else.
+    var isPale = false
     @Environment(WatchModel.self) private var model
 
     var body: some View {
@@ -71,7 +98,7 @@ struct WayRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if journey.isOnFoot { onFoot } else {
                     Minutes(until: journey.leave, now: now, words: words, size: isFirst ? 26 : 22)
-                        .foregroundStyle(off == nil ? Palette.ink : Palette.small)
+                        .foregroundStyle(off == nil && !isPale ? Palette.ink : Palette.small)
                 }
                 Spacer(minLength: 0)
                 Late(minutes: journey.rides.last?.lateArr ?? 0).font(.footnote)
@@ -79,6 +106,9 @@ struct WayRow: View {
                     .monospacedDigit().foregroundStyle(Palette.small)
             }
             LineBadges(journey: journey, words: words)
+            if let day = journey.otherDay(words, now) {
+                Text(verbatim: day).font(.footnote).foregroundStyle(Palette.small)
+            }
             if off != nil {
                 Text(verbatim: journey.said(words, now: now).title).font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.alert)

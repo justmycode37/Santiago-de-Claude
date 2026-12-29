@@ -13,12 +13,23 @@ enum WatchSize {
 
 /// "12 min", stepping with the clock at the top; an hour and more before it the time itself.
 struct Minutes: View {
+    /// `time`: always the time itself; `length`: how long something takes, not until when.
+    private enum What { case left, time, length }
+    private var what = What.left
     let until: Double
     let now: Double
     let unit: String
     let size: CGFloat
     private let weight = Font.Weight.semibold
 
+    /// "14:05", also once that is over.
+    init(at time: Double, size: CGFloat) {
+        (what, until, now, unit, self.size) = (.time, time, time, "", size)
+    }
+    /// "14 min" on foot.
+    init(lasting minutes: Int, words: OutsideWords, size: CGFloat) {
+        (what, until, now, unit, self.size) = (.length, Double(minutes) * 60, 0, words.minutes, size)
+    }
     init(until: Double, now: Double, unit: String, size: CGFloat) {
         (self.until, self.now, self.unit, self.size) = (
             until,
@@ -38,7 +49,7 @@ struct Minutes: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: size * 0.1) {
-            if WatchMinutes.counts(until, now) {
+            if what == .length || (what == .left && WatchMinutes.counts(until, now)) {
                 number("\(WatchMinutes.left(until, now))")
                 Text(verbatim: unit).font(.system(size: max(12, size * 0.57), weight: weight))
             } else { number(OutsideClock.hm(Date(timeIntervalSince1970: until))) }
@@ -47,7 +58,8 @@ struct Minutes: View {
         .fixedSize()
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: until))))
+        .accessibilityLabel(Text(verbatim: what == .length ? "\(WatchMinutes.left(until, now)) \(unit)" : OutsideClock
+                .hm(Date(timeIntervalSince1970: until))))
     }
     private func number(_ s: String) -> some View {
         Text(verbatim: s).font(.system(size: size, weight: weight)).monospacedDigit()
@@ -109,11 +121,10 @@ struct LineBadges: View {
 
     var body: some View {
         if journey.isOnFoot {
-            let minutes = max(1, Int(((journey.before + journey.after) / 60).rounded(.up)))
             HStack(spacing: 5) {
                 Image(systemName: "figure.walk").accessibilityHidden(true)
                 Text(verbatim: LineOrder.line(
-                    "\(words.walk) · \(minutes) \(words.minutes)",
+                    "\(words.walk) · \(journey.walkMin) \(words.minutes)",
                     isRightToLeft: direction == .rightToLeft
                 ))
             }
@@ -234,11 +245,12 @@ extension View {
 /// When a page is drawn again by itself: with each minute of the clock, and when something on it turns.
 struct WatchTicks: TimelineSchedule {
     var turns: [Double] = []
+    var error = 0.0
 
     func entries(from start: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> {
         sequence(first: start) { d in
-            let t = d.timeIntervalSince1970 + 0.01, minute = ((t / 60).rounded(.down) + 1) * 60
-            return Date(timeIntervalSince1970: turns.filter { $0 > t && $0 < minute }.min() ?? minute)
+            let t = d.timeIntervalSince1970 + error + 0.01, minute = ((t / 60).rounded(.down) + 1) * 60
+            return Date(timeIntervalSince1970: (turns.filter { $0 > t && $0 < minute }.min() ?? minute) - error)
         }
     }
 }
@@ -246,12 +258,14 @@ struct WatchTicks: TimelineSchedule {
 /// Its content with the time it is drawn for (Unix seconds).
 struct Ticking<Content: View>: View {
     var turns: [Double] = []
+    /// How far the watch's clock is behind the one of what is on the page (`WatchModel.clockError`): both times here are by that one.
+    var error = 0.0
     @ViewBuilder let content: (Double) -> Content
     @Environment(\.isLuminanceReduced) private var isDimmed
     var body: some View {
-        TimelineView(WatchTicks(turns: turns)) { at in
+        TimelineView(WatchTicks(turns: turns, error: error)) { at in
             // (what runs by itself begins at the tick: a hundredth of a second after "10:00" it would have room for one digit only, a second too soon)
-            content(max(at.date, .now).timeIntervalSince1970).environment(\.shownAt, at.date).environment(
+            content(max(at.date, .now).timeIntervalSince1970 + error).environment(\.shownAt, at.date).environment(
                 \.isLuminanceReduced,
                 isDimmed
             )

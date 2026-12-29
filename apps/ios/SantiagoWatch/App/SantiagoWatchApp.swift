@@ -58,7 +58,7 @@ struct WatchRoot: View {
                         case .trip: TripScreen()
                         case .board(let stop): BoardScreen(stop: stop)
                         case .ways(let place): WaysScreen(place: place)
-                        case .way(let journey): WayScreen(journey: journey)
+                        case .way(let journey, let place): WayScreen(journey: journey, place: place)
                         case .search: SearchScreen()
                         }
                     }

@@ -8,7 +8,7 @@ the iPhone at home. No map and no engine library: it has the small readers of th
 | `SantiagoWatch/App` | The start, `WatchModel` (what it knows, which page is open), the position, the lines to the server (`WatchLine`) and to the iPhone (`PhoneLink`) |
 | `SantiagoWatch/Trip`, `Home`, `Board`, `Ways`, `Look` | The pages |
 | `SantiagoWatchWidgets` | The bundle of the complications; their definitions are the iPhone's (`SantiagoWidgets`) with the watch's sizes (`SantiagoShared/Views/WatchFaceViews.swift`) |
-| `SantiagoShared/Model/Watch` | Its rules, without a screen: tested on the Mac. The iPhone's widgets and share sheet leave this folder out (`project.yml`): what only the watch needs belongs here |
+| `SantiagoShared/Model/Watch` | Its rules and what asks the server for the pages (`WaysStore`, `BoardStore`, `HeardStore`), without a screen: tested on the Mac. The iPhone's widgets and share sheet leave this folder out (`project.yml`): what only the watch needs belongs here |
 | `Santiago/Outside/Watch` | The iPhone's side |
 
 ## The pages
@@ -17,10 +17,27 @@ the iPhone at home. No map and no engine library: it has the small readers of th
   and the one opened last on the iPhone. Search is at the top left.
 - **The trip**: what to do, where, how long until then. By the crown its steps, "Open on iPhone" and "End". While a trip runs, the app opens on it.
 - **Departures** of a stop: the next hour, at least twelve. Pull to ask again.
-- **Ways** to a place, the one to take now on top, and one of them with its steps and **Start**.
+- **Ways** to a place, the one to take now on top, and one of them with its steps and **Start**. What has left has no Start and no countdown, only its time.
+- **A saved journey**, opened from a complication: with its day, its live times as known by then, and those of now as soon as they are there.
 
-The pages ask only while somebody looks at them: departures every 30 s (two minutes where nothing leaves within half an hour), ways every 90 s or after 200 m
-(`WatchAsks`). After two failures the page says from when its times are. The position is looked for only while a page needs it, and only until it is good enough (`NearFix`).
+The pages ask only while somebody looks at them, and each thing once, however many pages want it (`OneAtATime`): departures every 30 s (two minutes where nothing leaves within
+half an hour), ways every 90 s or after 200 m, a saved journey every 90 s in the last hour before it leaves and seldom before that (`WatchAsks`).
+
+All of them say it the same way (`WatchAsks.age`, `WaysShown`, `KeptBoard.nothing`):
+
+- What is known is shown. From three minutes on, or once an ask has failed twice in a row, it says from when it is; "No connection" only where the network is missing, not where
+  the server is slow.
+- Where nothing is known the page says what is being done, or why there is nothing. "No connections found." is said only where the last answer itself was empty.
+- Ways are shown for three hours at most. From 200 m away from where they were asked they are pale and say their time, from 1 km away they are gone.
+- Without the permission for the exact position nothing is shown that was asked for from there, and nothing of it stays on the watch. While the position is only being looked for,
+  the last ways stay, but no way on foot.
+- All times are by the timetable's clock (`OutsideStore.clockError`); only what the trip says is by the watch's.
+
+The position is looked for only while a page needs it, and only until it is good enough (`NearFix`). On a page that stays open it is looked for again after a minute; the old one
+counts until there is a new one, or none was found within half a minute.
+
+"Find another way", for a trip that does not work any more: on board from the next stop and for when the train is there, else from where one is. The page says from which stop, and
+from when.
 
 `WatchLine` keeps one connection open and waits up to 30 s, because the server can take 10 to 15 s to greet a new one (#736).
 

@@ -74,9 +74,10 @@ struct OutsidePlanTests {
     private func app(_ res: Kante_V1_PlanResponse, _ name: String) -> OutsidePlan.Answer {
         guard let r = JourneyPlanning.chosen(res, request: .init()) else { return .init() }
         let ways = r.list.compactMap { j -> OutsideJourney? in
-            var way = OutsideJourney(followed: JourneyTimeline(j, destination: name))
-            way?.id = j.id
-            way?.asOf = res.realtime ? now : nil
+            let t = JourneyTimeline(j, destination: name)
+            guard var way = OutsideJourney(followed: t) else { return nil }
+            (way.id, way.asOf, way.exact) = (j.id, res.realtime ? now : nil, t.start)
+            for i in way.rides.indices where j.saidChange(to: i)?.level == .missed { way.rides[i].isMissed = true }
             return way
         }
         let walk = r.walk.map { w in
@@ -137,6 +138,38 @@ struct OutsidePlanTests {
     @Test func itSaysTheSameOfAnyJourney() throws {
         var d = Dice(state: 7)
         for n in 0 ..< 3000 { _ = try same(answer(&d), "\(n)") }
+    }
+
+    /// Bern – Olten – Zürich with four minutes to change, from 12:05:40 on foot.
+    private func change(_ level: Kante_V1_ChangeLevel) throws -> OutsideJourney {
+        func ride(_ id: String, _ a: String, _ dep: UInt32, _ b: String, _ arr: UInt32) -> Kante_V1_Leg {
+            Fx.ride(id, line: Fx.ic, headsign: "", from: Fx.call(1, a, dep: dep), to: Fx.call(2, b, arr: arr))
+        }
+        var j = Fx.journey("a", [
+            Fx.walk(.access, dep: Fx.at(5, 40), arr: Fx.at(9), metres: 250),
+            ride("t1", "Bern", Fx.at(10), "Olten", Fx.at(36)),
+            ride("t2", "Olten", Fx.at(40), "Zürich HB", Fx.at(72))
+        ])
+        j.said.leave = Fx.at(5, 40)
+        j.said.changes = [.with { $0.level = level }]
+        let answer = Kante_V1_PlanResponse.with { r in
+            r.journeys = [j]
+            r.choice.offers = [.with { $0.id = "a" }]
+            r.choice.best = "a"
+        }
+        return try #require(try same(answer, "\(level)").ways.first)
+    }
+
+    /// The engine knows how long the way there is: what it says counts, also where the two times alone would do.
+    @Test func aChangeIsMissedWhereTheEngineSaysSo() throws {
+        #expect(try change(.missed).off(now) == .missed(1) && change(.missed).isMissed(1))
+        for level in [Kante_V1_ChangeLevel.ok, .tight, .unspecified] { #expect(try change(level).off(now) == nil) }
+    }
+
+    @Test func whenToSetOutIsKnownToTheSecond() throws {
+        let j = try change(.ok)
+        #expect(j.leave == now + 300 && j.goesAt == now + 340)
+        #expect(!j.hasLeft(now + 370) && j.hasLeft(now + 371))
     }
 
     private struct Dice {
@@ -250,6 +283,10 @@ struct OutsidePlanTests {
                     if d.one(in: 4) { r.board.movedFrom = d.of(["3", "3AB", "Kante A", ""]) }
                     if d.one(in: 4) { r.alight.movedFrom = "99" }
                 })
+            }
+            for _ in 0 ..< d.below(4) {
+                let level: Kante_V1_ChangeLevel = d.of([.ok, .tight, .missed, .unspecified])
+                s.changes.append(.with { $0.level = level })
             }
         }
         return j

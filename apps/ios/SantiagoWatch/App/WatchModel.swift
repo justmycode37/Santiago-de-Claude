@@ -10,18 +10,9 @@ nonisolated enum WatchPage: Hashable, Sendable {
     case board(OutsideStop)
     /// The next ways to a place.
     case ways(WatchPlace)
-    /// One of them, with its steps.
-    case way(OutsideJourney)
+    /// One of them, with its steps; nil: a saved journey, opened from a complication.
+    case way(OutsideJourney, to: WatchPlace?)
     case search
-}
-
-/// Somewhere to go to: a saved place, or a stop that was searched for.
-nonisolated struct WatchPlace: Codable, Hashable, Sendable {
-    var title: String
-    var symbol: String
-    var spot: WatchSpot
-    /// From where, as long as it is not known where they are: the stop a trip that no longer works would have come to next.
-    var from: WatchSpot?
 }
 
 /// What the watch app knows, and where it is. What comes from the iPhone is in `news`; the stores of the pages ask the engine.
@@ -33,6 +24,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var isInFront = false {
         didSet {
             guard isInFront, !oldValue else { return }
+            position.forgetOld()
             open()
             phone.askForNews()
         }
@@ -42,6 +34,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     let position = Position()
     let ways: WaysStore
     let boards: BoardStore
+    let heard: HeardStore
     let near = NearStore()
     /// What was typed or said for the search.
     var typed = ""
@@ -56,7 +49,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         WatchLine.open()
         self.store = store
         inbox = WatchInbox(store: store, own: own)
-        (ways, boards) = (WaysStore(own: own), BoardStore(store: store))
+        (ways, boards, heard) = (WaysStore(store: store, own: own), BoardStore(store: store), HeardStore(store: store))
         phone = PhoneLink()
         trip = TripStore(store: store, phone: phone)
         trip.send = WatchLine.send
@@ -65,6 +58,10 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         phone.heardTrip = { [weak self] in self?.take($0) }
         phone.mark = { [weak self] in self?.inbox.heard.count ?? 0 }
         phone.isBack = { [weak self] in if self?.isInFront == true { self?.phone.askForNews() } }
+        position.lost = { [weak self] isRefused in
+            self?.near.forget()
+            if isRefused { self?.ways.forget() }
+        }
         open()
         phone.start()
     }
@@ -72,6 +69,11 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var state: OutsideState { news?.state ?? .none }
     var words: OutsideWords { state.words }
     var watchWords: WatchWords { news?.words ?? .own }
+
+    /// How far the watch's clock is behind the timetable's (s). All that is asked for has the timetable's time, and so have the pages; only what the trip says
+    /// (`TripPage.now`) is by the watch's.
+    var clockError: Double { store.clockError }
+    var time: Double { Date.now.timeIntervalSince1970 + clockError }
 
     /// What the iPhone says takes the place of what it said before (`WatchInbox`).
     /// - Parameter asked: `PhoneLink.mark` when the watch asked for it
@@ -93,7 +95,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         if let new = inbox.heard.news {
             if news != new { news = new }
             trip.take(new)
-            ways.saved = Set(new.spots.values)
+            ways.take(saved: Set(new.spots.values), onShow: placeOnShow?.spot)
         }
         if isForComplications { WidgetCenter.shared.reloadAllTimelines() }
     }
@@ -122,14 +124,18 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
                             ))]
         case .journey(let id):
             if id == OutsideJourney.followed { return path = [.trip] }
-            // (a saved one is shown with its steps and Start)
-            let saved = news?.journeys.first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970) }
-            path = saved.map { [.way($0)] } ?? []
+            // (a saved one is shown with its steps and Start, and with what the complication has heard of it)
+            heard.look(id)
+            path = saved(id).map { [.way($0, to: nil)] } ?? []
         case .search:
             typed = ""
             path = [.search]
         case .departures, .recent: path = []
         }
+    }
+    /// A saved journey as it is known by now; nil: it is over, or no longer saved.
+    func saved(_ id: String) -> OutsideJourney? {
+        (news?.journeys.first { $0.id == id }).map { heard.latest($0) }.flatMap { $0.isOver(time) ? nil : $0 }
     }
     private func ways(_ id: String) {
         guard let place = place(id) else { return path = [] }
@@ -164,12 +170,26 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     }
     /// How to ask for the ways to a place now.
     func ask(_ place: WatchPlace) -> WaysStore.Ask? {
-        (here ?? place.from).map { WaysStore.Ask(
-            from: $0,
+        place.start(here: here, now: time).map { WaysStore.Ask(
+            from: $0.spot,
             options: news?.options ?? Data(),
             lessOutside: news?.lessOutside ?? false,
+            time: $0.time,
             engine: state.engine
         ) }
+    }
+    /// From where they go to a place, for what is shown of the ways there.
+    func start(to place: WatchPlace, now: Double) -> WatchWhere {
+        if let start = place.start(here: here, now: now) { return .at(start.spot) }
+        switch whereabouts {
+        case .refused, .imprecise: return .refused
+        case .missing: return .missing
+        case .unknown, .asking, .at: return .looking
+        }
+    }
+    /// What every page shows of the ways to a place.
+    func shown(_ place: WatchPlace, now: Double) -> WaysShown {
+        (ways.kept[place.key] ?? KeptWays()).shown(words, start(to: place, now: now), now: now)
     }
 
     // MARK: What is on show
@@ -182,8 +202,11 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     /// The place whose ways are on show, or one of them.
     var placeOnShow: WatchPlace? {
         guard isInFront else { return nil }
-        for case .ways(let place) in path.suffix(2) { return place }
-        return nil
+        switch path.last {
+        case .ways(let place): return place
+        case .way(_, let place): return place
+        default: return nil
+        }
     }
     var needsPosition: Bool {
         if isInFront, case .board = path.last { return true }
@@ -208,15 +231,18 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         )
     }
 
-    /// The trip does not work any more: the ways to where it was to go, from where they are, else from its next stop.
+    /// The trip does not work any more: the ways to where it was to go. On board from the stop where they get off, for when they are there; else from where they are,
+    /// or from that stop where it is not known.
     func findOtherWay() {
         guard let journey = tripPage?.journey else { return path = [] }
-        let next = journey.nextStop(Date.now.timeIntervalSince1970),
+        let next = journey.goesOn(time),
             own = state.places.first { $0.title == journey.destination }.flatMap { place($0.id) }
         Task {
             var there = own
             if there == nil { there = await place(called: journey.rides.last?.to) }
-            there?.from = await place(called: next)?.spot
+            if let next, let stop = await place(called: next.stop), stop.spot != there?.spot {
+                there?.from = WatchPlace.Start(name: next.stop, spot: stop.spot, at: next.at, isAboard: next.isAboard)
+            }
             path = there.map { [.ways($0)] } ?? []
         }
     }

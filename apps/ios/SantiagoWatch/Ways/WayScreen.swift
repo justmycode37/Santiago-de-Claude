@@ -3,69 +3,109 @@ import SwiftUI
 /// One connection: when to set out, Start, and by the crown its steps.
 struct WayScreen: View {
     let journey: OutsideJourney
+    /// It is one of the ways to this place; nil: a saved journey, opened from a complication.
+    let place: WatchPlace?
     @Environment(WatchModel.self) private var model
     /// It asks whether to end the other trip.
     @State private var isAsking = false
-    /// Of the ways to a place it is asked for with them: here it has its times of now.
-    private var latest: OutsideJourney {
-        model.placeOnShow.flatMap { model.ways.kept[$0.spot]?.latest(journey) } ?? journey
+    /// It as it was heard of last.
+    @State private var last: WayHeard?
+
+    private var kept: KeptWays? { place.flatMap { model.ways.kept[$0.key] } }
+    /// One of the ways to a place is asked for with them, a saved journey by itself: here it has its times of now.
+    private var heard: WayHeard {
+        let last = last ?? WayHeard(journey: journey, at: journey.asOf)
+        guard place == nil else { return kept?.heard(last) ?? last }
+        return model.saved(journey.id).map { WayHeard(journey: $0, at: $0.asOf) } ?? last
     }
 
     var body: some View {
-        let words = model.words
+        let words = model.words, heard = heard, kept = kept, j = heard.journey
+        // (read here, so that a change of them draws the page: what is in `Ticking` is made later)
+        let _ = (model.whereabouts, model.heard.heard)
         ScrollView {
-            Ticking(turns: [journey.leave, journey.arrive]) { now in
-                let j = latest, off = j.off(now)
+            Ticking(
+                turns: [j.leave, j.goesAt + OutsideJourney.grace + 0.1, j.arrive], error: model.clockError
+            ) { now in
+                let from = place.map { model.start(to: $0, now: now) }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: j.isOnFoot ? words.walk : WatchMinutes.counts(j.leave, now) ? words.leaveIn : words
-                        .leaveAt)
-                        .font(.headline).foregroundStyle(Palette.accent)
-                    HStack(alignment: .center, spacing: 6) {
-                        Minutes(
-                            until: j.isOnFoot ? j.end(now) : j.leave,
-                            now: now,
-                            words: words,
-                            size: 42 * WatchSize.k
-                        )
-                        Spacer(minLength: 0)
-                        TimeNote(
-                            label: words.arrival, time: OutsideClock.hm(Date(timeIntervalSince1970: j.end(now))),
-                            late: j.rides.last.flatMap { $0.lateArr > 0 ? SignedNumber.text(
-                                $0.lateArr,
-                                isRightToLeft: model.state.isRightToLeft
-                            ) : nil }
-                        )
-                    }
-                    LineBadges(journey: j, words: words).padding(.top, 2)
-                    if off != nil {
-                        Text(verbatim: j.said(words, now: now).title).font(.callout.weight(.semibold))
-                            .foregroundStyle(Palette.alert).padding(
-                                .top,
-                                8
-                            )
-                    } else if !j.isOnFoot {
-                        MainButton(title: model.watchWords.start) {
-                            if model.replaces(j) == nil { model.start(j) } else { isAsking = true }
-                        }.padding(
-                            .top,
-                            12
-                        )
-                        .confirmationDialog(
-                            Text(verbatim: OutsideWords.fill(model.watchWords.insteadOf, model.replaces(j) ?? "")),
-                            isPresented: $isAsking, titleVisibility: .visible
-                        ) { Button { model.start(j) } label: { Text(verbatim: model.watchWords.start) } }
+                    if from == .refused {
+                        // (when to leave cannot be said, nor from an earlier answer)
+                        Says(text: model.noPosition ?? model.watchWords.noPosition, symbol: "location.slash")
+                    } else {
+                        if let age = age(heard, from, now) { Age(age, at: heard.at, words).padding(.bottom, 2) }
+                        top(j, now, words, isPale: from.map { kept?.isAway($0) ?? false } ?? false)
                     }
                     StepsList(steps: WatchStep.all(j, now: now), words: words).padding(.top, 18).id("end")
                 }
             }
             .padding(.horizontal, WatchSize.side)
         }
+        .onChange(of: heard, initial: true) { last = heard }
         #if DEBUG
-        .onAppear { isAsking = model.made.isReplacing }
+            .onAppear { isAsking = model.made.isReplacing }
         #endif
-        .task(id: model.isOnShow(.way(journey))) {
-            if model.isOnShow(.way(journey)),
-               let place = model.placeOnShow { await model.ways.keep(place) { model.ask(place) } }
+            .task(id: model.isOnShow(.way(journey, to: place))) {
+                guard model.isOnShow(.way(journey, to: place)) else { return }
+                if let place { await model.ways.keep(place) { model.ask(place) } } else {
+                    await model.heard.keep(j, engine: model.state.engine)
+                }
+            }
+    }
+
+    private func age(_ heard: WayHeard, _ from: WatchWhere?, _ now: Double) -> String? {
+        guard let from else { return model.heard.age(heard.journey, model.words, now: now) }
+        return (kept ?? KeptWays()).age(heard, from, model.words, now: now)
+    }
+
+    /// "Leave in", and once it has left "Leaves at".
+    private func label(_ j: OutsideJourney, _ now: Double, _ words: OutsideWords) -> String {
+        if j.isOnFoot { return words.walk }
+        if j.hasLeft(now) { return words.leavesAt }
+        return WatchMinutes.counts(j.leave, now) ? words.leaveIn : words.leaveAt
+    }
+
+    /// When to leave, with which lines, and Start. Once it has left nothing counts down to it and nobody can start it; what did not go is still said.
+    @ViewBuilder
+    private func top(_ j: OutsideJourney, _ now: Double, _ words: OutsideWords, isPale: Bool) -> some View {
+        let hasLeft = j.hasLeft(now), before = j.isOnFoot ? now : min(now, j.leave)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: label(j, now, words)).font(.headline).foregroundStyle(Palette.accent)
+            Spacer(minLength: 0)
+            if let day = j.otherDay(words, now) {
+                Text(verbatim: day).font(.footnote).foregroundStyle(Palette.small)
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+        HStack(alignment: .center, spacing: 6) {
+            Group {
+                if j.isOnFoot { Minutes(lasting: j.walkMin, words: words, size: 42 * WatchSize.k) }
+                else if hasLeft { Minutes(at: j.rides.first?.dep ?? j.leave, size: 42 * WatchSize.k) }
+                else { Minutes(until: j.leave, now: now, words: words, size: 42 * WatchSize.k) }
+            }
+            .foregroundStyle(isPale || hasLeft ? Palette.small : Palette.ink)
+            Spacer(minLength: 0)
+            TimeNote(
+                label: words.arrival, time: OutsideClock.hm(Date(timeIntervalSince1970: j.end(now))),
+                late: j.rides.last.flatMap { $0.lateArr > 0 ? SignedNumber.text(
+                    $0.lateArr,
+                    isRightToLeft: model.state.isRightToLeft
+                ) : nil }
+            )
+        }
+        LineBadges(journey: j, words: words).padding(.top, 2)
+        if j.off(before) != nil {
+            Text(verbatim: j.said(words, now: before).title).font(.callout.weight(.semibold))
+                .foregroundStyle(Palette.alert).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        } else if !j.isOnFoot, !hasLeft {
+            MainButton(title: model.watchWords.start) {
+                if model.replaces(j) == nil { model.start(j) } else { isAsking = true }
+            }
+            .padding(.top, 12)
+            .confirmationDialog(
+                Text(verbatim: OutsideWords.fill(model.watchWords.insteadOf, model.replaces(j) ?? "")),
+                isPresented: $isAsking, titleVisibility: .visible
+            ) { Button { model.start(j) } label: { Text(verbatim: model.watchWords.start) } }
         }
     }
 }
