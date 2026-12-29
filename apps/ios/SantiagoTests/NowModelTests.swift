@@ -237,6 +237,9 @@ final class NowModelTests: XCTestCase {
             )
         }
         XCTAssertEqual([end(route, 0, -20), end(route, 0, -60), end(route, 0, -220)], [.closed, .open, .deleted])
+        XCTAssertEqual(end(route, 0, SwipeRules.beyondTap(-80)), .open, "the first pan already crossed the card")
+        XCTAssertEqual(SwipeRules.beyondTap(8), 0)
+        XCTAssertEqual(SwipeRules.beyondTap(80), 70)
         XCTAssertEqual(
             [end(route, 0, -60, -700), end(route, 0, -60, -1600)],
             [.open, .deleted],
