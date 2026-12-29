@@ -39,7 +39,9 @@ internal suspend fun NowQuery.refreshSaved(
             if (restored) return SavedResult(null)
             val plan = restore() ?: return failed
             val exact = plan.read(now)?.selected?.journey ?: return SavedResult(null, noMatch = true)
-            return SavedResult(previous.copy(journey = exact, at = now, live = plan.live))
+            if (plan.live) return SavedResult(previous.copy(journey = exact, at = now, live = true))
+            // New IDs from the timetable have not had a live check yet. Try once, even for a later trip.
+            return refreshSaved(previous.copy(journey = exact, live = false), now, refresh, true, restore)
         }
     if (!answer.realtime) return failed
     // Refresh leaves out trips with no news. Their old calls still contribute to what the engine says.

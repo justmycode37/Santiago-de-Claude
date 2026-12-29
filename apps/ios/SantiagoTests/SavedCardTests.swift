@@ -340,6 +340,7 @@ final class SavedCardTests: XCTestCase {
         await store.refresh(all: true)
         e.response = .with { $0.realtime = true; $0.said = [said] }
         await store.refresh(all: true)
+        XCTAssertEqual(store.waiting.count, 1, "A feed without this train still needs a retry")
         var unrelated = Engine.live(plan(s).wholeQuestion.journey)
         for i in unrelated.trips.indices { unrelated.trips[i].serviceDate = "2026-12-09" }
         e.response = unrelated

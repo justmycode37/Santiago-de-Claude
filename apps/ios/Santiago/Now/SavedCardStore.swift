@@ -94,7 +94,7 @@ final class SavedCardStore {
     }
 
     private nonisolated enum Update: Sendable {
-        case unchanged, missing
+        case missing
         case save(JourneyTimeline, heard: Double?)
     }
 
@@ -165,7 +165,7 @@ final class SavedCardStore {
             q.asks = q.asks.filter { ask in
                 answer.trips.contains { $0.tripID == ask.trip && $0.serviceDate == ask.date }
             }
-            guard !q.asks.isEmpty else { return .unchanged }
+            guard !q.asks.isEmpty else { throw KanteError(reason: .down) }
             var updated = timeline
             updated.take(answer, to: q, at: at)
             let oldest = updated.rides.flatMap(\.live).map(\.at).min() ?? .distantPast

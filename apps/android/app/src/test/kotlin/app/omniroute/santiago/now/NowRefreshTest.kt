@@ -95,6 +95,33 @@ class NowRefreshTest {
     }
 
     @Test
+    fun aTimetableReplacementGetsOneLiveCheckBeforeTheNextScheduledPoll() = runBlocking {
+        val replacement = trip("same", ride("renamed", 60, 600))
+        val plan =
+            PlanResponse.newBuilder()
+                .addJourneys(replacement)
+                .setChoice(Choice.newBuilder().setWanted(replacement.id))
+                .build()
+        val requests = mutableListOf<String>()
+        val result =
+            saved.refreshSaved(
+                original,
+                T + 10,
+                { journeys ->
+                    requests += journeys.single().legsList.first().ride.tripId
+                    if (requests.size == 1) throw KanteException(5, "unknown")
+                    throw KanteException(14, "offline")
+                },
+            ) {
+                NowAnswer(saved, plan, false, 0)
+            }
+        assertEquals(listOf("old", "renamed"), requests)
+        assertTrue(result.stale)
+        assertEquals(replacement, result.card?.journey)
+        assertEquals(T, result.card?.at)
+    }
+
+    @Test
     fun onlyAnUnknownRideAsksAgainAndBestCannotReplaceWanted() = runBlocking {
         val alternative = trip("other", ride("other", 30, 500))
         val restored = trip("same", ride("renamed", 60, 600))
