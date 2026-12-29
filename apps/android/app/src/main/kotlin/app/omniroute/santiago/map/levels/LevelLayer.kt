@@ -11,6 +11,7 @@ import app.omniroute.santiago.map.LEVEL_PLAN
 import app.omniroute.santiago.map.LEVEL_SIGNS
 import app.omniroute.santiago.map.MapMarkers
 import app.omniroute.santiago.map.platformIndex
+import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kante.v1.Mode
@@ -107,6 +108,7 @@ internal class LevelLayer(
     var city: CityLayer? = null
     var markers: MapMarkers? = null
 
+    private val isLowMemory = lowMemory
     private val places = LevelPlaces(lowMemory)
     private val guide = LevelGuide()
 
@@ -118,6 +120,10 @@ internal class LevelLayer(
     private var byHand: Boolean = false
     private var expanded: Boolean = false
     private var lastTilt: Double = 0.0
+    /** Whether the plan and the vehicles were last set for the open pit. */
+    private var pitShown: Boolean = false
+    private var cutFloor: LevelFloor? = null
+    private var cutMask: MultiPolygon? = null
     private var lastZoom: Double = 0.0
     private var lastCenter: Coord? = null
     private var lastLanguage: String = "en"
@@ -142,6 +148,14 @@ internal class LevelLayer(
     fun buildingCutMask(): MultiPolygon? {
         val scene = activeScene ?: return null
         val floor = activeFloor ?: return null
+        if (cutFloor !== floor) {
+            cutMask = cutMaskOf(scene, floor)
+            cutFloor = floor
+        }
+        return cutMask
+    }
+
+    private fun cutMaskOf(scene: LevelScene, floor: LevelFloor): MultiPolygon? {
         val rings = floor.field.outlineRings
         if (rings.isEmpty()) return null
         val polys = ArrayList<Polygon>(rings.size)
@@ -189,6 +203,8 @@ internal class LevelLayer(
         lastHiddenRefs = hiddenPlatformRefs
 
         if (zoom < LevelPlaces.PREFETCH_ZOOM) {
+            loadJob?.cancel()
+            places.stop()
             if (activeScene != null) clearActiveScene()
             return
         }
@@ -198,7 +214,7 @@ internal class LevelLayer(
             val platforms = platformIndex(context.applicationContext) ?: return@launch
             places.ensureIndex(context, platforms)
             val candKey = places.nearestCandidate(center.lat, center.lon)
-            val candScene = if (candKey != null) places.load(context, candKey) else null
+            val candScene = if (candKey != null) places.load(candKey, scope) { read(candKey, it) } else null
             if (released) return@launch
             val chosenScene = places.pickActive(activeScene, candScene, center, zoom)
             if (chosenScene !== activeScene) {
@@ -231,6 +247,17 @@ internal class LevelLayer(
                 updateTiltMode(tilt)
             }
         }
+    }
+
+    private suspend fun read(key: String, check: () -> Unit): LevelScene? {
+        val loaded = StationCatalog.load(context.applicationContext, key)
+        check()
+        return LevelScene.build(loaded.model, loaded.solid, isLowMemory, allowMeshes, check)
+    }
+
+    /** The city layer can draw levels now, or no longer: the pit and the flat plan change places at once. */
+    fun drawingChanged() {
+        if (!released) updateTiltMode(lastTilt)
     }
 
     /** Fast tilt-only check during gestures/animations so 3D pit <-> 2D plan handoff stays seamless across 5°. */
@@ -303,6 +330,7 @@ internal class LevelLayer(
         activeFloor = null
         expanded = false
         guide.reset()
+        places.stop()
         places.trim(keepKey = null)
         city?.setActiveLevel(null)
         markers?.levelFilter = null
@@ -323,13 +351,13 @@ internal class LevelLayer(
     }
 
     private fun use3dPit(tilt: Double): Boolean =
-        allowMeshes && city?.supported == true && tilt > LevelGlScene.FLAT_TILT
+        allowMeshes && city?.drawsLevels == true && tilt > LevelGlScene.FLAT_TILT
 
     private fun updateTiltMode(tilt: Double) {
-        val prev3d = use3dPit(lastTilt)
         lastTilt = tilt
-        val next3d = use3dPit(tilt)
-        if (prev3d == next3d) return
+        val isPit = use3dPit(tilt)
+        if (isPit == pitShown) return
+        pitShown = isPit
         style?.let(::applyPlanVisibility)
         syncVehicleFilter()
     }
@@ -337,6 +365,7 @@ internal class LevelLayer(
     private fun syncAll(forceGeoJson: Boolean) {
         val scene = activeScene
         val floor = activeFloor
+        pitShown = use3dPit(lastTilt)
         val now = if (ValueAnimator.areAnimatorsEnabled()) SystemClock.uptimeMillis().coerceAtLeast(1L) else 0L
         city?.setActiveLevel(if (scene != null && floor != null) ActiveLevel(scene, floor, now) else null)
         syncVehicleFilter()

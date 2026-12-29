@@ -15,7 +15,14 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** One selectable floor inside a multi-level station. */
@@ -36,8 +43,10 @@ internal class LevelFloor(
     val platformRefs: List<String>,
     /** Cut outline & AO distance field. */
     val field: LevelField,
-    /** Prebuilt 3D mesh in `StationFrame` coordinates (solid, glass, pit rim). */
-    val mesh: LevelFloorMesh,
+    /**
+     * Prebuilt 3D mesh in `StationFrame` coordinates (solid, glass, pit rim); null where only the flat plan is shown.
+     */
+    val mesh: LevelFloorMesh?,
 ) {
     /** Localized label for the picker row and TalkBack state description. */
     fun displayName(language: String, translate: (String, String) -> String): String =
@@ -118,7 +127,7 @@ internal class LevelScene(
 
     /** Total approximate mesh RAM footprint in bytes. */
     val meshBytes: Long
-        get() = floors.sumOf { it.mesh.byteSize + it.field.mask.size + it.field.beside.size }
+        get() = floors.sumOf { (it.mesh?.byteSize ?: 0L) + it.field.mask.size + it.field.beside.size }
 
     companion object {
         /** Minimum total outer-ring slab area (m²) for a floor to be offered in the picker (matches iOS `60 m²`). */
@@ -126,9 +135,16 @@ internal class LevelScene(
 
         /**
          * Builds a [LevelScene] from [model] and [solid], or returns `null` if the station has fewer than 2 offered
-         * floors (single-level stations show no level picker).
+         * floors (single-level stations show no level picker). Without [meshes] for phones that show the flat plan
+         * only. [check] is asked between the floors: it throws when nobody waits for the scene any more.
          */
-        fun build(model: Station3D.Model, solid: StationSolid, lowMemory: Boolean = false): LevelScene? {
+        fun build(
+            model: Station3D.Model,
+            solid: StationSolid,
+            lowMemory: Boolean = false,
+            meshes: Boolean = true,
+            check: () -> Unit = {},
+        ): LevelScene? {
             if (!model.origin.x.isFinite() || !model.origin.y.isFinite()) return null
             if (model.origin.x !in 4.0..13.0 || model.origin.y !in 44.0..49.0) return null
 
@@ -169,6 +185,7 @@ internal class LevelScene(
             var maxY = Double.NEGATIVE_INFINITY
 
             for (id in offeredIds) {
+                check()
                 val z = zByLevel[id] ?: model.z(id)
                 val displayId = LevelNumbers.display(model.key, id)
                 val tag = LevelNumbers.tag(displayId)
@@ -197,16 +214,19 @@ internal class LevelScene(
                 if (field.maxX > maxX) maxX = field.maxX
                 if (field.maxY > maxY) maxY = field.maxY
 
+                check()
                 val mesh =
-                    LevelFloorMesh.build(
-                        levelId = id,
-                        z = z,
-                        frame = frame,
-                        model = model,
-                        solidData = solid,
-                        field = field,
-                        offeredFloorIds = offeredIds,
-                    )
+                    if (!meshes) null
+                    else
+                        LevelFloorMesh.build(
+                            levelId = id,
+                            z = z,
+                            frame = frame,
+                            model = model,
+                            solidData = solid,
+                            field = field,
+                            offeredFloorIds = offeredIds,
+                        )
 
                 // Train platform refs belonging to this floor (from stops + platform areas).
                 val refs = LinkedHashSet<String>()
@@ -275,6 +295,11 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
 
     private var sites: List<Site>? = null
     private val scenes = LinkedHashMap<String, LevelScene?>(4, 0.75f, true)
+    private var running: Running? = null
+    private val failed = HashMap<String, Long>()
+
+    private class Running(val key: String, val scene: Deferred<LevelScene?>)
+
     private val maxLoaded: Int
         get() = if (lowMemory) 1 else 2
 
@@ -317,26 +342,63 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
         return bestKey
     }
 
-    /** Loads (or fetches from LRU cache) a [LevelScene] off the main thread. Returns null for single-level stations. */
-    suspend fun load(context: Context, key: String): LevelScene? {
-        synchronized(scenes) {
-            if (key in scenes) return scenes[key]
-        }
-        val built =
-            withContext(Dispatchers.Default) {
-                runCatching {
-                    val loaded = StationCatalog.load(context.applicationContext, key)
-                    LevelScene.build(loaded.model, loaded.solid, lowMemory)
-                }
-                    .getOrNull()
+    /**
+     * The scene of [key]: kept, or built by [read] off the main thread. Asked on the main thread, one is built at a
+     * time: who asks for the same station again waits for the same one, another station ends the one before. Null for a
+     * station with one level, and when it could not be read (which is tried again after [RETRY_MS]).
+     */
+    suspend fun load(
+        key: String,
+        scope: CoroutineScope,
+        read: suspend (check: () -> Unit) -> LevelScene?,
+    ): LevelScene? {
+        while (true) {
+            synchronized(scenes) {
+                if (key in scenes) return scenes[key]
             }
+            val before = running ?: break
+            if (before.key == key && !before.scene.isCancelled) return before.scene.await()
+            before.scene.cancelAndJoin()
+            if (running === before) running = null
+        }
+        val now = System.nanoTime() / 1_000_000
+        failed[key]?.let { if (now - it < RETRY_MS) return null }
+        val scene =
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    val built = withContext(Dispatchers.Default) { read { ensureActive() } }
+                    keep(key, built)
+                    built
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failed[key] = now
+                    null
+                } catch (_: OutOfMemoryError) {
+                    failed[key] = now
+                    null
+                } finally {
+                    running = null
+                }
+            }
+        running = Running(key, scene)
+        scene.start()
+        return scene.await()
+    }
+
+    /** Nobody looks at a station any more: what is being built ends. */
+    fun stop() {
+        running?.scene?.cancel()
+    }
+
+    private fun keep(key: String, built: LevelScene?) {
+        failed.remove(key)
         synchronized(scenes) {
             scenes[key] = built
             while (scenes.size > maxLoaded) {
                 scenes.remove(scenes.keys.first())
             }
         }
-        return built
     }
 
     /**
@@ -390,6 +452,7 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
         const val LEAVE_ZOOM = 15.7
         const val ENTER_DIST_M = 30.0
         const val LEAVE_DIST_M = 120.0
+        private const val RETRY_MS = 30_000L
         private const val CANDIDATE_RADIUS_M = 450.0
     }
 }

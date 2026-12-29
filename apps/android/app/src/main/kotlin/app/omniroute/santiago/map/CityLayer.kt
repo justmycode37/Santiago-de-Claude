@@ -110,7 +110,16 @@ internal class CityLayer(context: Context) {
             main.post { holeChanged() }
         }
     private val scene =
-        CityScene(shared, renderer, StationScene(stations), LevelGlScene(levels), density, ::repaint, ::later) {
+        CityScene(
+            shared,
+            renderer,
+            StationScene(stations),
+            LevelGlScene(levels),
+            density,
+            ::repaint,
+            ::later,
+            ::levelsReady,
+        ) {
             main.post { unsupported() }
         }
     private val bridge = MapLayerBridge(scene) { main.post { unsupported() } }
@@ -382,6 +391,23 @@ internal class CityLayer(context: Context) {
         map = null
     }
 
+    /** Whether an open station level is drawn here; otherwise the map shows its flat plan. */
+    val drawsLevels: Boolean
+        get() = supported && levelsUsable
+
+    /** [drawsLevels] changed. */
+    var onLevelsChanged: (() -> Unit)? = null
+    private var levelsUsable = false
+
+    /** Said on the render thread. */
+    private fun levelsReady(usable: Boolean) {
+        main.post {
+            if (released || levelsUsable == usable) return@post
+            levelsUsable = usable
+            onLevelsChanged?.invoke()
+        }
+    }
+
     private fun unsupported() {
         if (!supported || released) return
         supported = false
@@ -389,6 +415,7 @@ internal class CityLayer(context: Context) {
         idleSource()
         shared.hole = null
         holeChanged(now = true)
+        onLevelsChanged?.invoke()
         onStationsOff?.invoke()
         onUnsupported?.invoke()
     }
@@ -502,6 +529,8 @@ private class CityScene(
     private val repaint: () -> Unit,
     /** Asks for a frame in so many ms. */
     private val later: (Long) -> Unit,
+    /** Whether station levels can be drawn: said with every context, and when that ends. */
+    private val levelsReport: (Boolean) -> Unit,
     private val unsupported: () -> Unit,
 ) : MapLayerRenderer {
     private val state = CityPrepareState()
@@ -524,6 +553,7 @@ private class CityScene(
         stationsReady = stations.init()
         levelsReady = levels.init()
         pass = NONE
+        levelsReport(levelsReady && levels.usable)
         if (!buildingsReady) unsupported()
     }
 
@@ -622,7 +652,13 @@ private class CityScene(
                     }
                 target.begin()
                 if (city) buildings.draw(view, masked, size[0], size[1], nearPx, farPx)
-                if (levelsOn) levels.draw(view, nearPx, farPx)
+                if (levelsOn) {
+                    levels.draw(view, nearPx, farPx)
+                    if (!levels.usable) {
+                        levelsReady = false
+                        levelsReport(false)
+                    }
+                }
                 if (stationsOn) stations.draw(view, now, density, size[0], size[1])
                 target.end()
                 drawn = true

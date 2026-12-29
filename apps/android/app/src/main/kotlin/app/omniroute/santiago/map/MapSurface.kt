@@ -249,6 +249,7 @@ internal class MapSurface(
                 buildingVersion = -1
                 if (!released) updateOverlays()
             }
+            layer.onLevelsChanged = { if (!released) levels.drawingChanged() }
             layer.attach(mapView)
         }
         stations?.scene = city

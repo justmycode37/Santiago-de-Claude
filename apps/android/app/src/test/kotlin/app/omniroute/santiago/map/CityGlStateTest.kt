@@ -72,6 +72,7 @@ class CityGlStateTest {
                 1f,
                 {},
                 { _: Long -> },
+                { _: Boolean -> },
                 {},
             ) as MapLayerRenderer
         scene.setField("target", target)

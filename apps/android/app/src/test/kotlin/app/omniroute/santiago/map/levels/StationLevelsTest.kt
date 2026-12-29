@@ -8,6 +8,7 @@ import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.stations.XYL
 import app.omniroute.santiago.tracking.FollowState
+import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Floor
 import kante.v1.Journey
 import kante.v1.Leg
@@ -17,11 +18,20 @@ import kante.v1.Quay
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Walk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,13 +135,13 @@ class StationLevelsTest {
         val underpass = scene.floor(-1.0)!!
         assertTrue("Level -1 must be marked underground", underpass.underground)
         assertTrue("Underground level must produce pit outline rings", underpass.field.outlineRings.isNotEmpty())
-        assertTrue("Underground level must produce pit rim vertices", underpass.mesh.rimVertices > 0)
-        assertTrue("Underground level must produce solid vertices", underpass.mesh.solidVertices > 0)
+        assertTrue("Underground level must produce pit rim vertices", underpass.mesh!!.rimVertices > 0)
+        assertTrue("Underground level must produce solid vertices", underpass.mesh!!.solidVertices > 0)
         assertTrue("Underpass center must lie inside field", underpass.field.contains(0.0, 0.0))
 
         val platforms = scene.floor(0.0)!!
         assertFalse("Level 0 must not be underground", platforms.underground)
-        assertEquals(0, platforms.mesh.rimVertices)
+        assertEquals(0, platforms.mesh!!.rimVertices)
         assertEquals(listOf("1", "2", "3", "4"), platforms.platformRefs.sorted())
 
         // Signs include paired island badges ("1/2", "3/4") + individual edge numbers + sectors + exits.
@@ -233,6 +243,76 @@ class StationLevelsTest {
         assertEquals(scene, places.pickActive(scene, scene, center, 15.8))
         // Below leave zoom 15.7: leaves.
         assertNull(places.pickActive(scene, scene, center, 15.6))
+    }
+
+    @Test
+    fun phonesWithTheFlatPlanBuildNoMeshesButHaveTheSameLevels() {
+        val (model, solid) = fixtureModelAndSolid()
+        val flat = LevelScene.build(model, solid, meshes = false)!!
+        assertTrue(flat.floors.all { it.mesh == null })
+        assertEquals(LevelScene.build(model, solid)!!.floors.map { it.id }, flat.floors.map { it.id })
+        assertTrue(flat.planGeoJson(-1.0).contains("floor"))
+    }
+
+    @Test
+    fun oneStationIsBuiltAtATimeAndAskedForTwiceOnlyOnce() = runBlocking {
+        val (model, solid) = fixtureModelAndSolid()
+        val scene = LevelScene.build(model, solid)!!
+        val places = LevelPlaces()
+        val reads = AtomicInteger()
+        val running = AtomicInteger()
+        val most = AtomicInteger()
+        val gate = CompletableDeferred<Unit>()
+        suspend fun read(wait: Boolean): LevelScene {
+            reads.incrementAndGet()
+            most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            try {
+                if (wait) gate.await()
+                return scene
+            } finally {
+                running.decrementAndGet()
+            }
+        }
+        // The camera comes to rest again while the station is being built: who waits goes, the building goes on.
+        val first = launch { places.load("a", this@runBlocking) { read(true) } }
+        while (reads.get() == 0) yield()
+        first.cancelAndJoin()
+        val second = async { places.load("a", this@runBlocking) { read(true) } }
+        yield()
+        assertEquals(1, reads.get())
+        gate.complete(Unit)
+        assertEquals(scene, second.await())
+
+        // Another station ends the one before.
+        val never = launch { places.load("b", this@runBlocking) { awaitCancellation() } }
+        yield()
+        assertEquals(scene, places.load("c", this) { read(false) })
+        never.join()
+        assertEquals(1, most.get())
+    }
+
+    @Test
+    fun aStationThatCouldNotBeReadIsNotKeptAsOneWithoutLevelsAndAZoomOutEndsTheBuilding() = runBlocking {
+        val (model, solid) = fixtureModelAndSolid()
+        val scene = LevelScene.build(model, solid)!!
+        val places = LevelPlaces()
+        assertNull(places.load("a", this) { throw java.io.IOException() })
+        var asked = 0
+        assertNull(places.load("a", this) { scene.also { asked++ } })
+        assertEquals("not again at once", 0, asked)
+
+        val gone = launch { places.load("b", this@runBlocking) { awaitCancellation() } }
+        yield()
+        places.stop()
+        gone.join()
+        assertEquals(scene, places.load("b", this) { scene })
+
+        // Between two floors it is asked whether anybody still waits.
+        var floors = 0
+        assertThrows(CancellationException::class.java) {
+            LevelScene.build(model, solid) { if (++floors == 3) throw CancellationException() }
+        }
+        assertEquals(3, floors)
     }
 
     @Test

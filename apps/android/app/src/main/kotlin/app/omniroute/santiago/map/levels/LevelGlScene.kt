@@ -59,6 +59,12 @@ internal class LevelGlScene(private val shared: LevelShared) {
     private var vao = 0
     private var ready = false
 
+    /** Memory did not suffice for a level: the flat plan stays, also in a context made anew. */
+    private var gaveUp = false
+
+    val usable: Boolean
+        get() = ready && !gaveUp
+
     private var uploadedMesh: LevelFloorMesh? = null
     private var solidVbo = 0
     private var glassVbo = 0
@@ -164,13 +170,13 @@ internal class LevelGlScene(private val shared: LevelShared) {
         planned = null
         depthNear = Double.POSITIVE_INFINITY
         depthFar = 0.0
-        if (!ready || !shared.enabled) return false
+        if (!usable || !shared.enabled) return false
         val act = shared.active
         if (act == null || view.tilt <= FLAT_TILT || view.zoom < MIN_3D_ZOOM) {
             if (act == null && uploadedMesh != null) releaseMeshGpu()
             return false
         }
-        val box = act.floor.mesh.box
+        val box = act.floor.mesh?.box ?: return false
         val frame = act.scene.frame
         val visible =
             view.box(
@@ -205,10 +211,16 @@ internal class LevelGlScene(private val shared: LevelShared) {
     /** Draws the planned level into the bound `MapLayerTarget` using unified [nearPx]..[farPx] depth range. */
     fun draw(view: CityView, nearPx: Double, farPx: Double) {
         val act = planned ?: return
-        if (!ready || vao == 0) return
-        val mesh = act.floor.mesh
+        if (!usable || vao == 0) return
+        val mesh = act.floor.mesh ?: return
         val field = act.floor.field
-        ensureUploaded(mesh, field)
+        try {
+            ensureUploaded(mesh, field)
+        } catch (_: OutOfMemoryError) {
+            gaveUp = true
+            releaseMeshGpu()
+            return
+        }
 
         val frame = act.scene.frame
         val origin = CityOrigin(frame.longitude, frame.latitude)
@@ -364,14 +376,14 @@ internal class LevelGlScene(private val shared: LevelShared) {
 
     private fun uploadFloatArray(data: FloatArray): Int {
         if (data.isEmpty()) return 0
-        GLES20.glGenBuffers(1, ids, 0)
-        val vbo = ids[0]
-        if (vbo == 0) return 0
         val buf =
             ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
                 put(data)
                 position(0)
             }
+        GLES20.glGenBuffers(1, ids, 0)
+        val vbo = ids[0]
+        if (vbo == 0) return 0
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.size * 4, buf, GLES20.GL_STATIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -379,15 +391,18 @@ internal class LevelGlScene(private val shared: LevelShared) {
     }
 
     private fun uploadBesideTexture(field: LevelField): Int {
-        GLES20.glGenTextures(1, ids, 0)
-        val tex = ids[0]
-        if (tex == 0) return 0
         val buf =
             ByteBuffer.allocateDirect(field.beside.size).apply {
                 put(field.beside)
                 position(0)
             }
+        GLES20.glGenTextures(1, ids, 0)
+        val tex = ids[0]
+        if (tex == 0) return 0
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        // (MapLibre keeps its own value on this thread and does not set it again)
+        GLES20.glGetIntegerv(GLES20.GL_UNPACK_ALIGNMENT, ids, 0)
+        val alignment = ids[0]
         GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
         GLES20.glTexImage2D(
             GLES20.GL_TEXTURE_2D,
@@ -400,6 +415,7 @@ internal class LevelGlScene(private val shared: LevelShared) {
             GLES20.GL_UNSIGNED_BYTE,
             buf,
         )
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, alignment)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
