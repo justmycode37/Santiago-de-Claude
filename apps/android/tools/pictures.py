@@ -70,6 +70,9 @@ def main(out, steps):
             print("no such step")
         time.sleep(1.5)
     (out / "log.txt").write_bytes(adb("logcat", "-d", "-t", "4000"))
+    # (what the map itself complains of: a missing font or picture is said nowhere else)
+    said = adb("logcat", "-d", "-v", "time", "Mbgl:I", "*:S").decode("utf8", "replace").splitlines()
+    (out / "map.txt").write_text("\n".join(line for line in said if "Mbgl-Http" not in line), "utf8")
 
 
 main(sys.argv[1], sys.argv[2])
