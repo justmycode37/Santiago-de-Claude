@@ -195,7 +195,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     /// Where another trip goes to that ends when this one is started, wherever it is followed; nil: none does.
     func replaces(_ journey: OutsideJourney) -> String? {
         guard let page = tripPage, page.now.tone != .arrived, page.now.tone != .trouble,
-              page.journey.map({ $0.rides.map(\.ask) != journey.rides.map(\.ask) }) ?? true else { return nil }
+              page.journey.map({ !WatchTripRules.isSame($0, journey) }) ?? true else { return nil }
         return page.words.destination
     }
     func start(_ journey: OutsideJourney) {

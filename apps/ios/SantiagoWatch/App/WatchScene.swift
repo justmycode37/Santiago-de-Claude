@@ -70,7 +70,7 @@
             case "trip": model.path = [.trip]
             case "board": model.path = [.board(state == "bus" ? OutsideStop(uic: "8590001", name: "Bern, Schweizerische Nationalbank") : bern)]
             case "ways": model.path = home.map { [.ways($0)] } ?? []
-            case "way": model.path = [.way(.sample(now: now, ahead: 12 * 60))]
+            case "way": model.path = [.way(state == "instead" ? .wayHome(now: now, ahead: 12 * 60, id: "h") : .sample(now: now, ahead: 12 * 60))]
             case "search":
                 model.typed = state == "found" ? "zürich" : state == "nothing" ? "xyzzy" : ""
                 model.path = [.search]

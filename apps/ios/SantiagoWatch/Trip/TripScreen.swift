@@ -187,7 +187,10 @@ private struct TripLineOf: View {
                 let parts = now.detail.map(TripNow.parts) ?? []
                 ViewThatFits(in: .horizontal) {
                     ForEach((0 ... parts.count).reversed(), id: \.self) { n in
-                        HStack(spacing: 7) { if isThen { then }; badge; said(Array(parts.prefix(n))) }.fixedSize()
+                        // (rather small than not at all)
+                        ForEach([Font.callout, .footnote, .caption2], id: \.self) { font in
+                            HStack(spacing: 7) { if isThen { then }; badge; said(Array(parts.prefix(n))) }.font(font).fixedSize()
+                        }
                     }
                 }
             }
@@ -224,31 +227,38 @@ private struct TripEnds: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        let now = page.now, isTrouble = now.tone == .trouble, k = WatchSize.k
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if isTrouble {
-                    // (the sign in the words' own line: the way out is to be seen without the crown)
-                    Text("\(Image(systemName: now.symbol)) \(now.title)").font(.system(size: 22 * k, weight: .bold)).foregroundStyle(Palette.alert)
-                        .fixedSize(horizontal: false, vertical: true).accessibilityLabel(Text(verbatim: now.title))
-                } else {
-                    Image(systemName: now.symbol).font(.system(size: 26 * k, weight: .medium)).foregroundStyle(Palette.accent).accessibilityHidden(true)
-                    Text(verbatim: now.place ?? now.title).font(.system(size: 28 * k, weight: .bold))
-                        .minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-                }
-                ViewThatFits(in: .horizontal) {
-                    ForEach(TripNow.shorter((isTrouble ? now.detail : now.verb) ?? ""), id: \.self) { said($0).fixedSize() }
-                    said(isTrouble ? now.detail ?? "" : now.verb ?? "")
-                }
-                .font(.callout).padding(.top, 3)
-                MainButton(title: isTrouble ? page.words.otherWay ?? model.watchWords.otherWay : page.words.end) {
-                    if isTrouble { model.findOtherWay() } else { model.endTrip() }
-                }
-                .padding(.top, 14)
+        // (the way out is to be seen without the crown)
+        ViewThatFits(in: .vertical) {
+            ForEach([1, 0.86, 0.76], id: \.self) { size in
+                all(size).frame(maxHeight: .infinity, alignment: .top)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, WatchSize.side)
+            ScrollView { all(1) }
         }
+    }
+
+    private func all(_ size: CGFloat) -> some View {
+        let now = page.now, isTrouble = now.tone == .trouble, k = WatchSize.k * size
+        return VStack(alignment: .leading, spacing: 0) {
+            if isTrouble {
+                Text("\(Image(systemName: now.symbol)) \(now.title)").font(.system(size: 22 * k, weight: .bold)).foregroundStyle(Palette.alert)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityLabel(Text(verbatim: now.title))
+            } else {
+                Image(systemName: now.symbol).font(.system(size: 26 * k, weight: .medium)).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                Text(verbatim: now.place ?? now.title).font(.system(size: 28 * k, weight: .bold))
+                    .minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            }
+            ViewThatFits(in: .horizontal) {
+                ForEach(TripNow.shorter((isTrouble ? now.detail : now.verb) ?? ""), id: \.self) { said($0).fixedSize() }
+                said(isTrouble ? now.detail ?? "" : now.verb ?? "")
+            }
+            .font(.callout).padding(.top, 3)
+            MainButton(title: isTrouble ? page.words.otherWay ?? model.watchWords.otherWay : page.words.end) {
+                if isTrouble { model.findOtherWay() } else { model.endTrip() }
+            }
+            .padding(.top, 14 * size)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, WatchSize.side)
     }
 
     private func said(_ s: String) -> some View {

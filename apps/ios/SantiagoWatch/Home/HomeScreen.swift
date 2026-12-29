@@ -17,7 +17,7 @@ struct HomeScreen: View {
                     first = ways.first { $0.best?.isOnFoot == false }?.place
                 ForEach(ways, id: \.place.spot) { w in
                     NavigationLink(value: WatchPage.ways(w.place)) { PlaceRow(place: w.place, best: w.best, now: now, words: words, isFirst: w.place == first) }
-                        .plainRow()
+                        .plainRow(top: w.place == first && model.tripPage == nil ? -4 : 5)
                 }
                 if let (age, at) = ages(now) { Age(age, at: at, words).plainRow() }
                 if model.whereabouts == .refused { Says(text: w.allowPosition, symbol: "location.slash").plainRow() }
