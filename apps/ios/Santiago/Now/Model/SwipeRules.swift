@@ -7,6 +7,12 @@ nonisolated struct SwipeRules: Equatable, Sendable {
     static let button: CGFloat = 84
     /// So near the edge of the screen a swipe inwards is the side menu's, over a card too.
     static let edge: CGFloat = 24
+    static let tapSlop: CGFloat = 10
+
+    /// A busy screen can deliver the first pan event near the end of the swipe.
+    static func beyondTap(_ dx: CGFloat) -> CGFloat {
+        dx - min(tapSlop, max(-tapSlop, dx))
+    }
 
     /// The card's.
     var width: CGFloat
