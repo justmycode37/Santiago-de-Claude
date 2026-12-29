@@ -112,7 +112,8 @@ export async function routeWalk(
     ...(time != null && { time }),
   };
   try {
-    const platforms = transfer && !!from.quay && !!to.quay && !from.gps && !to.gps;
+    const platforms =
+      transfer && !!journey.options?.request?.publicTrip && !!from.quay && !!to.quay && !from.gps && !to.gps;
     const r = KanteJourney.routed(await KANTE.walk(req, platforms));
     if (r) return r;
   } catch {
@@ -140,6 +141,7 @@ export function stationWalk(
 ): Promise<StationWalkParts | null> {
   const key = JSON.stringify([
     plan.key,
+    !!journey.options?.request?.publicTrip,
     plan.from,
     plan.to,
     s3Prefs(st),
@@ -166,14 +168,19 @@ async function routeStationWalk(
   plan: StationWalkPlan,
   asPlanned?: boolean,
 ): Promise<StationWalkParts | null> {
-  const lines = st.lines.map((l) => l.slice()),
+  const options = journey.options,
+    lines = st.lines.map((l) => l.slice()),
     ends = st.ends || [],
-    model = await Station3D.loadData(plan.key).catch(() => null);
+    model = options?.request?.publicTrip
+      ? await Station3D.loadData(plan.key).catch(() => null)
+      : window.STATION3D?.[plan.key];
   if (model) await lineDrawn();
   if (model)
     await new Promise((done) =>
       document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0)),
     );
+  // A late model must never route the old transfer under a new journey's permissions.
+  if (journey.options !== options) return null;
   let route = null;
   if (model)
     try {

@@ -94,7 +94,7 @@ const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, La
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(),
   vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
-  models = new Map<string, StationModel | null>();
+  askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
   vehBox: KanteBbox | null = null,
   vehStreamAbort: AbortController | null = null,
@@ -1272,8 +1272,12 @@ function stationAt(uic: string) {
   const key = Station3D.has(uic),
     router = stationRouter();
   if (!key || !router) return null;
-  if (!models.has(key)) models.set(key, null) && Station3D.loadData(key).then((m) => models.set(key, m));
-  return models.get(key) ? { m: models.get(key)!, router } : null;
+  const m = window.STATION3D?.[key];
+  if (!m && !askedModels.has(key) && publicMap()) {
+    askedModels.add(key);
+    void Station3D.loadData(key);
+  }
+  return m ? { m, router } : null;
 }
 function tramEdge(s: KanteShownVehicle, key: string) {
   tramStops ??= PLATFORMS.size
