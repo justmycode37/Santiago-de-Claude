@@ -132,6 +132,22 @@ fn strong_plan_wins_even_in_a_crowd_but_close_rivals_wait() {
 }
 
 #[test]
+fn discarded_location_cannot_confirm_the_same_ride_twice() {
+    let mut fixes = ride();
+    let mut coarse = fix(115, 950.);
+    coarse["acc"] = json!(100);
+    fixes.push(coarse);
+    // Sensor time is five minutes ahead of timetable time.
+    let check = |fs: &[Value]| {
+        ask(json!({"ask":"detect","fixes":fs, "cands":[trip("a",0)],
+        "now":115000, "seen":{"key":"a","at":400000,"n":1}, "fixAt":415000}))
+    };
+    assert_eq!(check(&fixes)["seen"]["n"], 1);
+    fixes.last_mut().unwrap()["acc"] = json!(10);
+    assert_eq!(check(&fixes)["sure"], true);
+}
+
+#[test]
 fn confirmation_counts_new_fixes_only_and_resets_on_gap_change_or_doubt() {
     let check = |seen: Value, at: Value, crowded| {
         ask(json!({"ask":"detect","fixes":ride(),

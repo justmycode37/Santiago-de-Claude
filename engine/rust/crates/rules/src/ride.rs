@@ -80,8 +80,11 @@ impl Question {
         for (i, f) in self.fixes.iter_mut().enumerate() {
             f.index = i;
         }
-        self.fixes.retain(|f| f.t <= self.now + 5000.);
         self.fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
+        // Web scores in timetable time but remembers confirmations in the sensor's clock.
+        // Convert the accepted fix back to that clock, even if a later reading was discarded.
+        let offset = self.fix_at.zip(self.fixes.last()).map_or(0., |(at, z)| at - z.t);
+        self.fixes.retain(|f| f.t <= self.now + 5000.);
         // Nearby can still use a coarse fix that would spoil the motion test.
         let latest = self.fixes.last().filter(|_| matches!(self.ask, Ask::Rank)).map(|&z| (z, heading(&self.fixes)));
         let win = recent(&mut self.fixes, self.now);
@@ -95,8 +98,7 @@ impl Question {
         } else {
             (Decision::Still, Decision::Still)
         };
-        let at = self.fix_at.or_else(|| win.last().map(|z| z.t));
-        let seen = at.and_then(|t| decision.confirm(self.seen, t));
+        let seen = win.last().and_then(|z| decision.confirm(self.seen, z.t + offset));
         let indices: Vec<_> = win.iter().map(|f| f.index).collect();
         json!({"indices": indices, "heading": heading(win), "motion": movement, "local": local,
             "decision": decision, "seen": seen, "sure": seen.is_some_and(|s| s.n >= 2)})
