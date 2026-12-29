@@ -781,6 +781,7 @@ await testAsync('late rules redraw the current search only, without requesting p
       ['trip-ends.ts', { choose: nothing, chooseTrip: nothing, openPlaceResult: nothing, startHere: nothing }],
       ['categories.ts', { categoryForText: nothing, categoryFromHistory: nothing, enterCategory: nothing }],
       ['saved-places.ts', { SAVED_PLACES: { list: () => [keep] }, notSaved: () => () => true }, SRC_URL],
+      ['history-undo.ts', { clearHistory: nothing }, SRC_URL],
       [
         'saved-places-ui.ts',
         {
@@ -1479,6 +1480,18 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
         H.count() === 1 &&
         H.clear() &&
         H.count() === 0) &&
+      (recF([
+        [P('One', [7, 46]), T0],
+        [P('Two', [7.1, 46]), T0 + MIN],
+      ]),
+      ((old) =>
+        H.clear() &&
+        H.record(P('One', [7, 46]), T0 + 2 * MIN) &&
+        H.restore(old) &&
+        titles(H.recent(5)) === 'One, Two' &&
+        H.clear() &&
+        (H.rememberWhen(() => false), !H.restore(old)) &&
+        (H.rememberWhen(() => true), H.count() === 0))(H.list())) &&
       (recF([
         [P('One', [7, 46]), T0],
         [P('Two', [7.1, 46]), T0 + MIN],
