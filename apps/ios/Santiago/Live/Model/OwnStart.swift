@@ -18,6 +18,8 @@ nonisolated struct OwnStart: Sendable {
         static let stands = (speed: 0.9, seconds: 3.5, waited: 15.0)
         /// Two speeds one after the other that nobody on foot has without a run-up, and how far they are by then (m).
         static let goes = (first: 2.7, then: 3.3, metres: 8.0)
+        /// No tram and no bus sets off harder than this for some seconds, as people stand in it (m/s²; real ones have been seen at 1.1).
+        static let hardest = 1.45
         /// Without a speed: so many fixes, each further on at such a pace (m/s), and so far (m, or times the accuracy).
         static let rough = (count: 4, pace: 3.5, metres: 40.0, accuracy: 1.6)
         /// So long before and after its time a vehicle may leave (s): the ride of their journey, and any other.
@@ -37,6 +39,8 @@ nonisolated struct OwnStart: Sendable {
     private var speaksAt = -Double.infinity
     /// When they stood last, and which fixes say so (`Fix.stands`).
     private var stood = -Double.infinity
+    /// How hard they have set off since then (m/s²).
+    private(set) var pull = 0.0
 
     /// - Returns: they have just gone off
     mutating func take(_ f: LiveFix) -> Go? {
@@ -47,9 +51,9 @@ nonisolated struct OwnStart: Sendable {
         let old = fixes.prefix { $0.time < f.time - Tuning.backS * 1000 }.count
         fixes.removeFirst(old)
         speeds.removeFirst(old)
-        let go = f.speed == nil ? byPlaces : bySpeeds
         let t = f.time / 1000
-        if let v = speeds.last!, v < Tuning.stands.speed { stood = t }
+        if let v = speeds.last!, v < Tuning.stands.speed { (stood, pull) = (t, 0) } else if let p = Self.pull(f, since: stood) { pull = max(pull, p) }
+        let go = f.speed == nil ? byPlaces : bySpeeds
         if let v = f.speed {
             if v > 0.7, v < 2.3 {
                 pace = pace.map { t - $0.last < 5 ? ($0.since, t) : (t, t) } ?? (t, t)
@@ -58,6 +62,15 @@ nonisolated struct OwnStart: Sendable {
             if v > 3.5, t - stood > 15 { rode = t }
         }
         return go
+    }
+    /// How hard they have set off by this fix (m/s²): by the speed that the phone says, some seconds after they stood.
+    static func pull(_ f: LiveFix, since stood: Double) -> Double? {
+        guard let v = f.speed, f.accuracy < 25, f.speedAccuracy ?? 0 < 2, case let dt = f.time / 1000 - stood, dt >= 4, dt < 7 else { return nil }
+        return (v - 0.5) / dt
+    }
+    /// So a car sets off, and nothing of the street's that people stand in.
+    static func isTooHard(_ pull: Double, _ mode: Kante_V1_Mode) -> Bool {
+        (mode == .tram || mode == .bus || mode == .onDemand) && pull > Tuning.hardest
     }
     /// The fixes since they stood there: they begin a ride with where they sit in it.
     func since(_ t: Double) -> [LiveFix] {

@@ -274,10 +274,12 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 - **The first metres** (`OwnStart`): who stood at a stop and goes off along the way of a vehicle that is due there, faster than anybody on foot (2.7, then 3.3 m/s after having stood, and 8 m on; an iPhone gives no speed at all while it rests, which counts as standing; without any speed four fixes one after the other, each further away, 40 m or more), is in it at once: the ride of their journey up to
   2 min before its time and 10 min after, any other only where they came on foot and had waited, 1 min before to 3 min after. Another one has to be 2 clearer than that of their journey to be taken for it, and 2 clearer than any other without one. **It is on trial** until the rule above says so too (for the ride of their journey that needs 20 m and 4 s) and they have gone faster than anybody runs (7 m/s) or
   farther than the platform: no times are written, any clearer one takes its place at once, and where they stand or walk again before, it goes without them, and may be theirs again. For a minute and a half the others around are still looked at each second.
+  A tram or a bus is not what they set off in harder than 1.45 m/s² for 4 to 7 s after they stood (`OwnStart.isTooHard`): that is a car beside it. Such a start ends the trial, and speaks against it afterwards too.
 - **The vehicle comes to the phone, never the dot to the vehicle**: as they are taken into it, it is drawn from where it was to where they are within 1.2 s (`OwnRide.Entry`), and the dot goes on from where it was, only forwards. The camera goes over as slowly (`FollowGlide`).
 - **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (3 min where the train turns round, and on a ship, 10 min before the stop where their journey gets off, 60 s at that one), or when for
   40 s it is likelier that they are in none. A train that waits on the open line keeps them. The one they got out of is not theirs again for 15 min while they are within 300 m of there (800 m where their journey gets off): it goes on past them. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
 - **By their steps** (`OwnTracker.step`, `StepWatch`): from two minutes before the stop where they get off the phone's step counter and height are read, only where motion is allowed already. Ten steps, later than 5 s after the vehicle came to stand there (18 where only its times say that it does: no fix below ground), or 5 with 2.5 m up or down, and they are out of it. Steps in the moving vehicle, or at a stop before theirs, say nothing.
+- **At a walk** (`OwnDetect.isWalking`), where no steps are counted or they come late: once the vehicle stands at the stop where they get off, 8 s at 0.5 to 2.3 m/s and some metres on are enough too. In the open they are let go 8 to 10 s after they began to walk.
   That one moment is `OwnTracker.gotOff`: which vehicle, at which stop, when, and where along the platform they sat; the trip goes on to the walk with it (`TripFollower.gotOff`).
 - **In a station with ways of its own** one of the two says where they are, never both: the vehicle while it goes, the station's ways once it stands at a stop or, out of sight, has come to the one where they get off. Then they are out of it (`OwnTracker.walks`), and a vehicle is only looked for again when they go faster than on foot.
 - **Its length** is only a guess for a train: who sits far in front is not thrown out for it.
@@ -375,14 +377,16 @@ Since then the first metres count (`OwnStart`). Others that nothing was tuned on
 | 3000 rides, 1321 with a journey, 1361 without, 318 in none | Version 18 | Now |
 |---|---|---|
 | Found after, with a journey, half / 90 % | 22 / 104 s | 13 / 89 s |
-| Never found: with a journey · without | 53 · 349 | 39 · 349 |
-| In a wrong one for more than 5 s: with a journey · without · in none | 7 · 31 · 2 | 8 · 34 · 2 |
+| Never found: with a journey · without | 53 · 349 | 39 · 353 |
+| In a wrong one for more than 5 s: with a journey · without · in none | 7 · 31 · 2 | 7 · 33 · 2 |
 | The same rides, all on the road beside it: in a wrong one | 22 | 23 |
-| Taken out of theirs though they sat in it | 37 | 43 |
-| Let go later than 90 s after they were 50 m clear of it | 58 of 1221 | 61 of 1228 |
+| Taken out of theirs though they sat in it | 37 | 46 |
+| Let go later than 90 s after they were 50 m clear of it | 58 of 1221 | 60 of 1224 |
 | The dot off by, half / 95 % | 9 / 47 m | 9 / 50 m |
 | Times written though they were not in it: rides, the longest | 11, 112 s | 9, 112 s |
 | Of the time they are shown in it, its times are given for (not while it is on trial) | 94 % | 92 % |
+
+The same with 6000 more, 40001 to 46000 (all 9000, version 18 → now): never found 1195 → 1171, in a wrong one 104 → 108, taken out of theirs 119 → 141, let go late 153 → 158. Part of the first difference was that one second looks sooner than two: another one than their journey's has to hold for 5.5 s now, not 4. What is left in "taken out" is mostly the trial, which gives up where a vehicle creeps off, and the ride is found again later.
 
 **The departure** (`OwnStartTests`, a hundred of each; from the moment the vehicle moves, half / 90 % of them; their journey is followed and in time):
 
@@ -397,7 +401,8 @@ Since then the first metres count (`OwnStart`). Others that nothing was tuned on
 | …now | 15 / 18 s | 86 / 128 m | never | 91 m, forwards |
 
 Without a journey 89 of 100 trams, 88 trains in the open and some 30 below ground are known in the first minute and a half (37, 59 and none before). **Who stays behind**: nobody who stands or walks there in the open is taken along; below ground, or with fixes that leap, up to 4 of 100, for 15 s at most. Who runs beside it is in it while they run and until they have stood for some seconds: 11 to 20 s in most, 34 s at most (one of 400, a phone whose fixes leap).
-**The train on the next track** that leaves at the same time is not told from theirs by its place: who has got into that one by mistake is shown in the one of their journey until the two part or halt elsewhere, as before (a minute in the replays). A rule that weighed the metres to the side found it out some 10 s sooner and put four more of 1321 rides into a wrong train, one of them for half an hour: it was left out.
+**The train on the next track** that leaves at the same time is not told from theirs by its place: who has got into that one by mistake is shown in the one of their journey until the two part or halt elsewhere, as before (a minute in the replays). A rule that weighed the metres to the side found it out some 10 s sooner and put four more of 1321 rides into a wrong train, one of them for half an hour: it was left out (#851).
+**A car that sets off beside their tram** at the same moment (2 m/s², 7 m beside it, a light after 240 m): replayed a hundred times, 2 are taken for the tram for more than 5 s; in version 18 it was 74, until the end of the replay. In `aCarBesideTheTram`, where half of the phones say no speed at rest, 6 of 200. One that sets off as gently as a tram is still taken for it until the two part.
 
 The times at the next stop are counted where nothing is still to come that nobody can know of, as a halt on the open line.
 
@@ -426,7 +431,7 @@ steep starts (8 % and more over 30 m).
 
 ## Unlike the web
 
-- "Get off" comes again where the train is much later than it said; on the web it comes once. The second notice, as the vehicle comes in ("Get off now"), is the app's alone.
+- "Get off" comes again where the train is much later than it said; on the web it comes once. The second notice, as the vehicle comes in ("Get off now"), and what is known from the first metres on are the app's alone (#852).
 - While a journey is followed the app shows the other vehicles too.
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes 90 seconds before the arrival too; on the web five minutes.

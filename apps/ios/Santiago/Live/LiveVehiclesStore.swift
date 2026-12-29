@@ -512,7 +512,7 @@ final class LiveVehiclesStore {
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, made(list, hops))
         #if DEBUG
-            if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles) }
+            if let n = Self.crowd { vehicles = Self.crowd(of: n, vehicles, but: watched ?? []) }
         #endif
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }
@@ -530,10 +530,11 @@ final class LiveVehiclesStore {
     #if DEBUG
         /// So many are known, whatever the time of day, to measure what they cost (`WorldScenes`): the last ones are left out, or all go again some seconds behind themselves.
         static var crowd: Int?
-        private static func crowd(of n: Int, _ all: [MapVehicle]) -> [MapVehicle] {
-            let real = all.filter { !$0.id.contains("~") }
-            guard !real.isEmpty else { return [] }
-            return (0 ..< n).map { i in
+        private static func crowd(of n: Int, _ all: [MapVehicle], but own: Set<String>) -> [MapVehicle] {
+            // (nobody sits in one of ten that are all theirs)
+            let mine = all.filter { own.contains($0.id) }, real = all.filter { !$0.id.contains("~") && !own.contains($0.id) }
+            guard !real.isEmpty else { return mine }
+            return mine + (0 ..< max(0, n - mine.count)).map { i in
                 var v = real[i % real.count]
                 let k = i / real.count
                 guard k > 0 else { return v }

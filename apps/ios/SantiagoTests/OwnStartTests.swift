@@ -9,8 +9,8 @@ import Testing
 struct OwnStartTests {
     /// `narrow`: a tram between houses, where it goes slowly, and the phone is some 14 m off and leaps by 20 m now and then.
     enum Place: String, CaseIterable, Sendable { case tram, narrow, open, below }
-    /// What they do as it leaves: ride in it, stand on the platform, walk along it, run beside it and give up.
-    enum Does: String, Sendable { case rides, stands, walks, runs }
+    /// What they do as it leaves: ride in it, stand on the platform, walk along it, run beside it and give up, or drive off in a car beside it.
+    enum Does: String, Sendable { case rides, stands, walks, runs, drives }
     struct Case: Sendable {
         var place: Place, does = Does.rides, late = 0.0, hasJourney = true, seed: Int
         /// Another train leaves from the next track at the same time; and they sit in that one, and not in their journey's.
@@ -50,6 +50,8 @@ struct OwnStartTests {
             cruise: isTram ? 12 : 26,
             waits: 20
         ), others = other.hops(&d, off: 5, beside: 4, mode: mode)
+        // A car that sets off beside it at the same moment, as cars do, and waits at the next light.
+        let car = RealRide(line, stops: [at, 3200], from: leaves - 20, cruise: 12, accel: 2, brake: 2.4, waits: 20, halts: [(at: at + 240, for: 12)])
         var way = OwnWay(mode: mode)
         way.take(hops)
 
@@ -70,6 +72,7 @@ struct OwnStartTests {
             switch c.does {
             case .rides where !c.isIn: return (on(other.at(t) + seat, 9 + right), other.speed(t), line.course(other.at(t) + seat))
             case .rides: return (on(real.at(t) + seat, right), real.speed(t), line.course(real.at(t) + seat))
+            case .drives: return (on(car.at(t), 7), car.speed(t), line.course(car.at(t)))
             case .stands: return (on(here, side), 0, course)
             case .walks: return (on(here + 1.4 * min(u, 40), side), u < 40 ? 1.4 : 0, course)
             case .runs: return (on(here + run * min(u, 7), side), u < 7 ? run : 0, course)
@@ -215,6 +218,13 @@ struct OwnStartTests {
             #expect(all.allSatisfy { $0.wrong < 40 && $0.backs == 0 })
             if does != .runs { #expect(all.filter { $0.wrong > 0 }.count <= (place == .below || place == .narrow ? max(2, all.count / 20) : 0)) }
         }
+    }
+
+    /// Whoever drives off beside their tram in a car is not in it for longer than some seconds: no tram sets off like that.
+    @Test func aCarBesideTheTram() {
+        let c = Case(place: .tram, does: .drives, seed: 0), all = Self.many(c, Self.seeds)
+        Self.say(c, all)
+        #expect(Double(all.filter { $0.wrong > 6 }.count) <= 0.1 * Double(all.count))
     }
 
     /// A recorded ride gone through again (`RIDE_LOG=<file>`), with the dot as the map has it: when each vehicle was known, how far the dot was from it then, and each time it went back.

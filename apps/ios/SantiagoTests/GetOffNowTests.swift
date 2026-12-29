@@ -106,6 +106,26 @@ final class GetOffNowTests: XCTestCase {
         XCTAssertEqual(m.says?.action, .arrived, "no fix for minutes")
     }
 
+    /// It creeps the last stretch behind another one: the trip ends where it stands, not on the way there, and both notices have come.
+    func testOneThatCreepsInEndsWhereItStands() {
+        var m = trip(), r = TripReminders()
+        let first = look(&r, m)
+        m.now = t0 + 1140
+        var said = ride(&m, &r, from: 3500, to: 3920, 9)
+        var at = 3920.0
+        while at < 3990 {
+            at += 3.5
+            m.fix(at, 0, m.now + 1, speed: 3.5, course: 90)
+            said += look(&r, m)
+            XCTAssertNotEqual(m.says?.action, .arrived, "\(Int(4000 - at)) m before")
+        }
+        XCTAssertTrue(first.contains { $0.hasPrefix("next") })
+        XCTAssertNotNil(r.offs.rides.values.first?.came, "before it stands: \(said)")
+        for _ in 0 ..< 4 { m.fix(3992, 0, m.now + 1, speed: 0); said += look(&r, m) }
+        XCTAssertEqual(m.says?.action, .arrived)
+        XCTAssertLessThan(said.filter { $0 == "now at once" }.count, 2)
+    }
+
     /// They are off it before anybody has said so: it is said all the same.
     func testWhoIsOffUnheardIsTold() {
         var m = trip(), r = TripReminders()

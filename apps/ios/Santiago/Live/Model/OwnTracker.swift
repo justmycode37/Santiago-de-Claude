@@ -212,8 +212,10 @@ nonisolated struct OwnTracker: Sendable {
             let isOver = r.isOver(t, by: stays) || isExit && t - r.waits!.since > Self.getsOffS
             ride = r
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
+            // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
+            if let ride, let w = ride.waits, w.seq == exit, detect.isWalking(since: w.since) { leave(t, .onFoot) }
             // (nobody has left with them: it goes without them, and they may still get into it, or into the next one)
-            if ride != nil, trial?.holds(fix) == false { leave(t, .platform); gotOut = nil }
+            if let ride, trial?.holds(fix) == false || trial != nil && OwnStart.isTooHard(start.pull, ride.way.mode) { let last = gotOut; leave(t, .platform); gotOut = last }
         } else if let go, begin(go, t, stands, shown, dot) { return }
         guard t - lookedAt >= (ride == nil || trial != nil || isYoung ? Self.looksS : Self.checksS) else { return }
         lookedAt = t
@@ -301,7 +303,7 @@ nonisolated struct OwnTracker: Sendable {
             isPlanned: $0.key == plan?.id,
             isSure: $0.key == plan?.id && plan?.isSure == true
         ) }
-        guard let (c, run) = OwnStart.which(go, all, from: plan?.from),
+        guard let (c, run) = OwnStart.which(go, all, from: plan?.from), !OwnStart.isTooHard(start.pull, c.way.mode),
               // (it goes past where they got out of it)
               !(gotOut.map { $0.id == c.id && t - $0.t < Self.staysOutS } ?? false) else { return false }
         let at = shown(c.id).flatMap { c.way.metres(of: .init(seq: $0.seq, share: $0.share)) }
