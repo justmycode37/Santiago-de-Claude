@@ -19,18 +19,8 @@ venv/
 .env
 .env.*
 
-# Local config with API keys (see apps/web/config.example.js)
-config.js
-
-# Raw open-data downloads of the data builders (ATLAS, the address register)
+# Engine raw/built data and local caches
 data/raw/
-
-# Download cache of the data builders
-tools/cache/
-
-# Answers of a sharded search-eval recording, merged into answers.json.gz by the next run (tools/search-eval/)
-tools/search-eval/answers.*.json.gz
-tools/ar-test-engine.log
 .cache/
 
 # Locally signed Android builds

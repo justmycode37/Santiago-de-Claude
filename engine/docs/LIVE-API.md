@@ -132,7 +132,7 @@ live_info {
 
 Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. For a
 trip that is unknown, what the app knows of it last stands; the engine on a device answers "not found" instead, so that the server is asked. All by one state of the live
-data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
+data (see `Refresh` in `engine/proto/kante/v1/engine.proto`).
 
 ## `GetTrip` (`id`, `date`, `t`)
 
@@ -445,68 +445,6 @@ Included: departures from the asked boarding points, counting the platform in us
 `approach_bearing` is the direction the vehicle drives in when it arrives (from the stop before);
 `depart_bearing` when it leaves (to the next stop). Either is absent where there is no such stop.
 
-## `Identify` — which trip is the vehicle a camera sees?
+## Retired RPCs (`Reach`, `GetFormation`, `StreamVehicles`, `Due`, `Identify`, `Match`)
 
-For a camera (or a person) that sees a bus, tram or train and could read some of its display. The answer is
-chosen among the vehicles that can actually be there at that moment — those due at the boarding points
-around (as `Due`) and those under way nearby (as `Vehicles`) — so a reading only has to tell them
-apart, not find the trip in the whole country.
-
-| Field | |
-|---|---|
-| `pos` | where the camera is |
-| `t` | when it saw the vehicle, default now |
-| `line` | the line number as read (`10`, `S1`, `S 1`, `IC 8`, `EV`); optional |
-| `headsign` | the destination text as read (any part of it, may contain misread letters); optional |
-| `bearing` | the direction the vehicle drives in, degrees from north; optional |
-| `radius` | how far away the vehicle can be, metres (20–400, default 120): boarding points within it, and vehicles between stops whose estimated position is within it |
-| `quay` | only vehicles due at this boarding point (engine quay id or ATLAS SLOID); then no vehicle between stops is considered; optional |
-
-```text
-Identify { pos { lat_e7: 469488600 lon_e7: 74397900 }  line: "10"  headsign: "Ostermundigen Rüti"  bearing: 95 }
-→ t: 1795262074  result: IDENTIFY_RESULT_MATCH  confidence: 0.93
-  candidates { trip_id: "…"  service_date: "2026-11-21"  score: 0.93
-    line { name: "10" category: "T" mode: MODE_TRAM operator: "BERNMOBIL" }
-    headsign: "Ostermundigen, Rüti"  seq: 5  quay_id: "ch:1:sloid:76646:0:13"
-    downstream { seq: 5 station: "Bern, Bahnhof" quay_id: "…" arr: 1795262040 }
-    downstream { seq: 6 station: "Bern, Zytglogge" quay_id: "…" arr: 1795262160 }
-    evidence { line: LINE_EVIDENCE_EXACT text: 1.0 distance_m: 18 bearing_diff: 7 }
-    live_info { … } }
-```
-
-`result` is `MATCH` (the first candidate, clearly ahead of every other), `AMBIGUOUS` (several fit about as
-well — the candidates are listed, best first; read more of the display, or add the direction) or `NONE`.
-`confidence` is the winner's score: a ranking (0–1), not a probability.
-
-How a candidate is scored: the line read (`EXACT`, `CONFUSABLE` — O/0, I/1, S/5, B/8, Z/2, G/6 —, or
-`UNSEEN`), how well the destination text fits its destination or one of its next stops (accents and
-digit-for-letter readings folded), how close it is in place and time, and how well its direction of travel
-fits `bearing`. Ruled out: another line read, or driving the other way (more than 120° off). A destination
-that was read and does not fit is never a match. Each candidate carries `downstream` (its next stops with
-boarding points), so a page can bind the vehicle to the trip and check it serves where the traveller goes.
-
-Tested by a simulated camera at 186 real situations in 12 cities (a vehicle due at a boarding point, read at
-its arrival time a few metres away, timetable data, 21 Nov 2026):
-
-| What was read | correct match | ambiguous (right trip listed) | wrong match |
-|---|---|---|---|
-| line + destination | 98 % | 2 % | 0 |
-| line + destination with a misread letter | 99 % | 1 % | 0 |
-| line + destination + direction | 99 % | 1 % | 0 |
-| line + direction | 96 % | 4 % | 0 |
-| destination only | 85 % | 15 % | 0 |
-| line only | 60 % | 40 % (same line both ways) | 0 |
-
-The script, `archive/livemap/measure/identify_sim.py`, is kept as a record: it asked the old JSON API, which the
-engine no longer serves.
-
-## `StreamVehicles` (`bbox`) — vehicles as a server stream
-
-A server-streaming call: a `VehiclesResponse`, the same answer as `Vehicles` for now, sent at once, whenever the live
-data changes, and when 15 s have passed without one (which also keeps proxies from closing the connection; the
-answer is worked out then, so two can be a little more than 15 s apart). At most 200 streams are
-open at once; beyond that the call ends with RESOURCE_EXHAUSTED and a page should ask `Vehicles` instead. Streams end
-when the engine shuts down. Each message is complete, so nothing needs to be pieced together; a client opens the
-stream again when it ends. The app (`apps/web/src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
-while it keeps failing, asks `Vehicles` every 15 s from the moment it fails until the stream answers again, and
-treats 40 s without a message as a stream that has died.
+These RPCs remain declared in `engine/proto/kante/v1/engine.proto` for wire/Buf compatibility and return `UNIMPLEMENTED` at runtime.
