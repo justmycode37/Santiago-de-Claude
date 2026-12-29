@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
@@ -21,6 +22,7 @@ import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.max
 import kotlin.math.min
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -28,12 +30,17 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** The vehicle the traveller sits in, with the rules from Rust, on a made-up tram: as apps/web/tests/test_own.mts. */
 class OwnVehicleTest {
     @get:Rule val rules = SharedRules.use()
+
+    @Before fun on() = OwnSwitch.run { isOn = true }
+
+    @After fun off() = OwnSwitch.run { isOn = BuildConfig.OWN_VEHICLE }
 
     private val zero = LL(46.95, 7.44)
     private val day = "2026-12-29"
@@ -237,6 +244,14 @@ class OwnVehicleTest {
         assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
         val past = looks(OwnStatus(id = key, standsAt = 2), off = 0)
         assertTrue(past.wasOn && !past.isAhead && !past.isThere)
+        // (off the route, or after a missed ride, none is as planned)
+        val on = Snap(0, 0.5, 0.5, 0.0, 0.0)
+        for ((off, missed) in listOf(true to null, false to 0)) {
+            val t = Track(on, 1, 0, null, 0, off, onRoute = true, arrived = false, missed = missed)
+            assertFalse(
+                model.getOffLooks(t, null, OwnStatus(), 0, -1, setOf(0), false, 4_600_000L).single().isAhead,
+            )
+        }
         // (off it at a stop before theirs there is nothing to say)
         fun gone(at: LL) =
             model.getOffLooks(null, Fix(at, 8.0, 4_600_000L), OwnStatus(), 1, -1, setOf(0), false, 4_600_000L).single()
@@ -283,6 +298,59 @@ class OwnVehicleTest {
         assertFalse(isNews(trip, one(10)))
         assertTrue(isNews(trip, one(20)))
         assertSame(trip, corrected(trip, OwnTimes(key, true, emptyList())))
+    }
+
+    @Test
+    fun whatThePhoneSleptThroughIsSaidOnlyIfItStillHolds() {
+        fun look(arrives: Double, ahead: Boolean = true) =
+            GetOffLook("a", 0, arrives, ahead, false, false, false, null, 0.0)
+        fun booked() = GetOffNow().apply { sync(listOf(look(200.0)), 0.0) }
+        val at = booked().booked.getValue("a")
+        assertTrue(booked().come(listOf(look(200.0)), at - 1).isEmpty())
+        assertEquals(1, booked().come(listOf(look(200.0)), at + 1).size)
+        assertTrue(booked().come(listOf(look(200.0, ahead = false)), at + 1).isEmpty())
+        assertEquals("late, and still right", 1, booked().come(listOf(look(200.0)), at + 30).size)
+        assertTrue("over", booked().come(listOf(look(200.0)), at + 600).isEmpty())
+        val late = booked()
+        assertTrue("it is late itself", late.come(listOf(look(500.0)), at + 30).isEmpty())
+        val again = late.sync(listOf(look(500.0)), at + 30).single()
+        assertEquals("booked once more", 492.0, again.atS!!, 10.0)
+    }
+
+    @Test
+    fun aFreshFixFarOffGoesBeforeTheDotInTheVehicle() {
+        val o = own()
+        device = 960
+        o.at(east(0.0), 0.0, null)
+        assertFalse(o.isElsewhere(east(140.0)))
+        assertTrue(o.isElsewhere(east(170.0)))
+        device += 20
+        assertFalse("an old one says nothing", o.isElsewhere(east(170.0)))
+    }
+
+    @Test
+    fun switchedOffNothingIsAskedOrDrawn() {
+        OwnSwitch.isOn = false
+        var asked = 0
+        Rules.forTests = {
+            asked++
+            null
+        }
+        val o = own()
+        o.follow(plan)
+        go(o, 50) { o.know(listOf(vehicle("a", 1))) }
+        o.step(3, 1.0, device.toDouble())
+        o.look()
+        assertNull(o.show())
+        assertNull(o.times())
+        assertEquals(0, asked)
+        assertEquals(OwnStatus(), o.status)
+        assertNull(o.plan)
+        val layout = FleetLayout()
+        val map = OwnOnMap(o, layout) { null }.apply { start() }
+        assertNull(layout.own)
+        assertNull(o.onMap)
+        assertNull(map.dot)
     }
 
     @Test

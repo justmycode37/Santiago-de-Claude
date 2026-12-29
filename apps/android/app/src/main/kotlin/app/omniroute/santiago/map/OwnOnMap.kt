@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.tracking.LL
 import app.omniroute.santiago.tracking.OwnHop
 import app.omniroute.santiago.tracking.OwnShown
+import app.omniroute.santiago.tracking.OwnSwitch
 import app.omniroute.santiago.tracking.OwnVehicle
 import app.omniroute.santiago.tracking.coord
 import app.omniroute.santiago.tracking.encodeLL
@@ -37,9 +38,10 @@ internal class OwnOnMap(
 
     /** Where they are in the vehicle while the map draws that by their phone; else the dot is where the fixes are. */
     val dot: Coord?
-        get() = if (layout.hasOwn) now?.dot?.coord() else null
+        get() = if (layout.hasOwn) now?.dot?.takeIf { !vehicle.isElsewhere(it) }?.coord() else null
 
     fun start() {
+        if (!OwnSwitch.isOn) return
         layout.own = ::placed
         vehicle.onMap = this
     }

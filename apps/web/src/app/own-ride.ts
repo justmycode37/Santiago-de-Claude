@@ -1,7 +1,7 @@
 // The followed journey and the vehicle the traveller sits in (own-vehicle.ts): which ride it is to be, the times it makes, when they are off it, and the word
 // "Get off now". All of it is worked out in this page, and only while the page runs: a locked phone lets it sleep.
 import { journey, tracking } from './state.ts';
-import { OWN, ownKey } from './own-vehicle.ts';
+import { OWN, ownKey, ownOn } from './own-vehicle.ts';
 import { corrected, isNews, lngLat, planOf, tripKey } from '../own.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { lengthOf, makeOf } from '../live.ts';
@@ -18,12 +18,13 @@ import { showToast } from '../toast.ts';
 import { distM } from '../geo.ts';
 import { flagKey } from '../store.ts';
 import { SETTINGS } from '../settings.ts';
+import { answered, workedOut } from '../said.ts';
 
-/** The trips as the engine has them, of those that go by the place of the vehicle: what is planned and corrected always begins with these. */
-const asAnswered = new WeakMap<Trip, Trip>();
-const answered = (trip: Trip | null | undefined) => (trip ? (asAnswered.get(trip) ?? trip) : null);
 const isRideStep = (st: JourneyStep): st is JourneyRideStep => st.type === 'ride';
 const following = () => document.body.classList.contains('following');
+/** The step they have got off from (-1: none). */
+const offAt = () =>
+  tracking.gotOff ? journey.steps.findIndex((st) => isRideStep(st) && st.s === tracking.gotOff) : -1;
 
 // MARK: Which ride
 
@@ -33,11 +34,9 @@ function rideNow(): { s: JourneyRide; n: number } | null {
   const t = tracking.track,
     from = t && !t.off ? t.i : 0,
     key = ownKey(),
-    rides = journey.steps.flatMap((st, i) => (isRideStep(st) ? [{ st, i }] : [])),
-    st = (
-      rides.find(({ st }) => tracking.gotOff !== st.s && st.s.legs.some((l) => tripKey(l) === key)) ??
-      rides.find(({ st, i }) => i >= from && tracking.gotOff !== st.s)
-    )?.st;
+    off = offAt(),
+    rides = journey.steps.flatMap((st, i) => (isRideStep(st) && i > off ? [{ st, i }] : [])),
+    st = (rides.find(({ st }) => st.s.legs.some((l) => tripKey(l) === key)) ?? rides.find(({ i }) => i >= from))?.st;
   if (!st) return null;
   const now = engineNow(),
     { legs, live } = st.s,
@@ -55,19 +54,23 @@ function plan() {
 
 // MARK: Its times
 
-/** The followed ride goes by the place of its vehicle: at each answer, and as that place makes other times. Whether anything is other than before. */
+/** The followed ride goes by the place of its vehicle: at each answer, and as that place makes other times. Where it makes none any more the engine's own hold again. Whether anything is other than before. */
 export function correctTimes(rides: JourneyRide[]): boolean {
+  if (!ownOn) return false;
   const got = OWN.times();
   let is = false;
   for (const s of rides)
     s.legs.forEach((leg, n) => {
-      const has = s.live[n].trip,
+      const k = s.live[n],
+        has = k.trip,
         trip = answered(has);
-      if (!has || !trip || tripKey(leg) !== got?.id || !isNews(has, got.times)) return;
-      const next = corrected(trip, got.times, got.isSeen);
-      asAnswered.set(next, trip);
+      if (!has || !trip) return;
+      const is1 = tripKey(leg) === got?.id && isNews(trip, got.times);
+      if (is1 ? !isNews(has, got.times) : has === trip) return;
+      const next = is1 ? workedOut(corrected(trip, got.times, got.isSeen), trip) : trip,
+        { fails } = k;
       // (when the engine was last heard of stays as it is)
-      is = KanteJourney.take(s, n, { trips: [next], realtime: false }, nowMs()) || is;
+      if (KanteJourney.take(s, n, { trips: [next], realtime: false }, nowMs())) [is, k.fails] = [true, fails];
     });
   return is;
 }
@@ -85,7 +88,8 @@ function letGo() {
   if (!off || !st || !isRideStep(st)) return;
   // (they are in it again)
   if (ownKey() === off.id) return void (tracking.gotOff === st.s && (tracking.gotOff = null));
-  if (tracking.gotOff === st.s) return;
+  // (or have got off a later one since)
+  if (offAt() >= k) return;
   tracking.gotOff = st.s;
   st.got ??= {
     at: nowMs() + (off.t - engineNow()) * 1000,
@@ -98,10 +102,13 @@ function letGo() {
 type Order = { book: { key: string; at: number | null } } | { cancel: { key: string } };
 const POOR_ACC = 50,
   FRESH_MS = 15000;
-let notices: unknown = null,
+/** So late (s) it still comes as it was booked; later than that the page slept, and what is known now decides, up to so long after the arrival. */
+const LATE_S = 3,
+  STALE_S = 90;
+let notices: Record<string, unknown> | null = null,
   about: JourneyRide[] | null = null;
-const booked = new Map<string, ReturnType<typeof setTimeout>>();
-const drop = (key: string) => (clearTimeout(booked.get(key)), booked.delete(key));
+/** When each is to be said (s, the engine's clock): looked at each second, so that none comes that does not hold any more. */
+const booked = new Map<string, number>();
 
 /** They have got off at the stop of that ride, and not at one before it: the vehicle's place says so, or theirs; without a fix, that it should be there by now. */
 function hasGotOffThere(st: JourneyRideStep) {
@@ -119,20 +126,21 @@ function looks() {
     i = t && !t.off ? t.i : -1,
     now = engineNow(),
     stands = OWN.status?.stands,
+    off = offAt(),
     speed = fixAge() < 5000 ? takenFix()?.speed : null,
     isFresh = fixAge() < FRESH_MS && (takenFix()?.acc ?? Infinity) <= POOR_ACC;
   stoodSince = speed != null && speed < 0.5 ? (stoodSince ?? now) : null;
   return journey.steps.flatMap((st, k) => {
     if (!isRideStep(st) || st.t1 == null) return [];
     const leg = st.s.legs.at(-1)!,
-      isPast = !!t?.arrived || k < i || tracking.gotOff === st.s,
+      isPast = !!t?.arrived || k < i || k <= off,
       isOn = i === k && isFresh && !t!.missed && !t!.guess && !waitingToBoard(st, t!.kmIn, nowMs());
     return [
       {
         key: `${tripKey(leg)}|${leg.to?.seq}`,
         ride: st.s,
         arrives: now + (st.t1 - nowMs()) / 1000,
-        isAhead: following() && !isPast && !(i === k && t!.missed) && !rideTrouble(st.s),
+        isAhead: following() && !isPast && !t?.off && !t?.missed && !rideTrouble(st.s),
         wasOn: following() && isPast && wasOnRide(st) && hasGotOffThere(st),
         isThere: !isPast && !!stands && ownKey() === tripKey(leg) && stands.seq === leg.to?.seq,
         isFar: isOn && !isClose(st, t!.kmIn),
@@ -148,49 +156,82 @@ function looks() {
     ];
   });
 }
+type Look = ReturnType<typeof looks>[number];
+/** Those whose time has come. */
+function come(all: Look[], now: number) {
+  for (const [key, at] of booked) {
+    if (at > now) continue;
+    booked.delete(key);
+    const l = all.find((l) => l.key === key);
+    if (!l?.isAhead) continue;
+    const holds = !l.isFar && l.arrives - now < 10 && now - l.arrives <= STALE_S;
+    if (now - at <= LATE_S || holds) say(l.ride);
+    else delete notices?.[key]; // (as if it had never been booked)
+  }
+}
 /** Once for each ride: as its vehicle comes into their stop. */
 function notice() {
   const rules = rulesNow();
   if (!rules) return;
   const rides = journey.steps.filter(isRideStep).map((st) => st.s);
   if (!journey.conn || (about && !rides.some((s) => about!.includes(s)))) {
-    [...booked.keys()].forEach(drop);
-    [notices, about, tracking.getOff] = [null, null, null];
+    booked.clear();
+    if (tracking.getOff) unsay(tracking.getOff);
+    [notices, about] = [null, null];
   }
   if (!journey.conn) return;
   const all = looks(),
     now = engineNow();
   about = rides;
-  const { state, orders } = rules<{ state: unknown; orders: Order[] }>('get-off', {
+  // (off it, off the route, or left behind)
+  for (const l of all) if (!l.isAhead) unsay(l.ride);
+  come(all, now);
+  const { state, orders } = rules<{ state: Record<string, unknown>; orders: Order[] }>('get-off', {
     sync: { state: notices ?? undefined, looks: all.map(({ ride: _, ...l }) => l), isAnew: false, now },
   });
   notices = state;
   for (const o of orders) {
     const key = 'book' in o ? o.book.key : o.cancel.key,
       ride = all.find((l) => l.key === key)?.ride;
-    drop(key);
-    if (!('book' in o) || !ride) continue;
-    if (o.book.at == null) say(ride);
-    else
-      booked.set(
-        key,
-        setTimeout(() => (booked.delete(key), say(ride)), Math.max(0, o.book.at - now) * 1000),
-      );
+    booked.delete(key);
+    if ('book' in o && ride && o.book.at == null) say(ride);
+    else {
+      // (what was said was too early)
+      if (ride) unsay(ride);
+      if ('book' in o && ride) booked.set(key, o.book.at!);
+    }
   }
 }
+const TAG = 'get-off';
+let shown: Notification | null = null;
 /** The header says it, aloud too, and the phone buzzes (sheet-content.ts). Another tab or app in front of this page: the browser's own notice, where that has been allowed. */
 function say(ride: JourneyRide) {
-  if (tracking.gotOff === ride) return;
+  if (offAt() >= journey.steps.findIndex((st) => isRideStep(st) && st.s === ride)) return;
   tracking.getOff = ride;
+  tracking.getOffNo++;
   ownTimesCame(false);
   if (!document.hidden || !SETTINGS.prefs().alightBuzz || globalThis.Notification?.permission !== 'granted') return;
   const title = `${translated('Get off now')}: ${stopName(ride.to)}`,
-    how: NotificationOptions = { tag: 'get-off', icon: 'icons/icon-192.png' };
+    how: NotificationOptions & { renotify: boolean } = { tag: TAG, renotify: true, icon: 'icons/icon-192.png' },
+    here = () => void (shown = new Notification(title, how));
   // (on Android only the service worker may show one)
-  void navigator.serviceWorker?.getRegistration().then(
-    (r) => (r ? r.showNotification(title, how) : void new Notification(title, how)),
-    () => {},
-  );
+  const worker = navigator.serviceWorker?.getRegistration();
+  if (!worker) return here();
+  worker.then((r) => (r ? r.showNotification(title, how) : here())).catch(() => {});
+}
+/** It does not hold any more: off the header, and the notice goes. */
+function unsay(ride: JourneyRide) {
+  if (tracking.getOff !== ride) return;
+  tracking.getOff = null;
+  ownTimesCame(false);
+  shown?.close();
+  shown = null;
+  if (globalThis.Notification?.permission !== 'granted') return;
+  void navigator.serviceWorker
+    ?.getRegistration()
+    .then((r) => r?.getNotifications({ tag: TAG }))
+    .then((all) => all?.forEach((n) => n.close()))
+    .catch(() => {});
 }
 let translated = (text: string) => text;
 const learnWords = () =>
@@ -219,6 +260,9 @@ const LOOKS_MS = 1000,
 let timesAt = 0;
 function tick() {
   try {
+    if (!journey.conn) OWN.follow(null);
+    // (another journey than the one they got off in)
+    if (offAt() < 0) tracking.gotOff = null;
     if (!journey.conn && !ownKey()) return void (about && notice());
     tellOnce();
     OWN.look();
@@ -231,5 +275,6 @@ function tick() {
   }
 }
 export function start() {
+  if (!ownOn) return;
   setInterval(tick, LOOKS_MS);
 }

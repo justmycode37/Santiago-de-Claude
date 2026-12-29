@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.Rules
@@ -15,10 +16,23 @@ import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Vehicle
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * One switch over all of it: which vehicle it is, the times its place makes, the dot in it, "Get off now" and the
+ * closer fixes. Off, but for a build with `-PsantiagoOwnVehicle=true` (docs/own-vehicle.md).
+ */
+internal object OwnSwitch {
+    @Volatile var isOn = BuildConfig.OWN_VEHICLE
+
+    /** On, and the rules are there to be asked. */
+    val works: Boolean
+        get() = isOn && Rules.isThere
+}
 
 /** Where the traveller got off, and from what. [t]: seconds on the engine's clock. */
 internal data class GotOff(val id: String, val seq: Int, val t: Double, val at: LL?)
@@ -242,7 +256,7 @@ internal class OwnVehicle(
     private var offset = offsetMs()
 
     private fun ask(what: String, more: JSONObject = JSONObject()): Any? =
-        if (!Rules.isThere) null
+        if (!OwnSwitch.works) null
         else
             runCatching {
                 more.put("engine", engineS()).put("device", deviceS())
@@ -266,6 +280,7 @@ internal class OwnVehicle(
 
     /** A fix as the phone gave it, on the phone's clock. */
     fun fix(f: Fix) {
+        if (!OwnSwitch.isOn) return
         if (offsetMs() != offset) {
             offset = offsetMs()
             reset()
@@ -285,6 +300,7 @@ internal class OwnVehicle(
 
     /** The vehicles of an answer: only those near are told of, and only their own once it is clear which that is. */
     fun know(all: List<Vehicle>) {
+        if (!OwnSwitch.isOn) return
         val at = here ?: return
         val looks = status.isLooking
         val near = JSONArray()
@@ -305,7 +321,7 @@ internal class OwnVehicle(
 
     /** Told again only where it is another one, or has other times. */
     fun follow(next: OwnPlan?) {
-        if (next == plan || !Rules.isThere) return
+        if (next == plan || !OwnSwitch.works) return
         plan = next
         take(ask("plan", JSONObject().put("plan", next?.let(::planJson) ?: JSONObject.NULL)))
     }
@@ -318,6 +334,12 @@ internal class OwnVehicle(
     }
 
     fun look() = take(ask("status"))
+
+    /** A fresh fix has them clearly elsewhere than [p]: where they are goes before where the vehicle has them. */
+    fun isElsewhere(p: LL): Boolean {
+        val f = here?.takeIf { deviceS() - it.t / 1000.0 < FRESH_S } ?: return false
+        return Geo.distKm(f.ll, p) * 1000 > max(ELSEWHERE_M, 3 * f.acc)
+    }
 
     /** Null: they are in none. */
     fun show(): OwnShown? {
@@ -352,6 +374,8 @@ internal class OwnVehicle(
 
         /** So far from the last fix a vehicle is told of (km): near is who drives past, too. */
         private const val NEAR_KM = 6.0
+        private const val FRESH_S = 15.0
+        private const val ELSEWHERE_M = 150.0
     }
 }
 

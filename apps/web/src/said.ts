@@ -2,7 +2,17 @@
 // nobody else works out what is cancelled, left out, tight or missed. Nothing is said of a journey put together here, or of another vehicle than planned, until the engine is asked.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { Journey, JourneyRide } from './engine-journey.ts';
-import type { HeldJourneySchema, HeldLegSchema, JourneySaid, SaidChange, SaidRide } from './kante-api.ts';
+import type { HeldJourneySchema, HeldLegSchema, JourneySaid, SaidChange, SaidRide, Trip } from './kante-api.ts';
+
+/** The trips whose times this page has worked out by itself, each with the engine's own (app/own-ride.ts). */
+const ANSWERED = new WeakMap<Trip, Trip>();
+export const workedOut = (trip: Trip, of: Trip) => (ANSWERED.set(trip, of), trip);
+/** A trip as the engine answered it. */
+export const answered = <T extends Trip | null | undefined>(trip: T): T | Trip =>
+  trip ? (ANSWERED.get(trip) ?? trip) : trip;
+/** Some of its times are this page's own. */
+export const hasWorkedOut = (j: Journey | null | undefined): boolean =>
+  !!j && ridesOf(j).some((r) => r.live.some((k) => !!k.trip && ANSWERED.has(k.trip)));
 
 const OF = new WeakMap<object, { of: Journey; rides: JourneyRide[]; n: number }>();
 const ridesOf = (j: Journey) => j.parts.filter((p): p is JourneyRide => p.type === 'ride');
@@ -46,7 +56,7 @@ export function held(j: Journey): MessageInitShape<typeof HeldJourneySchema> {
     if (kind.case !== 'ride') return [];
     const { from, to, stayOnBoard, onboard } = kind.value,
       { leg, known } = now[k++],
-      calls = known.trip?.calls,
+      calls = answered(known.trip)?.calls,
       [a, b] = [leg.from!, leg.to!].map((c) => calls?.find(({ seq }) => seq === c.seq) ?? c);
     const value = {
       ...{ tripId: leg.tripId, serviceDate: leg.serviceDate, fromSeq: leg.from!.seq, toSeq: leg.to!.seq },

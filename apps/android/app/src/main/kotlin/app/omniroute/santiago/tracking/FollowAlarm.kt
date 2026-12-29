@@ -30,15 +30,15 @@ class FollowAlarm : BroadcastReceiver() {
         val old = book(context)
         // A replaced or claimed booking wakes nothing.
         if (old.pending.values.none { it.token == token } || token.isEmpty()) return
-        val getOffNow = old.pending.values.firstOrNull { it.token == token && it.alert.id >= TimetableAlerts.NOW_ID }
-        if (getOffNow == null && Follow.wakeForAlarm(old.session)) return
+        val isNow = old.pending.values.any { it.token == token && it.alert.id >= TimetableAlerts.NOW_ID }
+        // (booked by a build that had it switched on)
+        if (isNow && !OwnSwitch.isOn) return
+        if (Follow.wakeForAlarm(old.session, evenUnseen = isNow)) return
         val alert = old.due(token, now) ?: return
         if (!Follow.mayDeliverAlarm(context, old.session)) return
         val next = old.consume(alert.id, show = true) ?: return
         // The receiver and Follow both run on the main thread. Claim before posting, even on a cold start.
         save(context, next)
-        // (booked for this moment by the live rules: nothing is left to decide. On screen the app says it itself.)
-        if (getOffNow != null && Follow.sayGetOff(old.session, alert.id - TimetableAlerts.NOW_ID)) return
         FollowNotifications.alert(context, alert.title, alert.body, getOffForMs = alert.untilMs - now)
     }
 
@@ -173,11 +173,13 @@ class FollowAlarm : BroadcastReceiver() {
             return true
         }
 
-        /** "Get off now" that came too early is booked once more. */
+        /** "Get off now" came too early: its notification goes, and it may come once more. */
         fun again(app: Context, key: String, leg: Int) {
             val old = book(app).takeIf { it.session == key } ?: return
             val next = old.again(TimetableAlerts.NOW_ID + leg)
-            if (next !== old) save(app, next)
+            if (next === old) return
+            if (next.showing != old.showing) FollowNotifications.cancelGetOff(app)
+            save(app, next)
         }
 
         private fun operation(app: Context, booking: StopBooking, flags: Int): PendingIntent? =

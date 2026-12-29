@@ -78,6 +78,8 @@ data class FollowState(
      * for "Update route" (Follow.acceptRideOffer) or "No" (Follow.dismissRideOffer). null: none.
      */
     val rideOffer: RideOffer? = null,
+    /** [journey] with the engine's times alone: what is asked about, kept or shared. */
+    val engineJourney: Journey = journey,
 )
 
 /**

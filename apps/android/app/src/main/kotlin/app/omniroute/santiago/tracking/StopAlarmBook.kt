@@ -75,7 +75,8 @@ internal data class StopAlarmBook(
     }
 
     /** What was too early may come once more. */
-    fun again(id: Int): StopAlarmBook = if (id in consumed) copy(consumed = consumed - id) else this
+    fun again(id: Int): StopAlarmBook =
+        if (id in consumed) copy(consumed = consumed - id, showing = showing?.takeIf { it != id }) else this
 
     /**
      * After a reboot, an update or an exact-alarm grant: the bookings still worth an alarm. Expired and claimed ones

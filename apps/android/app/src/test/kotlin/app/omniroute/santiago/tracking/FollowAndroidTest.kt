@@ -7,9 +7,13 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.location.Location
+import android.os.SystemClock
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.Rules
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
@@ -102,6 +106,45 @@ class FollowAndroidTest {
         assertFalse(broadcast().action == prior)
         Follow.stop(app)
         assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    /** Location as a phone on the ride gives it, without the service. */
+    private fun rideAlong(times: Int = 5) =
+        repeat(times) {
+            Follow.onLocation(
+                Location("gps").apply {
+                    latitude = TestTrips.stopA.lat
+                    longitude = TestTrips.stopA.lon
+                    accuracy = 5f
+                    speed = 12f
+                    time = now
+                    elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                },
+            )
+        }
+
+    @Test
+    fun switchedOffTheVehicleTheySitInIsNeverAskedForNorBooked() {
+        assertFalse("a build has it off by itself", BuildConfig.OWN_VEHICLE)
+        val asked = mutableListOf<String>()
+        Rules.forTests = {
+            asked += it
+            null
+        }
+        try {
+            Follow.setAppVisible(true)
+            Follow.start(app, journey(-120), "Alpha", "Gamma")
+            rideAlong()
+            Follow.setAppVisible(false)
+            assertTrue(asked.none { it.startsWith("{\"own\"") || it.startsWith("{\"get-off\"") })
+            assertEquals(OwnStatus(), Follow.own.status)
+            assertNull(Follow.own.plan)
+            assertFalse(Follow.state.value!!.getOffNow)
+            assertEquals(1, alarms.scheduledAlarms.size)
+            assertEquals(Follow.timetableAlerts().single().atMs, alarms.scheduledAlarms.single().triggerAtMs)
+        } finally {
+            Rules.forTests = null
+        }
     }
 
     @Test
