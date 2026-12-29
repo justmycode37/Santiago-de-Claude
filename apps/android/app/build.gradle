@@ -1,86 +1,79 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.kotlin.plugin.serialization'
 }
 
-// Keep the same package, signing configuration and version clock as the
-// previous locally distributed Android builds, so they update in place.
 def minutes = (System.currentTimeMillis() / 60000L).longValue() - 29453760L
 def buildNumber = providers.gradleProperty('santiagoCode').getOrElse(minutes.toString()).toInteger()
 def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
-def singleAbi = providers.gradleProperty('santiagoAbi').orNull
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
-def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
-// The server, the same for all three apps.
-def server = new groovy.json.JsonSlurper()
-    .parseText(providers.fileContents(layout.projectDirectory.file('../../../shared/server.json')).asText.get()).engine
-// Another engine, for developers: only a debug build asks it (apps/android/README.md).
+def generatedAssetsDir = layout.buildDirectory.dir('generatedAssets')
+
+def serverFile = rootProject.file('../../shared/server.json')
+def server = new JsonSlurper().parseText(serverFile.getText('UTF-8')).engine
 def otherEngine = providers.gradleProperty('santiagoEngine').orNull?.replaceAll('/+$', '')
 if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
-    throw new GradleException('-PsantiagoEngine is an address such as https://host:port')
+    throw new GradleException('-PsantiagoEngine must be an HTTPS origin such as https://host:port')
 }
-// What a build asks.
-def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
-// tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
-def engineLibraries = file('../engine')
-def supportedAbis = ['arm64-v8a', 'x86_64']
-def allAbis = supportedAbis + ['armeabi-v7a', 'x86']
-if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
-def debugAbis = singleAbi == null ? allAbis : [singleAbi]
-def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
-def engineAbis = supportedAbis.findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
+
+def generateSantiagoAssets = tasks.register('generateSantiagoAssets') {
+    def i18nFiles = ['de', 'fr', 'it'].collect { rootProject.file("../../shared/i18n/${it}.json") }
+    def lineColorSource = rootProject.file('../../apps/web/src/line-color-data.ts')
+    inputs.files(i18nFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(lineColorSource).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generatedAssetsDir)
+    doLast {
+        def outDir = generatedAssetsDir.get().asFile
+        def i18nOut = new File(outDir, 'i18n')
+        i18nOut.mkdirs()
+        i18nFiles.each { src ->
+            new File(i18nOut, src.name).setText(src.getText('UTF-8'), 'UTF-8')
+        }
+        def tsText = lineColorSource.getText('UTF-8')
+        def start = tsText.indexOf('= {')
+        def end = tsText.lastIndexOf('};')
+        if (start < 0 || end <= start) {
+            throw new GradleException("Could not locate LINE_COLOR_DATA object in ${lineColorSource}")
+        }
+        def rawJson = tsText.substring(start + 2, end + 1).replaceAll(/,\s*\}/, '\n}')
+        def parsed = new JsonSlurper().parseText(rawJson)
+        new File(outDir, 'line-colors.json').setText(JsonOutput.toJson(parsed), 'UTF-8')
+    }
+}
 
 android {
     namespace = 'app.omniroute.santiago'
     compileSdk = 37
-    // The map's custom layer host and the way into the engine's library (src/main/cpp).
-    ndkVersion = '28.2.13676358'
     defaultConfig {
         applicationId = 'app.omniroute.santiago'
         minSdk = 26
         targetSdk = 34
         versionCode = buildNumber
-        versionName = "0.3.${buildNumber}-${revision}"
-        asks(it, server)
-        buildConfigField 'String', 'SHARE_SERVER', '"' + server + '"'
-        manifestPlaceholders = [shareHost: new URI(server).host, sharePort: new URI(server).port.toString()]
-        testApplicationId = 'app.omniroute.santiago.androidtest'
-        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
-        externalNativeBuild {
-            // (KANTE_ABIS is only there so that CMake looks again when a library was added)
-            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
-        }
+        versionName = "0.4.${buildNumber}-${revision}"
+        buildConfigField 'String', 'ENGINE', "\"${server}\""
     }
     buildFeatures {
         compose = true
         buildConfig = true
-        // MapLibre's AAR carries the custom layer headers as a prefab package.
-        prefab = true
-    }
-    externalNativeBuild {
-        cmake {
-            path = file('src/main/cpp/CMakeLists.txt')
-            version = '3.22.1'
-        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDir generatedAssets.get().asFile
+    sourceSets.main.assets.srcDir(generatedAssetsDir.get().asFile)
     packaging {
-        // Keep native libraries compressed for direct APK distribution.
         jniLibs.useLegacyPackaging = true
         resources.excludes += ['META-INF/AL2.0', 'META-INF/LGPL2.1']
     }
     buildTypes {
         debug {
-            ndk { abiFilters += debugAbis }
-            if (otherEngine) asks(it, otherEngine)
+            if (otherEngine) buildConfigField 'String', 'ENGINE', "\"${otherEngine}\""
         }
         release {
-            ndk { abiFilters += releaseAbis }
-            externalNativeBuild.cmake.arguments '-DKANTE_REQUIRED=ON'
             if (localSigning) signingConfig = signingConfigs.debug
             minifyEnabled = true
             shrinkResources = true
@@ -90,46 +83,17 @@ android {
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
-        inputs.file(rootProject.file('../../shared/server.json')).withPropertyName('server').withPathSensitivity(PathSensitivity.RELATIVE)
-        // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
-        inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
-        // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
-        inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(['rules', 'sight', 'fares', 'text', 'ways', 'share'].collect { rootProject.file("../../engine/rust/crates/$it/src") }).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.RELATIVE)
-        // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
-        systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
+        inputs.file(serverFile).withPropertyName('server').withPathSensitivity(PathSensitivity.RELATIVE)
+        systemProperty(
+            'robolectric.dependency.repo.url',
+            providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2'),
+        )
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
-        if (providers.gradleProperty('santiagoScreens').isPresent()) {
-            systemProperty 'santiago.uiDir', file('build/reports/screens').absolutePath
-        }
     }
 }
 
-// Check only the variant being built, so a missing release library never blocks debug or project sync.
-[Debug: debugAbis, Release: releaseAbis].each { variant, abis ->
-    def missing = abis - engineAbis
-    if (!missing) return
-    tasks.matching { it.name == "pre${variant}Build" }.configureEach {
-        doFirst {
-            def message = "Missing Kante engine for ${missing.join(', ')}. apps/android/tools/build-engine.sh builds only ${supportedAbis.join(' and ')}."
-            if (variant == 'Release') throw new GradleException(message)
-            logger.warn("WARNING: $message Debug builds for these ABIs lack on-device planning, prices and camera recognition.")
-        }
-    }
-}
-
-tasks.register('checkSantiagoAssets') {
-    doLast {
-        def assets = generatedAssets.get()
-        if (!assets.file('public-files.json').asFile.isFile() || !assets.file('public/platforms-native.bin').asFile.isFile()) {
-            throw new GradleException('Run npm ci at the repository root, then npm ci and npm run assets in apps/android/ before packaging.')
-        }
-    }
-}
-
-tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
-    dependsOn 'checkSantiagoAssets'
+tasks.named('preBuild').configure {
+    dependsOn(generateSantiagoAssets)
 }
 
 dependencies {
@@ -143,29 +107,15 @@ dependencies {
     implementation 'androidx.compose.material:material-icons-extended:1.7.8'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0'
-    implementation 'androidx.core:core-splashscreen:1.0.1'
-    implementation 'androidx.emoji2:emoji2:1.4.0'
-    implementation 'androidx.webkit:webkit:1.18.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    // The default renderer aborts on its render thread when the device lacks Vulkan.
-    // Use the GLES variant for the same hardware coverage as station and terrain views.
     implementation 'org.maplibre.gl:android-sdk-opengl:13.8.0'
-    implementation 'androidx.exifinterface:exifinterface:1.4.2'
-    implementation 'androidx.camera:camera-core:1.7.0'
-    implementation 'androidx.camera:camera-camera2:1.7.0'
-    implementation 'androidx.camera:camera-lifecycle:1.7.0'
-    implementation 'androidx.camera:camera-view:1.7.0'
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
+
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
     testImplementation platform('androidx.compose:compose-bom:2026.09.00')
     testImplementation 'androidx.compose.ui:ui-test-junit4'
     testImplementation 'androidx.test.ext:junit:1.3.0'
     testImplementation 'org.robolectric:robolectric:4.18.1'
-    androidTestImplementation platform('androidx.compose:compose-bom:2026.09.00')
-    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
-    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
-    androidTestImplementation 'androidx.test:runner:1.7.0'
 }

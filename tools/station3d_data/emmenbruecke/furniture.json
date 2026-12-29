@@ -1,6 +1,0 @@
-[
-{"kind":"clock","xy":[17.7,-38.36],"mounting":"BA-Dach_BE PU Rampendach","level":null,"source":"SBB haltestelle-uhr","source_id":"38856544"},
-{"kind":"clock","xy":[13.55,-10.35],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38856540"},
-{"kind":"clock","xy":[38.3,-52.21],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"303836416"},
-{"kind":"ticket_machine","xy":[23.31,-49.36],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02021 253"}
-]

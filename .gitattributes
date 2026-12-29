@@ -1,24 +1,9 @@
-# Every text has LF, in the repository and on every computer, also in what `git archive` packs: the apps split their data at "\n", and Swift reads
-# "\r\n" as one letter, so rail-tunnels.txt was one endless line that filled the memory of the Mac that ran the tests
+# Every text file uses LF so scripts and parsers behave consistently across platforms.
 * text=auto eol=lf
-*.onnx binary
 apps/android*/gradlew text eol=lf
 apps/android*/gradlew.bat text eol=crlf
-# Generated place tiles (tools/build-map-places.mts): no line-ending conversion, no text diffs
-data/map-places/** -text -diff linguist-generated=true
-# Generated bridge heights (tools/build_bridges.py): the same
-data/bridges/** -text -diff linguist-generated=true
 # Code generated from the engine's API schema (engine/proto, `npm run proto`): kept fresh by CI, not reviewed by hand
 apps/web/src/gen/** linguist-generated=true
 engine/tools/pb/** linguist-generated=true
-# The vehicles' lists, checked by their hash (apps/web/tests/test_models.mts): the same line ends everywhere
-data/vehicles3d/*.json -text
-# The engine's stored answers of the example trips (npm run examples)
-shared/example-trips/**/*.bin binary linguist-generated=true
 apps/ios/Santiago/Kante/Generated/** linguist-generated=true
 apps/web/src/line-color-data.ts linguist-generated=true
-**/vendor/** linguist-generated=true
-# Written by programs: not formatted either (tools/format.mts)
-apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true
-apps/ios/SantiagoTests/Station3DFixture.swift linguist-generated=true
-apps/ios/SantiagoTests/Station3DParityData.swift linguist-generated=true

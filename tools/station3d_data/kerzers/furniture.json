@@ -1,9 +1,0 @@
-[
-{"kind":"clock","xy":[80.96,-19.48],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"38857815"},
-{"kind":"clock","xy":[-7.75,-50.85],"mounting":"FS-Mast 30","level":null,"source":"SBB haltestelle-uhr","source_id":"38860121"},
-{"kind":"clock","xy":[-25.56,-62.39],"mounting":"BA-Ausruestungsstaender Andere","level":null,"source":"SBB haltestelle-uhr","source_id":"38860203"},
-{"kind":"clock","xy":[64.12,-93.4],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859904"},
-{"kind":"clock","xy":[26.81,-115.92],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38860125"},
-{"kind":"clock","xy":[64.43,-14.25],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"38857811"},
-{"kind":"ticket_machine","xy":[65.38,-94.67],"mounting":"Libero","level":null,"source":"SBB billetautomat","source_id":"None"}
-]

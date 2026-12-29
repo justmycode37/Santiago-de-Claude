@@ -1,27 +1,31 @@
-# Santiago (native iOS)
+# Santiago (iOS)
 
-The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by MapLibre, and the team's Kante engine over gRPC-Web.
+Native SwiftUI iOS 26 client for Santiago de Claude using Apple `MapKit` and the hosted Kante engine over gRPC-Web (`SwiftProtobuf` is the sole external dependency).
 
-Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
-`project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
-synced, so new files in `Santiago/` need no project change. Run `scripts/build-engine.sh` before building a release.
-Debug builds warn when [the engine](docs/engine.md) is missing.
+Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme. The project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`cd apps/ios && xcodegen`).
 
-| Folder | What it is |
-|---|---|
-| `Santiago/App` | Entry point, shared state, the frame with the pages, tabs and side menu ([layout](docs/layout.md)) |
-| `Santiago/Kante`, `KanteEngine` | The engine: its client (`Generated/` is made from `engine/proto`, see below), and [the engine in the app itself](docs/engine.md) |
-| `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
-| `Santiago/Now`, `Explore`, `Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
-| `Santiago/Outside`, `SantiagoShared`, `SantiagoWidgets`, `SantiagoShare` | What stands outside the app: links, Siri, widgets, controls, the share sheet |
-| `SantiagoTests` | Unit tests |
-| `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings, language, privacy](docs/settings.md), [add-ons, events, fares](docs/addons.md), [the tour](docs/tour.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md), [widgets, Siri, sharing, links](docs/outside.md) |
+## Structure
 
-Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh` runs
-the unit tests of its logic on the Mac (it needs Rust too). With the
-simulator installed: `xcodebuild -scheme Santiago test`.
+| Path | Role |
+| --- | --- |
+| `Santiago/Kante/` | gRPC-Web framing (`GrpcWeb.swift`), `KanteClient.swift`, `OwnServer.swift`, and generated `engine.pb.swift` |
+| `Santiago/Model/` | Pure Foundation state & logic (`TransitModels.swift`, `Format.swift`, `ShareLink.swift`, `Storage.swift`, `I18n.swift`, `AppStore.swift`) |
+| `Santiago/Views/` | SwiftUI + `MapKit` screens (`ContentView`, `MapScreen`, `SearchSheet`, `PlannerView`, `JourneyDetailView`, `BoardView`, `SavedSettingsView`, `DesignSystem`) |
+| `Santiago/App/` | `@main` entry point and `CoreLocation` coordinator (`SantiagoApp.swift`) |
+| `SantiagoTests/` | Logic and behavioral unit tests (all tagged `// LOGIC_TEST`) |
+| `scripts/` | `check-strings.mjs`, `test-logic.sh`, `mac-tests.sh` |
 
-Regenerate the engine's Swift code after a change to `engine/proto/kante/v1/engine.proto`:
+## Testing
+
+- String key check (any OS): `node apps/ios/scripts/check-strings.mjs`
+- Pure Swift logic tests without a simulator (macOS / Linux): `apps/ios/scripts/test-logic.sh`
+- Full macOS + iOS Simulator suite: `apps/ios/scripts/mac-tests.sh`
+
+## Scope & Gaps
+
+Compared to the web client, this lean native iOS client focuses on core Swiss public-transport planning, native `MapKit` route/stop/vehicle display, departure boards, live refresh, saved places/journeys, and cross-platform share links. Widgets, Share Extension, Live Activities, offline embedded engine, 3D station models, and AR camera are intentionally omitted.
+
+Regenerate `Santiago/Kante/Generated/engine.pb.swift` after editing `engine/proto/kante/v1/engine.proto`:
 
 ```bash
 cd engine/proto && ../../node_modules/.bin/buf generate --template ../../apps/ios/buf.gen.swift.yaml

@@ -1,94 +1,75 @@
-// Local dev server: builds apps/web/dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).
+// Simple local static HTTP server + file watcher for apps/web development.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { pipeline } from 'node:stream';
-import { fileURLToPath } from 'node:url';
-import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';
-const TYPES: Record<string, string> = {
+import { buildWeb, DEFAULT_OUT_DIR, WEB_DIR } from './build.mts';
+
+const PORT = Number(process.argv[2] || process.env.PORT || 8000);
+const HOST = process.argv[3] || process.env.HOST || '127.0.0.1';
+
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
-  '.map': 'application/json',
-  '.json': 'application/json',
-  '.geojson': 'application/geo+json',
-  '.md': 'text/markdown; charset=utf-8',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
-  '.mp4': 'video/mp4',
-  '.wasm': 'application/wasm',
-  '.webmanifest': 'application/manifest+json',
-  '.onnx': 'application/octet-stream',
+  '.png': 'image/png',
+  '.map': 'application/json; charset=utf-8',
 };
-const time = () => new Date().toTimeString().slice(0, 8);
-async function attempt(what: string, run: () => Promise<void> | void): Promise<void> {
-  const started = Date.now();
+
+let rebuilding = false;
+let queued = false;
+
+async function rebuild(): Promise<void> {
+  if (rebuilding) {
+    queued = true;
+    return;
+  }
+  rebuilding = true;
   try {
-    await run();
-    console.log(`${time()}  ${what} (${Date.now() - started} ms)`);
-  } catch (e) {
-    console.error(`${time()}  ${what} failed: ${e instanceof Error ? e.message : e}`);
+    const res = await buildWeb({ release: false });
+    console.log(`[dev] rebuilt ${res.files.length} files in ${res.tookMs} ms`);
+  } catch (err) {
+    console.error('[dev] build error:', err instanceof Error ? err.message : err);
+  } finally {
+    rebuilding = false;
+    if (queued) {
+      queued = false;
+      void rebuild();
+    }
   }
 }
-export const serve =
-  (dir: string) =>
-  (req: http.IncomingMessage, res: http.ServerResponse): void => {
-    let file: string, stat: fs.Stats | undefined;
-    try {
-      file = path.join(dir, path.normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)));
-      if (file !== dir && !file.startsWith(dir + path.sep)) return void res.writeHead(403).end();
-      stat = fs.statSync(file, { throwIfNoEntry: false });
-      if (stat?.isDirectory()) stat = fs.statSync((file = path.join(file, 'index.html')), { throwIfNoEntry: false });
-    } catch {
-      return void res.writeHead(400).end();
-    }
-    if (!stat?.isFile()) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
-    res.writeHead(200, {
-      'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': stat.size,
-      'Cache-Control': 'no-cache',
-    });
-    if (req.method === 'HEAD') res.end();
-    else pipeline(fs.createReadStream(file), res, () => {});
-  };
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const port = Number(process.argv[2] ?? process.env.PORT ?? 8000),
-    host = process.argv[3] ?? process.env.HOST ?? '127.0.0.1';
-  await attempt('built dist/', () => build({ clean: true }));
-  let scripts = false,
-    files = false,
-    timer: NodeJS.Timeout | undefined;
-  const changed = (isFiles: boolean) => {
-    files ||= isFiles;
-    scripts ||= !isFiles;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      const what = [files && 'files', (scripts || files) && 'scripts'].filter(Boolean).join(' and '),
-        copy = files;
-      scripts = files = false;
-      void attempt(`rebuilt ${what}`, async () => {
-        if (copy) copyStatic(false);
-        await buildScripts();
-      });
-    }, 60);
-  };
-  fs.watch(SRC, { recursive: true }, () => changed(false));
-  for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])
-    fs.watch(dir, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
-  fs.watch(path.join(ROOT, 'data/map'), (_e, n) => n === 'station-buildings.json' && changed(false));
-  fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));
-  for (const dir of [...Object.values(STATIC_DIRS), 'demo'])
-    fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));
-  const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
-  http
-    .createServer(serve(DIST))
-    .listen(port, host, () =>
-      console.log(
-        `Serving apps/web/dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC).replaceAll('\\', '/')}/)`,
-      ),
-    );
+
+await rebuild();
+
+const watchDirs = [path.join(WEB_DIR, 'src'), path.join(WEB_DIR, 'styles')];
+let debounce: ReturnType<typeof setTimeout> | null = null;
+for (const dir of watchDirs) {
+  fs.watch(dir, { recursive: true }, () => {
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(() => void rebuild(), 120);
+  });
 }
+
+const server = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0];
+  const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const full = path.resolve(DEFAULT_OUT_DIR, rel);
+  if (!full.startsWith(DEFAULT_OUT_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  const ext = path.extname(full).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] ?? 'application/octet-stream',
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(full).pipe(res);
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[dev] serving http://${HOST}:${PORT} (watching apps/web/src and apps/web/styles)`);
+});

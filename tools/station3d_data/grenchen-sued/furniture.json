@@ -1,8 +1,0 @@
-[
-{"kind":"clock","xy":[45.6,10.6],"mounting":"BA-Ausruestungsstaender Candelabre <6m","level":null,"source":"SBB haltestelle-uhr","source_id":"38855369"},
-{"kind":"clock","xy":[-94.42,-31.21],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38854236"},
-{"kind":"clock","xy":[-97.42,-17.76],"mounting":"BA-Dach_BE Perrondach 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38849630"},
-{"kind":"clock","xy":[44.96,23.52],"mounting":"BA-Ausruestungsstaender Candelabre <6m","level":null,"source":"SBB haltestelle-uhr","source_id":"38855372"},
-{"kind":"ticket_machine","xy":[-106.15,-10.39],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"00202 255"},
-{"kind":"ticket_machine","xy":[-105.29,-13.34],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"00202 254"}
-]

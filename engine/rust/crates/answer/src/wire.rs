@@ -2,7 +2,7 @@
 
 use crate::pb;
 use kante_core::geo::LatLon;
-use kante_core::{HillsPref, Mode, StairsPref};
+use kante_core::{Mode, StairsPref};
 
 const MODES: [(pb::Mode, &str, Mode); 11] = [
     (pb::Mode::Rail, "rail", Mode::Rail),
@@ -22,11 +22,6 @@ pub const STAIRS: [(pb::Stairs, &str, StairsPref); 3] = [
     (pb::Stairs::Avoid, "avoid", StairsPref::Avoid),
     (pb::Stairs::Never, "never", StairsPref::Never),
 ];
-pub const HILLS: [(pb::Hills, &str, HillsPref); 3] = [
-    (pb::Hills::Ignore, "ignore", HillsPref::Ignore),
-    (pb::Hills::Normal, "normal", HillsPref::Normal),
-    (pb::Hills::Avoid, "avoid", HillsPref::Avoid),
-];
 
 #[derive(Clone, Debug)]
 pub struct PlanOptions {
@@ -34,8 +29,6 @@ pub struct PlanOptions {
     pub stairs: StairsPref,
     pub escalators: bool,
     pub wheelchair: bool,
-    pub hills: HillsPref,
-    pub flatter_changes: bool,
     pub transfer_margin_s: i32,
     pub max_walk_min: f32,
     pub modes: u16,
@@ -48,8 +41,6 @@ impl Default for PlanOptions {
             stairs: StairsPref::Ok,
             escalators: true,
             wheelchair: false,
-            hills: HillsPref::Normal,
-            flatter_changes: true,
             transfer_margin_s: 0,
             max_walk_min: 20.0,
             modes: u16::MAX,
@@ -168,34 +159,6 @@ pub fn stop_call(
     }
 }
 
-pub fn reach_via(s: &str) -> i32 {
-    (match s {
-        "station" => pb::ReachVia::Station,
-        "point" => pb::ReachVia::Point,
-        "door" => pb::ReachVia::Door,
-        "line" => pb::ReachVia::Line,
-        _ => pb::ReachVia::Unspecified,
-    }) as i32
-}
-
-impl From<kante_search::PoiInfo> for pb::PoiInfo {
-    fn from(i: kante_search::PoiInfo) -> Self {
-        pb::PoiInfo {
-            cuisine: i.cuisine,
-            diet: i.diet,
-            opening_hours: i.opening_hours,
-            website: i.website,
-            phone: i.phone,
-            image: i.image,
-            wikidata: i.wikidata,
-            brand_wikidata: i.brand_wikidata,
-            stars: i.stars,
-            wheelchair: i.wheelchair,
-            logo: i.logo,
-        }
-    }
-}
-
 impl From<pb::PlanOptions> for PlanOptions {
     fn from(o: pb::PlanOptions) -> Self {
         let d = PlanOptions::default();
@@ -205,8 +168,6 @@ impl From<pb::PlanOptions> for PlanOptions {
             stairs: STAIRS.iter().find(|x| x.0 == o.stairs()).map_or(d.stairs, |x| x.2),
             escalators: o.escalators.unwrap_or(d.escalators),
             wheelchair: o.wheelchair.unwrap_or(d.wheelchair),
-            hills: HILLS.iter().find(|x| x.0 == o.hills()).map_or(d.hills, |x| x.2),
-            flatter_changes: o.flatter_changes.unwrap_or(d.flatter_changes),
             transfer_margin_s: o.transfer_margin_s.unwrap_or(d.transfer_margin_s),
             max_walk_min: o.max_walk_min.unwrap_or(d.max_walk_min),
             modes: if mask == 0 { u16::MAX } else { mask },

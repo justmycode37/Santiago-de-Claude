@@ -1,21 +1,16 @@
 name: iOS
 
-# The native app's tests (apps/ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
 on:
   push:
-    branches: [native-ios-dev]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", "engine/rust/crates/ways/**", ".github/workflows/ios.yml"]
+    branches: [main]
+    paths: ["apps/ios/**", "shared/i18n/**", "shared/server.json", "engine/rust/crates/server/src/line-colors.json", ".github/workflows/ios.yml"]
   pull_request:
-    branches: [native-ios-dev, main]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", "engine/rust/crates/ways/**", ".github/workflows/ios.yml"]
-  workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
+    paths: ["apps/ios/**", "shared/i18n/**", "shared/server.json", "engine/rust/crates/server/src/line-colors.json", ".github/workflows/ios.yml"]
+  workflow_dispatch:
     inputs:
       only:
-        description: "all, logic, app, pictures, vehicles or shaders"
+        description: "all, logic, or app"
         default: all
-      scenes:
-        description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
-        default: ""
 
 permissions:
   contents: read
@@ -26,202 +21,45 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  # One test of Swift Testing at a time: side by side they saw each other's language, and those that wait for a time ran out of it
-  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 1
 
 jobs:
   logic:
     name: Logic tests
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2 # (the camera's tests ask the shared rules, engine/rust/crates/rules)
-        with:
-          workspaces: engine/rust
-      - name: The logic, without a simulator
-        run: |
-          set +e
-          apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
-          { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          apps/ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+      - name: Check i18n string keys
+        run: node apps/ios/scripts/check-strings.mjs
+      - name: Run pure Swift logic tests
+        run: apps/ios/scripts/test-logic.sh
+      - name: Run gRPC-Web decode safety tests under AddressSanitizer
+        run: apps/ios/scripts/test-logic.sh --asan --filter GrpcWebTests
 
   app:
-    name: App tests in the simulator (${{ matrix.part }})
+    name: App unit tests (iOS Simulator)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' }}
     runs-on: macos-26
-    timeout-minutes: 120
-    # (each takes about three quarters of an hour there)
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: app, tests: "-only-testing:SantiagoTests" }
-          - part: screens 1
-            tests: >-
-              -only-testing:SantiagoUITests/AuditTests -only-testing:SantiagoUITests/CardSwipeTests -only-testing:SantiagoUITests/HapticTouchTests -only-testing:SantiagoUITests/LiveActivityLookTests -only-testing:SantiagoUITests/NowSwipeTests
-          # (all the others, so that a new one is in it by itself; without those that fail on these Macs only, #806: `mac-tests.sh main` runs them)
-          - part: screens 2
-            tests: >-
-              -only-testing:SantiagoUITests
-              -skip-testing:SantiagoUITests/AuditTests -skip-testing:SantiagoUITests/CardSwipeTests -skip-testing:SantiagoUITests/HapticTouchTests -skip-testing:SantiagoUITests/LiveActivityLookTests -skip-testing:SantiagoUITests/NowSwipeTests
-              -skip-testing:SantiagoUITests/TourUITests -skip-testing:SantiagoUITests/SheetPullTests/testPulledUpItStaysWhereTheyRead
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
         with:
           path: dd/SourcePackages
           key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: engine/rust
-      - name: The engine's library
-        run: apps/ios/scripts/build-engine.sh aarch64-apple-ios-sim # (without it the camera names nothing, and its tests fail)
-      - name: Build
+      - name: Build and test SantiagoTests
         run: |
           set -o pipefail
-          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS Simulator' \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build-for-testing > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
-      - name: Simulator
-        run: |
-          id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
-          echo "SIM=$id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-          # (as `emptied` in apps/ios/scripts/dev.sh: without a location the Now page has one row that asks for it, and no cards for NowSwipeTests)
-          xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
-          xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
-          xcrun simctl location "$id" set 46.9490,7.4390
-      - name: Test
-        # (a test run on these Macs may hang before its first test: it is begun again then, and says every few minutes how far it is)
-        run: |
-          set +e
-          began='^Test Case .* started|^◇ Test |^Test case .* (passed|failed)'; done='^Test Case .* (passed|failed)|^[✔✘] Test [^r]|^Test case .* (passed|failed)'
-          for try in 1 2 3; do
-            rm -rf tests.xcresult; start=$SECONDS; said=0
-            perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-              ${{ matrix.tests }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
-            pid=$!; hung=
-            while kill -0 $pid 2>/dev/null; do
-              sleep 10; s=$((SECONDS - start))
-              if [ $((s / 180)) -gt $said ]; then said=$((s / 180)); echo "$s s: $(grep -caE "$done" "test-$try.txt") tests done; $(grep -aE "$began" "test-$try.txt" | tail -1 | cut -c1-160)"; fi
-              if [ $s -gt 480 ] && ! grep -qaE "$began" "test-$try.txt"; then hung=1; kill $pid; sleep 10; kill -9 $pid 2>/dev/null; fi
-            done
-            wait $pid
-            [ -n "$hung" ] || break
-            echo "No test had begun after 8 minutes: once more"; tail -5 "test-$try.txt"
-            xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null
-            xcrun simctl uninstall "$SIM" app.omniroute.santiago; xcrun simctl install "$SIM" dd/Build/Products/Debug-iphonesimulator/Santiago.app
-            xcrun simctl privacy "$SIM" grant location app.omniroute.santiago; xcrun simctl location "$SIM" set 46.9490,7.4390
-          done
-          [ -f tests.xcresult/Info.plist ] || grep -aE '^Test Case .* failed|^✘ Test |: error: ' "test-$try.txt" | sort -u | cut -c1-400
-          xcrun xcresulttool get test-results summary --path tests.xcresult 2> /dev/null | python3 -c '
-          import json, sys
-          try: d = json.load(sys.stdin)
-          except ValueError: sys.exit("It was stopped before its end; what had failed until then is above, the rest in the log.")
-          for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:400])
-          print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
-          sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
-          { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $ok
-      - uses: actions/upload-artifact@v4
-        if: ${{ !success() }}
-        with: { name: "app-logs-${{ matrix.part }}", path: "*.txt", retention-days: 5 }
-
-  pictures:
-    name: Pictures
-    if: ${{ inputs.only == 'pictures' }}
-    runs-on: macos-26
-    timeout-minutes: 60
-    env:
-      SCENES: ${{ inputs.scenes }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Build
-        run: SANTIAGO_DERIVED="$PWD/dd" apps/ios/scripts/dev.sh build
-      - name: Pictures
-        run: |
-          export SANTIAGO_DERIVED="$PWD/dd"; mkdir -p shots; IFS=';' read -ra list <<< "$SCENES"
-          for one in "${list[@]}"; do
-            read -ra a <<< "$one"; [ "${#a[@]}" -ge 2 ] || continue
-            apps/ios/scripts/dev.sh shot "${a[0]}" "shots/$(basename "${a[1]}")" "${a[@]:2}" || echo "no picture: $one"
-          done
-          ls -la shots
-      - uses: actions/upload-artifact@v4
-        with: { name: pictures, path: shots, retention-days: 3 }
-
-  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/Santiago/Resources/Vehicles`
-  vehicles:
-    name: Vehicles
-    if: ${{ inputs.only == 'vehicles' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
-          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/Santiago/Resources/Vehicles/*.svm
-          "$python" apps/ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
-          { echo '### Vehicles'; echo '```'; tail -40 vehicles.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit "$ok"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: vehicles, path: apps/ios/Santiago/Resources/Vehicles, retention-days: 5 }
-
-  # Compiles the 3D map's shaders into platform `.metallib` packs (apps/ios/scripts/shaders/README.md).
-  # Dispatched on native-ios-dev or a feature branch, it commits the updated pack to that branch and also uploads it as an artifact.
-  shaders:
-    name: Shaders
-    if: ${{ inputs.only == 'shaders' }}
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Metal toolchain
-        run: |
-          if ! xcrun -sdk iphoneos metal --version 2>/dev/null; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          xcrun -sdk iphoneos metal --version
-      - name: Build shader packs
-        run: |
-          set -o pipefail
-          apps/ios/scripts/shaders/build.sh | tee shaders.txt
-          apps/ios/scripts/shaders/check.sh | tee -a shaders.txt
-          { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with: { name: shaders, path: apps/ios/Santiago/Resources/Shaders, retention-days: 5 }
-      - name: Commit updated shader pack
-        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A apps/ios/Santiago/Resources/Shaders
-          if git diff --cached --quiet; then
-            echo "Shader pack already up to date."
-            exit 0
-          fi
-          git commit -m "iOS 3D shaders: update precompiled metallib pack"
-          git fetch --no-tags --depth=20 origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          sim=$(xcrun simctl create "Santiago CI" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+          trap 'xcrun simctl delete "$sim" >/dev/null 2>&1 || true' EXIT
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" -b
+          xcodebuild \
+            -project apps/ios/Santiago.xcodeproj \
+            -scheme Santiago \
+            -derivedDataPath dd \
+            -destination "id=$sim" \
+            -only-testing:SantiagoTests \
+            CODE_SIGNING_ALLOWED=NO \
+            test

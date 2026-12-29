@@ -6,10 +6,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,8 +27,6 @@ jobs:
       - run: npm ci
       - name: Lint the API schema
         run: npx buf lint engine/proto
-      # A field renumbered, retyped or removed breaks the clients already out (buf.yaml's `breaking`): checked against
-      # the schema this merges into (a pull request's base, or main before a push).
       - name: No breaking change to the API schema
         env:
           BASE: ${{ github.base_ref || github.event.before || 'main' }}
@@ -36,7 +34,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE"
           mkdir -p "$RUNNER_TEMP/base"
           base=
-          for p in kante/proto engine/proto; do # (the first: where it was before the new folder layout)
+          for p in kante/proto engine/proto; do
             git archive FETCH_HEAD "$p" 2>/dev/null | tar -x -C "$RUNNER_TEMP/base" 2>/dev/null || true
             if [ -f "$RUNNER_TEMP/base/$p/buf.yaml" ]; then base=$RUNNER_TEMP/base/$p; fi
           done
@@ -52,7 +50,6 @@ jobs:
           git add -N apps/web/src/gen engine/tools/pb
           git diff --exit-code --stat -- apps/web/src/gen engine/tools/pb || {
             echo "::error::apps/web/src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it"; exit 1; }
-      # the Python client's codec and offline cases, on Debian's protobuf (the host's) and the newest
       - name: The Python client (engine/tools/test_kante_client.py)
         run: |
           for v in 4.21.12 7.36.2; do
@@ -60,8 +57,6 @@ jobs:
           done
       - name: Joining two timetable years (engine/scripts/test_merge_gtfs.py)
         run: python3 -I engine/scripts/test_merge_gtfs.py
-      - name: Wikidata's pictures for the search index (engine/scripts/test_wikidata_pictures.py)
-        run: python3 -I engine/scripts/test_wikidata_pictures.py
       - name: The deploy's guards (deploy/test_deploy.sh, deploy/test_server.sh)
         run: bash deploy/test_deploy.sh && bash deploy/test_server.sh
 
@@ -79,11 +74,4 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
       - name: Clippy
-        run: cargo clippy --workspace --locked
-      # (what the camera saw is matched inside every app, and so are the small rules, also where the engine itself does not run)
-      - name: The AR matching and the small rules build for the browser, iPhone and Android
-        run: |
-          for t in wasm32-unknown-unknown aarch64-apple-ios aarch64-linux-android armv7-linux-androideabi; do
-            rustup target add "$t"
-            cargo check -p kante-sight -p kante-rules --locked --target "$t"
-          done
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings

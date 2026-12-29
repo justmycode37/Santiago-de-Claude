@@ -1,4 +1,4 @@
-//! Journey planning, walk leg geometry, and journey leeway (other ways & change stops).
+//! Journey planning and walk leg geometry.
 
 use crate::moment::{Instant, Moment};
 use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
@@ -9,7 +9,6 @@ use kante_core::{
 };
 use kante_link::ends::{self, End};
 use kante_raptor::{Journey, Leg, Onboard, Query};
-use kante_walk::StepKind;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
@@ -20,16 +19,8 @@ use restore::Wanted;
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
-/// See `Ground`: nobody gets to read this.
-const SHORT: &str = "not all of the data is loaded yet";
 const NO_STOP: &str = "no public transport stop within walking distance of the destination";
-const NEAR_WALK_S: i64 = 300;
-const CHANGE_WALK_S: i64 = 120;
-const COMFORT_S: i64 = 120;
-pub const LAST_SLACK_S: i64 = 240;
 pub const MAX_VIA_STAY_S: u32 = 12 * 3600;
-const PER_GROUP: usize = 3;
-const GROUPS: usize = 5;
 
 pub fn profile_from(o: &wire::PlanOptions) -> WalkProfile {
     WalkProfile {
@@ -38,9 +29,7 @@ pub fn profile_from(o: &wire::PlanOptions) -> WalkProfile {
         escalators: o.escalators && !o.wheelchair,
         lifts: true,
         wheelchair: o.wheelchair,
-        hills: o.hills,
         backwards: false,
-        at: None,
     }
 }
 
@@ -77,54 +66,6 @@ pub fn noun_word(noun: pb::QuayNoun) -> &'static str {
     }
 }
 
-fn step_kind(k: StepKind) -> pb::WalkStepKind {
-    use pb::WalkStepKind as W;
-    match k {
-        StepKind::Depart => W::Depart,
-        StepKind::Walk => W::Walk,
-        StepKind::Cross => W::Cross,
-        StepKind::StairsUp => W::StairsUp,
-        StepKind::StairsDown => W::StairsDown,
-        StepKind::EscalatorUp => W::EscalatorUp,
-        StepKind::EscalatorDown => W::EscalatorDown,
-        StepKind::Lift => W::Lift,
-        StepKind::RampUp => W::RampUp,
-        StepKind::RampDown => W::RampDown,
-        StepKind::Enter => W::Enter,
-        StepKind::Exit => W::Exit,
-        StepKind::Platform => W::Platform,
-        StepKind::Arrive => W::Arrive,
-    }
-}
-
-fn door_kind(s: &str) -> pb::DoorKind {
-    use pb::DoorKind as D;
-    match s {
-        "main" => D::Main,
-        "yes" => D::Yes,
-        "shop" => D::Shop,
-        "home" => D::Home,
-        "staircase" => D::Staircase,
-        "service" => D::Service,
-        "exit" => D::Exit,
-        "emergency" => D::Emergency,
-        "garage" => D::Garage,
-        "private" => D::Private,
-        "addr" => D::Address,
-        _ => D::Unspecified,
-    }
-}
-
-fn cover_kind(s: &str) -> pb::CoverKind {
-    match s {
-        "arcade" => pb::CoverKind::Arcade,
-        "passage" => pb::CoverKind::Passage,
-        "underpass" => pb::CoverKind::Underpass,
-        "indoors" => pb::CoverKind::Indoors,
-        _ => pb::CoverKind::Unspecified,
-    }
-}
-
 fn set_walk_time(w: &mut pb::Walk, dep: Option<i64>, dur: i64) {
     let dep = dep.unwrap_or_else(|| i64::from(w.dep));
     (w.dep, w.arr, w.duration_s) = (wire::ts(dep), wire::ts(dep + dur), wire::secs(dur.max(0)));
@@ -157,13 +98,11 @@ struct WalkMemoKey {
     kind: u8,
     from: StopIdx,
     to: StopIdx,
-    hills: u8,
     limit: Option<u32>,
 }
 
 #[derive(Default)]
 struct PlanMemo {
-    stations: crate::stations::Measurements,
     stops: parking_lot::Mutex<FxHashMap<StopIdx, Arc<OnceLock<WalkEnd>>>>,
     walks: parking_lot::Mutex<FxHashMap<WalkMemoKey, Arc<OnceLock<wire::WalkOut>>>>,
 }
@@ -196,7 +135,6 @@ impl PlanMemo {
             kind: kind_id,
             from: a.stop.unwrap_or(NONE),
             to: b.stop.unwrap_or(NONE),
-            hills: profile.hills as u8,
             limit: limit.map(f32::to_bits),
         };
         let cell = self.walks.lock().entry(key).or_insert_with(|| Arc::new(OnceLock::new())).clone();
@@ -246,53 +184,16 @@ fn alert(severity: pb::AlertSeverity, kind: pb::AlertKind, leg: Option<usize>, t
     pb::JourneyAlert { severity: severity as i32, kind: kind as i32, leg: leg.map(|l| l as u32), text }
 }
 
-fn arrive_quay_text(q: &pb::Quay) -> String {
-    let mut text = match (q.noun(), q.label.is_empty()) {
-        (_, true) | (pb::QuayNoun::Stop | pb::QuayNoun::Edge | pb::QuayNoun::Unspecified, _) => {
-            format!("Arrive at the stop {}", q.station_name)
-        }
-        (noun, false) => format!("Arrive at {} {}", noun_word(noun), q.label),
-    };
-    if let Some(sec) = q.sectors.as_ref().filter(|_| !q.label.is_empty()) {
-        text.push_str(&format!(", sector {sec}"));
-    }
-    if let Some(side) = &q.side {
-        text.push_str(&format!(" — {}", side.text));
-    }
-    if let Some(l) = q.level.filter(|l| *l != 0.0) {
-        let lvl = if l.fract() == 0.0 { format!("{}", l as i32) } else { format!("{l}") };
-        text.push_str(&format!(" (level {lvl})").replace('-', "−"));
-    }
-    text
-}
-
 impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
         let snap = self.snap(s);
         let end = match self.walk.as_ref() {
-            Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, snap, stop.modes & railish != 0),
+            Some(w) => End::stop(w, stop.pos, snap, stop.modes & railish != 0),
             None => End::exact(stop.pos, snap),
         };
         WalkEnd { name: self.stop_name(s).to_string(), pos: stop.pos, stop: Some(s), end }
-    }
-
-    fn walk_door(&self, door: u32) -> Option<pb::WalkDoor> {
-        let ix = self.doors.as_ref()?;
-        let (d, addr) = (&ix.doors.doors[door as usize], ix.doors.addr_of(door));
-        let wc = match ix.doors.door_wheelchair(door) {
-            DOOR_WC_YES => pb::Wheelchair::Yes,
-            DOOR_WC_NO => pb::Wheelchair::No,
-            DOOR_WC_LIMITED => pb::Wheelchair::Limited,
-            _ => pb::Wheelchair::Unspecified,
-        };
-        Some(pb::WalkDoor {
-            pos: Some(wire::ll_of(d.pos)),
-            kind: door_kind(ix.doors.door_kind(door).as_str()) as i32,
-            addr: (!addr.is_empty()).then(|| addr.into_owned()),
-            wheelchair: wc as i32,
-        })
     }
 
     fn walk_point(&self, e: &WalkEnd) -> pb::WalkPoint {
@@ -341,69 +242,16 @@ impl App {
             (leg.geometry, leg.levels) = (wire::path_ll(&[a.pos, a.pos]), vec![pb::Floor { level: None }; 2]);
             return wire::WalkOut { walk: leg, unsure_end, drawn_s };
         }
-        if self.ground.is_some() && a.pos.dist_m(&b.pos) < 5000.0 {
-            let mut way = BBox::around(a.pos, 50.0);
-            for p in [BBox::around(b.pos, 50.0).min, BBox::around(b.pos, 50.0).max] {
-                way.extend(&p);
-            }
-            self.ahead(way);
-        }
         match self.walk.as_ref().and_then(|w| ends::walk_within(w, &a.end, &b.end, profile, limit)) {
             Some(w) => {
-                let d = ends::draw(self.doors.as_ref(), &a.end, &b.end, &w);
-                let (p, shift, last_v) = (&w.path, d.head, d.geometry.len().saturating_sub(1) as u32);
+                let d = ends::draw(&a.end, &b.end, &w);
+                let p = &w.path;
                 leg.geometry = wire::path_ll(&d.geometry);
                 leg.levels = d.levels.iter().map(|l| pb::Floor { level: level_f(*l) }).collect();
                 (leg.approx_start, leg.approx_end, leg.network) =
                     (d.approx_start, d.approx_end, Some(pb::Range { from: d.head, to: d.path_end }));
-                leg.door = w.to.door.and_then(|o| self.walk_door(o));
-                leg.start_door = w.from.door.and_then(|o| self.walk_door(o));
-                leg.no_step_free_door = b.end.no_step_free_door;
                 (unsure_end, drawn_s) = (w.from.unsure || w.to.unsure, Some(w.secs.ceil() as i64));
-                leg.covered = p
-                    .covered
-                    .iter()
-                    .map(|&(v0, v1, c)| pb::Covered {
-                        kind: cover_kind(c.as_str()) as i32,
-                        from: v0 + shift,
-                        to: v1 + shift,
-                    })
-                    .collect();
-                let n_steps = p.steps.len();
-                leg.steps = p
-                    .steps
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| pb::WalkStep {
-                        kind: step_kind(s.kind) as i32,
-                        text: s.text.clone(),
-                        dist_m: s.dist_m.round() as u32,
-                        dur_s: walk_secs(s.cost.var_m, s.cost.fix_s, speed).round() as u32,
-                        name: (!s.name.is_empty()).then(|| s.name.clone()),
-                        level: level_f(s.level),
-                        to_level: level_f(s.to_level).filter(|_| s.to_level != s.level),
-                        from: if i == 0 { 0 } else { s.from + shift },
-                        to: if i + 1 == n_steps { last_v } else { s.to + shift },
-                    })
-                    .collect();
-                if let Some(last) = leg.steps.last_mut().filter(|s| s.kind() == pb::WalkStepKind::Arrive) {
-                    if let Some(q) = leg.to.as_ref().and_then(|t| t.quay.as_ref()) {
-                        last.text = arrive_quay_text(q);
-                    }
-                    if let Some(d) = leg.door.as_ref() {
-                        last.text = match (&d.addr, d.kind()) {
-                            (Some(a), _) => format!("Arrive at the entrance, {a}"),
-                            (None, pb::DoorKind::Main) => "Arrive at the main entrance".into(),
-                            _ => "Arrive at the entrance".into(),
-                        };
-                    }
-                }
-                (leg.distance_m, leg.climb_m, leg.descent_m, leg.closed_m) = (
-                    w.dist_m.round() as u32,
-                    p.climb_m.round() as u32,
-                    p.descent_m.round() as u32,
-                    p.closed_m.round() as u32,
-                );
+                leg.distance_m = w.dist_m.round() as u32;
                 (
                     leg.stairs_up,
                     leg.stairs_down,
@@ -545,7 +393,6 @@ impl App {
         to_st: Option<StationIdx>,
         profile: &WalkProfile,
         margin: Secs,
-        flatter: bool,
         longest_walk: Secs,
         live: Option<&dyn LiveView>,
         memo: Option<&PlanMemo>,
@@ -713,7 +560,6 @@ impl App {
             |r: &pb::RideLeg| r.from.as_ref()?.dep.map(i64::from),
             |r: &pb::RideLeg| r.to.as_ref()?.arr.map(i64::from),
         );
-        let mut unsure_changes = Vec::new();
         for i in 0..legs.len() {
             let next_dep = match legs.get(i + 1) {
                 Some(BuiltLeg::Ride(r)) => live_dep(r),
@@ -728,16 +574,13 @@ impl App {
             let rode = legs[..i].iter().any(|l| matches!(l, BuiltLeg::Ride(_)));
             if let (Some(nd), Some(&(_, a, b, _)), BuiltLeg::Walk(w)) = (next_dep, change, &mut legs[i]) {
                 let room = nd - prev_arr.unwrap_or(i64::from(w.walk.dep)) - margin as i64 - stay;
-                if let Some(other) = self.change_walk(w, a, b, room, margin as i64, profile, flatter, false, memo) {
+                if let Some(other) = self.fit_change_walk(w, a, b, room, profile, false, memo) {
                     *w = other;
                 }
             }
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
                     if let Some(warning) = unsure_alert(w, Some(i), profile) {
-                        if w.walk.kind() == pb::WalkKind::Transfer {
-                            unsure_changes.push((i, alerts.len()));
-                        }
                         alerts.push(warning);
                     }
                     if let Some(nd) = next_dep {
@@ -818,20 +661,7 @@ impl App {
             .collect::<Vec<pb::Leg>>();
         stays.extend(changes.iter().map(|c| (c.0, c.3)));
         let mut said = said::say(&legs, wire::ts(dep), wire::ts(arr), &stays);
-        assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts, memo);
-        // The station search uses the same step-free or wheelchair requirement
-        // as the warning. It accepts only complete routes without relaxations.
-        // Remove in reverse so pending warning indices stay valid.
-        for (i, warning) in unsure_changes.into_iter().rev() {
-            let verified = said
-                .rides
-                .iter()
-                .zip(&said.changes)
-                .any(|(r, c)| r.last_leg as usize + 1 == i && c.station_walk.is_some());
-            if verified {
-                alerts.remove(warning);
-            }
-        }
+        assess_transfers(&legs, &mut said, &mut alerts);
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -848,72 +678,47 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn change_walk(
+    fn fit_change_walk(
         &self,
         w: &wire::WalkOut,
         a: StopIdx,
         b: StopIdx,
         room: i64,
-        margin: i64,
         profile: &WalkProfile,
-        flatter: bool,
         own_time: bool,
         memo: Option<&PlanMemo>,
     ) -> Option<wire::WalkOut> {
         if w.walk.approximate || w.drawn_s.is_none() || self.walk.is_none() {
             return None;
         }
-        let walk = |hills: HillsPref, limit: Option<f32>| {
-            let prof = WalkProfile { hills, ..*profile };
-            let mut o = PlanMemo::walk_ends(
-                memo,
-                self,
-                pb::WalkKind::Transfer,
-                Err(a),
-                Err(b),
-                i64::from(w.walk.dep),
-                i64::from(w.walk.arr),
-                &prof,
-                limit,
-            );
-            o.walk.official_min_s = w.walk.official_min_s;
-            if let (true, Some(d)) = (own_time, o.drawn_s) {
-                set_walk_time(&mut o.walk, None, d);
-            }
-            o
-        };
-        let (routed, limit) =
-            (|o: &wire::WalkOut| !o.walk.approximate && o.drawn_s.is_some(), Some(room.max(0) as f32));
-        let fit = |hills: HillsPref| Some(walk(hills, limit)).filter(routed).map(|o| as_drawn(o, room));
-        let too_long = |o: &wire::WalkOut| {
-            i64::from(o.walk.duration_s) > room
-                || o.drawn_s.is_some_and(|d| d > room && (own_time || d > i64::from(o.walk.duration_s)))
-        };
-        let untight = (said::TIGHT_S - margin).max(0);
-        match profile.hills {
-            HillsPref::Avoid => {
-                let quick = walk(HillsPref::Normal, limit);
-                if !routed(&quick) {
-                    return too_long(w).then(|| fit(HillsPref::Avoid)).flatten();
-                }
-                match avoid_choice(&quick, w, room, untight) {
-                    AvoidChoice::Flatter(f) => Some(retimed(w.clone(), i64::from(quick.walk.duration_s), f)),
-                    AvoidChoice::AsItIs => None,
-                    AvoidChoice::Quicker => Some(as_drawn(quick, room)),
-                }
-            }
-            hills => {
-                let fitted = too_long(w).then(|| fit(hills)).flatten();
-                let base = fitted.as_ref().unwrap_or(w);
-                if hills == HillsPref::Normal && flatter && base.walk.climb_m >= 5 {
-                    let flat = walk(HillsPref::Avoid, None);
-                    if let Some(f) = flatter_way(base, &flat, room, untight.max(60), 5) {
-                        return Some(retimed(flat, i64::from(base.walk.duration_s), f));
-                    }
-                }
-                fitted
-            }
+        let too_long = i64::from(w.walk.duration_s) > room
+            || w.drawn_s.is_some_and(|d| d > room && (own_time || d > i64::from(w.walk.duration_s)));
+        if !too_long {
+            return None;
         }
+        let mut o = PlanMemo::walk_ends(
+            memo,
+            self,
+            pb::WalkKind::Transfer,
+            Err(a),
+            Err(b),
+            i64::from(w.walk.dep),
+            i64::from(w.walk.arr),
+            profile,
+            Some(room.max(0) as f32),
+        );
+        if o.walk.approximate || o.drawn_s.is_none() {
+            return None;
+        }
+        o.walk.official_min_s = w.walk.official_min_s;
+        let d = o.drawn_s.unwrap();
+        let dur = i64::from(o.walk.duration_s);
+        if (d <= room || o.walk.official_min_s.is_none_or(|min| i64::from(min) > room))
+            && (own_time || d < dur || (d > room && dur <= room))
+        {
+            set_walk_time(&mut o.walk, None, d);
+        }
+        Some(o)
     }
 
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
@@ -1011,7 +816,7 @@ impl App {
     /// Works out ahead of the question what a trip from or to the places in it begins with.
     pub fn prepare(&self, req: &pb::PlanRequest, time: Option<Moment>) {
         let (opt, at) = (wire::options(req.options.as_ref()), time.unwrap_or_else(Moment::now));
-        let (profile, reach) = (WalkProfile { at: Some(at.walk_time()), ..profile_from(&opt) }, longest_walk(&opt));
+        let (profile, reach) = (profile_from(&opt), longest_walk(&opt));
         let far = far_reach(req.arrive_by, &profile, reach, reach);
         let from = match &req.start {
             Some(pb::plan_request::Start::From(f)) => Some(f),
@@ -1066,38 +871,34 @@ impl App {
         from_st: Option<StationIdx>,
         to_st: Option<StationIdx>,
         profile: &WalkProfile,
-        opt: &wire::PlanOptions,
         max_walk: Secs,
         arrive_limit: Option<i64>,
         vias: &[ViaEnd],
     ) -> Vec<pb::Journey> {
         let memo = PlanMemo::default();
-        let shape = |j: &Journey| {
-            self.journey(
-                j,
-                lw.date,
-                from_end,
-                to_end,
-                from_st,
-                to_st,
-                profile,
-                lw.margin,
-                opt.flatter_changes,
-                max_walk,
-                lw.live,
-                Some(&memo),
-                vias,
-            )
-        };
         let mut out: Vec<pb::Journey> = picked
             .par_iter()
-            .map(|j| if vias.is_empty() { self.with_leeway(j, lw, shape) } else { shape(j) })
+            .map(|j| {
+                self.journey(
+                    j,
+                    lw.date,
+                    from_end,
+                    to_end,
+                    from_st,
+                    to_st,
+                    profile,
+                    lw.margin,
+                    max_walk,
+                    lw.live,
+                    Some(&memo),
+                    vias,
+                )
+            })
             .collect();
         if let Some(t) = arrive_limit {
             out.retain(|j| i64::from(j.arr) <= t);
         }
         keep_forward(&mut out);
-        App::fold_other_ways(&mut out);
         out
     }
 
@@ -1115,7 +916,7 @@ impl App {
             Some(Page::Later(t) | Page::Earlier(t)) => t,
             None => time.unwrap_or(now),
         };
-        let profile = WalkProfile { at: Some(asked.walk_time()), ..profile_from(opt) };
+        let profile = profile_from(opt);
         let (margin, max_walk, live_arc) = (opt.transfer_margin_s.clamp(0, 1800), longest_walk(opt), self.live_view());
         let (live, far) = (live_arc.as_deref(), far_reach(req.arrive_by, &profile, reach, max_walk));
         let via_ep = req
@@ -1177,9 +978,6 @@ impl App {
                 ViaEnd { to: mk(&to.end), from: mk(&on.end), station: ep.station, stay: i64::from(v.stay_s) }
             })
             .collect();
-        if self.short() {
-            return Err(SHORT.into());
-        }
         let places_near = |j: usize| {
             via_ep[j].station.is_none()
                 && via_ep[j + 1].station.is_none()
@@ -1203,9 +1001,6 @@ impl App {
                 || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
             )
         };
-        if self.short() {
-            return Err(SHORT.into());
-        }
         if egress.stops.is_empty() && far_egress.is_empty() && last_walk.is_none() {
             return Err(NO_STOP.into());
         }
@@ -1366,7 +1161,6 @@ impl App {
                 None,
                 to_ep.station,
                 &profile,
-                opt,
                 max_walk,
                 None,
                 &via_ends,
@@ -1544,7 +1338,6 @@ impl App {
             from_ep.station,
             to_ep.station,
             &profile,
-            opt,
             max_walk,
             arrive_limit,
             &via_ends,
@@ -1570,7 +1363,7 @@ impl App {
                 profile: &profile,
             };
             if let Some(j) = self.put_together(rides, &ends, &lw) {
-                let mut own = self.journey(
+                let own = self.journey(
                     &j,
                     qdate,
                     &from_end,
@@ -1579,13 +1372,11 @@ impl App {
                     to_ep.station,
                     &profile,
                     margin,
-                    opt.flatter_changes,
                     max_walk,
                     live,
                     None,
                     &via_ends,
                 );
-                self.add_leeway(&j, &mut own, &lw);
                 let of = crate::choose::rides_of(&own);
                 journeys.retain(|j| crate::choose::rides_of(j) != of);
                 journeys.push(own);
@@ -1608,10 +1399,7 @@ impl App {
 
     pub fn walk_direct(&self, req: &pb::WalkRequest, time: Option<Moment>) -> Result<pb::Walk, String> {
         let opt = wire::options(req.options.as_ref());
-        let (profile, now) = (
-            WalkProfile { at: time.map(Moment::walk_time), ..profile_from(&opt) },
-            time.unwrap_or_else(Moment::now).unix(),
-        );
+        let (profile, now) = (profile_from(&opt), time.unwrap_or_else(Moment::now).unix());
         let (from_r, to_r): (wire::PlaceRef, wire::PlaceRef) =
             (req.from.clone().map(Into::into).unwrap_or_default(), req.to.clone().map(Into::into).unwrap_or_default());
         let end = |r: &wire::PlaceRef| -> Result<WalkEnd, String> {
@@ -1621,9 +1409,9 @@ impl App {
             let p = self.resolve(r)?;
             let end = match (p.station, r.exact, self.walk.as_ref()) {
                 (_, _, None) => End::exact(p.pos, None),
-                (_, true, Some(w)) => End::free(w, self.doors.as_ref(), p.pos, &profile),
-                (Some(_), false, Some(w)) => End::station(w, self.doors.as_ref(), p.pos, &profile),
-                (None, false, Some(_)) => self.place_end(p.pos, &profile, Some(p.place.name.as_str())),
+                (_, true, Some(w)) => End::free(w, p.pos, &profile),
+                (Some(_), false, Some(w)) => End::station(w, p.pos, &profile),
+                (None, false, Some(_)) => self.place_end(p.pos, &profile),
             };
             Ok(WalkEnd { name: p.place.name.clone(), pos: p.pos, stop: None, end })
         };
@@ -1640,10 +1428,8 @@ impl App {
                 set_walk_time(&mut w.walk, Some(now), walk_secs(v as f32, f as f32, profile.speed_mps).ceil() as i64);
                 w.walk.official_min_s = self.tt.official_transfer(sa, sb).map(u32::from);
             }
-            let margin = opt.transfer_margin_s.clamp(0, 1800) as i64;
-            let mut out = self
-                .change_walk(&w, sa, sb, room as i64, margin, &profile, opt.flatter_changes, footpath.is_none(), None)
-                .unwrap_or(w);
+            let mut out =
+                self.fit_change_walk(&w, sa, sb, room as i64, &profile, footpath.is_none(), None).unwrap_or(w);
             out.walk.kind = pb::WalkKind::Direct as i32;
             return Ok(out.walk);
         }
@@ -1800,68 +1586,9 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all
 }
 
-fn flatter_way(
-    quick: &wire::WalkOut,
-    flat: &wire::WalkOut,
-    room: i64,
-    in_hand: i64,
-    less: u32,
-) -> Option<pb::FlatterWay> {
-    if flat.walk.approximate {
-        return None;
-    }
-    let drawn = flat.drawn_s?;
-    let extra = (drawn - quick.drawn_s?).max(0);
-    if (flat.walk.climb_m + less > quick.walk.climb_m && less > 0)
-        || (i64::from(quick.walk.duration_s) + extra).max(drawn) + in_hand > room
-    {
-        return None;
-    }
-    Some(pb::FlatterWay {
-        extra_s: wire::secs(extra),
-        less_climb_m: quick.walk.climb_m.saturating_sub(flat.walk.climb_m),
-    })
-}
-
-#[derive(Debug, PartialEq)]
-enum AvoidChoice {
-    Flatter(pb::FlatterWay),
-    AsItIs,
-    Quicker,
-}
-
-fn avoid_choice(quick: &wire::WalkOut, w: &wire::WalkOut, room: i64, untight: i64) -> AvoidChoice {
-    match flatter_way(quick, w, room, untight, 0) {
-        Some(f) if f.extra_s > 0 || f.less_climb_m > 0 => AvoidChoice::Flatter(f),
-        Some(_) => AvoidChoice::AsItIs,
-        None => AvoidChoice::Quicker,
-    }
-}
-
-fn as_drawn(mut o: wire::WalkOut, room: i64) -> wire::WalkOut {
-    let (dur, d) = (i64::from(o.walk.duration_s), o.drawn_s.unwrap_or_else(|| i64::from(o.walk.duration_s)));
-    if o.walk.official_min_s.is_none() && ((d > room && d > dur) || (dur > room && d < dur)) {
-        set_walk_time(&mut o.walk, None, d);
-    }
-    o
-}
-
-fn retimed(mut w: wire::WalkOut, quick_s: i64, f: pb::FlatterWay) -> wire::WalkOut {
-    set_walk_time(&mut w.walk, None, quick_s + i64::from(f.extra_s));
-    w.walk.flatter = (f.less_climb_m >= 5).then_some(f);
-    w
-}
-
 /// Assess the actual alighting and boarding calls, including live platform changes.
 /// Only a single transfer directly between rides can be measured through a station.
-fn assess_transfers(
-    stations: Option<&crate::stations::Stations>,
-    legs: &[pb::Leg],
-    profile: &WalkProfile,
-    said: &mut pb::JourneySaid,
-    alerts: &mut Vec<pb::JourneyAlert>,
-    memo: Option<&PlanMemo>,
-) {
+fn assess_transfers(legs: &[pb::Leg], said: &mut pb::JourneySaid, alerts: &mut Vec<pb::JourneyAlert>) {
     use pb::leg::Kind;
     for (pair, c) in said.rides.windows(2).zip(&mut said.changes) {
         let i = pair[0].last_leg as usize + 1;
@@ -1878,11 +1605,8 @@ fn assess_transfers(
         }
         let (Some(off), Some(on)) = (&a.to, &b.from) else { continue };
         let (Some(arr), Some(dep)) = (off.arr, on.dep) else { continue };
-        if let Some(s) = stations {
-            s.assess(a, b, profile, c, memo.map(|m| &m.stations));
-        }
         let level = c.level();
-        let spare = c.station_walk.as_ref().map(|w| w.spare_s).or(c.spare_s).unwrap_or_default();
+        let spare = c.spare_s.unwrap_or_default();
         let to_name = w.to.as_ref().map_or("", |t| t.name.as_str());
         let room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
         let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
@@ -2028,64 +1752,6 @@ pub struct Leeway<'a> {
     pub egress: &'a [(StopIdx, Secs)],
 }
 
-#[derive(Clone, Copy)]
-struct Ride {
-    trip: TripIdx,
-    date: Date,
-    from: usize,
-    to: usize,
-    stay: bool,
-    onboard: bool,
-}
-impl Ride {
-    fn from_leg(l: Leg) -> Option<Ride> {
-        match l {
-            Leg::Ride { trip, date, from_pos, to_pos, stay_seated, onboard, .. } => {
-                Some(Ride { trip, date, from: from_pos as usize, to: to_pos as usize, stay: stay_seated, onboard })
-            }
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Shared {
-    p: usize,
-    q: usize,
-    walk: i64,
-    spare: i64,
-    planned: bool,
-}
-
-fn change_rank(c: &Shared) -> (bool, i64, i64, usize) {
-    (c.spare < COMFORT_S, c.walk, -c.spare.min(COMFORT_S), c.p)
-}
-fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
-    all.iter().filter(|c| c.spare >= 0 || c.planned).count() >= 2
-        || all.iter().any(|c| c.planned && c.walk == 0 && sa[c.p] == sb[c.q])
-}
-
-struct Way {
-    at: i64,
-    dep: i64,
-    group: (u8, String, u32, u32),
-    out: pb::OtherWay,
-}
-
-fn walk_way(dep: i64, at: i64, walk_s: i64) -> Way {
-    Way {
-        at,
-        dep,
-        group: (2, String::new(), 0, 0),
-        out: pb::OtherWay {
-            way: Some(pb::other_way::Way::Walk(pb::OtherWalk {})),
-            walk_s: wire::secs(walk_s),
-            dep: wire::ts(dep),
-            arr: wire::ts(at),
-        },
-    }
-}
-
 impl App {
     fn live_arr(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> i64 {
         time::to_unix(date, self.tt.arr(trip, pos))
@@ -2095,417 +1761,7 @@ impl App {
         time::to_unix(date, self.tt.dep(trip, pos))
             + live.and_then(|l| l.trip(date, trip)).map_or(0, |l| l.dep_delay_at(pos)) as i64
     }
-    fn skipped(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> bool {
-        live.and_then(|l| l.trip(date, trip)).is_some_and(|l| l.is_skipped(pos))
-    }
-    fn call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> pb::StopCall {
-        self.stop_call(trip, date, pos, live.and_then(|l| l.trip(date, trip)))
-    }
-    fn walk_s(&self, lw: &Leeway, a: StopIdx, b: StopIdx) -> Option<i64> {
-        if a == b {
-            Some(0)
-        } else {
-            lw.footpaths.get(a, b).map(|(v, f)| walk_secs(v as f32, f as f32, lw.speed).ceil() as i64)
-        }
-    }
-    fn near(&self, lw: &Leeway, s: StopIdx, limit: i64) -> Vec<(StopIdx, i64)> {
-        let mut v = vec![(s, 0)];
-        for (t, var_m, fix_s) in lw.footpaths.from(s) {
-            let w = walk_secs(var_m as f32, fix_s as f32, lw.speed).ceil() as i64;
-            if t != s && w <= limit {
-                v.push((t, w));
-            }
-        }
-        v
-    }
-    fn best_alight(
-        &self,
-        trip: TripIdx,
-        date: Date,
-        start: usize,
-        ends: &FxHashMap<StopIdx, i64>,
-        by: i64,
-        live: Option<&dyn LiveView>,
-    ) -> Option<(i64, usize, i64)> {
-        let pat = self.tt.trips[trip as usize].pattern;
-        let (ps, flags) = (self.tt.pattern_stops(pat), self.tt.pattern_flags(pat));
-        (start..ps.len())
-            .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !self.skipped(trip, date, k, live))
-            .filter_map(|k| ends.get(&ps[k]).map(|&w| (self.live_arr(trip, date, k, live) + w, k, w)))
-            .min()
-            .filter(|&(at, _, _)| at <= by)
-    }
-
-    pub fn add_leeway(&self, j: &Journey, out: &mut pb::Journey, lw: &Leeway) {
-        let rides: Vec<Ride> = j.legs.iter().copied().filter_map(Ride::from_leg).collect();
-        let at: Vec<usize> = out
-            .legs
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| matches!(l.kind, Some(pb::leg::Kind::Ride(_))))
-            .map(|(i, _)| i)
-            .collect();
-        if rides.len() != at.len() || rides.is_empty() {
-            return;
-        }
-        let base = time::to_unix(lw.date, 0);
-        let leave = j.legs.iter().find_map(|l| match *l {
-            Leg::Access { dep, arr, .. } => Some((base + dep as i64, (arr - dep) as i64)),
-            _ => None,
-        });
-        let mut walks = Vec::new();
-        for l in &j.legs {
-            match *l {
-                Leg::Ride { .. } => walks.push(0),
-                Leg::Transfer { dep, arr, .. } => {
-                    if let Some(w) = walks.last_mut() {
-                        *w = (arr - dep) as i64;
-                    }
-                }
-                _ => {}
-            }
-        }
-        for (k, (&li, r)) in at.iter().zip(&rides).enumerate() {
-            let in_run = r.stay || rides.get(k + 1).is_some_and(|x| x.stay);
-            let ways = if !(r.onboard || in_run) {
-                self.other_ways(lw, &rides, k, leave, base + j.arr as i64)
-            } else {
-                Vec::new()
-            };
-            let changes = rides.get(k + 1).filter(|x| !x.stay).map_or_else(Vec::new, |nx| {
-                self.change_stops(lw, r, nx, self.trip_stops(r.trip), self.trip_stops(nx.trip), walks[k])
-            });
-            if let Some(pb::leg::Kind::Ride(leg)) = &mut out.legs[li].kind {
-                (leg.other_ways, leg.change_stops) = (ways, changes);
-            }
-        }
-    }
-
-    fn other_ways(
-        &self,
-        lw: &Leeway,
-        rides: &[Ride],
-        i: usize,
-        leave: Option<(i64, i64)>,
-        journey_arr: i64,
-    ) -> Vec<pb::OtherWay> {
-        let (tt, last, prev) = (&self.tt, i + 1 == rides.len(), i.checked_sub(1).map(|k| rides[k]));
-        let starts: Vec<(StopIdx, i64, i64)> = match prev {
-            Some(p) => {
-                let t = self.live_arr(p.trip, p.date, p.to, lw.live) + lw.margin as i64;
-                self.near(lw, self.trip_stops(p.trip)[p.to], NEAR_WALK_S)
-                    .into_iter()
-                    .map(|(s, w)| (s, t + w, w))
-                    .collect()
-            }
-            None => {
-                let Some((dep, walked)) = leave else { return Vec::new() };
-                lw.access
-                    .iter()
-                    .filter(|&&(_, s)| (s as i64) <= walked + NEAR_WALK_S)
-                    .map(|&(s, secs)| (s, dep + secs as i64, secs as i64))
-                    .collect()
-            }
-        };
-        if starts.is_empty() {
-            return Vec::new();
-        }
-        let margin_drop = if last { 0 } else { lw.margin as i64 };
-        let (ends, by): (FxHashMap<StopIdx, i64>, i64) = if last {
-            (lw.egress.iter().map(|&(s, secs)| (s, secs as i64)).collect(), journey_arr + LAST_SLACK_S)
-        } else {
-            let nx = rides[i + 1];
-            let at = self.trip_stops(nx.trip)[nx.from];
-            let to_it = self.near(lw, at, NEAR_WALK_S).into_iter().filter_map(|(s, _)| {
-                self.walk_s(lw, s, at).filter(|&w| w <= NEAR_WALK_S).map(|w| (s, w + margin_drop))
-            });
-            (to_it.collect(), self.live_dep(nx.trip, nx.date, nx.from, lw.live))
-        };
-        let (mut found, ready): (Vec<Way>, FxHashMap<StopIdx, (i64, i64)>) =
-            (Vec::new(), starts.iter().map(|&(s, t, w)| (s, (t, w))).collect());
-        let (first, ids, base) = (
-            starts.iter().map(|&(_, t, _)| t).min().unwrap_or(by),
-            starts.iter().map(|&(s, _, _)| s).collect::<Vec<_>>(),
-            time::to_unix(lw.date, 0),
-        );
-        for ev in self.router.departures(&ids, lw.date, (first - base) as Secs, 300, lw.live) {
-            let dep = base + ev.live_dep as i64;
-            if dep > by {
-                break;
-            }
-            let Some(&(ok_from, walk_to)) = ready.get(&ev.stop) else { continue };
-            let (trip, pos) = (ev.trip, ev.pos as usize);
-            let pat = tt.trips[trip as usize].pattern;
-            if ev.cancelled
-                || dep < ok_from
-                || rides.iter().any(|y| y.trip == trip)
-                || tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & lw.modes == 0
-                || tt.pattern_flags(pat)[pos] & FLAG_NO_PICKUP != 0
-            {
-                continue;
-            }
-            let Some((at, k, walk_from)) = self.best_alight(trip, ev.date, pos + 1, &ends, by, lw.live) else {
-                continue;
-            };
-            let (ps, badge) = (tt.pattern_stops(pat), self.line_badge(trip));
-            found.push(Way {
-                at,
-                dep,
-                group: (
-                    0,
-                    format!("{}|{}", badge.category, badge.name),
-                    self.stop_station(ps[pos]),
-                    self.stop_station(ps[k]),
-                ),
-                out: pb::OtherWay {
-                    way: Some(pb::other_way::Way::Ride(pb::OtherRide {
-                        line: Some(badge),
-                        headsign: tt.str(tt.trips[trip as usize].headsign).to_string(),
-                        trip_id: tt.trip_gtfs_id(trip).to_string(),
-                        service_date: time::fmt_date(ev.date),
-                        board: Some(self.call(trip, ev.date, pos, lw.live)),
-                        alight: Some(self.call(trip, ev.date, k, lw.live)),
-                    })),
-                    walk_s: wire::secs(walk_to + walk_from - margin_drop),
-                    dep: wire::ts(dep),
-                    arr: wire::ts(at),
-                },
-            });
-        }
-        if let (None, false, Some((leave_at, _))) = (prev, last, leave) {
-            let walk = lw
-                .access
-                .iter()
-                .filter_map(|&(s, secs)| ends.get(&s).map(|&w| (secs as i64 + w, secs as i64, w)))
-                .min();
-            if let Some((w, access, on)) = walk.filter(|&(w, _, _)| leave_at + w <= by) {
-                found.push(walk_way(
-                    leave_at,
-                    leave_at + w,
-                    access - access.min(ACCESS_BUFFER_S as i64) + on - lw.margin as i64,
-                ));
-            }
-        }
-        if let Some(p) = prev {
-            let ps = self.trip_stops(p.trip);
-            if let Some((at, k, w)) = self.best_alight(p.trip, p.date, p.to + 1, &ends, by, lw.live) {
-                let off = self.live_arr(p.trip, p.date, k, lw.live);
-                found.push(Way {
-                    at,
-                    dep: off,
-                    group: (1, String::new(), self.stop_station(ps[k]), 0),
-                    out: pb::OtherWay {
-                        way: Some(pb::other_way::Way::Stay(pb::OtherStay {
-                            alight: Some(self.call(p.trip, p.date, k, lw.live)),
-                            line: Some(self.line_badge(p.trip)),
-                            headsign: tt.str(tt.trips[p.trip as usize].headsign).to_string(),
-                            trip_id: tt.trip_gtfs_id(p.trip).to_string(),
-                            service_date: time::fmt_date(p.date),
-                        })),
-                        walk_s: wire::secs(w - margin_drop),
-                        dep: wire::ts(off),
-                        arr: wire::ts(at),
-                    },
-                });
-            }
-            let off = self.live_arr(p.trip, p.date, p.to, lw.live);
-            if let Some(&w) = ends.get(&ps[p.to]).filter(|&&w| w - margin_drop > 0 && off + w <= by) {
-                found.push(walk_way(off, off + w, w - margin_drop));
-            }
-        }
-        found.sort_by_key(|w| (w.at, w.dep));
-        let (mut groups, mut kept) = (Vec::new(), Vec::new());
-        for w in found {
-            match groups.iter().position(|(g, _)| *g == w.group) {
-                Some(g) if groups[g].1 >= PER_GROUP => continue,
-                Some(g) => groups[g].1 += 1,
-                None if groups.len() >= GROUPS => continue,
-                None => groups.push((w.group, 1)),
-            }
-            kept.push(w.out);
-        }
-        kept
-    }
-
-    fn shared_stops(
-        &self,
-        lw: &Leeway,
-        a: &Ride,
-        b: &Ride,
-        sa: &[StopIdx],
-        sb: &[StopIdx],
-        planned_walk: i64,
-    ) -> Vec<Shared> {
-        let (fa, fb) = (
-            self.tt.pattern_flags(self.tt.trips[a.trip as usize].pattern),
-            self.tt.pattern_flags(self.tt.trips[b.trip as usize].pattern),
-        );
-        let limit = planned_walk.max(CHANGE_WALK_S);
-        ((if a.onboard { a.from } else { a.from + 1 })..sa.len())
-            .filter(|&p| fa[p] & FLAG_NO_DROPOFF == 0 && !self.skipped(a.trip, a.date, p, lw.live))
-            .filter_map(|p| {
-                let (planned, off) = (p == a.to, self.live_arr(a.trip, a.date, p, lw.live));
-                let spare =
-                    |q: usize, walk: i64| self.live_dep(b.trip, b.date, q, lw.live) - off - walk - lw.margin as i64;
-                if planned {
-                    Some(Shared { p, q: b.from, walk: planned_walk, spare: spare(b.from, planned_walk), planned })
-                } else {
-                    (0..b.to)
-                        .filter(|&q| fb[q] & FLAG_NO_PICKUP == 0 && !self.skipped(b.trip, b.date, q, lw.live))
-                        .filter_map(|q| {
-                            self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|walk| Shared {
-                                p,
-                                q,
-                                walk,
-                                spare: spare(q, walk),
-                                planned,
-                            })
-                        })
-                        .min_by_key(|c| (c.spare < 0, change_rank(c)))
-                }
-            })
-            .collect()
-    }
-
-    fn change_stops(
-        &self,
-        lw: &Leeway,
-        a: &Ride,
-        b: &Ride,
-        sa: &[StopIdx],
-        sb: &[StopIdx],
-        planned_walk: i64,
-    ) -> Vec<pb::ChangeStop> {
-        let all = self.shared_stops(lw, a, b, sa, sb, planned_walk);
-        if !sends_change_stops(&all, sa, sb) {
-            return Vec::new();
-        }
-        all.iter()
-            .map(|c| pb::ChangeStop {
-                alight: Some(self.call(a.trip, a.date, c.p, lw.live)),
-                board: Some(self.call(b.trip, b.date, c.q, lw.live)),
-                walk_s: wire::secs(c.walk),
-                spare_s: wire::secs(c.spare),
-                planned: c.planned,
-            })
-            .collect()
-    }
-
-    pub fn with_leeway(&self, j: &Journey, lw: &Leeway, shape: impl Fn(&Journey) -> pb::Journey) -> pb::Journey {
-        let mut moved = j.clone();
-        let (j, mut out) = if self.prefer_change_stops(&mut moved, lw) {
-            let o = shape(&moved);
-            let short = o.legs.iter().any(|l| matches!(&l.kind, Some(pb::leg::Kind::Walk(w)) if w.kind() == pb::WalkKind::Transfer && w.slack_s.is_some_and(|s| s < 0)));
-            if short || said::missed(&o) {
-                (j, shape(j))
-            } else {
-                (&moved, o)
-            }
-        } else {
-            (j, shape(j))
-        };
-        self.add_leeway(j, &mut out, lw);
-        out
-    }
-
-    pub fn prefer_change_stops(&self, j: &mut Journey, lw: &Leeway) -> bool {
-        let (mut moved, base) = (false, time::to_unix(lw.date, 0));
-        for i in 0..j.legs.len().saturating_sub(2) {
-            let (Some(a), Leg::Transfer { dep: wd, arr: wa, .. }, Some(b)) =
-                (Ride::from_leg(j.legs[i]), j.legs[i + 1], Ride::from_leg(j.legs[i + 2]))
-            else {
-                continue;
-            };
-            if b.stay {
-                continue;
-            }
-            let (sa, sb) = (self.trip_stops(a.trip), self.trip_stops(b.trip));
-            let shared = self.shared_stops(lw, &a, &b, sa, sb, (wa - wd) as i64);
-            let Some(best) =
-                shared.iter().filter(|c| c.spare >= 0).min_by_key(|c| change_rank(c)).filter(|c| !c.planned).copied()
-            else {
-                continue;
-            };
-            let (off, from, to) =
-                ((self.live_arr(a.trip, a.date, best.p, lw.live) - base) as Secs, sa[best.p], sb[best.q]);
-            let (var_m, fix_s) = if from == to { (0, 0) } else { lw.footpaths.get(from, to).unwrap_or((0, 0)) };
-            if let Leg::Ride { to_pos, arr, .. } = &mut j.legs[i] {
-                (*to_pos, *arr) = (best.p as u16, off);
-            }
-            j.legs[i + 1] = Leg::Transfer { from, to, dep: off, arr: off + best.walk as Secs, var_m, fix_s, stay: 0 };
-            if let Leg::Ride { from_pos, dep, .. } = &mut j.legs[i + 2] {
-                (*from_pos, *dep) = (best.q as u16, (self.live_dep(b.trip, b.date, best.q, lw.live) - base) as Secs);
-            }
-            moved = true;
-        }
-        moved
-    }
-
-    pub fn fold_other_ways(journeys: &mut Vec<pb::Journey>) {
-        let all: Vec<Vec<(&str, &str, u32, u32)>> = journeys
-            .iter()
-            .map(|j| {
-                j.legs
-                    .iter()
-                    .filter_map(|l| match &l.kind {
-                        Some(pb::leg::Kind::Ride(r)) => Some((
-                            r.trip_id.as_str(),
-                            r.service_date.as_str(),
-                            r.from.as_ref()?.seq,
-                            r.to.as_ref()?.seq,
-                        )),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .collect();
-        let mut gone = vec![false; journeys.len()];
-        for x in 0..journeys.len() {
-            if gone[x] || all[x].is_empty() {
-                continue;
-            }
-            let Some(pb::leg::Kind::Ride(lastx)) = journeys[x]
-                .legs
-                .iter()
-                .rev()
-                .find_map(|l| l.kind.as_ref().filter(|k| matches!(k, pb::leg::Kind::Ride(_))))
-            else {
-                continue;
-            };
-            let (ways, rx, n) = (&lastx.other_ways, &all[x], all[x].len());
-            for y in 0..journeys.len() {
-                let (jx, jy, ry) = (&journeys[x], &journeys[y], &all[y]);
-                if y == x || gone[y] || !(jy.arr > jx.arr || (jy.arr == jx.arr && jy.transfers >= jx.transfers)) {
-                    continue;
-                }
-                let covered = ways.iter().any(|w| match &w.way {
-                    Some(pb::other_way::Way::Ride(wr)) => {
-                        ry.len() == n
-                            && rx[..n - 1] == ry[..n - 1]
-                            && wr.trip_id == ry[n - 1].0
-                            && wr.service_date == ry[n - 1].1
-                            && wr.board.as_ref().map(|b| b.seq) == Some(ry[n - 1].2)
-                            && wr.alight.as_ref().map(|a| a.seq) == Some(ry[n - 1].3)
-                    }
-                    Some(pb::other_way::Way::Stay(ws)) => {
-                        n >= 2
-                            && ry.len() == n - 1
-                            && rx[..n - 2] == ry[..n - 2]
-                            && (rx[n - 2].0, rx[n - 2].1, rx[n - 2].2) == (ry[n - 2].0, ry[n - 2].1, ry[n - 2].2)
-                            && ws.alight.as_ref().map(|a| a.seq) == Some(ry[n - 2].3)
-                    }
-                    _ => ry.len() == n - 1 && rx[..n - 1] == ry[..n - 1],
-                });
-                gone[y] |= covered;
-            }
-        }
-        let mut keep = gone.into_iter().map(|g| !g);
-        journeys.retain(|_| keep.next().unwrap_or(true));
-    }
 }
-
-#[cfg(test)]
-mod station_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2552,24 +1808,6 @@ mod tests {
     }
     fn pt(name: &str) -> Option<pb::WalkPoint> {
         Some(pb::WalkPoint { name: name.into(), pos: Some(pb::Coord::default()), quay: None })
-    }
-    fn change(secs: i64, drawn: i64, climb: u32) -> wire::WalkOut {
-        wire::WalkOut {
-            walk: pb::Walk {
-                kind: pb::WalkKind::Transfer as i32,
-                from: pt("A"),
-                to: pt("B"),
-                dep: 1000,
-                arr: (1000 + secs) as u32,
-                duration_s: secs as i32,
-                distance_m: 300,
-                climb_m: climb,
-                step_free: true,
-                ..Default::default()
-            },
-            unsure_end: false,
-            drawn_s: Some(drawn),
-        }
     }
 
     #[test]
@@ -2773,51 +2011,7 @@ mod tests {
             Leg::Egress { from: 1, dep: 617 * M, arr: 622 * M },
         ];
         let journey = Journey { dep: 590 * M, arr: 622 * M, transfers: 1, legs };
-        app.journey(
-            &journey,
-            date,
-            &app.stop_end(0),
-            &app.stop_end(2),
-            None,
-            None,
-            profile,
-            90,
-            false,
-            1200,
-            None,
-            None,
-            &[],
-        )
-    }
-
-    #[test]
-    fn station_transfer_only_clears_the_step_free_warning_for_a_verified_walk() {
-        let mut tt = transfer_timetable();
-        tt.start_date = time::date_from_ymd(2026, 12, 28).unwrap();
-        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
-        tt.stations[0].gtfs_id = "Parentch:1:sloid:3000".into();
-        tt.stations[0].name = "Zürich HB".into();
-        tt.stations[0].stops.push(1);
-        tt.stations[1].stops.clear();
-        for (s, (label, lat, lon)) in [(0, ("14", 47.3791343, 8.5366826)), (1, ("41/42", 47.3788266, 8.5387638))] {
-            let stop = &mut tt.stops[s];
-            stop.station = 0;
-            stop.modes = Mode::Rail.bit();
-            stop.label = label.into();
-            stop.pos = LatLon::from_deg(lat, lon);
-        }
-        let mut app = App::bare(tt);
-        let profile = WalkProfile::step_free(4.7 / 3.6);
-        let warnings = |j: &pb::Journey| {
-            j.alerts.iter().filter(|a| a.text.starts_with("No step-free way")).map(|a| a.leg).collect::<Vec<_>>()
-        };
-        assert_eq!(warnings(&transfer_with_egress(&app, &profile)), [Some(1), Some(3)]);
-        app.stations = Some(station_tests::models().0);
-        let out = transfer_with_egress(&app, &profile);
-        // The step-free route takes 252 s. The ordinary one takes 191 s.
-        assert_eq!(out.said.as_ref().unwrap().changes[0].station_walk.as_ref().unwrap().duration_s, 252);
-        assert!(out.alerts.iter().any(|a| a.leg == Some(1) && a.kind() == pb::AlertKind::TightChange));
-        assert_eq!(warnings(&out), [Some(3)]);
+        app.journey(&journey, date, &app.stop_end(0), &app.stop_end(2), None, None, profile, 90, 1200, None, None, &[])
     }
 
     #[test]
@@ -2870,44 +2064,8 @@ mod tests {
         keep_best(&mut all);
         assert_eq!(all, [j(9 * H, 23 * H, 1), k]);
 
-        let pos = LatLon::from_deg(46.949, 7.439);
-        let tt = transfer_timetable();
-        let app = App::bare(tt);
+        let app = App::bare(transfer_timetable());
         let end = |name: &str, p: LatLon| WalkEnd { name: name.into(), pos: p, stop: None, end: End::exact(p, None) };
-        let vias1 = [ViaEnd { to: end("q", pos), from: end("q", pos), station: Some(0), stay: 300 }];
-        let from_via = |on: Secs| -> Vec<(u32, u32)> {
-            let legs = vec![
-                Leg::ToVia { via: 0, from: NONE, dep: 600 * M, arr: 620 * M },
-                Leg::FromVia { via: 0, to: 0, dep: on, arr: on },
-            ];
-            let j = Journey { dep: 600 * M, arr: on, transfers: 0, legs };
-            let shown = app.journey(
-                &j,
-                0,
-                &end("home", pos),
-                &end("c", pos),
-                None,
-                None,
-                &WalkProfile::normal(1.3),
-                120,
-                false,
-                1200,
-                None,
-                None,
-                &vias1,
-            );
-            shown
-                .legs
-                .iter()
-                .filter_map(|l| match &l.kind {
-                    Some(pb::leg::Kind::Walk(w)) if w.kind() == pb::WalkKind::FromVia => Some((w.dep, w.arr)),
-                    _ => None,
-                })
-                .collect()
-        };
-        let after = wire::ts(time::to_unix(0, 625 * M));
-        assert_eq!((from_via(625 * M), from_via(622 * M)), (vec![], vec![(after, after)]));
-
         let pb_pos = app.tt.stops[1].pos;
         let vias2 = [
             ViaEnd { to: end("hut", pb_pos), from: end("hut", pb_pos), station: None, stay: 60 },
@@ -2940,7 +2098,6 @@ mod tests {
                 None,
                 &WalkProfile::normal(1.3),
                 60,
-                false,
                 1200,
                 None,
                 None,
@@ -2961,8 +2118,7 @@ mod tests {
             kept && w.slack_s
                 == Some(wire::secs(time::to_unix(0, 610 * M) - i64::from(w.dep) - i64::from(w.duration_s) - 60 - 240))
         );
-        let (w, kept) = shape(36270);
-        assert!(!kept, "{} {}", w.dep, w.arr);
+        assert!(!shape(36270).1);
     }
 
     #[test]
@@ -2995,153 +2151,51 @@ mod tests {
     }
 
     #[test]
-    fn flatter_change_avoid_and_drawn_timing() {
-        let (quick, flat) = (change(240, 240, 20), change(240, 330, 4));
-        let f = flatter_way(&quick, &flat, 420, 60, 5).unwrap();
-        assert_eq!((f.extra_s, f.less_climb_m), (90, 16));
-        let w = retimed(flat.clone(), i64::from(quick.walk.duration_s), f);
-        assert!(w.walk.duration_s == 330 && w.walk.arr == 1330 && w.walk.flatter.is_some());
-        assert!(flatter_way(&quick, &flat, 389, 60, 5).is_none() && flatter_way(&quick, &flat, 330, 0, 0).is_some());
-        assert!(flatter_way(&quick, &change(240, 300, 17), 900, 60, 5).is_none());
-        let mut none = flat.clone();
-        none.walk.approximate = true;
-        assert!(flatter_way(&quick, &none, 900, 60, 5).is_none());
-
-        let (quick, flat) = (change(185, 185, 20), change(185, 350, 2));
-        assert!(
-            matches!(avoid_choice(&quick, &flat, 390, 30), AvoidChoice::Flatter(f) if f.extra_s == 165 && f.less_climb_m == 18)
-        );
-        assert_eq!(
-            (avoid_choice(&quick, &flat, 300, 30), avoid_choice(&quick, &change(185, 185, 20), 300, 30)),
-            (AvoidChoice::Quicker, AvoidChoice::AsItIs)
-        );
-
-        let o = as_drawn(change(120, 240, 0), 210);
-        assert_eq!((o.walk.duration_s, o.walk.arr), (240, 1240));
-        assert_eq!(
-            (as_drawn(change(120, 200, 0), 210).walk.duration_s, as_drawn(change(594, 554, 0), 555).walk.duration_s),
-            (120, 554)
-        );
-        let mut capped = change(120, 240, 0);
-        capped.walk.official_min_s = Some(120);
-        assert_eq!(as_drawn(capped, 210).walk.duration_s, 120);
-
-        let (quick, flat) = (change(120, 540, 15), change(120, 600, 2));
-        let f = flatter_way(&quick, &flat, 700, 60, 5).unwrap();
-        assert_eq!(retimed(flat.clone(), i64::from(quick.walk.duration_s), f).walk.duration_s, 180);
-        assert!(flatter_way(&quick, &flat, 300, 60, 5).is_none());
-        assert_eq!(flatter_way(&quick, &change(120, 500, 2), 700, 60, 5).unwrap().extra_s, 0);
-    }
-
-    #[test]
     fn after_4h_to_16h_fallback_merges_pareto_and_covers_final_second() {
-        let (d, pos_a, pos_b) =
-            (time::from_unix(Moment::now().unix()).0, LatLon::from_deg(47.0, 7.0), LatLon::from_deg(47.2, 7.2));
-        let mk_stop = |id: &str, station: StationIdx, pos: LatLon| Stop {
-            gtfs_id: id.into(),
-            sloid: String::new(),
-            station,
-            pos,
-            label: "1".into(),
-            sectors: String::new(),
-            precision: Precision::Edge,
-            compass: -1,
-            access: QuayAccess::Unknown,
-            modes: Mode::Rail.bit(),
-        };
-        let mut tt = Timetable {
-            start_date: d - 1,
-            n_days: 5,
-            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
-            lines: vec![
-                Line {
-                    gtfs_route_id: "l0".into(),
-                    name: "RE 1".into(),
-                    category: "RE".into(),
-                    mode: Mode::Rail,
-                    route_type: 100,
-                    agency: 0,
-                },
-                Line {
-                    gtfs_route_id: "l1".into(),
-                    name: "IC 1".into(),
-                    category: "IC".into(),
-                    mode: Mode::Rail,
-                    route_type: 100,
-                    agency: 0,
-                },
-            ],
-            stations: vec![
-                Station {
-                    gtfs_id: "stA".into(),
-                    name: "A".into(),
-                    pos: pos_a,
-                    didok: 0,
-                    stops: vec![0],
-                    weight: 1,
-                    modes: Mode::Rail.bit(),
-                },
-                Station {
-                    gtfs_id: "stB".into(),
-                    name: "B".into(),
-                    pos: pos_b,
-                    didok: 0,
-                    stops: vec![1],
-                    weight: 1,
-                    modes: Mode::Rail.bit(),
-                },
-            ],
-            stops: vec![mk_stop("sA", 0, pos_a), mk_stop("sB", 1, pos_b)],
-            patterns: vec![
-                Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 },
-                Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 1, n_trips: 3 },
-            ],
-            pattern_stops: vec![0, 1, 0, 1].into(),
-            pattern_flags: vec![0; 4].into(),
-            strings: ["", "B", "1", "slow-4h", "2", "fast-later", "3", "second-later", "4", "edge-16h"]
-                .into_iter()
-                .collect(),
-            service_words: 1,
-            service_bits: vec![u64::MAX].into(),
-            stop_pattern_off: vec![0, 2, 4].into(),
-            stop_patterns: vec![(0, 0), (1, 0), (0, 1), (1, 1)],
-            ..Timetable::default()
-        };
-        let trip = |pattern, short_name, gtfs_id| Trip {
+        let d = time::from_unix(Moment::now().unix()).0;
+        let mut tt = transfer_timetable();
+        (tt.start_date, tt.n_days, tt.service_bits) = (d - 1, 5, vec![u64::MAX].into());
+        tt.patterns = vec![
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 1 },
+            Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 1, n_trips: 3 },
+        ];
+        tt.pattern_stops = vec![0, 2].into();
+        tt.pattern_flags = vec![0, 0].into();
+        tt.stop_pattern_off = vec![0, 2, 2, 4].into();
+        tt.stop_patterns = vec![(0, 0), (1, 0), (0, 1), (1, 1)];
+        let trip = |pattern, gtfs_id| Trip {
             pattern,
             service: 0,
-            headsign: 1,
-            short_name,
+            headsign: 0,
+            short_name: 0,
             gtfs_id,
             sjyid: 0,
             headway_s: 0,
             flags: 0,
             pad: 0,
         };
-        tt.trips = vec![trip(0, 2, 3), trip(1, 4, 5), trip(1, 6, 7), trip(1, 8, 9)].into();
-        tt.set_times(&[
-            7 * H + 30 * M,
-            7 * H + 30 * M,
-            12 * H + 30 * M,
-            12 * H + 30 * M,
-            12 * H,
-            12 * H,
-            12 * H + 20 * M,
-            12 * H + 20 * M,
-            13 * H,
-            13 * H,
-            13 * H + 30 * M,
-            13 * H + 30 * M,
-            23 * H,
-            23 * H,
-            23 * H + 20 * M,
-            23 * H + 20 * M,
-        ]);
+        tt.strings = ["", "slow-4h", "fast-later", "second-later", "edge-16h"].into_iter().collect();
+        tt.trips = vec![trip(0, 1), trip(1, 2), trip(1, 3), trip(1, 4)].into();
+        tt.set_times(
+            &[
+                7 * H + 30 * M,
+                12 * H + 30 * M,
+                12 * H,
+                12 * H + 20 * M,
+                13 * H,
+                13 * H + 30 * M,
+                23 * H,
+                23 * H + 20 * M,
+            ]
+            .into_iter()
+            .flat_map(|t| [t, t])
+            .collect::<Vec<_>>(),
+        );
         let (app, at) = (App::bare(tt), Moment::try_from(time::to_unix(d, 7 * H)).unwrap());
         let pref = |id: &str| pb::PlaceRef { id: Some(id.into()), ..Default::default() };
         let req = pb::PlanRequest {
-            start: Some(pb::plan_request::Start::From(pref("st:stA"))),
-            to: Some(pref("st:stB")),
+            start: Some(pb::plan_request::Start::From(pref("st:q"))),
+            to: Some(pref("st:c")),
             ..Default::default()
         };
         let deps: Vec<u32> = app.plan(&req, Some(at), None, None).unwrap().journeys.iter().map(|j| j.dep).collect();
@@ -3153,114 +2207,5 @@ mod tests {
                 wire::ts(time::to_unix(d, 23 * H))
             ]
         );
-    }
-
-    #[test]
-    fn change_stop_selection_and_other_ways_folding() {
-        let shared = |p: usize, walk: i64, spare: i64| Shared { p, q: p, walk, spare, planned: false };
-        let best = |c: &[Shared]| c.iter().filter(|c| c.spare >= 0).min_by_key(|c| change_rank(c)).unwrap().p;
-        for (cands, want) in [
-            (vec![shared(8, 60, 240), shared(9, 0, 300), shared(10, 0, 360)], 9),
-            (vec![shared(8, 60, -60), shared(9, 0, 0), shared(10, 0, 60)], 10),
-            (vec![shared(8, 0, 30), shared(9, 90, 200)], 9),
-            (vec![shared(8, 0, 130), shared(9, 0, 600)], 8),
-        ] {
-            assert_eq!(best(&cands), want);
-        }
-        let (planned, missed) = (
-            |p, q, walk| Shared { p, q, walk, spare: 66, planned: true },
-            |p, q| Shared { p, q, walk: 0, spare: -60, planned: false },
-        );
-        for (all, sa, sb, want) in [
-            (vec![planned(3, 0, 0)], vec![10, 11, 12, 20], vec![20, 21], true),
-            (vec![planned(3, 0, 0), missed(4, 1)], vec![10, 11, 12, 20, 21], vec![20, 21, 22], true),
-            (vec![planned(3, 0, 60)], vec![10, 11, 12, 30], vec![31, 32], false),
-            (vec![planned(3, 0, 60), missed(4, 1)], vec![10, 11, 12, 30, 32], vec![31, 32, 33], false),
-            (vec![planned(3, 0, 0)], vec![10, 11, 12, 30], vec![31, 32], false),
-            (
-                vec![planned(3, 0, 60), Shared { p: 4, q: 1, walk: 0, spare: 120, planned: false }],
-                vec![10, 11, 12, 30, 32],
-                vec![31, 32, 33],
-                true,
-            ),
-            (vec![], vec![], vec![], false),
-        ] {
-            assert_eq!(sends_change_stops(&all, &sa, &sb), want);
-        }
-        let call = |seq: u32| pb::StopCall { seq, quay: Some(pb::Quay::default()), ..Default::default() };
-        let ride = |trip: &str, from: u32, to: u32| pb::Leg {
-            kind: Some(pb::leg::Kind::Ride(pb::RideLeg {
-                trip_id: trip.into(),
-                service_date: "2026-12-03".into(),
-                from: Some(call(from)),
-                to: Some(call(to)),
-                ..Default::default()
-            })),
-        };
-        let journey = |arr: u32, transfers: u32, legs: Vec<pb::Leg>| pb::Journey {
-            id: format!("{arr}-{transfers}"),
-            arr,
-            duration_s: arr as i32,
-            transfers,
-            legs,
-            ..Default::default()
-        };
-        let with_ways = |mut j: pb::Journey, ways: Vec<pb::OtherWay>| {
-            if let Some(pb::leg::Kind::Ride(r)) =
-                j.legs.iter_mut().rev().find_map(|l| l.kind.as_mut().filter(|k| matches!(k, pb::leg::Kind::Ride(_))))
-            {
-                r.other_ways = ways;
-            }
-            j
-        };
-        let w_ride = |trip: &str, b: u32, a: u32| pb::OtherWay {
-            way: Some(pb::other_way::Way::Ride(pb::OtherRide {
-                trip_id: trip.into(),
-                service_date: "2026-12-03".into(),
-                board: Some(call(b)),
-                alight: Some(call(a)),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let w_stay = |trip: &str, a: u32| pb::OtherWay {
-            way: Some(pb::other_way::Way::Stay(pb::OtherStay {
-                trip_id: trip.into(),
-                service_date: "2026-12-03".into(),
-                alight: Some(call(a)),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let w_walk = || pb::OtherWay { way: Some(pb::other_way::Way::Walk(pb::OtherWalk {})), ..Default::default() };
-        let mut js = vec![
-            with_ways(
-                journey(100, 2, vec![ride("70", 0, 9), ride("7", 2, 14), ride("poly", 0, 1)]),
-                vec![w_ride("6", 4, 5), w_stay("7", 15), w_walk()],
-            ),
-            journey(160, 2, vec![ride("70", 0, 9), ride("7", 2, 14), ride("6", 4, 5)]),
-            journey(200, 1, vec![ride("70", 0, 9), ride("7", 2, 15)]),
-            journey(220, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]),
-            journey(300, 1, vec![ride("S4", 0, 3), ride("3", 1, 8)]),
-        ];
-        App::fold_other_ways(&mut js);
-        assert_eq!(js.iter().map(|j| j.arr).collect::<Vec<_>>(), vec![100, 300]);
-        for mut pair in [
-            vec![
-                with_ways(journey(200, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]), vec![w_ride("6", 2, 5)]),
-                journey(150, 1, vec![ride("70", 0, 9), ride("6", 2, 5)]),
-            ],
-            vec![
-                with_ways(journey(100, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]), vec![w_ride("6", 2, 5)]),
-                journey(160, 1, vec![ride("70", 0, 9), ride("6", 2, 6)]),
-            ],
-            vec![
-                with_ways(journey(100, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]), vec![w_ride("6", 2, 5)]),
-                journey(160, 1, vec![ride("70b", 0, 9), ride("6", 2, 5)]),
-            ],
-        ] {
-            App::fold_other_ways(&mut pair);
-            assert_eq!(pair.len(), 2);
-        }
     }
 }

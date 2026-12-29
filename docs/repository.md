@@ -1,74 +1,31 @@
 # What lives where, and how we work
 
-One shared engine, and an app of its own for each platform around it.
+One shared transit routing engine (`engine/`), and one lean native app for each platform around it.
 
 | Place | What it is |
 | --- | --- |
-| `apps/web/` | The website: `src/` (TypeScript), `styles/`, the pages, `scripts/` (its build), `tests/`, `icons/`, `demo/`, `preview/` and `profile-website/` (pages of their own). Built into `apps/web/dist/`. [More](development.md) |
-| `apps/ios/` | The iPhone app, in Swift. [More](../apps/ios/README.md) |
-| `apps/android/` | The Android app, in Kotlin. [More](../apps/android/README.md) |
-| `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
-| `shared/` | What the apps share, written once |
-| `shared/server.json` | The address of the one server all of them ask |
-| `shared/i18n/` | The translations: German, French, Italian |
-| `shared/fixtures/` | Files that tests of more than one app read |
-| `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |
-| `shared/example-fares/` | The same for what travelling costs: trips, and which ticket or travelcard is cheapest. [More](../shared/example-fares/README.md) |
-| `shared/ar-cases/` | What the AR camera read on signs and vehicles, and what follows from it. [More](../shared/ar-cases/README.md) |
-| `data/` | The files the apps show, made from open data. [More](../data/README.md) |
-| `tools/` | Programs that make the data, and what runs the checks (`npm test`, `npm run check`); the website's tests are in `apps/web/tests/` |
-| `deploy/` | How our server gets the engine. [More](../deploy/README.md) |
-| `docs/` | Everything written about the apps; what concerns only one of them is in that app's folder |
-| `.github/` | GitHub's checks, and the publishing of the website |
+| `apps/web/` | The website PWA (`src/` TypeScript, `styles/app.css`, `index.html`, `scripts/`, `tests/`, `icons/`). Built into `apps/web/dist/`. [More](development.md) |
+| `apps/ios/` | The iPhone app in SwiftUI + MapKit + SwiftProtobuf. [More](../apps/ios/README.md) |
+| `apps/android/` | The Android app in Kotlin + Compose + MapLibre Native. [More](../apps/android/README.md) |
+| `engine/` | The Kante routing engine: `rust/` (GTFS, OSM walk routing, McRAPTOR, route shapes, GTFS-RT/SIRI-ET live feeds, search, gRPC-Web server), `proto/` (`kante.v1.Engine` API schema), `scripts/`, `tools/`. [More](../engine/README.md) |
+| `shared/` | Data written once and shared by all three apps |
+| `shared/server.json` | Address of the hosted Kante engine server |
+| `shared/i18n/` | German, French, and Italian UI translations (`de.json`, `fr.json`, `it.json`) |
+| `shared/fixtures/` | Cross-platform test fixtures (shared trip link vectors) |
+| `tools/` | Checks, test runner, formatter, proto enum helper, and shared-copy sync (`npm run check`, `npm test`, `npm run format`, `npm run shared`) |
+| `deploy/` | Server deployment and readiness check scripts. [More](../deploy/README.md) |
+| `docs/` | Repository-wide documentation |
+| `.github/` | GitHub Actions checks and Pages deploy |
 
 At the top are only the files that have to be there: `README.md`, `AGENTS.md`, `package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`, `.git-blame-ignore-revs`, and the formatters' `biome.json` and `ruff.toml`.
 
-In `data/`:
-
-| Folder | What it holds |
-| --- | --- |
-| `data/map/` | The stations' buildings and the slopes of streets |
-| `data/map-places/`, `data/places/` | The places on the map as tiles, and the lists they are made from |
-| `data/stops/` | Platforms and stop edges |
-| `data/stations3d/` | The stations in 3D |
-| `data/bridges/`, `data/landmarks3d/`, `data/vehicles3d/` | Bridges, landmarks and vehicles in 3D |
-| `data/ski/`, `data/mtb/`, `data/explore/` | Ski areas, bike areas, and what Explore shows |
-| `data/events/`, `data/event-images/` | The community events and their pictures |
-| `data/stop-images/`, `data/models/` | What Scan and the AR camera recognise with |
-
 ## The rules
 
-1. **`main` is the only truth.** Every branch starts from it and goes back into it by a pull request. Nothing is kept only on a branch. `main` is also what people use: the website is published from it, and the hosted engine follows it by itself. So a pull request is merged only when its tests have passed (rule 8) and no check on GitHub has failed because of it. (`next`, where December's work was gathered, is merged and no longer used.)
-2. **Branches are short.** A few days, one thing each. Bring `main` in often.
-3. **One engine.** How a journey is found or a delay is counted is written once, in `engine/`. An app asks; it does not work it out itself.
-4. **Native screens.** Each app is built with what its platform gives. They share data and words, not screens.
-5. **Written once.** What two apps need goes to `shared/` or `data/`. Where an app needs a copy in a form of its own, `npm run shared` writes it.
-6. **Done means all three.** A change is finished when the website, the iPhone app and the Android app have it, or when the gap is written down: in the pull request, and in [android-parity.md](android-parity.md) or the [iPhone app's README](../apps/ios/README.md).
-7. **Addresses stay.** Installed apps fetch files from the website by their address. A file may move here, never there.
-8. **Tested on your own machine.** While writing, only the tests a change is about. Before a merge, all the tests of the parts it touches that your own machine can run; what it cannot run is left to GitHub. Nobody needs a certain computer, or a way into somebody else's. The iPhone app's tests need a Mac: if you have one, run `apps/ios/scripts/mac-tests.sh`; if not, say in the pull request that they have not run. Its merge does not wait for GitHub's queue of Macs. What fails there later, or in `mac-tests.sh main`, is repaired before the next merge. [More](../apps/ios/docs/architecture.md#working-on-it)
-9. **Tested together, merged together.** Parts that build on each other become one branch on the newest `main`, get one full test, and are merged once. When `main` itself fails a test, that is repaired before anything else is merged.
-10. **Finish before starting.** Nothing new while a part is open. A part is done when its old code is deleted, in all three apps. What stands still for ten minutes is looked at, and the cause is measured, not guessed.
-
-`npm run check` fails when a file is in a place this page does not name (`tools/check-layout.mts`).
-
-## Before the new layout
-
-Until December 2026 the engine was in `kante/`, the apps in `ios/`, `android/` and `src/`, and the data in folders at the top. `git log --follow <file>` goes on across the move.
-
-**A branch from before** takes the move in so (the script knows every old place; it is in the last commit before the move, `491dfc228`):
-
-```sh
-git fetch origin && git worktree add --detach ../layout-script 491dfc228
-node ../layout-script/layout/carry.mjs . --next origin/main     # on your branch, with everything committed
-```
-
-It brings the last state before the move into your branch, moves your files too, and records the move as merged. After that `git merge origin/main` works as always. (The script is from when `next` was in use and calls it that; `--next origin/main` tells it where to look now.)
-
-Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before. On Windows, stop Gradle first (`./gradlew --stop`): it holds its files.
-
-**The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. It too is in that commit:
-
-```sh
-git show 491dfc228:archive/README.md               # what there is
-git archive 491dfc228 archive/docs | tar -x        # takes a part of it out again
-```
+1. **`main` is the only truth.** Every branch starts from it and merges by pull request once checks pass.
+2. **Branches are short.** One focused scope per branch; keep `main` up to date.
+3. **One engine.** Journey planning, real-time matching, walking routes, and search live in `engine/`.
+4. **Native screens.** Each app uses its platform's native UI stack while sharing the Kante protobuf API, translations, and trip link format.
+5. **Written once.** Shared server config, translations, and fixtures live in `shared/`. Derived copies are kept in sync by `npm run shared`.
+6. **Done means all three.** Keep Web, iOS, and Android aligned, or document any platform gap in the pull request.
+7. **Tested on your own machine.** Run the tests available on your machine before opening a PR. iPhone simulator tests need a Mac (`apps/ios/scripts/mac-tests.sh`); when working without one, note that in the pull request.
+8. **Layout checked automatically.** `npm run check` runs `tools/check-layout.mts` to verify folder placement, workflow `paths:`, `.gitattributes` globs, and Markdown links.

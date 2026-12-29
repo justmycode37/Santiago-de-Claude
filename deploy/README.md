@@ -8,8 +8,9 @@ lives in `~/kante-host`.
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
 | `kante-tunnel.service` | `cloudflared`, one way to give the engine a public HTTPS address; not used on our server (`--install --no-tunnel`) |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
-| `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `engine/tools/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
-| `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
+| `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: refreshes the timetable (Mondays, Thursdays, and ahead of timetable-year rollover), OpenStreetMap extracts, and occupancy forecasts |
+
+> **Migration note (retired features):** Upgrading a host that previously ran the full feature set intentionally retires `match`, `due`, `stream`, `identify`, `hills`, `formation`, `formation-stops`, `station-graphs`, `search-tags`, `reverse-poi`, and `search-pictures`. Set `KANTE_ALLOW_LOST_FEATURES="match due stream identify hills formation formation-stops station-graphs search-tags reverse-poi search-pictures"` in `~/kante-host/config.env` (or pass it on the first `deploy.sh --force` run) so `features_kept` permits the one-time cutover.
 
 ## Our server
 
@@ -331,5 +332,5 @@ The downloaded data is not refreshed by itself. To refresh it, run
 `~/kante-host/secrets/otd.json`: `{"siri-et": "…", "gtfs-rt": "…"}`. One opentransportdata.swiss key can be
 subscribed to both products; without `"gtfs-rt"` the SIRI-ET key is tried for GTFS-RT too. `"formation"`: a key
 subscribed to the Train Formation Service, for the coaches of a train in the 3D station view (`GetFormation`,
-[docs/train-formation.md](../docs/train-formation.md)); without it the view shows only the sectors a train stops in. After a deploy,
+`GetFormation` is retired); without it the view shows only the sectors a train stops in. After a deploy,
 `deploy.sh` notes in its log whether live data is coming in; `GetMeta` → `realtime.feeds` shows each feed.

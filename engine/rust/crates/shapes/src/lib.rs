@@ -25,28 +25,8 @@ pub struct Shapes {
     pub hop_kind: Arr<u8>,
     #[serde(skip)]
     pub hop_m: Arr<f32>,
-    /// Where the lines are loaded in blocks (in a browser), in place of `hop_off` and `pts`.
-    #[serde(skip)]
-    pub lazy: Option<Lazy>,
 }
 
-/// The lines of `BLOCK` hops: where each ends in the points.
-pub type Block = (Vec<u32>, Vec<LatLon>);
-pub const BLOCK: usize = 2048;
-pub struct Lazy {
-    pub ground: std::sync::Arc<kante_core::Ground>,
-    pub blocks: Vec<Option<Block>>,
-}
-impl Lazy {
-    fn hop(&self, h: usize) -> &[LatLon] {
-        let Some((ends, pts)) = &self.blocks[h / BLOCK] else {
-            self.ground.want(format!("shapes/{}", h / BLOCK));
-            return &[];
-        };
-        let i = h % BLOCK;
-        &pts[if i == 0 { 0 } else { ends[i - 1] as usize }..ends[i] as usize]
-    }
-}
 pub fn fingerprint(tt: &Timetable) -> u64 {
     let mut h = Fnv(tt.stops_fingerprint() ^ 0x9e37_79b9_7f4a_7c15);
     h.mix(tt.patterns.len() as u64);
@@ -82,20 +62,7 @@ impl Shapes {
     fn hops_of(&self, s: u32) -> &[u32] {
         &self.shape_hops[self.shape_off[s as usize] as usize..self.shape_off[s as usize + 1] as usize]
     }
-    pub fn blocks(&self) -> impl Iterator<Item = Block> + '_ {
-        let n = self.hop_kind.len();
-        (0..n).step_by(BLOCK).map(move |a| {
-            let (b, from) = ((a + BLOCK).min(n), self.hop_off[a]);
-            (
-                (a..b).map(|h| self.hop_off[h + 1] - from).collect(),
-                self.pts[from as usize..self.hop_off[b] as usize].to_vec(),
-            )
-        })
-    }
     pub fn hop(&self, h: u32) -> &[LatLon] {
-        if let Some(l) = &self.lazy {
-            return l.hop(h as usize);
-        }
         &self.pts[self.hop_off[h as usize] as usize..self.hop_off[h as usize + 1] as usize]
     }
     pub fn relation_of(&self, p: PatternIdx) -> i64 {
@@ -122,10 +89,7 @@ impl Shapes {
     }
     pub fn piece(&self, p: PatternIdx, from: usize, to: usize) -> Option<Piece> {
         let hops = self.hops_of(self.shape_of(p)?);
-        if from >= to
-            || to > hops.len()
-            || hops[from..to].iter().fold(false, |short, &h| self.hop(h).is_empty() || short)
-        {
+        if from >= to || to > hops.len() || hops[from..to].iter().any(|&h| self.hop(h).is_empty()) {
             return None;
         }
         let (mut pts, mut at, mut straight) = (Vec::new(), vec![0u32], false);

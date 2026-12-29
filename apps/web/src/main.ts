@@ -1,331 +1,688 @@
-import { fetchAhead, load, LoadError } from './lazy.ts';
-import { LAYERS } from './layers.ts';
-import { needsFrame } from './resume.ts';
-import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
-import { setAppLoader, visit } from './app/app-bridge.ts';
-import { askedFor } from './extensions/start-time.ts';
-import { bootNow, type BootHandle } from './shell/boot-now.ts';
-import { h, kBtn } from './dom.ts';
+// Application bootstrap: theme, i18n, deep-link routing, live polling, map & UI wiring.
+import { ApiError, createApiClient, resolveEngineUrl, type KanteApi } from './api.ts';
+import { clear, el, icon } from './dom.ts';
+import { formatTime } from './format.ts';
+import { PlaceKind, type Journey, type WantedChange } from './gen/kante/v1/engine_pb.js';
+import { getLocale, loadLocale, onLocaleChange, t, type Locale } from './i18n.ts';
+import { MapController } from './map.ts';
+import {
+  buildShareUrl,
+  parseShareUrl,
+  tripFromJourney,
+  wantedRidesToEngineParam,
+  type SharedPlace,
+  type SharedTrip,
+} from './share.ts';
+import {
+  AppStore,
+  placeFromProto,
+  walkSpeedMetersPerSec,
+  type ActiveTab,
+  type AppState,
+  type PlaceItem,
+  type SavedJourney,
+  type ThemeSetting,
+} from './state.ts';
+import { createBoardPanel } from './ui/board.ts';
+import { createPlannerPanel } from './ui/planner.ts';
+import { createSavedPanel, createSettingsModal } from './ui/saved.ts';
+import { createSearchPanel } from './ui/search.ts';
 
-const root = document.documentElement;
+const REFRESH_INTERVAL_MS = 30_000;
+const VEHICLES_INTERVAL_MS = 12_000;
 
-// Hold geolocation synchronously before DOMContentLoaded if the onboarding tour is going to run.
-if (root.dataset.onboarding && window.EARLY_GEO) window.EARLY_GEO.held = true;
-
-// Inline tiny startup predicates so main.js stays minimal.
-const stylesCame = () =>
-  [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]')].every((l) => {
-    try {
-      return !!l.sheet?.cssRules.length;
-    } catch {
-      return false;
-    }
-  });
-const look13 = (() => {
-  if (root.dataset.look !== '13') return false;
-  if (!stylesCame()) {
-    delete root.dataset.look;
-    root.dataset.lookLost = '';
-    return false;
+function resolveEffectiveTheme(setting: ThemeSetting): 'light' | 'dark' {
+  if (setting === 'light' || setting === 'dark') return setting;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+    return 'dark';
   }
-  return true;
-})();
-
-function cacheMap() {
-  const sw = navigator.serviceWorker,
-    answered = !!sw?.controller;
-  if (!sw || !window.isSecureContext) return;
-  const keep = (worker: ServiceWorker | null) => {
-    const url =
-      (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ??
-      window.location.href;
-    const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-    worker?.postMessage({ keepPage: { url, build } });
-  };
-  sw.addEventListener(
-    'message',
-    (e) => (e.data as { whichPage?: boolean } | null)?.whichPage && keep(e.source as ServiceWorker | null),
-  );
-  const register = () => {
-    if (answered) void keepAppRest();
-    void sw.register('sw.js', { updateViaCache: 'none' }).then(
-      (reg) => {
-        if (!answered) return;
-        reg.addEventListener('updatefound', () => keep(reg.installing));
-        keep(reg.installing ?? reg.waiting);
-      },
-      () => {},
-    );
-    if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
-  };
-  document.readyState === 'complete' ? register() : addEventListener('load', register, { once: true });
+  return 'light';
 }
 
-const BOOT_WORDS: Record<string, readonly [string, string]> = {
-  en: ['Now', 'Where to?'],
-  de: ['Jetzt', 'Wohin?'],
-  fr: ['Maintenant', 'Où aller\u00a0?'],
-  it: ['Adesso', 'Verso dove?'],
-};
-let savedLang: string | null = null;
-try {
-  savedLang = localStorage.getItem('app-language');
-} catch {}
-const knownLang = !savedLang || savedLang in BOOT_WORDS;
-visit.asked = askedFor(location.hash, location.search, history.state);
-const fastNow = look13 && knownLang && !visit.asked && !root.dataset.onboarding && !needsFrame(history.state);
-
-let boot: BootHandle | null = null;
-let appP: Promise<void> | null = null;
-let mapP: Promise<unknown> | null = null;
-let frameStarted = false;
-let layersStarted = false;
-let swNewer = false;
-navigator.serviceWorker?.addEventListener('message', (e) => {
-  if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) swNewer = true;
-});
-
-// The worker of a version before this one does not keep app-rest.css, and right after an update it still answers: the page keeps the file
-// itself (in the worker's store, where the next one finds it), and takes it from there when it starts again without a connection.
-async function keepAppRest() {
-  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
-  if (!link?.href) return;
-  try {
-    const kept = await caches.open('santiago-map-code-v1'),
-      file = link.href.replace(/\?.*$/, '');
-    if (!(await kept.match(file))) await kept.add(file);
-  } catch {}
+function applyTheme(setting: ThemeSetting, map?: MapController | null): 'light' | 'dark' {
+  const effective = resolveEffectiveTheme(setting);
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = effective;
+  }
+  map?.setTheme(effective);
+  return effective;
 }
-async function keptAppRest(href: string): Promise<HTMLStyleElement | null> {
+
+function formatWantedChange(change: WantedChange): string {
+  const origTime = formatTime(change.dep);
+  if (change.depNow !== undefined) {
+    return t('Now leaves {1} at {2} instead of {3}', change.stop, formatTime(change.depNow), origTime);
+  }
+  if (change.lineNow) {
+    return t('The {1} from {2} is now line {3}', origTime, change.stop, change.lineNow);
+  }
+  return t('The {1} from {2} no longer runs.', origTime, change.stop);
+}
+
+async function copyText(text: string): Promise<boolean> {
   try {
-    // (without https there is no store)
-    const css = await (await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }))?.text();
-    return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
   } catch {
-    return null;
+    // Fallback below.
   }
+  return false;
 }
 
-function ensureAppRest(): Promise<void> {
-  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
-  if (!link) return Promise.resolve();
-  const hasRules = (el: HTMLLinkElement) => {
-    try {
-      return !!el.sheet?.cssRules.length;
-    } catch {
-      return false;
-    }
+function coordPlace(lat: number, lon: number, id = '', name?: string): PlaceItem {
+  return {
+    id,
+    name: name || id || `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+    lat,
+    lon,
+    kind: id.startsWith('st:') ? PlaceKind.STATION : PlaceKind.COORD,
   };
-  if (link.media === 'all' && hasRules(link)) return Promise.resolve();
-  if (hasRules(link)) {
-    link.media = 'all';
-    return Promise.resolve();
+}
+
+function toSharedPlace(p: PlaceItem): SharedPlace {
+  return { i: p.id || undefined, n: p.name, y: p.lat, x: p.lon };
+}
+
+export async function bootstrap(rootEl: HTMLElement): Promise<void> {
+  const store = new AppStore();
+  const initialEngine = resolveEngineUrl(window.location.search, window.localStorage, window.location.hostname);
+  if (initialEngine !== store.getState().settings.engineUrl) {
+    store.updateSettings({ engineUrl: initialEngine });
   }
-  const href = link.getAttribute('href') || '';
-  const insertFresh = () =>
-    new Promise<boolean>((resolve) => {
-      const fresh = document.createElement('link');
-      fresh.id = 'appRestCss';
-      fresh.rel = 'stylesheet';
-      fresh.href = href;
-      fresh.onload = () => resolve(true);
-      fresh.onerror = () =>
-        void keptAppRest(href).then((style) => {
-          style ? fresh.replaceWith(style) : fresh.remove();
-          resolve(!!style);
-        });
-      const before = document.querySelector('link[href*="look-pages-"]') || document.getElementById('lookPages');
-      if (link.isConnected) link.replaceWith(fresh);
-      else if (before?.parentNode) before.parentNode.insertBefore(fresh, before);
-      else document.head.append(fresh);
-    });
-  // (the app does not start without its styles: the search and Settings would be blank)
-  return new Promise<void>((resolve, reject) => {
-    let settled = false,
-      failedOnce = false;
-    const done = () => {
-      if (!settled) {
-        settled = true;
-        resolve();
-      }
-    };
-    const onFail = () => {
-      if (failedOnce) return;
-      failedOnce = true;
-      void insertFresh().then((ok) => (ok ? done() : reject(new LoadError('Could not load ' + href, 'offline'))));
-    };
-    link.addEventListener(
-      'load',
-      () => {
-        link.media = 'all';
-        done();
+  const api: KanteApi = createApiClient(store.getState().settings.engineUrl);
+
+  let map: MapController | null = null;
+  let planAbort: AbortController | null = null;
+  let boardAbort: AbortController | null = null;
+  let tripAbort: AbortController | null = null;
+  let vehiclesAbort: AbortController | null = null;
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  let mapPopup: HTMLElement | null = null;
+  let sheetExpanded = false;
+
+  await loadLocale(store.getState().settings.lang);
+  const effectiveTheme = applyTheme(store.getState().settings.theme);
+
+  // Build app shell layout
+  clear(rootEl);
+  const shell = el('div', { className: 'app-shell' });
+  const sidebar = el('aside', { className: 'sidebar' });
+  const mapStage = el('main', { className: 'map-stage' });
+  const mapContainer = el('div', { className: 'map-canvas', ariaLabel: 'Map' });
+  const mapOverlay = el('div', { className: 'map-overlay' });
+  const offlineBanner = el('div', { className: 'offline-banner', hidden: true });
+  const toastEl = el('div', { className: 'toast', role: 'status', ariaLive: 'polite', hidden: true });
+  const modalHost = el('div', { className: 'modal-host' });
+
+  const sheetHandle = el(
+    'button',
+    {
+      type: 'button',
+      className: 'sheet-handle',
+      ariaLabel: t('Journeys'),
+      onClick: () => {
+        sheetExpanded = !sheetExpanded;
+        sidebar.classList.toggle('is-expanded', sheetExpanded);
       },
-      { once: true },
-    );
-    link.addEventListener('error', onFail, { once: true });
-    if (link.sheet) {
-      if (hasRules(link)) {
-        link.media = 'all';
-        done();
-      } else onFail();
-    }
-  });
-}
-
-function handleBootFailure(e: unknown) {
-  console.error('App failed to start', e);
-  boot?.consume();
-  boot = null;
-  root.removeAttribute('data-shell');
-  root.removeAttribute('data-started');
-  if (e instanceof LoadError && e.failure === 'updated' && typeof window.scriptFailed === 'function') {
-    window.scriptFailed(e.files?.[0] || import.meta.url);
-    return;
-  }
-  window.startGaveUp?.();
-}
-
-function loadMapOnly(): Promise<unknown> {
-  return (mapP ??= load(import.meta.url, () => import('./app/map.ts')).catch(() => {
-    mapP = null;
-  }));
-}
-
-function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
-  let pending: BootHandle | null = bootHandle,
-    box: HTMLElement | null = null,
-    behind: HTMLElement[] = [],
-    busy = false;
-  const run = () =>
-    load(import.meta.url, () => import('./shell/frame.ts')).then(async (m) => {
-      if (m.needsImmediateTrip()) await m.preloadTrip();
-      const b = pending;
-      pending = null;
-      m.start(b);
-    });
-  const gone = () => {
-    removeEventListener('online', again);
-    behind.forEach((el) => {
-      el.inert = false;
-    });
-    box?.remove();
-    [box, behind] = [null, []];
-  };
-  const tell = (e: unknown) => {
-    console.warn('The new look did not start', e);
-    const why = e instanceof LoadError ? e.failure : 'stuck',
-      reload = why !== 'offline',
-      first = !box;
-    document.querySelector('.look-still')?.remove();
-    pending?.consume();
-    pending = null;
-    box ??= h('div', 'start-failure');
-    box.setAttribute('role', 'alert');
-    const text =
-      why === 'updated'
-        ? 'A newer version of the app is there. Reload the page to use it.'
-        : 'The page could not be loaded. Check the connection and try again.';
-    const button = kBtn('', null, reload ? () => location.reload() : again, reload ? 'Reload' : 'Try again');
-    box.replaceChildren(h('div', null, h('p', null, text), button));
-    if (!first) return void button.focus();
-    behind = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.inert);
-    behind.forEach((el) => {
-      el.inert = true;
-    });
-    document.body.append(box);
-    addEventListener('online', again);
-    button.focus();
-  };
-  const go = () => run().then(gone, tell);
-  function again() {
-    if (busy) return;
-    busy = true;
-    void go().finally(() => {
-      busy = false;
-    });
-  }
-  return go();
-}
-
-function loadApp(): Promise<void> {
-  return (appP ??= Promise.all([load(import.meta.url, () => import('./app-boot.ts')), ensureAppRest()])
-    .then(([{ bootApp, home, setBootHandle, startFrame }]) => {
-      bootApp(look13, swNewer);
-      root.setAttribute('data-started', '');
-      if (!frameStarted) {
-        frameStarted = true;
-        setBootHandle(boot);
-        boot = null;
-        const frame = look13 ? startFrame() : null;
-        const openLayers = () => {
-          if (layersStarted) return;
-          layersStarted = true;
-          LAYERS.start(look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
-        };
-        frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
-      } else if (!layersStarted) {
-        layersStarted = true;
-        LAYERS.start(undefined, LAYERS_OF_OLD);
-      }
-      if (!look13) {
-        const q = document.getElementById('q') as HTMLInputElement | null;
-        if (q && (q.value || document.activeElement === q))
-          q.dispatchEvent(new Event(q.value ? 'input' : 'focus', { bubbles: true }));
-      }
-    })
-    .catch((e) => {
-      appP = null;
-      handleBootFailure(e);
-    }));
-}
-
-setAppLoader(loadApp);
-cacheMap();
-
-if (fastNow) {
-  const winW = innerWidth,
-    isDesktop = winW >= 1000;
-  boot = bootNow(
-    () => {
-      void loadApp();
     },
-    BOOT_WORDS[savedLang || 'en'],
-    winW,
+    el('span', { className: 'sheet-pill' }),
   );
-  frameStarted = true;
-  const takenBoot = boot;
-  boot = null;
-  // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
-  if (isDesktop) void loadMapOnly();
-  const frameP = startFrameFast(takenBoot);
-  void frameP.then(() => {
-    if (!layersStarted) {
-      layersStarted = true;
-      LAYERS.start(undefined, LAYERS_OF_OLD);
+
+  const topbar = el('header', { className: 'sidebar-header' });
+  const brand = el(
+    'div',
+    { className: 'brand' },
+    el('span', { className: 'brand-mark' }, 'S'),
+    el('span', null, 'Santiago'),
+  );
+  const navTabs = el('nav', { className: 'tab-bar', role: 'tablist' });
+  const headerActions = el('div', { className: 'header-actions' });
+
+  topbar.appendChild(brand);
+  topbar.appendChild(headerActions);
+
+  const panelBody = el('div', { className: 'sidebar-body' });
+  const planView = el('div', { className: 'tab-pane' });
+  const boardView = el('div', { className: 'tab-pane', hidden: true });
+  const savedView = el('div', { className: 'tab-pane', hidden: true });
+  panelBody.appendChild(planView);
+  panelBody.appendChild(boardView);
+  panelBody.appendChild(savedView);
+
+  sidebar.appendChild(sheetHandle);
+  sidebar.appendChild(topbar);
+  sidebar.appendChild(navTabs);
+  sidebar.appendChild(offlineBanner);
+  sidebar.appendChild(panelBody);
+
+  mapStage.appendChild(mapContainer);
+  mapStage.appendChild(mapOverlay);
+  shell.appendChild(sidebar);
+  shell.appendChild(mapStage);
+  shell.appendChild(toastEl);
+  shell.appendChild(modalHost);
+  rootEl.appendChild(shell);
+
+  function notify(message: string, kind: 'info' | 'error' = 'info'): void {
+    const id = store.showToast(message, kind);
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => store.clearToast(id), 3200);
+  }
+
+  function closeMapPopup(): void {
+    mapPopup?.remove();
+    mapPopup = null;
+  }
+
+  async function requestPlan(
+    cursor?: { kind: 'earlier' | 'later'; page: string },
+    wantedRides?: string,
+  ): Promise<void> {
+    const state = store.getState();
+    if (!state.origin || !state.destination) return;
+
+    planAbort?.abort();
+    const ctl = new AbortController();
+    planAbort = ctl;
+    store.setPlanLoading(true);
+
+    try {
+      const validVias = state.via.filter((v) => v.id || (v.lat !== 0 && v.lon !== 0));
+      const res = await api.plan({
+        from: state.origin,
+        to: state.destination,
+        via: validVias.map((place) => ({ place })),
+        timeSec: state.options.timeSec,
+        arriveBy: state.options.arriveBy,
+        modes: state.options.modes,
+        stepFree: state.options.stepFree,
+        walkSpeed: walkSpeedMetersPerSec(state.settings.walkSpeed),
+        page: cursor?.page,
+        wantedRides,
+        signal: ctl.signal,
+      });
+      if (ctl.signal.aborted) return;
+
+      const notices: string[] = [];
+      if (res.choice?.changes?.length) {
+        for (const ch of res.choice.changes) {
+          notices.push(formatWantedChange(ch));
+        }
+      } else if (wantedRides && res.choice && !res.choice.wanted) {
+        notices.push(t('The shared connection is no longer offered.'));
+      }
+
+      store.setPlanResult({
+        journeys: res.journeys,
+        walkOnly: res.walkOnly ?? null,
+        earlier: res.earlier ?? null,
+        later: res.later ?? null,
+        realtime: res.realtime,
+        notices,
+        selectId: res.choice?.wanted ?? res.choice?.best ?? undefined,
+        appendMode: cursor ? cursor.kind : 'replace',
+      });
+    } catch (err) {
+      if (ctl.signal.aborted) return;
+      const msg =
+        err instanceof ApiError && /out of range|no timetable/i.test(err.message)
+          ? t('There is no timetable for that day yet.')
+          : err instanceof ApiError && err.kind === 'offline'
+            ? t('The Kante engine isn’t answering')
+            : err instanceof Error
+              ? err.message
+              : t('The Kante engine isn’t answering');
+      store.setPlanError(msg);
     }
-    // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
-    const startRest = () => {
-      if (!appP) void loadApp();
+  }
+
+  async function refreshJourney(journey: Journey, silent = false): Promise<void> {
+    try {
+      const planned = store.getPlannedJourney(journey);
+      const lastAt = store.getLastRefreshedAt(journey.id);
+      const res = await api.refresh([planned], undefined, undefined, [journey], [lastAt]);
+      if (res.trips.length > 0 || res.said.length > 0) {
+        store.applyJourneyRefresh(journey.id, res.trips, res.said[0], res.realtime);
+      }
+      if (!res.realtime && !silent) {
+        notify(t('Timetable'));
+      }
+    } catch {
+      if (!silent) {
+        notify(t('The Kante engine isn’t answering'), 'error');
+      }
+    }
+  }
+
+  async function shareJourney(journey: Journey): Promise<void> {
+    const state = store.getState();
+    if (!state.origin || !state.destination) return;
+    const trip = tripFromJourney(
+      journey,
+      toSharedPlace(state.origin),
+      toSharedPlace(state.destination),
+      state.via.filter((v) => v.name).map(toSharedPlace),
+      state.options.arriveBy,
+    );
+    const url = buildShareUrl(window.location.href, trip);
+    if (!(await copyText(url))) {
+      window.location.hash = new URL(url).hash;
+    }
+    notify(t('Journey copied'));
+  }
+
+  async function loadBoard(station: PlaceItem): Promise<void> {
+    store.setActiveTab('board');
+    store.setBoardStation(station);
+    store.setBoardLoading(true);
+    boardAbort?.abort();
+    const ctl = new AbortController();
+    boardAbort = ctl;
+
+    try {
+      const res = await api.departures({ station: station.id, limit: 30, signal: ctl.signal });
+      if (ctl.signal.aborted) return;
+      store.setBoardData(res);
+      map?.centerOn(station.lat, station.lon, 15);
+    } catch {
+      if (!ctl.signal.aborted) {
+        store.setBoardError(t('Departures could not be loaded.'));
+      }
+    }
+  }
+
+  async function inspectTrip(tripId: string, serviceDate: string): Promise<void> {
+    tripAbort?.abort();
+    const ctl = new AbortController();
+    tripAbort = ctl;
+    store.setTripLoading(true);
+    try {
+      const trip = await api.getTrip(tripId, serviceDate, undefined, ctl.signal);
+      if (ctl.signal.aborted) return;
+      store.setSelectedTrip(trip);
+      store.setActiveTab('board');
+      map?.setTrip(trip, true);
+    } catch {
+      if (!ctl.signal.aborted) {
+        store.setTripLoading(false);
+        notify(t('The Kante engine isn’t answering'), 'error');
+      }
+    }
+  }
+
+  async function locateUser(): Promise<PlaceItem | null> {
+    if (!navigator.geolocation) return null;
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 8000,
+        });
+      });
+      const { latitude, longitude } = pos.coords;
+      store.setUserLocation({ lat: latitude, lon: longitude });
+      map?.setUserLocation({ lat: latitude, lon: longitude });
+      map?.centerOn(latitude, longitude, 15);
+      try {
+        return placeFromProto(await api.reverse(latitude, longitude));
+      } catch {
+        return coordPlace(latitude, longitude);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleMapClick(lat: number, lon: number): Promise<void> {
+    closeMapPopup();
+    let place = coordPlace(lat, lon);
+    try {
+      place = placeFromProto(await api.reverse(lat, lon));
+    } catch {
+      // Keep coordinate label if offline.
+    }
+
+    const chip = (label: string, onClick: () => void) =>
+      el('button', { type: 'button', className: 'chip-btn', onClick }, label);
+
+    const setEnd = (role: 'origin' | 'destination') => {
+      if (role === 'origin') store.setOrigin(place);
+      else store.setDestination(place);
+      store.setActiveTab('plan');
+      closeMapPopup();
+      void requestPlan();
     };
-    if (isDesktop || document.hidden) {
-      if (!isDesktop) void loadMapOnly();
-      startRest();
-    } else {
-      const map = loadMapOnly();
-      // (its files come behind the map's: the app then starts without another wait for the server)
-      fetchAhead(import.meta.url, () => import('./app-boot.ts'));
-      void map.then(startRest, startRest);
+
+    mapPopup = el(
+      'div',
+      { className: 'map-popup' },
+      el(
+        'div',
+        { className: 'map-popup-head' },
+        el('strong', null, place.name),
+        el(
+          'button',
+          { type: 'button', className: 'icon-btn', ariaLabel: t('Close'), onClick: closeMapPopup },
+          icon('close', 14),
+        ),
+      ),
+      el(
+        'div',
+        { className: 'map-popup-actions' },
+        chip(t('From here'), () => setEnd('origin')),
+        chip(t('To here'), () => setEnd('destination')),
+        place.id.startsWith('st:') ? chip(t('Departures'), () => (closeMapPopup(), void loadBoard(place))) : null,
+        chip(t('Save'), () => (store.savePlace(place), closeMapPopup())),
+      ),
+    );
+    mapOverlay.appendChild(mapPopup);
+  }
+
+  async function pollVehicles(): Promise<void> {
+    if (!store.getState().settings.showVehicles || !map || document.hidden) return;
+    if (map.getZoom() < 11) {
+      store.setVehicles([]);
+      return;
     }
+    const bbox = map.getViewportBBox();
+    if (!bbox) return;
+    vehiclesAbort?.abort();
+    const ctl = new AbortController();
+    vehiclesAbort = ctl;
+    try {
+      const res = await api.vehicles(bbox, undefined, ctl.signal);
+      if (!ctl.signal.aborted) store.setVehicles(res.vehicles);
+    } catch {
+      // Silent retry on next interval.
+    }
+  }
+
+  async function resolveSharedPlace(sp: SharedPlace): Promise<PlaceItem> {
+    if (sp.n && sp.y !== undefined && sp.x !== undefined) {
+      return coordPlace(sp.y, sp.x, sp.i ?? '', sp.n);
+    }
+    try {
+      return placeFromProto(await api.reverse(sp.y ?? 0, sp.x ?? 0, sp.i));
+    } catch {
+      return coordPlace(sp.y ?? 0, sp.x ?? 0, sp.i ?? '', sp.n);
+    }
+  }
+
+  async function applySharedTrip(trip: SharedTrip): Promise<void> {
+    const from = await resolveSharedPlace(trip.f);
+    const to = await resolveSharedPlace(trip.t);
+    const vias = trip.via ? await Promise.all(trip.via.map(resolveSharedPlace)) : [];
+
+    store.setActiveTab('plan');
+    store.setOrigin(from);
+    store.setDestination(to);
+    while (store.getState().via.length > 0) store.removeVia(0);
+    for (const v of vias) store.addVia(v);
+    store.setRouteOptions({
+      timeSec: trip.at ?? null,
+      arriveBy: Boolean(trip.ab),
+    });
+
+    const wanted = trip.w ? wantedRidesToEngineParam(trip.w) : undefined;
+    await requestPlan(undefined, wanted || undefined);
+  }
+
+  function handleLocationHash(): void {
+    const raw = window.location.hash || window.location.search;
+    if (!raw.includes('trip=')) return;
+    const parsed = parseShareUrl(window.location.href);
+    if (!parsed) {
+      notify(t('This shared journey could not be read.'), 'error');
+      return;
+    }
+    void applySharedTrip(parsed);
+  }
+
+  // Initialize MapLibre
+  map = new MapController(mapContainer, effectiveTheme, {
+    onMapClick: (lat, lon) => void handleMapClick(lat, lon),
+    onVehicleClick: (tripId, serviceDate) => void inspectTrip(tripId, serviceDate),
+    onMoveEnd: () => void pollVehicles(),
   });
-} else {
-  if (look13 && innerWidth >= 1000) void loadMapOnly();
-  // (a link opens the search or a trip: their files are asked for with the app's, not after it)
-  if (look13)
-    void load(import.meta.url, () => import('./shell/frame.ts'))
-      .then((m) => (m.needsImmediateTrip() ? m.preloadTrip() : undefined))
-      .catch(() => {});
-  void loadApp();
+  if (!map.isAvailable()) {
+    mapOverlay.appendChild(el('div', { className: 'empty-state muted' }, t('Map could not be loaded')));
+  }
+
+  // Mount UI components
+  const searchPanel = createSearchPanel({
+    container: planView,
+    store,
+    api,
+    onLocate: locateUser,
+    onRouteChanged: () => void requestPlan(),
+  });
+
+  const plannerPanel = createPlannerPanel({
+    container: planView,
+    store,
+    onPlan: (cursor) => void requestPlan(cursor),
+    onRefresh: (journey) => void refreshJourney(journey),
+    onShare: (journey) => void shareJourney(journey),
+    onOpenBoard: (stationId, stationName, lat, lon) => {
+      void loadBoard({ id: stationId, name: stationName, lat, lon, kind: PlaceKind.STATION });
+    },
+  });
+
+  const boardPanel = createBoardPanel({
+    container: boardView,
+    store,
+    api,
+    onLoadBoard: (station) => void loadBoard(station),
+    onInspectTrip: (tripId, serviceDate) => void inspectTrip(tripId, serviceDate),
+  });
+
+  const savedPanel = createSavedPanel({
+    container: savedView,
+    store,
+    onUsePlace: (place, role) => {
+      if (role === 'board') {
+        void loadBoard(place);
+        return;
+      }
+      store.setActiveTab('plan');
+      if (role === 'origin') store.setOrigin(place);
+      else store.setDestination(place);
+      void requestPlan();
+    },
+    onOpenSavedJourney: (saved: SavedJourney) => {
+      store.setActiveTab('plan');
+      store.setOrigin(saved.from);
+      store.setDestination(saved.to);
+      while (store.getState().via.length > 0) store.removeVia(0);
+      for (const v of saved.via) store.addVia(v);
+      store.setRouteOptions({ timeSec: saved.dep || null, arriveBy: false });
+      const wanted = saved.wanted.length > 0 ? wantedRidesToEngineParam(saved.wanted) : undefined;
+      void requestPlan(undefined, wanted);
+    },
+    onShareSavedJourney: (saved: SavedJourney) => {
+      const trip: SharedTrip = {
+        v: 1,
+        f: toSharedPlace(saved.from),
+        t: toSharedPlace(saved.to),
+        via: saved.via.length > 0 ? saved.via.map(toSharedPlace) : undefined,
+        at: saved.dep || undefined,
+        ab: false,
+        w: saved.wanted.length > 0 ? saved.wanted : undefined,
+      };
+      void copyText(buildShareUrl(window.location.href, trip)).then(() => notify(t('Journey copied')));
+    },
+  });
+
+  const settingsModal = createSettingsModal({
+    container: modalHost,
+    store,
+    onChangeLocale: (locale: Locale) => {
+      store.updateSettings({ lang: locale });
+      void loadLocale(locale);
+    },
+    onChangeTheme: (theme: ThemeSetting) => {
+      store.updateSettings({ theme });
+      applyTheme(theme, map);
+    },
+    onChangeShowVehicles: (show: boolean) => {
+      if (show) void pollVehicles();
+      else store.setVehicles([]);
+    },
+    onResetSettings: () => {
+      store.resetSettings();
+      applyTheme(store.getState().settings.theme, map);
+      if (store.getState().settings.showVehicles) void pollVehicles();
+      else store.setVehicles([]);
+      void loadLocale(store.getState().settings.lang);
+    },
+  });
+
+  let lastMappedJourneyId: string | null = null;
+  let lastChromeKey = '';
+
+  function renderChrome(state: AppState): void {
+    const chromeKey = `${state.activeTab}|${state.settings.showVehicles}|${getLocale()}`;
+    if (chromeKey !== lastChromeKey) {
+      lastChromeKey = chromeKey;
+      clear(headerActions);
+      headerActions.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            className: `icon-btn${state.settings.showVehicles ? ' is-active' : ''}`,
+            ariaLabel: t('Live vehicles'),
+            title: t('Live vehicles'),
+            ariaPressed: state.settings.showVehicles ? 'true' : 'false',
+            onClick: () => {
+              const next = !state.settings.showVehicles;
+              store.updateSettings({ showVehicles: next });
+              if (next) void pollVehicles();
+              else store.setVehicles([]);
+            },
+          },
+          icon('train', 18),
+        ),
+      );
+      headerActions.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'icon-btn',
+            ariaLabel: t('Settings'),
+            title: t('Settings'),
+            onClick: () => store.setSettingsOpen(true),
+          },
+          icon('settings', 18),
+        ),
+      );
+
+      const tabs: { id: ActiveTab; label: string }[] = [
+        { id: 'plan', label: t('Journeys') },
+        { id: 'board', label: t('Departures') },
+        { id: 'saved', label: t('Saved') },
+      ];
+      clear(navTabs);
+      for (const tab of tabs) {
+        navTabs.appendChild(
+          el(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              className: `tab-btn${state.activeTab === tab.id ? ' is-active' : ''}`,
+              ariaSelected: state.activeTab === tab.id ? 'true' : 'false',
+              onClick: () => store.setActiveTab(tab.id),
+            },
+            tab.label,
+          ),
+        );
+      }
+    }
+
+    planView.hidden = state.activeTab !== 'plan';
+    boardView.hidden = state.activeTab !== 'board';
+    savedView.hidden = state.activeTab !== 'saved';
+
+    offlineBanner.hidden = !state.offline;
+    offlineBanner.textContent = t('Offline · check times at the stop');
+
+    if (state.toast) {
+      toastEl.hidden = false;
+      toastEl.className = `toast${state.toast.kind === 'error' ? ' is-error' : ''}`;
+      toastEl.textContent = state.toast.text;
+    } else {
+      toastEl.hidden = true;
+    }
+
+    const selected = store.getSelectedJourney();
+    if (!state.selectedTrip && selected?.id !== lastMappedJourneyId) {
+      lastMappedJourneyId = selected?.id ?? null;
+      map?.setJourney(selected, true);
+    }
+    map?.setVehicles(state.vehicles);
+  }
+
+  function renderAll(state: AppState): void {
+    renderChrome(state);
+    searchPanel.render(state);
+    plannerPanel.render(state);
+    boardPanel.render(state);
+    savedPanel.render(state);
+    settingsModal.render(state);
+  }
+
+  store.subscribe(renderAll);
+  onLocaleChange(() => renderAll(store.getState()));
+  renderAll(store.getState());
+
+  // System listeners & background polling
+  window.addEventListener('online', () => store.setOffline(false));
+  window.addEventListener('offline', () => store.setOffline(true));
+  window.addEventListener('hashchange', handleLocationHash);
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (store.getState().settings.theme === 'system') applyTheme('system', map);
+  });
+
+  setInterval(() => {
+    if (document.hidden || store.getState().offline) return;
+    const selected = store.getSelectedJourney();
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      selected &&
+      store.getState().activeTab === 'plan' &&
+      selected.dep - 7200 <= nowSec &&
+      selected.arr + 1800 >= nowSec
+    ) {
+      void refreshJourney(selected, true);
+    }
+  }, REFRESH_INTERVAL_MS);
+
+  setInterval(() => {
+    if (!document.hidden && !store.getState().offline) {
+      void pollVehicles();
+    }
+  }, VEHICLES_INTERVAL_MS);
+
+  // Fetch server metadata on startup
+  void api.getMeta().then(
+    (meta) => store.setMeta(meta),
+    () => {},
+  );
+
+  handleLocationHash();
+
+  if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    void navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 
-// Signal the inline start guard before DOMContentLoaded.
-root.setAttribute('data-started', '');
+if (typeof document !== 'undefined') {
+  const root = document.getElementById('app');
+  if (root) {
+    void bootstrap(root);
+  }
+}

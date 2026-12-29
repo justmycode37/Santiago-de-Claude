@@ -4,8 +4,8 @@ pub(crate) mod cats {
     use std::borrow::Cow;
 
     kante_core::osm_tags! {
-        pub struct Tags<'a> with count {
-            name: "name", brand: "brand", operator: "operator", short_name: "short_name", alt_name: "alt_name",
+        pub struct Tags<'a> {
+            name: "name", brand: "brand", short_name: "short_name", alt_name: "alt_name",
             official_name: "official_name", loc_name: "loc_name", old_name: "old_name",
             name_de: "name:de", name_fr: "name:fr", name_it: "name:it", name_en: "name:en", name_rm: "name:rm",
             hn: "addr:housenumber", street: "addr:street", addr_place: "addr:place", city: "addr:city", postcode: "addr:postcode",
@@ -15,34 +15,6 @@ pub(crate) mod cats {
             public_transport: "public_transport", waterway: "waterway", landuse: "landuse", mountain_pass: "mountain_pass",
             information: "information", water: "water", religion: "religion", access: "access", tower_type: "tower:type",
             wikidata: "wikidata", wikipedia: "wikipedia", population: "population", typ: "type",
-            cuisine: "cuisine", diet_vegan: "diet:vegan", diet_vegetarian: "diet:vegetarian", opening_hours: "opening_hours",
-            website: "website", contact_website: "contact:website", phone: "phone", contact_phone: "contact:phone",
-            image: "image", wikimedia_commons: "wikimedia_commons", brand_wikidata: "brand:wikidata",
-            stars: "stars", wheelchair: "wheelchair", parking: "parking",
-        }
-    }
-    impl<'a> Tags<'a> {
-        pub fn value(&self, key: &str) -> &'a str {
-            match key {
-                "place" => self.place,
-                "aeroway" => self.aeroway,
-                "tourism" => self.tourism,
-                "amenity" => self.amenity,
-                "leisure" => self.leisure,
-                "shop" => self.shop,
-                "healthcare" => self.healthcare,
-                "historic" => self.historic,
-                "mountain_pass" => self.mountain_pass,
-                "natural" => self.natural,
-                "waterway" => self.waterway,
-                "office" => self.office,
-                "craft" => self.craft,
-                "man_made" => self.man_made,
-                "highway" => self.highway,
-                "landuse" => self.landuse,
-                "building" => self.building,
-                _ => "",
-            }
         }
     }
     pub const CLASS_POI: u8 = 0;
@@ -53,10 +25,9 @@ pub(crate) mod cats {
         pub label: Cow<'static, str>,
         pub score: u8,
         pub class: u8,
-        pub key: &'static str,
     }
     fn cls(label: &'static str, score: u8, class: u8) -> Option<Class> {
-        Some(Class { label: Cow::Borrowed(label), score, class, key: "" })
+        Some(Class { label: Cow::Borrowed(label), score, class })
     }
     fn c(label: &'static str, score: u8) -> Option<Class> {
         cls(label, score, CLASS_POI)
@@ -74,7 +45,7 @@ pub(crate) mod cats {
                 let (keys, lbl) = left.split_once('=').unwrap_or((left, ""));
                 keys.split('|').any(|k| k == v).then(|| {
                     let label = if lbl.is_empty() { Cow::Owned(humanize(v)) } else { Cow::Borrowed(lbl) };
-                    sc.parse().ok().map(|score| Class { label, score, class, key: "" })
+                    sc.parse().ok().map(|score| Class { label, score, class })
                 })?
             })
         })?
@@ -141,7 +112,6 @@ pub(crate) mod cats {
             label: Cow::Owned(humanize(v)),
             score,
             class: CLASS_POI,
-            key: "",
         })
     }
     fn tab_gen(v: &str, skip: &str, spec: &'static str, gs: u8) -> Option<Class> {
@@ -181,127 +151,85 @@ pub(crate) mod cats {
         {
             return None;
         }
-        let k = |key: &'static str, v: Option<Class>| v.map(|c| Class { key, ..c });
-        let mut res = k("place", place(t))
-            .or_else(|| k("aeroway", lookup(AEROWAY, t.aeroway, CLASS_POI)))
+        let mut res = place(t)
+            .or_else(|| lookup(AEROWAY, t.aeroway, CLASS_POI))
             .or_else(|| {
-                k(
-                    "tourism",
-                    if t.tourism == "information" {
-                        matches!(t.information, "office" | "visitor_centre")
-                            .then(|| c("Tourist information", 36))
-                            .flatten()
-                    } else {
-                        tab_gen(t.tourism, "yes", TOURISM, 22)
-                    },
-                )
+                if t.tourism == "information" {
+                    matches!(t.information, "office" | "visitor_centre").then(|| c("Tourist information", 36)).flatten()
+                } else {
+                    tab_gen(t.tourism, "yes", TOURISM, 22)
+                }
             })
             .or_else(|| {
-                k(
-                    "amenity",
-                    if t.amenity == "place_of_worship" {
-                        match t.religion {
-                            "christian" => c("Church", 34),
-                            "muslim" => c("Mosque", 34),
-                            "jewish" => c("Synagogue", 34),
-                            "buddhist" | "hindu" => c("Temple", 34),
-                            _ => c("Place of worship", 32),
-                        }
-                    } else {
-                        tab_gen(t.amenity, SKIP_AMENITY, AMENITY, 22)
-                    },
-                )
+                if t.amenity == "place_of_worship" {
+                    match t.religion {
+                        "christian" => c("Church", 34),
+                        "muslim" => c("Mosque", 34),
+                        "jewish" => c("Synagogue", 34),
+                        "buddhist" | "hindu" => c("Temple", 34),
+                        _ => c("Place of worship", 32),
+                    }
+                } else {
+                    tab_gen(t.amenity, SKIP_AMENITY, AMENITY, 22)
+                }
             })
             .or_else(|| {
-                k(
-                    "leisure",
-                    if t.leisure == "swimming_pool" {
-                        (t.access != "private").then(|| c("Swimming pool", 32)).flatten()
-                    } else {
-                        tab_gen(t.leisure, "picnic_table slipway outdoor_seating bleachers hackerspace", LEISURE, 20)
-                    },
-                )
+                if t.leisure == "swimming_pool" {
+                    (t.access != "private").then(|| c("Swimming pool", 32)).flatten()
+                } else {
+                    tab_gen(t.leisure, "picnic_table slipway outdoor_seating bleachers hackerspace", LEISURE, 20)
+                }
             })
-            .or_else(|| k("shop", tab_or(t.shop, "vacant no", SHOP, "Shop", 22)))
-            .or_else(|| k("healthcare", tab_or(t.healthcare, "", HEALTHCARE, "Health care", 22)))
-            .or_else(|| k("historic", tab_or(t.historic, "no boundary_stone milestone", HISTORIC, "Historic site", 24)))
+            .or_else(|| tab_or(t.shop, "vacant no", SHOP, "Shop", 22))
+            .or_else(|| tab_or(t.healthcare, "", HEALTHCARE, "Health care", 22))
+            .or_else(|| tab_or(t.historic, "no boundary_stone milestone", HISTORIC, "Historic site", 24))
+            .or_else(|| (t.mountain_pass == "yes").then(|| cls("Mountain pass", 40, CLASS_NATURE)).flatten())
             .or_else(|| {
-                k("mountain_pass", (t.mountain_pass == "yes").then(|| cls("Mountain pass", 40, CLASS_NATURE)).flatten())
+                if t.natural == "water" {
+                    match t.water {
+                        "river" | "canal" | "stream" | "ditch" | "drain" | "basin" | "wastewater" | "moat"
+                        | "fountain" => None,
+                        "pond" => cls("Pond", 22, CLASS_NATURE),
+                        "reservoir" => cls("Reservoir", 36, CLASS_NATURE),
+                        _ => cls("Lake", 40, CLASS_NATURE),
+                    }
+                } else {
+                    lookup(NATURAL, t.natural, CLASS_NATURE)
+                }
             })
-            .or_else(|| {
-                k(
-                    "natural",
-                    if t.natural == "water" {
-                        match t.water {
-                            "river" | "canal" | "stream" | "ditch" | "drain" | "basin" | "wastewater" | "moat"
-                            | "fountain" => None,
-                            "pond" => cls("Pond", 22, CLASS_NATURE),
-                            "reservoir" => cls("Reservoir", 36, CLASS_NATURE),
-                            _ => cls("Lake", 40, CLASS_NATURE),
-                        }
-                    } else {
-                        lookup(NATURAL, t.natural, CLASS_NATURE)
-                    },
-                )
-            })
-            .or_else(|| {
-                k("waterway", (t.waterway == "waterfall").then(|| cls("Waterfall", 34, CLASS_NATURE)).flatten())
-            })
-            .or_else(|| k("office", tab_or(t.office, "no vacant", OFFICE, "Office", 20)))
-            .or_else(|| {
-                k(
-                    "craft",
-                    match t.craft {
-                        "" | "no" => None,
-                        "brewery" => c("Brewery", 28),
-                        "winery" => c("Winery", 28),
-                        v => generic(v, 18),
-                    },
-                )
+            .or_else(|| (t.waterway == "waterfall").then(|| cls("Waterfall", 34, CLASS_NATURE)).flatten())
+            .or_else(|| tab_or(t.office, "no vacant", OFFICE, "Office", 20))
+            .or_else(|| match t.craft {
+                "" | "no" => None,
+                "brewery" => c("Brewery", 28),
+                "winery" => c("Winery", 28),
+                v => generic(v, 18),
             })
             .or_else(|| {
-                k(
-                    "man_made",
-                    if t.man_made == "tower" {
-                        match t.tower_type {
-                            "observation" => c("Observation tower", 34),
-                            "communication" | "" | "bell_tower" | "cooling" | "watchtower" => c("Tower", 24),
-                            _ => None,
-                        }
-                    } else {
-                        lookup(MAN_MADE, t.man_made, CLASS_POI)
-                    },
-                )
-            })
-            .or_else(|| {
-                k(
-                    "highway",
-                    match t.highway {
-                        "services" => c("Motorway services", 30),
-                        "rest_area" => c("Rest area", 26),
+                if t.man_made == "tower" {
+                    match t.tower_type {
+                        "observation" => c("Observation tower", 34),
+                        "communication" | "" | "bell_tower" | "cooling" | "watchtower" => c("Tower", 24),
                         _ => None,
-                    },
-                )
+                    }
+                } else {
+                    lookup(MAN_MADE, t.man_made, CLASS_POI)
+                }
             })
-            .or_else(|| {
-                k(
-                    "landuse",
-                    match t.landuse {
-                        "cemetery" => c("Cemetery", 28),
-                        "winter_sports" => c("Ski area", 36),
-                        _ => None,
-                    },
-                )
+            .or_else(|| match t.highway {
+                "services" => c("Motorway services", 30),
+                "rest_area" => c("Rest area", 26),
+                _ => None,
             })
-            .or_else(|| {
-                k(
-                    "building",
-                    match t.building {
-                        "" | "no" | "train_station" | "transportation" => None,
-                        v => lookup(BUILDING, v, CLASS_POI)
-                            .or_else(|| (!t.wikidata.is_empty()).then(|| c("Building", 28)).flatten()),
-                    },
-                )
+            .or_else(|| match t.landuse {
+                "cemetery" => c("Cemetery", 28),
+                "winter_sports" => c("Ski area", 36),
+                _ => None,
+            })
+            .or_else(|| match t.building {
+                "" | "no" | "train_station" | "transportation" => None,
+                v => lookup(BUILDING, v, CLASS_POI)
+                    .or_else(|| (!t.wikidata.is_empty()).then(|| c("Building", 28)).flatten()),
             })?;
         if res.class == CLASS_POI || res.class == CLASS_NATURE {
             res.score += if !t.wikidata.is_empty() {
@@ -311,77 +239,9 @@ pub(crate) mod cats {
             } else {
                 0
             };
-            if res.class == CLASS_POI {
-                let (site, photo) = (
-                    !t.website.is_empty() || !t.contact_website.is_empty(),
-                    !t.image.is_empty() || !t.wikimedia_commons.is_empty(),
-                );
-                res.score += 2 * u8::from(site) + u8::from(!t.opening_hours.is_empty()) + 2 * u8::from(photo);
-            }
             res.score = res.score.min(68);
         }
         Some(res)
-    }
-    pub fn kind_tags(t: &Tags, key: &str) -> String {
-        use std::fmt::Write;
-        const OTHER: [&str; 8] = ["amenity", "shop", "tourism", "leisure", "office", "healthcare", "craft", "historic"];
-        let (mut out, mut n) = (String::new(), 0);
-        for k in std::iter::once(key).chain(OTHER.into_iter().filter(|&k| k != key)) {
-            for v in t.value(k).split(';').map(str::trim).take(3) {
-                let ok = !v.is_empty()
-                    && v.len() <= 40
-                    && !matches!(v, "no" | "vacant")
-                    && (v != "yes" || k == key)
-                    && v.bytes().all(|b| b.is_ascii_graphic() && b != b':');
-                if ok && n < 4 {
-                    let _ = write!(out, "{}{k}:{v}", if out.is_empty() { "" } else { " " });
-                    n += 1;
-                }
-            }
-        }
-        out
-    }
-    pub fn utility(t: &Tags) -> Option<Class> {
-        if matches!(t.access, "private" | "no") {
-            return None;
-        }
-        let label = match t.amenity {
-            "atm" => "Cash machine",
-            "toilets" if t.access != "customers" => "Toilets",
-            "drinking_water" => "Drinking water",
-            "fountain" => "Fountain",
-            "parking" if !matches!(t.parking, "street_side" | "lane" | "on_kerb" | "half_on_kerb" | "shoulder") => {
-                "Car park"
-            }
-            "charging_station" => "Charging station",
-            "bicycle_rental" => "Bike rental",
-            "fuel" => "Petrol station",
-            _ => return None,
-        };
-        Some(Class { label: Cow::Borrowed(label), score: 0, class: CLASS_POI, key: "amenity" })
-    }
-    pub fn maybe_utility(amenity: &str) -> bool {
-        matches!(
-            amenity,
-            "atm"
-                | "toilets"
-                | "drinking_water"
-                | "fountain"
-                | "parking"
-                | "charging_station"
-                | "bicycle_rental"
-                | "fuel"
-        )
-    }
-    pub fn prominence(info: &crate::PoiInfo, n_tags: u32) -> u8 {
-        let stars = info.stars.trim().parse::<f32>().ok().filter(|s| s.is_finite()).unwrap_or(0.0).clamp(0.0, 7.0);
-        let s = 3.0 * f32::from(!info.wikidata.is_empty())
-            + 2.0 * f32::from(!info.image.is_empty())
-            + 1.5 * f32::from(!info.website.is_empty())
-            + f32::from(!info.opening_hours.is_empty())
-            + 0.4 * stars
-            + n_tags.min(25) as f32 / 10.0;
-        (s * 10.0).round().clamp(0.0, 100.0) as u8
     }
 
     const KEYWORDS: &str = "Pharmacy=apotheke pharmacie farmacia pharmacy,Hospital=spital hôpital ospedale krankenhaus hospital,Clinic=klinik clinique clinica,\
@@ -410,190 +270,6 @@ pub(crate) mod cats {
         Physiotherapist=physio physiotherapie,Attraction=sehenswürdigkeit";
     pub fn keywords(label: &str) -> &'static str {
         map_lookup(KEYWORDS, label).unwrap_or("")
-    }
-    fn first(v: &str) -> &str {
-        v.split(';').next().unwrap_or("").trim()
-    }
-    fn capped(v: &str, max: usize) -> &str {
-        if v.len() <= max {
-            v
-        } else {
-            ""
-        }
-    }
-    pub(crate) fn is_qid(v: &str) -> bool {
-        v.len() >= 2
-            && v.len() <= 12
-            && v.starts_with('Q')
-            && !v[1..].starts_with('0')
-            && v[1..].bytes().all(|b| b.is_ascii_digit())
-    }
-    pub(crate) fn commons_file(name: &str) -> String {
-        use std::fmt::Write;
-        let (mut url, name) =
-            (String::from("https://commons.wikimedia.org/wiki/Special:FilePath/"), name.trim().as_bytes());
-        for (i, &b) in name.iter().enumerate() {
-            let esc =
-                b == b'%' && name.len() > i + 2 && name[i + 1].is_ascii_hexdigit() && name[i + 2].is_ascii_hexdigit();
-            match b {
-                b' ' => url.push('_'),
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'(' | b')' | b',' => {
-                    url.push(b as char)
-                }
-                b'%' if esc => url.push('%'),
-                _ => {
-                    let _ = write!(url, "%{b:02X}");
-                }
-            }
-        }
-        url.push_str("?width=400");
-        url
-    }
-    fn photo(t: &Tags) -> String {
-        let file_of = |v: &str| {
-            let v = v.trim();
-            let page = match v.find("/wiki/") {
-                Some(i) if v[..i].contains("wikimedia.org") || v[..i].contains("wikipedia.org") => &v[i + 6..],
-                Some(_) => return None,
-                None => v,
-            };
-            let (ns, rest) = page.split_once(':')?;
-            if !matches!(ns.to_ascii_lowercase().as_str(), "file" | "image" | "datei" | "fichier" | "bild") {
-                return None;
-            }
-            let name = rest.split(['?', '#']).next().unwrap_or("").trim();
-            (!name.is_empty() && name.len() <= 200).then(|| commons_file(name))
-        };
-        let image = first(t.image);
-        if let Some(u) = file_of(image) {
-            return u;
-        }
-        let lower = image.to_ascii_lowercase();
-        let path = lower.split(['?', '#']).next().unwrap_or("");
-        let host = path.strip_prefix("https://").and_then(|s| s.split('/').next()).unwrap_or("");
-        if lower.starts_with("https://")
-            && image.len() <= 300
-            && !lower.contains("/wiki/")
-            && !image.contains(|c: char| c.is_whitespace() || c.is_control())
-            && [".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| path.ends_with(e))
-            && host != "openstreetcam.org"
-            && !host.ends_with(".openstreetcam.org")
-        {
-            return image.into();
-        }
-        file_of(first(t.wikimedia_commons)).unwrap_or_default()
-    }
-    pub fn details(t: &Tags) -> (crate::PoiInfo, String) {
-        let site = first(if t.website.trim().is_empty() { t.contact_website } else { t.website });
-        let host = site.split('/').next().unwrap_or("");
-        let website =
-            if site.is_empty() || site.contains(|c: char| c.is_whitespace() || c.is_control()) || !site.contains('.') {
-                String::new()
-            } else if let Some(i) = site.find("://") {
-                let sc = site[..i].to_ascii_lowercase();
-                if sc == "http" || sc == "https" {
-                    capped(&format!("{sc}{}", &site[i..]), 200).into()
-                } else {
-                    String::new()
-                }
-            } else if host.contains(':') && !host.rsplit(':').next().unwrap_or("").bytes().all(|b| b.is_ascii_digit()) {
-                String::new()
-            } else {
-                capped(&format!("https://{site}"), 200).into()
-            };
-        let diet = match (t.diet_vegan, t.diet_vegetarian) {
-            ("only", _) => "Vegan",
-            ("yes", "only") => "Vegan options, Vegetarian",
-            ("yes", "yes") => "Vegan options, Vegetarian options",
-            ("yes", _) => "Vegan options",
-            (_, "only") => "Vegetarian",
-            (_, "yes") => "Vegetarian options",
-            _ => "",
-        };
-        let stars = t.stars.trim();
-        let cuisine = t
-            .cuisine
-            .split([';', ','])
-            .map(str::trim)
-            .filter(|c| !c.is_empty() && c.len() <= 30)
-            .take(4)
-            .map(|c| humanize(&c.to_lowercase()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let info = crate::PoiInfo {
-            cuisine,
-            diet: diet.into(),
-            opening_hours: capped(t.opening_hours.trim(), 255).into(),
-            website,
-            phone: capped(first(if t.phone.trim().is_empty() { t.contact_phone } else { t.phone }), 40).into(),
-            image: photo(t),
-            wikidata: if is_qid(t.wikidata.trim()) { t.wikidata.trim().into() } else { String::new() },
-            brand_wikidata: if is_qid(first(t.brand_wikidata)) {
-                first(t.brand_wikidata).into()
-            } else {
-                String::new()
-            },
-            stars: if stars.len() <= 4 && stars.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                stars.into()
-            } else {
-                String::new()
-            },
-            wheelchair: match t.wheelchair.trim() {
-                "yes" | "designated" => "yes",
-                "limited" => "limited",
-                "no" => "no",
-                _ => "",
-            }
-            .into(),
-            logo: String::new(),
-        };
-        let mut kw = String::new();
-        cuisine_keywords(t.cuisine, t.diet_vegan, t.diet_vegetarian, &mut kw);
-        (info, kw)
-    }
-
-    const CUISINES: &str = "pizza=pizzeria,italian=italienisch italien italiano italienne pasta,burger=hamburger burgers,kebab=döner doner kebap,\
-        sushi=japanese,japanese=japanisch japonais giapponese,chinese=chinesisch chinois cinese,thai=thailändisch thaï,\
-        indian=indisch indien curry,vietnamese=vietnamesisch vietnamien pho,mexican=mexikanisch mexicain tacos,turkish=türkisch turc,\
-        greek=griechisch grec,lebanese=libanesisch libanais,korean=koreanisch coréen,french=französisch français,\
-        spanish=spanisch espagnol tapas,asian=asiatisch asiatique,fondue|raclette=fondue raclette,steak_house=steakhouse steak,\
-        hot_dog=hotdog,bubble_tea=bubbletea,seafood|fish=fisch poisson seafood,coffee_shop=coffee kaffee,ice_cream=glace gelato eis,\
-        chicken=poulet hähnchen,noodle|ramen=ramen noodles nudeln,crepe=crêpe crêperie crepes,breakfast|brunch=breakfast brunch frühstück,\
-        sandwich=sandwiches,falafel|middle_eastern=falafel orientalisch,vegetarian=vegetarisch végétarien";
-    pub fn cuisine_keywords(cuisine: &str, vegan: &str, vegetarian: &str, out: &mut String) {
-        let push = |out: &mut String, words: &str| {
-            for w in words.split(' ').filter(|w| !w.is_empty()) {
-                if out.len() + w.len() + 1 > 150 {
-                    return;
-                }
-                out.push_str(&format!("{w} "));
-            }
-        };
-        if matches!(vegan, "yes" | "only") {
-            push(out, "vegan");
-        }
-        if matches!(vegetarian, "yes" | "only") || vegan == "only" {
-            push(out, "vegetarian vegetarisch végétarien");
-        }
-        let vals: Vec<String> = cuisine
-            .split([';', ','])
-            .map(str::trim)
-            .filter(|v| !v.is_empty() && v.len() <= 30)
-            .take(6)
-            .map(|v| v.to_ascii_lowercase())
-            .collect();
-        const GENERIC: &[&str] =
-            &["yes", "no", "other", "various", "local", "international", "regional", "swiss", "mixed", "european"];
-        for v in &vals {
-            if !v.contains(['_', ' ']) && !GENERIC.contains(&v.as_str()) {
-                push(out, v);
-            }
-        }
-        for v in &vals {
-            if let Some(more) = map_lookup(CUISINES, v) {
-                push(out, more);
-            }
-        }
     }
 
     const ICONS: &str = "Restaurant|Food court=restaurant,Café=cafe,Fast food=fast_food,Ice cream=ice_cream,\
@@ -651,104 +327,7 @@ pub(crate) mod cats {
     mod tests {
         use super::*;
         #[test]
-        fn photos_details_and_cuisine_words() {
-            let photo_of =
-                |image, commons| details(&Tags { image, wikimedia_commons: commons, ..Tags::default() }).0.image;
-            let fp = "https://commons.wikimedia.org/wiki/Special:FilePath/";
-            for (img, com, want) in [
-                ("File:Zytglogge Bern.jpg", "", format!("{fp}Zytglogge_Bern.jpg?width=400")),
-                ("", "File:Bärengraben (Bern).jpg", format!("{fp}B%C3%A4rengraben_(Bern).jpg?width=400")),
-                (
-                    "https://commons.wikimedia.org/wiki/File:Z%C3%BCrich.jpg",
-                    "",
-                    format!("{fp}Z%C3%BCrich.jpg?width=400"),
-                ),
-                ("https://example.com/a/b.JPG", "", "https://example.com/a/b.JPG".into()),
-                ("https://www.flickr.com/photos/1", "", "".into()),
-                ("https://storage11.openstreetcam.org/files/photo/2019/1/1/proc/1_a.jpg", "", "".into()),
-                ("https://storage8.openstreetcam.org/x.jpg", "File:X.png", format!("{fp}X.png?width=400")),
-                ("https://notopenstreetcam.org/x.jpg", "", "https://notopenstreetcam.org/x.jpg".into()),
-                ("http://example.com/b.jpg", "File:X.png", format!("{fp}X.png?width=400")),
-                ("", "Category:Bern", "".into()),
-                ("File:a&b?.jpg", "", format!("{fp}a%26b?width=400")),
-                ("https://de.wikipedia.org/wiki/Datei:Zytglogge.jpg", "", format!("{fp}Zytglogge.jpg?width=400")),
-                ("https://commons.wikimedia.org/wiki/file:Bern.jpg", "", format!("{fp}Bern.jpg?width=400")),
-                ("https://en.wikipedia.org/wiki/Bern.jpg", "", "".into()),
-                ("", "File:100%_bio.jpg", format!("{fp}100%25_bio.jpg?width=400")),
-            ] {
-                assert_eq!(photo_of(img, com), want, "{img} | {com}");
-            }
-            let (info, kw) = details(&Tags {
-                cuisine: "italian;pizza",
-                diet_vegan: "yes",
-                website: "www.example.ch;https://other.ch",
-                contact_phone: "+41 31 000 00 00",
-                opening_hours: "Mo-Fr 11:00-14:00",
-                wikidata: "Q72",
-                brand_wikidata: "not-an-id",
-                stars: "3S",
-                ..Tags::default()
-            });
-            assert_eq!(
-                [
-                    &info.cuisine,
-                    &info.diet,
-                    &info.website,
-                    &info.phone,
-                    &info.opening_hours,
-                    &info.wikidata,
-                    &info.brand_wikidata,
-                    &info.stars
-                ],
-                [
-                    "Italian, Pizza",
-                    "Vegan options",
-                    "https://www.example.ch",
-                    "+41 31 000 00 00",
-                    "Mo-Fr 11:00-14:00",
-                    "Q72",
-                    "",
-                    "3S"
-                ]
-            );
-            for w in ["italian", "italienisch", "pizza", "pizzeria", "vegan"] {
-                assert!(kw.split(' ').any(|k| k == w));
-            }
-            for (w, b) in [("Q0", "Q042;Q7"), ("Q01", "q7"), ("Q 1", "Q")] {
-                let (i, _) = details(&Tags { wikidata: w, brand_wikidata: b, ..Tags::default() });
-                assert_eq!((i.wikidata.as_str(), i.brand_wikidata.as_str()), ("", ""));
-            }
-            let (i, _) = details(&Tags { wikidata: " Q10 ", brand_wikidata: "Q7;Q8", ..Tags::default() });
-            assert_eq!(
-                (i.wikidata.as_str(), i.brand_wikidata.as_str(), details(&Tags::default()).0.is_empty()),
-                ("Q10", "Q7", true)
-            );
-            let site = |w: &'static str| {
-                details(&Tags { website: w, contact_website: "https://fallback.ch", ..Tags::default() }).0.website
-            };
-            assert_eq!(
-                ["HTTPS://x.ch", "mailto:info@x.ch", "x.ch:8080/menu", " "].map(site),
-                ["https://x.ch", "", "https://x.ch:8080/menu", "https://fallback.ch"]
-            );
-            let vegan = details(&Tags {
-                diet_vegan: "only",
-                diet_vegetarian: "yes",
-                cuisine: "regional;steak_house",
-                ..Tags::default()
-            });
-            assert_eq!(vegan.0.diet, "Vegan");
-            for w in ["regional", "swiss", "schweizer", "steak", "house"] {
-                assert_eq!(vegan.1.split(' ').any(|k| k == w), w == "steak");
-            }
-            assert_eq!((crate::PoiInfo::decode(&info.encode()), crate::PoiInfo::decode("")), (Some(info), None));
-            let mut kw = String::new();
-            cuisine_keywords("italian;japanese;thai;vietnamese;chinese;indian", "yes", "", &mut kw);
-            assert!(
-                kw.len() <= 150
-                    && ["vegan", "italian", "japanese", "thai", "vietnamese", "chinese", "indian"]
-                        .iter()
-                        .all(|&w| kw.split(' ').any(|k| k == w))
-            );
+        fn icons_and_categories() {
             assert_eq!(
                 [
                     ("Restaurant", CLASS_POI),
@@ -799,10 +378,6 @@ pub(crate) mod osm {
         pub score: u8,
         pub class: u8,
         pub wiki: bool,
-        pub kw: Span,
-        pub info: Span,
-        pub tags: Span,
-        pub n_tags: u8,
     }
     #[derive(Clone, Copy, Debug)]
     pub struct RawSeg {
@@ -815,17 +390,8 @@ pub(crate) mod osm {
         pub text: String,
         pub addrs: Vec<RawAddr>,
         pub pois: Vec<RawPoi>,
-        pub extra: Vec<RawPoi>,
         pub segs: Vec<RawSeg>,
         pub seg_pts: Vec<LatLon>,
-    }
-    pub(crate) fn put_verbatim_in(text: &mut String, s: &str) -> Span {
-        if s.is_empty() || s.len() > 4096 || text.len() + s.len() > u32::MAX as usize - 1024 {
-            return Span::default();
-        }
-        let off = text.len() as u32;
-        text.push_str(s);
-        Span { off, len: s.len() as u32 }
     }
     impl RawData {
         #[inline]
@@ -840,9 +406,6 @@ pub(crate) mod osm {
             let off = self.text.len() as u32;
             self.text.extend(s.chars().take(160).map(|c| if c.is_control() { ' ' } else { c }));
             Span { off, len: self.text.len() as u32 - off }
-        }
-        pub(crate) fn put_verbatim(&mut self, s: &str) -> Span {
-            put_verbatim_in(&mut self.text, s)
         }
         pub fn add_addr(&mut self, street: &str, hn: &str, postcode: &str, city: &str, pos: LatLon) {
             let a = RawAddr {
@@ -881,46 +444,6 @@ pub(crate) mod osm {
             };
             self.pois.push(p);
         }
-        pub fn add_poi_tags(&mut self, tags: &str, n_tags: u8) {
-            let tags = self.put(tags);
-            if let Some(p) = self.pois.last_mut() {
-                (p.tags, p.n_tags) = (tags, n_tags);
-            }
-        }
-        #[allow(clippy::too_many_arguments)]
-        pub fn add_tag_only(
-            &mut self,
-            name: &str,
-            operator: &str,
-            label: &str,
-            tags: &str,
-            street: &str,
-            hn: &str,
-            pos: LatLon,
-            code: u64,
-            info: &crate::PoiInfo,
-        ) {
-            let p = RawPoi {
-                name: self.put(name),
-                alt: self.put(operator),
-                label: self.put(label),
-                street: self.put(street),
-                hn: self.put(hn),
-                pos,
-                code,
-                class: crate::CLASS_POI,
-                info: self.put_verbatim(&info.encode()),
-                tags: self.put(tags),
-                ..Default::default()
-            };
-            self.extra.push(p);
-        }
-        pub fn add_poi_info(&mut self, info: &crate::PoiInfo, keywords: &str) {
-            let (kw, info) = (self.put(keywords), self.put_verbatim(&info.encode()));
-            if let Some(p) = self.pois.last_mut() {
-                (p.kw, p.info) = (kw, info);
-            }
-        }
         pub fn add_street(&mut self, name: &str, pts: &[LatLon]) {
             let s = RawSeg { name: self.put(name), start: self.seg_pts.len() as u32, len: pts.len() as u32 };
             self.seg_pts.extend_from_slice(pts);
@@ -946,24 +469,13 @@ pub(crate) mod osm {
                 }
                 self.addrs.push(a);
             }
-            for (src, dst) in [(o.pois, &mut self.pois), (o.extra, &mut self.extra)] {
-                for mut p in src.into_iter().filter(|p| inside(&p.pos)) {
-                    for sp in [
-                        &mut p.name,
-                        &mut p.alt,
-                        &mut p.label,
-                        &mut p.city,
-                        &mut p.postcode,
-                        &mut p.street,
-                        &mut p.hn,
-                        &mut p.kw,
-                        &mut p.info,
-                        &mut p.tags,
-                    ] {
-                        *sp = Self::shift(*sp, by);
-                    }
-                    dst.push(p);
+            for mut p in o.pois.into_iter().filter(|p| inside(&p.pos)) {
+                for sp in
+                    [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn]
+                {
+                    *sp = Self::shift(*sp, by);
                 }
+                self.pois.push(p);
             }
             for s in o.segs {
                 let pts = &o.seg_pts[s.start as usize..(s.start + s.len) as usize];
@@ -983,7 +495,6 @@ pub(crate) mod osm {
         Addr,
         Poi,
         Seg,
-        Extra,
     }
     struct Pend {
         kind: PKind,
@@ -1002,15 +513,14 @@ pub(crate) mod osm {
     struct Found {
         addr: Option<u32>,
         poi: Option<u32>,
-        extra: Option<u32>,
         street: bool,
     }
     impl Found {
         fn any_place(&self) -> bool {
-            self.addr.is_some() || self.poi.is_some() || self.extra.is_some()
+            self.addr.is_some() || self.poi.is_some()
         }
         fn push_pend(&self, ch: &mut Chunk, start: u32, len: u32) {
-            for (kind, idx) in [(PKind::Addr, self.addr), (PKind::Poi, self.poi), (PKind::Extra, self.extra)] {
+            for (kind, idx) in [(PKind::Addr, self.addr), (PKind::Poi, self.poi)] {
                 if let Some(idx) = idx {
                     ch.pend.push(Pend { kind, idx, start, len });
                 }
@@ -1018,10 +528,10 @@ pub(crate) mod osm {
         }
     }
     fn wanted(t: &Tags) -> bool {
-        !t.name.is_empty() || !t.hn.is_empty() || !t.brand.is_empty() || cats::maybe_utility(t.amenity)
+        !t.name.is_empty() || !t.hn.is_empty() || !t.brand.is_empty()
     }
     fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Found {
-        let (d, mut found) = (&mut ch.data, Found { addr: None, poi: None, extra: None, street: false });
+        let (d, mut found) = (&mut ch.data, Found { addr: None, poi: None, street: false });
         let (street, hn) = (if !t.street.is_empty() { t.street } else { t.addr_place }, t.hn.trim());
         if !hn.is_empty() && hn.len() <= 12 && !street.trim().is_empty() {
             found.addr = Some(d.addrs.len() as u32);
@@ -1029,32 +539,6 @@ pub(crate) mod osm {
         }
         let name = if !t.name.trim().is_empty() { t.name } else { t.brand };
         let named = !name.trim().is_empty();
-        let mk_poi = |d: &mut RawData,
-                      c: &cats::Class,
-                      nm: &str,
-                      alt: &str,
-                      city: &str,
-                      pc: &str,
-                      kw: &str,
-                      info: &crate::PoiInfo,
-                      wiki: bool| RawPoi {
-            name: d.put(nm),
-            alt: d.put(alt),
-            label: d.put(&c.label),
-            city: d.put(city),
-            postcode: d.put(pc),
-            street: d.put(t.street),
-            hn: if t.street.is_empty() || hn.len() > 12 { Span::default() } else { d.put(hn) },
-            pos,
-            code,
-            score: c.score,
-            class: c.class,
-            wiki,
-            kw: d.put(kw),
-            info: d.put_verbatim(&info.encode()),
-            tags: d.put(&cats::kind_tags(t, c.key)),
-            n_tags: t.n.min(255) as u8,
-        };
         if let Some(c) = named.then(|| cats::classify(t)).flatten() {
             let mut alt = String::new();
             for a in [
@@ -1074,25 +558,22 @@ pub(crate) mod osm {
                     alt.push_str(&format!("{a} "));
                 }
             }
-            let (info, kw) = cats::details(t);
             found.poi = Some(d.pois.len() as u32);
-            let p = mk_poi(
-                d,
-                &c,
-                name,
-                &alt,
-                t.city,
-                t.postcode,
-                &kw,
-                &info,
-                !t.wikidata.is_empty() || !t.wikipedia.is_empty(),
-            );
+            let p = RawPoi {
+                name: d.put(name),
+                alt: d.put(&alt),
+                label: d.put(&c.label),
+                city: d.put(t.city),
+                postcode: d.put(t.postcode),
+                street: d.put(t.street),
+                hn: if t.street.is_empty() || hn.len() > 12 { Span::default() } else { d.put(hn) },
+                pos,
+                code,
+                score: c.score,
+                class: c.class,
+                wiki: !t.wikidata.is_empty() || !t.wikipedia.is_empty(),
+            };
             d.pois.push(p);
-        } else if let Some(u) = cats::utility(t) {
-            let (info, _) = cats::details(t);
-            found.extra = Some(d.extra.len() as u32);
-            let p = mk_poi(d, &u, if named { name } else { "" }, t.operator, "", "", "", &info, false);
-            d.extra.push(p);
         }
         found.street = named && is_way && cats::is_street(t.highway) && !t.name.trim().is_empty();
         found
@@ -1154,7 +635,6 @@ pub(crate) mod osm {
             let i = p.idx as usize;
             *match p.kind {
                 PKind::Addr => &mut ch.data.addrs[i].pos,
-                PKind::Extra => &mut ch.data.extra[i].pos,
                 _ => &mut ch.data.pois[i].pos,
             } = pos;
         }
@@ -1370,10 +850,9 @@ pub(crate) mod osm {
             out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
         }
         log(format!(
-            "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
+            "pbf: {} address points, {} places, {} street segments ({} points) in {:.1}s",
             out.addrs.len(),
             out.pois.len(),
-            out.extra.len(),
             out.segs.len(),
             out.seg_pts.len(),
             t0.elapsed().as_secs_f32()
@@ -1776,8 +1255,7 @@ pub(crate) mod official {
             let l = &off.localities[i];
             let (pc, name) = (off.s(l.pc), off.s(l.name));
             let code = official_code(NS_POSTCODE, pc.parse::<u64>().unwrap_or(0) * 100_000 + (hash64(name) % 100_000));
-            raw.add_poi(pc, "", "Postcode", 40, P, pc, name, l.pos, code);
-            raw.add_poi_info(&crate::PoiInfo::default(), "plz postleitzahl npa cap postcode zip");
+            raw.add_poi(pc, "plz postleitzahl npa cap postcode zip", "Postcode", 40, P, pc, name, l.pos, code);
             st.postcodes += 1;
         }
         let mut added: FxHashMap<String, Vec<LatLon>> = FxHashMap::default();
