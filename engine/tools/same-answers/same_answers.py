@@ -225,7 +225,15 @@ def report(args):
             col = lambda i: [r[i] for r in rows]
             two = lambda f, i, form: ' → '.join(format(f(col(j)), form) for j in (i, i + 4))
             high = lambda v: sorted(v)[int(len(v) * 0.95)]
-            if done < LEAST and t not in ('invalid', 'meta', 'prepare', 'nothing kept', 'no connection'):
+            least = 1 if t.endswith(')') else LEAST  # (the kept and the locked ones are few)
+            if done < least and t not in (
+                'invalid',
+                'invalid (kept)',
+                'meta',
+                'prepare',
+                'nothing kept',
+                'no connection',
+            ):
                 failed.append(f'{s}, {t}: only {done} answers, which proves nothing')
             lines.append(
                 f'| {t} | {len(rows)} | {done} | {sum(bool(r[2]) for r in rows)} | {f"**{differ}**" if differ else 0} '
