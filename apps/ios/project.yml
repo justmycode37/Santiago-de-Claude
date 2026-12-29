@@ -47,7 +47,8 @@ targets:
       - package: KanteEngine
       - target: SantiagoWidgets
       - target: SantiagoShare
-      - target: SantiagoWatch
+      # (the watch app is not in the iPhone app yet: docs/watch.md, "Switching it on")
+      # - target: SantiagoWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago

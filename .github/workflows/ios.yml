@@ -167,7 +167,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
 
-  # The Apple Watch app alone: types, its logic, the build, pictures (apps/ios/scripts/watch.sh). In a pull request it is built and tested within the jobs above.
+  # The Apple Watch app alone: types, its logic, the build, pictures (apps/ios/scripts/watch.sh). In a pull request its logic is tested within the jobs above; the app itself is built only here (apps/ios/docs/watch.md, "Switching it on").
   watch:
     name: Watch
     if: ${{ inputs.only == 'watch' }}

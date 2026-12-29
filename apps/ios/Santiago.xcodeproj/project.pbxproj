@@ -31,7 +31,6 @@
 		882C455BEAB08868246695DF /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
 		890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
 		9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
-		9CE9CF01DB85F2FE4967AD8D /* SantiagoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B0F928DE97BDFFC17FC97EDD /* SantiagoWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B79BB78B57BA37348721CDEC /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 02D8639F720BFF389203BB59 /* SwiftProtobuf */; };
 		BFC15BCDA9410FAB7230ECAE /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB53E497B78145FC230AF3D /* Palette.swift */; };
 		C7A9B7DC70F49F2C1DFEC170 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
@@ -57,13 +56,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = B8B2227EB0A7AD0558A2146C;
 			remoteInfo = SantiagoShare;
-		};
-		43509F7435A2B137139A3A88 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 5821A5FF929E94B1079A4626 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 875B241C0CAC4C6CCC0C9034;
-			remoteInfo = SantiagoWatch;
 		};
 		43B9C5E0A66440A18EEC719E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -96,17 +88,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		4B2AE35E61C06097E3C4509B /* Embed Watch Content */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
-			dstSubfolderSpec = 16;
-			files = (
-				9CE9CF01DB85F2FE4967AD8D /* SantiagoWatch.app in Embed Watch Content */,
-			);
-			name = "Embed Watch Content";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		7BE126F9D211BE8677D94509 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -504,14 +485,12 @@
 				8B1FF06478B1824971FEDFBD /* Resources */,
 				9A81090E9633C3905ED47AC1 /* Frameworks */,
 				BF002219CACC6172D334FE70 /* Embed Foundation Extensions */,
-				4B2AE35E61C06097E3C4509B /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				9B0E6197EEFD806250E7C11A /* PBXTargetDependency */,
 				5F3BD57CF74B500AF48277D3 /* PBXTargetDependency */,
-				3C74DA5819FA131D9F8B7A10 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				C0A2A4ECF1C11E4DB4DACD6A /* Santiago */,
@@ -802,11 +781,6 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		3C74DA5819FA131D9F8B7A10 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 875B241C0CAC4C6CCC0C9034 /* SantiagoWatch */;
-			targetProxy = 43509F7435A2B137139A3A88 /* PBXContainerItemProxy */;
-		};
 		43F1F73B875CEE3B3A30D7EA /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 91C4FDE617E56EF771457863 /* Santiago */;

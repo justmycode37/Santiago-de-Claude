@@ -3,6 +3,8 @@
 A watchOS 26 app inside the iPhone app's package, with complications, cards for the Smart Stack and two controls. It asks our server itself, so it also works with
 the iPhone at home. No map and no engine library: it has the small readers of the widgets (`SantiagoShared/`).
 
+It is **not in the iPhone app yet**: see "Switching it on".
+
 | Folder | What it is |
 |---|---|
 | `SantiagoWatch/App` | The start, `WatchModel` (what it knows, which page is open), the position, the lines to the server (`WatchLine`) and to the iPhone (`PhoneLink`) |
@@ -15,7 +17,8 @@ the iPhone at home. No map and no engine library: it has the small readers of th
 
 - **Home**: the trip under way on top, when to leave for Home and Work (Work first until noon; none where you are already), the three stops nearest to you, then the starred ones
   and the one opened last on the iPhone. Search is at the top left.
-- **The trip**: what to do, where, how long until then. By the crown its steps, "Open on iPhone" and "End". While a trip runs, the app opens on it.
+- **The trip**: what to do, where, how long until then. By the crown its steps, "Open on iPhone" and "End". While a trip runs, the app opens on it, but for a tap
+  on a complication: that opens what it shows.
 - **Departures** of a stop: the next hour, at least twelve. Pull to ask again.
 - **Ways** to a place, the one to take now on top, and one of them with its steps and **Start**. What has left has no Start and no countdown, only its time.
 - **A saved journey**, opened from a complication: with its day, its live times as known by then, and those of now as soon as they are there.
@@ -27,8 +30,10 @@ All of them say it the same way (`WatchAsks.age`, `WaysShown`, `KeptBoard.nothin
 
 - What is known is shown. From three minutes on, or once an ask has failed twice in a row, it says from when it is; "No connection" only where the network is missing, not where
   the server is slow. That holds for a saved journey too, also where nothing was ever heard of it.
+- Where the server has no live data at all at the moment, departures and ways say "By the timetable, no live data", and so does a saved journey of whose rides it knows nothing live.
 - A stop the engine does not know any more keeps the departures it had, with their age, and is asked for as before. Once none of them is left it is asked for again after six hours.
 - Where nothing is known the page says what is being done, or why there is nothing. "No connections found." is said only where the last answer itself was empty.
+- A stop that the engine does not know by its id is asked for by where it is before that is said.
 - Ways are shown for three hours at most. From 200 m away from where they were asked they are pale and say their time, from 1 km away they are gone.
 - Without the permission for the exact position nothing is shown that was asked for from there, and nothing of it stays on the watch. While the position is only being looked for,
   the last ways stay, but no way on foot.
@@ -63,7 +68,7 @@ It comes from the iPhone, or it was started on the watch. `WatchTrips` holds bot
 - How old the times are is known to the second (`WatchNews.heard`); a word about where you are makes them no younger. From four minutes on the trip's page and its card on Home say
   it.
 - "Get off now" comes 8 s before the arrival, as on the iPhone; before that the page says where to get off and counts down to it.
-- An answer without live data takes no delay, platform or trouble away that was known: what was known stays, with its age.
+- An answer without live data takes no delay, platform or trouble away that was known: what was known stays, with its age (`Ride.isNews`, also for the iPhone's widgets).
 - "Arrived" is said only once the last ride was heard of. Until then what came before it stays, without a countdown, for half an hour at most.
 - In trouble the page has "Find another way" and "End", and the steps by the crown. A cancelled ride and a missed change stay; a change is missed by the times, or because the
   engine says so. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more. One that the rides show themselves is over once the
@@ -107,9 +112,27 @@ come up beside it. A tap on the Live Activity opens the watch app (`WKSupportsLi
 - **One picture** asks over one connection and waits 25 s for all of it together (`OutsideLine`, as the iPhone's widgets). watchOS promises no time: if it stops the extension before that, the picture of
   before stays.
 
+## Switching it on
+
+The iPhone app is built without the watch app, tells no watch anything and does not speak of one. Two lines put it in:
+
+1. `project.yml`, the dependencies of `Santiago`: `- target: SantiagoWatch` in place of the comment, then `xcodegen --quiet`.
+2. `Santiago/Outside/Watch/WatchLink.swift`: `isShipped = true`. This opens the line to the watch and shows the two paragraphs about it on the privacy page.
+
+`scripts/dev.sh archive` then also checks what belongs to the watch app, and says so where only one of the two is done. The first upload needs two new app ids in the Apple
+account: `app.omniroute.santiago.watchkitapp` and `app.omniroute.santiago.watchkitapp.widgets`, both with the app group.
+
+It has only been run in the simulator. To be tried on a real watch before it goes to anybody:
+
+- notifications and haptics with the wrist down, and that each comes once, from the iPhone or from the watch
+- how soon the iPhone's word arrives, "End" and "Open on iPhone", and a trip that goes on with the iPhone switched off
+- the questions for position and notifications, also the one for the complications (`NSWidgetWantsLocation`)
+- how often watchOS wakes the app and draws the complications, and how long it lets one ask
+- a locked watch, one just restarted, and the cards in the Smart Stack
+
 ## Build and test
 
-Xcode needs the watchOS platform once, also for the iPhone app, as the watch app is inside it: `xcodebuild -downloadPlatform watchOS`.
+Xcode needs the watchOS platform once: `xcodebuild -downloadPlatform watchOS`.
 
 `scripts/watch.sh` builds, tests and photographs the watch app alone, in little time: see its head. Its scenes are in `SantiagoWatch/App/WatchScene.swift`, the complications'
 in `FaceScenes.swift` (`faces:trip`). On GitHub, for a branch, with the pictures as `watch-pictures`:
@@ -119,6 +142,3 @@ gh workflow run iOS --ref <branch> -f only=watch -f scenes="all; trip --size 46 
 ```
 
 The texts are in the app's catalog like all others; the watch and its complications have copies of those they use, for the time before the iPhone has told them its words.
-
-Only a real watch shows: notifications and haptics with the wrist down, how soon the iPhone's word arrives, the questions for permission, how often watchOS wakes the app, and
-how long it lets a complication ask.

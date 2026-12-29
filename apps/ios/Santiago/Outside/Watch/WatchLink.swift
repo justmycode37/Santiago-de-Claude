@@ -26,6 +26,8 @@ struct WatchAsked {
 /// before the first unlock: it reads and writes nothing itself, and what the watch asks waits for the teller, which is made with the stores (`AppParts`).
 final class WatchLink: NSObject, WatchPost {
     static let shared = WatchLink()
+    /// The watch app is inside this one (docs/watch.md, "Switching it on"). While it is not, there is no line to a watch and no word of one.
+    static let isShipped = false
 
     weak var teller: WatchTeller? {
         didSet {
