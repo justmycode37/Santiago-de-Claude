@@ -425,7 +425,7 @@ struct VehicleLayerTests {
         await start(["a": c], mode: .bus, zoom: 18, pitch: 45)
         model.setCamera(center: c, duration: 0)
         let world = MapHostTests.World("world")
-        (world.sea, world.landVersion, world.drives) = (s.sea, 1, 1)
+        (world.sea, world.plane, world.landVersion, world.drives) = (s.sea, s.sea, 1, 1)
         host.world = world
         host.heightsChanged()
         func badge() -> Float {
@@ -465,7 +465,7 @@ struct VehicleLayerTests {
 
     /// The edge of a level's plan on the flat map: closed and opened again at once it is there again; while it closes it goes along with the map; and it stays while the map is tilted until the world has the vehicles.
     @Test func theEdgeOfAPlanStaysWhereItIs() async throws {
-        let (s, floor, c) = try await pit(), level = s.levels[floor].id
+        let (s, floor, _) = try await pit(), level = s.levels[floor].id
         // (one car on the level's own track, in its tunnel)
         let track = try #require(s.plans[floor].tracks.max { $0.count < $1.count }), on = track[track.count / 2]
         await start(["a": on], mode: .rail, zoom: 18)
@@ -475,7 +475,8 @@ struct VehicleLayerTests {
             east: 500,
             north: 0
         )]])
-        model.setCamera(center: c, duration: 0)
+        // (it stays in the picture all the time: one that is out of it lies on nothing)
+        model.setCamera(center: on, duration: 0)
         model.levels.come(s)
         func draw() -> (open: Float, isMasked: Bool, isHere: Bool, at: CGPoint) {
             layer.themeChanged(host.theme); return layer.debugPit("a")
@@ -493,7 +494,7 @@ struct VehicleLayerTests {
         }
         #expect(isClosing && isAlwaysHere)
         let before = layer.debugPit("a")
-        model.setCamera(center: LiveGeo.offset(c, east: 40, north: 0), duration: 0)
+        model.setCamera(center: LiveGeo.offset(on, east: 10, north: 0), duration: 0)
         let after = draw()
         if after.open > 0 { #expect(after.at != before.at, "it goes along with the map") }
         model.levels.choose(level)
@@ -501,7 +502,7 @@ struct VehicleLayerTests {
         // tilted, and the world is still coming
         let world = MapHostTests.World("world"), isHere = layer.debugPit("a").isHere
         #expect(isHere, "it is on the level")
-        (world.sea, world.landVersion, world.takes) = (s.sea, 1, true)
+        (world.sea, world.plane, world.landVersion, world.takes) = (s.sea, s.sea, 1, true)
         host.world = world
         model.setCamera(pitch: 45, duration: 0)
         for k in 0 ..< 30 {
