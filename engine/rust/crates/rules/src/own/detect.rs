@@ -5,7 +5,7 @@
 
 use super::motion::{erfc, Mode, Motion};
 use super::start::{self, STANDS};
-use super::way::{Halt, Hit, Mark, Way};
+use super::way::{Halt, Hit, Mark, Way, ANYWHERE};
 use super::Fix;
 use crate::geo::{dist_m, turn};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,8 +37,12 @@ const KEEPS_S: f64 = 250.0;
 pub const PLANNED: f64 = 3.0;
 pub const STAYS: f64 = 2.0;
 /// Somebody on foot (m/s), and for how long that has to be seen (s).
-const WALKS: RangeInclusive<f64> = 0.5..=2.3;
-const WALKS_S: f64 = 8.0;
+pub const WALKS: RangeInclusive<f64> = 0.5..=2.3;
+pub const WALKS_S: f64 = 8.0;
+pub const WALKS_UNSURE_S: f64 = 16.0;
+/// So long (s), and so much further beside its way (m), goes who has got off where they were not to.
+const AWAY_S: f64 = 8.0;
+const AWAY_M: f64 = 15.0;
 /// How late one may be (s) to be looked at.
 const LATE: RangeInclusive<f64> = -150.0..=900.0;
 const LATE_PLANNED: RangeInclusive<f64> = -200.0..=1800.0;
@@ -267,12 +271,24 @@ impl Detect {
     }
 
     /// They have gone at a walk since `t` (s), for some seconds and to another place: not once has it been faster.
-    pub fn is_walking(&self, t: f64) -> bool {
+    pub fn is_walking(&self, t: f64, seconds: f64) -> bool {
         let walks = |f: &&Fix| f.t() > t && f.accuracy < 40.0 && f.speed.is_some_and(|v| WALKS.contains(&v));
         let mut on = self.fixes.iter().rev().take_while(walks);
         let Some(z) = on.next() else { return false };
         on.last()
-            .is_some_and(|a| z.time - a.time >= WALKS_S * 1000.0 && dist_m(a.at, z.at) > (z.accuracy / 2.0).max(6.0))
+            .is_some_and(|a| z.time - a.time >= seconds * 1000.0 && dist_m(a.at, z.at) > (z.accuracy / 2.0).max(6.0))
+    }
+    /// …and away from this way, further beside it than they were by more than the fixes hop: through a carriage nobody gets there.
+    pub fn is_walking_away(&self, way: &Way, t: f64) -> bool {
+        let walks = |f: &&Fix| f.t() > t && f.accuracy <= 20.0 && f.speed.is_some_and(|v| WALKS.contains(&v));
+        let mut on = self.fixes.iter().rev().take_while(walks);
+        let Some(z) = on.next() else { return false };
+        let Some(a) = on.last().filter(|a| z.time - a.time >= AWAY_S * 1000.0) else { return false };
+        let beside = |f: &Fix| {
+            let all = (0..way.run_count()).filter_map(|run| way.project(f.at, run, ANYWHERE));
+            all.map(|h| h.right.abs()).min_by(f64::total_cmp)
+        };
+        beside(a).zip(beside(z)).is_some_and(|(from, to)| to - from > (1.2 * z.accuracy).max(AWAY_M))
     }
 
     /// So far, faster than this (m/s), within so many seconds; and as far as their accuracy makes it certain (times that, less so many metres).

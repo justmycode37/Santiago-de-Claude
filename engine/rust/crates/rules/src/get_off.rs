@@ -7,8 +7,14 @@ use std::collections::BTreeMap;
 
 /// So long before the arrival (s): it is about to halt.
 const LEAD_S: f64 = 8.0;
-/// One moved by less than this (s) stays as it is booked.
+/// One moved by less than this (s) stays as it is booked, or by less than this share of the time until it comes: the further ahead it is, the less a few seconds matter.
 const MOVE_S: f64 = 4.0;
+const MOVE_SHARE: f64 = 0.05;
+/// A train that stands for so long (s), so near (m), is there.
+const STANDS_S: f64 = 8.0;
+const STANDS_M: f64 = 200.0;
+/// So fast it gets up to its usual speed (m/s²).
+const PULL: f64 = 0.6;
 /// One that was too early does not come again sooner than so (s).
 const AGAIN_S: f64 = 60.0;
 /// So long after the arrival who has got off unheard is still told (s).
@@ -57,7 +63,7 @@ struct Look {
     key: String,
     /// When the vehicle is expected at the stop.
     arrives: f64,
-    /// It is wanted, and still ahead of them; they were on it.
+    /// It is wanted, and still ahead of them; they were on it, and have got off at its stop.
     is_ahead: bool,
     #[serde(default)]
     was_on: bool,
@@ -77,6 +83,10 @@ struct Seen {
     left: f64,
     #[serde(default)]
     speed: f64,
+    /// How fast it goes from the stop before theirs to theirs, all in all.
+    usual: Option<f64>,
+    /// For how long (s) a train has stood of which its own tracker knows nothing.
+    stood: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -110,8 +120,14 @@ pub fn answer(q: Question) -> Value {
 impl Look {
     /// One that waits at the lights before it is not there, whatever its times say; one that brakes some ten seconds from there is.
     fn measured(mut self, now: f64) -> Self {
-        if let Some(Seen { left, speed }) = self.seen {
-            self.arrives = self.arrives.max(now + left / speed.max(4.0));
+        if let Some(Seen { left, speed, usual, stood }) = self.seen {
+            // (within its own length of their stop, from its time on: in its last coach they are far behind the stop's point)
+            let stands = stood.is_some_and(|s| s >= STANDS_S) && left < STANDS_M && now >= self.arrives;
+            self.is_there |= !self.is_far && stands;
+            // (it goes on as fast as it does by its times, and has to get up to that first)
+            let usual = usual.unwrap_or(0.0).min(60.0).max(speed).max(4.0);
+            let speeds_up = left / usual + (usual - speed).powi(2) / (2.0 * PULL * usual);
+            self.arrives = self.arrives.max(now + (left / speed.max(4.0)).min(speeds_up));
             self.is_there |= !self.is_far && left < (6.0 * speed).clamp(30.0, 150.0);
         }
         self.is_far &= !self.is_there;
@@ -147,7 +163,7 @@ impl State {
         if !l.is_ahead {
             let Some(had) = had.filter(|r| !r.is_off && came.is_none()) else { return };
             // (they are off it before anybody has said so: rather late than never)
-            if l.was_on && now - l.arrives < LATE_S && had.fire - now < 600.0 {
+            if l.was_on && now - l.arrives < LATE_S {
                 return self.book(l, said, None, out);
             }
             self.0.insert(l.key.clone(), Ride { is_off: true, ..had });
@@ -170,7 +186,12 @@ impl State {
         let stays = match &had {
             // (what should have come long ago and never did is of no use to somebody who starts to follow now)
             None => now - l.arrives > LATE_S && !l.is_far,
-            Some(r) => r.came.is_none() && !r.is_off && !is_anew && (r.fire - fire).abs() < MOVE_S,
+            Some(r) => {
+                r.came.is_none()
+                    && !r.is_off
+                    && !is_anew
+                    && (r.fire - fire).abs() < MOVE_S.max(MOVE_SHARE * (r.fire - now))
+            }
         };
         if !stays {
             self.book(l, Ride { fire, is_off: false, came: None, is_right: false }, Some(fire), out);
@@ -283,10 +304,30 @@ mod tests {
         app.look(1100.0, json!({}));
         assert_eq!(app.look(1161.0, json!({"isAhead": false, "wasOn": true})), ["now"]);
         assert!(app.look(1162.0, json!({"isAhead": false, "wasOn": true})).is_empty());
-        // (not whom it is of no use to any more)
+        // (nor who has got off before it, or long after)
         let mut app = App::default();
         app.look(400.0, json!({}));
-        assert_eq!(app.look(500.0, json!({"isAhead": false, "wasOn": true})), ["-a"]);
+        assert_eq!(app.look(500.0, json!({"isAhead": false})), ["-a"]);
+    }
+
+    /// It waits at the lights 1200 m before the stop: from there it needs a minute and a half, and not the five of its pace now.
+    #[test]
+    fn one_that_stands_gets_up_to_its_usual_speed() {
+        let mut app = App::default();
+        let on = |speed: i32| json!({"isFar": true, "seen": {"left": 1200, "speed": speed, "usual": 15}});
+        app.look(1190.0, on(0));
+        let fire = app.state["a"]["fire"].as_f64().unwrap();
+        assert!((fire - (1190.0 + 1200.0 / 15.0 + 12.5 - LEAD_S)).abs() < 0.01, "{fire}");
+    }
+
+    /// In the last coach they are 150 m behind the stop's point.
+    #[test]
+    fn a_train_that_stands_from_its_time_on_is_there() {
+        let on = |stood: i32| json!({"seen": {"left": 150, "speed": 0, "stood": stood}});
+        for (now, stood, comes) in [(1150.0, 20, false), (1201.0, 4, false), (1201.0, 9, true)] {
+            let said = App::default().look(now, on(stood));
+            assert_eq!(said == ["now"], comes, "{now} {stood}: {said:?}");
+        }
     }
 
     #[test]

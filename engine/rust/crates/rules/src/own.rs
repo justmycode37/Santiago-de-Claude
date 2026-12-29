@@ -104,6 +104,15 @@ struct Step {
     t: Option<f64>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Walks {
+    /// What the phone has counted there, where it does.
+    steps: Option<u32>,
+    #[serde(default)]
+    is_proven: bool,
+}
+
 #[derive(Default)]
 struct Session {
     tracker: Tracker,
@@ -168,8 +177,9 @@ impl Session {
                 self.tracker.step(q.n, q.up, t);
             }
             "walks" => {
+                let q: Walks = read(with)?;
                 let now = self.now(at);
-                let left = self.tracker.walks(now);
+                let left = self.tracker.walks(now, q.steps, q.is_proven);
                 return Ok(json!({ "left": left, "status": self.status(now) }));
             }
             "show" => {
@@ -216,8 +226,11 @@ impl Session {
             "isNearExit": t.is_near_exit(now),
             "wantsGps": self.sense.wants(is_going, now),
             "waits": ride.and_then(|r| r.waits()),
+            "stands": t.stands(now).map(|seq| json!({ "seq": seq })),
+            "isAboard": t.is_aboard(now),
             "out": t.out,
             "gotOff": t.got_off,
+            "gotOffEarly": t.got_off_early,
         })
     }
 

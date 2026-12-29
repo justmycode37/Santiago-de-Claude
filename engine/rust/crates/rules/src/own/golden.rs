@@ -27,7 +27,8 @@ enum What {
     Plan(Option<Planned>),
     Fix(Row, BTreeMap<String, (i64, f64)>),
     Step(u32, Option<f64>),
-    Walks(()),
+    /// The steps counted there, and whether it is known that they walk.
+    Walks(Option<u32>, bool),
 }
 #[derive(Deserialize)]
 struct Event(f64, What);
@@ -102,8 +103,8 @@ impl Golden {
                 }
             }
             What::Step(n, up) => tracker.step(*n, *up, *t),
-            What::Walks(()) => {
-                tracker.walks(*t);
+            What::Walks(steps, is_proven) => {
+                tracker.walks(*t, *steps, *is_proven);
             }
         }
     }
@@ -165,6 +166,9 @@ fn word(a: &Tracker, t: f64) -> String {
         ('u', a.is_under_way(t)),
         ('x', a.is_near_exit(t)),
         ('d', a.is_doubtful),
+        ('h', a.stands(t).is_some()),
+        ('b', a.is_aboard(t)),
+        ('e', a.got_off_early.is_some()),
     ];
     let flags: String = flags.iter().filter(|f| f.1).map(|f| f.0).collect();
     let waits = a.ride.as_ref().and_then(|r| r.waits()).map_or(String::new(), |w| w.seq.to_string());
