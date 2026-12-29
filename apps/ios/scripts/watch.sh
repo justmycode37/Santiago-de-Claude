@@ -3,20 +3,21 @@
 # (scripts/dev.sh), but it runs beside them with little (two jobs, last in the queue for the processor), one watch build and one watch at a time.
 #
 #   scripts/watch.sh check                       types only, the app and its widgets, in seconds: use this while writing
-#   scripts/watch.sh test <Suite> [Suite …]      these suites of SantiagoTests/ on the Mac (each a file <Suite>.swift with `// LOGIC_TEST`), with what the watch
-#                                                shares with the iPhone's app and nothing else of it: in seconds, beside the iPhone app's tests and without
-#                                                their two places. Those that need the engine's messages (OutsidePlanTests …) run in scripts/test-logic.sh only,
-#                                                and before a merge all of them do
+#   scripts/watch.sh test [Suite …]              the watch's suites of SantiagoTests/ (or these: each a file <Suite>.swift with `// LOGIC_TEST`) on the Mac, with
+#                                                what the watch shares with the iPhone's app and nothing else of it: in seconds, beside the iPhone app's tests
+#                                                and without their two places. Those that need the engine's messages (OutsidePlanTests …) run in
+#                                                scripts/test-logic.sh only, and before a merge all of them do
 #   scripts/watch.sh build                       compile; prints errors and warnings only
 #   scripts/watch.sh shot <scene> <out.png> [--size 40|42|46|49] [--wait 4] [--loc 46.949,7.439] [--lang de] [--text XXXL] [-- -key value …]
 #       runs the built app in a scene (SantiagoWatch/App/WatchScene.swift: "home", "trip", "board" …) and takes a picture
 #   scripts/watch.sh shots <out folder> <scene> [scene …] [--size …]    several, with the watch started once
 #   scripts/watch.sh off                         shuts its simulators down
+# On GitHub's Macs, for a branch: gh workflow run iOS --ref <branch> -f only=watch -f scenes="home trip board; trip --size 46 --lang de"
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 key="$(echo "$here" | shasum | cut -c1-8)"
 dd="${SANTIAGO_WATCH_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-$key}"
-packages="$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-packages" # (one for all checkouts: 0.7 GB)
+packages="${SANTIAGO_WATCH_PACKAGES:-$HOME/Library/Developer/Xcode/DerivedData/SantiagoWatch-packages}" # (one for all checkouts: 0.7 GB)
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"
 mkdir -p "$locks"
 bundle=app.omniroute.santiago.watchkitapp
@@ -99,7 +100,7 @@ check() { # check <name> <files …>
 sources() { while IFS= read -r f; do both+=("$f"); done < <(find "$here/SantiagoShared" -name '*.swift' ! -name TripActivity.swift; printf "$here/Santiago/%s\n" Design/Palette.swift Design/Symbols.swift Journey/Model/LineColors.swift Core/Model/PlatformPack.swift App/Model/AppSymbol.swift); }
 test_suites() {
   local S="$here/Santiago" work="${TMPDIR:-/tmp}/santiago-watch-$key" t ok
-  [ $# -gt 0 ] || { echo "which suites? scripts/watch.sh test OutsidePlanTests" >&2; exit 2; }
+  [ $# -gt 0 ] || set -- $(cd "$here/SantiagoTests" && grep -l "^// LOGIC_TEST" Watch*Tests.swift NearStopsTests.swift 2>/dev/null | sed 's/\.swift$//')
   mkdir -p "$work/Sources" "$work/Tests"
   find "$work/Sources" "$work/Tests" -type l -delete
   for t in Core/Model/PlatformPack.swift App/Model/AppSymbol.swift Journey/Model/LineColors.swift Outside/Watch/Model; do
@@ -137,10 +138,10 @@ case "$cmd" in
     found="$( (check SantiagoWatch "${app_files[@]}") & (check SantiagoWatchWidgets "${widget_files[@]}") & wait)"
     [ -z "$found" ] && echo "types are right" || { echo "$found" | sort -u; exit 1; }
     ;;
-  test) test_suites "${rest[@]}" ;;
+  test) test_suites ${rest[@]+"${rest[@]}"} ;;
   build) xcb -destination 'generic/platform=watchOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build | summary; exit ${PIPESTATUS[0]} ;;
   shot) ready; picture "${rest[0]}" "${rest[1]}" ;;
   shots) ready; out="${rest[0]}"; for s in "${rest[@]:1}"; do picture "$s" "$out/$(echo "$s" | tr ':/ ' '---')-$size.png"; done ;;
   off) for s in 40 42 46 49; do xcrun simctl shutdown "Santiago Watch $s" 2>/dev/null; done; true ;;
-  *) sed -n 2,18p "$0"; exit 2 ;;
+  *) sed -n 2,16p "$0"; exit 2 ;;
 esac
