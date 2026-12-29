@@ -70,7 +70,7 @@ platform's own length is not known: the known edges are single points.
 
 Who stands on the platform or at the stop of their next ride is told to wait, not to walk or to hurry; the line ends, and no other way is asked for. One answer says so for all of it, also before the
 planned start: `TripFollower.isAtBoarding`, by the rule `boarding` in Rust (`engine/rust/crates/rules/src/boarding.rs`).
-They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres, and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer (across the track, on the other side of the street, the next bay), with the station's model
+They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for the length of a tram to both sides of its point (which lies at one end of it), and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer (across the track, on the other side of the street, the next bay), with the station's model
 seeing them on another level or surely on another platform, or still on the platform their train brought them to. One fix that hops does not have them leave: that takes 8 s more than 60 m off, two fixes more than 100 m off, 20 s on another platform, or the station's model, which had them there, having them somewhere else for 3 s. Another platform for the ride is another place, and what the station said of the old one is over.
 
 ## On the screen
