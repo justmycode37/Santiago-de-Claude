@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build stop-images/ (Scan mode reference-photo database + thumbnails), plus event-images copier."""
+"""Build data/stop-images/ (Scan mode reference-photo database + thumbnails), plus event-images copier."""
 import argparse, base64, concurrent.futures as cf, csv, datetime, glob, hashlib, html, io, json, math, os, re
 import struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import osm_pbf  # noqa: E402
 from tool_lib import ROOT, angle_diff, atomic_write, dist_m, http_get, load_js_obj, safe_replace, tile_xy, to_webp, write_js  # noqa: E402
 
-OUT, CACHE = join(ROOT, 'stop-images'), join(os.path.expanduser('~'), '.cache', 'stopvision')
+OUT, CACHE = join(ROOT, 'data/stop-images'), join(os.path.expanduser('~'), '.cache', 'stopvision')
 UA = 'santiago-de-claude-stop-images/1.0 (open-source transit app; https://github.com/justmycode37/Santiago-de-Claude)'
 MODEL_REPO, MODEL_REV = 'onnx-community/dinov2-small', '8b1f705a3a7f6f062f6bdd21986c1583d3ef105d'
 MODEL_FILE, MODEL_SHA256 = 'onnx/model_quantized.onnx', 'c179f8f7f592449c4c1bca4cd124a7538021428c5ffb89afde9503935b197efb'
@@ -108,7 +108,7 @@ def name_tokens(name):
     return pick((parts := [p.strip() for p in str(name).split(',')])[-1]) or pick(parts[0])
 def load_stops():
     return {uic: {'uic': uic, 'name': name, 'mode': mode, 'edges': edges, 'c': c, 'r': max(dist_m(c, e) for e in edges)}
-            for uic, (name, mode, raw) in load_js_obj(join(ROOT, 'platforms.js'))['stops'].items()
+            for uic, (name, mode, raw) in load_js_obj(join(ROOT, 'data/stops/platforms.js'))['stops'].items()
             for edges in ([(x / 1e5, y / 1e5) for x, y, *_ in raw],)
             for c in ((sum(e[0] for e in edges) / len(edges), sum(e[1] for e in edges) / len(edges)),)}
 
@@ -154,17 +154,17 @@ def localize_thumbs(db, out_dir, cache):
     return n
 def copy_event_images(specs):
     pat = re.compile(r'"image":("https?://[^"]+")')
-    for spec in specs or ['community-programmes.js:community', 'swiss-workshops.js:workshops']:
+    for spec in specs or ['data/events/community-programmes.js:community', 'data/events/swiss-workshops.js:workshops']:
         name, folder = spec.split(':')
         path, done, copied, lost = join(ROOT, name), {}, 0, 0
         lines = open(path, encoding='utf-8').read().split('\n')
-        os.makedirs(join(ROOT, 'event-images', folder), exist_ok=True)
+        os.makedirs(join(ROOT, 'data/event-images', folder), exist_ok=True)
         for i, line in enumerate(lines):
             if m := pat.search(line):
                 url = json.loads(m.group(1))
                 if url not in done:
                     rel = f'event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'
-                    if not exists(file := join(ROOT, rel)):
+                    if not exists(file := join(ROOT, 'data', rel)):
                         try:
                             atomic_write(file, to_webp(http_get(url, ua='Mozilla/5.0 (event pictures copier)', retries=3), max_width=600), binary=True)
                         except Exception as e:

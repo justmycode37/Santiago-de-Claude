@@ -1,12 +1,12 @@
 # The inside of a station in 3D (continuous view)
 
-In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
+In the app this is the **3D stations** add-on (Settings › Add-ons; `apps/web/src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
 The bundled snapshot adds 1,631 layouts. Of these, 1,338 have mapped platform outlines, 236 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
-The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
+The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/docs/station-platform-accuracy.md)
 
 ### Rebuilding the nationwide layouts
 
@@ -14,10 +14,10 @@ Install Python packages `osmium` and `shapely>=2`. Supply a [Switzerland OSM PBF
 
 ```sh
 python tools/build_station_layouts.py switzerland.osm.pbf --traffic traffic-point.csv --kerbs kerbs.csv --cache station-features.json --border-cache border-extracts
-node tools/test_station_route.mts
+node apps/web/tests/test_station_route.mts
 ```
 
-Use fresh cache paths when updating inputs. The generated database in `stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
+Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`data/stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
 
 `station3d-solid.html?key=zurich` shows a station as **one building at true heights**, not as floors pulled apart:
 
@@ -58,7 +58,7 @@ horizon stays put), and labels under the sheet are not shown.
 ### Find your way
 
 Opened to look round (a departure board's "3D view": `explore` in `Station3D.open`), the card offers the station's
-places (`wayPicker()` in `src/station-view.ts`): from where you are (the default once the position is in the station;
+places (`wayPicker()` in `apps/web/src/station-view.ts`): from where you are (the default once the position is in the station;
 the floor seen, else the likeliest, at the moment of the tap), an entrance or a platform, to a platform (one tile
 each), a tram or bus stop (one tile per stop: the pole nearest the start), the nearest ticket machine, toilet,
 lockers, information or meeting point, or a way out. Places closed today are left out (`StationRoute.isClosed`). A
@@ -136,8 +136,8 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
 What it does not have: inner walls (the survey has only the outer outlines of what is built below ground, and no
 heights), signs at eye level, the survey at Lausanne and Luzern (Vaud and Luzern do not publish it openly). Where such data
 could come from (the cadastral survey's underground outlines are open data and the most promising; Google's and
-Apple's indoor data cannot be used) is in [station3d-interior-data.md](../archive/docs/station3d-interior-data.md); more open data and
-covering every Swiss station in [station3d-research.md](../archive/docs/station3d-research.md).
+Apple's indoor data cannot be used) is in [station3d-interior-data.md](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/docs/station3d-interior-data.md); more open data and
+covering every Swiss station in [station3d-research.md](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/docs/station3d-research.md).
 
 When the walk ends at a platform to board a train, that train stands at the platform as a hologram: its coaches,
 their classes, where to get on (the walk is aimed at that sector) and how full each class is expected to be. See
@@ -155,7 +155,7 @@ limited to about 15 at a time, the way's own first.
 
 ## Data
 
-Stations with a continuous view: every model (`stations3d/solid-index.js`), see the coverage below.
+Stations with a continuous view: every model (`data/stations3d/solid-index.js`), see the coverage below.
 The Bern-area companions were built from the OpenStreetMap cache of 21 November 2026; their models are unchanged.
 
 ### Coverage
@@ -163,13 +163,13 @@ The Bern-area companions were built from the OpenStreetMap cache of 21 November 
 A station gets a detailed model only where OpenStreetMap maps it well enough for one: its floors (`level=*`), the
 stairs and lifts between them (with their levels or step counts) and its platforms. A model whose floors, stairs and
 lifts are wrong is worse than the generated layout it replaces, so busy stations with thin mapping are left out.
-Each new model replaces the station's generated layout (`stations3d/layouts/`, whose builder leaves out every stop id
-of `stations3d/index.js`).
+Each new model replaces the station's generated layout (`data/stations3d/layouts/`, whose builder leaves out every stop id
+of `data/stations3d/index.js`).
 
 | Model | Stop ids | Floors | Since |
 | --- | --- | --- | --- |
 | Zürich HB (`zurich`) | 8503000 SBB, 8503088 SZU, surrounding trams and buses | ShopVille (−1), passages (−2), SZU tracks 21/22 (−3), Museumstrasse (−4), Löwenstrasse (−5) | November 2026, SZU added December 2026 |
-| Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
+| Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `data/stations3d/index.js` | | November 2026 |
 | Winterthur (`winterthur`) | 8506000 trains, 8506899 Bushof, 8588552 Museumstrasse/HB | two underpasses (−1), platforms and streets (0), car park over the platforms (1–3) | December 2026 |
 | Zürich Oerlikon (`oerlikon`) | 8503006 trains, 8580449 trams and buses (Bahnhof), 8591062 buses (Bahnhof Nord) | west underpass and east passage (−1), platforms and streets (0); the streets dip 5–7 m under the railway in the north-east | December 2026 |
 | Olten (`olten`) | 8500218 trains, 8572352 buses (Bahnhof) | north and south underpasses (−1), platforms and streets (0); Canton SO AV (`tools/station3d_av.py olten`) supplies 41 measured underground walls (1,004 m), 54 floor fills (295 m²) and 15 canopies | December 2026 |
@@ -325,7 +325,7 @@ of `stations3d/index.js`).
 | Zofingen (`zofingen`) | 8502001 trains (SBB 1–3, 40), 8572745 buses (Bahnhof, A–L), 8505231 buses (Bahnhofplatz), 8507243 buses (Bahnhofunterführung) | main underpass (−2, −5.0 m = ~426.8 m: two 30-step staircases = 5.10 m agree within 0.10 m; platform 2/3 ramp 13.1 % plus lift; steep 18.4 % Velostation ramp flagged `wheelchair=no`), north/south/Henzmannstrasse underpasses & underground bus stop `8507243` (−1, −3.8 m = ~428.0 m: open swissALTI3D mouths 427.9–428.3 m; footbridge at −0.5 = 429.9 m) and platforms 1–3/40, Bahnhofplatz & bus bays A–L (0, ~431.8 m); Canton AG AV (`tools/station3d_av.py zofingen`) supplies 18 measured walls (399 m), 13 floor fills (112 m²) and 4 canopies; step-free everywhere via ramps and lift | December 2026 |
 | Langenthal (`langenthal`) | 8508100 trains (SBB/BLS 1–3, 12–14 & ASm 4–5), 8576937 buses (Langenthal, Bahnhof, A–H) | four levels from east Aarwangenstrasse underpass (−3, −6.5 m = ~465.8 m: open swissALTI3D 465.7–466.0 m, 48.5 m hairpin tunnel ramp 13.3–13.6 %), rebuilt main underpass (−2, −5.2 m = ~467.1 m: 32-step platform 2/3 stairs corroborated to 0.23 m by 43.4 m 12.0 % ramp, ASm ramp 11.1 %, north ramp 5.2 % and two lifts) and west underpass (−1, −4.0 m = ~468.3 m: 25-step and 23-step stairs agree within 0.24 m) up to SBB/BLS/ASm platforms & bus bays A–H (0, ~472.3 m); Canton BE AV (`tools/station3d_av.py langenthal`) supplies 16 measured walls (245 m), 16 floor fills (94 m²) and 3 canopies; step-free everywhere via lifts and ramps | December 2026 |
 | Wettingen (`wettingen`) | 8503505 trains (SBB 1, 3–5), 8507590 buses (Bahnhofplatz, A–D), 8590304 buses (Bahnhof, north & south) | Alberich-Zwyssigstrasse & Schwimmbadstrasse underpasses (−2, −4.8 m = ~383.7 m: open SW trough 383.6–383.8 m in swissALTI3D, NE approach 4.4–5.9 %), central pedestrian underpass (−1, −3.6 m = ~384.9 m: open SW ramp profile projects smoothly at 5.9 % to 384.9 m; NE hairpin ramp 7.5 %, platform 5 ramp 10.0 %, platform 3/4 lift; Schwimmbadstrasse bus stops at −0.5 = 386.7 m) and platforms 1, 3/4, 5 plus Bahnhofplatz A–D (0, ~388.5 m; disused siding platform 2 skipped); Canton AG AV (`tools/station3d_av.py wettingen`) supplies 12 measured walls (183 m), 9 floor fills (65 m²) and 1 canopy; step-free everywhere via ramps and lift | December 2026 |
-| Locarno (`locarno`) | 8505400 trains (SBB 1–3), 8505470 trains (Locarno FART Centovalli 11, 21), 8578881 buses (Stazione, A, S), 8594370 buses (Piazza Stazione, B, C) | underground FART Centovalli station & passage (−2, −7.3 m = ~197.8 m: both 43-step east staircases = 7.31 m corroborated by open swissALTI3D escalator/stair trench gradients; 4 lifts 0 ↔ −2) and SBB platforms 1–3 (level −2 tag in `platforms.js` for track 3 corrected to 0), Piazza Stazione & bus bays A–C, S (0, ~205.1 m); Canton TI AV (`tools/station3d_av.py locarno`) supplies 5 measured walls (80 m), 9 floor fills (73 m²) and 4 canopies; step-free everywhere via lifts | December 2026 |
+| Locarno (`locarno`) | 8505400 trains (SBB 1–3), 8505470 trains (Locarno FART Centovalli 11, 21), 8578881 buses (Stazione, A, S), 8594370 buses (Piazza Stazione, B, C) | underground FART Centovalli station & passage (−2, −7.3 m = ~197.8 m: both 43-step east staircases = 7.31 m corroborated by open swissALTI3D escalator/stair trench gradients; 4 lifts 0 ↔ −2) and SBB platforms 1–3 (level −2 tag in `data/stops/platforms.js` for track 3 corrected to 0), Piazza Stazione & bus bays A–C, S (0, ~205.1 m); Canton TI AV (`tools/station3d_av.py locarno`) supplies 5 measured walls (80 m), 9 floor fills (73 m²) and 4 canopies; step-free everywhere via lifts | December 2026 |
 | Mendrisio (`mendrisio`) | 8505305 trains (SBB/TILO 1–5), 8575573 buses (Mendrisio, Stazione, A–B) | north and south underpasses & USI Campus plaza (−1, −4.1 m = ~324.4 m: 24-step and 23-step platform stairs = 3.91–4.08 m corroborated by SW hairpin ramp mid-turn 326.40 m in swissALTI3D; BehiG ramps 10.4–10.5 % plus Canton TI AV-verified SW/SE hairpin ramps and lift; USI plaza sits ~1.2 m shallower at 325.60 m, consolidated on −1) and platforms 1–5 (Platform 1 extended to rebuilt 2020 BehiG P 55 kerbs) & bus bays A–B (0, ~328.5 m); Canton TI AV (`tools/station3d_av.py mendrisio`) supplies 9 measured walls (209 m), 9 floor fills (32 m²), 21 pillars and 8 canopies; step-free everywhere via ramps and lift | December 2026 |
 | Chiasso (`chiasso`) | 8505307 trains (SBB/TILO/Trenord 1, 4–6, 11), 8587122 buses (Chiasso, Stazione, A–D) | central underpass (−1, −4.0 m = ~233.0 m: parallel Via Luigi Favre underpass south mouth 232.90 m in swissALTI3D agrees to 0.10 m with the 39.7 m 10.1 % SBB BehiG ramp; station-hall lift serves −1 ↔ 0) and platforms 1/11, 4/5/6 (fixed outdated OSM ref `4;5;7` → `4;5;6`), main hall & Piazza della Stazione bays A–D (0, ~237.0 m; Piazza ~1.5 m lower kept on 0); Canton TI AV (`tools/station3d_av.py chiasso`) supplies 4 canopies; step-free everywhere via ramp and lift | December 2026 |
 | Martigny (`martigny`) | 8501500 trains (SBB 1–3, TMR 40–41 & 50; unused buffer sidings 57/58 skipped), 8501292 buses (Martigny, gare) | central, east and west underpasses (−1, −4.2 m = ~463.2 m: 25-step central platform 2/3 stairs = 463.25 m agree within 0.05 m with open north mouth 463.20 m in swissALTI3D; ramps 8.3–13.4 % plus lift) and SBB/TMR platforms, Place de la Gare & bus bays (0, ~467.4 m); Canton VS AV (`tools/station3d_av.py martigny`) supplies 5 measured walls (147 m), 4 floor fills (10 m²) and 4 canopies; step-free everywhere via ramps and lift | December 2026 |
@@ -966,11 +966,11 @@ rail coordinates still sit 15–60 m south-east of the relocated platforms.
 
 | File | Made by | From |
 | --- | --- | --- |
-| `stations3d/<key>.js` | `tools/build_station3d.py` | OpenStreetMap, ATLAS, SBB open data (see `stations3d/SCHEMA.md`) |
-| `stations3d/<key>.solid.js` | `tools/station3d_solid.py <key>` | the model above + OpenStreetMap from the builder's cache (`tools/cache/<key>.osm.json`) |
+| `data/stations3d/<key>.js` | `tools/build_station3d.py` | OpenStreetMap, ATLAS, SBB open data (see `data/stations3d/SCHEMA.md`) |
+| `data/stations3d/<key>.solid.js` | `tools/station3d_solid.py <key>` | the model above + OpenStreetMap from the builder's cache (`tools/cache/<key>.osm.json`) |
 | `tools/station3d_data/<key>/{boards,sectors,furniture}.json` | `tools/station3d_av.py --sbb <key>` | data.sbb.ch (sector signs, clocks, ticket machines) |
-| `tools/station3d_data/<key>/av_objects.geojson`, the `av` layer of `stations3d/<key>.solid.js` | `tools/station3d_av.py <key>` | the cantons' cadastral survey (Amtliche Vermessung, Einzelobjekte) via geodienste.ch: 18 open-data cantons (AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ, TG, TI, UR, VS, ZG, ZH) |
-| the walking graph of `stations3d/<key>.js`, repaired | `tools/station3d_clear.py <key>` | the companion: wells, lift shafts, railings, walls |
+| `tools/station3d_data/<key>/av_objects.geojson`, the `av` layer of `data/stations3d/<key>.solid.js` | `tools/station3d_av.py <key>` | the cantons' cadastral survey (Amtliche Vermessung, Einzelobjekte) via geodienste.ch: 18 open-data cantons (AG, AI, AR, BE, BL, BS, FR, GE, GL, SH, SO, SZ, TG, TI, UR, VS, ZG, ZH) |
+| the walking graph of `data/stations3d/<key>.js`, repaired | `tools/station3d_clear.py <key>` | the companion: wells, lift shafts, railings, walls |
 
 ```bash
 python tools/station3d_av.py --sbb zurich   # SBB layers (cached in tools/cache/)
@@ -1004,15 +1004,15 @@ second, 3 m of noise), as the indoor position would feed it, and `&follow=1` has
 ## In the app
 
 This is the app's only 3D view of a station. The page reaches it through `Station3D`, a small stand-in
-(`src/station3d.ts`) that loads the view (`src/station-view.ts`, with `import()`) the first time a station is
+(`apps/web/src/station3d.ts`) that loads the view (`apps/web/src/station-view.ts`, with `import()`) the first time a station is
 opened: the view in an overlay over the map, with the walk step by step and the indoor position. The map's
-platform cards and the journey's walks and changes open it. `station3d-solid.html` above is the same renderer on a
+platform cards and the journey's walks and changes open it. `apps/web/station3d-solid.html` above is the same renderer on a
 page of its own, for development. (An earlier viewer with floors pulled apart and a first-person walk,
 `station3d.js`, was removed in November 2026.)
 
 What an opening waits for, and how it is kept short:
 
-- **The code.** At a tap the stand-in fetches the view, the renderer (`src/station3d-solid.ts`) and three.js (its
+- **The code.** At a tap the stand-in fetches the view, the renderer (`apps/web/src/station3d-solid.ts`) and three.js (its
   file and the two addons from the import map, with `fetch()` into the browser's cache: a failed modulepreload would
   be remembered until a reload) all at once, not one after the other as each asks for the next. They start already
   when a finger goes down on a "3D view" button (`pointerdown`, about a tenth of a second before the click). A
@@ -1060,4 +1060,4 @@ and places the rail heads 55 cm below it.
 
 SBB's own indoor plans (the Journey Maps tiles behind the SBB app) are for SBB applications only. More detail has to
 come from better OpenStreetMap mapping; SBB's official station plan can be linked. See
-[sbb-journey-maps.md](../archive/docs/sbb-journey-maps.md).
+[sbb-journey-maps.md](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/docs/sbb-journey-maps.md).

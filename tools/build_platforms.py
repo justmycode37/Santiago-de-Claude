@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build platforms.js (ATLAS + OSM stop levels/poles/road directions), plus --shelter and --plan-colors tools."""
+"""Build data/stops/platforms.js (ATLAS + OSM stop levels/poles/road directions), plus --shelter and --plan-colors tools."""
 import collections, csv, datetime, io, json, math, os, re, sys, xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, _REF_PREFIX as PREFIX, angle_diff, atomic_write, http_get, key_of, local_proj
 
-OUT, OTD = os.path.join(ROOT, 'platforms.js'), 'https://data.opentransportdata.swiss/dataset/'
+OUT, OTD = os.path.join(ROOT, 'data/stops/platforms.js'), 'https://data.opentransportdata.swiss/dataset/'
 BASEL_STOPS = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100065/exports/json'
-UA, TEMPORARY, GRID, SIDE_MIN = 'Mozilla/5.0 (platforms.js builder)', re.compile(r'ersatz|umleitung|remplacement|sostitut', re.I), 0.0005, 1.5
+UA, TEMPORARY, GRID, SIDE_MIN = 'Mozilla/5.0 (data/stops/platforms.js builder)', re.compile(r'ersatz|umleitung|remplacement|sostitut', re.I), 0.0005, 1.5
 LEVELS_QUERY = ('[out:json][timeout:300];area["ISO3166-1"="CH"][admin_level=2]->.ch;'
                 '(nwr(area.ch)["public_transport"="platform"]["level"]["level"!="0"];'
                 'nwr(area.ch)["railway"="platform"]["level"]["level"!="0"];);out tags bb;')
@@ -123,7 +123,7 @@ def osm_poles(st, uic, osm_grid, taken):
     return poles if len(poles) <= 6 else []
 def build_shelter(argv):
     ORDER, CODE, PFX = ['open', 'roof', 'underground', 'indoor'], {'open': 'o', 'roof': 'r', 'underground': 'u', 'indoor': 'i'}, 'ch:1:sloid:'
-    src, out = argv[0] if argv else 'shelter.csv', os.path.join(ROOT, 'kante/engine/crates/answer/src/shelter.json')
+    src, out = argv[0] if argv else 'shelter.csv', os.path.join(ROOT, 'engine/rust/crates/answer/src/shelter.json')
     by, refuge = collections.defaultdict(collections.Counter), {}
     for r in csv.DictReader(open(src, encoding='utf-8')):
         if (s := r['sloid']).startswith(PFX):

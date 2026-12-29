@@ -9,15 +9,15 @@ import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type 
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
   BBoxSchema, MetaSchema, PlaceSchema, ReverseRequestSchema, SearchRequestSchema, SearchResponseSchema, type Meta,
-} from '../../src/gen/kante/v1/engine_pb.js';
-import { distKm } from '../../src/geo.ts';
-import { PlaceKind, coord, ll, modeOf, modeWord, type Place, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
-import type { PlaceSearchResult } from '../../src/places.ts';
-import { fmtDist, platformKey } from '../../src/util.ts';
+} from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import { distKm } from '../../apps/web/src/geo.ts';
+import { PlaceKind, coord, ll, modeOf, modeWord, type Place, type SearchRequest, type SearchResponse } from '../../apps/web/src/kante-api.ts';
+import type { PlaceSearchResult } from '../../apps/web/src/places.ts';
+import { fmtDist, platformKey } from '../../apps/web/src/util.ts';
 import { die, fold, groupBy, kanteClient, loadPlatformMap, opt, pool, quantile, readJson, sha1, sleep, sortObj, sum, writeJson } from '../lib.mts';
 
 export type { PlaceSearchResult };
-export type PlacesModule = typeof import('../../src/places.ts');
+export type PlacesModule = typeof import('../../apps/web/src/places.ts');
 export interface EvalCase {
   id: string; group: string; style: string; q: string; at: LngLat; viewKm: number; ll: LngLat[]; m: number; local: boolean; want: string; target: string; src: string;
 }
@@ -26,7 +26,7 @@ export interface PinCase { id: string; group: string; at: LngLat; poi?: { name: 
 type SystemName = 'site' | 'kante';
 type Answer = { s: number; b: unknown };
 type Row = { title: string; subtitle: string; kind: string; ll: LngLat };
-const HERE = new URL('./', import.meta.url), ROOT = new URL('../../', import.meta.url), SRC = new URL('src/', ROOT), APP = new URL('app/', SRC);
+const HERE = new URL('./', import.meta.url), ROOT = new URL('../../', import.meta.url), SRC = new URL('apps/web/src/', ROOT), APP = new URL('app/', SRC);
 const JUDGED = new URL('judged.jsonl', HERE), LIVE = 'https://kante.omniroute.app', args = process.argv.slice(2);
 const has = (f: string) => args.includes(f), o = (k: string, d = '') => opt(k, d, args), baseOf = (u: URL) => decodeURIComponent(u.pathname.split('/').pop()!);
 const SUITE = o('--suite', 'main');
@@ -218,7 +218,7 @@ const bounds = (dLat = view.km / Math.SQRT2 / 111.195, dLng = dLat / Math.cos((v
 const element = (): Record<string, unknown> => ({
   querySelector: element, addEventListener: nothing, appendChild: nothing, setAttribute: nothing, classList: { add: nothing, remove: nothing, contains: () => false }, style: {},
 });
-const PLACES_DIR = new URL('map-places/', ROOT), placesIndex = readJson<MapPlacesIndex>(fileURLToPath(new URL('index.json', PLACES_DIR)));
+const PLACES_DIR = new URL('data/map-places/', ROOT), placesIndex = readJson<MapPlacesIndex>(fileURLToPath(new URL('index.json', PLACES_DIR)));
 const PLACES: MapPlaces = { generated: placesIndex.generated, sources: placesIndex.sources, cats: placesIndex.cats, items: [] }, tilesLoaded = new Set<string>();
 let places!: PlacesModule;
 const loadBox = (w: number, s: number, e: number, n: number) => {
@@ -231,7 +231,7 @@ const loadBox = (w: number, s: number, e: number, n: number) => {
 };
 const loadAround = (pt: readonly number[], km: number, dLat = km / 111, dLng = km / (111 * Math.cos((pt[1] * Math.PI) / 180))) =>
   loadBox(pt[0] - dLng, pt[1] - dLat, pt[0] + dLng, pt[1] + dLat);
-const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href), PLATFORMS = loadPlatformMap(platformKey, new URL('platforms.js', ROOT));
+const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href), PLATFORMS = loadPlatformMap(platformKey, new URL('data/stops/platforms.js', ROOT));
 for (const [file, exp] of Object.entries<Record<string, unknown>>({
   'map.ts': { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } },
   'location.ts': { gpsOn: () => false, userLngLat: null }, 'search-pins.ts': { render: nothing, filled: { field: null, street: '', place: '' } },
@@ -355,7 +355,7 @@ if (!PAGE_SUITE) {
     const item = (p: PlaceSearchResult): Item => ({ id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website, unnamed: !!p.unnamed });
     const evalKind = async (c: KindCase) => {
       const cat = cats.get(c.label);
-      if (!cat) throw new Error(`${c.id}: no category ${c.label} in src/places.ts`);
+      if (!cat) throw new Error(`${c.id}: no category ${c.label} in apps/web/src/places.ts`);
       const qSearch = (via: 'photon' | 'engine') => places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via });
       const answer = await qSearch('photon').catch(() => ({ category: c.label, results: [] }));
       if (answer.category !== c.label) throw new Error(`${c.id}: "${c.query}" is ${answer.category}, not ${c.label}`);

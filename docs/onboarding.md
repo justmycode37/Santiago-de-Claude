@@ -19,8 +19,8 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 
 | File | Role |
 |---|---|
-| `src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Take a tour" to Settings. |
-| `onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. On a short, wide screen (a phone held sideways) the drawing is smaller and the two answers stand side by side: the drawing alone filled the screen and the question was below it. |
+| `apps/web/src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Take a tour" to Settings. |
+| `apps/web/styles/onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. On a short, wide screen (a phone held sideways) the drawing is smaller and the two answers stand side by side: the drawing alone filled the screen and the question was below it. |
 | `index.html`, `<head>` | Decides whether it shows, covers the map until it is over (`:root[data-onboarding]`), and holds back the location prompt (`EARLY_GEO.start()`). |
 
 ## When it shows
@@ -28,13 +28,13 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 - Settings › **Take a tour** opens the tour on demand.
 - `?intro` opens it before the map and is removed from the address afterwards. `?intro=0` explicitly skips it.
 - The `onboarding` key preserves the add-on defaults for returning users. It no longer triggers the tour.
-- If `onboarding.css` cannot load, or the page's script does not start (or fails before the introduction opens), the
+- If `apps/web/styles/onboarding.css` cannot load, or the page's script does not start (or fails before the introduction opens), the
   app starts as usual: the `<head>` takes the cover away at `DOMContentLoaded` unless the introduction has said it is
   showing (`EARLY_GEO.held`).
 
 ## The demo
 
-One function in `src/onboarding.ts`, `startDemo(host, onState)`, is the only place that knows what the demo is.
+One function in `apps/web/src/onboarding.ts`, `startDemo(host, onState)`, is the only place that knows what the demo is.
 It plays a fixed journey (no timetable request, the same at any time of day) in three acts inside `host`, on one
 MapLibre map of its own with the app's map style, tilted, with the houses standing up. A card at the top says what the
 app tells you at that moment; the map follows you and turns with the way you go.
@@ -45,9 +45,9 @@ app tells you at that moment; the map follows you and turns with the way you go.
 | 2 | "Waiting for tram 9", then the dot becomes the tram's badge, the card says the app noticed that you got on, and the badge glides along the red track to Bern, Bahnhof: "get off here". |
 | 3 | The dot steps off and walks across Bahnhofplatz and under the Baldachin to the main entrance (100 m): "You have arrived". |
 
-The two walks are the routes the station router finds in `stations3d/bern.js` (stop C → stop B of Hirschengraben;
+The two walks are the routes the station router finds in `data/stations3d/bern.js` (stop C → stop B of Hirschengraben;
 stop B of Bern, Bahnhof → in front of the main entrance), and the track is the tram track of that model; all three
-are written into `src/onboarding.ts` in the model's metres, so the demo loads nothing but the map.
+are written into `apps/web/src/onboarding.ts` in the model's metres, so the demo loads nothing but the map.
 
 Before act 1 a page with the trip at a glance (the three legs, coming in slowly one after the other) covers the map
 until it is there, and for long enough to be read; then it fades and the walk sets off. The map counts as there once

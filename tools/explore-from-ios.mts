@@ -1,4 +1,4 @@
-// Makes explore/ from the iPhone app's lists and photos: node tools/explore-from-ios.mts [the app's folder Explore, default: the one here]
+// Makes data/explore/ from the iPhone app's lists and photos: node tools/explore-from-ios.mts [the app's folder Explore, default: the one here]
 // (macOS: sips reads its HEIC files, ffmpeg with SVT-AV1 writes AVIF). What is loaded from Wikimedia Commons stays in $EXPLORE_CACHE, outside the
 // repository: one request at a time, ten a minute at most, a break after "too many requests". Only size and format of a photo are changed here.
 import { execFileSync } from 'node:child_process';
@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-const ROOT = path.dirname(import.meta.dirname), FROM = path.resolve(process.argv[2] ?? path.join(ROOT, 'ios/Santiago/Resources/Data/Explore'));
-const TO = path.join(ROOT, 'explore'), CACHE = process.env.EXPLORE_CACHE ?? path.join(os.homedir(), 'Library/Caches/santiago-explore-web');
+const ROOT = path.dirname(import.meta.dirname), FROM = path.resolve(process.argv[2] ?? path.join(ROOT, 'apps/ios/Santiago/Resources/Data/Explore'));
+const TO = path.join(ROOT, 'data/explore'), CACHE = process.env.EXPLORE_CACHE ?? path.join(os.homedir(), 'Library/Caches/santiago-explore-web');
 /** Cards are upright and use the app's own 4:5 part; only the activities' photos, with which the page opens, also have a wide one. */
 const TALL = [[640, 31], [1080, 33]] as const, WIDE = [[1400, 33], [2400, 38]] as const, JPEG = 480;
 type Photo = { file: string; commons: string; source: string; author: string; licence: string; licenceURL: string; focus: [number, number]; tone: string;
@@ -15,7 +15,7 @@ type Photo = { file: string; commons: string; source: string; author: string; li
 type Some = Photo | Photo[] | Record<string, Photo>;
 const read = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const all = read(path.join(FROM, 'photos.json')) as { activities: Record<string, Some>; places: Record<string, Some> };
-const choice = read(path.join(ROOT, 'ios/scripts/explore-photos/choice.json')) as unknown;
+const choice = read(path.join(ROOT, 'apps/ios/scripts/explore-photos/choice.json')) as unknown;
 /** Where in the whole photo its subject is, by its name on Commons (`focus` is where in the app's upright part). */
 const at = new Map<string, [number, number]>();
 (function look(x: unknown) {

@@ -14,7 +14,7 @@ import vm from "node:vm";
 import zlib from "node:zlib";
 import { createClient, type Client } from "@connectrpc/connect";
 import { createGrpcWebTransport } from "@connectrpc/connect-web";
-import { Engine } from "../src/gen/kante/v1/engine_pb.js";
+import { Engine } from "../apps/web/src/gen/kante/v1/engine_pb.js";
 
 export type R = Record<string, any>;
 export interface LatLon { lat: number; lon: number }
@@ -57,7 +57,7 @@ export function die(msg: string, code = 1): never {
 }
 export const runCmd = (cmds: Record<string, (argv: string[]) => unknown>, usage: string, exitCode = 1, [cmd, ...rest] = process.argv.slice(2)) =>
   (cmds[cmd] ? cmds[cmd](rest) : die(usage, exitCode));
-export function loadPlatforms(file: string | URL = new URL("../platforms.js", import.meta.url)): PlatformData {
+export function loadPlatforms(file: string | URL = new URL("../data/stops/platforms.js", import.meta.url)): PlatformData {
   const sb: { window: { PLATFORM_DATA?: PlatformData } } = { window: {} };
   vm.runInNewContext(fs.readFileSync(file, "utf8"), sb);
   return sb.window.PLATFORM_DATA!;

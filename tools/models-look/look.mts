@@ -1,4 +1,4 @@
-// Draws models of vehicles3d/ and landmarks3d/ in a browser: node tools/models-look/look.mts jobs.json out/ [--home folder] [--browser chromium|webkit] [--exe the browser's program]
+// Draws models of data/vehicles3d/ and data/landmarks3d/ in a browser: node tools/models-look/look.mts jobs.json out/ [--home folder] [--browser chromium|webkit] [--exe the browser's program]
 // jobs.json: { "name": { "size": [1200, 700], "kind": "vehicle", "id": "bernmobil-tramlink", "eye": [x, y, z], "at": [x, y, z], "degrees": 36, "dark": false, "level": 0 } }
 // Playwright is not among the project's packages: PW=<folder with node_modules/playwright-core>.
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { build } from 'esbuild';
 import type { Job } from './page.mts';
 
-const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../..') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });
+const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../../data') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });
 if (!list || !out) throw new Error('node tools/models-look/look.mts jobs.json out/');
 const jobs = JSON.parse(fs.readFileSync(list, 'utf8')) as Record<string, Job & { size: [number, number] }>;
 const made = await build({ entryPoints: [path.join(HERE, 'page.mts'), path.join(HERE, 'worker.mts')], bundle: true, format: 'esm', write: false, outdir: '/' });

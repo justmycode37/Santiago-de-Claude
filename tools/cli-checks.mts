@@ -4,17 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { ARCORE } from '../src/arcore.ts';
-import type { Formation } from '../src/gen/kante/v1/engine_pb.js';
-import { tileOf } from '../src/geo.ts';
-import type { Vehicle } from '../src/kante-api.ts';
-import { DrawnLines, RAIL_CLASSES, ROAD_CLASSES, layRoad, railTunnels, tileLines } from '../src/live-lines.ts';
-import { KANTE_LIVE, VehicleLayout, mergeAnswer, tramStopMark, type LayoutVehicle } from '../src/live.ts';
-import { makeClock } from '../src/now.ts';
-import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../src/ppocr.ts';
-import { fromSwiss } from '../src/swiss-time.ts';
-import { parseFormation, parseTripFormation, type TrainCoach, type TripFormationStop } from '../src/train-formation.ts';
-import { MODELS_CACHE, fetchModels } from '../scripts/models.mts';
+import { ARCORE } from '../apps/web/src/arcore.ts';
+import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
+import { tileOf } from '../apps/web/src/geo.ts';
+import type { Vehicle } from '../apps/web/src/kante-api.ts';
+import { DrawnLines, RAIL_CLASSES, ROAD_CLASSES, layRoad, railTunnels, tileLines } from '../apps/web/src/live-lines.ts';
+import { KANTE_LIVE, VehicleLayout, mergeAnswer, tramStopMark, type LayoutVehicle } from '../apps/web/src/live.ts';
+import { makeClock } from '../apps/web/src/now.ts';
+import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../apps/web/src/ppocr.ts';
+import { fromSwiss } from '../apps/web/src/swiss-time.ts';
+import { parseFormation, parseTripFormation, type TrainCoach, type TripFormationStop } from '../apps/web/src/train-formation.ts';
+import { MODELS_CACHE, fetchModels } from '../apps/web/scripts/models.mts';
 import { ensure, groupBy, inc, kanteClient, opt, pool, runCmd, sleep } from './lib.mts';
 
 export interface Drawn { k: string; mode: string; cars: [[number, number], [number, number]][]; tunnel?: boolean[]; tunnelNearest?: boolean[] }
@@ -47,7 +47,7 @@ async function vehicleReplay(args: string[]) {
     return tileBytes.set(key, b).get(key)!;
   };
   function pageLayout(): Layout {
-    const pre = 'window.PLATFORM_DATA.tramMarks = ', packed = fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8').split('\n').find((s) => s.startsWith(pre));
+    const pre = 'window.PLATFORM_DATA.tramMarks = ', packed = fs.readFileSync(new URL('../data/stops/platforms.js', import.meta.url), 'utf8').split('\n').find((s) => s.startsWith(pre));
     const marks = packed && JSON.parse(packed.slice(pre.length).trim().replace(/;$/, ''));
     const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>(), classes = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
     let perf = 0, list: LayoutVehicle[] = [], known = false;
@@ -368,7 +368,7 @@ async function checkPpocr(args: string[]) {
   const board = [['10', 'Ostermundigen, Rüti'], ['10', 'Köniz, Schliern'], ['9', 'Wabern, Tram-Endstation']].map(([line, destination]) => ({ line, destination }));
   let failed = 0;
   for (const name of ['near', 'far']) {
-    const img = readPng(path.join(ROOT, 'tools', 'fixtures', `ppocr-display-${name}.png`)), t0 = Date.now(), words = await readRegion(models, img);
+    const img = readPng(path.join(ROOT, 'shared', 'fixtures', `ppocr-display-${name}.png`)), t0 = Date.now(), words = await readRegion(models, img);
     const m = ARCORE.match(words.map(({ text, box, score }) => ({ text, box, score })), board);
     const ok = m.outcome === 'matched' && m.best!.candidate.destination === 'Ostermundigen, Rüti' && m.best!.line === 'exact';
     if (!ok) failed++;

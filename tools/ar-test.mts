@@ -6,11 +6,11 @@ import http from 'node:http';
 import path from 'node:path';
 import { die, kanteClient, kv, opt, sleep } from './lib.mts';
 
-const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');
-const DATA = path.resolve(opt('--data', process.env.KANTE_DATA || path.join(ROOT, 'kante', 'data')));
+const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'apps/web/dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');
+const DATA = path.resolve(opt('--data', process.env.KANTE_DATA || path.join(ROOT, 'engine', 'data')));
 const PORT = +opt('--port', '8097'), ENGINE_PORT = +opt('--engine-port', '8096'), HTTPS_PORT = +opt('--https-port', '10002');
 const TAILSCALE = !process.argv.includes('--no-tailscale');
-const EXE = path.join(ROOT, 'kante', 'engine', 'target', 'release', process.platform === 'win32' ? 'kante.exe' : 'kante');
+const EXE = path.join(ROOT, 'engine/rust', 'target', 'release', process.platform === 'win32' ? 'kante.exe' : 'kante');
 const TYPES = kv([
   '.html=text/html; charset=utf-8|.js=text/javascript; charset=utf-8|.mjs=text/javascript; charset=utf-8|.css=text/css; charset=utf-8',
   '.json=application/json|.geojson=application/geo+json|.svg=image/svg+xml|.png=image/png|.jpg=image/jpeg|.webp=image/webp',
@@ -23,8 +23,8 @@ const run = (label: string, cmd: string, args: string[], cwd = ROOT) => {
 };
 if (!fs.existsSync(path.join(DATA, 'built'))) die(`No engine data in ${DATA} (needs built/).`);
 const liveKey = fs.existsSync(path.join(DATA, 'secrets', 'otd.json'));
-run('Building engine', 'cargo', ['build', '--release', '-p', 'kante-server'], path.join(ROOT, 'kante', 'engine'));
-run('Building site', process.execPath, ['scripts/build.mts']);
+run('Building engine', 'cargo', ['build', '--release', '-p', 'kante-server'], path.join(ROOT, 'engine/rust'));
+run('Building site', process.execPath, ['apps/web/scripts/build.mts']);
 console.log(`\n== Starting engine on 127.0.0.1:${ENGINE_PORT}`);
 const engine = spawn(EXE, ['serve', '--data', DATA, '--port', String(ENGINE_PORT), '--bind', '127.0.0.1', '--app', 'none'], { stdio: ['ignore', 'pipe', 'pipe'] });
 const log = fs.createWriteStream(path.join(ROOT, 'tools', 'ar-test-engine.log'));

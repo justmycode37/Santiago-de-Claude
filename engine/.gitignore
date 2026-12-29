@@ -1,0 +1,7 @@
+# Downloaded and built data, API keys
+data/
+
+# Build output
+rust/target*/
+client/program/
+client/.program.*/

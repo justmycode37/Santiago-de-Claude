@@ -23,7 +23,7 @@ before and simply remembers nothing.
   once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
-- **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/places.ts`,
+- **↖ beside a suggestion** (the results, and the places among your typed history rows; `apps/web/src/places.ts`,
   `fillButton()` in `search-pins.ts`) puts its name into the box without picking it: the keyboard stays up and the
   search runs again for the new text, so you can type on. An address goes in without its house number ("12", "12a",
   "12 bis", "7-9", "29,31", "12/14/16") while no number of your own is typed yet ("Kramg" → "Kramgasse "), ready for
@@ -39,7 +39,7 @@ before and simply remembers nothing.
     opens the top one).
 - **No connection** (the phone offline): a search that finds nothing says "No connection. The search works again
   once you’re online." and runs again by itself once the phone is online, if the same text is still in the field
-  (`searchWhenOnline()` in `src/app/search-places.ts`). The places bundled with the app (shops, restaurants, toilets…)
+  (`searchWhenOnline()` in `apps/web/src/app/search-places.ts`). The places bundled with the app (shops, restaurants, toilets…)
   still answer offline; stops and addresses come from the engine and swisstopo, both online. A list of bundled places
   alone ends with "No connection: stops and addresses show once you’re online." (TalkBack hears it after the count),
   and is searched again once the phone is online. Online, but with neither stops nor addresses answering, it ends with
@@ -60,7 +60,7 @@ before and simply remembers nothing.
 
 No icons (they are drawn from the kind), no photos, no times, no positions of yours. So the card of a recent or
 starred place asks the engine for the rest (hours, phone, website, photo) near the place's point, by its id, else by the
-same name within 150 m (`lookUp()` in `src/places.ts`); without a connection the card shows what is kept, and
+same name within 150 m (`lookUp()` in `apps/web/src/places.ts`); without a connection the card shows what is kept, and
 the rest once the engine is ready. The same place from two
 sources is one entry: the same engine id, or the same name within 150 m (addresses: 30 m) when one has no id.
 
@@ -94,20 +94,20 @@ them; each of those says so.
   Rename (in place; Enter or leaving the field keeps it, Escape does not, empty gives back its own name), Remove.
   Remove asks first (there is no undo).
 - **On the app's icon**: a long press on the installed app's icon offers "Home" and "Work" (`shortcuts` in
-  `manifest.webmanifest`; the Android app has its own). They open the address `#go=home` / `#go=work`: the trip there
+  `apps/web/manifest.webmanifest`; the Android app has its own). They open the address `#go=home` / `#go=work`: the trip there
   from where you are, once the map has drawn, or the search for that place while it is not set. `main.ts` reads the
   address as the layers do (`LAYERS.readAddress`), as the page starts and when it changes while the app is open; it
   opens no layer, so the address is written without it and a reload or Back does not plan it again.
   - The Android app also offers your last 2 places or trips there, newest first, from the [history](#what-is-kept):
-    a place you saved has its own row and is left out, and so is a category (`src/main.ts`). Each opens
+    a place you saved has its own row and is left out, and so is a category (`apps/web/src/main.ts`). Each opens
     `#go=recent&id=…` and plans that trip again from where you are, without the place's card (`openRecent()` in
     `search-history-ui.ts`); one no longer in the history says so. Like Home and Work, a start picked before (a
     trip card left open), the start and the time of the trip on show are let go: it leaves now (`startHere()`). They are given to the app as it starts, 2 s after the history, your saved
     places or "Remember searches" change, and as the page goes out of sight, when they changed since Android last
-    took them (`src/main.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
+    took them (`apps/web/src/main.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
     with the history switched off or cleared, they go too. A browser's installed web app cannot change its shortcuts.
 - **From another app**: a place shared with the app (Android's share sheet: the Android app, or the installed web app
-  through `share_target` in `manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
+  through `share_target` in `apps/web/manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
   app), becomes the trip there from where you are:
   - Where the share holds a point, the destination's pin goes there, with the place's name where the share gives one.
     A point can come as a `geo:` link, coordinates in a map's link (Google's pin `!3d…!4d…` before its view's `@…`,
@@ -167,7 +167,7 @@ neither "Clear search history", "Clear" in the search list nor "Reset all settin
   goes, with a toast saying so. A filled one whose entry is gone meanwhile (removed in another tab) shows unfilled.
 
 `saved-journeys-v1` holds `{ v: 1, items: [{ id, j, dep, arr, t }] }`: `j` is the journey as a shared link carries
-it (`SharedJourney` of `src/shared-journey.ts`: both ends, depart or arrive by, the time it was asked for, the
+it (`SharedJourney` of `apps/web/src/shared-journey.ts`: both ends, depart or arrive by, the time it was asked for, the
 rides, its description, checked by that module's `valid()`; `options` only as above), `dep` and `arr` when it leaves and
 arrives as shown (whole Unix seconds that make a date; `arr` moved later by a delay seen since), `t` when it was
 saved. What is not right is left out, as for the saved places.
@@ -191,20 +191,20 @@ be a surprise; it is under "Recent" instead).
 
 ## Code
 
-- `src/search-history.ts`: storage, validation, ranking. Does nothing as it loads; `settings.ts` hands it the
-  switch (`rememberWhen`). Tests: `tools/test_places_storage.mts` (in `npm test`).
-- `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_places_storage.mts` (in `npm test`).
-- `src/saved-places.ts`: saved journeys, their storage and rules. Tests: `tools/test_places_storage.mts` (in `npm test`).
-- `src/app/saved-places-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
+- `apps/web/src/search-history.ts`: storage, validation, ranking. Does nothing as it loads; `settings.ts` hands it the
+  switch (`rememberWhen`). Tests: `apps/web/tests/test_places_storage.mts` (in `npm test`).
+- `apps/web/src/saved-places.ts`: saved places, their storage and rules. Tests: `apps/web/tests/test_places_storage.mts` (in `npm test`).
+- `apps/web/src/saved-places.ts`: saved journeys, their storage and rules. Tests: `apps/web/tests/test_places_storage.mts` (in `npm test`).
+- `apps/web/src/app/saved-places-ui.ts`: the bookmark and the rows. Its hooks elsewhere are one line each: `renderFoot()` in
   `sheet-content.ts`, `renderEmptyQuery()` in `search-pins.ts`; a row opens with `openSaved()` in `journey-nav.ts`.
-- `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
+- `apps/web/src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
   Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in
   `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
-- `src/places.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
-  `search-pins.ts`. Tests: `tools/test_places_storage.mts` (in `npm test`).
-- `src/shared-journey.ts`: what a share holds (`sharedPlace()`); `src/main.ts` plans the trip there.
-  Tests: `tools/test_places_storage.mts` (in `npm test`).
-- `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
+- `apps/web/src/places.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
+  `search-pins.ts`. Tests: `apps/web/tests/test_places_storage.mts` (in `npm test`).
+- `apps/web/src/shared-journey.ts`: what a share holds (`sharedPlace()`); `apps/web/src/main.ts` plans the trip there.
+  Tests: `apps/web/tests/test_places_storage.mts` (in `npm test`).
+- `apps/web/src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.

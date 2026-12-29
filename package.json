@@ -5,16 +5,16 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node scripts/dev.mts",
-    "build": "node scripts/build.mts",
+    "dev": "node apps/web/scripts/dev.mts",
+    "build": "node apps/web/scripts/build.mts",
     "ar-test": "node tools/ar-test.mts",
-    "check": "node scripts/parallel.mts check",
+    "check": "node tools/parallel.mts check",
     "proto": "npm run proto:ts && npm run proto:py",
-    "proto:ts": "cd kante/proto && buf generate && cd ../.. && node scripts/proto-enums.mts",
-    "proto:py": "uv run --no-project --python 3.11 --with grpcio-tools==1.51.3 --with \"setuptools<70\" python -m grpc_tools.protoc -I kante/proto --python_out=kante/tools/pb --pyi_out=kante/tools/pb kante/proto/kante/v1/engine.proto",
-    "shared": "node scripts/shared.mts",
+    "proto:ts": "cd engine/proto && buf generate && cd ../.. && node tools/proto-enums.mts",
+    "proto:py": "uv run --no-project --python 3.11 --with grpcio-tools==1.51.3 --with \"setuptools<70\" python -m grpc_tools.protoc -I engine/proto --python_out=engine/tools/pb --pyi_out=engine/tools/pb engine/proto/kante/v1/engine.proto",
+    "shared": "node tools/shared.mts",
     "search-eval": "node --experimental-test-module-mocks tools/search-eval/eval.mts",
-    "test": "node scripts/parallel.mts test",
+    "test": "node tools/parallel.mts test",
     "examples": "node --experimental-test-module-mocks --no-warnings tools/example-trips/make.mts"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 // How the page starts, the old look and the new one (?look=13) in turns, on one release build: first picture, usable, first departures, map, houses, a real
 // vehicle, with the bytes and requests until each. Runs on macOS too, where phone-map.mjs cannot. See docs/look-13.md, "How it starts".
-//   node scripts/build.mts --release --no-config
-//   node tools/perf/look13-start.mjs [--dist dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]
+//   node apps/web/scripts/build.mts --release --no-config
+//   node tools/perf/look13-start.mjs [--dist apps/web/dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]
 //   node tools/perf/look13-start.mjs table out.json [other.json …]
 // A round is one phone (a new profile) for each look: `cold`, a visit in between that is not counted, then `warm`, with all that the browser and the service
 // worker kept (`--cold`: only the first). The network is a proxy on this computer that every connection goes through, the workers' too; Chrome slows the page's own thread only.
@@ -261,7 +261,7 @@ function table(rows) {
     console.table(t);
   }
 }
-const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'dist'));
+const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'apps/web/dist'));
 if (args[0] === 'table') table(args.slice(1).flatMap((f) => JSON.parse(fs.readFileSync(f, 'utf8'))));
 else {
   const dir = fs.mkdtempSync(`${os.tmpdir()}/look13-start-`), runs = Number(opt('--runs', 5)), looks = opt('--looks', 'old,13').split(','), rows = [], most = Number(opt('--max-load', 14)), shots = opt('--shots');

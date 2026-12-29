@@ -1,13 +1,13 @@
 # AR camera: short field tests
 
-About an hour in total, in three sessions ([the plan](../archive/docs/ar-recognition-plan.md), "Real-life testing"). They look for
+About an hour in total, in three sessions ([the plan](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/docs/ar-recognition-plan.md), "Real-life testing"). They look for
 failures; a clean session proves nothing beyond that. Any wrong green, wrong red or label that jumps to another
 vehicle blocks that path until it is fixed and tested again.
 
 ## Before you go
 
 **The easy way (web):** on the computer with the engine's data and Tailscale, run `npm run ar-test` (`--data DIR`
-if the data is not in `kante/data`; `tools/ar-test.mts` says more). It builds and starts this branch's engine and
+if the data is not in `engine/data`; `tools/ar-test.mts` says more). It builds and starts this branch's engine and
 site and prints a link; open it on the phone (Tailscale on, same account). That page uses this branch's engine, has
 the debug line on, and **Save last 10 s** sends the capture straight to `tools/ar-replays/` on the computer. Leave
 the computer on while you are out. The live-data key (`DIR/secrets/otd.json`) is needed for green.
@@ -73,7 +73,7 @@ Each saved capture becomes a permanent replay test:
    small and only for looking at.
 2. Add what must never happen again, e.g. `"expect": { "never": ["green"], "during": [1764000012.5, 1764000015] }`
    (seconds, the capture's own clock; `during` is optional).
-3. `node tools/test_ar.mts` replays it through the AR camera's own decision code. Fix until it passes. Keep the
+3. `node apps/web/tests/test_ar.mts` replays it through the AR camera's own decision code. Fix until it passes. Keep the
    file.
 
 Captures hold camera crops of the street: before committing one, check that no faces or number plates are readable

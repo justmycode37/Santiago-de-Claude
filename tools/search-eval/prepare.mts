@@ -4,7 +4,7 @@
 //   node tools/search-eval/prepare.mts --cases
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { distKm } from '../../src/geo.ts';
+import { distKm } from '../../apps/web/src/geo.ts';
 import { countBy, die, fold, groupBy, kv, loadPlatforms, opt, readJson, sum } from '../lib.mts';
 import type { EvalCase, KindCase, PinCase, PlacesModule } from './eval.mts';
 
@@ -41,16 +41,16 @@ function makeRng(seed: number) {
   };
   return { rand, pick, some, around };
 }
-const loadStops = () => Object.entries(loadPlatforms(new URL('platforms.js', ROOT)).stops).map(([uic, [name, mode, edges]]) => {
+const loadStops = () => Object.entries(loadPlatforms(new URL('data/stops/platforms.js', ROOT)).stops).map(([uic, [name, mode, edges]]) => {
   const pts = edges.map(([x, y, ref]) => ({ ll: [x / 1e5, y / 1e5] as LngLat, ref: ref ? String(ref) : '' }));
   return { uic, name, mode, edges: pts, ll: r5(centroid(pts.map((p) => p.ll))) };
 });
 function runTargets() {
   const { rand, pick, around } = makeRng(20261124), STOPS = loadStops(), stopByName = new Map(STOPS.map((s) => [s.name, s]));
   type OsmRow = { id: string; lat: number; lon: number; name: string | null; address: string | null; postcode: string | null; city: string | null };
-  const osm = readJson<{ categories: Record<string, OsmRow[]> }>(fileURLToPath(new URL('data/ch/osm-amenities.json.gz', ROOT))).categories;
+  const osm = readJson<{ categories: Record<string, OsmRow[]> }>(fileURLToPath(new URL('data/places/ch/osm-amenities.json.gz', ROOT))).categories;
   const KINDS: Record<string, OsmRow[]> = Object.fromEntries(Object.keys(osm).filter((k) => k !== 'toilets_on_site').sort().map((k) => [k, osm[k]]));
-  KINDS.toilets = readJson<{ items: OsmRow[] }>(fileURLToPath(new URL('data/ch/toilets-ch.json', ROOT))).items;
+  KINDS.toilets = readJson<{ items: OsmRow[] }>(fileURLToPath(new URL('data/places/ch/toilets-ch.json', ROOT))).items;
   const ALL = Object.values(KINDS).flat();
   const TOWNS = (
     'Bern:de|Zürich HB:de|Basel SBB:de|Genève:fr|Lausanne:fr|Luzern:de|St. Gallen:de|Lugano:it|Winterthur:de|Biel/Bienne:de|Thun:de|'
@@ -165,7 +165,7 @@ async function runSuites() {
   const sorted = <T extends { id: string }>(a: T[]) => a.slice().sort((x, y) => x.id.localeCompare(y.id));
   const towns = sorted(osm.places), addrs = sorted(osm.addrs), pois = sorted(osm.pois);
   (globalThis as unknown as { window: object }).window = {};
-  const { CATEGORIES, PlaceSearch }: PlacesModule = await import(new URL('src/places.ts', ROOT).href);
+  const { CATEGORIES, PlaceSearch }: PlacesModule = await import(new URL('apps/web/src/places.ts', ROOT).href);
   const MORE = new Set(['Cash machines', 'Toilets', 'Parking', 'Charging stations', 'Town halls & migration offices']);
   const chUnique = (kind: string) => towns.filter((t) => !t.li && t.place === kind);
   const spots = [...some(chUnique('city'), 15), ...some(chUnique('town'), 35), ...some(chUnique('village'), 40), ...some(towns.filter((t) => t.li), 15)];

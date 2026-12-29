@@ -2,7 +2,7 @@
 
 The Android app has two parts in one package. The native app (Kotlin, Compose, MapLibre) is what opens from the launcher. The Classic map is the web app bundled in the APK and shown by `WebActivity` on top of it. The checklist at the end distinguishes emulator checks from remaining device tests.
 
-Sources are under `android/app/src/main`. The key ones are `kotlin/.../compat/ClassicHandoff.kt`, `kotlin/.../MainActivity.kt`, `java/.../WebActivity.java`, `kotlin/.../storage/` and `kotlin/.../tracking/TRACKING.md`. Build steps are in [android/tools/BUILD.md](../android/tools/BUILD.md).
+Sources are under `apps/android/app/src/main`. The key ones are `kotlin/.../compat/ClassicHandoff.kt`, `kotlin/.../MainActivity.kt`, `java/.../WebActivity.java`, `kotlin/.../storage/` and `kotlin/.../tracking/TRACKING.md`. Build steps are in [apps/android/tools/BUILD.md](../apps/android/tools/BUILD.md).
 
 ## What the others can do and Android can't yet
 
@@ -74,7 +74,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 
 ## Settings, history and upgrade safety
 
-- Android 8.0 (API 26) or later is required. An update keeps the package name and launcher component. Check the certificate and version code against your earlier APK before installing ([BUILD.md](../android/tools/BUILD.md)). Keep the old app installed so its data remains available.
+- Android 8.0 (API 26) or later is required. An update keeps the package name and launcher component. Check the certificate and version code against your earlier APK before installing ([BUILD.md](../apps/android/tools/BUILD.md)). Keep the old app installed so its data remains available.
 - Native keeps its data in its own preferences and does not read Classic on every start. `WebStorage.needsImport` reads Classic's local storage once per bridge version in an empty WebView with network blocked and no file access. That read changes nothing on the web side. On first use the app waits for [asynchronous WebView startup](https://developer.android.com/develop/ui/views/layout/webapps/optimize-webview-startup) before creating the storage view. A slow handoff to Classic shows progress and can be cancelled.
 - Shared keys are saved places, saved trips, search history, settings, language, theme, onboarding, add-on switches, last location, map view, time mode and events settings. Add-on records cover fares, hikes, ski and MTB ([storage.md](storage.md)).
 - On entering Classic, native exports only fields it changed. On return it reads again and merges. A side that did not change gives way. Items merge by id and a new Home or Work never replaces an old one. A deletion on one side stays deleted. Settings keep fields native does not know.
@@ -86,7 +86,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 ## Background policy
 
 - The native map requests location and heading only while the activity is resumed. Full-screen settings, the introduction, favourites and the fare screen release those listeners unless a trip, an explicit location request or sport measurement needs them.
-- Following a trip starts a foreground service of type location only with location permission. The notification options decide its content ([TRACKING.md](../android/app/src/main/kotlin/app/omniroute/santiago/tracking/TRACKING.md)). With both notice and get-off alert off, updates stop when the screen is left.
+- Following a trip starts a foreground service of type location only with location permission. The notification options decide its content ([TRACKING.md](../apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/TRACKING.md)). With both notice and get-off alert off, updates stop when the screen is left.
 - Get-off alarms and the departure bell use exact alarms where Android allows them and inexact ones otherwise, so delivery can be late. The native bell and future get-off alarms are restored after boot and after an app update. This uses the saved schedule without starting background location. A notification that was already posted stays claimed.
 - The widget refreshes by an inexact alarm that does not wake the phone, and never uses location.
 - Notification permission is asked on Android 13 and later when a reminder or notice needs it.

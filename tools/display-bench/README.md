@@ -1,8 +1,8 @@
 # Vehicle display bench (recorded video)
 
 Labelled Bern bus and tram passes, with each frame's vehicle boxes and OCR text, for measuring which vehicle the
-camera thinks it sees from its destination display. `tools/test_ar.mts` (part of `npm test`) replays both sets
-through `src/arcore.ts` and checks the numbers.
+camera thinks it sees from its destination display. `apps/web/tests/test_ar.mts` (part of `npm test`) replays both sets
+through `apps/web/src/arcore.ts` and checks the numbers.
 
 | Path | Content |
 | --- | --- |
@@ -11,8 +11,8 @@ through `src/arcore.ts` and checks the numbers.
 | `data/bern-video-labels.json` | 111 passes labelled with the line and destination shown. Video URLs are listed in the file. |
 | `data/bern-board.json` | 39 bus/tram line–destination pairs from transport.opendata.ch stationboards at ten Bern stops (21 Nov 2026), the closed set the matcher chooses from. |
 | `data-holdout/` | The held-out set in the same format: 3,243 frames at 2 frames/s from four other videos, 36 labelled passes. |
-| `display-characters.json` | The latin recogniser's output characters (CTC blank first, space last), as in `src/ppocr.ts`. From PaddlePaddle's latin_PP-OCRv5_mobile_rec, Apache-2.0. |
-| `ocr_frames.py`, `ocr_frames.py events` | Rebuild the OCR and event files from any folder of frames. `ocr_frames.py` is the same PP-OCRv5 front end as `src/ppocr.ts`. |
+| `display-characters.json` | The latin recogniser's output characters (CTC blank first, space last), as in `apps/web/src/ppocr.ts`. From PaddlePaddle's latin_PP-OCRv5_mobile_rec, Apache-2.0. |
+| `ocr_frames.py`, `ocr_frames.py events` | Rebuild the OCR and event files from any folder of frames. `ocr_frames.py` is the same PP-OCRv5 front end as `apps/web/src/ppocr.ts`. |
 | `ocr_frames.py range-detect`, `ocr_frames.py range-crops` | The reading-range pilot (`archive/docs/ar-reading-range.md`). |
 | `ocr_frames.py render-demo` | Draws a pass's decisions onto its frames as a video. |
 

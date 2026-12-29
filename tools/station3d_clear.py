@@ -235,8 +235,8 @@ def main():
     if not args:
         raise SystemExit(__doc__)
     key = args[0]
-    mpath = os.path.join(ROOT, 'stations3d', key + '.js')
-    (head, model), (_, solid) = read_js(mpath), read_js(os.path.join(ROOT, 'stations3d', key + '.solid.js'))
+    mpath = os.path.join(ROOT, 'data/stations3d', key + '.js')
+    (head, model), (_, solid) = read_js(mpath), read_js(os.path.join(ROOT, 'data/stations3d', key + '.solid.js'))
     changed = False
     for n in range(4):
         print(f'{key}, pass {n + 1}:')

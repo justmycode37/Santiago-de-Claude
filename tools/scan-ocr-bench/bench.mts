@@ -11,8 +11,8 @@ import vm from 'node:vm';
 import {
   PPOCR_LIMITS, ctcDecode, dbBoxes, detInput, loadModels, readRegion, recInput, resizeRegion,
   type OcrImage, type OcrLimits, type OcrModels, type OcrRuntime, type OcrWord,
-} from '../../src/ppocr.ts';
-import { platformKey } from '../../src/util.ts';
+} from '../../apps/web/src/ppocr.ts';
+import { platformKey } from '../../apps/web/src/util.ts';
 import { ensure, loadPlatformMap, opt, quantile, readJson, sleep, sum, type R } from '../lib.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -90,17 +90,17 @@ Object.assign(globalThis, {
     head: {
       appendChild: (s: { src: string; onload?: () => void; onerror?: (e: unknown) => void }) => setImmediate(() => {
         try {
-          vm.runInThisContext(fs.readFileSync(path.join(ROOT, s.src), 'utf8'));
+          vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data', s.src), 'utf8'));
           s.onload?.();
         } catch (e) { s.onerror?.(e); }
       }),
     },
   },
 });
-const { STOPVISION, SIGN_LIMITS, layoutOf } = (await import('../../src/stopvision.ts' as string)) as Scan, SV = STOPVISION._debug;
-const PLATFORMS = loadPlatformMap(platformKey, path.join(ROOT, 'platforms.js'));
+const { STOPVISION, SIGN_LIMITS, layoutOf } = (await import('../../apps/web/src/stopvision.ts' as string)) as Scan, SV = STOPVISION._debug;
+const PLATFORMS = loadPlatformMap(platformKey, path.join(ROOT, 'data/stops/platforms.js'));
 let gps: LngLat = [0, 0];
-const SIGNLOC = args.includes('--no-signloc') ? null : ((await import('../../src/signloc.ts' as string)) as { SIGNLOC: unknown }).SIGNLOC;
+const SIGNLOC = args.includes('--no-signloc') ? null : ((await import('../../apps/web/src/signloc.ts' as string)) as { SIGNLOC: unknown }).SIGNLOC;
 SV.setApp({ PLATFORMS, position: () => ({ ll: gps, acc: 15, age: 0 }), openStop() {}, toast() {}, ...(SIGNLOC ? { signs: () => SIGNLOC } : {}) });
 const only = arg('--only')?.split(','), photos = readJson<{ photos: BenchPhoto[] }>(MANIFEST).photos.filter((p) => !only || only.includes(p.id));
 type JpegMod = { decode(b: Buffer, o: object): OcrImage; encode(i: object, q: number): { data: Buffer } };

@@ -1,6 +1,6 @@
 name: Bridges
 
-# Makes the 3D map's bridges anew from public data and measures them (ios/docs/map-3d.md, "Bridges"): some twenty-five minutes of a machine nobody waits for. By hand: `gh workflow run Bridges --ref <branch>`.
+# Makes the 3D map's bridges anew from public data and measures them (apps/ios/docs/map-3d.md, "Bridges"): some twenty-five minutes of a machine nobody waits for. By hand: `gh workflow run Bridges --ref <branch>`.
 # `gh run download <id> -n bridges -D <folder>` has the file, the lists and what the provers say, also of an older file. The run fails when one of them does.
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
       before: { description: "The commit or branch whose file the new one is compared with (which bridges have lost their piers)", default: f73b1d5046330ef34cabbc182171936bcb4df606 }
   push:
     branches: [ios3/bridge-data]
-    paths: [".github/workflows/bridges.yml", "ios/scripts/make-bridges.py", "ios/scripts/prove-bridges.py", "ios/scripts/bridge_*.py", "ios/scripts/bridges-known.json", "ios/scripts/swiss_*.py"]
+    paths: [".github/workflows/bridges.yml", "apps/ios/scripts/make-bridges.py", "apps/ios/scripts/prove-bridges.py", "apps/ios/scripts/bridge_*.py", "apps/ios/scripts/bridges-known.json", "apps/ios/scripts/swiss_*.py"]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FILE: ios/Santiago/Resources/Data/Map/bridges.bin
+  FILE: apps/ios/Santiago/Resources/Data/Map/bridges.bin
   # The app's file of 25 December 2026, whose worst places stand beside the new ones; the one with the first measured piers; the one before this one, so that no pier goes without a word; and the commit of `ios3/bridge-sources` with what `bridge_sources.py` has from geodienste.ch.
   FIRST: f5888f750f5ea6728c086399084001ed2bf33d48
   BEFORE: ${{ inputs.before || 'f73b1d5046330ef34cabbc182171936bcb4df606' }}
@@ -43,21 +43,22 @@ jobs:
         run: |
           mkdir -p out "$CACHE"
           git fetch -q --depth 1 origin "$SOURCES"; git show "$SOURCES:cadastre.npz" > cadastre.npz
-          PYTHONPATH=ios/scripts python -c 'import os, bridge_sources; bridge_sources.from_npz(os.environ["CACHE"], "cadastre.npz")'
+          PYTHONPATH=apps/ios/scripts python -c 'import os, bridge_sources; bridge_sources.from_npz(os.environ["CACHE"], "cadastre.npz")'
       - name: Heights by the laser scan
-        run: set -o pipefail; python -u ios/scripts/bridge_scan.py --cache "$CACHE" 2>&1 | tee out/scan.txt; cp ios/scripts/bridge-heights.json out/
+        run: set -o pipefail; python -u apps/ios/scripts/bridge_scan.py --cache "$CACHE" 2>&1 | tee out/scan.txt; cp apps/ios/scripts/bridge-heights.json out/
       - name: Make
         run: |
           set -o pipefail
           cp "$FILE" committed.bin
-          python -u ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
-          cp "$FILE" ios/scripts/bridge-ends.json ios/scripts/bridge-gaps.json out/
+          python -u apps/ios/scripts/make-bridges.py --cache "$CACHE" 2>&1 | tee out/make.txt
+          cp "$FILE" apps/ios/scripts/bridge-ends.json apps/ios/scripts/bridge-gaps.json out/
       - name: Prove
         run: |
-          git fetch -q --depth 1 origin "$FIRST"; git show "FETCH_HEAD:$FILE" > first.bin
-          git fetch -q --depth 1 origin "$BEFORE"; git show "FETCH_HEAD:$FILE" > before.bin
-          git fetch -q --depth 1 origin "$LAST"; git show "FETCH_HEAD:$FILE" > last.bin
-          prove() { local to=$1; shift; python ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; }
+          old() { git show "FETCH_HEAD:$FILE" 2>/dev/null || git show "FETCH_HEAD:${FILE#apps/}"; } # (without apps/: before the new folder layout)
+          git fetch -q --depth 1 origin "$FIRST"; old > first.bin
+          git fetch -q --depth 1 origin "$BEFORE"; old > before.bin
+          git fetch -q --depth 1 origin "$LAST"; old > last.bin
+          prove() { local to=$1; shift; python apps/ios/scripts/prove-bridges.py "$@" > "out/$to.txt" 2>&1; }
           prove ends --ends & ends=$!
           prove gaps --gaps "$CACHE" & gaps=$!
           prove worst --worst "$CACHE" --before before.bin --last last.bin & worst=$!

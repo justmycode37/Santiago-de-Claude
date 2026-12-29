@@ -1,6 +1,6 @@
 # How we compare: ZVV app, Transit, Google Maps (public transport only)
 
-Research of 9 December 2026. Our side is what the code does (checked against `src/` and `kante/`, not only the docs). The
+Research of 9 December 2026. Our side is what the code does (checked against `apps/web/src/` and `engine/`, not only the docs). The
 other apps' side is from their help pages, store listings, release notes, press and user reviews (sources at the end);
 nobody here used them hands-on in Switzerland. **?** means no source said either way. For Google Maps only transit
 directions, transit data and station features count.
@@ -173,4 +173,4 @@ offline transit.
   [Tages-Anzeiger on fastest connections](https://tagesanzeiger.ch/zuerich/stadt/apps-verschweigen-die-schnellsten-verbindungen-in-zuerich/story/21581275),
   [Swiss travel apps guide 2026](https://www.tour-switzerland.ch/guides/best-apps-switzerland/)
 - Ours: [journeys.md](journeys.md), [walking-routes.md](walking-routes.md), [train-formation.md](train-formation.md),
-  [less-outside.md](less-outside.md), [ar.md](ar.md), [kante/docs/LIVE-API.md](../kante/docs/LIVE-API.md)
+  [less-outside.md](less-outside.md), [ar.md](ar.md), [engine/docs/LIVE-API.md](../engine/docs/LIVE-API.md)

@@ -1,23 +1,23 @@
 # Vehicles and landmarks for the browser
 
-`vehicles3d/` and `landmarks3d/` hold the iPhone app's 326 vehicles and 86 landmarks (37 buildings and 49 bridges) in files a browser reads. They are made, never edited:
+`data/vehicles3d/` and `data/landmarks3d/` hold the iPhone app's 326 vehicles and 86 landmarks (37 buildings and 49 bridges) in files a browser reads. They are made, never edited:
 
 ```
 uv run tools/convert-ios-models.py            # from origin/native-ios-dev (--ref), about 20 seconds; the same input gives the same bytes
-node tools/test_models.mts                    # reads every file: hashes, counts, bounds
+node apps/web/tests/test_models.mts                    # reads every file: hashes, counts, bounds
 node tools/models-look/look.mts jobs.json out/    # draws some of them, lit as in the app
 ```
 
-How the models are drawn by hand, and what every number means, is in the app's own `ios/docs/vehicles.md` and `ios/docs/landmarks.md`. Of the shapes nothing changes on the way here.
+How the models are drawn by hand, and what every number means, is in the app's own `apps/ios/docs/vehicles.md` and `apps/ios/docs/landmarks.md`. Of the shapes nothing changes on the way here.
 
 | File | What it is |
 | --- | --- |
-| `vehicles3d/<id>.bin` | All cars of one type, each in two levels (near, middle) |
-| `vehicles3d/<id>-<n>.webp` | Its painted pages, 1024 × 1024, most types have one |
-| `vehicles3d/index.json` | Per type: bytes and hash of the shapes and of each page |
-| `vehicles3d/vehicles.json`, `fleet.json` | The app's lists as they are: cars, formations, and which run where |
-| `landmarks3d/<id>.bin` | One landmark in three levels |
-| `landmarks3d/index.json` | The app's list (place, height, which surveyed buildings each stands for, materials), with bytes and hashes |
+| `data/vehicles3d/<id>.bin` | All cars of one type, each in two levels (near, middle) |
+| `data/vehicles3d/<id>-<n>.webp` | Its painted pages, 1024 × 1024, most types have one |
+| `data/vehicles3d/index.json` | Per type: bytes and hash of the shapes and of each page |
+| `data/vehicles3d/vehicles.json`, `fleet.json` | The app's lists as they are: cars, formations, and which run where |
+| `data/landmarks3d/<id>.bin` | One landmark in three levels |
+| `data/landmarks3d/index.json` | The app's list (place, height, which surveyed buildings each stands for, materials), with bytes and hashes |
 
 A hash is the first 16 digits of the sha256: put it behind the address (`?<hash>`), and a file can be kept for ever.
 
@@ -45,7 +45,7 @@ What KTX2 would save is memory on the graphics chip: a page takes 5.6 MB there w
 
 ## Reading them
 
-`src/app/model-format.ts` has no part of the page in it and is meant for a worker (`tools/models-look/worker.mts` is an example): `openVehicle` and `openLandmark` read a head, `vehicleShape` and `landmarkShape` unpack one level, `pagePicture` a page, `shapeBuffers` says what to hand over.
+`apps/web/src/app/model-format.ts` has no part of the page in it and is meant for a worker (`tools/models-look/worker.mts` is an example): `openVehicle` and `openLandmark` read a head, `vehicleShape` and `landmarkShape` unpack one level, `pagePicture` a page, `shapeBuffers` says what to hand over.
 All types of a train unpack in about 5 ms, the Bundeshaus in 12 ms, off the main thread. `VEHICLE_CORNER` and `LANDMARK_CORNER` say where what lies, for `vertexAttribPointer`; every level has fewer than 65,536 corners, so its numbers have 16 bits.
 
 - **Alpha is not opacity.** In the app's pages alpha is 1 for glass and 0 for paint. A browser may multiply colours by alpha as it unpacks a picture, and all paint would be black. So here paint has 1 and glass 0.5: glass is `2 · (1 − alpha)`. Upload with `UNPACK_PREMULTIPLY_ALPHA_WEBGL` off.
@@ -60,11 +60,11 @@ Unpacked it lies in the columns of the app's file, which makes it half as large;
 
 ## On the map (the new look)
 
-`src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. Without WebGL 2, or while it is still loading, `live-vehicles.ts` draws the vehicles as it always did.
+`apps/web/src/app/model-layer.ts` has two of MapLibre's own layers, `landmarks` before the bridges and houses and `vehicles` after them and after the names that lie on the ground, in the map's own depth. It is only loaded with the new look. Without WebGL 2, or while it is still loading, `live-vehicles.ts` draws the vehicles as it always did.
 
 | File | What it does |
 | --- | --- |
-| `fleet.ts` | Which vehicle runs on which line: the app's table (`vehicles3d/fleet.json`), the same trip always the same one |
+| `fleet.ts` | Which vehicle runs on which line: the app's table (`data/vehicles3d/fleet.json`), the same trip always the same one |
 | `models-worker.ts` | Fetches and unpacks; for bridges also how high their way is (`deckOf`) |
 | `traffic.ts` | Each car's place, height and colour this moment; soft into tunnels (`Tunnels`), room for badges (`Rooms`) |
 | `vehicle-track.ts`, `vehicle-meet.ts` | Who waits for whom, who keeps to which side (`VehicleTrack.swift`, `VehicleLayout.swift`) |

@@ -1,4 +1,4 @@
-// Builds src/line-color-data.ts from tools/line-colors-official.json, OSM route relations, ATLAS orgs & GTFS timetable.
+// Builds apps/web/src/line-color-data.ts from tools/line-colors-official.json, OSM route relations, ATLAS orgs & GTFS timetable.
 // Usage: node tools/build-line-colors.mts [--osm FILE.json] [--pbf FILE.osm.pbf] [--timetable FILE.zip] [--conflicts]
 import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { ensure, fold, inc, kv, opt, otdFileUrl, parseCsv, pyBin, sum, todayIso, zipEntries } from './lib.mts';
 
-const OUT = new URL('../src/line-color-data.ts', import.meta.url), OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
+const OUT = new URL('../apps/web/src/line-color-data.ts', import.meta.url), OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)', OTD = 'https://data.opentransportdata.swiss';
 const QUERY = '[out:json][timeout:180];relation["type"~"^(route|route_master)$"]["colour"](45.8,5.9,47.85,10.55);out tags center;';
 const ALIAS = kv('bernmobil:svb auto|paz:pag|pag graubunden:pag|blt auto:blt|tn:trn tn|trn auto rvt:trn rvt|bos wimo:bos|bos rtb:bos|bos bsw:bos|ava szr:ava|lemanis:sbb');

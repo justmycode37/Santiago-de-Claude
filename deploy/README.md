@@ -1,6 +1,6 @@
 # Hosting the Kante engine
 
-Scripts that run the engine in `kante/` on a Linux machine, put it on the internet through a Cloudflare
+Scripts that run the engine in `engine/` on a Linux machine, put it on the internet through a Cloudflare
 tunnel, and redeploy it when `main` changes. Everything runs as systemd user services of one user and
 lives in `~/kante-host`.
 
@@ -9,7 +9,7 @@ lives in `~/kante-host`.
 | `kante-engine.service` | The engine, on `127.0.0.1:8080` only |
 | `kante-tunnel.service` | `cloudflared`, which gives the engine a public HTTPS address without opening a port |
 | `kante-deploy.timer` | Every two minutes, runs `deploy.sh` |
-| `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `livemap/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
+| `kante-due-archive.service` | Not enabled by `deploy.sh --install`: `systemctl --user enable --now kante-due-archive.service`. Keeps what the engine's `Due` says at the bus and tram stops of six city centres, every minute, in `~/kante-host/due-archive` (28 days), for `engine/tools/measure/ist_daten_hops.py compare`. Needs `python3-protobuf` (Debian's 3.21 will do): while it is enabled without it, every deploy logs an error that says so and exits 3. `deploy.sh` restarts it when its code changes |
 | `kante-data.timer` | Daily at 02:30 Swiss time, runs `deploy.sh --refresh-data`: new timetable (Mondays, Thursdays and when a timetable year starts; every night in the 30 days before one starts, until the engine has the next year joined), learned travel times (Mondays), the terrain model (once, and a release with it when the running one has no slopes; one the build cannot read is removed and fetched again after a week) |
 
 ## The running instance
@@ -59,16 +59,16 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 
 - **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
 - **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
-  website takes that one from `config.js` (`config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
-  its build ([android/README.md](../android/README.md), Santiago Test).
+  website takes that one from `config.js` (`apps/web/config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
+  its build ([apps/android/README.md](../apps/android/README.md), Santiago Test).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
 - **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
-  answers by itself (0.8 GB; [`kante/client/README.md`](../kante/client/README.md)).
+  answers by itself (0.8 GB; [`engine/client/README.md`](../engine/client/README.md)).
 - **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
 
 ## What a deploy does
 
-`deploy.sh` fetches `main`. If neither `kante/engine` nor the API schema (`kante/proto/kante`) differs from the running
+`deploy.sh` fetches `main`. If neither `engine/rust` nor the API schema (`engine/proto/kante`) differs from the running
 release's it does nothing. Otherwise it:
 
 1. builds the engine (told its commit, which `GetMeta` then names),
@@ -175,7 +175,7 @@ To watch another branch or use another port, put `KANTE_BRANCH=…` or `KANTE_PO
 `~/kante-host/config.env`.
 
 The downloaded data is not refreshed by itself. To refresh it, run
-`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/kante/scripts/fetch-data.sh --refresh`, then
+`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/engine/scripts/fetch-data.sh --refresh`, then
 `deploy.sh --force`.
 
 ## Keeping the data fresh
@@ -184,10 +184,10 @@ The downloaded data is not refreshed by itself. To refresh it, run
 
 - **Timetable.** The national timetable is fetched again on Mondays and Thursdays, when it is updated, and a
   new release is built from it with `deploy.sh --force`. A timetable year ends on the second Sunday of
-  December (13 December 2026); `kante/scripts/fetch-data.sh` then switches to the next year's dataset by
+  December (13 December 2026); `engine/scripts/fetch-data.sh` then switches to the next year's dataset by
   itself, so the engine keeps knowing trips after that day. The 02:30 run on that Sunday does the switch,
   before the first trains. In the 30 days before the change, the next year's timetable is joined to this one
-  (`kante/scripts/merge-gtfs.py`), so a trip after the change can already be planned; the engine then holds
+  (`engine/scripts/merge-gtfs.py`), so a trip after the change can already be planned; the engine then holds
   both years' trips (about 40% more). `deploy.sh --refresh-data` compares the timetable of the *running* release with the one in
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
@@ -198,9 +198,9 @@ The downloaded data is not refreshed by itself. To refresh it, run
   Wikimedia lets a client without a contact in its User-Agent ask 10 times a minute, so the first full fetch (some
   430 requests for Switzerland) takes the deploy's run and two Mondays'; put
   `KANTE_WIKIDATA_UA="name/version (https://… or e-mail)"` in `~/kante-host/config.env` to ask 20 times faster
-  ([kante/docs/SEARCH.md](../kante/docs/SEARCH.md#rebuilding)).
+  ([engine/docs/SEARCH.md](../engine/docs/SEARCH.md#rebuilding)).
 - **Learned travel times.** On Mondays the last 15 days of the open "Ist-Daten" archive are reduced to how
-  long each hop and each stop usually takes (`livemap/measure/ist_daten_hops.py`, about 0.5 MB each in
+  long each hop and each stop usually takes (`engine/tools/measure/ist_daten_hops.py`, about 0.5 MB each in
   `~/kante-host/profiles`). The engine reads them within ten minutes, no restart. Days already reduced stay in
   `~/kante-host/ist-daten`, so a weekly run downloads about seven days of 0.7 GB.
 - `deploy.sh` copies new or changed units from `deploy/units` and enables `kante-data.timer`, so a host set up

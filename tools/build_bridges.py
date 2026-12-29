@@ -1,11 +1,11 @@
-"""Build bridges/*.json: 3D bridge deck centre lines from swissTLM3D 3D Tiles and OSM bridge:structure."""
+"""Build data/bridges/*.json: 3D bridge deck centre lines from swissTLM3D 3D Tiles and OSM bridge:structure."""
 import argparse, datetime, json, math, os, sys
 from collections import Counter, defaultdict
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import DSU, ROOT, TileFetch, decode_b3dm, ecef_to_geodetic, local_proj, tile_leaves, tile_xy as _tile_xy
 
-OUT, BASE = os.path.join(ROOT, 'bridges'), 'https://3d.geo.admin.ch/ch.swisstopo.swisstlm3d.3d/v1/'
+OUT, BASE = os.path.join(ROOT, 'data/bridges'), 'https://3d.geo.admin.ch/ch.swisstopo.swisstlm3d.3d/v1/'
 ATTRIBUTION, KEEP, CLASSES, Z = ['© swisstopo (swissTLM3D)', '© OpenStreetMap contributors'], {200, 300, 450, 500}, ('rail', 'road', 'other'), 12
 STRUCTURES = {'arch': 'arch', 'humpback': 'arch', 'beam': 'beam', 'box_girder': 'beam', 'girder': 'beam', 'cantilever': 'beam',
               'truss': 'truss', 'suspension': 'suspension', 'simple-suspension': 'suspension', 'cable-stayed': 'cable-stayed'}

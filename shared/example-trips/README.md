@@ -6,9 +6,9 @@ stored, and the time is fixed in each example.
 
 | App | Test |
 | --- | --- |
-| Website | `tools/test_example_trips.mts`, part of `npm test` |
-| Android | `android/app/src/test/kotlin/app/omniroute/santiago/examples/` (`./gradlew :app:testDebugUnitTest --tests '*ExampleTripsTest'`) |
-| iPhone | `ios/SantiagoTests/ExampleTripsTests.swift` (on a Mac: `ios/scripts/test-logic.sh --filter ExampleTripsTests`) |
+| Website | `apps/web/tests/test_example_trips.mts`, part of `npm test` |
+| Android | `apps/android/app/src/test/kotlin/app/omniroute/santiago/examples/` (`./gradlew :app:testDebugUnitTest --tests '*ExampleTripsTest'`) |
+| iPhone | `apps/ios/SantiagoTests/ExampleTripsTests.swift` (on a Mac: `apps/ios/scripts/test-logic.sh --filter ExampleTripsTests`) |
 
 ## What is in a folder
 

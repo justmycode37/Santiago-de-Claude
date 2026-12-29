@@ -9,12 +9,12 @@ Anything that opens over the map is a **layer**, and every layer has a **history
 - **A close button (✕, "back to the list", Escape, a tap on the map) leaves the same history as Back would have.** The page goes back in the history itself, so you never meet an entry for something already closed.
 - **Forward opens again** what the entry had, where that can be done (see [below](#what-reopens)).
 - **A reload keeps your place.** You get the same Settings page, event page or place card, and the same trip planned again with the same journey open. If you had pressed Start, it is followed again. The time picked, or "Leave now", stays too: a journey not among the first ones then (it has left, or was reached with "Later") is looked for at its own time and put into that list.
-- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
+- **The address says where you are**: `#settings`, `#settings/language`, `#settings/addons`, `#event/<id>`. While one journey is on show, the address is its shared link `#r=…` (the [shared-journey format](../apps/web/src/shared-journey.ts), the same one Share sends). Copying the address therefore copies the journey.
 
 ## The mechanism
 
-- `src/layers.ts` is the rule as pure functions, tested in `tools/test_page_ui.mts`.
-- `src/layers.ts` applies the rule to the page.
+- `apps/web/src/layers.ts` is the rule as pure functions, tested in `apps/web/tests/test_page_ui.mts`.
+- `apps/web/src/layers.ts` applies the rule to the page.
 
 The entry's `history.state.layers` holds the whole stack, bottom first: each layer's kind, id, what reopens it (`d`) and its part of the address (`h`). It also holds `pos`, which tells which way the browser went, and `floor`.
 
@@ -40,7 +40,7 @@ When the browser moves on its own (Back, Forward, the address changed by hand), 
 
 ## Using it
 
-For a part of the page (`src/app/…`):
+For a part of the page (`apps/web/src/app/…`):
 
 ```ts
 const L = LAYERS.kind('time', { close: closeTimeSheet, reopen: (p) => …, within: ['plan'] });
@@ -74,7 +74,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 
 When the journey isn't offered any more, the trip's list opens with a note. A [saved journey](search-history.md#saved-journeys) opens the same way, as the trip with that journey open above its list. A trip planned from *Your location* waits up to 5 s for a fix, and starts from there; a followed journey is looked for at once from where it began, as you may be on its train by now.
 
-**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog, the "Already on board?" card. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey. A reload drops what lies above such a layer too, so the card closes, and its search ends, when a journey opens or is followed (`endOnboard()` in `src/app/sheet-content.ts`).
+**Don't reopen** (Back closes them, Forward skips them): a step of a journey, the time picker, popups, a pin or Home waiting for a tap on the map, the menu, a category, the search, the intro demo, the 3D station view, scan and the fares dialog, the "Already on board?" card. These show moment-to-moment state, or only make sense with what is under them; a step comes back as the whole journey. A reload drops what lies above such a layer too, so the card closes, and its search ends, when a journey opens or is followed (`endOnboard()` in `apps/web/src/app/sheet-content.ts`).
 
 ## Android back preview
 

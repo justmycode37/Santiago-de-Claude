@@ -1,14 +1,14 @@
 // The new look in a real browser, on a phone and a desktop: its first start is never seen without its styles, and after an update in place or a first visit both looks
 // start without a connection. Only the page itself may stay in the browser's own cache, as on GitHub Pages; the files are served with `no-store`, so that they are there only if the service worker keeps them. Not in the test run: it needs a browser.
-//   node scripts/build.mts --release --no-config
-//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist dist] [--sizes phone,desktop] [--shots dir]
+//   node apps/web/scripts/build.mts --release --no-config
+//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist apps/web/dist] [--sizes phone,desktop] [--shots dir]
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { check, finish } from './test-util.mts';
+import { check, finish } from '../apps/web/tests/test-util.mts';
 const argv = process.argv.slice(2), opt = (f, or = '') => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : or);
-const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'dist')), before = opt('--before'), shots = opt('--shots');
+const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'apps/web/dist')), before = opt('--before'), shots = opt('--shots');
 const { [name]: browser } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const SLOW_CSS_MS = 700, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,7 +34,7 @@ function watch(look) {
     const strip = document.querySelector('.look-strip'), here = document.querySelector('.look-here');
     if (strip && here) {
       W.frames++;
-      if (getComputedStyle(strip).position === 'static' || getComputedStyle(here).paddingTop !== '16px') W.bare++; // (shell.css, now.css)
+      if (getComputedStyle(strip).position === 'static' || getComputedStyle(here).paddingTop !== '16px') W.bare++; // (apps/web/styles/shell.css, apps/web/styles/now.css)
     }
     requestAnimationFrame(step);
   };

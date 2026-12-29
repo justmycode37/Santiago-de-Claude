@@ -1,4 +1,4 @@
-# Stop positions and directions (`platforms.js`)
+# Stop positions and directions (`data/stops/platforms.js`)
 
 Built by `tools/build_platforms.py` from the ATLAS export plus the OpenStreetMap Switzerland extract (Geofabrik),
 via `tools/extract_osm_stops.py`. The figures below are of the 1 Dec 2026 build.
@@ -16,23 +16,23 @@ python3 tools/build_platforms.py   # with no arguments it downloads ATLAS and us
 
 ## What the page loads (`platforms.bin`)
 
-`platforms.js` stays the build's output and what the tools read. The page loads the same data packed:
-`scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only
-ever reads its own build's (`src/platform-pack.ts` has the format), and
-`src/app/platforms.ts` reads that. The stops are in columns: names as text, numbers as small variable-length integers,
+`data/stops/platforms.js` stays the build's output and what the tools read. The page loads the same data packed:
+`apps/web/scripts/build.mts` turns it into `apps/web/dist/platforms-<hash>.bin` on every build, named by its content so a page only
+ever reads its own build's (`apps/web/src/platform-pack.ts` has the format), and
+`apps/web/src/app/platforms.ts` reads that. The stops are in columns: names as text, numbers as small variable-length integers,
 positions as the step from the point before; the whole is zipped by the build (gzip, unzipped with
-`DecompressionStream`, or `src/inflate.ts` on a browser without it). 472 kB instead of 842 kB over the wire, and no
+`DecompressionStream`, or `apps/web/src/inflate.ts` on a browser without it). 472 kB instead of 842 kB over the wire, and no
 2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
-`tools/test_infra.mts` checks that every stop and edge comes back as it is in `platforms.js`.
+`apps/web/tests/test_infra.mts` checks that every stop and edge comes back as it is in `data/stops/platforms.js`.
 
-The file is unzipped and read in a worker (`src/app/platforms-worker.ts`, built as `dist/platforms-worker-<hash>.js`),
+The file is unzipped and read in a worker (`apps/web/src/app/platforms-worker.ts`, built as `apps/web/dist/platforms-worker-<hash>.js`),
 which starts while the file downloads. What comes back to the page is cheap to take in: the columns move without being
 copied, the names come as one text with where each starts, the modes as one byte per stop, and the sectors and tram
 marks as their JSON, which the page reads when it first needs them or once it is idle. Without a worker (or when it
 cannot load) the page reads the file itself, as before.
 
-Its download starts from the `<head>` (`src/inline/early.ts`, `EARLY_PLATFORMS`), with the worker's script, once the
-first map view's own files are in, while the page's script and the map start; `src/app/platforms.ts` takes that
+Its download starts from the `<head>` (`apps/web/src/inline/early.ts`, `EARLY_PLATFORMS`), with the worker's script, once the
+first map view's own files are in, while the page's script and the map start; `apps/web/src/app/platforms.ts` takes that
 answer (and hands it to the worker) when it reads the data (after the first map view has drawn), so the dots are there
 about as soon as the map is, not a download later. Only when the first view's tiles were fetched ahead: on an iPhone or
 in Safari, in the satellite view, from a link or the introduction, and on a later visit with the service worker, the
@@ -45,18 +45,18 @@ competes with the map's files, and the dots are there before the map has finishe
 A load that fails is tried again: `startPlatforms()` returns the attempt under way, and after a failed one the next call
 starts another (a tapped stop, the home sheet's refresh, a journey, Scan), as does the phone coming back online. The
 home sheet's own refresh waits 30 s first, doubling to 10 minutes (a file that cannot be read is downloaded whole each time). A
-request is given up only when nothing more of it has arrived for 20 s (`src/steady-fetch.ts`), so a slow connection may
+request is given up only when nothing more of it has arrived for 20 s (`apps/web/src/steady-fetch.ts`), so a slow connection may
 take as long as it needs. Until then a tapped stop says "Departures could not be loaded.", and the home sheet has a
 **Try again** button.
 
-`PLATFORMS` (`src/platform-pack.ts`) reads like a Map of the stops by UIC number, but straight from the file's
+`PLATFORMS` (`apps/web/src/platform-pack.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.
 
 The map gets the dots of the area around the view only (the view and twice its size on each side), not all 52,000,
 and a new area when the view leaves it.
 
-## What changed against the previous `platforms.js`
+## What changed against the previous `data/stops/platforms.js`
 
 Official ATLAS positions and directions are kept as they are. The build only adds data where ATLAS has none,
 and marks every point that is not fully official with a 6th field `src`:

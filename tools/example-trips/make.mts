@@ -2,7 +2,7 @@
 //   npm run examples -- make [--engine "path/to/kante serve --data path/to/data"] [example…]
 //   npm run examples -- draft [example…]     what the website shows of the stored answers; written down only where an example has no "shows" yet
 //   npm run examples -- accept <example…>    writes down what the website shows now as what every app must show; read the change first (draft)
-//   npm run examples -- own [example…]       writes down what only Android says ("*" in known-differences.json), from what its test last showed (android/app/build/example-trips)
+//   npm run examples -- own [example…]       writes down what only Android says ("*" in known-differences.json), from what its test last showed (apps/android/app/build/example-trips)
 //   npm run examples -- place "Thun" …       a place as an example has it
 import { realFetch, realTimeout } from './real.mts';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -12,10 +12,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { create, fromBinary, toBinary, toJson, type DescMessage, type MessageShape } from '@bufbuild/protobuf';
 import { ConnectError } from '@connectrpc/connect';
-import { LiveState, PlanRequestSchema, PlanResponseSchema, TripSchema } from '../../src/gen/kante/v1/engine_pb.js';
-import type { PlanRequest, PlanResponse, StopCall, Trip } from '../../src/kante-api.ts';
-import { swissHm } from '../../src/swiss-time.ts';
-import { ROOT } from '../test-util.mts';
+import { LiveState, PlanRequestSchema, PlanResponseSchema, TripSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import type { PlanRequest, PlanResponse, StopCall, Trip } from '../../apps/web/src/kante-api.ts';
+import { swissHm } from '../../apps/web/src/swiss-time.ts';
+import { ROOT } from '../../apps/web/tests/test-util.mts';
 import { kanteClient } from '../lib.mts';
 import { FOLDER, differences, fits, known, names, ownPlaces, plans, read, refusal, seconds, shown, stored, type Example, type Refusal } from './shown.mts';
 
@@ -26,7 +26,7 @@ interface Change {
 }
 type Client = ReturnType<typeof kanteClient>;
 const args = process.argv.slice(2), what = args.shift(), at = args.indexOf('--engine'), given = at < 0 ? '' : args.splice(at, 2)[1];
-const COMMAND = given || process.env.KANTE_EXAMPLES || `${path.join(ROOT, 'kante', 'engine', 'target', 'release', 'kante')} serve --data ${path.join(ROOT, 'kante', 'data')}`;
+const COMMAND = given || process.env.KANTE_EXAMPLES || `${path.join(ROOT, 'engine/rust', 'target', 'release', 'kante')} serve --data ${path.join(ROOT, 'engine', 'data')}`;
 const wait = (ms: number) => new Promise((r) => realTimeout(r, ms));
 const plain = <D extends DescMessage>(s: D, m: MessageShape<D>) => toJson(s, m, { alwaysEmitImplicit: false }) as object;
 
@@ -189,7 +189,7 @@ async function draft(todo: string[], accept = false) {
 }
 function own(todo: string[]) {
   for (const name of todo) {
-    const file = path.join(ROOT, 'android', 'app', 'build', 'example-trips', `${name}.json`), x = read(name), own: Record<string, unknown> = {};
+    const file = path.join(ROOT, 'apps/android', 'app', 'build', 'example-trips', `${name}.json`), x = read(name), own: Record<string, unknown> = {};
     if (!fs.existsSync(file)) { console.log(`${name}: Android's test has shown nothing of it`); continue; }
     const walk = (v: unknown, at: string): void => { if (v && typeof v === 'object') for (const [k, below] of Object.entries(v)) { const place = at ? `${at}.${k}` : k; if (ownPlaces('android').some((r) => fits(place, r))) own[place] = below; else walk(below, place); } };
     walk(JSON.parse(fs.readFileSync(file, 'utf8')), '');

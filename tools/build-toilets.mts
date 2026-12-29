@@ -1,4 +1,4 @@
-// Merges toilet sources into data/toilets.json (Bern) or data/ch/toilets-ch.json (--ch), docs/places-data.md#toilets.
+// Merges toilet sources into data/places/toilets.json (Bern) or data/places/ch/toilets-ch.json (--ch), docs/places-data.md#toilets.
 // Usage: node tools/build-toilets.mts [--ch] [out]
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,8 +7,8 @@ import {
   readCsv, readJson, readRegister, sum, todayIso, writeJson, type LatLon, type R,
 } from "./lib.mts";
 
-const ch = process.argv.includes("--ch"), BERN_FILE = "data/toilets.json";
-const OUT = process.argv.slice(2).find((a) => a !== "--ch") ?? (ch ? "data/ch/toilets-ch.json" : BERN_FILE);
+const ch = process.argv.includes("--ch"), BERN_FILE = "data/places/toilets.json";
+const OUT = process.argv.slice(2).find((a) => a !== "--ch") ?? (ch ? "data/places/ch/toilets-ch.json" : BERN_FILE);
 const metres = (a: LatLon, b: LatLon) => metresK(a, b, 111195), nn = <T,>(v: T) => (v == null || v === "" || v === "unknown" ? null : v);
 const pc = (k: number, n: number) => pct(k, n, 0), pick = (src: R, keys: readonly string[]) => pickTags(src, keys, nn);
 const mkRec = (fields: readonly string[], id: string, lat: number, lon: number, extra: R): R => ({ id, lat, lon, ...Object.fromEntries(fields.map((f) => [f, null])), ...extra });
@@ -58,7 +58,7 @@ async function bern() {
   const norm = (s: string | null | undefined) => (s ?? "").normalize("NFC").toLowerCase().replace(/ß/g, "ss").replace(/[^\p{L}\p{N}]/gu, "");
   const sharesName = sharing("restaurant ristorante hotel bar cafe café club the und brasserie confiserie steakhouse betriebe");
   assert.ok(sharesName("Restaurant Mülirad", "Restaurant Mühlirad") && !sharesName("Restaurant Brésil", "Restaurant Kramer"));
-  const osm = readJson<{ items: R[] }>("data/amenities.json").items.filter((i) => i.category === "toilets");
+  const osm = readJson<{ items: R[] }>("data/places/amenities.json").items.filter((i) => i.category === "toilets");
   const items: R[] = osm.map((t) => mkRec(FIELDS, t.id, t.lat, t.lon, {
     ...pickTags(t, FIELDS), toilets_wheelchair: t.toilets_wheelchair ?? t.wheelchair, eurokey: t.tags?.centralkey === "eurokey" ? "yes" : null,
     check_date: t.check_date ?? t.tags?.["check_date:wheelchair"] ?? null, sources: [`osm:${t.id}`], notes: [t.description, t.tags?.["description:de"]].filter(Boolean),
@@ -86,7 +86,7 @@ async function bern() {
   }
   const wanted = new Set(NETTE.map(([, street, nr]) => `${norm(street)}|${nr}`));
   const reg = new Map((await readRegister((a) => a.zip.endsWith(" Bern") && wanted.has(`${norm(a.street)}|${a.nr}`))).addresses.map((a) => [`${norm(a.street)}|${a.nr}`, a]));
-  const places = readJson<{ items: R[] }>("data/places.json").items;
+  const places = readJson<{ items: R[] }>("data/places/places.json").items;
   NETTE.forEach(([name, street, nr], k) => {
     const a = reg.get(`${norm(street)}|${nr}`);
     assert.ok(a, `Nette Toilette address not in register: ${street} ${nr}`);
@@ -125,7 +125,7 @@ async function bern() {
 function chWide() {
   const ADDR = ["address", "postcode", "city", "address_source", "address_distance_m"];
   const FIELDS = ["name", ...ADDR, ..."canton access paid price wheelchair toilets_wheelchair eurokey changing_table unisex opening_hours operator level check_date".split(" ")];
-  for (const f of ["data/ch/osm-amenities.json.gz", "data/ch/official-ch.json", BERN_FILE]) assert.ok(fs.existsSync(f), `missing ${f}`);
+  for (const f of ["data/places/ch/osm-amenities.json.gz", "data/places/ch/official-ch.json", BERN_FILE]) assert.ok(fs.existsSync(f), `missing ${f}`);
   const sharesName = sharing("restaurant ristorante hotel toilette toiletten toilettes bahnhof station public publique publics öffentliche");
   const paidOf = (t: string | null | undefined) => (t ? feeStatus(t, true) : null), num = (s: string) => +s.replace(",", ".");
   function priceOf(t: string | null | undefined) {
@@ -150,8 +150,8 @@ function chWide() {
   assert.ok(sharesName("Bahnhof Wattwil", "WC Bahnhof Wattwil") && !sharesName("Bahnhof Baar", "Bahnhof Zug"));
   const OFFICIAL_WINS = new Set(["paid", "price", "wheelchair", "toilets_wheelchair", "eurokey"]), NOTE_CONFLICT = new Set(["paid", "wheelchair", "toilets_wheelchair"]);
   const bern = readJson<{ items: R[] }>(BERN_FILE).items, bernEurokey = new Set(bern.filter((i) => i.eurokey === "yes").map((i) => i.id));
-  const { toilets: osm, toilets_on_site: sites } = readJson<{ categories: { toilets: R[]; toilets_on_site?: R[] } }>("data/ch/osm-amenities.json.gz").categories;
-  assert.ok(sites?.length, "data/ch/osm-amenities.json.gz has no toilets_on_site");
+  const { toilets: osm, toilets_on_site: sites } = readJson<{ categories: { toilets: R[]; toilets_on_site?: R[] } }>("data/places/ch/osm-amenities.json.gz").categories;
+  assert.ok(sites?.length, "data/places/ch/osm-amenities.json.gz has no toilets_on_site");
   const OSM_COPY = "name address postcode city canton access wheelchair changing_table unisex opening_hours operator level check_date address_source address_distance_m".split(" ");
   const items: R[] = osm.map((t) => {
     const paid = t.fee === "donation" ? "free" : nn(t.paid);
@@ -164,7 +164,7 @@ function chWide() {
     });
   });
   const osmById = new Map(items.map((i) => [i.id, i]));
-  const officialDoc = readJson<{ sources: { key: string; licence?: string }[]; items: R[] }>("data/ch/official-ch.json");
+  const officialDoc = readJson<{ sources: { key: string; licence?: string }[]; items: R[] }>("data/places/ch/official-ch.json");
   const offRecs: R[] = officialDoc.items.filter((i) => i.category === "toilets" && !/keine toiletten/i.test(i.name)).map((o) => {
     const p = o.props ?? {}, atlas = o.source === "atlas.toilet";
     const nette = p.ART_resolved === "Nette Toilette" || /nette toilette/i.test(p.typ ?? ""), paid = paidOf(o.fee) ?? (nette ? "free" : null);
@@ -260,11 +260,11 @@ function chWide() {
   const bytes = writeJson(OUT, {
     generated: new Date().toISOString(),
     sources: [
-      srcMeta("osm", "OpenStreetMap amenity=toilets (data/ch/osm-amenities.json.gz)", "ODbL 1.0", osm.length, "https://www.openstreetmap.org"),
+      srcMeta("osm", "OpenStreetMap amenity=toilets (data/places/ch/osm-amenities.json.gz)", "ODbL 1.0", osm.length, "https://www.openstreetmap.org"),
       ...[...new Set(offRecs.map((r) => r.id.split("/")[0]))].map((k) => srcMeta(
-        k, `${k} via data/ch/official-ch.json (see docs/places-data.md)`,
+        k, `${k} via data/places/ch/official-ch.json (see docs/places-data.md)`,
         officialDoc.sources.find((s) => s.key === k)?.licence ?? null, offRecs.filter((r) => r.id.startsWith(k + "/")).length)),
-      srcMeta("nette", "Stadt Bern, Nette Toilette flyer (2018), via data/toilets.json", "public city information (facts)", netteRecs.length),
+      srcMeta("nette", "Stadt Bern, Nette Toilette flyer (2018), via data/places/toilets.json", "public city information (facts)", netteRecs.length),
       srcMeta("osm.site", "OpenStreetMap toilets=yes on a place, and staffed mountain huts (tourism=alpine_hut)",
         "ODbL 1.0", siteStats.tagged + siteStats.huts, "https://www.openstreetmap.org"),
     ],

@@ -1,0 +1,143 @@
+// The vehicles and landmarks on the new look's map (docs/models-3d.md): which vehicle runs where, which shape it is drawn with, how it keeps out of others' way.
+//   node apps/web/tests/test_look_models.mts
+import fs from 'node:fs';
+import path from 'node:path';
+import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fleet.ts';
+import { Reach, mixture } from '../src/app/model-levels.ts';
+import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
+import { deckOf } from '../src/app/models-worker.ts';
+import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Sought } from '../src/app/traffic.ts';
+import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
+import { MeetingLayout } from '../src/app/vehicle-meet.ts';
+import { Track } from '../src/app/vehicle-track.ts';
+import { distKm } from '../src/geo.ts';
+import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
+import { KANTE_LIVE, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
+import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way } from './test-util.mts';
+const json = <T,>(p: string) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8')) as T;
+const BERN: LngLat = [7.44, 46.95], ZURICH: LngLat = [8.54, 47.378];
+const cars = json<{ cars: FleetCar[] }>('data/vehicles3d/vehicles.json').cars, table = json<FleetTable>('data/vehicles3d/fleet.json');
+const fleet = () => new Fleet(cars, table), SBB = 'Schweizerische Bundesbahnen SBB', BERNMOBIL = 'Städtische Verkehrsbetriebe Bern';
+
+group('Which vehicle');
+test('every rule names a formation, and every formation has its cars', () => {
+  const f = fleet();
+  for (const r of table.rules) for (const name of r.use) assert(f.formation(name), name);
+});
+test('a line has its operator\'s own vehicles, the same trip the same one', () => {
+  const f = fleet(), ids = (line: Parameters<Fleet['make']>[0], at: LngLat, trip: string) => (f.make(line, at, trip).looks ?? []).map((l) => f.cars[l.car].id.split('/')[0]);
+  assert(ids({ mode: Mode.TRAM, operator: BERNMOBIL, name: '9' }, BERN, 'a').every((id) => id.startsWith('bernmobil-')));
+  assert(ids({ mode: Mode.RAIL, category: 'S', operator: SBB, name: 'S9' }, ZURICH, 's9').every((id) => id.startsWith('sbb-dpz')));
+  for (const trip of ['p', 'q', 'r']) deepEq(ids({ mode: Mode.TRAM, operator: BERNMOBIL, name: '6' }, BERN, trip), ids({ mode: Mode.TRAM, operator: BERNMOBIL, name: '6' }, ZURICH, trip));
+});
+test('an unknown operator gets a neutral vehicle, and its parts are as long as its cars', () => {
+  const f = fleet(), m = f.make({ mode: Mode.BUS, operator: 'Nobody knows them', name: '1' }, BERN, 'x');
+  assert(m.road && !m.rail);
+  (m.looks ?? []).forEach((l, i) => eq(f.cars[l.car].length, m.parts[i]));
+});
+test('the number of a line without its category', () => deepEq([['IC3', 'IC'], ['IC 3', 'IC'], ['3', 'IC'], ['IC', 'IC']].map(([n, c]) => lineNumber(n, c)), ['3', '3', '3', 'IC']));
+
+group('Which shape');
+test('the shares of a car\'s shapes are 1 together, at most two at a time', () => {
+  for (let a = 0; a <= 1; a += 0.1) for (let b = 0; b <= 1; b += 0.1) {
+    const m = mixture(a, b), all = [m.near, m.middle, m.box];
+    near(all.reduce((x, y) => x + y), 1, 1e-9);
+    assert(all.filter((x) => x > 0).length <= 2);
+  }
+});
+test('with too many of them the finer shapes begin nearer, little by little, and come back when there is room', () => {
+  const r = new Reach(), size = 20;
+  eq(r.share(size, 17), 1);
+  let last = r.by;
+  for (let i = 0; i < 60; i++) { r.next(1.5); assert(r.by / last < 1.031); last = r.by; }
+  eq(r.share(size, 17), 0);
+  for (let i = 0; i < 400; i++) r.next(0.3);
+  deepEq([r.by, r.next(0.3)], [1, false]);
+  eq((r.next(0.8), r.by), 1); // (neither too many nor clearly room: it stays)
+});
+test('finer shapes that are too many as soon as they come back stay away, until something else is to be drawn', () => {
+  // (three cars change their shape together: 0.6 of what there may be without the finer ones, 1.2 with them)
+  const r = new Reach(), use = () => (r.share(20, 17) > 0 ? 1.2 : 0.6);
+  let turns = 0, was = use();
+  for (let i = 0; i < 3000; i++) { r.next(use()); if (use() !== was) (turns++, (was = use())); }
+  assert(turns <= 3, `${turns} changes`);
+  deepEq([use(), r.next(0.6)], [0.6, false], 'and the map may rest');
+  for (let i = 0; i < 400; i++) r.next(0.3);
+  eq(r.by, 1, 'with less to draw they are back');
+});
+
+group('Where its parts are');
+test('a tram: its parts from the rear to the front, joined, the cab at its head', () => {
+  const m = fleet().make({ mode: Mode.TRAM, operator: BERNMOBIL, name: '6' }, BERN, 'x'), place = round(BERN), back = (y: number): LngLat => [BERN[0], BERN[1] + y / 111320];
+  let at = 0;
+  const list = m.parts.map((l): [LngLat, LngLat] => { const p: [LngLat, LngLat] = [back(at), back(at + l)]; at += l + m.gap; return p; });
+  const all = coachesOf({ key: 'k', make: m, cars: list, at: BERN, tunnel: [], heights: list.map(() => [500, 500]), colour: '#ff0000', there: 1, aside: false, tram: true }, place, m.width, []);
+  eq(all.length, m.parts.length);
+  all.forEach((c, i) => { near(Math.hypot(c.bx - c.ax, c.by - c.ay), m.parts[i], 0.15); assert(c.flags & MODEL && c.colour === 0xff0000); eq(!!(c.flags & CAB_FRONT), i === all.length - 1); eq(!!(c.flags & TAIL), i === 0); });
+  eq(!!(all[0].flags & CAB_REAR), m.cabs === 2);
+  assert(all.slice(0, -1).every((c) => c.link > 0 || !m.gap) && all.at(-1)!.link === 0);
+});
+test('from far away it is drawn wider, but not into the next lane', () => {
+  const m = makeOf({ mode: Mode.BUS });
+  near(drawnWidth(m, 19, 8), m.width, 1e-9);
+  assert(drawnWidth(m, 16.5, 1.4) > m.width && drawnWidth(m, 16.5, 1.4) <= 3.3);
+});
+test('it goes into a tunnel softly', () => {
+  const t = new Tunnels(), keep = new Set(['a']), at = (ms: number, now: boolean) => (t.begin(ms, keep), t.of('a', [now])[0]);
+  eq(at(0, false), 0);
+  assert(at(100, true) > 0.2 && t.moving);
+  eq((at(300, true), at(600, true)), 1);
+});
+
+group('Badges');
+const badge = (key: string, x: number, more: Partial<Sought> = {}): Sought => ({ key, marked: false, spots: [{ x, y: 100 }], size: [30, 20], sign: null, ...more });
+const boxes = (all: Sought[], out: ReturnType<Rooms['make']>) => all.filter((v) => out.get(v.key)!.there > 0).map((v) => { const p = out.get(v.key)!; return [p.x - v.size[0] / 2, p.y - v.size[1], p.x + v.size[0] / 2, p.y]; });
+test('of two in one place one gives way, never the one that is followed; on a long train it moves along it', () => {
+  const r = new Rooms(), two = [badge('a', 100), badge('b', 105, { marked: true })], out = r.make(two, [], 0);
+  deepEq([out.get('a')!.there, out.get('b')!.there], [0, 1]);
+  const long = [badge('a', 100), badge('b', 0, { spots: [0, 1, 2, 3, 4].map((i) => ({ x: 20 + i * 40, y: 100 })) })], [p, q] = boxes(long, new Rooms().make(long, [], 0));
+  assert(p && q && (p[2] <= q[0] || q[2] <= p[0]), JSON.stringify([p, q]));
+});
+test('it says where it goes only where there is room beside the other badges', () => {
+  const sign: [number, number] = [90, 14], alone = [badge('a', 100, { sign })], full = [badge('a', 100, { sign }), badge('b', 135, { spots: [{ x: 135, y: 82 }] })];
+  assert(new Rooms().make(alone, [], 0).get('a')!.signed);
+  assert(!new Rooms().make(full, [], 0).get('a')!.signed);
+});
+
+group('Out of each other\'s way');
+const track = (line: [number, number][], body: number) => Track.of(line, body, 3)!;
+test('two tracks beside each other do not meet, one that comes into the other does, where it really is', () => {
+  eq(track([[0, 0], [300, 0]], 100).meeting(track([[0, 4], [300, 4]], 100)), null);
+  const m = track([[0, 0], [300, 0]], 100).meeting(track([[200, 0], [400, 0]], 100))!;
+  assert(m.a?.deep && !m.ahead && m.a.turn > 0.99);
+  near(m.a!.from, 197, 3);
+  eq(m.b, null);
+});
+test('a train that comes up to one that stands stops behind it, without a jump', () => {
+  const kx = 111320 * Math.cos((BERN[1] * Math.PI) / 180), at = (m: number): LngLat => [BERN[0] + m / kx, BERN[1]], line = { mode: Mode.RAIL, category: 'S', operator: 'x', name: 'S1' };
+  const rec = (tripId: string, a: number, b: number, dep: number, arr: number): LayoutVehicle => ({ tripId, serviceDate: 'd', t: 0, line, from: C(at(a)), to: C(at(b)), dep, arr, nextSeq: 2, way: way(encodePath([at(a), at(b)], HOP_PRECISION)) }) as unknown as LayoutVehicle;
+  const list = [rec('stands', 0, 1000, -60, 0), rec('comes', 0, 1000, 0, 60)], l = new MeetingLayout<LayoutVehicle>(), len = lengthOf(makeOf(line));
+  let last = -Infinity, jump = 0, gap = Infinity;
+  for (let ms = 20000; ms <= 75000; ms += 50) {
+    l.step(list, ms / 1000, ms);
+    const placed = new Map(l.place(list, ms, () => true).map((P) => [P.v.tripId, P])), a = placed.get('stands')!.cars!, b = placed.get('comes')!.cars!, head = distKm(at(0), b.at(-1)![1]) * 1000;
+    if (last > -Infinity) jump = Math.max(jump, Math.abs(head - last));
+    last = head;
+    if (ms > 70000) gap = Math.min(gap, (a[0][0][0] - b.at(-1)![1][0]) * kx);
+  }
+  assert(gap > 0 && gap < 12, `gap ${gap}, long ${len}`);
+  assert(jump < 3, `jump ${jump}`);
+  KANTE_LIVE.layBudget(Infinity);
+});
+
+group('Bridges among the landmarks');
+await testAsync('the way over a landmark\'s bridge is as high as its roadway, and nothing beside it', async () => {
+  const index = json<LandmarkIndex>('data/landmarks3d/index.json'), entry = index.landmarks.find((l) => l.id === 'kirchenfeldbruecke')!, raw = fs.readFileSync(path.join(ROOT, 'data/landmarks3d/kirchenfeldbruecke.bin'));
+  assert(entry.bridge);
+  const file = openLandmark(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer), shape: Shape = await landmarkShape(file, file.levels.length - 1);
+  const ways = index.materials.flatMap((m, i) => (/road|rail|way|asphalt|pav|track|deck/i.test(m.name) ? [i] : [])), deck = deckOf(file, shape, ways)!, high = [...deck.z].filter((z) => !Number.isNaN(z));
+  assert(high.length > 200 && high.length < deck.z.length, `${high.length} of ${deck.z.length}, of ${index.materials.map((m) => m.name)}`);
+  assert(Math.max(...high) - Math.min(...high) < 12, `${Math.min(...high)}…${Math.max(...high)}`);
+  eq(deckOf(file, shape, []), null);
+});
+finish();

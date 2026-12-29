@@ -6,15 +6,17 @@ of its own that are fetched the first time they are needed. Source maps come wit
 
 ```bash
 npm install     # once; needs Node.js 22.18 or newer
-npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file
-npm run check   # check the types, and that the copies of the shared data are up to date
+npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file
+npm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs
 npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
 npm run shared  # after changing data the apps share: writes the copies (see "Data the apps share")
-npm run build   # dist/ once, without the dev server
+npm run build   # apps/web/dist/ once, without the dev server
 ```
 
 `npm run dev -- 8000 0.0.0.0` makes the dev server reachable from other devices. For a phone,
-`python3 tools/serve.py` serves the same `dist/` gzipped and cached.
+`python3 tools/serve.py` serves the same `apps/web/dist/` gzipped and cached. It needs HTTPS in front (e.g. `tailscale serve`) for GPS, camera and compass.
+
+Copy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
 
 `?dev` in the address shows the "Developer options" switch at the bottom of Settings (tools to test
 "Adjust to how I walk", and dummy trips for the fare suggestions). Once switched on, it stays visible without the
@@ -22,7 +24,7 @@ flag. A path walked on the map keeps you at its end until its panel is closed; "
 the dummy trips.
 
 Back, the address and reloads (every layer over the map has a history entry of its own) are in [back.md](back.md).
-What the app keeps in the browser (`localStorage`, `sessionStorage`) goes through `src/store.ts`: see [storage.md](storage.md).
+What the app keeps in the browser (`localStorage`, `sessionStorage`) goes through `apps/web/src/store.ts`: see [storage.md](storage.md).
 
 Developer mode also runs the app at another time ("Test: another time"): a Swiss date and time, from which the
 clock runs on in that tab. `?clock=2026-11-23T08:00` in the address does the same, `?clock=off` ends it, and so
@@ -30,36 +32,38 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 
 ## Where things are
 
+The whole repository: [repository.md](repository.md). What the website's build makes of its sources, and under which address:
+
 | Source | Becomes |
 | --- | --- |
-| `src/main.ts` and what it imports | `main-<hash>.js` and `chunks/`: the page's script (`index.html` loads it with `<script type="module">`) |
-| `src/pages/scan-bench.ts`, `src/pages/station3d-solid.page.ts` | `pages/*-<hash>.js`: the scripts of `scan-bench.html` and `station3d-solid.html`, bundled the same way |
-| `src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before maplibre has downloaded) |
+| `apps/web/src/main.ts` and what it imports | `main-<hash>.js` and `chunks/`: the page's script (`index.html` loads it with `<script type="module">`) |
+| `apps/web/src/pages/scan-bench.ts`, `apps/web/src/pages/station3d-solid.page.ts` | `pages/*-<hash>.js`: the scripts of `apps/web/scan-bench.html` and `apps/web/station3d-solid.html`, bundled the same way |
+| `apps/web/src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before maplibre has downloaded) |
 | `node_modules/maplibre-gl/dist/` (the version in `package.json`) | `maplibre-<hash>/`: MapLibre's library, worker, stylesheet and their source maps, named by their content ("The map" below) |
-| `src/sw/sw.ts` | `sw.js`, the service worker that keeps the base map on the device (see "The map" below) |
-| `src/inline/*.ts`, the other `src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
-| `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
-| `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
-| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
-| `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
-| `shelter.js` (written by `npm run shared`) | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
-| `stations3d/index.js`, `stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `src/sw/names.ts`, which the build checks the names against) |
-| `data/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
-| `src/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`src/translate.ts`) |
-| `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/`, `ski/`, `vehicles3d/`, `landmarks3d/` | copied as they are; only the station models lose `shell` and `shellMesh`, which no page reads (`stationModelFile()`) |
-| `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-route.ts`); the packs stay, for a page of the deploy before |
-| `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
+| `apps/web/src/sw/sw.ts` | `sw.js`, the service worker that keeps the base map on the device (see "The map" below) |
+| `apps/web/src/inline/*.ts`, the other `apps/web/src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
+| `apps/web/src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
+| `apps/web/*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
+| `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |
+| `data/stops/platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`apps/web/src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
+| `data/stops/shelter.js` (written by `npm run shared`) | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `data/stations3d/index.js`, `data/stations3d/layouts/index.js` (the stations' two index scripts) | `station-index-<hash>.js`, `station-layout-index-<hash>.js` as well: `index.html` names them so (the files under their own names stay, for a page of the deploy before), and the service worker keeps them with the app's code (it knows them by `STATION_INDEX`, `apps/web/src/sw/names.ts`, which the build checks the names against) |
+| `data/map/station-buildings.json` | `station-buildings-<hash>.bin`: the keys of the stations' buildings, sorted, for the buildings in 3D ([map-terrain.md](map-terrain.md)) |
+| `shared/i18n/<lang>.json` (the app's own German, French and Italian) | `i18n-<hash>/<lang>.json`: a file a language, in a folder named by their content (`apps/web/src/translate.ts`) |
+| `data/event-images/`, `data/stop-images/`, `data/stations3d/`, `data/models/`, `data/map-places/`, `data/ski/`, `data/vehicles3d/`, `data/landmarks3d/` | copied as they are; only the station models lose `shell` and `shellMesh`, which no page reads (`stationModelFile()`) |
+| `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |
+| `apps/web/manifest.webmanifest`, `apps/web/icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
-`scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
+`apps/web/scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
 names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
-The pages still name `config.js`, for one put into `dist/` after the build (an app package's, with `appUrl`:
-`config.example.js`); add `--no-config` as well where none will be, so the pages name none (no 404 at every start).
+The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:
+`apps/web/config.example.js`); add `--no-config` as well where none will be, so the pages name none (no 404 at every start).
 A release fails if a page names any other script or stylesheet of the site that it does not publish.
 The workflow (`.github/workflows/pages.yml`) runs `--release --no-config` on every pull request and publishes it on
 every push to `main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
-fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
+fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it was.
 
 ### Files and deploys
 
@@ -68,7 +72,7 @@ the whole site. So the files of the bundle and the plain scripts are named by th
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
 `shelter-<hash>.js`, `station-buildings-<hash>.bin`, `station-index-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
 (`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's
-`define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names (the two station index scripts, which `index.html` loads before
+`define` (`NAMED_DATA` and `NAMED_DIRS` in `apps/web/scripts/build.mts`); only the pages and the other data keep their names (the two station index scripts, which `index.html` loads before
 its module runs, are written into the page by their hashed names: `page` in `NAMED_DATA`; a request for a name that
 does not change would be a round trip at every start, as `config.js` was, a 404 on the site):
 
@@ -76,32 +80,32 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
 - A file that is gone means the site has been updated since the page was loaded. The page's script or a file it
   imports, or one of the stations' two index scripts: the page reloads, once for each file that was missing
-  (`scriptFailed()`, `src/inline/updated.ts`), and the reload brings the new page. A part loaded later
-  (`src/lazy.ts`): the traveller is told to reload ("The app has been updated…") instead of getting a button that
+  (`scriptFailed()`, `apps/web/src/inline/updated.ts`), and the reload brings the new page. A part loaded later
+  (`apps/web/src/lazy.ts`): the traveller is told to reload ("The app has been updated…") instead of getting a button that
   does nothing; that toast, like "A newer version of the app is there…" below, has a **Reload** button
-  (`showLoadFailed()`, `reloadAction()` in `src/toast.ts`), as an installed app has no reload button of its own.
+  (`showLoadFailed()`, `reloadAction()` in `apps/web/src/toast.ts`), as an installed app has no reload button of its own.
 - An installed app can stay in memory for days. When it comes back to the foreground after an hour hidden, it fetches
   the page again (`cache: 'no-cache'`; a plain fetch, which the service worker leaves to the network) and, if the
   `main-<hash>.js` it names is not the running one, shows that toast. Never while a journey is followed (`body.following`,
   before asking and when the answer is there), nor if the app is hidden again by then, nor twice for one build (also not
   after the service worker's message below), nor in a dev build (no hash); silently nothing without a connection
-  (`updateWatcher()` in `src/app-update.ts`, wired in `src/main.ts`; tested by `tools/test_app_update.mts`, which the
+  (`updateWatcher()` in `apps/web/src/app-update.ts`, wired in `apps/web/src/main.ts`; tested by `apps/web/tests/test_app_update.mts`, which the
   service worker also uses to read a build). The service worker leaves that fetch to the network (a request for the page
   that asks for the server's answer), also in a tab started from the kept copy. The toast is above the settings page.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
-- The service worker keeps these files (`src/sw/sw.ts`, "The map" below). A tab opened before a deploy may then go
+- The service worker keeps these files (`apps/web/src/sw/sw.ts`, "The map" below). A tab opened before a deploy may then go
   on running its build, also the parts it loads later, as long as the worker has them: no "The app has been
   updated…" for those. That is safe for the same reason: they are the files of that page's own build, never another
   one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
   script that fails to load is fetched again from the server, which replaces it, and the page reloads once
   (`scriptFailed()`).
-- Without a connection, or with a slow one, the worker answers the page with its last copy (`src/sw/sw.ts`). That
+- Without a connection, or with a slow one, the worker answers the page with its last copy (`apps/web/src/sw/sw.ts`). That
   copy is always the page last run online, or there is none: it is kept only together with every file it starts with
   (its scripts and module preloads, the stations' index scripts, MapLibre's files in `maplibre-<hash>/` and its
   stylesheet, the new look's files: [look-13.md](look-13.md)), a different page replaces it at once, and one that cannot be kept whole leaves no copy. (A worker before
   December 2026 stored the stations' index scripts with the named data: the worker moves them to the app's code when it
-  needs them, so its copy still starts offline: `inCode()`, `tools/test_sw_upgrade.mts`.) The app then starts as on the last visit, with its own build.
+  needs them, so its copy still starts offline: `inCode()`, `apps/web/tests/test_sw_upgrade.mts`.) The app then starts as on the last visit, with its own build.
   When the server cannot be reached (tried twice, half a second apart, unless the browser knows it is offline), or
   has not answered within 3.5 seconds (`SLOW_MS`: a weak connection, on a train); without a copy the page waits for
   the server as long as it takes, and so does a reload (the user asks for the server's page). The server's late
@@ -116,7 +120,7 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   names its plain scripts and stylesheets with `?sw-offline` (fetched before the page runs, which waits for them: they
   are answered from that cache at once, whatever it holds, else not at all, never from the network), and the worker
   knows the tab by the browser (`resultingClientId`) or because the copy tells it (`data-offline-copy`,
-  `src/inline/updated.ts`: Safari before 16 does not say). A file it asks for later and not in that cache: once the
+  `apps/web/src/inline/updated.ts`: Safari before 16 does not say). A file it asks for later and not in that cache: once the
   server is reached, of the tab's build still, the tab is left to the network; of a newer build, the file is not
   fetched and the tab is told as above. That cache may hold a newer build's file, fetched by a tab of that build: the
   copy then runs with it, as a page from the browser's cache would. The start files are what the page names (MapLibre's worker among them, by its preload);
@@ -131,7 +135,7 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
 
 The pages ask no CDN for anything: the libraries they load and the image models are published with the site.
 
-- **Libraries** (`LIBRARIES` in `scripts/build.mts`): MapLibre ("The map" below), three.js and onnxruntime-web, of
+- **Libraries** (`LIBRARIES` in `apps/web/scripts/build.mts`): MapLibre ("The map" below), three.js and onnxruntime-web, of
   the versions in `package.json`, are copied from `node_modules` into folders named by their content
   (`maplibre-<hash>/`, `three-<hash>/`, `ort-<hash>/`). Only the files used: three.js's module and the addons a module
   imports (with what they import); onnxruntime's WebAssembly runtime (`ort.wasm.min.js` and the `.mjs` and `.wasm` it
@@ -139,28 +143,28 @@ The pages ask no CDN for anything: the libraries they load and the image models 
   version and writes as `./three-<hash>/…`; the modules know onnxruntime's folder through esbuild's `define`
   (`__ORT_DIST__`) and resolve it against the page's address (the workers made from a `blob:` need full addresses).
   The build stops when a script or page it made still names unpkg, jsDelivr or Hugging Face (`checkNoCdn()`).
-- **Models**: PP-OCRv5's detector and recogniser (`PPOCR_MODELS` in `src/ppocr.ts`) and Scan's DINOv2
-  (`stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256. The repository's
-  release `models` holds those files, each named `<sha256>.onnx`; `scripts/models.mts` downloads them from there
+- **Models**: PP-OCRv5's detector and recogniser (`PPOCR_MODELS` in `apps/web/src/ppocr.ts`) and Scan's DINOv2
+  (`data/stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256. The repository's
+  release `models` holds those files, each named `<sha256>.onnx`; `apps/web/scripts/models.mts` downloads them from there
   when the site is built and checks them (a new model: `gh release upload models <sha256>.onnx`), keeps them in
   `node_modules/.cache/hf-models/` (the deploy keeps that folder between runs, keyed by the SHA-256s), and the build
   publishes them as `models/hf/<repo>/<rev>/<file>`. The page fetches them from there, checks the SHA-256 again and
-  keeps them in Cache Storage (`modelBytes()` in `src/util.ts`); a copy a page before kept under Hugging Face's
-  address moves over instead of being downloaded again. YOLOX is in the repository (`models/yolox/`).
+  keeps them in Cache Storage (`modelBytes()` in `apps/web/src/util.ts`); a copy a page before kept under Hugging Face's
+  address moves over instead of being downloaded again. YOLOX is in the repository (`data/models/yolox/`).
 - The service worker keeps three.js's and onnxruntime's code once a page has used it, in a small cache of its own; not
   the models (the pages keep them).
 
 ### Installing the app
 
-`index.html` links `manifest.webmanifest`, so Chrome on Android offers to install the app and Safari on iOS adds it
+`index.html` links `apps/web/manifest.webmanifest`, so Chrome on Android offers to install the app and Safari on iOS adds it
 to the home screen as "Santiago". The site is served from a sub-path (`/Santiago-de-Claude/` on GitHub Pages), so
 every address in the manifest (`start_url`, `scope`, the icons) is relative to it. It has no `id`: a relative one
 would be read against the domain's root, so the app's id is its `start_url`. Chrome needs a name,
 `start_url`, `display: standalone` and icons of 192 and 512 pixels; the maskable one (the launcher cuts its own
 shape) keeps the train inside the central safe zone, a circle of 40% of the width. The theme and background colour are
-the light page's `#fcfcfc`; the page's `theme-color` follows the theme from there (`src/theme.ts`).
+the light page's `#fcfcfc`; the page's `theme-color` follows the theme from there (`apps/web/src/theme.ts`).
 
-`icons/icon.svg` is the drawing; `scripts/build.mts` renders the PNGs from it with `rsvg-convert` (librsvg).
+`apps/web/icons/icon.svg` is the drawing; `apps/web/scripts/build.mts` renders the PNGs from it with `rsvg-convert` (librsvg).
 Run it after changing the SVG and commit the PNGs.
 
 ### On a phone
@@ -176,11 +180,11 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
 - **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
   out), the time sheet is `aria-hidden` and `inert` while down. More in *Screen readers* below.
 - **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
-  `keepResultsAboveKeyboard()` in `src/main.ts`). In the Android app it resizes the page (and `vh` with it), so the
+  `keepResultsAboveKeyboard()` in `apps/web/src/main.ts`). In the Android app it resizes the page (and `vh` with it), so the
   list's own cap, half the screen, is half of the height without the keyboard (`--fullh`, taken while no text field
   has the focus): some six rows above the keyboard rather than three.
-- **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
-  `src/app/place-sheet.ts`).
+- **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`apps/web/src/app/sheet.ts`,
+  `apps/web/src/app/place-sheet.ts`).
 - **A short screen** (under 520 px high: a phone held sideways, where the journey sheet stands beside the map under
   the search card; or the app in half of a split screen, where it is below it), the sheet's middle detent showed no
   journey. There, raised (`full`), it takes the whole column from the card's top and the card steps aside (`overSearch()`, `sheetOverSearch()`: `body.sheet-over-search`,
@@ -198,18 +202,18 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
 
 - **Reading order.** The search card and the progress pill come first in `index.html`, before the map; they are drawn
   over it all the same (each has its own `z-index`).
-- **Said, not shown:** `announce()` (`src/announce.ts`) puts a sentence in one polite live region, `#srSay`. It says
+- **Said, not shown:** `announce()` (`apps/web/src/announce.ts`) puts a sentence in one polite live region, `#srSay`. It says
   the number of search results once the list settles, why there are none ("No connection…"), every toast, and the
   walking direction stepped to. The toast itself is not a live region, and the sentence is put there already
   translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language. It is
   given the English, never words the page's translation has already rewritten; a sentence of parts ("3 of 5.", the
   direction) is translated part by part, so the direction is the same translation as on the screen, not a new text
-  sent with the names in it (`tools/test_live_transit.mts`). A page that makes the rest inert (Settings, the
+  sent with the names in it (`apps/web/tests/test_live_transit.mts`). A page that makes the rest inert (Settings, the
   introduction, the time sheet) leaves `#srSay` and the toast out, or they would be silenced.
-- **Live data:** `src/app/live-engine.ts` tells only what changes for an opened or followed journey: a ride 2 min or
+- **Live data:** `apps/web/src/app/live-engine.ts` tells only what changes for an opened or followed journey: a ride 2 min or
   more later or earlier than last said, a new platform, a cancellation, a stop of yours left out. Each once, not at every poll, nor again when
   the journey is shown again, the live answers lapse for a while, or a poll names no platform
-  (`tools/test_app_journey.mts`). The header's urgent line is said the same way (`sayTripState()`, from
+  (`apps/web/tests/test_app_journey.mts`). The header's urgent line is said the same way (`sayTripState()`, from
   `buildHead()`), as the header is no live region: "Next stop · get off" once a ride, under five minutes before (its `alightKey`, as the buzz),
   and "Off the route", "Missed …", "… is cancelled", "Not enough time to change" once each time one appears (not
   again as its distance or time moves on), again after it has cleared. Stop names in it are never sent to be translated.
@@ -227,9 +231,9 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
   is its title and subtitle, by `aria-labelledby`.
 - **No place names in an `aria-label`**: the page's translation sends labels to Google. Name by reference
   (`aria-labelledby`, `aria-describedby`), or with words a screen reader reads but the eye does not (`.sr-only`,
-  `kSaid()` in `src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.
+  `kSaid()` in `apps/web/src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.
 - **Signs are said as words**: a delay drawn "+3′" or "+3 min" is read "3 minutes late" (`lateMark()` in
-  `src/dom.ts` for the departure boards, `kDelay()` in `src/app/sheet.ts` for the trips); TalkBack would say "plus 3
+  `apps/web/src/dom.ts` for the departure boards, `kDelay()` in `apps/web/src/app/sheet.ts` for the trips); TalkBack would say "plus 3
   prime". A level's "−1" is read "minus 1".
 - **Small grey text** (`--bar-secondary`) is `#6c6c70` in the light theme: 4.5:1 on the grey rows.
 
@@ -241,10 +245,10 @@ zoom" overrides it.
 
 ### Larger font sizes
 
-The [native Android app](../android/README.md) uses Compose and the system font scale. In Classic,
+The [native Android app](../apps/android/README.md) uses Compose and the system font scale. In Classic,
 `WebActivity` applies the Android font size as WebView text zoom. The text
 grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
-grow with the text, by the font that has loaded (not to the pixel). `src/inline/text-zoom.ts` puts the zoom on the
+grow with the text, by the font that has loaded (not to the pixel). `apps/web/src/inline/text-zoom.ts` puts the zoom on the
 page's root as `--tz` (2 at 200 %), measured on a 16 px probe (a desktop browser's larger default font size, which
 px text does not follow, does not count) and kept up to date when the font size changes while the app is open. From
 115 % the root has the class `big-text` (a few crowded rows give way: the ticket button becomes its icon), from 150 %
@@ -284,7 +288,7 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
   (`import { SETTINGS } from './settings.ts'`), and types the same way (`import type { Journey } from
   './engine-journey.ts'`). A module's API is what it exports; its type is the type of that export
   (`typeof SETTINGS`), not a second copy.
-- What is loaded on first use is loaded with `import()`, through `load()` (`src/lazy.ts`), so it stays out of
+- What is loaded on first use is loaded with `import()`, through `load()` (`apps/web/src/lazy.ts`), so it stays out of
   `sand.js` and can be asked for again: `load(import.meta.url, () => import('./station-view.ts'))`. A browser
   remembers a module that failed to download until the page is reloaded, so `load()` first fetches the part's files
   and runs `import()` only when they are all there; a part that failed (no connection, a background preload) is
@@ -297,28 +301,28 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
 
 ### The order things start in
 
-`src/main.ts` imports the modules beside the page's own (settings, the introduction, the engine's client, …) in the
+`apps/web/src/main.ts` imports the modules beside the page's own (settings, the introduction, the engine's client, …) in the
 order the page has always run them. Each does its work as it loads (the settings page builds itself, the
 introduction opens on a first visit), so each imports only modules above it in that list, or modules that do
 nothing as they load (`toast.ts`, `theme.ts`, `map-style.ts`). A module that needs something of the page's own
 parts gets it handed over instead: the map's style follows the theme through `onThemeChange()`, the fare optimizer
 add-on gives `pricing-history.ts` its Trip history switch (`keepTripsWhen()`).
 
-The add-ons (`src/extensions/`) start last: `startExtensions()`, once every part has started, so each add-on finds the
+The add-ons (`apps/web/src/extensions/`) start last: `startExtensions()`, once every part has started, so each add-on finds the
 extension points it puts its buttons into ready. On a plain visit they wait for the first map view to draw
-(`firstView`, `src/app/overlays.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
+(`firstView`, `apps/web/src/app/overlays.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
 
-The engine's client waits for the first map view too: `src/engine.ts` sends the meta's request as the page starts,
-but the client that reads it (`src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
+The engine's client waits for the first map view too: `apps/web/src/engine.ts` sends the meta's request as the page starts,
+but the client that reads it (`apps/web/src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
 then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
-`@bufbuild/protobuf` or `src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
-come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/kante-api.ts`. The build fails if
-any of it is among `main.ts`'s first files (`checkInputs()`, `scripts/build.mts`).
+`@bufbuild/protobuf` or `apps/web/src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
+come from `engine_api.js` through `apps/web/src/kante-api.ts`, the status codes from `apps/web/src/kante-api.ts`. The build fails if
+any of it is among `main.ts`'s first files (`checkInputs()`, `apps/web/scripts/build.mts`).
 
-The indoor router (`src/station-route.ts`) waits for it too (`Station3D.fetchRouter()`): the first route then finds it there. What
-the start needs to know of a station's key is in `src/station-layout.ts`; the build fails if the router is among the first files.
+The indoor router (`apps/web/src/station-route.ts`) waits for it too (`Station3D.fetchRouter()`): the first route then finds it there. What
+the start needs to know of a station's key is in `apps/web/src/station-layout.ts`; the build fails if the router is among the first files.
 
-The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
+The page's own parts, `apps/web/src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
 as it loads beyond making its own elements and objects: what each does when the page starts (listeners, the first
 requests) is in its `start()`, and `main.ts` calls those one after the other. A new listener or first call goes into
@@ -328,7 +332,7 @@ imports nothing of the page, makes the map as it loads.
 ### State that several parts change
 
 A module's `let` can only be assigned inside that module. What more than one part of the page sets is in
-`src/app/state.ts`, as properties of a few objects: `journey` (the journey on show and its plan), `sheet`,
+`apps/web/src/app/state.ts`, as properties of a few objects: `journey` (the journey on show and its plan), `sheet`,
 `tracking`, `searchState`, `popup`. `journey.conn = …` works from anywhere. State that only one part sets stays in
 that part, exported when others read it. `state.ts` touches nothing of the page, so the tests import it as it is.
 
@@ -337,10 +341,10 @@ that part, exported when others read it. `state.ts` touches nothing of the page,
 A module that throws as it loads stops every module that loads after it, so none may: what it reads of a plain
 script (the event data, `config.js`, the station index, `translate.js`) may be missing, and is read with a guard.
 A missing data file costs only what it holds. What the page cannot do without is maplibre (no map, as before; the
-page's script imports it) and the page's script itself; without that, the first visit's cover still goes (`src/inline/early.ts`).
+page's script imports it) and the page's script itself; without that, the first visit's cover still goes (`apps/web/src/inline/early.ts`).
 
 Those two cannot be done without, so the page says so instead of showing a search card over an empty map
-(`src/inline/start-guard.ts`, the words in `src/start-failure.ts`, the look `.start-failure` in `index.html`):
+(`apps/web/src/inline/start-guard.ts`, the words in `apps/web/src/start-failure.ts`, the look `.start-failure` in `index.html`):
 
 - **A browser too old**: the app and MapLibre 6 are written with syntax that Safari reads only from 16.4 (lookbehind in
   regular expressions, `static {}` blocks in classes), so an older iPhone cannot read the page's script at all. Tried
@@ -354,9 +358,9 @@ Those two cannot be done without, so the page says so instead of showing a searc
   files fetched ahead), and the message stays whatever `main.ts` throws after it.
 - **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
   its start-up. A module runs before `DOMContentLoaded` (a slow download only delays the event; nothing it imports
-  awaits at the top, which `tools/test_start_failure.mts` checks), so if it is not set then, the script threw as it
+  awaits at the top, which `apps/web/tests/test_start_failure.mts` checks), so if it is not set then, the script threw as it
   started, or it or a file it imports (MapLibre too) did not load: "Something went wrong" with a Reload button. A
-  script that did not load goes to `scriptFailed()` (`src/inline/updated.ts`) first: while that finds out whether a
+  script that did not load goes to `scriptFailed()` (`apps/web/src/inline/updated.ts`) first: while that finds out whether a
   reload brings it (`data-recovering` on `<html>`) nothing is shown, and when it does not reload (offline, already
   reloaded once, the files still fail) it tells the guard (`startGaveUp()`), which shows the message then. Not for the
   stations' two index scripts: the app starts without them, so a failed one reloads the page once at most and neither
@@ -366,7 +370,7 @@ Either way the app's `<body>` is hidden behind it (`data-start-failure` on `<htm
 the keyboard reaches the dead page, and the focus goes to the Reload button, else the heading. Errors themselves are
 not listened to: a browser extension's, a cross-origin script's or one after the start says nothing about whether the
 page started. An error after `data-started` (a part that fails later) shows nothing here. The build stops if
-`main.ts` no longer sets `data-started` or `index.html` runs `start-guard.ts` after `early.ts` (`scripts/build.mts`).
+`main.ts` no longer sets `data-started` or `index.html` runs `start-guard.ts` after `early.ts` (`apps/web/scripts/build.mts`).
 
 Written in English, German, French and Italian (the app's language setting, else the browser's, else English): the
 script runs before `translate.js`, so these messages do not go through it.
@@ -378,17 +382,17 @@ MapLibre GL JS 6 is published with the site: the build copies its files of the v
 their content, `maplibre-<hash>/`, so they come over the page's own connection, not a second one to a CDN that a phone
 would first have to open (some three round trips before the first byte). The modules
 `import * as maplibregl from 'maplibre-gl'`; the build writes the folder's address into each file of the bundle
-(`localMapLibre()` in `scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
+(`localMapLibre()` in `apps/web/scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
 import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
 and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
 2 and, for its syntax, Safari 16.4 (iOS 16.4) or later.
 
-The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
+The `<head>` starts what the first map needs before the page's script has downloaded (`apps/web/src/inline/early.ts`): the
 location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
 from its address next to the library, which the browser's cache then has). Once MapLibre's own file is in (until then the
 connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
-fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-style.ts`), the icon
-sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
+fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `apps/web/src/map-style.ts`), the icon
+sheet and the fonts of the labels (`apps/web/src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
 answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
 does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
 asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
@@ -400,19 +404,19 @@ later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/pe
 measures how long the first map takes to be drawn (see its header). `tools/perf/phone-map.mjs` measures
 the map and a planned route as on a phone, on first and later visits ([map-performance.md](map-performance.md)).
 
-When the style's early request fails, `src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
+When the style's early request fails, `apps/web/src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
 be loaded" and goes on asking after 2 s, 4 s and so on up to a minute apart, and as soon as the phone is back online,
 until a map is drawn; the overlays then come back with it. A view picked meanwhile goes first. A style that stops
-arriving for 20 s counts as failed (`src/steady-fetch.ts`).
+arriving for 20 s counts as failed (`apps/web/src/steady-fetch.ts`).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
-scales beyond that (`zoomLevelsToOverscale: undefined`, `src/app/map.ts`: by default it cuts them into zoom 15–16 tiles, reading the whole tile again for each). The normal
-and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same
-tile addresses. The map does not check its styles against the style spec (`validateStyle`, `src/app/map.ts`):
+scales beyond that (`zoomLevelsToOverscale: undefined`, `apps/web/src/app/map.ts`: by default it cuts them into zoom 15–16 tiles, reading the whole tile again for each). The normal
+and the satellite style are fetched with their tile sets written in (`apps/web/src/tilejson.ts`), so both ask for the same
+tile addresses. The map does not check its styles against the style spec (`validateStyle`, `apps/web/src/app/map.ts`):
 it saves ~80 ms of the first view at 4x CPU slowdown. So on the site a mistake in a layer the app puts into the
 style is not reported as a style error: MapLibre draws what it can, or throws where the mistake is used. A build
 that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`, `CHECK_STYLES`), so such a mistake shows while working on it. The same goes for the filter of a
-query the app makes at every settle (`xray.ts`), which MapLibre checks by copying the whole style. `src/sw/sw.ts` keeps
+query the app makes at every settle (`xray.ts`), which MapLibre checks by copying the whole style. `apps/web/src/sw/sw.ts` keeps
 swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
@@ -440,41 +444,41 @@ the map where it was ("Map cannot fit within canvas", only in the console). Give
 (MapLibre 6.19): its `padding` then replaces the map's own, which becomes that padding, so no older padding (a
 place card's, a side panel's from before the phone turned) is left on the map for later moves. The fit's own padding
 does stay, so when the journey ends (`endJourney()`) or a line's vehicles close (`closeLine()`), `dropPadding()` in
-`src/app/map.ts` sets it back to none, keeping the view: the place in the middle of the whole map becomes its centre.
+`apps/web/src/app/map.ts` sets it back to none, keeping the view: the place in the middle of the whole map becomes its centre.
 
 ## Time
 
-Timetables are in Swiss time, so the app shows and takes every time and day in it (`src/swiss-time.ts`), whatever
+Timetables are in Swiss time, so the app shows and takes every time and day in it (`apps/web/src/swiss-time.ts`), whatever
 zone the phone is set to: "08:12", "Tomorrow" and the time picker's fields are Swiss for a visitor whose phone is
 still on New York time. Opening hours are read on the Swiss wall clock too. The Swiss wall clock is worked out
 from the rules (CET, CEST from the last Sunday of March to the last Sunday of October), not with `Intl`: the
 browser loads its time zone and locale data at the page's first `Intl` formatter, ~40 ms of the start at 4x CPU
 slowdown. Once the first map view has drawn, `checkSwissRules()` compares the rules with `Intl`; should the zone's
-rules change, `Intl` answers from then on. `node tools/test_clock.mts` compares them from 1990 to 2110.
+rules change, `Intl` answers from then on. `node apps/web/tests/test_clock.mts` compares them from 1990 to 2110.
 
-Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `src/now.ts` what
-time it is, not `Date.now()`. That clock (`src/now.ts`) is the phone's, with two exceptions:
+Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `apps/web/src/now.ts` what
+time it is, not `Date.now()`. That clock (`apps/web/src/now.ts`) is the phone's, with two exceptions:
 
 - the simulated clock of developer mode or `?clock=` (kept in `sessionStorage` for the tab). Every request to the
-  engine then carries that time (`time` or `t`; `src/engine.ts`), and the live vehicles are polled instead of
+  engine then carries that time (`time` or `t`; `apps/web/src/engine.ts`), and the live vehicles are polled instead of
   streamed, since the stream has no time of its own. Starting or ending it reloads the page;
 - a phone clock more than 20 s off the engine's: every answer's `Date` header is compared with when it was asked
   for, and the engine's time is used, until the two are less than 15 s apart (so one about 20 s off does not switch
   to and fro).
 
 Intervals measured on the phone (how old a GPS fix is, caches, retry pauses) stay on `Date.now()`.
-`tools/test_clock.mts` tests both modules, also run with `TZ=America/New_York`.
+`apps/web/tests/test_clock.mts` tests both modules, also run with `TZ=America/New_York`.
 
 ## Geometry
 
-Points on the map are measured with `src/geo.ts`: distances, bearings, a line measured once along its length (`cumKm`)
+Points on the map are measured with `apps/web/src/geo.ts`: distances, bearings, a line measured once along its length (`cumKm`)
 and the point at, the cut at or the projection onto a distance along it, a flat frame in metres round a point, and the
 tiles and metres per pixel of Web Mercator. Flat geometry in metres (in a ring, the distance to a segment or a line, a
-line measured in metres, and `SegmentGrid` for the segments near a point) is in `src/geom2d.ts`. Both are pure and
-tested by `tools/test_map_geometry.mts`.
+line measured in metres, and `SegmentGrid` for the segments near a point) is in `apps/web/src/geom2d.ts`. Both are pure and
+tested by `apps/web/tests/test_map_geometry.mts`.
 
 One Earth: a sphere of 6371 km, for great circles and flat measures alike. The station models are the exception: their
-x/y were written with 111 320 × cos(lat0) m a degree east and 110 540 north (`stations3d/SCHEMA.md`), so they are read
+x/y were written with 111 320 × cos(lat0) m a degree east and 110 540 north (`data/stations3d/SCHEMA.md`), so they are read
 with `stationFrame()`, never with `localFrame()`.
 
 ## Globals
@@ -487,11 +491,11 @@ with `stationFrame()`, never with `localFrame()`.
 - `APP_LANG` from `translate.js`, which runs before the bundle;
 - `EARLY_GEO`, `EARLY_STYLE`, `EARLY_PLATFORMS` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
   map style, started before anything else has loaded; what to do when the page's script did not load), and
-  `SOLID_READY` on `station3d-solid.html`;
-- `map` and `showDestinationJourney`, used by the [original pitch recording scripts](../archive/README.md#earlier-snapshots).
+  `SOLID_READY` on `apps/web/station3d-solid.html`;
+- `map` and `showDestinationJourney`, used by the [original pitch recording scripts](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/README.md#earlier-snapshots).
 
-`src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
-into `src/gen/`): the generated data's format, the libraries the pages load (all published with the site: see "Libraries
+`apps/web/src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
+into `apps/web/src/gen/`): the generated data's format, the libraries the pages load (all published with the site: see "Libraries
 and models") and
 what the browser's own types lack (`app.d.ts`).
 
@@ -499,28 +503,28 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
 
 ## Data the apps share
 
-Each is kept once. Where an app needs it in a form of its own, `npm run shared` (`scripts/shared.mts`) writes that copy; the copies are
+Each is kept once. Where an app needs it in a form of its own, `npm run shared` (`tools/shared.mts`) writes that copy; the copies are
 checked in, never edited by hand, and `npm run check` fails when one is not what its source makes.
 
 | Data | The one copy |
 |---|---|
-| line colours | `src/line-color-data.ts` |
-| what is over each boarding point | `kante/engine/crates/answer/src/shelter.json` (built into the engine; `shelter.js` is a copy) |
-| stops and platforms | `platforms.js` |
-| events | `bern-events.js`, `community-programmes.js`, `swiss-workshops.js`, the list in `src/extensions/events/index.ts` |
-| which stations have a 3D model or a layout | `stations3d/` |
-| the stations' buildings | `data/station-buildings.json` |
-| the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `shell.css`; the iPhone's others are its own (`Palette.swift`) |
-| German, French and Italian | `src/i18n/`; the iPhone's catalog takes what it has the same text for (`ios/scripts/build-string-catalog.mjs`, which needs a build of the app, so it is not checked) |
+| line colours | `apps/web/src/line-color-data.ts` |
+| what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine; `data/stops/shelter.js` is a copy) |
+| stops and platforms | `data/stops/platforms.js` |
+| events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |
+| which stations have a 3D model or a layout | `data/stations3d/` |
+| the stations' buildings | `data/map/station-buildings.json` |
+| the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `apps/web/styles/shell.css`; the iPhone's others are its own (`Palette.swift`) |
+| German, French and Italian | `shared/i18n/`; the iPhone's catalog takes what it has the same text for (`apps/ios/scripts/build-string-catalog.mjs`, which needs a build of the app, so it is not checked) |
 
 Which journeys are shown and in what order is for the engine to say, alike for every app that asks it to (the website and the iPhone app do): [journeys.md](journeys.md).
 
 ## Outside the site
 
-- `tools/*.mts` are the data builders and the tests. Node runs them as
+- `tools/*.mts` are the data builders, `apps/web/tests/` the tests. Node runs them as
   they are: `node tools/build-map-places.mts`. They import the app's modules directly
-  (`import { StationRoute } from '../src/station-route.ts'`). `tools/test_walkrefine.mts` imports
-  `src/app/routing.ts` with the parts of the page it imports stubbed (`node --experimental-test-module-mocks`,
+  (`import { StationRoute } from '../apps/web/src/station-route.ts'`). `apps/web/tests/test_walkrefine.mts` imports
+  `apps/web/src/app/routing.ts` with the parts of the page it imports stubbed (`node --experimental-test-module-mocks`,
   as `npm test` runs it).
 - They have their own type checks: `tools/tsconfig.json`, and `tools/tsconfig.page.json` for the few that import a
   module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
@@ -528,9 +532,9 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
 - `tools/perf/` holds benchmarks: `kante.mts latency` times the Kante engine's calls as the app makes them, and
   `kante.mts plans` plans ten trips the app's way and keeps the answers, to compare two engine builds
-  (`kante/docs/ARCHITECTURE.md`, API); `kante.mts boards` builds the app's departure boards with and without the
+  (`engine/docs/ARCHITECTURE.md`, API); `kante.mts boards` builds the app's departure boards with and without the
   engine's top-ups and compares them byte for byte.
-- `node tools/perf/kante.mts station-route` runs the station router (`src/station-route.ts`) on every station model
+- `node tools/perf/kante.mts station-route` runs the station router (`apps/web/src/station-route.ts`) on every station model
   from cold and prints its times and a hash of all its answers; `SRC=<another station-route.ts>` runs that one, so a
   change that should keep the routes can be checked against the code before it; `WARM=1` makes each model ready with
   `StationRoute.warm()` first, as the page does while a trip is planned.
@@ -545,16 +549,17 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
-- `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`, and the copies of the shared data.
+- `npm run check` checks all of it: the types of the app, the other pages, their build, the tests and `tools/`, the copies of the shared data, and that every file is in a place
+  [repository.md](repository.md) names.
 
-Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the
-page loads as it is) and the engine's playground page (`kante/engine/playground/`, served by the Rust server without
+Still JavaScript, on purpose: the generated data files, `apps/web/config.example.js` (a template for `config.js`, which the
+page loads as it is) and the engine's playground page (`engine/rust/playground/`, served by the Rust server without
 a build).
 
 ## Moving a branch from before the modules
 
-- A change to a file of `src/app/` merges into the file without the number (`src/app/66-pill.ts` →
-  `src/app/pill.ts`). A top-level statement that does something (a listener, a first call) goes into that file's
+- A change to a file of `apps/web/src/app/` merges into the file without the number (`apps/web/src/app/66-pill.ts` →
+  `apps/web/src/app/pill.ts`). A top-level statement that does something (a listener, a first call) goes into that file's
   `start()`.
 - A variable of `state.ts` is now a property: `journeyConn` → `journey.conn`, `jFocus` → `sheet.focus`,
   `activeField` → `searchState.field` (`state.ts` has them all).

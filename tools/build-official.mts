@@ -1,4 +1,4 @@
-// Official (non-OSM) open data builders: Bern (data/official-places.json) and --ch (data/ch/official-ch.json).
+// Official (non-OSM) open data builders: Bern (data/places/official-places.json) and --ch (data/places/ch/official-ch.json).
 // Usage: node tools/build-official.mts [--ch] [out]
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import {
   type LatLon, type R,
 } from "./lib.mts";
 
-const ch = process.argv.includes("--ch"), OUT = process.argv.slice(2).find((a) => a !== "--ch") ?? (ch ? "data/ch/official-ch.json" : "data/official-places.json");
+const ch = process.argv.includes("--ch"), OUT = process.argv.slice(2).find((a) => a !== "--ch") ?? (ch ? "data/places/ch/official-ch.json" : "data/places/official-places.json");
 const TERMS_OPEN = "opendata.swiss terms_open (https://opendata.swiss/terms-of-use#terms_open)";
 const TERMS_BY = "opendata.swiss terms_by: free use, source must be cited (https://opendata.swiss/terms-of-use#terms_by)";
 const CC_BY = "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";

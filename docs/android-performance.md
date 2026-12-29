@@ -1,6 +1,6 @@
 # Android performance and battery
 
-How the native Android app keeps frames smooth and the phone cool, and how to measure a change. All code paths are under `android/app/src/main/kotlin/app/omniroute/santiago/`.
+How the native Android app keeps frames smooth and the phone cool, and how to measure a change. All code paths are under `apps/android/app/src/main/kotlin/app/omniroute/santiago/`.
 
 The rule behind everything here: work that nobody can see does not run, and what has not changed is not drawn again.
 
@@ -42,11 +42,11 @@ Glass that changes its size builds its edge again in every frame (`ui/glass/Glas
 
 ## The first seconds
 
-`app/src/main/baseline-prof.txt` lists what Android compiles in advance: start-up, the moving map, the glass and the network code under them. Classes added later are missing from it and start slowly, so record it again after a larger change ([how](../android/tools/BUILD.md)).
+`app/src/main/baseline-prof.txt` lists what Android compiles in advance: start-up, the moving map, the glass and the network code under them. Classes added later are missing from it and start slowly, so record it again after a larger change ([how](../apps/android/tools/BUILD.md)).
 
 ## Measure
 
-`android/tools/perf/` has the benchmark. Its [README](../android/tools/perf/README.md) explains the scenarios and columns.
+`apps/android/tools/perf/` has the benchmark. Its [README](../apps/android/tools/perf/README.md) explains the scenarios and columns.
 
 - Compare two APKs in A/B mode. The number of live vehicles changes through the day and moves every result.
 - Measure at night too, or with live vehicles off. Moving vehicles hide what the resting app does without need.
@@ -54,5 +54,5 @@ Glass that changes its size builds its edge again in every frame (`ui/glass/Glas
 - Heat, battery and the real frame rate at 120 Hz need a phone. `phone_burst.py` collects them in under five minutes and changes nothing permanently.
 
 ```powershell
-python android\tools\perf\phone_burst.py
+python apps\android\tools\perf\phone_burst.py
 ```

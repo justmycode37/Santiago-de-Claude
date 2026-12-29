@@ -8,14 +8,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
-import { PlanResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
-import { coord, Hills, ll, Stairs, type PlanResponse } from '../../src/kante-api.ts';
+import { PlanResponseSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import { coord, Hills, ll, Stairs, type PlanResponse } from '../../apps/web/src/kante-api.ts';
 import {
   PlatformIndex, packPlatforms, stopMode, stopName, unpackPlatforms,
   type PlatformEdge, type PlatformPack, type PlatformStop,
-} from '../../src/platform-pack.ts';
-import type { StationRouteEndpoint } from '../../src/station-route.ts';
-import { platformKey } from '../../src/util.ts';
+} from '../../apps/web/src/platform-pack.ts';
+import type { StationRouteEndpoint } from '../../apps/web/src/station-route.ts';
+import { platformKey } from '../../apps/web/src/util.ts';
 import { ensure, kanteClient, loadPlatforms, mean, metres, quantile, runCmd, sha1, sum } from '../lib.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -49,14 +49,14 @@ async function cmdBoards(argv: string[]) {
       return k.departures({ ...req, time: at });
     },
   };
-  mock.module(new URL('../../src/engine.ts', import.meta.url).href, { exports: { KANTE } });
-  mock.module(new URL('../../src/now.ts', import.meta.url).href, { exports: { nowS: () => at, nowMs: () => at * 1000 } });
-  const { KANTE_BOARD } = (await import(new URL('../../src/engine-departures.ts', import.meta.url).href)) as {
+  mock.module(new URL('../../apps/web/src/engine.ts', import.meta.url).href, { exports: { KANTE } });
+  mock.module(new URL('../../apps/web/src/now.ts', import.meta.url).href, { exports: { nowS: () => at, nowMs: () => at * 1000 } });
+  const { KANTE_BOARD } = (await import(new URL('../../apps/web/src/engine-departures.ts', import.meta.url).href)) as {
     KANTE_BOARD: { load(uic: string, stop: PlatformStop, edge?: number | null): Promise<unknown[]> };
   };
-  const file = fs.readdirSync('dist').find((f) => /^platforms-.*\.bin$/.test(f));
-  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`dist/${file}`))));
-  if (!pack) throw new Error(file ? `cannot read dist/${file}` : 'no dist/platforms-*.bin: run npm run build');
+  const file = fs.readdirSync('apps/web/dist').find((f) => /^platforms-.*\.bin$/.test(f));
+  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`apps/web/dist/${file}`))));
+  if (!pack) throw new Error(file ? `cannot read apps/web/dist/${file}` : 'no apps/web/dist/platforms-*.bin: run npm run build');
   const PLATFORMS = new PlatformIndex();
   PLATFORMS.load(pack);
   const named = ['Bern', 'Bern Wankdorf', 'Zürich HB', 'Gümligen', 'Bern, Zytglogge', 'Zürich, Central'];
@@ -192,7 +192,7 @@ async function cmdFirstAsk(argv: string[]) {
 }
 
 function cmdPlatformsPass(argv: string[]) {
-  const passes = Number(argv[0]) || 200, pack = unpackPlatforms(packPlatforms(loadPlatforms(path.join(ROOT, 'platforms.js'))))!;
+  const passes = Number(argv[0]) || 200, pack = unpackPlatforms(packPlatforms(loadPlatforms(path.join(ROOT, 'data/stops/platforms.js'))))!;
   const mapOf = (p: PlatformPack) => {
     const MODES: Record<string, PlatformStop['mode']> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
     const keys = new Map<string, string>(), out = new Map<string, PlatformStop>();
@@ -244,15 +244,15 @@ function cmdPlatformsPass(argv: string[]) {
 }
 
 async function cmdStationRoute(argv: string[]) {
-  const srMod = await import(process.env.SRC ? path.resolve(process.env.SRC) : '../../src/station-route.ts');
-  const SR = srMod.StationRoute as typeof import('../../src/station-route.ts').StationRoute;
+  const srMod = await import(process.env.SRC ? path.resolve(process.env.SRC) : '../../apps/web/src/station-route.ts');
+  const SR = srMod.StationRoute as typeof import('../../apps/web/src/station-route.ts').StationRoute;
   const g = globalThis as unknown as { window: typeof globalThis; STATION3D?: Record<string, StationModel> };
   g.window = globalThis;
-  const files = fs.readdirSync(path.join(ROOT, 'stations3d')).filter((f) => f.endsWith('.js') && !f.includes('solid') && !f.startsWith('_') && f !== 'index.js');
+  const files = fs.readdirSync(path.join(ROOT, 'data/stations3d')).filter((f) => f.endsWith('.js') && !f.includes('solid') && !f.startsWith('_') && f !== 'index.js');
   const hashes: Record<string, string> = {};
   for (const f of files) {
     const before = new Set(Object.keys(g.STATION3D || {}));
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', f), 'utf8'), { filename: f });
+    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data/stations3d', f), 'utf8'), { filename: f });
     const key = Object.keys(g.STATION3D || {}).find((k) => !before.has(k));
     if (!key) continue;
     const m = g.STATION3D![key], stops = (m.stops || []).filter((s) => s.ref != null).slice(0, 25);

@@ -1,13 +1,13 @@
 name: iOS
 
-# The native app's tests (ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
+# The native app's tests (apps/ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
 on:
   push:
     branches: [native-ios-dev]
-    paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "shared/**", ".github/workflows/ios.yml"]
   pull_request:
     branches: [native-ios-dev, main]
-    paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "shared/**", ".github/workflows/ios.yml"]
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
@@ -38,7 +38,7 @@ jobs:
       - name: The logic, without a simulator
         run: |
           set +e
-          ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
+          apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit $ok
@@ -46,7 +46,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set +e
-          ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
+          apps/ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
           { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
           exit $ok
@@ -64,11 +64,11 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS Simulator' \
+          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS Simulator' \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build-for-testing > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
       - name: Simulator
@@ -76,14 +76,14 @@ jobs:
           id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-          # (as `emptied` in ios/scripts/dev.sh: without a location the Now page has one row that asks for it, and no cards for NowSwipeTests)
+          # (as `emptied` in apps/ios/scripts/dev.sh: without a location the Now page has one row that asks for it, and no cards for NowSwipeTests)
           xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
           xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
           xcrun simctl location "$id" set 46.9490,7.4390
       - name: Test
         run: |
           set +e
-          xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
+          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > test.txt 2>&1
           xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
           import json, sys
@@ -110,21 +110,21 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - name: Build
-        run: SANTIAGO_DERIVED="$PWD/dd" ios/scripts/dev.sh build
+        run: SANTIAGO_DERIVED="$PWD/dd" apps/ios/scripts/dev.sh build
       - name: Pictures
         run: |
           export SANTIAGO_DERIVED="$PWD/dd"; mkdir -p shots; IFS=';' read -ra list <<< "$SCENES"
           for one in "${list[@]}"; do
             read -ra a <<< "$one"; [ "${#a[@]}" -ge 2 ] || continue
-            ios/scripts/dev.sh shot "${a[0]}" "shots/$(basename "${a[1]}")" "${a[@]:2}" || echo "no picture: $one"
+            apps/ios/scripts/dev.sh shot "${a[0]}" "shots/$(basename "${a[1]}")" "${a[@]:2}" || echo "no picture: $one"
           done
           ls -la shots
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
 
-  # Builds the vehicles' models anew at full quality (ios/docs/vehicles.md): `gh run download <id> -n vehicles -D ios/Santiago/Resources/Vehicles`
+  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/Santiago/Resources/Vehicles`
   vehicles:
     name: Vehicles
     if: ${{ inputs.only == 'vehicles' }}
@@ -135,15 +135,15 @@ jobs:
       - name: Build
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
-          python="$(ios/scripts/vehicles/setup.sh)"; rm -f ios/Santiago/Resources/Vehicles/*.svm
-          "$python" ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
+          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/Santiago/Resources/Vehicles/*.svm
+          "$python" apps/ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
           { echo '### Vehicles'; echo '```'; tail -40 vehicles.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$ok"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: vehicles, path: ios/Santiago/Resources/Vehicles, retention-days: 5 }
+        with: { name: vehicles, path: apps/ios/Santiago/Resources/Vehicles, retention-days: 5 }
 
-  # Compiles the 3D map's shaders into platform `.metallib` packs (ios/scripts/shaders/README.md).
+  # Compiles the 3D map's shaders into platform `.metallib` packs (apps/ios/scripts/shaders/README.md).
   # Dispatched on native-ios-dev or a feature branch, it commits the updated pack to that branch and also uploads it as an artifact.
   shaders:
     name: Shaders
@@ -164,21 +164,21 @@ jobs:
         run: |
           set -o pipefail
           # An Intel Mac has no Float16. Of these sources only the shaders' texts are taken, and those only need its size.
-          sed -i '' 's/Float16/Half/g' ios/Santiago/World/Model/LandMesh.swift
-          echo 'nonisolated struct Half: BitwiseCopyable, Sendable, ExpressibleByIntegerLiteral { var bits: UInt16 = 0; init(_ value: Float) {}; init(integerLiteral value: Int) {} }; nonisolated extension Float { init(_ value: Half) { self = 0 } }' >> ios/Santiago/World/Model/LandMesh.swift
-          sed -i '' 's/arm64-apple-macosx/x86_64-apple-macosx/' ios/scripts/shaders/extract.sh
-          ios/scripts/shaders/build.sh | tee shaders.txt
-          ios/scripts/shaders/check.sh | tee -a shaders.txt
-          git checkout -- ios/Santiago/World ios/scripts
+          sed -i '' 's/Float16/Half/g' apps/ios/Santiago/World/Model/LandMesh.swift
+          echo 'nonisolated struct Half: BitwiseCopyable, Sendable, ExpressibleByIntegerLiteral { var bits: UInt16 = 0; init(_ value: Float) {}; init(integerLiteral value: Int) {} }; nonisolated extension Float { init(_ value: Half) { self = 0 } }' >> apps/ios/Santiago/World/Model/LandMesh.swift
+          sed -i '' 's/arm64-apple-macosx/x86_64-apple-macosx/' apps/ios/scripts/shaders/extract.sh
+          apps/ios/scripts/shaders/build.sh | tee shaders.txt
+          apps/ios/scripts/shaders/check.sh | tee -a shaders.txt
+          git checkout -- apps/ios/Santiago/World apps/ios/scripts
           { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        with: { name: shaders, path: ios/Santiago/Resources/Shaders, retention-days: 5 }
+        with: { name: shaders, path: apps/ios/Santiago/Resources/Shaders, retention-days: 5 }
       - name: Commit updated shader pack
         if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A ios/Santiago/Resources/Shaders
+          git add -A apps/ios/Santiago/Resources/Shaders
           if git diff --cached --quiet; then
             echo "Shader pack already up to date."
             exit 0

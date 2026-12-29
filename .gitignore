@@ -19,7 +19,7 @@ venv/
 .env
 .env.*
 
-# Local config with API keys (see config.example.js)
+# Local config with API keys (see apps/web/config.example.js)
 config.js
 
 # Raw open-data downloads of the data builders (ATLAS, the address register)
@@ -33,7 +33,14 @@ tools/search-eval/answers.*.json.gz
 tools/ar-test-engine.log
 .cache/
 
-archive/livemap/measure/recordings/
-
 # Locally signed Android builds
 *.apk
+
+# The folders from before December 2026: what git never knew there (keys, built programs, the engine's data) may still lie in them and
+# must not be committed. layout/local.mjs moves it (docs/repository.md).
+/kante/
+/ios/
+/android/
+/android-web/
+/livemap/
+/archive/

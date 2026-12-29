@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build ski/ areas from Geofabrik Switzerland OSM extract, plus `pistemap {check,grid,stations,fit}` tooling."""
+"""Build data/ski/ areas from Geofabrik Switzerland OSM extract, plus `pistemap {check,grid,stations,fit}` tooling."""
 import argparse, hashlib, json, math, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request, osmium
 from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -8,7 +8,7 @@ from tool_lib import (  # noqa: E402
     DSU, Near, chain_lifts, dedup_places, dist_m, duration_s, length_m, lv95, resort_shares, slug as _slug, swisstopo_heights, winter_resort,
 )
 
-OUT, HEIGHTS = os.path.join(ROOT, 'ski'), os.path.join(CACHE, 'ski-heights.json')
+OUT, HEIGHTS = os.path.join(ROOT, 'data/ski'), os.path.join(CACHE, 'ski-heights.json')
 LIFTS = set('chair_lift gondola cable_car mixed_lift drag_lift t-bar j-bar platter rope_tow magic_carpet funicular'.split())
 DIFFICULTY = {'novice', 'easy', 'intermediate', 'advanced', 'expert', 'freeride'}
 EAT, TOWNS = {'restaurant', 'cafe', 'fast_food', 'bar', 'pub'}, {'city', 'town', 'village'}
@@ -162,7 +162,7 @@ def _pistemap_cli(argv):
             sp.add_argument(k, **kw)
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding='utf-8')
-    area_fn = lambda aid: json.load(open(os.path.join(ROOT, 'ski', f'{aid}.json'), encoding='utf8'))
+    area_fn = lambda aid: json.load(open(os.path.join(ROOT, 'data/ski', f'{aid}.json'), encoding='utf8'))
     if a.cmd != 'stations':
         import pymupdf
     if a.cmd == 'check':
