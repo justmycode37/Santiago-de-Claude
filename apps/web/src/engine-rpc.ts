@@ -16,6 +16,8 @@ import { loadRules, rulesNow } from './rules.ts';
 
 export interface EngineRpc {
   client: Client<typeof Engine>;
+  /** The open Rust session only. No server race, retries, or fetch on a cache miss. */
+  cached: Pick<Client<typeof Engine>, 'plan' | 'planWalk' | 'vehicles' | 'due' | 'reverse' | 'refresh' | 'identify'>;
   /** `getTrip` of a ride whose delay is known: that says more than the timetable, which is no answer here. */
   liveTrip: Client<typeof Engine>['getTrip'];
   /** The same of open journeys. */
@@ -90,6 +92,29 @@ export const engineRpc = (
   const client = createClient(Engine, both?.transport ?? server);
   return {
     client,
+    cached: createClient(Engine, {
+      stream() {
+        throw new ConnectError('No local streams', Code.Unimplemented);
+      },
+      async unary(method, signal, timeoutMs, _header, input) {
+        const name = cachedMethod.get(method.name);
+        if (!name || !both?.canRead()) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+        const bytes = toBinary(method.input, create(method.input, input)),
+          reply = await both.askHere(name, bytes, true, signal, timeoutMs ?? 15000);
+        if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
+        if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
+        if (!reply.done || (method.name === 'Refresh' && !reply.live))
+          throw new ConnectError('No local answer', Code.Unavailable);
+        return {
+          stream: false,
+          service: method.parent,
+          method,
+          header: new Headers(),
+          trailer: new Headers(),
+          message: fromBinary(method.output, reply.done),
+        };
+      },
+    }),
     liveTrip: (r, o) => client.getTrip(r, liveOnly(o)),
     refresh: (r, o) => client.refresh(r, liveOnly(o)),
     local: both,
@@ -99,6 +124,17 @@ export const engineRpc = (
     },
   };
 };
+
+// These session methods refuse missing data without fetching geographic files.
+const cachedMethod = new Map([
+  ['Plan', 'CachedPlan'],
+  ['PlanWalk', 'CachedWalk'],
+  ['Vehicles', 'CachedVehicles'],
+  ['Due', 'CachedDue'],
+  ['Identify', 'CachedIdentify'],
+  ['Reverse', 'CachedReverse'],
+  ['Refresh', 'CachedRefresh'],
+]);
 
 /** engine/rust/crates/rules/src/sides.rs. Only the rules read the state they return. */
 type SideEvent =
@@ -145,7 +181,7 @@ function withLocal(
   onAlone: () => void,
   onReady: () => void,
   onOnOff: () => void,
-): LocalSide & { transport: Transport } {
+) {
   let worker: WorkerLike | null = null,
     started = false,
     ready = false,
@@ -378,6 +414,8 @@ function withLocal(
   };
   return {
     transport,
+    askHere,
+    canRead: () => ready && !isChanging,
     start,
     online: () => (downAt = undefined),
     prepare,
@@ -385,7 +423,7 @@ function withLocal(
     ready: () => ready,
     alone: () => ready && alone,
     metaKept: () => metaKept,
-  };
+  } satisfies LocalSide & { transport: Transport; askHere: typeof askHere; canRead: () => boolean };
 }
 /** A signal that stops with `signal`, or by `stop`. */
 function until(signal?: AbortSignal) {

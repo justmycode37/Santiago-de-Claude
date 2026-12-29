@@ -357,7 +357,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       const srch = (q: string, o: Record<string, unknown> = {}) =>
         run(() => PlaceSearch.search(q, { center, origin: center, publicMap: true, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
-        rev = (ll: LngLat, o?: Record<string, unknown>) => PlaceSearch.reverse(ll, o);
+        rev = (ll: LngLat) => PlaceSearch.reverse(ll);
       // while the server does not answer: Photon, and what OpenStreetMap and Wikidata know of what it finds
       engineDown = true;
       await KANTE.ready(true);
@@ -457,8 +457,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         osmOk &&
         hasUrl('api.openstreetmap.org') &&
         !hasUrl('overpass') &&
-        (await run(() => rev(center)))?.title !== undefined &&
-        calls.every((c) => c.url.includes('photon.komoot.io'));
+        (await run(() => rev(center))) === null &&
+        calls.length === 0;
       engineDown = false;
       await KANTE.ready(true);
       const a = await srch('apotheke'),
@@ -515,6 +515,13 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
           info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' },
         }),
       );
+      assert((await run(() => rev(center))) === null && !calls.length, 'no worker: no Reverse or Photon');
+      const reverse = KANTE.reverse;
+      KANTE.reverse = async (pos: PB.Coord) =>
+        engineAnswer(
+          'Reverse',
+          frame(0, toBinary(PB.ReverseRequestSchema, create(PB.ReverseRequestSchema, { pos }))),
+        )![1];
       const eng2 =
         bboxOk &&
         qn?.q === 'Zytglogge' &&
@@ -530,11 +537,10 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         (await run(() => rev(center)))?.title === 'Kramgasse 12' &&
         (await rev([7.45, 46.95]))?.title === 'Near Bärenpark' &&
         !hasUrl('photon') &&
-        (await rev([7.45, 46.95], { via: 'photon' }))?.title !== undefined &&
-        hasUrl('photon') &&
-        (await run(() => rev([9.175, 47.66])))?.title !== 'Pinned location' &&
-        hasUrl('photon') &&
+        (await run(() => rev([9.175, 47.66]))) === null &&
+        !calls.length &&
         (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
+      KANTE.reverse = reverse;
       const engineRow = (id: string, wikidata: string, photo = '') => ({
         title: id,
         subtitle: '',

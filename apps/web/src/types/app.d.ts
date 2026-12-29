@@ -67,7 +67,6 @@ declare global {
     s?: Record<string, StopImagesPhoto[]>;
     d?: Record<string, StopImagesLines[]>;
   }
-  var STOP_IMAGES_TILE: (key: string, data: StopImagesTile) => void;
   interface StopImagesIndex {
     v: number;
     date: string;

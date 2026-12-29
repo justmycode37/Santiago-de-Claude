@@ -1,6 +1,6 @@
 // Who answers a question when the engine also runs in the browser: apps/web/src/engine-rpc.ts, apps/web/src/engine.ts.
 import { mock } from 'node:test';
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { engineRpc, type EngineAsk, type EngineSaid, type WorkerLike } from '../src/engine-rpc.ts';
 import {
@@ -11,6 +11,8 @@ import {
   SearchResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
+import { coord } from '../src/kante-api.ts';
+import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { useBackend } from '../src/store.ts';
 import {
   SRC_URL,
@@ -466,6 +468,121 @@ await testAsync('what only the server knows fails without it', async () => {
   st.server = 'gone';
   eq(await code(client.vehicles({})), 'Unknown');
 });
+
+group('Private requests');
+await testAsync('a private question never enters the server race, even after a miss or a worker restart', async () => {
+  const pos = coord([7.4123456, 46.9654321]),
+    req = { start: { case: 'from', value: { pos } } } as const;
+  let sent = 0;
+  const onlyServer = engineRpc('http://engine', async () => {
+    sent++;
+    throw new Error('unexpected request');
+  });
+  eq(await code(onlyServer.cached.plan(req)), 'Unavailable');
+  eq(sent, 0);
+  const { rpc, took, say } = both(() => ({ elsewhere: true }));
+  eq(await code(rpc.cached.plan(req)), 'Unavailable');
+  deepEq(took(), ['', 'CachedPlan alone']);
+  eq(await code(rpc.cached.identify({})), 'Unavailable');
+  deepEq(took(), ['', 'CachedIdentify alone']);
+  say({ type: 'broke' });
+  eq(await code(rpc.cached.plan(req)), 'Unavailable');
+  deepEq(took(), ['', '']);
+  for (const reply of [{}, { done: new Uint8Array([255]) }, { code: 'InvalidArgument' }]) {
+    const { rpc, took } = both(() => reply);
+    assert((await code(rpc.cached.plan(req))) !== 'answered');
+    deepEq(took(), ['', 'CachedPlan alone']);
+  }
+  const slow = both(() => null);
+  eq(await code(slow.rpc.cached.plan(req, { timeoutMs: 5 })), 'Unavailable');
+  deepEq(slow.took(), ['', 'CachedPlan alone']);
+  const stale = both(() => ({ done: new Uint8Array(), live: false }));
+  eq(await code(stale.rpc.cached.refresh({})), 'Unavailable');
+  deepEq(stale.took(), ['', 'CachedRefresh alone']);
+});
+await testAsync('record the browser worker and every network method for personal and public requests', () =>
+  stillTime(async (pass) => {
+    const sent: string[] = [],
+      local: (EngineAsk & { type: 'ask' })[] = [];
+    let worker: WorkerLike;
+    class RecordingWorker implements WorkerLike {
+      onmessage: WorkerLike['onmessage'] = null;
+      onerror = null;
+      constructor() {
+        worker = this;
+      }
+      postMessage(m: EngineAsk) {
+        if (m.type !== 'ask') return;
+        local.push(m);
+        queueMicrotask(() =>
+          this.onmessage!({ data: { type: 'answer', id: m.id, done: new Uint8Array(), live: true } }),
+        );
+      }
+    }
+    const globals = {
+      location: { search: '?engine=browser' },
+      APP_CONFIG: { kanteUrl: 'http://localhost:1' },
+      document: { baseURI: 'http://page/', getElementById: () => null, querySelectorAll: () => [] },
+      Worker: RecordingWorker,
+      caches: {},
+      __ENGINE_WORKER__: 'engine-worker.js',
+      __KANTE_WASM__: 'kante.wasm',
+      fetch: async (url: string) => {
+        sent.push(String(url).split('/').at(-1)!);
+        return new Response(
+          new Uint8Array([
+            ...frame(0, new Uint8Array()),
+            ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
+          ]),
+          { headers: { 'content-type': 'application/grpc-web+proto' } },
+        );
+      },
+    };
+    await withGlobals(globals, async () => {
+      const { KANTE: k } = await import(new URL('engine.ts?private', SRC_URL).href);
+      k.load();
+      await pass(100);
+      await pass(5100);
+      const a = publicPoint([7.44, 46.95]),
+        b = publicPoint([8.54, 47.37]),
+        gps: LngLat = [7.4123456, 46.9654321],
+        saved: LngLat = [...b],
+        pos = coord(gps),
+        body = { start: { case: 'from', value: { pos } }, to: { id: 'st:1', pos: coord(saved) } };
+      assert(!publicRoute(gps, b) && !publicRoute(a, saved) && !publicRoute(a, b, [{ lngLat: saved }]));
+      assert(publicRoute(a, b, [{ lngLat: publicPoint([8, 47]) }]));
+      const failure = (p: Promise<unknown>) => p.then(() => 'answered', k.failure);
+      eq(await failure(k.plan(body)), 'private');
+      deepEq(sent, ['GetMeta']);
+      eq(local.length, 0);
+      worker!.onmessage!({ data: { type: 'ready' } });
+      await k.plan(body);
+      await k.walk({ from: { pos, heading: 52 }, to: body.to });
+      const box = { southWest: pos, northEast: coord(saved) };
+      await k.vehicles(box);
+      eq(await failure(k.streamVehicles(box, new AbortController().signal).next()), 'private');
+      await k.due({ at: { case: 'near', value: pos } });
+      await k.reverse(pos);
+      await k.refresh([]);
+      deepEq(
+        local.map((m) => m.method),
+        ['CachedPlan', 'CachedWalk', 'CachedVehicles', 'CachedDue', 'CachedReverse', 'CachedRefresh'],
+      );
+      assert(local.every((m) => m.alone));
+      const start = fromBinary(PlanRequestSchema, local[0].request).start;
+      assert(start.case === 'from' && start.value.pos?.lonE7 === pos.lonE7);
+      deepEq(sent, ['GetMeta']);
+      await k.plan({ start: { case: 'from', value: { pos: coord(a) } }, to: { pos: coord(b) } }, publicRoute(a, b));
+      await k.due(AT);
+      await k.vehicles({ southWest: coord(a), northEast: coord(b) }, undefined, true);
+      deepEq(sent, ['GetMeta', 'Plan', 'Due', 'Vehicles']);
+      worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
+      eq(await failure(k.plan(body)), 'private');
+      deepEq(sent, ['GetMeta', 'Plan', 'Due', 'Vehicles']);
+      assert(k.available());
+    });
+  }),
+);
 
 group('On by default');
 await testAsync("the browser's engine starts where there is room for it", async () => {

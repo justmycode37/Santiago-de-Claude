@@ -49,6 +49,7 @@ let prefs: Record<string, unknown> = {
   lessOutside: false,
 };
 let planHandler: (req: PlanRequest) => Promise<PlanResponse | null> = async () => null;
+const publicPlans: boolean[] = [];
 let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) => Promise<unknown> = async () => ({
   departures: [],
   quays: [],
@@ -69,7 +70,10 @@ fakeModule(
       trip: () => tripHandler(),
       refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
-      plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
+      plan: async (req: PlanRequest, publicTrip = false) => {
+        publicPlans.push(publicTrip);
+        return chosen(await planHandler(req), req);
+      },
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
     },
   },
@@ -527,6 +531,10 @@ await testAsync(
           [true, 'st:x|1|st:y|1', ['c', 'a'], 'c'],
         );
       }
+      deepEq(publicPlans.slice(-2), [false, false]);
+      const open = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, undefined, undefined, true);
+      await KanteJourney.more(open, 'later');
+      deepEq(publicPlans.slice(-2), [true, true]);
       pages[''] = { journeys: [], choice: { offers: [] } };
       eq(await plan(), null);
       pages[''] = { journeys: [], walkOnly: W, choice: { offers: [], best: 'walk-1' } };
@@ -735,6 +743,7 @@ group('Joining a friend\u2019s trip');
 withRules();
 await testAsync('joinPlans: engine failures, requests at a time, other ways, journeys already gone', async () => {
   const { joinPlans, meetingOf } = await loadMod('join-trip.ts', SRC_URL);
+  publicPlans.length = 0;
   const realNow = Date.now,
     oldWalk = walkHandler,
     T = 1796025600,
@@ -825,7 +834,10 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     eq([wv(near.best.legs[0]).kind, near.best.dep], [WalkKind.ACCESS, by - 90]);
     planHandler = answers((_, time) => res(feeder(call('Bus', 91), time)));
     const far = await run();
-    eq(asks.filter(stopOf).map((q) => q.time), [by, by - 90]);
+    eq(
+      asks.filter(stopOf).map((q) => q.time),
+      [by, by - 90],
+    );
     const change = wv(far.best.legs[1]);
     eq([change.kind, change.dep, change.arr], [WalkKind.TRANSFER, by - 90, by]);
     tripHandler = allStops;
@@ -1004,6 +1016,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     );
   } finally {
     walkHandler = oldWalk;
+    assert(publicPlans.length > 0 && !publicPlans.includes(true), 'Every join and fallback plan stays local');
     Date.now = realNow;
   }
 });

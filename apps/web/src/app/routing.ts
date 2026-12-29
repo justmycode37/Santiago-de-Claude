@@ -96,6 +96,7 @@ export async function routeWalk(
   ends?: [WalkEnd, WalkEnd],
   limitS?: number | null,
   time?: number,
+  transfer = false,
 ): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}],
     place = (p: LngLat, e: WalkEnd) => ({
@@ -111,7 +112,8 @@ export async function routeWalk(
     ...(time != null && { time }),
   };
   try {
-    const r = KanteJourney.routed(await KANTE.walk(req));
+    const platforms = transfer && !!from.quay && !!to.quay && !from.gps && !to.gps;
+    const r = KanteJourney.routed(await KANTE.walk(req, platforms));
     if (r) return r;
   } catch {
     /* straight fallback */
@@ -121,7 +123,14 @@ export async function routeWalk(
 const walkLines = (st: FootStep, lines: LngLat[][], limit?: number | null, time?: number) =>
   Promise.all(
     lines.map((l, k) =>
-      routeWalk(l[0], k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!, st.ends?.[k], limit, time),
+      routeWalk(
+        l[0],
+        k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!,
+        st.ends?.[k],
+        limit,
+        time,
+        st.type === 'change' && !st.walked,
+      ),
     ),
   );
 export function stationWalk(

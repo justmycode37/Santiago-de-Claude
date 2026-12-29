@@ -121,7 +121,7 @@ type FakeModel = {
   };
 };
 type AppPage = {
-  asked: { body: WalkReq; d: Deferred<FakeEngineWalk> }[];
+  asked: { body: WalkReq; d: Deferred<FakeEngineWalk>; publicWalk: boolean }[];
   station: Deferred<FakeModel>[];
   plan: { key: string } | null;
   planned: PlanResponse | null;
@@ -225,7 +225,8 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         plan: async () => chosen(page.planned),
         liveTrip: async (id: string) => page.trips[id] || null,
         refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
-        walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
+        walk: (body: WalkReq, publicWalk = false) =>
+          pushD<FakeEngineWalk>((d) => page.asked.push({ body, d, publicWalk })).then((w) => pbWalk(w)),
       },
     },
   ],
@@ -609,6 +610,10 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
   await answer(0, 300);
   await expectAsk(() => live('t1', inT1(30, quayAt('q4', east(C, 50), '4'))), 2);
   assert(same(at(body(1).to), PLACE), 'rerouted to place again');
+  assert(
+    page.asked.every((q) => !q.publicWalk),
+    'door reroutes stay local',
+  );
   app(); // 6
   const e6: [FakeEnd, FakeEnd] = [
     { platform: true, level: -1, ref: '7', quay: 'ch:1:sloid:7000:4:7' },
@@ -640,6 +645,19 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
     'plain & approx',
   );
   assert(w4.r.approx && w4.r.coords[1] === B && w4.r.dist === null && w4.r.walkS === undefined, 'down');
+  const quays: [FakeEnd, FakeEnd] = [{ quay: 'q1' }, { quay: 'q2' }];
+  for (const [transfer, gps, expected] of [
+    [false, false, false],
+    [true, true, false],
+    [true, false, true],
+  ]) {
+    const p = R.routeWalk(A, B, [{ ...quays[0], gps }, quays[1]], null, undefined, transfer);
+    await settle();
+    const q = page.asked.at(-1)!;
+    eq(q.publicWalk, expected);
+    q.d.res(walk([A, B]));
+    await p;
+  }
   const st8 = initStep([chStep([[A, B]], { walkMin: 1, walkS: 45 })]); // 8
   refExpect(st8, { lines: [[A, C]], next: { from: stop('3') } });
   refExpect(null, {}, 1);
