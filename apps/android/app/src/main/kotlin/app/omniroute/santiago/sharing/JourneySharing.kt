@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sharing
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.shownArr
@@ -222,15 +223,15 @@ internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
             vias = vias,
         )
     val arr = if (last == null) journey.shownArr else if (last.hasArr()) last.arr else last.aimedArr
-    return SentTrip(describe(journey, first?.departure ?: journey.dep, arr), sent.fragment()?.let { SITE + it })
+    return SentTrip(describe(journey, first?.departure ?: journey.dep, arr), sent.link())
 }
 
 private fun Via.asPlace(): Place = Place.newBuilder().setId(place.id).setPos(place.pos).build()
 
 private fun StopCall.station(): Place = Place.newBuilder().setId(quay.stationId).setPos(quay.pos).build()
 
-/** What a link to this trip ends with, "#" and all after it. */
-internal fun SharedTrip.fragment(): String? {
+/** Only the public stations go to the preview server when a link is opened. */
+private fun SharedTrip.link(): String? {
     fun end(id: String, pos: Coord) =
         if (id.startsWith("st:")) JSONObject().put("id", id) else JSONObject().put("lat", pos.lat).put("lon", pos.lon)
     val trip =
@@ -240,8 +241,8 @@ internal fun SharedTrip.fragment(): String? {
             .put("via", JSONArray(vias.map { end(it.place.id, it.place.pos).put("stay", it.stayS) }))
             .put("rides", rides)
             .put("at", Integer.toUnsignedLong(at))
-    val said = Rules.ask("share", JSONObject().put("write", JSONObject().put("trip", trip))) as? String
-    return said?.let { "#$it" }
+    val path = Rules.ask("share", JSONObject().put("send", JSONObject().put("trip", trip))) as? String ?: return null
+    return (if (path.startsWith("/")) BuildConfig.SHARE_SERVER else SITE) + path
 }
 
 /** What a link says, by what comes after its "#"; null: it is none of ours, or not whole any more. */

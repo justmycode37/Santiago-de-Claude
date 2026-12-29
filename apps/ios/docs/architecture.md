@@ -113,11 +113,14 @@ scripts/dev.sh build                 # errors and warnings only; the build must 
 scripts/dev.sh test                  # all unit tests in the simulator
 scripts/test-logic.sh                # the pure logic on the Mac, seconds
 scripts/dev.sh shot home /tmp/home.png --dark
-scripts/mac-tests.sh                 # before a merge: the pushed commit, tested on the Mac, from any computer
+scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pushed commit, tested there
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-`mac-tests.sh` is the only way to run all the tests on a Mac: no scripts of one's own beside it, and no files copied there. It takes one commit at
+Without a Mac, none of this is needed for a merge ([rule 8](../../../docs/repository.md#the-rules)): GitHub runs the iPhone tests of a pull request, and
+its merge does not wait for that queue.
+
+With one, `mac-tests.sh` runs all of them: no scripts of one's own beside it, and no files copied there. It takes one commit at
 a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.
 Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn,
 including when the full run is under way. The worker picks up script updates between jobs.
@@ -132,8 +135,8 @@ including when the full run is under way. The worker picks up script updates bet
 The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
 build. It checks the Git tree, runner, tools, simulator runtimes, resolved packages, build products and list of tests against a clean branch
 pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
-`main` runs memory checks, suites with skipped cases and the remaining screens, including the other methods of a partially
-tested suite. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
+`main` runs memory checks, app suites with skipped cases and each screen test that did not already pass. A skipped Lock Screen
+test leaves the Home Screen result intact. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
 its merge can use the build directory. The runner drops the saved builds when fewer than 6 GB are free.
 
 Files marked `LOGIC_TEST, and in the simulator` exercise different code on the two platforms. A new test belongs to the logic

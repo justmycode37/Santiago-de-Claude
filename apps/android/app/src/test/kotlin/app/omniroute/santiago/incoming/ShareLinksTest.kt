@@ -1,5 +1,6 @@
 package app.omniroute.santiago.incoming
 
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
@@ -58,6 +59,12 @@ class ShareLinksTest {
 
     @Test
     fun journeyLinksAreRecognizedBeforeMapsShares() {
+        val path = "${BuildConfig.SHARE_SERVER}/j/Jsru3aQDnx5"
+        assertTrue(containsJourney("Trip. $path)."))
+        assertEquals("Jsru3aQDnx5", previewKey(path))
+        assertEquals("RFZc5nLA2Kx5D4nM", previewKey("$path#RFZc5nLA2Kx5D4nM"))
+        assertNull(previewKey("$path#go=home"))
+        assertNull(previewKey("https://example.org/j/Jsru3aQDnx5"))
         assertTrue(containsJourney("Trip. " + SITE + "#Jsru3aQDnx5)."))
         assertTrue(containsJourney("Trip. " + SITE + "#r=Bern~Basel."))
         assertTrue("cut short", containsJourney("$SITE#r="))

@@ -288,7 +288,9 @@ actor LocalEngine {
             includingPropertiesForKeys: [.contentModificationDateKey]
         )
         while let f = walk?.nextObject() as? URL {
-            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin" else { continue }
+            // (the lines are few, and are loaded all or not at all)
+            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin",
+                  f.deletingLastPathComponent().lastPathComponent != "shapes" else { continue }
             let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             all.append((f, used ?? .distantPast))
         }
