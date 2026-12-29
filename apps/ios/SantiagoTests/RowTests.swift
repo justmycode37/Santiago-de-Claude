@@ -235,6 +235,20 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
     }
 
+    /// Two notices at once stay on a small iPhone's screen with the largest letters, and keep them where they have room.
+    func testTwoNoticesStayOnTheScreen() {
+        let text = "Diese Verbindung ist vorbei und kann nicht mehr gespeichert werden."
+        let both = VStack(spacing: 8) { ForEach(0 ..< 2, id: \.self) { _ in JourneyNoticeBar(text: text) {} } }
+        func height(_ v: some View, _ type: DynamicTypeSize, in room: CGFloat) -> CGFloat {
+            UIHostingController(rootView: v.environment(\.dynamicTypeSize, type))
+                .sizeThatFits(in: CGSize(width: 343, height: room)).height
+        }
+        let whole = height(both, .accessibility5, in: 2000)
+        XCTAssertGreaterThan(whole, 500)
+        XCTAssertLessThanOrEqual(height(RoomyNotices { both }, .accessibility5, in: 500), 500)
+        XCTAssertEqual(height(RoomyNotices { both }, .accessibility5, in: 2000), whole, accuracy: 1)
+    }
+
     /// An empty search field asks in one word where the whole question would be cut.
     func testWhatASearchFieldAsksIsNeverCut() throws {
         let whole: LocalizedStringKey = "Stop, place or address"
