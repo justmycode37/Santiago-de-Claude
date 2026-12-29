@@ -21,6 +21,8 @@ fn noon(day: u32) -> u32 {
 
 fn track(station: u32, label: &str, lat_e7: i32, lon_e7: i32) -> pb::Quay {
     pb::Quay {
+        id: format!("ch:1:sloid:{station}:1:{label}"),
+        sloid: format!("ch:1:sloid:{station}:1:{label}"),
         station_id: format!("st:Parentch:1:sloid:{station}"),
         label: label.into(),
         noun: pb::QuayNoun::Track as i32,
@@ -30,30 +32,119 @@ fn track(station: u32, label: &str, lat_e7: i32, lon_e7: i32) -> pb::Quay {
     }
 }
 
+fn zurich(stations: &Stations, q: pb::Quay, was: Option<String>, room: u32, published: i32) -> pb::Journey {
+    let at = noon(28);
+    let (dep, arr) = (at - 600, at + 1000);
+    let off = pb::StopCall { seq: 1, arr: Some(at), quay: Some(q), ..Default::default() };
+    let on = pb::StopCall {
+        dep: Some(at + room + 60),
+        quay: Some(track(3000, "14", 473791343, 85366826)),
+        planned_label: was,
+        ..Default::default()
+    };
+    let ride = |id: &str, from, to| {
+        Kind::Ride(pb::RideLeg {
+            trip_id: id.into(),
+            service_date: "2026-12-28".into(),
+            from: Some(from),
+            to: Some(to),
+            ..Default::default()
+        })
+    };
+    let walk = pb::Walk { kind: pb::WalkKind::Transfer as i32, dep: at, duration_s: published, ..Default::default() };
+    let legs = [
+        ride("in", pb::StopCall { dep: Some(dep), ..Default::default() }, off),
+        Kind::Walk(walk),
+        ride("out", on, pb::StopCall { seq: 1, arr: Some(arr), ..Default::default() }),
+    ]
+    .map(|kind| pb::Leg { kind: Some(kind) })
+    .to_vec();
+    let mut said = said::say(&legs, dep, arr, &[(1, 60)]);
+    let mut alerts = Vec::new();
+    assess_transfers(Some(stations), &legs, &WalkProfile::normal(4.7 / 3.6), &mut said, &mut alerts, None);
+    pb::Journey { dep, arr, legs, said: Some(said), alerts, ..Default::default() }
+}
+
+#[test]
+fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
+    use prost::Message;
+    let (stations, _) = models();
+    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 180, 180);
+    let held = said::hold(&j);
+    let held = pb::HeldJourney::decode(held.encode_to_vec().as_slice()).unwrap();
+    let mut bare = held.clone();
+    bare.said.as_mut().unwrap().changes[0].station_walk = None;
+    eprintln!("measured change adds {} bytes to Refresh", held.encoded_len() - bare.encoded_len());
+    assert_eq!(said::held(&held, &[]), j.said);
+    let Some(Kind::Ride(r)) = &j.legs[0].kind else { panic!() };
+    let mut trip = pb::Trip {
+        trip_id: r.trip_id.clone(),
+        service_date: r.service_date.clone(),
+        calls: vec![r.from.clone().unwrap(), r.to.clone().unwrap()],
+        live: pb::LiveState::Predicted as i32,
+        ..Default::default()
+    };
+    let refresh = |trip: &pb::Trip| said::held(&held, std::slice::from_ref(trip)).unwrap().changes.remove(0);
+    let at = noon(28);
+    trip.calls[1].live = true;
+    trip.calls[1].aimed_arr = Some(at);
+    trip.calls[1].arr = Some(at + 30);
+    let delayed = refresh(&trip);
+    assert_eq!((delayed.spare_s, delayed.level(), delayed.missed_over_s), (Some(-41), pb::ChangeLevel::Tight, None));
+    let mut again = held.clone();
+    again.said = said::held(&held, std::slice::from_ref(&trip));
+    let Some(pb::held_leg::Kind::Ride(h)) = &mut again.legs[0].kind else { panic!() };
+    h.last_arr = trip.calls[1].arr;
+    assert_eq!(said::held(&again, &[]), again.said);
+    trip.calls[1].arr = Some(at + 60);
+    let missed = said::held(&again, std::slice::from_ref(&trip)).unwrap().changes.remove(0);
+    assert_eq!((missed.spare_s, missed.level()), (Some(-71), pb::ChangeLevel::Missed));
+    // An altered sector or position invalidates the measurement even with the same platform label.
+    trip.calls[1].quay.as_mut().unwrap().sectors = Some("A".into());
+    assert_eq!(refresh(&trip).spare_s, Some(-60));
+    trip.calls[1].quay = Some(track(3000, "41/42", 473788266, 85389638));
+    assert_eq!(refresh(&trip).spare_s, Some(-60));
+    trip.calls[1].quay = None;
+    assert!(refresh(&trip).station_walk.is_none());
+    let Some(Kind::Ride(out)) = &j.legs[2].kind else { panic!() };
+    trip.trip_id.clone_from(&out.trip_id);
+    trip.calls = vec![out.from.clone().unwrap(), out.to.clone().unwrap()];
+    trip.calls[0].quay.as_mut().unwrap().id.push('B');
+    assert!(refresh(&trip).station_walk.is_none());
+}
+
+#[test]
+fn station_transfer_drops_an_inconsistent_echo_or_a_replaced_trip() {
+    let (stations, _) = models();
+    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 180, 180);
+    let mut held = said::hold(&j);
+    let check = |h| {
+        let c = said::held(h, &[]).unwrap().changes.remove(0);
+        assert_eq!((c.spare_s, c.station_walk), (Some(0), None));
+    };
+    let mut stale = held.clone();
+    stale.said.as_mut().unwrap().changes[0].station_walk.as_mut().unwrap().duration_s = 1;
+    check(&stale);
+    let mut stale = held.clone();
+    stale.said.as_mut().unwrap().changes[0].station_walk.as_mut().unwrap().station_id = "unknown".into();
+    check(&stale);
+    let mut stale = held.clone();
+    let Some(pb::held_leg::Kind::Ride(h)) = &mut stale.legs[0].kind else { panic!() };
+    h.last_arr = h.arr;
+    h.arr = Some(noon(27));
+    check(&stale);
+    let Some(pb::held_leg::Kind::Ride(h)) = &mut held.legs[2].kind else { panic!() };
+    h.trip_id = "replacement".into();
+    check(&held);
+}
+
 #[test]
 fn station_transfer_uses_the_current_quays_but_keeps_the_published_change() {
     let (stations, reads) = models();
-    let at = noon(28);
-    let assess = |q: pb::Quay, was: Option<String>, room: u32, published: i32| {
-        let off = pb::StopCall { arr: Some(at), quay: Some(q), ..Default::default() };
-        let on = pb::StopCall {
-            dep: Some(at + room + 60),
-            quay: Some(track(3000, "14", 473791343, 85366826)),
-            planned_label: was,
-            ..Default::default()
-        };
-        let walk = pb::Walk { kind: pb::WalkKind::Transfer as i32, duration_s: published, ..Default::default() };
-        let legs = [
-            Kind::Ride(pb::RideLeg { to: Some(off), ..Default::default() }),
-            Kind::Walk(walk),
-            Kind::Ride(pb::RideLeg { from: Some(on), ..Default::default() }),
-        ]
-        .map(|kind| pb::Leg { kind: Some(kind) });
-        let mut said = said::say(&legs, at, at + 1000, &[(1, 60)]);
-        let mut alerts = Vec::new();
-        assess_transfers(Some(&stations), &legs, &WalkProfile::normal(4.7 / 3.6), &mut said, &mut alerts);
-        let c = &said.changes[0];
-        (c.level(), c.spare_s, c.missed_over_s, alerts.first().map(|a| a.kind()))
+    let assess = |q, was, room, published| {
+        let j = zurich(&stations, q, was, room, published);
+        let c = &j.said.as_ref().unwrap().changes[0];
+        (c.level(), c.spare_s, c.missed_over_s, j.alerts.first().map(|a| a.kind()))
     };
     let a = track(3000, "41/42", 473788266, 85387638);
     let mut unknown = a.clone();
@@ -83,6 +174,7 @@ fn station_transfer_uses_the_current_quays_but_keeps_the_published_change() {
 #[test]
 fn station_transfer_cannot_use_berns_closed_track_one() {
     let (stations, _) = models();
+    let memo = crate::stations::Measurements::default();
     let assess = |day| {
         let off = pb::StopCall {
             arr: Some(noon(day)),
@@ -94,8 +186,11 @@ fn station_transfer_cannot_use_berns_closed_track_one() {
             quay: Some(track(7000, "10", 469490696, 74377687)),
             ..Default::default()
         };
-        stations.assess(&off, &on, &WalkProfile::normal(1.3), &mut pb::SaidChange::default())
+        stations.seconds(&off, &on, &WalkProfile::normal(1.3), Some(&memo))
     };
     assert!(assess(12).is_some());
+    assert!(assess(12).is_some());
+    assert_eq!(memo.lock().len(), 1);
     assert!(assess(13).is_none());
+    assert_eq!(memo.lock().len(), 2);
 }

@@ -106,6 +106,7 @@ fn at_change(
         tight_over_s: Some(secs(if place { room } else { room - TIGHT_S })),
         missed_over_s: (!stands).then(|| secs(room)),
         stay_s: asked,
+        station_walk: None,
     }
 }
 
@@ -352,7 +353,7 @@ pub fn by_own(mut j: pb::HeldJourney, mut trips: Vec<pb::Trip>) -> Option<pb::Jo
 pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
     use pb::held_leg::Kind as Held;
     let was = j.said.as_ref()?;
-    let mut rides: Vec<Option<(pb::RideLeg, &pb::HeldRide)>> = Vec::with_capacity(j.legs.len());
+    let mut rides: Vec<Option<(pb::RideLeg, &pb::HeldRide, bool)>> = Vec::with_capacity(j.legs.len());
     let mut before = 0;
     for (i, l) in j.legs.iter().enumerate() {
         rides.push(match l.kind.as_ref()? {
@@ -361,11 +362,12 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
                 if !h.stay_on_board {
                     before = 0;
                 }
-                let ride = match news(j, i, h, trips) {
+                let fresh = news(j, i, h, trips);
+                let ride = match fresh {
                     Some(trip) => as_run(h, trip, &mut before),
                     None => as_known(j, i, h, &mut before),
                 };
-                Some((pb::RideLeg { stay_on_board: h.stay_on_board, onboard: h.onboard, ..ride }, h))
+                Some((pb::RideLeg { stay_on_board: h.stay_on_board, onboard: h.onboard, ..ride }, h, fresh.is_some()))
             }
         });
     }
@@ -378,10 +380,10 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
             Held::Walk(h) => {
                 let by = match (i.checked_sub(1).and_then(on), on(i + 1)) {
                     // (after a ride, it begins so much after that gets there)
-                    (Some((r, h)), _) => moved(r.to.as_ref()?.arr, h.arr),
+                    (Some((r, h, _)), _) => moved(r.to.as_ref()?.arr, h.arr),
                     // The first moves with its ride since the journey was planned (a delay known then is in it): never later for one that does not come.
                     // One to a place on the way does not: one wants to stay there.
-                    (None, Some((r, ride))) if i == 0 && h.kind() == pb::WalkKind::Access => {
+                    (None, Some((r, ride, _))) if i == 0 && h.kind() == pb::WalkKind::Access => {
                         let by = moved(r.from.as_ref()?.dep, ride.dep);
                         if r.cancelled {
                             by.min(0)
@@ -420,7 +422,14 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
     let mut stays = vec![(legs.len() - 1, stay(was.stay_s))];
     stays.extend(boarded.first().copied().zip(was.first.as_ref().map(|c| stay(c.stay_s))));
     stays.extend(boarded.iter().skip(1).copied().zip(was.changes.iter().map(|c| stay(c.stay_s))));
-    Some(say(&legs, dep, arr, &stays))
+    let mut now = say(&legs, dep, arr, &stays);
+    for ((pair, c), previous) in now.rides.windows(2).zip(&mut now.changes).zip(&was.changes) {
+        let (i, j) = (pair[0].last_leg as usize, pair[1].first_leg as usize);
+        if j == i + 2 && matches!(&legs[i + 1].kind, Some(Kind::Walk(w)) if w.kind() == pb::WalkKind::Transfer) {
+            pb::StationWalk::refresh(previous, on(i)?, on(j)?, c);
+        }
+    }
+    Some(now)
 }
 
 #[cfg(test)]
@@ -774,7 +783,7 @@ mod tests {
         assert_eq!((j.said.as_ref().unwrap().arrive, now(&j, 120).arrive), (T + 3300, T + 3420));
         // Walked to a place and stayed: a ride that leaves early is missed, one does not get there earlier.
         let j = holding(&[foot(pb::WalkKind::ToVia, T, 300), planned.clone()], &[(1, 300)]);
-        assert_eq!(j.said.as_ref().unwrap().first.unwrap().spare_s, Some(0));
+        assert_eq!(j.said.as_ref().unwrap().first.as_ref().unwrap().spare_s, Some(0));
         let mut early = trip("a", a, Some(0));
         early.calls[0].dep = Some(T + 480);
         let s = held(&j, &[early]).unwrap();

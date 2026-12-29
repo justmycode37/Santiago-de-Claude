@@ -5,6 +5,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
     let file = root.join("kante/v1/engine.proto");
     println!("cargo:rerun-if-changed={}", file.display());
-    prost_build::Config::new().compile_fds(protox::compile([&file], [&root])?)?;
+    // Don't reserve space for two platform records on every unmeasured change.
+    prost_build::Config::new()
+        .boxed(".kante.v1.SaidChange.station_walk")
+        .compile_fds(protox::compile([&file], [&root])?)?;
     Ok(())
 }

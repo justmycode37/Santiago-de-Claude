@@ -775,6 +775,27 @@ message SaidChange {
   optional int32 missed_over_s = 4;
   // How long one asked to stay on the way: no time for the change.
   uint32 stay_s = 5;
+  // Only for a walk measured through the station. Echo on Refresh with the rest of said.
+  StationWalk station_walk = 6;
+}
+// The public timetable calls and platform points the measurement used. The walk
+// in HeldWalk keeps the duration with which the connection was offered.
+message StationWalk {
+  message End {
+    string trip_id = 1;
+    string service_date = 2;
+    uint32 seq = 3;
+    string quay_id = 4;
+    string sloid = 5;
+    string label = 6;
+    string sectors = 7;
+    Coord pos = 8;
+    optional sint32 level_x2 = 9; // Half floors.
+  }
+  string station_id = 1;
+  End alight = 2;
+  End board = 3;
+  uint32 duration_s = 4;
 }
 enum ChangeLevel {
   CHANGE_LEVEL_UNSPECIFIED = 0;

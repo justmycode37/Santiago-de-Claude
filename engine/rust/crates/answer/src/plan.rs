@@ -160,6 +160,7 @@ struct WalkMemoKey {
 
 #[derive(Default)]
 struct PlanMemo {
+    stations: crate::stations::Measurements,
     stops: parking_lot::Mutex<FxHashMap<StopIdx, Arc<OnceLock<WalkEnd>>>>,
     walks: parking_lot::Mutex<FxHashMap<WalkMemoKey, Arc<OnceLock<wire::WalkOut>>>>,
 }
@@ -808,7 +809,7 @@ impl App {
             .collect::<Vec<pb::Leg>>();
         stays.extend(changes.iter().map(|c| (c.0, c.3)));
         let mut said = said::say(&legs, wire::ts(dep), wire::ts(arr), &stays);
-        assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts);
+        assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts, memo);
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -1787,6 +1788,7 @@ fn assess_transfers(
     profile: &WalkProfile,
     said: &mut pb::JourneySaid,
     alerts: &mut Vec<pb::JourneyAlert>,
+    memo: Option<&PlanMemo>,
 ) {
     use pb::leg::Kind;
     for (pair, c) in said.rides.windows(2).zip(&mut said.changes) {
@@ -1804,7 +1806,7 @@ fn assess_transfers(
         }
         let (Some(off), Some(on)) = (&a.to, &b.from) else { continue };
         let (Some(arr), Some(dep)) = (off.arr, on.dep) else { continue };
-        let measured = stations.and_then(|s| s.assess(off, on, profile, c)).is_some();
+        let measured = stations.and_then(|s| s.assess(a, b, profile, c, memo.map(|m| &m.stations))).is_some();
         let (level, spare) = (c.level(), c.spare_s.unwrap_or_default());
         let to_name = w.to.as_ref().map_or("", |t| t.name.as_str());
         let room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
@@ -2593,39 +2595,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn via_dates_shift_and_cut_stay_walks() {
-        let mon = time::date_from_ymd(2026, 12, 14).unwrap();
-        let t = time::to_unix(mon, 10 * H);
-        assert_eq!(
-            (via_dates(t, t + 4 * 3600, 34 * H), via_dates(t, t + 4 * 3600, 34 * H - 1)),
-            (mon..=mon + 1, mon + 1..=mon + 1)
-        );
-        assert_eq!(
-            (via_dates(t, t + 16 * 3600, 30 * H), served_days(t, t + 16 * 3600, 30 * H)),
-            (mon + 1..=mon + 2, mon - 1..=mon + 3)
-        );
-        let wed = time::to_unix(mon + 2, 9 * 60);
-        assert_eq!((first_day(wed, 48 * H + 600), via_dates(wed, wed + 3600, 48 * H + 600)), (mon, mon + 1..=mon + 3));
-        assert_eq!((served_days(wed, wed, 48 * H + 600), first_day(wed, 48 * H + 539)), (mon..=mon + 4, mon + 1));
-        let (sat, mon_dst) = (time::date_from_ymd(2027, 3, 27).unwrap(), time::date_from_ymd(2027, 3, 29).unwrap());
-        let at = time::to_unix(mon_dst, 9 * 60);
-        assert_eq!((first_day(at, 47 * H + 600), served_days(at, at, 0)), (sat, mon_dst - 1..=mon_dst + 2));
-
-        let by = (time::to_unix(sat + 1, 0) - time::to_unix(sat, 0)) as Secs;
-        assert_eq!(by, 23 * H);
-        let mut k = Journey { legs: vec![Leg::Egress { from: 0, dep: H, arr: 2 * H }], ..j(0, 2 * H, 1) };
-        shift(&mut k, by);
-        assert_eq!(
-            k,
-            Journey { legs: vec![Leg::Egress { from: 0, dep: 24 * H, arr: 25 * H }], ..j(23 * H, 25 * H, 1) }
-        );
-        let mut all =
-            vec![j(9 * H, 23 * H, 1), k.clone(), j(9 * H, 23 * H, 2), j(9 * H, 23 * H, 1), j(8 * H, 23 * H, 1)];
-        keep_best(&mut all);
-        assert_eq!(all, [j(9 * H, 23 * H, 1), k]);
-
-        let pos = LatLon::from_deg(46.949, 7.439);
+    fn transfer_timetable() -> Timetable {
         let mk_stop = |id: &str, station: u32, pos: LatLon| Stop {
             gtfs_id: id.into(),
             sloid: String::new(),
@@ -2684,6 +2654,92 @@ mod tests {
         tt.set_times(&[590, 600, 610, 600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
         tt.service_bits = vec![0b1, 0b1].into();
         (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+        tt
+    }
+
+    #[test]
+    fn station_transfer_without_a_model_keeps_the_margin_and_both_notices() {
+        let mut tt = transfer_timetable();
+        tt.set_times(&[590, 600, 610, 607, 617, 627].iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+        tt.official_transfers.push(OfficialTransfer { from: 1, to: 0, secs: 390 });
+        let app = App::bare(tt);
+        let ride = |trip, dep, arr| Leg::Ride {
+            trip,
+            date: 0,
+            from_pos: 0,
+            to_pos: 1,
+            dep,
+            arr,
+            stay_seated: false,
+            onboard: false,
+        };
+        let legs = vec![
+            ride(0, 590 * M, 600 * M),
+            Leg::Transfer { from: 1, to: 0, dep: 600 * M, arr: 603 * M, var_m: 0, fix_s: 180, stay: 60 },
+            ride(1, 607 * M, 617 * M),
+        ];
+        let journey = Journey { dep: 590 * M, arr: 617 * M, transfers: 1, legs };
+        let out = app.journey(
+            &journey,
+            0,
+            &app.stop_end(0),
+            &app.stop_end(1),
+            None,
+            None,
+            &WalkProfile::normal(1.3),
+            90,
+            false,
+            1200,
+            None,
+            None,
+            &[],
+        );
+        let Some(pb::leg::Kind::Walk(w)) = &out.legs[1].kind else { panic!() };
+        assert_eq!((w.slack_s, w.official_min_s, w.approximate), (Some(90), Some(390), true));
+        let c = &out.said.as_ref().unwrap().changes[0];
+        assert_eq!((c.spare_s, c.level(), c.station_walk.as_ref()), (Some(180), pb::ChangeLevel::Ok, None));
+        let notices: Vec<_> =
+            out.alerts.iter().filter(|a| a.leg == Some(1)).map(|a| (a.kind(), a.severity())).collect();
+        assert_eq!(
+            notices,
+            [(pb::AlertKind::TightChange, pb::AlertSeverity::Info), (pb::AlertKind::Other, pb::AlertSeverity::Info),]
+        );
+    }
+
+    #[test]
+    fn via_dates_shift_and_cut_stay_walks() {
+        let mon = time::date_from_ymd(2026, 12, 14).unwrap();
+        let t = time::to_unix(mon, 10 * H);
+        assert_eq!(
+            (via_dates(t, t + 4 * 3600, 34 * H), via_dates(t, t + 4 * 3600, 34 * H - 1)),
+            (mon..=mon + 1, mon + 1..=mon + 1)
+        );
+        assert_eq!(
+            (via_dates(t, t + 16 * 3600, 30 * H), served_days(t, t + 16 * 3600, 30 * H)),
+            (mon + 1..=mon + 2, mon - 1..=mon + 3)
+        );
+        let wed = time::to_unix(mon + 2, 9 * 60);
+        assert_eq!((first_day(wed, 48 * H + 600), via_dates(wed, wed + 3600, 48 * H + 600)), (mon, mon + 1..=mon + 3));
+        assert_eq!((served_days(wed, wed, 48 * H + 600), first_day(wed, 48 * H + 539)), (mon..=mon + 4, mon + 1));
+        let (sat, mon_dst) = (time::date_from_ymd(2027, 3, 27).unwrap(), time::date_from_ymd(2027, 3, 29).unwrap());
+        let at = time::to_unix(mon_dst, 9 * 60);
+        assert_eq!((first_day(at, 47 * H + 600), served_days(at, at, 0)), (sat, mon_dst - 1..=mon_dst + 2));
+
+        let by = (time::to_unix(sat + 1, 0) - time::to_unix(sat, 0)) as Secs;
+        assert_eq!(by, 23 * H);
+        let mut k = Journey { legs: vec![Leg::Egress { from: 0, dep: H, arr: 2 * H }], ..j(0, 2 * H, 1) };
+        shift(&mut k, by);
+        assert_eq!(
+            k,
+            Journey { legs: vec![Leg::Egress { from: 0, dep: 24 * H, arr: 25 * H }], ..j(23 * H, 25 * H, 1) }
+        );
+        let mut all =
+            vec![j(9 * H, 23 * H, 1), k.clone(), j(9 * H, 23 * H, 2), j(9 * H, 23 * H, 1), j(8 * H, 23 * H, 1)];
+        keep_best(&mut all);
+        assert_eq!(all, [j(9 * H, 23 * H, 1), k]);
+
+        let pos = LatLon::from_deg(46.949, 7.439);
+        let tt = transfer_timetable();
         let app = App::bare(tt);
         let end = |name: &str, p: LatLon| WalkEnd { name: name.into(), pos: p, stop: None, end: End::exact(p, None) };
         let vias1 = [ViaEnd { to: end("q", pos), from: end("q", pos), station: Some(0), stay: 300 }];

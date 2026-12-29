@@ -1,6 +1,6 @@
 //! A model can refine a change between two known train platforms. Only the
 //! public station graph is cached, never a passenger's preferences or times.
-use crate::pb;
+use crate::pb::{self, station_walk::End};
 use anyhow::{ensure, Context, Result};
 use kante_core::{time, StairsPref, WalkProfile};
 use kante_ways::{Change, Limits, Prefs, Station};
@@ -10,8 +10,22 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
 
+// PlanMemo lives for a single request with one walking profile. Share duplicate
+// searches between its parallel journeys, including unsuccessful searches.
+type RouteKey = (time::Date, String, [(String, pb::Coord); 2]);
+pub(crate) type Measurements = Mutex<FxHashMap<RouteKey, Arc<OnceLock<Option<u32>>>>>;
+
 type Entry = Arc<OnceLock<Option<Model>>>;
 type Read = dyn Fn(&str) -> Result<String> + Send + Sync;
+
+fn station_uic(station: &str) -> Option<u32> {
+    let id = station.strip_prefix("st:Parentch:1:sloid:")?;
+    if id.len() > 5 || !id.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(8_500_000 + id.parse::<u32>().ok()?)
+}
+
 pub struct Stations {
     index: FxHashMap<String, String>,
     read: Box<Read>,
@@ -43,7 +57,13 @@ impl Stations {
         cell
     }
 
-    fn seconds(&self, off: &pb::StopCall, on: &pb::StopCall, profile: &WalkProfile) -> Option<u32> {
+    pub(crate) fn seconds(
+        &self,
+        off: &pb::StopCall,
+        on: &pb::StopCall,
+        profile: &WalkProfile,
+        memo: Option<&Measurements>,
+    ) -> Option<u32> {
         let (a, b) = (off.quay.as_ref()?, on.quay.as_ref()?);
         let precise = |q: &pb::Quay| {
             q.precision() == pb::QuayPrecision::Edge
@@ -55,11 +75,7 @@ impl Stations {
         {
             return None;
         }
-        let id = a.station_id.strip_prefix("st:Parentch:1:sloid:")?;
-        if id.len() > 5 || !id.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
-        let uic = (8_500_000 + id.parse::<u32>().ok()?).to_string();
+        let uic = station_uic(&a.station_id)?.to_string();
         let key = self.index.get(&uic)?;
         // One day controls closures for the entire search. Don't guess which
         // side of midnight a traveller will walk on during a long stay.
@@ -67,54 +83,110 @@ impl Stations {
         if day != time::from_unix(on.dep?.into()).0 {
             return None;
         }
-        let cell = self.entry(key);
-        let model = cell
-            .get_or_init(|| match (self.read)(key).and_then(|data| Model::read(key, &data)) {
-                Ok(model) => Some(model),
-                Err(e) => {
-                    eprintln!("station model {key}: {e}");
-                    None
-                }
-            })
-            .as_ref()?;
-        let prefs = Prefs {
-            day: time::fmt_date(day),
-            walk_kmh: Some(f64::from(profile.speed_mps) * 3.6),
-            wheelchair: profile.wheelchair,
-            step_free: profile.stairs == StairsPref::Never,
-            fewer_stairs: profile.stairs == StairsPref::Avoid,
-            no_escalators: !profile.escalators,
+        let route = || {
+            let cell = self.entry(key);
+            let model = cell
+                .get_or_init(|| match (self.read)(key).and_then(|data| Model::read(key, &data)) {
+                    Ok(model) => Some(model),
+                    Err(e) => {
+                        eprintln!("station model {key}: {e}");
+                        None
+                    }
+                })
+                .as_ref()?;
+            let prefs = Prefs {
+                day: time::fmt_date(day),
+                walk_kmh: Some(f64::from(profile.speed_mps) * 3.6),
+                wheelchair: profile.wheelchair,
+                step_free: profile.stairs == StairsPref::Never,
+                fewer_stairs: profile.stairs == StairsPref::Avoid,
+                no_escalators: !profile.escalators,
+            };
+            let (from, i) = model.end(&uic, a)?;
+            let (to, j) = model.end(&uic, b)?;
+            if i == j {
+                return None;
+            }
+            let r = model.graph.route(&from, &to, &prefs).ok()?;
+            // Station::route can also draw partial, relaxed or whole-platform alternatives.
+            (!r.blocked
+                && r.relaxed.is_empty()
+                && r.src_cand.at
+                && r.dst_cand.at
+                && r.src_cand.stop == Some(i)
+                && r.dst_cand.stop == Some(j)
+                && r.seconds > 0)
+                .then_some(r.seconds)
         };
-        let (from, i) = model.end(&uic, a)?;
-        let (to, j) = model.end(&uic, b)?;
-        if i == j {
-            return None;
-        }
-        let r = model.graph.route(&from, &to, &prefs).ok()?;
-        // Station::route can also draw partial, relaxed or whole-platform alternatives.
-        (!r.blocked
-            && r.relaxed.is_empty()
-            && r.src_cand.at
-            && r.dst_cand.at
-            && r.src_cand.stop == Some(i)
-            && r.dst_cand.stop == Some(j)
-            && r.seconds > 0)
-            .then_some(r.seconds)
+        let Some(memo) = memo else { return route() };
+        let key = (day, uic.clone(), [(a.label.clone(), a.pos?), (b.label.clone(), b.pos?)]);
+        let result = memo.lock().entry(key).or_default().clone();
+        *result.get_or_init(route)
     }
 
-    /// Keep the walk which admitted the journey for Refresh. Its limits decide
-    /// whether a longer measured walk may actually rule out this connection.
     pub(crate) fn assess(
         &self,
-        off: &pb::StopCall,
-        on: &pb::StopCall,
+        before: &pb::RideLeg,
+        after: &pb::RideLeg,
         profile: &WalkProfile,
         c: &mut pb::SaidChange,
+        memo: Option<&Measurements>,
     ) -> Option<()> {
-        let room = i64::from(on.dep?) - i64::from(off.arr?) - i64::from(c.stay_s);
+        let (off, on) = (before.to.as_ref()?, after.from.as_ref()?);
+        let duration_s = self.seconds(off, on, profile, memo)?;
+        let walk = pb::StationWalk {
+            station_id: off.quay.as_ref()?.station_id.clone(),
+            alight: Some(End::of(&before.trip_id, &before.service_date, off)?),
+            board: Some(End::of(&after.trip_id, &after.service_date, on)?),
+            duration_s,
+        };
+        Box::new(walk).apply(c)
+    }
+}
+
+impl End {
+    fn of(trip: &str, date: &str, call: &pb::StopCall) -> Option<Self> {
+        let q = call.quay.as_ref()?;
+        if q.precision() != pb::QuayPrecision::Edge
+            || q.noun() != pb::QuayNoun::Track
+            || q.level.is_some_and(|l| (l * 2.).fract() != 0.)
+        {
+            return None;
+        }
+        Some(Self {
+            trip_id: trip.into(),
+            service_date: date.into(),
+            seq: call.seq,
+            quay_id: q.id.clone(),
+            sloid: q.sloid.clone(),
+            label: q.label.clone(),
+            sectors: q.sectors.clone().unwrap_or_default(),
+            pos: Some(q.pos?),
+            level_x2: q.level.map(|l| (l * 2.) as i32),
+        })
+    }
+
+    fn still_at(&self, station: &str, ride: &pb::HeldRide, call: &pb::StopCall, news: bool) -> bool {
+        !call.skipped
+            && self.seq == call.seq
+            && self.trip_id == ride.trip_id
+            && self.service_date == ride.service_date
+            && !self.label.is_empty()
+            && self.pos.is_some()
+            && (!news
+                || (call.quay.as_ref().is_some_and(|q| q.station_id == station)
+                    && Self::of(&ride.trip_id, &ride.service_date, call).as_ref() == Some(self)))
+    }
+}
+
+impl pb::StationWalk {
+    /// Use only the published walk to decide whether the connection stands.
+    /// Apply the same measurement rule on Plan and each subsequent Refresh.
+    fn apply(self: Box<Self>, c: &mut pb::SaidChange) -> Option<()> {
+        let room = i64::from(c.tight_over_s?) + crate::said::TIGHT_S;
         let timing = Change {
             room_s: room as f64,
-            walk_s: self.seconds(off, on, profile)?.into(),
+            walk_s: self.duration_s.into(),
             said: Some(Limits {
                 spare_s: c.spare_s.map(f64::from),
                 tight_over_s: c.tight_over_s.map(f64::from),
@@ -130,7 +202,41 @@ impl Stations {
             _ => return None,
         } as i32;
         c.spare_s = Some(timing.spare as i32);
+        c.station_walk = Some(self);
         Some(())
+    }
+
+    pub(crate) fn refresh(
+        previous: &pb::SaidChange,
+        (a, first, a_news): &(pb::RideLeg, &pb::HeldRide, bool),
+        (b, second, b_news): &(pb::RideLeg, &pb::HeldRide, bool),
+        c: &mut pb::SaidChange,
+    ) -> Option<()> {
+        let walk = previous.station_walk.as_ref()?;
+        let (alight, board) = (walk.alight.as_ref()?, walk.board.as_ref()?);
+        let (off, on) = (a.to.as_ref()?, b.from.as_ref()?);
+        let day = |t: u32| time::from_unix(t.into()).0;
+        let planned = day(first.arr?);
+        let (arr, dep) = (first.last_arr.or(first.arr)?, second.last_dep.or(second.dep)?);
+        let last_room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
+        // The echoed measurement alone is never evidence of a valid change.
+        // A new call without a quay is different from no news of that call.
+        if !(1..=86_400).contains(&walk.duration_s)
+            || station_uic(&walk.station_id).is_none()
+            || alight.label == board.label
+            || a.cancelled
+            || b.cancelled
+            || previous.stay_s != c.stay_s
+            || i64::from(previous.tight_over_s?) + crate::said::TIGHT_S != last_room
+            || previous.missed_over_s.is_some_and(|s| i64::from(s) != last_room)
+            || i64::from(previous.spare_s?) + i64::from(walk.duration_s) != last_room
+            || [second.dep?, arr, dep, off.arr?, on.dep?].into_iter().any(|t| day(t) != planned)
+            || !alight.still_at(&walk.station_id, first, off, *a_news)
+            || !board.still_at(&walk.station_id, second, on, *b_news)
+        {
+            return None;
+        }
+        walk.clone().apply(c)
     }
 }
 
