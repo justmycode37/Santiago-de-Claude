@@ -11,8 +11,17 @@ nonisolated final class EngineSides: Sendable {
     let aloneBegan: AsyncStream<Void>
     private let tellAlone: AsyncStream<Void>.Continuation
 
-    init(_ local: LocalEngine, clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow }) {
+    /// How long a plan waits until the engine is there (`comesS`), and until the kept timetable is open again.
+    private let comesS: Double, opensS: Double
+
+    init(
+        _ local: LocalEngine,
+        clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow },
+        comesS: Double = EngineSides.comesS,
+        opensS: Double = 60
+    ) {
         (self.local, self.clock) = (local, clock)
+        (self.comesS, self.opensS) = (comesS, opensS)
         (aloneBegan, tellAlone) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -42,7 +51,7 @@ nonisolated final class EngineSides: Sendable {
         if !local.isReady, method != "CachedRefresh" {
             let isPlan = method == "CachedPlan"
             let stand = !waits ? local.stand : await local.comes(
-                within: isPlan ? Self.comesS : seconds,
+                within: isPlan ? comesS : seconds,
                 tries: isPlan ? Self.tries : 1
             )
             try Task.checkCancellation()
@@ -176,7 +185,7 @@ nonisolated final class EngineSides: Sendable {
             await local.ask(method, request, alone: isAlone, opened: opening?.continuation)
         }
         if let opening {
-            let ready: Bool? = await Within.seconds(60) {
+            let ready: Bool? = await Within.seconds(opensS) {
                 var events = opening.stream.makeAsyncIterator()
                 _ = await events.next()
                 return true

@@ -90,7 +90,7 @@ actor LocalEngine {
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
     /// - Parameter leftAlone: it ended the app too often, and stays closed
     func isInFront(_ on: Bool, leftAlone: Bool = false) {
-        // (it would not look again before half an hour is over, and there may be room now)
+        // (there may be room now: a new one starts at once)
         if on, session != nil, !isReady, watch.withLock({ $0.lacksStorage }), parts.hasStorage() {
             dropSession()
         }
@@ -186,12 +186,17 @@ actor LocalEngine {
             ids += 1
             let id = ids, signal = AsyncStream<Void>.makeStream()
             patient[id] = signal.continuation
-            let timer = Task { if (try? await Task.sleep(for: .seconds(rest))) != nil { signal.continuation.finish() } }
+            let timer = Task {
+                guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
+                signal.continuation.yield()
+                signal.continuation.finish()
+            }
             var events = signal.stream.makeAsyncIterator()
-            _ = await events.next()
+            let isOver = await events.next() != nil
             timer.cancel()
             patient[id] = nil
-            if stand.isComing { break }
+            // (it may have had another cause for a moment, and be on its way again: then there is still time)
+            if isOver { break }
         }
         return stand
     }
@@ -302,7 +307,9 @@ actor LocalEngine {
 
     private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) {
         see { $0.asks(path) }
+        gets += 1
         Task { [weak asks = session] in
+            defer { gets -= 1 }
             let file = await fetched(path, etag, pauseS, diskOnly)
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
@@ -338,6 +345,9 @@ actor LocalEngine {
         coming[path] = load
         return await load.value
     }
+    private var gets = 0
+    /// Nothing more happens by itself: the session waits, and no file is asked for. (What the tests wait for.)
+    var isAtRest: Bool { !isGoing && gets == 0 }
     /// Nothing is on its way for it now.
     var isSettled: Bool { coming.isEmpty }
     private func came(_ path: String, _ part: Double) {
