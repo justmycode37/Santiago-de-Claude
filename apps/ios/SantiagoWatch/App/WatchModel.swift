@@ -96,9 +96,10 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         case .board(let uic):
             path = [.board(news?.stops.first { $0.uic == uic } ?? OutsideStop(uic: uic, name: words.departures))]
         case .journey(let id):
-            // (a saved one that is not followed is shown with its steps and Start)
-            let saved = tripPage == nil ? news?.journeys.first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970) } : nil
-            path = [saved.map { .way($0) } ?? .trip]
+            if id == OutsideJourney.followed { return path = [.trip] }
+            // (a saved one is shown with its steps and Start)
+            let saved = news?.journeys.first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970) }
+            path = saved.map { [.way($0)] } ?? []
         case .search:
             typed = ""
             path = [.search]

@@ -99,7 +99,9 @@ private struct TripTask: View {
 
 /// The platform's sign, as large as can be, or the stop.
 private struct TripPlace: View {
-    static let most = 42.0
+    static let most = 44.0
+    /// The same for a sign and a name, so that nothing below it moves.
+    static let height = 52.0
     let now: TripNow
     let isDimmed: Bool
 
@@ -108,20 +110,19 @@ private struct TripPlace: View {
         if let sign = now.sign {
             ViewThatFits(in: .horizontal) {
                 // (its number says it, where the word has no room)
-                ForEach([24, 20], id: \.self) { size in
-                    HStack(spacing: 9 * k) { word(size * k); plate(sign, Self.most * k) }
-                }
+                HStack(spacing: 9 * k) { word(24 * k); plate(sign, Self.most * k) }
+                HStack(spacing: 9 * k) { word(20 * k); plate(sign, Self.most * k) }
                 ForEach([Self.most, 38, 32, 26], id: \.self) { plate(sign, $0 * k) }
             }
-            .frame(minHeight: 50 * k)
+            .frame(minHeight: Self.height * k)
         } else {
             let name = now.place ?? now.title
             ViewThatFits(in: .horizontal) {
-                ForEach([34, 30, 26], id: \.self) { Text(verbatim: name).font(.system(size: $0 * k, weight: .bold)).fixedSize() }
+                ForEach([40, 35, 30, 26], id: \.self) { Text(verbatim: name).font(.system(size: $0 * k, weight: .bold)).fixedSize() }
                 Text(verbatim: name).font(.system(size: 23 * k, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(minHeight: 50 * k)
+            .frame(minHeight: Self.height * k)
         }
     }
     private func word(_ size: CGFloat) -> some View {
@@ -139,14 +140,16 @@ private struct TripTime: View {
     let isDimmed: Bool
 
     var body: some View {
-        let now = page.now, size = 42 * WatchSize.k, counts = now.until.map { WatchMinutes.counts($0.timeIntervalSince1970, at) } ?? false
+        // (where they go is the largest thing, until there is no time to lose)
+        let now = page.now, most = 40 * WatchSize.k, size = now.isLoud || now.haste != nil ? most : 34 * WatchSize.k, counts = now.until.map { WatchMinutes.counts($0.timeIntervalSince1970, at) } ?? false
         HStack(alignment: .center, spacing: 6) {
             clock(size).foregroundStyle(page.isStale ? Palette.small : now.haste.map(\.color) ?? (now.isLoud ? Palette.accent : Palette.ink))
                 .layoutPriority(1)
             Spacer(minLength: 0)
             TimeNote(label: label, time: counts ? now.untilText : nil, late: now.untilLate)
         }
-        .frame(minHeight: size)
+        // (the room of its digits, not of its line: with the largest text the rest is taller than they are)
+        .frame(minHeight: 40 * WatchSize.k)
     }
 
     /// "Leaves" of "Leaves 07:53".
@@ -186,11 +189,10 @@ private struct TripLineOf: View {
             } else {
                 let parts = now.detail.map(TripNow.parts) ?? []
                 ViewThatFits(in: .horizontal) {
-                    ForEach((0 ... parts.count).reversed(), id: \.self) { n in
-                        // (rather small than not at all)
-                        ForEach([Font.callout, .footnote, .caption2], id: \.self) { font in
-                            HStack(spacing: 7) { if isThen { then }; badge; said(Array(parts.prefix(n))) }.font(font).fixedSize()
-                        }
+                    // (rather small than not at all. One `ForEach`: `ViewThatFits` stops the app where the same id comes twice, in another one too)
+                    ForEach(0 ..< (parts.count + 1) * 3, id: \.self) { i in
+                        HStack(spacing: 7) { if isThen { then }; badge; said(Array(parts.prefix(parts.count - i / 3))) }
+                            .font([Font.callout, .footnote, .caption2][i % 3]).fixedSize()
                     }
                 }
             }

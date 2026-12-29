@@ -11,7 +11,7 @@ struct HomeScreen: View {
         Ticking(turns: model.tripPage?.turns ?? []) { now in
             List {
                 if let trip = model.tripPage {
-                    NavigationLink(value: WatchPage.trip) { TripCard(page: trip) }.plainRow(top: 0, bottom: 10)
+                    NavigationLink(value: WatchPage.trip) { TripCard(page: trip, at: now) }.plainRow(top: -4, bottom: 6)
                 }
                 let ways = targets(now).map { p in (place: p, best: model.ways.kept[p.spot]?.best(now, here: model.here)) },
                     first = ways.first { $0.best?.isOnFoot == false }?.place
@@ -63,16 +63,60 @@ struct HomeScreen: View {
     }
 }
 
-/// The trip under way in short: what to do, where, how long until then.
+/// The trip under way in short: "Change here   10 min" over "41/42  S15   15:11".
 private struct TripCard: View {
     let page: TripPage
+    let at: Double
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            TripSmallCard(now: page.now, words: page.words, isStale: page.isStale)
-            TripLineMark(now: page.now, isStale: page.isStale).frame(height: 16).padding(.horizontal, 8)
+        let now = page.now, isOver = now.tone == .trouble || now.tone == .arrived, ink = page.isStale ? Palette.small : Palette.accent
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if isOver {
+                    Text("\(Image(systemName: now.symbol)) \(now.tone == .trouble ? now.title : now.verb ?? now.title)").font(.headline)
+                        .foregroundStyle(now.tone == .trouble ? Palette.alert : Palette.accent).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        task(now.verb ?? "", .headline).fixedSize()
+                        task(now.verbShort ?? now.verb ?? "", .headline).fixedSize()
+                        task(now.verbShort ?? now.verb ?? "", .footnote.weight(.semibold)).minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(ink)
+                    Spacer(minLength: 0)
+                    clock.foregroundStyle(ink).layoutPriority(1)
+                }
+            }
+            HStack(spacing: 6) {
+                if let sign = now.sign, !isOver { TripSign(sign: sign, size: sign.count > 2 ? 15 : 18, isOutline: now.isAhead) } else if now.tone != .trouble, let place = now.place {
+                    FittedLine(text: place, size: 17, weight: .semibold)
+                }
+                if let badge = now.badge, !isOver { TripBadge(badge: badge, isCompact: true) }
+                Spacer(minLength: 0)
+                if let t = now.untilText, !isOver {
+                    Text(verbatim: t).foregroundStyle(Palette.small).fixedSize()
+                    if let late = now.untilLate { Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert).fixedSize() }
+                }
+            }
+            .font(.footnote).monospacedDigit()
         }
-        .padding(6)
-        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func task(_ verb: String, _ font: Font) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: page.now.symbol).font(.footnote.weight(.semibold)).accessibilityHidden(true)
+            Text(verbatim: verb).font(font)
+        }
+        .lineLimit(1)
+    }
+    @ViewBuilder private var clock: some View {
+        if let until = page.now.until?.timeIntervalSince1970, until > at {
+            let unit = page.words.minutes ?? "min"
+            if until - at < TripNow.secondsS { TripClock(now: page.now, unit: unit, size: 22) } else { Minutes(until: until, now: at, unit: unit, size: 22) }
+        }
     }
 }
 

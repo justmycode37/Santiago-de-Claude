@@ -11,7 +11,7 @@ struct WaysScreen: View {
             let left = kept?.left(now, here: model.here) ?? []
             List {
                 VStack(alignment: .leading, spacing: 2) {
-                    FittedName(name: place.title, size: 24 * WatchSize.k).accessibilityAddTraits(.isHeader)
+                    FittedName(name: place.title, size: 20 * WatchSize.k).accessibilityAddTraits(.isHeader)
                     if !left.isEmpty, let age = kept?.status(words, now: now) { Age(age, at: kept?.at, words) }
                     // (once for all of them what the two numbers of a row are)
                     if let first = left.first(where: { !$0.isOnFoot }) {
@@ -21,15 +21,14 @@ struct WaysScreen: View {
                             Text(verbatim: words.arrival)
                         }
                         .font(.footnote).foregroundStyle(Palette.small).lineLimit(1).minimumScaleFactor(0.7)
-                        .padding(.top, 5)
                         .accessibilityHidden(true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .plainRow(top: 0, bottom: left.isEmpty ? 4 : -4)
+                .plainRow(top: -6, bottom: left.isEmpty ? 4 : -5)
                 if left.isEmpty { says(kept).plainRow() }
                 ForEach(Array(left.enumerated()), id: \.element.id) { i, j in
-                    NavigationLink(value: WatchPage.way(j)) { WayRow(journey: j, now: now, words: words, isFirst: i == 0) }.plainRow()
+                    NavigationLink(value: WatchPage.way(j)) { WayRow(journey: j, now: now, words: words, isFirst: i == 0) }.plainRow(top: 3, bottom: 3)
                 }
             }
             .listStyle(.plain)
@@ -59,10 +58,10 @@ struct WayRow: View {
 
     var body: some View {
         let off = journey.off(now)
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if journey.isOnFoot { onFoot } else {
-                    Minutes(until: journey.leave, now: now, words: words, size: isFirst ? 28 : 22)
+                    Minutes(until: journey.leave, now: now, words: words, size: isFirst ? 26 : 22)
                         .foregroundStyle(off == nil ? Palette.ink : Palette.small)
                 }
                 Spacer(minLength: 0)
@@ -78,6 +77,6 @@ struct WayRow: View {
         .accessibilityElement(children: .combine)
     }
     private var onFoot: some View {
-        Minutes(until: now + journey.before + journey.after, now: now, words: words, size: isFirst ? 28 : 22)
+        Minutes(until: now + journey.before + journey.after, now: now, words: words, size: isFirst ? 26 : 22)
     }
 }
