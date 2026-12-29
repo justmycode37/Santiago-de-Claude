@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.i18n.TranslationAssetSource
 import app.omniroute.santiago.i18n.TranslationAssets
+import androidx.compose.ui.graphics.Color
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.badgeEdgeColor
 import app.omniroute.santiago.map.platformPack
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -113,7 +115,14 @@ class GeneratedPublicAssetsTest {
         assertEquals(packaged, names)
         val lines = JourneyData.readColors(assets)
         assertEquals("#FDC300", lines.getValue("städtische verkehrsbetriebe bern").getValue("9").single().color.bg)
-        assertTrue(lines.values.flatMap { it.values }.flatten().any { "Bülach" in it.ends })
+        val choices = lines.values.flatMap { it.values }.flatten()
+        assertTrue(choices.any { "Bülach" in it.ends })
+        val white = choices.first { it.color.bg == "#FFFFFF" }.color
+        val black = choices.first { it.color.bg == "#000000" }.color
+        assertEquals(Color(149, 150, 152), badgeEdgeColor(white, dark = false))
+        assertNull(badgeEdgeColor(white, dark = true))
+        assertEquals(Color(115, 115, 115), badgeEdgeColor(black, dark = true))
+        assertNull(badgeEdgeColor(black, dark = false))
         assertNotNull(platformPack(names))
         assertTrue(names.any { it.startsWith("i18n-") })
     }

@@ -1,11 +1,12 @@
 package app.omniroute.santiago.journeys
 
+import androidx.compose.ui.graphics.Color
 import java.util.Locale
 import kante.v1.Line
 import kante.v1.Mode
 
 /** Badge background, text, then the line on a light and a dark ground, as #RRGGBB. */
-data class LineColors(val bg: String, val fg: String, val line: String, val dline: String)
+data class LineColors(val bg: String, val fg: String, val line: String, val dline: String, val edge: String = "", val dedge: String = "")
 
 private val longDistance =
     setOf("IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT")
@@ -60,6 +61,11 @@ internal typealias LineTable = Map<String, Map<String, List<LineChoice>>>
 // Available even before the asset has loaded.
 private val sbb = LineColors("#EB0000", "#FFFFFF", "#EB0000", "#EB0000")
 private val plain = LineColors("#5B6370", "#FFFFFF", "#5B6370", "#5B6370")
+
+internal fun parseRgb(hex: String): Int = hex.removePrefix("#").toIntOrNull(16) ?: 0x5B6370
+
+internal fun badgeEdgeColor(colors: LineColors, dark: Boolean): Color? =
+    (if (dark) colors.dedge else colors.edge).takeIf { it.isNotEmpty() }?.let { Color(0xFF000000L or parseRgb(it).toLong()) }
 
 internal fun colorsFor(line: Line, headsign: String, table: LineTable): LineColors {
     val (category, name) = lineParts(line)
