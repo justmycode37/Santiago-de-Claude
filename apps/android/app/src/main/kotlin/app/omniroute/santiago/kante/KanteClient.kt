@@ -63,7 +63,7 @@ internal constructor(
             .cache(null)
             .connectTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS) // StreamVehicles sends a snapshot at least every 15 s.
+            .readTimeout(25, TimeUnit.SECONDS) // StreamVehicles sends a snapshot at least every 15 s.
             .callTimeout(0, TimeUnit.SECONDS) // No overall timeout on a live stream.
             .build()
     }
@@ -155,8 +155,8 @@ internal constructor(
 
     internal suspend fun cachedWalk(request: WalkRequest): Walk = cached("CachedWalk", request, Walk.parser())
 
-    internal suspend fun cachedVehicles(request: VehiclesRequest): VehiclesResponse =
-        cached("CachedVehicles", request, VehiclesResponse.parser())
+    internal suspend fun cachedVehicles(request: VehiclesRequest, liveOnly: Boolean = true): VehiclesResponse =
+        cached("CachedVehicles", request, VehiclesResponse.parser(), liveOnly = liveOnly)
 
     internal suspend fun cachedRefresh(journeys: List<HeldJourney>): RefreshResponse =
         cached(

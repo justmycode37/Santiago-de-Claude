@@ -30,6 +30,7 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
+import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.live.runVehicleFeedLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.places.withinBoardRange
@@ -2407,16 +2408,12 @@ constructor(
         }
         val query = VehiclesRequest.newBuilder().setBbox(box).build()
         if (localOnly) {
-            while (currentCoroutineContext().isActive) {
-                try {
-                    live = client.cachedVehicles(query)
-                    liveError = false
-                } catch (_: IOException) {
-                    live = null
-                    liveError = true
-                }
-                delay(app.omniroute.santiago.live.POOL_FALLBACK_INTERVAL_MS)
-            }
+            runLocalVehicleLoop(
+                online = networkAvailability(getApplication()),
+                poll = { client.cachedVehicles(query, liveOnly = true) },
+                onSnapshot = { live = it },
+                onError = { liveError = it },
+            )
             return
         }
         runVehicleFeedLoop(

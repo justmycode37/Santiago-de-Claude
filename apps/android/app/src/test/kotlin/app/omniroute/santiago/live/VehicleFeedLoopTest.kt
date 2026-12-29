@@ -177,10 +177,14 @@ class VehicleFeedLoopTest {
                         // First stream fails quickly -> failures = 1.
                         flow { throw IOException("blip") }
                     } else {
-                        // Second stream lives 35 s -> healthy, resets backoff to 1.5 s reconnect.
+                        // Second stream lives 35 s with regular 15 s ticks -> healthy, resets backoff to 1.5 s.
                         flow {
                             emit(VehiclesResponse.newBuilder().setT(++seq).build())
-                            delay(35_000L)
+                            delay(15_000L)
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(15_000L)
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(5_000L)
                             emit(VehiclesResponse.newBuilder().setT(++seq).build())
                         }
                     }
@@ -317,6 +321,148 @@ class VehicleFeedLoopTest {
         advanceTimeBy(45_000L)
         runCurrent()
         assertEquals(listOf(snap1, snap2), published)
+        job.cancel()
+    }
+
+    @Test
+    fun silentStreamPollsEarlyThenRestartsWhenStalled() = runTest {
+        val online = MutableStateFlow(true)
+        var streamCalls = 0
+        var pollCalls = 0
+        val delivered = mutableListOf<Long>()
+
+        val job = launch {
+            runVehicleFeedLoop(
+                online = online,
+                stream = {
+                    streamCalls++
+                    if (streamCalls == 1) {
+                        // Opens and never delivers anything.
+                        flow { delay(120_000L) }
+                    } else {
+                        flow {
+                            emit(snap2)
+                            delay(60_000L)
+                        }
+                    }
+                },
+                poll = {
+                    pollCalls++
+                    snap1
+                },
+                onSnapshot = { delivered += testScheduler.currentTime },
+                onError = {},
+                clockMs = { testScheduler.currentTime },
+                randomUnit = { 0.5 },
+            )
+        }
+
+        // At 7 s, late-first-snapshot poll fills the map without waiting for the stall timeout.
+        advanceTimeBy(7_000L)
+        runCurrent()
+        assertEquals(1, streamCalls)
+        assertEquals(1, pollCalls)
+        assertEquals(listOf(7_000L), delivered)
+
+        // At 22 s, the silent stream is cancelled; after 4 s backoff it restarts at 26 s and delivers snap2.
+        advanceTimeBy(20_000L)
+        runCurrent()
+        assertEquals(2, streamCalls)
+        assertEquals(listOf(7_000L, 26_000L), delivered)
+        job.cancel()
+    }
+
+    @Test
+    fun healthyStreamGoingSilentRestartsWithinSeconds() = runTest {
+        val online = MutableStateFlow(true)
+        var streamCalls = 0
+        var seq = 0
+
+        val job = launch {
+            runVehicleFeedLoop(
+                online = online,
+                stream = {
+                    streamCalls++
+                    if (streamCalls == 1) {
+                        flow {
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(15_000L)
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(15_000L)
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            // Now goes completely silent at t=30 s.
+                            delay(120_000L)
+                        }
+                    } else {
+                        flow {
+                            emit(VehiclesResponse.newBuilder().setT(++seq).build())
+                            delay(60_000L)
+                        }
+                    }
+                },
+                poll = { VehiclesResponse.newBuilder().setT(++seq).build() },
+                onSnapshot = {},
+                onError = {},
+                clockMs = { testScheduler.currentTime },
+                randomUnit = { 0.5 },
+            )
+        }
+
+        // Silent from t=30 s -> stalled at t=52 s -> restarts at t=53.5 s (1.5 s reconnect).
+        advanceTimeBy(54_000L)
+        runCurrent()
+        assertEquals(2, streamCalls)
+        job.cancel()
+    }
+
+    @Test
+    fun localVehicleLoopKeepsLastSnapshotOnFailureAndRetriesFastWhenEmpty() = runTest {
+        val online = MutableStateFlow(true)
+        var polls = 0
+        var fail = true
+        val snapshots = mutableListOf<VehiclesResponse>()
+        val errors = mutableListOf<Boolean>()
+
+        val job = launch {
+            runLocalVehicleLoop(
+                online = online,
+                poll = {
+                    polls++
+                    if (fail) throw IOException("no live data")
+                    VehiclesResponse.newBuilder().setT(100 + polls).build()
+                },
+                onSnapshot = { snapshots += it },
+                onError = { errors += it },
+            )
+        }
+
+        // Initial failures retry fast (0 s, 2.5 s) instead of waiting 15 s.
+        runCurrent()
+        assertEquals(1, polls)
+        assertTrue(errors.last())
+        assertTrue(snapshots.isEmpty())
+
+        fail = false
+        advanceTimeBy(LOCAL_FAST_RETRY_MS)
+        runCurrent()
+        assertEquals(2, polls)
+        assertFalse(errors.last())
+        assertEquals(1, snapshots.size)
+
+        // Subsequent failure sets error without wiping the previously published snapshot.
+        fail = true
+        advanceTimeBy(LOCAL_FAST_RETRY_MS)
+        runCurrent()
+        assertEquals(3, polls)
+        assertTrue(errors.last())
+        assertEquals(1, snapshots.size)
+
+        // Going offline stops polling and still preserves the last snapshot.
+        online.value = false
+        advanceTimeBy(60_000L)
+        runCurrent()
+        assertEquals(3, polls)
+        assertEquals(1, snapshots.size)
         job.cancel()
     }
 }
