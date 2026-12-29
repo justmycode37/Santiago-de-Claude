@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.tracking.TestTrips.T
@@ -21,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** A bus on the made-up road of TestTrips, 8 m/s (Alpha to Beta in 190 s), leaving Alpha at `dep0` (unix s). */
@@ -69,6 +71,8 @@ internal object FastBus {
 }
 
 class OtherVehicleDetectorTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val dep = T
     private val other = FastBus.ride("trip-22", dep, name = "22")
     private val plannedRide = FastBus.ride("trip-10", dep + 300)

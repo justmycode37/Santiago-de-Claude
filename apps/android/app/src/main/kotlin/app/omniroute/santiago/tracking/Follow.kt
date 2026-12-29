@@ -846,7 +846,7 @@ object Follow {
                         now - o.heldAtMs > OFFER_KEEP_MS
                 if (gone) offer = null
             }
-            if (offer == null && !c.settled) lookAround(fixes, now)
+            if (offer == null && !c.settled) c.detection?.let(::lookAround)
             val p = c.proposal
             if (p != null && offer == null && offerJob?.isActive != true) propose(p, now)
         }
@@ -865,18 +865,16 @@ object Follow {
         }
 
         /** The GPS box and the trips selected by it stay on this device. */
-        private fun lookAround(fixes: List<Fix>, now: Long) {
+        private fun lookAround(detection: RideDetect.Detection) {
             if (near.busy || EngineClock.elapsedMs() < near.next || (!serviceOn && !visible) || offline) return
-            val win = RideDetect.recentFixes(fixes, now)
-            val z = win.lastOrNull() ?: return
+            val z = detection.window.last()
             near.idle = if (near.hit) 0 else near.idle + 1
             near.hit = false
             near.busy = true
-            val speed = speedOf(win) ?: 0.0
-            val heading = NearbyTrips.headingOf(win)
+            val speed = speedOf(detection.window) ?: 0.0
             nearbyJob = scope.launch {
                 try {
-                    val picked = routing.nearby(kante(), z.ll, speed, heading, MAX_NEAR)
+                    val picked = routing.nearby(kante(), z.ll, speed, detection.heading, MAX_NEAR)
                     val got =
                         picked.picks.map { p -> async { tripOf(p.tripId, p.serviceDate) } }.awaitAll().filterNotNull()
                     if (closed) return@launch
