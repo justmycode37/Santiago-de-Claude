@@ -24,8 +24,9 @@ final class OutsideJourneys {
     }
 
     /// The trip that is followed, as often as it changes: what is written goes by the minute. nil: none is.
-    func follow(_ trip: JourneyTimeline?) {
-        let new = trip.flatMap { OutsideJourney(followed: $0) }
+    /// - Parameter aboard: the rides they were seen on
+    func follow(_ trip: JourneyTimeline?, aboard: Set<Int> = []) {
+        let new = trip.flatMap { OutsideJourney(followed: $0, aboard: aboard) }
         guard followed != .some(new) else { return }
         (followed, followedRides) = (.some(new), trip?.journey.ridesKey ?? "")
         tell()
