@@ -383,7 +383,7 @@ final class LiveVehiclesStore {
                 guard id == generation, !Task.isCancelled else { return }
                 fails = answer == nil ? fails + 1 : 0
                 if let answer { await apply(answer, id) }
-                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds)))
+                try? await Task.sleep(for: .seconds(StreamWatch.pause(afterFails: fails, usual: Self.pollSeconds, isLocal: local)))
             }
         }
     }
