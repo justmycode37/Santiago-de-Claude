@@ -48473,6 +48473,28 @@
         }
       }
     },
+    "The timetable as it was shared · %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’horaire tel qu’il a été partagé · %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Fahrplan, wie er geteilt wurde · %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’orario com’era quando è stato condiviso · %@"
+          }
+        }
+      }
+    },
     "The timetable for %@ isn't available yet — it covers trips until %@.": {
       "localizations": {
         "fr": {

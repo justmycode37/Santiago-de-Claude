@@ -1,3 +1,4 @@
+import { timetableLink } from '../sent-timetable.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
@@ -44,7 +45,7 @@ import { fareWords } from './fare-words.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
-import { followOpened, stepLayer } from './journey-nav.ts';
+import { followOpened, longLink, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
 import { focusOn } from '../announce.ts';
 import { Mode, ll, type StopCall } from '../kante-api.ts';
@@ -270,7 +271,7 @@ export async function shareJourney() {
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`;
     if (!rulesNow()) await loadRules().catch(() => {});
-    const url = shareUrl(shared);
+    const url = shareUrl(shared, (conn ? timetableLink(shared, conn.legs) : longLink()) || undefined);
     sharing = false;
     try {
       if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });
@@ -297,8 +298,7 @@ async function copyText(text: string) {
   if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
 /** Its link, which says all of it: nothing is kept of it anywhere. Null: `linkOf`. */
-export function shareUrl(s: SharedJourney): string | null {
-  const hash = linkOf(s);
+export function shareUrl(s: SharedJourney, hash = linkOf(s)): string | null {
   return hash && Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();

@@ -436,6 +436,10 @@ constructor(
     /** What a link says whose places could not be asked for yet. */
     private var lastLink: JSONObject? = null
     private var lastCustom: PlanOptions? = null
+    /** The planned rides in the link of the trip on show, for where it cannot be looked up. */
+    val sentTimetable
+        get() = sentRides(lastLink?.optJSONArray("timetable") ?: lastShared?.timetable)
+
     private var moveId = 0L
     private var viewportKnown = false
     private var pendingMoveTarget: Coord? = null
@@ -562,7 +566,8 @@ constructor(
         val result = plan
         val connection = previousConnection
         val selected = connection?.first ?: active
-        if (result == null) (lastLink ?: lastShared?.json())?.let { saved.shared = it.toString() }
+        val sent = lastLink ?: lastShared?.let { it.json().put("timetable", it.timetable) }
+        if (result == null) sent?.let { saved.shared = it.toString() }
         if (result != null && selected != null) {
             val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
             if (index >= 0 || result.hasWalkOnly() && result.walkOnly.sameAs(selected)) {
