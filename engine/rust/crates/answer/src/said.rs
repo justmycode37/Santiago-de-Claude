@@ -605,6 +605,22 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_through_ride_uses_the_last_legs_stop() {
+        let a = trip("a", (T, T + 300), None);
+        let mut b = trip("b", (T + 360, T + 900), Some(0));
+        let mut next = ride_of(&b);
+        let Some(Kind::Ride(r)) = &mut next.kind else { unreachable!() };
+        r.stay_on_board = true;
+        let saved = holding(&[ride_of(&a), next], &[]);
+        b.calls[1].skipped = true;
+        let now = held(&saved, &[a, b]).unwrap();
+        assert!(now.changes.is_empty());
+        let [ride] = now.rides.as_slice() else { panic!("expected one through ride") };
+        assert_eq!((ride.first_leg, ride.last_leg), (0, 1));
+        assert!(ride.alight.as_ref().unwrap().left_out);
+    }
+
+    #[test]
     fn what_was_known_of_a_ride_stands_when_there_is_no_news_of_it() {
         let (a, b) = ((T, T + 600), (T + 1200, T + 1800));
         let legs =
