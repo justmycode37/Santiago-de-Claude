@@ -26,7 +26,10 @@ differences, each with its question.
 - **What may differ**: `INTENDED` in `same_answers.py`, each with its reason. All else fails, and so does a type of question that got
   too few answers to prove anything. Only the time a plan took and the program's own name are left out.
 - **Time and memory** for each type, the two asked in turns on the same machine. *Own memory* does not count files that the system reads
-  as they are needed. A runner's times vary: differences under a tenth mean nothing.
+  as they are needed. The same
+  program against itself varies by up to about a tenth in both, and more in types with few answers: less than that means nothing.
+- **How long**: about 20 minutes when an engine has to be built, 12 when not, 15 more when the release has to be made, and the wait for
+  free runners.
 - **The clock** stands still at 09:00 on a Tuesday of the release (libfaketime; without it, ages in live data can differ by a second).
 
 ## The release that is asked about
