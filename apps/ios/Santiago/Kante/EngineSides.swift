@@ -64,10 +64,9 @@ nonisolated final class EngineSides: Sendable {
         switch event {
         case .here(let value, let timetable) where !liveOnly || !timetable: return value
         case .refused(let why): throw why
-        case .notYet:
-            // (a plan waits for nothing else once it is open)
-            let missing = method == "CachedPlan" ? local.ways ?? .waysComing : .loading(nil)
-            throw KanteError(reason: .notYet, stand: local.isReady ? missing : local.stand)
+        case .notYet: throw KanteError(reason: .notYet, stand: local.isReady ? .loading(nil) : local.stand)
+        case .noWays(let ways):
+            throw KanteError(reason: .notYet, stand: local.ways ?? (ways == .held ? .waysFailed : .waysComing))
         default: throw KanteError(reason: .private)
         }
     }
@@ -145,7 +144,7 @@ nonisolated final class EngineSides: Sendable {
             case .here(let value, let isTimetable):
                 name = isTimetable ? "timetable" : "live"
                 answer = (value, isTimetable)
-            case .miss, .notYet: name = "miss"
+            case .miss, .notYet, .noWays: name = "miss"
             case .unavailable: name = "unavailable"
             case .refused(let why):
                 name = "refused"
@@ -168,7 +167,7 @@ nonisolated final class EngineSides: Sendable {
     }
 
     private enum Event<T: Sendable>: Sendable {
-        case here(T, isTimetable: Bool), miss, notYet, unavailable, refused(KanteError)
+        case here(T, isTimetable: Bool), miss, notYet, noWays(LocalEngine.Ways), unavailable, refused(KanteError)
         case there(T), notThere(any Error), timer
     }
 
@@ -197,6 +196,7 @@ nonisolated final class EngineSides: Sendable {
         switch answer {
         case nil, .some(.none): return .miss
         case .notYet: return .notYet
+        case .noWays(let ways): return .noWays(ways)
         case .servers: return .unavailable
         case .refused(let code, let said): return .refused(.status(code, message: said))
         case .done(let data, let isLive):
