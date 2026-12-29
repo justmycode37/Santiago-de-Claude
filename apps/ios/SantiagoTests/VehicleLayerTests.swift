@@ -786,15 +786,14 @@ struct VehicleLayerTests {
     @Test(arguments: [true, false]) func aTrainInATunnelComesWithItsHeights(isUnder: Bool) async throws {
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives, world.isMaking) = (40, 1, 1, true)
-        await start([:], zoom: 17, pitch: 45)
-        host.world = world
         source.layout.tunnels = RailTunnels(trains: isUnder ? [[Self.at(-1000, 60), Self.at(1000, 60)]] : [])
-        stand(["a": Self.at(0, 60)], mode: .rail)
+        host.world = world
+        await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
         host.heightsChanged()
         guard isUnder else { #expect(world.driven?.vehicles == 1); return }
         #expect(
-            world.driven?.vehicles ?? 0 == 0 && layer.isComing,
-            "\(world.driven?.vehicles ?? -1), \(layer.isComing), under \(source.layout.isUnder(source.vehicles[0]))"
+            world.driven?.vehicles == 0 && layer.isComing,
+            "\(world.driven?.vehicles ?? -1), under \(source.layout.isUnder(source.vehicles[0]))"
         )
         world.ways = WayHeights(
             [Float](repeating: 20, count: 90),
