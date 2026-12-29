@@ -49,18 +49,23 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     });
   }
 
+  // After the short retries, wait the normal interval from the last attempt. Keep the live timestamps intact.
+  const timing = (t: ReturnType<typeof savedTimes>) => ({
+    asked: asks.isFailing(t.saved.id) ? t.tried : t.asked,
+    tried: t.tried,
+  });
   async function refresh() {
     if (!online()) return;
     const now = nowS();
     await Promise.all(
       shown.map(async ({ s, says }) => {
         const t = times.get(s.id);
-        if (!t?.available || says.is === 'there' || !(asks.isDue(s.id) || isDue(says, t, now))) return;
+        if (!t?.available || says.is === 'there' || !(asks.isDue(s.id) || isDue(says, timing(t), now))) return;
         const current = () => times.get(s.id) === t && sameSave(t.saved, find(s.id));
         const got = await asks.ask(s.id, () => t.refresh(now, current));
         if (!current()) return;
         draw();
-        if (!got) wake();
+        if (!got || (t.available && t.asked == null)) wake();
       }),
     );
   }
@@ -95,7 +100,14 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     /^\d/.test(r.label) && r.category && [h('span', null, MODE_NAME[modeOf(r.category)]), ' '],
     plain(h('span', null, r.label)),
   ];
-  function details({ s, says: v }: SavedCard, now: number): Node[] {
+  function noteOf({ s, says }: SavedCard, now: number) {
+    const at = times.get(s.id)?.heard ?? null;
+    if (at == null)
+      return says.is === 'ahead' && says.leave - now < 3600 && asks.isSaid(s.id) ? 'Live times unavailable' : null;
+    if (!isOld(says, at, now)) return null;
+    return `${!online() ? 'No internet · as of' : asks.isSaid(s.id) ? 'Not updated · as of' : 'As of'} ${clock(at)}`;
+  }
+  function details({ s, says: v }: SavedCard, note: string | null): Node[] {
     const first = v.rides[0],
       noun = nounOf(modeOf(first?.category ?? '')),
       vias = namesOf(s).slice(1, -1),
@@ -161,28 +173,14 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         ),
       );
     else if (v.tight) out.push(h('small', 'now-alert', nowIcon('warning', 16), h('span', null, 'Tight connection')));
-    const at = times.get(s.id)?.heard ?? null;
-    if (isOld(v, at, now))
-      out.push(
-        h(
-          'small',
-          'now-note',
-          `${!online() ? 'No internet · as of' : asks.isSaid(s.id) ? 'Not updated · as of' : 'As of'} ${clock(at!)}`,
-        ),
-      );
+    if (note) out.push(h('small', 'now-note', note));
     return out;
   }
   function paint(el: ReturnType<typeof elementOf>, now: number) {
     const { s, says, pinned } = el.card,
       w = whenOf(says, now),
-      at = times.get(s.id)?.heard ?? null,
-      key = JSON.stringify([
-        s.j.description,
-        says,
-        pinned,
-        w,
-        isOld(says, at, now) && [at, online(), asks.isSaid(s.id)],
-      ]);
+      note = noteOf(el.card, now),
+      key = JSON.stringify([s.j.description, says, pinned, w, note]);
     if (el.drawn === key) return;
     el.drawn = key;
     el.face.replaceChildren(
@@ -191,7 +189,7 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         'span',
         'look-card-text',
         h('span', 'now-name', titleOf(s), pinned && [' ', nowIcon('pinned', 16), kSaid('Pinned')]),
-        ...details(el.card, now),
+        ...details(el.card, note),
       ),
       h(
         'span',
@@ -328,8 +326,8 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
       return Math.min(
         asks.next(active.map((c) => c.s.id)),
         ...active.map(({ s, says }) => {
-          const at = times.get(s.id)?.asked;
-          return at == null ? Infinity : Math.max(20, restOf(says, nowS()) - (nowS() - at));
+          const { asked } = timing(times.get(s.id)!);
+          return asked == null ? 0 : Math.max(20, restOf(says, nowS()) - (nowS() - asked));
         }),
       );
     },

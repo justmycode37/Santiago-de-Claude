@@ -3,9 +3,11 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_now_saved.mts
 import { create } from '@bufbuild/protobuf';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
+import { rejects } from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SAVED_JOURNEYS, type SavedJourney } from '../src/saved-places.ts';
+import { questions } from '../src/shell/now-rules.ts';
 import {
   MOST,
   goesTo,
@@ -219,9 +221,9 @@ await testAsync(
       assert(a.walk && whenOf(a, T - 600).word === 'Leave at');
       refresh = async () =>
         create(PB.RefreshResponseSchema, { realtime: true, trips: [{ tripId: 'second', serviceDate: date }] });
-      await card.refresh(T - 500, current);
+      await rejects(card.refresh(T - 500, current));
       refresh = async () => create(PB.RefreshResponseSchema, { realtime: true });
-      await card.refresh(T - 400, current);
+      await rejects(card.refresh(T - 400, current));
       const known = asked.at(-1)![0].legs[1].kind;
       assert(known.case === 'ride' && known.value.lastDep === T + 240 && known.value.dep === T);
       deepEq(card.says(T - 400), a, 'no news keeps the delay, platform and assessment');
@@ -267,12 +269,18 @@ await testAsync(
       eq(read().arr, T + 3950);
       deepEq(reopened.says(T - 500), card.says(T - 500));
       assert(!isDue(reopened.says(T - 599), reopened, T - 599));
-      const zero = live(11);
+      await reopened.refresh(T - 500, current);
+      const zero = live(11),
+        wrongCount = live(11),
+        unrelated = live(11);
       zero.said[0].leave = 0;
-      for (const reply of [full, zero, { ...live(11), realtime: false }, { ...live(11), trips: [] }]) {
+      wrongCount.said[0].rides.pop();
+      unrelated.trips[0].tripId = 'another';
+      for (const reply of [zero, wrongCount, { ...live(11), realtime: false }, unrelated, { ...live(11), trips: [] }]) {
         refresh = async () => reply;
-        await reopened.refresh(T - 500, current);
+        await rejects(reopened.refresh(T - 450, current));
       }
+      deepEq([reopened.asked, reopened.heard], [T - 500, T - 500]);
       eq(writes, 1, 'unchanged or unconfirmed answers do not notify storage listeners');
       deepEq(reopened.says(T - 500), card.says(T - 500));
       const partial = live(4);
@@ -289,6 +297,37 @@ await testAsync(
     }
   },
 );
+await testAsync('a timetable-only card retries missing observations until a ride is heard from', async () => {
+  const card = savedTimes({ ...saved(), snapshot: snapshot(trip()) });
+  let now = T - 600;
+  const q = questions({ secs: () => now, passes: () => true });
+  const ask = () => q.ask('a', () => card.refresh(now, current));
+  refresh = async () => ({ ...live(11), trips: [] });
+  eq(await ask(), null);
+  deepEq([q.next(['a']), q.isSaid('a'), card.asked], [2, false, null]);
+  now += 2;
+  eq(await ask(), null);
+  deepEq([q.next(['a']), q.isSaid('a'), card.heard], [6, true, null]);
+  now += 6;
+  refresh = async () => live(4);
+  await ask();
+  deepEq([q.isSaid('a'), card.asked, card.says(now).rides[0].late], [false, now, 4]);
+});
+test('the walk via a place before the first ride can be tight or missed unless starting at the station', () => {
+  const j = trip(),
+    walk = j.legs[0].kind;
+  if (walk.case !== 'walk') throw new Error('missing first walk');
+  walk.value.kind = PB.WalkKind.TO_VIA;
+  for (const level of [PB.ChangeLevel.TIGHT, PB.ChangeLevel.MISSED]) {
+    j.said!.first = create(PB.SaidChangeSchema, { level });
+    const s = { ...saved(), snapshot: snapshot(j) };
+    const before = whenSaved(s, T - 600);
+    if (level === PB.ChangeLevel.TIGHT) assert(before.tight && !before.off);
+    else deepEq([before.off?.why, before.off?.ride.from], ['missed', 'Bern']);
+    for (const clear of [whenSaved(s, T + 60), whenSaved({ ...s, snapshot: snapshot(j, true) }, T - 600)])
+      assert(!clear.tight && !clear.off);
+  }
+});
 await testAsync('a pending reply cannot overwrite deletion, re-save or timetable renewal', async () => {
   useBackend(memStorage());
   try {
@@ -315,7 +354,7 @@ await testAsync(
     const view = card.says(T - 600);
     deepEq([view.walk, view.leave, view.rides[0].late, view.rides[0].quay], [false, T + 300, 5, '7']);
     refresh = async () => create(PB.RefreshResponseSchema, { realtime: true });
-    await card.refresh(T - 600, current);
+    await rejects(card.refresh(T - 600, current));
     const leg = asked.at(-1)![0].legs[1].kind;
     assert(leg.case === 'ride' && leg.value.lastDep === T + 300 && leg.value.lastAt === T - 900 && leg.value.dep === T);
   },
@@ -331,6 +370,7 @@ await testAsync('a reissued trip ID is recovered once by wanted, never best or a
       const s = { ...saved(), snapshot: snapshot(trip()) },
         card = savedTimes(s);
       SAVED_JOURNEYS.KEY.set([s]);
+      const before = SAVED_JOURNEYS.KEY.get()[0];
       plans.length = 0;
       planned = create(PB.PlanResponseSchema, {
         journeys: [trip('different'), trip('reissued')],
@@ -345,7 +385,12 @@ await testAsync('a reissued trip ID is recovered once by wanted, never best or a
       }
       await card.refresh(T - 600, current);
       eq(card.available, found, 'only an exact replacement can be refreshed again');
-      eq(SAVED_JOURNEYS.KEY.get()[0].snapshot, found ? snapshot(trip('reissued')) : s.snapshot);
+      const renewed = SAVED_JOURNEYS.KEY.get()[0];
+      deepEq(renewed, { ...before, snapshot: found ? snapshot(trip('reissued')) : s.snapshot });
+      if (found) {
+        deepEq([card.asked, card.heard], [null, null]);
+        assert(isDue(card.says(T - 600), card, T - 600), 'the new trip IDs need their first live check now');
+      }
       await card.refresh(T - 500, current);
       assert(!card.available && !card.says(T - 500).rides.length, 'an unknown service falls back to the written trip');
       const r = asked.at(-1)![0].legs[1].kind;
@@ -490,6 +535,7 @@ test('its words are in all three languages', () => {
     'Show all',
     'Show fewer',
     'Tight connection',
+    'Live times unavailable',
     'is cancelled',
     'no longer stops at',
     'Not enough time to change at',

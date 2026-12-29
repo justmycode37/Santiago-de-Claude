@@ -57,10 +57,14 @@ export function savedTimes(s: SavedJourney) {
         const answer = await KANTE.refresh([held(conn)]),
           said = answer?.said[0],
           parts = rides(conn);
-        if (!current() || !answer?.realtime || !said?.leave || said.rides.length !== parts.length) return;
+        if (!current()) return;
+        if (!answer?.realtime || answer.said.length !== 1 || !said?.leave || said.rides.length !== parts.length)
+          throw new Error('No live assessment for the saved journey');
         const news = parts.flatMap((r) => r.legs.map((_, n) => KanteJourney.take(r, n, answer, now * 1000)));
-        if (!news.some(Boolean)) return;
+        // The engine can repeat the last assessment when no trip has a new observation.
+        if (!news.some(Boolean)) throw new Error('No live observation for the saved journey');
         hear(conn, said);
+        state.asked = now;
       } catch (e) {
         if ((e as KanteError)?.code !== CODE.NotFound || !current()) throw e;
         if (retried) return void (plan = null);
@@ -71,10 +75,11 @@ export function savedTimes(s: SavedJourney) {
         retried = true;
         if (!options?.shared || !saidWith(rides(options.shared)[0])?.leave) return void (plan = null);
         plan = { conn: options.shared, station: plan.station };
+        // The timetable renewed the trip IDs. Their first live check is still due.
+        state.asked = state.tried = null;
       } finally {
         busy = false;
       }
-      state.asked = now;
       const snapshot = snapshotOf(plan.conn, plan.station, state.saved.snapshot);
       if (snapshot)
         state.saved =
@@ -94,7 +99,7 @@ function saysOf(s: SavedJourney, plan: ReturnType<typeof resume>, now: number): 
     is = arrive <= now ? 'there' : (first?.from.dep ?? leave) <= now - GRACE_S ? 'gone' : 'ahead';
   let off: SavedSays['off'] = null,
     tight = false;
-  const lines = parts.map((r) => {
+  const lines = parts.map((r, i) => {
     const ride: SavedRide = {
       label: lineLabel(r.line),
       from: r.from.quay?.stationName || '',
@@ -105,7 +110,7 @@ function saysOf(s: SavedJourney, plan: ReturnType<typeof resume>, now: number): 
       quay: r.from.quay?.label,
       planned: saidOf(r)?.board?.movedFrom,
     };
-    const change = saidChange(r)?.level,
+    const change = i === 0 && !plan?.station && ride.dep > now ? said?.first?.level : saidChange(r)?.level,
       why = rideTrouble(r) ?? (change === ChangeLevel.MISSED ? 'missed' : null);
     if (why && is !== 'there') off ??= { why, ride };
     if (change === ChangeLevel.TIGHT && is !== 'there') tight = true;
