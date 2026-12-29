@@ -180,6 +180,9 @@ internal fun departureFor(trip: SharedTrip, journey: Journey, publicTrip: Boolea
     )
 }
 
+/** There is one bell: who changes it does so alone, from reading it to writing it. */
+private val bellLock = Any()
+
 private val Context.bellPrefs
     get() = getSharedPreferences(TRIP, Context.MODE_PRIVATE)
 
@@ -300,13 +303,14 @@ private fun Context.cancelDepartureCheck() {
 }
 
 /** Backing out of a plan removes its alert. A new plan to the same destination can keep it. */
-internal fun Context.forgetDeparture(destination: String? = null, otherDestinations: Boolean = false): Boolean {
-    val saved = keptDeparture() ?: return false
-    if (destination != null && (saved.trip.to.name == destination) == otherDestinations) return false
-    cancelBell(saved)
-    bellPrefs.edit().clear().apply()
-    return true
-}
+internal fun Context.forgetDeparture(destination: String? = null, otherDestinations: Boolean = false): Boolean =
+    synchronized(bellLock) {
+        val saved = keptDeparture() ?: return@synchronized false
+        if (destination != null && (saved.trip.to.name == destination) == otherDestinations) return@synchronized false
+        cancelBell(saved)
+        bellPrefs.edit().clear().apply()
+        true
+    }
 
 private enum class Delivery {
     EXACT,
@@ -349,28 +353,29 @@ private fun Context.setBell(next: DepartureBell, previous: DepartureBell?): Deli
     return if (exact) Delivery.EXACT else Delivery.APPROXIMATE
 }
 
-internal fun Context.toggleReminder(action: Effect.Reminder): String {
-    if (isReminderSet(action.trip, action.journey)) {
-        forgetDeparture()
-        return "Reminder cancelled"
+internal fun Context.toggleReminder(action: Effect.Reminder): String =
+    synchronized(bellLock) {
+        if (isReminderSet(action.trip, action.journey)) {
+            forgetDeparture()
+            return@synchronized "Reminder cancelled"
+        }
+        val item = departureFor(action.trip, action.journey, action.publicTrip)
+        if (item.fireMs <= System.currentTimeMillis()) return@synchronized "This trip leaves in less than a minute"
+        if (
+            action.journey.cancelled ||
+                action.journey.missed ||
+                action.journey.leftOut != null ||
+                action.journey.boardingCancelled()
+        )
+            return@synchronized "This connection is no longer available"
+        val time = swissTime(((item.leaveMs - LEAD_MS) / 1000).toInt())
+        when (setBell(item, keptDeparture())) {
+            Delivery.EXACT -> "Reminder set for $time"
+            Delivery.APPROXIMATE -> "Reminder set for around $time"
+            Delivery.DISABLED -> "Allow notifications to receive a reminder"
+            Delivery.FAILED -> "Allow alarms in Android settings"
+        }
     }
-    val item = departureFor(action.trip, action.journey, action.publicTrip)
-    if (item.fireMs <= System.currentTimeMillis()) return "This trip leaves in less than a minute"
-    if (
-        action.journey.cancelled ||
-            action.journey.missed ||
-            action.journey.leftOut != null ||
-            action.journey.boardingCancelled()
-    )
-        return "This connection is no longer available"
-    val time = swissTime(((item.leaveMs - LEAD_MS) / 1000).toInt())
-    return when (setBell(item, keptDeparture())) {
-        Delivery.EXACT -> "Reminder set for $time"
-        Delivery.APPROXIMATE -> "Reminder set for around $time"
-        Delivery.DISABLED -> "Allow notifications to receive a reminder"
-        Delivery.FAILED -> "Allow alarms in Android settings"
-    }
-}
 
 /** A bell is for leaving in time to board. A later transfer may change without losing it. */
 internal fun Journey.boardingCancelled(): Boolean {
@@ -389,26 +394,27 @@ internal fun Context.syncDeparture(
     trip: SharedTrip,
     journey: Journey,
     onCancelled: () -> Unit = {},
-): Boolean {
-    val previous = keptDeparture() ?: return false
-    if (previous.delivered || !sameDeparture(previous.trip, trip)) return false
-    val now = System.currentTimeMillis()
-    // A cancelled boarding invalidates the bell even if the answer omits the walk to it.
-    if (journey.boardingCancelled()) {
-        val removed = forgetDeparture()
-        if (removed) onCancelled()
-        return removed
+): Boolean =
+    synchronized(bellLock) {
+        val previous = keptDeparture() ?: return@synchronized false
+        if (previous.delivered || !sameDeparture(previous.trip, trip)) return@synchronized false
+        val now = System.currentTimeMillis()
+        // A cancelled boarding invalidates the bell even if the answer omits the walk to it.
+        if (journey.boardingCancelled()) {
+            val removed = forgetDeparture()
+            if (removed) onCancelled()
+            return@synchronized removed
+        }
+        if (previous.walk != journey.startsOnFoot || previous.fireMs <= now) return@synchronized false
+        val item = departureFor(trip, journey, previous.publicTrip)
+        if (!previous.changed(item)) return@synchronized false
+        if (EngineClock.onPhone(item.leaveMs) <= now) return@synchronized forgetDeparture()
+        when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {
+            Delivery.EXACT,
+            Delivery.APPROXIMATE -> true
+            else -> false
+        }
     }
-    if (previous.walk != journey.startsOnFoot || previous.fireMs <= now) return false
-    val item = departureFor(trip, journey, previous.publicTrip)
-    if (!previous.changed(item)) return false
-    if (EngineClock.onPhone(item.leaveMs) <= now) return forgetDeparture()
-    return when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {
-        Delivery.EXACT,
-        Delivery.APPROXIMATE -> true
-        else -> false
-    }
-}
 
 internal enum class DepartureRefreshOutcome {
     UNCHANGED,
@@ -461,13 +467,19 @@ internal suspend fun Context.refreshKeptDeparture(
             applied !== journey -> applied.retimeWalks(PlanOptions.getDefaultInstance(), refreshed.trips.keys)
             else -> return DepartureRefreshOutcome.UNCHANGED
         }
-    if (updated.boardingCancelled()) {
-        val removed = forgetDeparture()
-        if (removed && notifyIfCancelled) notifyDepartureCancelled(kept)
-        return if (removed) DepartureRefreshOutcome.CANCELLED else DepartureRefreshOutcome.UNCHANGED
+    return synchronized(bellLock) {
+        // (somebody may have set another one, or none, while this was asked)
+        val still = keptDeparture()
+        if (still == null || still.token != kept.token || still.delivered)
+            return@synchronized DepartureRefreshOutcome.UNCHANGED
+        if (updated.boardingCancelled()) {
+            val removed = forgetDeparture()
+            if (removed && notifyIfCancelled) notifyDepartureCancelled(kept)
+            return@synchronized if (removed) DepartureRefreshOutcome.CANCELLED else DepartureRefreshOutcome.UNCHANGED
+        }
+        if (syncDeparture(kept.trip, updated)) DepartureRefreshOutcome.RESCHEDULED
+        else DepartureRefreshOutcome.UNCHANGED
     }
-    return if (syncDeparture(kept.trip, updated)) DepartureRefreshOutcome.RESCHEDULED
-    else DepartureRefreshOutcome.UNCHANGED
 }
 
 @android.annotation.SuppressLint("MissingPermission")
@@ -520,7 +532,7 @@ class DepartureRefreshJob : JobService() {
                 val app = applicationContext
                 val client = KanteClient(sides = OwnEngine.of(app))
                 withTimeoutOrNull(8_000L) { app.refreshKeptDeparture(client, notifyIfCancelled = true) }
-                app.keptDeparture()?.let { app.scheduleDepartureCheck(it) }
+                synchronized(bellLock) { app.keptDeparture()?.let { app.scheduleDepartureCheck(it) } }
             } finally {
                 jobFinished(params, false)
             }
@@ -536,8 +548,10 @@ class DepartureRefreshJob : JobService() {
 }
 
 class JourneyAlarm : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = synchronized(bellLock) { ring(context, intent) }
+
     @android.annotation.SuppressLint("MissingPermission")
-    override fun onReceive(context: Context, intent: Intent) {
+    private fun ring(context: Context, intent: Intent) {
         val item = context.keptDeparture() ?: return
         val now = System.currentTimeMillis()
         when (intent.action) {

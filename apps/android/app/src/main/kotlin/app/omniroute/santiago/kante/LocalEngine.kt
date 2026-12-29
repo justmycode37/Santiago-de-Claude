@@ -20,6 +20,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,6 +102,10 @@ internal class LocalEngine(private val parts: Parts) {
         NoStorage,
         UpdateNeeded,
         LowMemory,
+        /** It would have to load the timetable first, and Data Saver is on. */
+        DataSaver,
+        /** The app ended several times with it open: it is not opened for some days. */
+        LeftAlone,
     }
 
     /** What it is made of; the tests bring their own. */
@@ -118,6 +124,8 @@ internal class LocalEngine(private val parts: Parts) {
         /** Why it is not open, or did not answer. */
         val log: (String) -> Unit,
         val worker: CoroutineDispatcher,
+        /** Nothing is loaded just now: Data Saver is on. */
+        val savesData: () -> Boolean,
     ) {
         constructor(
             folder: File,
@@ -128,7 +136,8 @@ internal class LocalEngine(private val parts: Parts) {
             hasStorage: () -> Boolean = { true },
             log: (String) -> Unit = {},
             worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
-        ) : this({ folder }, session, get, clockMs, hasRoom, hasStorage, log, worker)
+            savesData: () -> Boolean = { false },
+        ) : this({ folder }, session, get, clockMs, hasRoom, hasStorage, log, worker, savesData)
 
         constructor(
             folderProvider: () -> File,
@@ -137,6 +146,7 @@ internal class LocalEngine(private val parts: Parts) {
             hasRoom: () -> Boolean = { true },
             hasStorage: () -> Boolean = { true },
             log: (String) -> Unit = {},
+            savesData: () -> Boolean = { false },
         ) : this(
             folderProvider,
             session,
@@ -146,6 +156,7 @@ internal class LocalEngine(private val parts: Parts) {
             hasStorage,
             log,
             Dispatchers.IO.limitedParallelism(1, "engine"),
+            savesData,
         )
 
         /** Where its files are kept: of this server alone. Evaluated lazily off the UI thread. */
@@ -185,6 +196,9 @@ internal class LocalEngine(private val parts: Parts) {
     private var session: EngineSession? = null
     private var isGoing = false
     private var waking: Job? = null
+    /** As the session has it: it is meant to be open, and when memory was short last. */
+    private var isFront = false
+    private var shortMs: Long? = null
     private val coming = HashMap<String, Deferred<EngineFile>>()
 
     val state: StateFlow<State> = now.asStateFlow()
@@ -202,12 +216,23 @@ internal class LocalEngine(private val parts: Parts) {
     /** The app is in front: it is got ready. In the background it is given up, with its memory. */
     fun isInFront(on: Boolean) {
         tell(starts = on) {
+            if (on && !isFront) shortMs = null
+            isFront = on
             if (on && reason.value != ClosedReason.UpdateNeeded) reason.value = ClosedReason.None
             front(on, it)
         }
         soon?.isSaid?.complete(Unit)
         soon = null
     }
+
+    /** Closed, and it stays so until `isInFront` is said again: the app ended too often with it open. */
+    fun leaveAlone() {
+        isInFront(false)
+        own.launch { reason.value = ClosedReason.LeftAlone }
+    }
+
+    /** There is memory to open it now. */
+    fun hasRoom() = parts.hasRoom()
 
     /** Ends the initial cold-start pause early (for example right after the first UI frame commits). */
     fun wakeSoon() {
@@ -224,11 +249,20 @@ internal class LocalEngine(private val parts: Parts) {
      * The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again
      * if that was not enough.
      */
-    fun memoryIsShort() = tell { memoryIsShort(it) }
+    fun memoryIsShort() = tell {
+        val isAgain = shortMs?.let { last -> it - last < SHORT_MS } == true
+        shortMs = it
+        memoryIsShort(it)
+        if (isAgain && isFront) {
+            isFront = false
+            if (reason.value != ClosedReason.UpdateNeeded) reason.value = ClosedReason.LowMemory
+        }
+    }
 
     /** It should be open but is not, for want of a connection perhaps. [atOnce]: the phone has one again. */
     fun again(atOnce: Boolean = false) = tell {
-        if (atOnce && reason.value != ClosedReason.UpdateNeeded) reason.value = ClosedReason.None
+        // (the other reasons hold until it was tried again, which the network has no part in)
+        if (atOnce && reason.value == ClosedReason.DataSaver) reason.value = ClosedReason.None
         again(atOnce, it)
     }
 
@@ -261,6 +295,44 @@ internal class LocalEngine(private val parts: Parts) {
             if (waiting.remove(id) != null) tell { cancel(id, it) }
             if (!answer.isCancelled) answer.getCompleted().close()
             throw t
+        }
+    }
+
+    /**
+     * What [ask] says once the timetable is there: asked again while that is on its way ([onWait]), for a minute in
+     * all. It ends at once with the reason where it is known that it does not come.
+     */
+    suspend fun <T : Any> whenReady(onWait: () -> Unit, ask: suspend () -> T): T {
+        val till = parts.clockMs() + READY_MS
+        fun left() = till - parts.clockMs()
+        fun orWhy(e: KanteException): KanteException {
+            val why = closedReason.value
+            return if (why == ClosedReason.None) e else KanteException(14, e.message.orEmpty(), closedReason = why)
+        }
+        var before: KanteException? = null
+        while (true) {
+            val late =
+                try {
+                    // (the first time it has its own limits: a long way takes long)
+                    val last = before ?: return ask()
+                    return withTimeoutOrNull(left()) { ask() } ?: throw orWhy(last)
+                } catch (e: KanteException) {
+                    if (!e.notReady) throw e
+                    e
+                }
+            before = late
+            val now = orWhy(late)
+            if (!now.notReady || left() <= 0) throw now
+            onWait()
+            if (isReady) delay(READY_AGAIN_MS.coerceAtMost(left()))
+            else {
+                again()
+                withTimeoutOrNull(left()) {
+                    combine(state, closedReason) { at, why -> at != State.Closed || why != ClosedReason.None }
+                        .first { it }
+                }
+                if (!isReady) throw orWhy(late)
+            }
         }
     }
 
@@ -325,10 +397,15 @@ internal class LocalEngine(private val parts: Parts) {
                 is EngineTask.Tidy -> {
                     // (looked up now: a newer release may be on its way)
                     val there = parts.folder.listFiles()?.toList().orEmpty()
-                    own.launch(Dispatchers.IO) { tidy(task.release, there) }
+                    own.launch(Dispatchers.IO) {
+                        EngineRoom.wasOpen(File(parts.folder, task.release))
+                        tidy(task.release, there)
+                    }
                 }
                 is EngineTask.Log -> {
-                    parseClosedReason(task.what)?.let { reason.value = it }
+                    val why = parseClosedReason(task.what)
+                    if (why != null) reason.value = why
+                    else if (isUnloaded(task.what) && parts.savesData()) reason.value = ClosedReason.DataSaver
                     parts.log(task.what)
                 }
                 EngineTask.Ended -> {
@@ -460,10 +537,22 @@ internal class LocalEngine(private val parts: Parts) {
 
         /** What the session is told of a file that came but could not be kept. */
         const val NOT_KEPT = 507
+
+        /** Twice within this time, and the session closes for want of memory (SHORT in session.rs). */
+        const val SHORT_MS = 60_000L
+
+        /** How long somebody waits in all until the timetable is there, and how often it is asked again meanwhile. */
+        const val READY_MS = 60_000L
+        const val READY_AGAIN_MS = 2_500L
         const val FILES_MOST = 4000
         const val FILES_SPARE = 500
 
         private val FORMAT_LOG = Regex("""^Not open: the server has files of format (\d+)""")
+
+        /** It is closed for want of something from the server. */
+        fun isUnloaded(log: String) =
+            log.startsWith("Not open: the server does not answer") ||
+                log.startsWith("Not open: the timetable did not come")
 
         fun parseClosedReason(log: String): ClosedReason? =
             when {

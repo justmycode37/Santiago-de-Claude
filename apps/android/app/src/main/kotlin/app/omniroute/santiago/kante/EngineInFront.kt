@@ -29,7 +29,9 @@ internal enum class TrimAction {
 internal fun trimAction(level: Int, inFront: Boolean): TrimAction =
     when {
         level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> TrimAction.Ignore
-        level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> TrimAction.CloseBackgroundHard
+        // (one of the levels for the background that comes late: the app is back in front)
+        level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ->
+            if (inFront) TrimAction.Ignore else TrimAction.CloseBackgroundHard
         level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ->
             if (inFront) TrimAction.Ignore else TrimAction.CloseBackground
         level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> TrimAction.CloseForeground
@@ -79,6 +81,30 @@ internal data class EngineEnds(
 }
 
 /**
+ * When the engine is opened again that was closed on the screen for want of memory: once there is room, but not within
+ * a minute, or it would open and close all the time.
+ */
+internal class RoomAgain(private val clockMs: () -> Long = EngineClock::elapsedMs) {
+    private var sinceMs: Long? = null
+
+    /** Asked now and then. [hasRoom] is only looked at when it matters. */
+    fun isDue(isClosedForMemory: Boolean, hasRoom: () -> Boolean): Boolean {
+        if (!isClosedForMemory) {
+            sinceMs = null
+            return false
+        }
+        val since = sinceMs ?: clockMs().also { sinceMs = it }
+        if (clockMs() - since < PAUSE_MS || !hasRoom()) return false
+        sinceMs = null
+        return true
+    }
+
+    companion object {
+        const val PAUSE_MS = 60_000L
+    }
+}
+
+/**
  * The engine in the app is open while the app is in front. In the background it stays closed unless a followed trip
  * refreshes its kept timetable.
  */
@@ -114,11 +140,14 @@ internal class EngineInFront private constructor(private val app: Context, priva
             // Warm the native library on this IO worker so UI-thread Rules calls never stall on dlopen.
             EngineLibrary.isThere
             val ends = ends ?: startedEnds().also { ends = it }
-            engine.isInFront(!ends.isTooOften)
-            if (ends.isTooOften) return@turn
+            if (ends.isTooOften) return@turn engine.leaveAlone()
+            engine.isInFront(true)
+            val room = RoomAgain()
             while (isActive) {
                 delay(LOOK_MS)
                 if (isOpen && EngineRoom.isShort(app)) engine.memoryIsShort()
+                val isClosed = !engine.isReady && engine.closedReason.value == LocalEngine.ClosedReason.LowMemory
+                if (room.isDue(isClosed, engine::hasRoom)) engine.isInFront(true)
             }
         }
     }

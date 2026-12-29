@@ -13,7 +13,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Coord
 import kante.v1.Place
 import kante.v1.PlanOptions
@@ -45,10 +44,14 @@ internal class NowCache(private val directory: File) {
         val at: Int,
         val live: Boolean,
         val plan: ByteArray,
-    )
+    ) {
+        /** What it takes at most, here and in the file. */
+        val bytes
+            get() = plan.size + options.size + 3 * (key.length + toId.length + eveningDay.length) + FIELDS_BYTES
+    }
 
     private val lock = Any()
-    private val epoch = AtomicInteger(0)
+    private var isWriting = false
     private var loaded = false
     private var entries = LinkedHashMap<String, Entry>()
 
@@ -125,45 +128,34 @@ internal class NowCache(private val directory: File) {
                 live = answer.live,
                 plan = answer.plan.toByteArray(),
             )
-        val snapshot: List<Entry>
-        val token: Int
         synchronized(lock) {
             ensureLoadedLocked()
             entries.remove(key)
-            entries[key] = entry
+            // (one that is too large by itself does not push out all the others)
+            if (entry.bytes <= BUDGET) entries[key] = entry
             pruneLocked(now)
-            snapshot = entries.values.toList()
-            token = epoch.get()
+            persistLocked()
         }
-        persistAsync(snapshot, token)
     }
 
-    /** Drops entries older than 12 hours at startup or when reopening Now. */
+    /** Drops entries older than 12 hours when the app comes to the front. (Not at once: it reads the file first.) */
     fun dropExpired(now: Int) {
-        val snapshot: List<Entry>?
-        val token: Int
-        synchronized(lock) {
-            ensureLoadedLocked()
-            val before = entries.size
-            pruneLocked(now)
-            snapshot = if (entries.size != before) entries.values.toList() else null
-            token = epoch.get()
+        ioScope.launch {
+            synchronized(lock) {
+                ensureLoadedLocked()
+                val before = entries.size
+                pruneLocked(now)
+                if (entries.size != before) persistLocked()
+            }
         }
-        if (snapshot != null) persistAsync(snapshot, token)
     }
 
     /** Removes every cached answer from memory and disk immediately. */
     fun clear() {
-        val token = epoch.incrementAndGet()
         synchronized(lock) {
             loaded = true
             entries.clear()
-        }
-        ioScope.launch {
-            if (epoch.get() == token) {
-                file.delete()
-                File(directory, "$FILE_NAME.new").delete()
-            }
+            persistLocked()
         }
     }
 
@@ -172,23 +164,36 @@ internal class NowCache(private val directory: File) {
 
     private fun pruneLocked(now: Int) {
         entries.entries.removeAll { abs(now - it.value.at) >= MAX_AGE_S }
-        while (entries.size > MAX_ENTRIES) {
+        while (entries.size > MAX_ENTRIES || entries.values.sumOf { it.bytes } > BUDGET) {
             val first = entries.keys.firstOrNull() ?: break
             entries.remove(first)
         }
     }
 
-    private fun persistAsync(snapshot: List<Entry>, token: Int) {
+    /** One write for all that changes until it begins: it takes what there is then. */
+    private fun persistLocked() {
+        if (isWriting) return
+        isWriting = true
         ioScope.launch {
-            if (epoch.get() != token) return@launch
+            val snapshot =
+                synchronized(lock) {
+                    isWriting = false
+                    entries.values.toList()
+                }
             writeToDisk(directory, file, snapshot)
         }
     }
 
+    /** How many are kept, and what they take. */
+    internal fun sizeForTests() = synchronized(lock) { entries.size to entries.values.sumOf { it.bytes } }
+
     companion object {
         const val MAX_AGE_S = 12 * 3600
         private const val MAX_ENTRIES = 12
-        private const val MAX_BYTES = 2 * 1024 * 1024
+        internal const val MAX_BYTES = 2 * 1024 * 1024
+        /** More than the numbers and lengths of an entry take. */
+        private const val FIELDS_BYTES = 128
+        private const val BUDGET = MAX_BYTES - FIELDS_BYTES
         private const val VERSION = 1
         private const val FILE_NAME = "now-cache.bin"
         private const val SAME_END_M = 25.0
@@ -220,12 +225,13 @@ internal class NowCache(private val directory: File) {
         }
 
         private fun writeToDisk(directory: File, target: File, snapshot: List<Entry>) {
+            val pending = File(directory, "$FILE_NAME.new")
             if (snapshot.isEmpty()) {
                 target.delete()
+                pending.delete()
                 return
             }
             directory.mkdirs()
-            val pending = File(directory, "$FILE_NAME.new")
             try {
                 DataOutputStream(pending.outputStream().buffered()).use { out ->
                     out.writeInt(VERSION)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.readable
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -739,8 +740,11 @@ internal class BoardSessionController(
                         staleSinceMs = uiState.staleSinceMs ?: uiState.lastLoadedMs ?: clockMs(),
                     )
                 } else {
+                    val why = (err as? KanteException)?.closedReason?.readable()
                     val message =
                         when {
+                            // (why the app has no timetable of its own: a connection alone would not change that)
+                            why != null -> why
                             offlineNow -> "No connection"
                             (err as? KanteException)?.notReady == true -> TIMETABLE_LATER
                             classifyRpcFailure(err) == RpcFailureKind.NOT_FOUND -> "Stop not found"

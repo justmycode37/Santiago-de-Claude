@@ -1,6 +1,9 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.NOT_READY
+import app.omniroute.santiago.kante.PATHS_NOT_READY
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
@@ -54,6 +57,28 @@ class JoinPlanningTest {
                 now = { T.toDouble() },
             )
         return planner.routes(journey, start, to, options, false)
+    }
+
+    @Test
+    fun whatIsStillLoadingKeepsItsOwnName() = runBlocking {
+        suspend fun said(vararg answers: Pair<String, LocalEngine.Answer>): Int {
+            val planner =
+                JoinPlanner(
+                    ask = { method, _, _ -> answers.toMap()[method] ?: LocalEngine.Answer.None },
+                    now = { T.toDouble() },
+                )
+            return try {
+                planner.routes(friend, start, to, options, false)
+                0
+            } catch (e: KanteException) {
+                e.code
+            }
+        }
+        assertEquals(PATHS_NOT_READY, said("CachedPlan" to LocalEngine.Answer.PathsLater))
+        assertEquals(
+            NOT_READY,
+            said("GetTrip" to LocalEngine.Answer.Later, "CachedPlan" to LocalEngine.Answer.PathsLater),
+        )
     }
 
     @Test

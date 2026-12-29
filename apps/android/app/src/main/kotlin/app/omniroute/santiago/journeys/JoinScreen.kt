@@ -26,11 +26,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.asPlace
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.isStillLoading
 import app.omniroute.santiago.kante.KanteException
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.map.findStops
 import app.omniroute.santiago.readable
@@ -47,9 +46,7 @@ import kante.v1.Journey
 import kante.v1.Place
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** An ephemeral selection above the original details. Keep it out of the query, history and network retries. */
 internal class JoinPreview(val friend: Journey, val option: JoinOption, val from: Place, val to: Place) {
@@ -146,65 +143,29 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
             } else
                 key(origin) {
                     val local = model.client.sides?.local
-                    val localState = local?.state?.collectAsStateWithLifecycle()?.value
+                    val opened = local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
                     var attempt by remember { mutableIntStateOf(0) }
                     var options by remember(attempt) { mutableStateOf<List<JoinOption>?>(null) }
                     var errorText by remember(attempt) { mutableStateOf<String?>(null) }
+                    var failedAt by remember(attempt) { mutableIntStateOf(0) }
                     var loadingTimetable by remember(attempt) { mutableStateOf(false) }
                     val list = rememberLazyListState()
                     var more by remember { mutableStateOf(false) }
-                    LaunchedEffect(localState, errorText) {
-                        if (errorText == TIMETABLE_LATER && localState == LocalEngine.State.Open) attempt++
-                    }
+                    // By itself only when the engine has just been opened: otherwise there is "Try again".
+                    LaunchedEffect(opened, errorText) { if (isStillLoading(errorText) && opened > failedAt) attempt++ }
                     LaunchedEffect(attempt) {
                         try {
                             if (local == null) throw IOException()
-                            var openWaits = 0
-                            var footpathRetries = 0
-                            while (true) {
-                                if (!local.isReady) {
-                                    val reason = local.closedReason.value
-                                    if (reason != LocalEngine.ClosedReason.None) {
-                                        throw KanteException(14, "", closedReason = reason)
-                                    }
-                                    loadingTimetable = true
-                                    if (openWaits++ >= 1) throw KanteException(NOT_READY, "")
-                                    local.again()
-                                    val changed =
-                                        withTimeoutOrNull(20_000L) {
-                                            combine(local.state, local.closedReason) { state, why -> state to why }
-                                                .first { (state, why) ->
-                                                    state == LocalEngine.State.Open ||
-                                                        why != LocalEngine.ClosedReason.None
-                                                }
-                                        } ?: throw KanteException(NOT_READY, "")
-                                    if (changed.second != LocalEngine.ClosedReason.None) {
-                                        throw KanteException(14, "", closedReason = changed.second)
-                                    }
+                            options =
+                                local.whenReady(onWait = { loadingTimetable = true }) {
+                                    if (!local.isReady) throw KanteException(NOT_READY, "")
+                                    JoinPlanner(local::ask)
+                                        .routes(friend, origin, to, prefs.options(), prefs.lessOutside)
                                 }
-                                try {
-                                    options =
-                                        JoinPlanner(local::ask)
-                                            .routes(friend, origin, to, prefs.options(), prefs.lessOutside)
-                                    break
-                                } catch (e: KanteException) {
-                                    if (!e.notReady) throw e
-                                    val reason = local.closedReason.value
-                                    if (reason != LocalEngine.ClosedReason.None) {
-                                        throw KanteException(14, "", closedReason = reason)
-                                    }
-                                    loadingTimetable = true
-                                    if (local.state.value == LocalEngine.State.Open) {
-                                        if (footpathRetries++ >= 6) throw e
-                                        delay(2_500L)
-                                    } else if (openWaits >= 1) {
-                                        throw e
-                                    }
-                                }
-                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            failedAt = local?.opened?.value ?: 0
                             val kante = e as? KanteException
                             errorText =
                                 when {

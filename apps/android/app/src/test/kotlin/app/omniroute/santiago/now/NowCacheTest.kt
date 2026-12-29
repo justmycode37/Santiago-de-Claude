@@ -118,4 +118,64 @@ class NowCacheTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun largeAnswersPushTheOldestOutInMemoryAndOnDisk() {
+        val dir = Files.createTempDirectory("now-cache-large").toFile()
+        try {
+            val now = 1_798_500_000
+            val query = NowQuery(here, home, options, lessOutside = false)
+            val plan = planLeavingAt(now + 600)
+            val large = plan.toBuilder().setJourneys(0, plan.getJourneys(0).toBuilder().setId("j".repeat(500_000)))
+            val answer = NowAnswer(query, large.build(), live = true, page = 0)
+            val cache = NowCache(dir)
+            repeat(8) { cache.write("target:$it", query, answer, now + it, keep = true) }
+            val (count, bytes) = cache.sizeForTests()
+            assertEquals(4, count)
+            assertTrue(bytes <= NowCache.MAX_BYTES)
+            fun NowCache.has(n: Int) =
+                read("target:$n", home, here, options, lessOutside = false, null, now + 60, true) != null
+            assertTrue(!cache.has(3) && cache.has(4) && cache.has(7))
+            // What was written together is there after a restart.
+            cache.flushForTests()
+            val again = NowCache(dir)
+            assertTrue(!again.has(3) && again.has(4) && again.has(7))
+            // One that is too large by itself is not kept, and the others stay.
+            val huge = large.setJourneys(0, plan.getJourneys(0).toBuilder().setId("j".repeat(NowCache.MAX_BYTES)))
+            cache.write("target:huge", query, NowAnswer(query, huge.build(), true, page = 0), now, keep = true)
+            assertEquals(4, cache.sizeForTests().first)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun whatIsOverGoesFromTheDiskAndClearingWins() {
+        val dir = Files.createTempDirectory("now-cache-old").toFile()
+        try {
+            val now = 1_798_500_000
+            val query = NowQuery(here, home, options, lessOutside = false)
+            val answer = NowAnswer(query, planLeavingAt(now + 600), live = true, page = 0)
+            NowCache(dir).apply {
+                write("target:home", query, answer, now, keep = true)
+                flushForTests()
+            }
+            assertEquals(1, dir.list().orEmpty().size)
+            NowCache(dir).apply {
+                dropExpired(now + NowCache.MAX_AGE_S)
+                // (it is read, and then written)
+                repeat(2) { flushForTests() }
+                assertEquals(0, sizeForTests().first)
+            }
+            assertTrue(dir.list().orEmpty().isEmpty())
+            NowCache(dir).apply {
+                write("target:home", query, answer, now, keep = true)
+                clear()
+                flushForTests()
+            }
+            assertTrue(dir.list().orEmpty().isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
