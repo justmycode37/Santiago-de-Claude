@@ -11,6 +11,10 @@ Share makes the link on the device. It needs no upload, account or stored trip. 
   The [preview handler](../engine/rust/crates/server/src/preview.rs) matches the rides against the current timetable.
   It returns Open Graph tags with station names, scheduled times in Swiss local time and lines. If a ride is missing,
   it leaves out the times. If a station is unknown, it still offers a link to Santiago.
+- The picture in the preview is `/j/<key>.png`, 1200 × 630, drawn by [`card.rs`](../engine/rust/crates/server/src/card.rs) as the
+  apps draw a trip: when each ride leaves and from where, its line in its [colour](line-colours.md), and when one arrives.
+  With more than four rides the changes are only counted. A trip on foot, or one whose rides are gone, has the app's icon.
+  `CARDS=<folder> cargo test -p kante-server card` writes examples.
 - A browser continues to the website with the short key after `#`. The native apps can read a path directly.
   All three resolve the names and plan the trip as described below. A fresh server can do this with the timetable
   and map alone. It needs no old share records. A browser still needs the preview host to be reachable.
