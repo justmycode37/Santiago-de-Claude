@@ -110,18 +110,22 @@ fun sharedInApprovedLink(link: String): SharedFields? {
     return sharedIn(fragment, parsed.rawQuery.orEmpty())
 }
 
-/**
- * WebActivity.localLink handles these before resolving a place. Keep the same precedence even for a caller that
- * supplies unprocessed shared text with both a journey and a Maps URL.
- */
-internal fun containsJourney(text: String): Boolean {
-    for (token in httpsToken.findAll(text)) {
-        val link = approvedHttps(token.value.stripTrailingPunctuation()) ?: continue
-        if (isServers(link.host, link.port) && shortJourney.matches(link.rawPath)) return true
-        if (link.publishedSite() && journeyHash.containsMatchIn(link.rawFragment.orEmpty())) return true
+/** The app accepts only its own published paths, even in text sent by another app. */
+internal fun appFragment(raw: String): String? {
+    val link = approvedHttps(raw) ?: return null
+    return when {
+        link.publishedSite() -> link.rawFragment.orEmpty()
+        isServers(link.host, link.port) && shortJourney.matches(link.rawPath) ->
+            "s=" + link.rawPath.removePrefix("/s/").trimEnd('/')
+        else -> null
     }
-    return false
 }
+
+internal fun embeddedJourney(text: String): String? =
+    httpsToken.findAll(text).mapNotNull { appFragment(it.value.stripTrailingPunctuation()) }
+        .firstOrNull { journeyHash.containsMatchIn(it) }
+
+internal fun containsJourney(text: String) = embeddedJourney(text) != null
 
 internal fun embeddedPlace(text: String): SharedFields? {
     for (token in httpsToken.findAll(text)) {

@@ -1,0 +1,61 @@
+package app.omniroute.santiago.incoming
+
+import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.ENGINE
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class PanelLinkTest {
+    @Test
+    fun publishedPanelsOpenWithOrWithoutTheHash() {
+        for ((hash, target) in listOf(
+            "settings" to PanelLink.Settings,
+            "settings/language" to PanelLink.Language,
+            "settings/addons" to PanelLink.AddOns,
+            "hikes" to PanelLink.Hikes,
+            "hike/s%3A71852" to PanelLink.Hike("s:71852"),
+            "hike/g:a_b" to PanelLink.Hike("g:a_b"),
+            "event/event-2" to PanelLink.Event("event-2"),
+            "skiday/adelboden-lenk" to PanelLink.SkiDay("adelboden-lenk", null),
+            "skiday/adelboden%2Dlenk/2027-01-16" to PanelLink.SkiDay("adelboden-lenk", LocalDate.of(2027, 1, 16)),
+        )) {
+            assertEquals(hash, target, panelLink(hash))
+            assertEquals(hash, target, panelLink("#$hash"))
+        }
+    }
+
+    @Test
+    fun malformedIdsAndDatesCannotSelectAnAsset() {
+        for (hash in
+            listOf(
+                "skiday/../2027-01-16",
+                "skiday/a%2Fb",
+                "skiday/area/",
+                "skiday/area/2027-02-29",
+                "skiday/area/2027-03-12/extra",
+                "event/",
+                "event/%",
+                "event/..%2Fski",
+                "hike/s%3A1%00",
+                "hike/g:../../gps",
+                "hike/host:7",
+                "settings/addons?enable=ar",
+                "r=value",
+                "EVENT/id",
+                "event/" + "x".repeat(500),
+            )) {
+            assertNull(hash, panelLink(hash))
+        }
+    }
+
+    @Test
+    fun acceptOnlyThePublishedSiteAndPreferJourneysInSharedText() {
+        assertEquals("settings/language", appFragment(SITE + "#settings/language"))
+        assertNull(appFragment(SITE + "other#settings"))
+        assertNull(appFragment(SITE.replace("https://", "https://evil@") + "#settings"))
+        assertNull(appFragment(SITE.replace("https://", "http://") + "#settings"))
+        assertEquals("s=Ab3dE6fG9h", embeddedJourney("https://maps.google.com/ then $ENGINE/s/Ab3dE6fG9h."))
+    }
+}
