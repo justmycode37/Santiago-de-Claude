@@ -15,7 +15,7 @@ extension Trait where Self == ConditionTrait {
     }
 }
 
-extension MapCamera {
+nonisolated extension MapCamera {
     static func phone(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double) -> Self {
         MapCamera(middle: middle, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
     }
