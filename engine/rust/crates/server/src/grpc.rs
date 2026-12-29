@@ -1474,7 +1474,17 @@ mod tests {
         assert!(body.contains("10:05 – 10:40 · 1 → 1"), "{body}");
         let link = format!("Santiago-de-Claude/#{}", &path[3..]);
         assert!(body.contains(&link));
+        assert!(body.contains(&format!("{path}.png")) && body.contains("summary_large_image"), "{body}");
+        let picture = preview([2, 2], format!("{path}.png")).await;
+        assert_eq!(
+            (picture.status(), picture.headers()["content-type"].as_bytes()),
+            (StatusCode::OK, &b"image/png"[..])
+        );
+        let png = to_bytes(picture.into_body(), 300_000).await.unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(preview([2, 0], format!("{path}.png")).await.status(), StatusCode::NOT_FOUND);
         let missing = html(preview([2, 0], path).await).await;
+        assert!(missing.contains("icon-512.png"), "{missing}");
         assert!(missing.contains(&link) && missing.contains("Check the current timetable"));
         assert_eq!(preview([2, 2], "/j/j1.bad".into()).await.status(), StatusCode::NOT_FOUND);
     }
