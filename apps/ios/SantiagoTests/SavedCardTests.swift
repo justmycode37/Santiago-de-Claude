@@ -541,6 +541,18 @@ final class SavedCardTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.waiting.count, 0)
         XCTAssertEqual(store.cards(now: now)[0].says.rides.map(\.label), ["IC 8", "107"])
+        // the engine opens: no answer just before is no reason to wait, and it is asked once
+        engine.failure = KanteError(reason: .notYet)
+        await store.refresh(all: true)
+        engine.failure = nil
+        let asked = engine.asked.count
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked)
+        store.engineOpened()
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked + 4)
+        await store.refresh()
+        XCTAssertEqual(engine.asked.count, asked + 4)
         // pinned, it stands on top, also the next time
         store.pin("3", true)
         XCTAssertEqual(store.placed(now: now).above.map(\.saved.id), ["3"])

@@ -102,8 +102,9 @@ final class LastWayStore {
 
     /// The engine on this device has opened: what had no answer without it is asked for now.
     func engineOpened() {
-        if asks.here.last == nil, asks.here.none == nil { asks.here.forget() }
-        if asks.there.last == nil, asks.there.none == nil { asks.there.forget() }
+        // (what is being asked just now waits for it by itself)
+        asks.here.engineOpened()
+        asks.there.engineOpened()
         look()
     }
 
