@@ -4,6 +4,7 @@ import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type Journ
 import { KANTE_LIVE } from '../live.ts';
 import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import {
   journey,
@@ -126,7 +127,6 @@ import {
   renderJourney,
   retryJourney,
   startJourney,
-  tripKey,
   updatePillTimes,
 } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
@@ -653,7 +653,6 @@ function ladderBlock(
   );
   return li;
 }
-const { rank, recentFixes, headingOf, snapshot } = RIDE_DETECT;
 export interface OnboardPick {
   trip: Trip;
   at: number;
@@ -724,43 +723,32 @@ export async function findOnboard() {
   const seq = ++r.seq;
   if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
   setOnboard(r, { kind: 'busy', what: 'find' });
-  const win = recentFixes(recentFixList(), Date.now());
-  const res = await nearTrips(
-    userLngLat,
-    headingOf(win),
-    Math.min(4000, Math.max(1500, (speedOf(win) ?? 0) * 180)),
-    12,
-    { wayM: 800, dest: r.dest.lngLat },
-  );
+  const rules = rulesNow() ?? (await loadRules().catch(() => null));
+  if (!wanted(r, seq)) return;
+  if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
+  const recent = rules && RIDE_DETECT.detect(rules, recentFixList(), Date.now());
+  if (!rules || !recent) return setOnboard(r, { kind: 'fail', why: 'down' });
+  const half = Math.min(4000, Math.max(1500, (speedOf(recent.win) ?? 0) * 180));
+  const res = await nearTrips(userLngLat, recent.heading, half, 12, { wayM: 800, dest: r.dest.lngLat });
   if (!wanted(r, seq)) return;
   if (!res || (!res.trips.length && res.missing)) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const byKey = new Map(res.trips.map((t) => [tripKey(t.trip), t]));
-  const ranking = rank(
+  const trips = res.trips.flatMap((t) => {
+    const cand = candidateOf(t.trip);
+    return cand ? [{ ...t, cand }] : [];
+  });
+  const ranking = RIDE_DETECT.rank(
+    rules,
     liveFixes(),
-    res.trips.map((t) => candidateOf(t.trip)).filter((c) => !!c),
+    trips.map((t) => t.cand),
     nowMs(),
     r.dest.lngLat,
   );
-  const picks = ranking.ranked.flatMap((x): OnboardPick[] => {
-    const t = byKey.get(x.cand.key),
-      next =
-        t && x.match.nextSeq != null
-          ? ((t.trip.calls || []).find((c) => c.seq === x.match.nextSeq)?.quay?.stationName ?? null)
-          : null;
-    return t
-      ? [
-          {
-            trip: t.trip,
-            at: t.at,
-            match: x.match,
-            next,
-            distM: x.distM,
-            track: x.track,
-            turn: x.turn,
-            toward: x.toward,
-          },
-        ]
-      : [];
+  if (!ranking) return setOnboard(r, { kind: 'fail', why: 'down' });
+  const picks = ranking.ranked.map(({ index, match, distM, track, turn, toward }): OnboardPick => {
+    const { trip, at } = trips[index];
+    const next =
+      match.nextSeq == null ? null : (trip.calls.find((c) => c.seq === match.nextSeq)?.quay?.stationName ?? null);
+    return { trip, at, match, next, distM, track, turn, toward };
   });
   setOnboard(r, { kind: 'pick', picks, walkFirst: walkFirst(ranking.pace, picks) });
 }
@@ -781,7 +769,8 @@ export async function pickOnboard(p: OnboardPick) {
     if (fresh) {
       [trip, at] = [fresh, Date.now()];
       const c = candidateOf(trip),
-        s = c && snapshot(liveFixes(), c, nowMs());
+        rules = rulesNow(),
+        s = c && rules && RIDE_DETECT.snapshot(rules, liveFixes(), c, nowMs());
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }

@@ -109,8 +109,7 @@ const { journeyEl } = installSheetMocks(body, el, {
   'ride-detect.ts': {
     RIDE_DETECT: {
       rank: () => ({ ranked: [], pace: 'still' }),
-      recentFixes: () => [],
-      headingOf: () => null,
+      detect: () => ({ win: [], heading: null }),
       snapshot: () => null,
     },
   },

@@ -1,6 +1,7 @@
 // Live transit tests: ride detection, live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
-import { RIDE_DETECT, RIDE, passes, type RideCandidate, type RideFix, type RideSeen } from '../src/app/ride-detect.ts';
+import { RIDE_DETECT, type RideCandidate } from '../src/app/ride-detect.ts';
+import { loadRules, type Rules } from '../src/rules.ts';
 import {
   KANTE_LIVE,
   VehicleLayout,
@@ -53,6 +54,7 @@ import {
   tick,
   way,
   withGlobals,
+  withRules,
 } from './test-util.mts';
 
 const distM = (a: LngLat, b: LngLat) => distKm(a, b) * 1000,
@@ -65,363 +67,38 @@ const GLATTAL = 'Verkehrsbetriebe Glattal',
   SBB = 'Schweizerische Bundesbahnen SBB';
 
 group('Ride detection');
-test('vehicleTimeAt, stillness, off-plan rides, planned/ambiguous rides, confirm, loops, and rank', () => {
-  const {
-    decide,
-    confirm,
-    motion: rideMotion,
-    recentFixes,
-    vehicleTimeAt,
-    match,
-    rank,
-    snapshot,
-    paceOf,
-    vehicleKmAt,
-  } = RIDE_DETECT;
-  const LAT = 46.95,
-    LON = 7.4,
-    DX = 1 / (111.32 * Math.cos((LAT * Math.PI) / 180)),
-    DY = 1 / 110.54;
-  const east = (km: number, nKm = 0): LngLat => [LON + km * DX, LAT + nKm * DY];
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
-  const jitter = (p: LngLat, m: number): LngLat => [
-    p[0] + ((rnd() * 2 * m) / 1000) * DX,
-    p[1] + ((rnd() * 2 * m) / 1000) * DY,
-  ];
-  const T0 = 1_800_000_000,
-    STOP_KM = 0.5,
-    SPEED = 8,
-    DWELL = 20,
-    N_STOPS = 9,
-    hopS = (STOP_KM * 1000) / SPEED,
-    PL = { planned: true };
-  const trip = (
-    key: string,
-    line: string,
-    dep0: number,
-    o: { planned?: boolean; way?: (km: number) => LngLat; live?: boolean } = {},
-  ): RideCandidate => {
-    const w = o.way || ((km: number) => east(km));
-    const path = Array.from({ length: ((N_STOPS - 1) * STOP_KM * 1000) / 50 + 1 }, (_, i) => w((i * 50) / 1000));
-    const stops = Array.from({ length: N_STOPS }, (_, k) =>
-      ((arr) => ({ seq: k + 1, km: k * STOP_KM, arr: k ? arr : null, dep: k < N_STOPS - 1 ? arr + DWELL : null }))(
-        dep0 + k * (hopS + DWELL) - DWELL,
-      ),
-    );
-    return { key, line, path, stops, planned: o.planned, live: o.live !== false };
+await testAsync('one local batch keeps fix and trip indices and uses the original clock for confirmation', async () => {
+  withRules();
+  const rules = await loadRules();
+  const calls: string[] = [];
+  const ask: Rules = (crate, request) => {
+    calls.push(crate);
+    return rules(crate, request);
   };
-  const kmAt = (c: RideCandidate, t: number): number => {
-    for (let k = 0; k < c.stops.length; k++) {
-      const dep = c.stops[k].dep,
-        nx = c.stops[k + 1];
-      if (dep == null || t <= dep) return c.stops[k].km;
-      if (nx && t < nx.arr!) return c.stops[k].km + ((nx.km - c.stops[k].km) * (t - dep)) / (nx.arr! - dep);
-    }
-    return c.stops.at(-1)!.km;
-  };
-  const track = (t0: number, t1: number, pos: (t: number) => LngLat, noise = 6, acc = 12, every = 2): RideFix[] =>
-    Array.from({ length: Math.floor((t1 - t0) / every) + 1 }, (_, i) => ({
-      ll: jitter(pos(t0 + i * every), noise),
-      t: (t0 + i * every) * 1000,
-      acc,
-    }));
-  const onTrip =
-    (c: RideCandidate, w = (km: number) => east(km)) =>
-    (t: number) =>
-      w(kmAt(c, t));
-  const shift = (c: RideCandidate, dt: number, live = c.live) => ({
-    ...c,
-    live,
-    stops: c.stops.map((s) => ({ ...s, arr: s.arr && s.arr + dt, dep: s.dep && s.dep + dt })),
-  });
-  const dec = (fs: RideFix[], cs: RideCandidate[], t: number) => decide(fs, cs, t * 1000),
-    dk = (fs: RideFix[], cs: RideCandidate[], t: number) => dec(fs, cs, t).kind;
-  const rnk = (fs: RideFix[], cs: RideCandidate[], t: number, dest?: LngLat) => rank(fs, cs, t * 1000, dest);
-  const rk0 = (fs: RideFix[], cs: RideCandidate[], t: number, dest?: LngLat) =>
-    rnk(fs, cs, t, dest).ranked[0]?.cand.key;
-  const baseTrip = trip('a', 'B 12', T0),
-    at0 = vehicleTimeAt(baseTrip.stops, 0),
-    mid = vehicleTimeAt(baseTrip.stops, 0.25),
-    at1 = vehicleTimeAt(baseTrip.stops, 0.5);
-  const bus0 = trip('b', 'B 12', T0),
-    plan0 = trip('p', 'B 12', T0 + 480, PL),
-    waiting = track(T0 - 30, T0 + 90, () => east(0, 0.01), 15, 20, 1);
-  const tunnel = [...track(T0, T0 + 20, onTrip(bus0)), ...track(T0 + 140, T0 + 160, onTrip(bus0))];
-  const other = trip('other|2026-11-27', 'B 10', T0),
-    planned = trip('plan|2026-11-27', 'B 12', T0 + 480, PL),
-    now = T0 + 100;
-  const earlier = trip('early|2026-11-27', 'B 12', T0),
-    d1 = dec(track(T0 - 20, now, onTrip(other)), [other, planned], now);
-  const de = dec(track(T0 - 20, now, onTrip(earlier)), [earlier, planned], now),
-    p0 = trip('plan', 'B 12', T0, PL);
-  const fxPlan = track(T0 - 20, now, onTrip(p0)),
-    da = dec(fxPlan, [trip('d', 'B 10', T0 - 15), p0], now);
-  const plan80 = trip('p80', 'B 12', T0 + 60, PL),
-    run = trip('run', 'B 12', T0),
-    ride80 = track(T0 - 20, now, onTrip(run));
-  const loose = dec(ride80, [plan80], now),
-    d80 = dec(ride80, [plan80, run], now),
-    r1 = trip('r1', 'B 10', T0),
-    r2 = trip('r2', 'B 10', T0 + 20);
-  const turn = (km: number): LngLat => (km <= 1.5 ? east(km) : east(1.5, km - 1.5)),
-    ten = trip('ten', 'B 10', T0);
-  const tw1 = trip('tw1', 'B 21', T0 + 25, { way: turn }),
-    pDiv = trip('plan', 'B 12', T0 + 600, PL),
-    posTurn = onTrip(tw1, turn);
-  const dAfter = dec(track(T0 + 5, T0 + 325, posTurn), [ten, tw1, pDiv], T0 + 325);
-  assert(
-    at0?.[0] === T0 &&
-      at0[1] === T0 &&
-      Math.abs(mid![0] - (T0 + hopS / 2)) < 1e-6 &&
-      at1?.[0] === T0 + hopS &&
-      at1[1] === T0 + hopS + DWELL &&
-      vehicleTimeAt(baseTrip.stops, 5) === null &&
-      dk(waiting, [bus0, plan0], T0 + 90) === 'still' &&
-      dk(
-        waiting.map((f, i) => (i === 60 ? { ...f, ll: east(0.4) } : f)),
-        [bus0, plan0],
-        T0 + 90,
-      ) === 'still' &&
-      dk(
-        track(T0, T0 + 120, (t) => east((t - T0) * 0.0014), 5),
-        [bus0, plan0],
-        T0 + 120,
-      ) === 'still' &&
-      dk(
-        track(T0, T0 + 90, (t) => east((t - T0) * 0.004), 5),
-        [bus0, plan0],
-        T0 + 90,
-      ) === 'still' &&
-      recentFixes(tunnel, (T0 + 160) * 1000)[0].t === (T0 + 140) * 1000 &&
-      dk(tunnel, [bus0, plan0], T0 + 160) === 'still' &&
-      rideMotion(recentFixes(track(T0 + 10, T0 + 100, onTrip(bus0)), (T0 + 160) * 1000), (T0 + 160) * 1000) === null &&
-      d1.kind === 'ride' &&
-      d1.cand.key === 'other|2026-11-27' &&
-      d1.match.boardSeq === 1 &&
-      d1.match.lastSeq === 2 &&
-      d1.match.nextSeq === 3 &&
-      d1.match.score < 15 &&
-      dk(
-        track(T0 + 40, now + 60, (t) => east(kmAt(other, t - 10))),
-        [shift(other, 80), planned],
-        now + 60,
-      ) === 'ride' &&
-      de.kind === 'ride' &&
-      de.cand.key === 'early|2026-11-27' &&
-      dk(track(T0 - 20, now, onTrip(other)), [trip('x', 'B 10', T0 + 300), planned], now) === 'none' &&
-      dk(
-        track(T0, T0 + 100, (t) => east(3 - (t - T0) * 0.008)),
-        [trip('y', 'B 10', T0)],
-        T0 + 100,
-      ) === 'none' &&
-      dk(
-        track(T0 - 20, now, (t) => east(kmAt(other, t), 0.3)),
-        [other, planned],
-        now,
-      ) === 'none' &&
-      dk(fxPlan, [p0], now) === 'planned' &&
-      dk(fxPlan, [p0, trip('c', 'B 10', T0 + 20)], now) === 'planned' &&
-      (da.kind === 'planned' || da.kind === 'unsure') &&
-      loose.kind === 'planned' &&
-      loose.score >= RIDE.rivalS &&
-      d80.kind === 'ride' &&
-      d80.cand.key === 'run' &&
-      dk(
-        track(T0 - 20, now, (t) => east(kmAt(r1, t + 10))),
-        [r1, r2, trip('p2', 'B 12', T0 + 600, PL)],
-        now,
-      ) === 'unsure' &&
-      dk(track(T0 + 5, T0 + 165, posTurn), [ten, tw1, pDiv], T0 + 165) === 'unsure' &&
-      dAfter.kind === 'ride' &&
-      dAfter.cand.key === 'tw1',
-  );
-
-  const oC = trip('o', 'B 10', T0),
-    pC = trip('p', 'B 12', T0 + 480, PL),
-    fxC = track(T0 - 20, T0 + 160, onTrip(oC));
-  const atC = (t: number) =>
-    dec(
-      fxC.filter((f) => f.t <= t * 1000),
-      [oC, pC],
-      t,
-    );
-  let seen: RideSeen | null = null,
-    sure = false;
-  for (const [dt, want] of [
-    [100, false],
-    [100, false],
-    [108, false],
-    [120, true],
-  ] as const) {
-    ({ seen, sure } = confirm(seen, atC(T0 + dt), (T0 + dt) * 1000));
-    eq(sure, want, `confirm +${dt}`);
-  }
-  const reset = confirm(seen, { kind: 'unsure' }, (T0 + 130) * 1000),
-    wBus = trip('w', 'B 10', T0 + 60),
-    pW = trip('p', 'B 12', T0 + 600, PL);
-  const whole = trip('same|2026-11-27', 'B 12', T0),
-    slice = { ...whole, planned: true, stops: whole.stops.slice(0, 3), path: whole.path.filter((_, i) => i <= 20) };
-  const walkPos = (t: number) => (t < T0 + 60 ? east(0, 0.084 - (t - T0) * 0.0014) : east(kmAt(wBus, t)));
-  const past = T0 + 3 * (hopS + DWELL) + 40,
-    dWalk = dec(track(T0 + 41, T0 + 160, walkPos), [wBus, pW], T0 + 160);
-  const dPast = dec(track(past - 100, past, onTrip(whole)), [slice, whole], past),
-    loop = (km: number): LngLat => (km <= 1 ? east(km) : east(2 - km, 0.02));
-  const cLoop = trip('loop', 'B 31', T0, { way: loop }),
-    tLoop = T0 + 4 * (hopS + DWELL) - DWELL + 5;
-  const mLoop = match(
-    recentFixes(track(tLoop, tLoop + 90, onTrip(cLoop, loop), 4, 10), (tLoop + 90) * 1000),
-    cLoop,
-    (tLoop + 90) * 1000,
-  );
-  const sameSt = (km: number): LngLat => (km <= 2 ? east(km) : east(4 - km)),
-    sc = trip('same', 'B 32', T0, { way: sameSt }),
-    tSame = T0 + 5 * (hopS + DWELL);
-  const mSame = match(
-    recentFixes(track(tSame, tSame + 100, onTrip(sc, sameSt), 4, 10), (tSame + 100) * 1000),
-    sc,
-    (tSame + 100) * 1000,
-  );
-  const waitBus = trip('wait', 'B 10', T0 + 70),
-    waitPos = (t: number) => (t < T0 + 70 ? east(0, 0.005) : east(kmAt(waitBus, t)));
-  const dWait = dec(track(T0, T0 + 145, waitPos, 12, 15), [waitBus, pW], T0 + 145);
-  const longDwell = vehicleTimeAt(
-    [
-      { seq: 1, km: 0, arr: null, dep: T0 },
-      { seq: 2, km: 2, arr: T0 + 120, dep: T0 + 420 },
-      { seq: 3, km: 4, arr: T0 + 540, dep: null },
+  const t = 1_800_000_000,
+    north = (km: number): LngLat => [7.4, 46.95 + km / 111.195],
+    fixes = [0, 10, 20, 30, 40, 50, 60].map((s) => ({ t: (t + s) * 1000, ll: north(s / 100), acc: 5 })),
+    now = fixes.at(-1)!.t,
+    fixAt = now + 300_000;
+  const trip = (key: string, dep: number): RideCandidate => ({
+    key,
+    path: [north(0), north(1)],
+    stops: [
+      { seq: 4, km: 0, arr: null, dep },
+      { seq: 7, km: 1, arr: dep + 100, dep: null },
     ],
-    1.985,
-  );
-  const spur = track(T0, T0 + 90, (t) => east((t - T0) * 0.004 + Math.max(0, Math.min(10, t - T0 - 40)) * 0.003), 5);
-  const rTen = rnk(track(T0 - 20, now, onTrip(ten)), [trip('later', 'B 21', T0 + 180), ten], now);
-  const rBunch = rnk(
-      track(T0 - 20, now, (t) => east(kmAt(r1, t + 10))),
-      [r1, r2],
-      now,
-    ),
-    tram = trip('tram', 'T 9', T0);
-  const at3 = T0 + 2 * (hopS + DWELL) - 10,
-    fix = (ll: LngLat, t = at3, acc = 15, ex: Partial<RideFix> = {}): RideFix => ({ ll, t: t * 1000, acc, ...ex });
-  const one: RideFix[] = [fix(jitter(east(1.0), 5))],
-    rs = rnk(one, [tram, trip('far', 'T 9', T0 + 900)], at3);
-  const back = trip('back', 'T 9', at3 - 6 * (hopS + DWELL) + 10, { way: (km) => east(4 - km) });
-  const rh = rnk([fix(east(0.94), at3 - 10, 10), fix(east(1.0), at3, 10)], [back, tram], at3),
-    west2: RideFix[] = [fix(east(1.06), at3 - 10, 10), fix(east(1.0), at3, 10)];
-  const toEast = rnk(one, [back, tram], at3, east(5)),
-    offWay: RideFix[] = [fix(east(1.0, 0.35), at3, 150)],
-    northCand = trip('north', 'B 30', T0, { way: (km) => east(km, 0.35) });
-  const hereKm = kmAt(ten, now),
-    starters = [20, 21, 22].map((dt, k) =>
-      trip(`start${k}`, `B ${30 + k}`, now + dt, { way: (km) => east(hereKm + km) }),
-    );
-  const rm = rnk(track(T0 + 10, now, onTrip(ten)), [...starters, shift(ten, 80, false)], now),
-    rNear = rnk([fix(east(1.0, 0.35))], [tram, northCand], at3);
-  const tenTr = track(T0 - 20, now, onTrip(ten)),
-    pace60 = (p: (t: number) => LngLat) => paceOf(track(T0, T0 + 60, p, 3, 8, 5), (T0 + 60) * 1000);
-  assert(
-    !reset.sure &&
-      reset.seen === null &&
-      !confirm({ key: 'o', at: (T0 - 200) * 1000, n: 1 }, atC(T0 + 100), (T0 + 100) * 1000).sure &&
-      dWalk.kind === 'ride' &&
-      dWalk.cand.key === 'w' &&
-      dk(track(T0 - 20, T0 + 100, onTrip(whole)), [slice, whole], T0 + 100) === 'planned' &&
-      dPast.kind === 'ride' &&
-      dPast.cand.key === 'same|2026-11-27' &&
-      dk(spur, [trip('s', 'B 10', T0)], T0 + 90) === 'still' &&
-      mLoop &&
-      mLoop.km > 2 &&
-      mSame &&
-      mSame.km > 2.5 &&
-      mSame.score < 15 &&
-      dWait.kind === 'ride' &&
-      dWait.cand.key === 'wait' &&
-      dWait.match.boardSeq === 1 &&
-      longDwell?.[0] === T0 + 120 &&
-      longDwell[1] === T0 + 420 &&
-      rTen.moving &&
-      rTen.sure &&
-      rTen.ranked[0].cand.key === 'ten' &&
-      rTen.ranked[0].track &&
-      rTen.ranked[0].match.lastSeq === 2 &&
-      rTen.ranked[0].match.nextSeq === 3 &&
-      !rBunch.sure &&
-      rBunch.ranked.length === 2 &&
-      !rs.moving &&
-      !rs.sure &&
-      rs.ranked.length === 1 &&
-      rs.ranked[0].cand.key === 'tram' &&
-      !rs.ranked[0].track &&
-      rs.ranked[0].match.lastSeq === 3 &&
-      rs.ranked[0].match.nextSeq === 4 &&
-      rs.ranked[0].distM! < 30 &&
-      rnk(one, [tram, back], at3).ranked.length === 2 &&
-      !rnk(one, [tram, back], at3).sure &&
-      rh.ranked[0]?.cand.key === 'tram' &&
-      rh.ranked[0].turn! < 10 &&
-      rh.ranked[1]?.cand.key === 'back' &&
-      rh.ranked[1].turn! > 170 &&
-      rk0(west2, [tram, back], at3, east(5)) === 'back' &&
-      toEast.ranked[0]?.cand.key === 'tram' &&
-      toEast.ranked[0].toward === true &&
-      toEast.ranked[1]?.toward === false &&
-      rk0(one, [tram, back], at3, east(-3)) === 'back' &&
-      rk0([fix(jitter(east(1.0), 5), at3, 15, { course: 270, speed: 8 })], [tram, back], at3, east(5)) === 'back' &&
-      rnk(one, [back, tram], at3, east(1.2)).ranked[0]?.toward === true &&
-      snapshot(offWay, tram, at3 * 1000) === null &&
-      rk0(offWay, [tram], at3) === 'tram' &&
-      rNear.ranked.map((x) => x.cand.key).join(',') === 'north,tram' &&
-      snapshot([fix(east(1.0, 0.3))], tram, at3 * 1000) === null &&
-      snapshot(one, tram, (at3 + 60) * 1000) === null &&
-      rk0([fix(east(1.3), at3 - 10, 500), ...one], [tram], at3) === 'tram' &&
-      rm.ranked[0]?.cand.key === 'ten' &&
-      rm.ranked[0].track &&
-      !rm.sure &&
-      pace60((t) => east(0.2 + 0.0013 * (t - T0))) === 'walk' &&
-      pace60(() => east(0.2)) === 'still' &&
-      rnk(tenTr, [ten], now).pace === 'vehicle' &&
-      vehicleKmAt(ten.stops, T0 - 60) === 0 &&
-      Math.abs(vehicleKmAt(ten.stops, T0 + hopS / 2)! - 0.25) < 1e-9 &&
-      vehicleKmAt(ten.stops, T0 + hopS + 5) === 0.5 &&
-      vehicleKmAt(ten.stops, T0 + 8 * (hopS + DWELL) + 600) === null &&
-      rnk(tenTr, [trip('x', 'B 10', T0 + 600)], now).ranked.length === 0,
-  );
-  // Planned rides matched on their own, the others later: decided as all at once
-  for (const [fs, plan, others, t] of [
-    [ride80, [plan80], [run], now],
-    [fxPlan, [p0], [trip('c', 'B 10', T0 + 20)], now],
-    [track(T0 - 20, now, onTrip(whole)), [slice], [whole], now],
-    [fxC, [pC], [oC], T0 + 160],
-  ] as const) {
-    const ms = t * 1000,
-      win = recentFixes(fs, ms),
-      { fitsOf, choose } = RIDE_DETECT;
-    eq(
-      [choose(fitsOf(win, [...plan], ms)), choose([...fitsOf(win, [...plan], ms), ...fitsOf(win, [...others], ms)])],
-      [decide(fs, [...plan], ms), decide(fs, [...plan, ...others], ms)],
-    );
-  }
-  // Beside the end of a way, as far as it may be, is still on it
-  const kms = ten.path.map((_, i) => i * 0.05);
-  for (const p of [east(-0.0395), east(2, 0.0395), east(4.0395)])
-    eq([passes(ten.path, kms, p, 40).length, passes(ten.path, kms, p, 35).length], [1, 0]);
-  eq(
-    ['planned', 'none'],
-    [0.0395, 0.045].map((n) =>
-      dk(
-        track(T0 - 20, now, (t) => east(kmAt(p0, t), n), 0, 10),
-        [p0],
-        now,
-      ),
-    ),
-  );
-  // Out and back past the middle of pieces 31 and 96: two passes, though nothing between (blocks 1 and 2) is measured
-  const out = Array.from({ length: 129 }, (_, i) => east(6.4 - Math.abs(64 - i) * 0.1)),
-    outKm = out.map((_, i) => i * 0.1);
-  eq(
-    passes(out, outKm, east(3.15), 40).map((x) => Math.round(x.km * 100) / 100),
-    [3.15, 9.65],
-  );
+  });
+  const cands = [{ ...trip('later', t + 600), planned: true }, trip('now', t)];
+  const found = RIDE_DETECT.detect(ask, fixes.toReversed(), now, cands, {
+    fixAt,
+    seen: { key: 'now', at: fixAt - 20_000, n: 1 },
+  });
+  eq(calls, ['ride']);
+  eq(found?.win, fixes);
+  assert(found?.sure && found.decision.kind === 'ride' && found.decision.index === 1);
+  eq(RIDE_DETECT.rank(ask, fixes, cands, now, north(2))?.ranked[0]?.index, 1);
+  eq(RIDE_DETECT.snapshot(ask, fixes, cands[1], now)?.match.nextSeq, 7);
+  eq(calls, ['ride', 'ride', 'ride']);
 });
 
 group('Live vehicles: glide, layout, roads & vector tiles');

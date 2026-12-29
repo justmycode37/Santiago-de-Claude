@@ -261,7 +261,7 @@ if (isEntry(import.meta.url)) {
     'last-way-home.ts': { wayBack: () => null },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
     'pill.ts': {
-      candidateOf: () => null,
+      candidateOf: (t: { tripId: string }) => ({ key: t.tripId }),
       fitJourney: nothing,
       fitStep: nothing,
       goToStep: nothing,
@@ -278,7 +278,7 @@ if (isEntry(import.meta.url)) {
       updateProgress: () => follow(),
     },
     'ride-detect.ts': {
-      RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null },
+      RIDE_DETECT: { rank: () => ranking, detect: () => ({ win: [], heading: null }), snapshot: () => null },
     },
     '../layers.ts': {
       LAYERS: {
@@ -868,12 +868,16 @@ if (isEntry(import.meta.url)) {
       calls: [call1, call2],
       live: LiveState.PREDICTED,
     });
-    near = { trips: [{ trip, at: clock }], missing: false };
-    ranking = {
-      ranked: [
-        { cand: { key: 'b10' }, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true },
+    near = {
+      trips: [
+        { trip: { ...trip, tripId: 'other', headsign: '' }, at: clock },
+        { trip, at: clock },
       ],
-      pace: 'ride',
+      missing: false,
+    };
+    ranking = {
+      ranked: [{ index: 1, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true }],
+      pace: 'vehicle',
     };
     await SC.findOnboard();
     await wait();
