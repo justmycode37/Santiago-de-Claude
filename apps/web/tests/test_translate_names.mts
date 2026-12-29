@@ -1,207 +1,17 @@
 // Test that place/stop names never go to Google Translate (apps/web/src/translate.ts) from the journey sheet:
 // chain, walk cards, timeline, live GPS line, walking directions, announce(), onboard picks, shared summary,
 // shared-stop ladders, other ways, Follow button, and stay-on-board rows.
-// Also exports installSheetMocks() for test_addon_names.mts.
 //   node --experimental-test-module-mocks apps/web/tests/test_translate_names.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import {
-  LiveState,
-  Mode,
-  QuayNoun,
-  QuayPrecision,
-  WalkKind,
-  WalkStepKind,
-  coord,
-  pathOf,
-  type Leg,
-  type Quay,
-  type WalkPointSchema,
-} from '../src/kante-api.ts';
-import {
-  LegSchema,
-  PlanResponseSchema,
-  QuaySchema,
-  RideLegSchema,
-  TripSchema,
-  WalkSchema,
-} from '../src/gen/kante/v1/engine_pb.js';
+import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
+import { LegSchema, PlanResponseSchema, RideLegSchema, TripSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
-import { announce, type Said } from '../src/announce.ts';
-import {
-  check,
-  chosen,
-  fakeModule,
-  fakePkg,
-  finish,
-  group,
-  loadMod,
-  namesKept,
-  nothing,
-  withRules,
-} from './test-util.mts';
-import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
+import { check, chosen, finish, group, loadMod, namesKept, nothing, withRules } from './test-util.mts';
+import { FEl, setupTranslateDom, type FNode } from './translation-dom.mts';
+import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './journey-sheet.mts';
 
-const tripSaid: string[] = [];
-export function installSheetMocks(
-  body: FEl,
-  el: (tag: string, id: string, attrs?: Record<string, string>) => FEl,
-  overrides: Record<string, Record<string, unknown>>,
-) {
-  const jHead = el('div', 'jHead'),
-    jBody = el('div', 'jBody'),
-    jFoot = el('div', 'jFoot'),
-    journeyEl = el('section', 'journey');
-  const srSay = el('p', 'srSay', { class: 'sr-only', role: 'status', translate: 'no' });
-  journeyEl.append(jHead, jBody, jFoot);
-  body.append(journeyEl, srSay);
-  const marker = { remove: nothing, setLngLat: nothing, _map: null };
-  const prefs = {
-    walkKmh: 4.68,
-    stepFree: false,
-    fewerStairs: false,
-    noEscalators: false,
-    wheelchair: false,
-    extraChangeMin: 0,
-    maxWalkMin: 20,
-  };
-  const base: Record<string, Record<string, unknown>> = {
-    'overlays.ts': { refreshOverlays: nothing, menu: { getBoundingClientRect: () => ({ bottom: 0 }) }, INK: '#000' },
-    'search-pins.ts': { clearPlacePins: nothing, render: nothing },
-    'pins.ts': { armPin: nothing, pinMenu: marker },
-    'journey-map.ts': {
-      jHead,
-      jBody,
-      jFoot,
-      journeyEl,
-      jHandle: el('div', 'jHandle'),
-      setRoute: nothing,
-      startPin: nothing,
-      refreshRouteHighlight: nothing,
-    },
-    'live-engine.ts': {
-      rideTrip: () => null,
-      livePoll: nothing,
-      liveStale: () => null,
-      sayTripState: (_c: object, state: string | null, key: string, line: readonly Said[]) => {
-        if (state) tripSaid.push(key), announce(line);
-      },
-    },
-    'live-vehicles.ts': {
-      vehShowsTrip: () => false,
-      levelShort: String,
-      platformOf: (c: { quay?: Quay }) => c.quay?.label || '–',
-      platformWord: () => 'Platform',
-      splitPlatform: (s: string) => ({ num: s }),
-      vehUpdate: nothing,
-      cap: (s: string) => s,
-      compassWord: () => 'north',
-    },
-    'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
-    'journey-nav.ts': {
-      joinTrip: nothing,
-      joinPlanned: nothing,
-      planClosed: nothing,
-      tripClosed: nothing,
-      tripOpened: () => tripOpened(),
-      followLayer: { isOpen: () => false, close: nothing },
-      planLayer: { isOpen: () => false },
-    },
-    'journey-actions.ts': {
-      fareRow: () => null,
-      focusDir: nothing,
-      journeyHeadline: () => '',
-      overview: nothing,
-      shareJourney: nothing,
-      sharedWhen: () => '',
-      showQuay: nothing,
-      startFollowing: nothing,
-      ticketLink: () => null,
-      copyFor: () => null,
-      planChanged: nothing,
-    },
-    'vehicle-follow.ts': {
-      followsRide: () => false,
-      stopFollowing: nothing,
-      toggleRide: nothing,
-      vehicleFollowing: () => false,
-    },
-    'follow-cam.ts': { followCamOn: () => false },
-    'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
-    '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
-    '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },
-    '../live.ts': {
-      KANTE_LIVE: {
-        runOrWait: () => ({ text: 'Time to spare', level: 'ok' }),
-        liveInfoOf: () => null,
-        advance: () => null,
-        rideKm: () => null,
-        depMeasured: () => false,
-        journeyLike: (line: object) => line,
-      },
-    },
-    '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
-  };
-  for (const [file, exp] of Object.entries({ ...base, ...overrides })) fakeModule(file, exp);
-  class Marker {
-    _map: object | null = null;
-    setLngLat = () => this;
-    addTo = () => ((this._map = {}), this);
-    remove = () => this;
-  }
-  fakePkg('maplibre-gl', { Marker });
-  return { journeyEl, srSay, marker };
-}
-
-let tripOpened = nothing;
-export type PointInit = MessageInitShape<typeof WalkPointSchema>;
-export const mkQuay = (id: string, ll: LngLat, name: string, label = ''): Quay =>
-  create(QuaySchema, {
-    id,
-    sloid: id,
-    stationId: `st:${id}`,
-    stationName: name,
-    label,
-    noun: QuayNoun.STOP,
-    pos: coord(ll),
-    precision: QuayPrecision.STATION,
-    level: 0,
-    modes: [Mode.BUS],
-  });
-export const mkWalkLeg = (
-  lengthKm: (cs: LngLat[]) => number,
-  kind: WalkKind,
-  g: LngLat[],
-  from: PointInit,
-  to: PointInit,
-  dep: number,
-  durationS: number,
-  text = 'Head east',
-): Leg =>
-  create(LegSchema, {
-    kind: {
-      case: 'walk',
-      value: create(WalkSchema, {
-        kind,
-        from,
-        to,
-        dep,
-        arr: dep + durationS,
-        durationS,
-        distanceM: Math.round(lengthKm(g) * 1000),
-        stairsUp: 0,
-        stairsDown: 0,
-        lifts: 0,
-        escalators: 0,
-        stepFree: true,
-        approximate: false,
-        geometry: pathOf(g),
-        levels: g.map(() => ({ level: 0 })),
-        steps: [{ kind: WalkStepKind.DEPART, text, distM: 50, durS: 40, from: 0, to: g.length - 1 }],
-      }),
-    },
-  });
-
-if (isEntry(import.meta.url)) {
+async function run() {
+  let tripOpened = nothing;
   withRules();
   await loadRules();
   const VIA = 'Zqxvia Privatweg 7',
@@ -213,7 +23,8 @@ if (isEntry(import.meta.url)) {
       .split(' ')
       .filter((w) => w.length > 3),
   );
-  const { body, el, asked, tr, wait } = setupTranslateDom();
+  const dom = setupTranslateDom();
+  const { body, asked, tr, wait } = dom;
   const O: LngLat = [7.4405, 46.9485],
     KX = 111195 * Math.cos((O[1] * Math.PI) / 180),
     KY = 111195;
@@ -229,100 +40,54 @@ if (isEntry(import.meta.url)) {
   const toasts: string[] = [],
     localTrips: string[] = [],
     plansAsked: { via?: { stayS: number }[] }[] = [];
-  const { journeyEl, srSay } = installSheetMocks(body, el, {
-    'map.ts': {
-      map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing },
-      dropPadding: nothing,
-      CH_BOUNDS: [
-        [5.9, 45.8],
-        [10.5, 47.9],
-      ],
-      LAST_LOCATION_KEY: { set: nothing },
-    },
-    'search.ts': {
-      destMarker: dest,
-      startMarker: { remove: nothing, setLngLat: nothing, _map: null },
-      inputs: { from: {} },
-      wrap: null,
-    },
-    'trip-ends.ts': {
-      blurSearch: nothing,
-      setField: nothing,
-      setFollowing: nothing,
-      setPlanOpen: nothing,
-      setVia: nothing,
-      dropVia: nothing,
-      closeTimeSheet: nothing,
-      updateWhenChip: nothing,
-      openVia: nothing,
-      rememberMode: nothing,
-      topUiBottom: () => 0,
-    },
-    'last-way-home.ts': { wayBack: () => null },
-    'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
-    'pill.ts': {
-      candidateOf: (t: { tripId: string }) => ({ key: t.tripId }),
-      fitJourney: nothing,
-      fitStep: nothing,
-      goToStep: nothing,
-      keepShown: nothing,
-      leaveFromHere: nothing,
-      nearTrips: async () => near,
-      renderBar: nothing,
-      renderJourney: (conn: object, title: string) =>
-        Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }),
-      retryJourney: nothing,
-      startJourney: nothing,
-      tripKey: (t?: { tripId?: string }) => t?.tripId ?? '',
-      updatePillTimes: nothing,
-      updateProgress: () => follow(),
-    },
-    'ride-detect.ts': {
-      RIDE_DETECT: { rank: () => ranking, detect: () => ({ win: [], heading: null }), snapshot: () => null },
-    },
-    '../layers.ts': {
-      LAYERS: {
-        kind: (k: string) => ({
-          isOpen: () => false,
-          open: () => void (k === 'onboard' && (cardLayer = true)),
-          opened: nothing,
-          close: nothing,
-          closed: () => void (k === 'onboard' && (cardLayer = false)),
-          out: nothing,
-        }),
+  const { journeyEl, srSay, tripSaid } = installSheetMocks(
+    dom,
+    {
+      ok: () => true,
+      ready: async () => meta,
+      cached: { liveTrip: async (id: string) => (localTrips.push(id), null) },
+      plan: async (body: (typeof plansAsked)[number]) => {
+        plansAsked.push(body);
+        if (downNext) {
+          downNext = false;
+          throw Object.assign(new Error('down'), { reason: 'down' });
+        }
+        return chosen(planned, body);
       },
     },
-    '../toast.ts': {
-      showToast: (m: unknown) => {
-        toasts.push(typeof m === 'string' ? m : JSON.stringify(m));
+    {
+      'journey-nav.ts': { tripOpened: () => tripOpened() },
+      'search.ts': { destMarker: dest },
+      'pill.ts': {
+        candidateOf: (t: { tripId: string }) => ({ key: t.tripId }),
+        nearTrips: async () => near,
+        renderJourney: (conn: object, title: string) =>
+          Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }),
+        tripKey: (t?: { tripId?: string }) => t?.tripId ?? '',
+        updateProgress: () => follow(),
       },
-    },
-    '../engine.ts': {
-      KANTE: {
-        base: '',
-        available: () => true,
-        uicOf: () => null,
-        failure: () => null,
-        ok: () => true,
-        ready: async () => meta,
-        cached: { liveTrip: async (id: string) => (localTrips.push(id), null) },
-        plan: async (body: (typeof plansAsked)[number]) => {
-          plansAsked.push(body);
-          if (downNext) {
-            downNext = false;
-            throw Object.assign(new Error('down'), { reason: 'down' });
-          }
-          return chosen(planned, body);
+      'ride-detect.ts': {
+        RIDE_DETECT: { rank: () => ranking, detect: () => ({ win: [], heading: null }), snapshot: () => null },
+      },
+      '../layers.ts': {
+        LAYERS: {
+          kind: (k: string) => ({
+            isOpen: () => false,
+            open: () => void (k === 'onboard' && (cardLayer = true)),
+            opened: nothing,
+            close: nothing,
+            closed: () => void (k === 'onboard' && (cardLayer = false)),
+            out: nothing,
+          }),
         },
-        walk: () => new Promise(nothing),
+      },
+      '../toast.ts': {
+        showToast: (m: unknown) => {
+          toasts.push(typeof m === 'string' ? m : JSON.stringify(m));
+        },
       },
     },
-    '../station3d.ts': {
-      Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
-      indoor: { nav: null },
-      stationRouter: () => ({ route: () => null, toLngLat: nothing }),
-    },
-  });
+  );
 
   const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null> } = (
     await loadMod('../engine-journey.ts')
@@ -1280,3 +1045,5 @@ if (isEntry(import.meta.url)) {
   finish();
   process.exit(Number(process.exitCode || 0));
 }
+
+await run();

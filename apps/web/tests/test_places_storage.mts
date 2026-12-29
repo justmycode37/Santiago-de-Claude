@@ -24,7 +24,7 @@ import { DEFAULTS, SETTINGS_KEY, settingsCopy } from '../src/settings-store.ts';
 import * as H from '../src/search-history.ts';
 import type { HistoryItem, HistoryPlace } from '../src/search-history.ts';
 import * as S from '../src/saved-places.ts';
-import { FEl } from './test_translate_sweep.mts';
+import { FEl } from './translation-dom.mts';
 import {
   SRC_URL,
   assert,

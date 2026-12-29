@@ -25,93 +25,21 @@ await testAsync('no invented transfer warning before the local rules arrive', as
   eq(measuredChange(1800, 0, true).level, null);
 });
 await loadRules();
-import { FEl, setupTranslateDom } from './test_translate_sweep.mts';
-import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
+import { FEl, setupTranslateDom } from './translation-dom.mts';
+import { destinationMarker, installSheetMocks, mkQuay, mkWalkLeg } from './journey-sheet.mts';
 
-const { body, el } = setupTranslateDom();
+const dom = setupTranslateDom();
 const HB: LngLat = [8.5392, 47.3779],
   at = (e: number, n: number): LngLat => [HB[0] + e / 75300, HB[1] + n / 111195];
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let planned: object | null = null;
-const { journeyEl } = installSheetMocks(body, el, {
-  'map.ts': {
-    map: { getZoom: () => 16, isZooming: () => false, on: nothing },
-    dropPadding: nothing,
-    CH_BOUNDS: [
-      [5.9, 45.8],
-      [10.5, 47.9],
-    ],
-    LAST_LOCATION_KEY: { set: nothing },
+const { journeyEl } = installSheetMocks(
+  dom,
+  { plan: async () => chosen(planned) },
+  {
+    'search.ts': { destMarker: destinationMarker(HB) },
+    '../shell/trip.ts': { openJourney: nothing },
   },
-  'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => HB }) },
-    startMarker: marker,
-    inputs: { from: {} },
-    wrap: null,
-  },
-  'trip-ends.ts': {
-    blurSearch: nothing,
-    setField: nothing,
-    setFollowing: nothing,
-    setPlanOpen: nothing,
-    setVia: nothing,
-    dropVia: nothing,
-    closeTimeSheet: nothing,
-    updateWhenChip: nothing,
-    openVia: nothing,
-    rememberMode: nothing,
-    topUiBottom: () => 0,
-  },
-  'last-way-home.ts': { wayBack: () => null },
-  'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
-  'pill.ts': {
-    candidateOf: () => null,
-    fitJourney: nothing,
-    fitStep: nothing,
-    goToStep: nothing,
-    keepShown: nothing,
-    leaveFromHere: nothing,
-    nearTrips: async () => null,
-    renderBar: nothing,
-    renderJourney: nothing,
-    retryJourney: nothing,
-    startJourney: nothing,
-    tripKey: () => '',
-    updatePillTimes: nothing,
-    updateProgress: nothing,
-  },
-  'ride-detect.ts': {
-    RIDE_DETECT: {
-      rank: () => ({ ranked: [], pace: 'still' }),
-      detect: () => ({ win: [], heading: null }),
-      snapshot: () => null,
-    },
-  },
-  '../layers.ts': {
-    LAYERS: {
-      kind: () => ({ isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing }),
-      top: () => '',
-      onChange: () => nothing,
-    },
-  },
-  '../toast.ts': { showToast: nothing, hideToast: nothing },
-  '../engine.ts': {
-    KANTE: {
-      base: '',
-      available: () => true,
-      uicOf: () => null,
-      failure: () => null,
-      plan: async () => chosen(planned),
-      walk: () => new Promise(nothing),
-    },
-  },
-  '../station3d.ts': {
-    Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing },
-    indoor: { nav: null },
-    stationRouter: () => ({ route: () => null, toLngLat: nothing }),
-  },
-  '../shell/trip.ts': { openJourney: nothing },
-});
+);
 type Step = { type: string; walkS?: number; reroute?: object; got?: object; seen?: number };
 type Conn = { parts: { type: string }[] };
 type Stop = { arr?: number; dep?: number; aimedArr?: number; aimedDep?: number; live: boolean; plannedLabel?: string };
