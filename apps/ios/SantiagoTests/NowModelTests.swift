@@ -293,6 +293,34 @@ final class NowModelTests: XCTestCase {
     }
 
     /// No card counts down to a journey that does not work.
+    func testAnEstimatedWalkIsSaid() throws {
+        func option(_ approximate: Bool, avoidsStairs: Bool = false) -> NowOption? {
+            var j = Fx.journey("one", [
+                Fx.walk(.access, dep: Fx.at(4), arr: Fx.at(9)),
+                Fx.ride(
+                    "ic",
+                    line: Fx.ic,
+                    headsign: "Zürich HB",
+                    from: Fx.call(1, "Bern", dep: Fx.at(10)),
+                    to: Fx.call(5, "Olten", id: "st:o", arr: Fx.at(40))
+                ),
+            ])
+            j.legs[0].walk.approximate = approximate
+            return NowOption(
+                JourneyTimeline(Journey(SaidStandIn.said(j)), destination: "Olten"),
+                avoidsStairs: avoidsStairs
+            )
+        }
+        XCTAssertNil(try XCTUnwrap(option(false, avoidsStairs: true)).walkNote)
+        XCTAssertEqual(option(true)?.walkNote, "walk estimated")
+        let unchecked = try XCTUnwrap(option(true, avoidsStairs: true))
+        XCTAssertEqual(unchecked.walkNote, "walk estimated · This walk was not checked for stairs")
+        // (as an earlier version kept it)
+        let old = try JSONEncoder().encode(self.option(0, 600))
+        XCTAssertNil(try JSONDecoder().decode(NowOption.self, from: old).walkNote)
+        XCTAssertEqual(try JSONDecoder().decode(NowOption.self, from: JSONEncoder().encode(unchecked)), unchecked)
+    }
+
     func testAJourneyThatCannotBeMadeIsNoOption() {
         func option(_ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> NowOption? {
             var j = Fx.journey("two", [

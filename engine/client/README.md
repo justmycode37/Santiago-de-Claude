@@ -55,14 +55,43 @@ stop background updates until the app returns. Other private questions cannot wa
 ### Not ready yet
 
 A personal question (`Cached…`) that is asked while the release is checked or the timetable is on its way waits for it: a plan
-55 s at most, any other 8 s. It also waits for the footpaths without stairs if it needs them, and never for lines. Then it ends in one of two ways:
+55 s at most, any other 8 s. It also waits for the footpaths without stairs if it needs them, and never for lines. Then it ends in one of these ways:
 
-| | Meaning | Library (`kante_next`, `KANTE_NOT_NOW`) | WebAssembly (`Task`) |
+| | Meaning | Library (`kante_next`, `KANTE_NOT_NOW`) | WebAssembly (`Task`, `kind` "none") |
 | --- | --- | --- | --- |
-| not ready yet | what it needs is still on its way or could not be reached so far: ask again in a moment | `code` 1 | `kind` "none", `code` "Later" |
-| cannot be had | asking again changes nothing by itself | `code` 0 | `kind` "none", `code` "" |
+| cannot be had | asking again changes nothing by itself | `code` 0 | `code` "" |
+| not ready yet | the timetable is still on its way or could not be reached so far: ask again in a moment | `code` 1 | `code` "Later" |
+| footpaths on their way | all that is missing are the two files for few stairs and none: ask again in a moment | `code` 2 | `code` "PathsLater" |
+| footpaths missing | the same, but they are not being loaded now: that failed, or there is no room | `code` 3 | `code` "PathsHeld" |
 
-The website asks a plan again by itself for up to a minute, then says that the timetable is still loading.
+While it is open or asleep the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
+`Task` "paths" with "Held", "Loading" or "There". With "there" a trip is worth asking for again.
+
+The website asks a plan again by itself for up to a minute, then says what is still loading.
+
+Why it could not be opened (storage, another format, nothing on the server, a bad timetable, broken twice) may be over by the time the app comes back to the
+front: the release is asked for at once then, who asks waits for that, and it ends open or with another "closed". Only a timetable that is no good is not loaded
+again for half an hour. Where the server has just replaced a release while its timetable was being loaded (404), the newest one is looked up once more at once.
+
+Where a newer release is no good, the one of before is opened again for that half hour, if it is still on the device (it is not fetched) and its last day is not
+over. The app is not told "closed" then, only "open" once more. Otherwise it is closed.
+
+### Live data
+
+`CachedDepartures`, `CachedGetTrip` and `CachedRefresh` wait up to 4.5 s for live data that is on its way, and renew what is older than 25 s. Then they are
+answered by the timetable alone, and say why (`KANTE_SAID`, `Task` "done"):
+
+| | Library, `code` | WebAssembly |
+| --- | --- | --- |
+| with live data | 1 | `live` |
+| the server has none for this timetable | 0 | neither |
+| there may be some: it was too slow, or the server did not answer | 2 | `code` "Late" |
+
+### Files that are slow or cannot be kept
+
+The timetable and the set have no limit in all: they fail once nothing has come for as long as `Do::Get` says (`pause`), which the app looks after. A file that came
+but could not be written is told with status 507, with its content. Of the timetable or a square that means it is used now and loaded again another time. One of the
+set counts as not loaded: the rest waits until the app is in front again, or half an hour.
 
 ### Without the map
 
@@ -101,7 +130,8 @@ first place in the list of a search (`apps/web/src/app/ahead.ts`).
 
 One set of files is the same for everybody (`Engine::set`: 68 files, 17 MB): the footpaths without stairs and with few, then the lines
 (`shapes/…`, 66 pieces). It begins by itself once the timetable is open in front, four at a time and always in the same order, whatever is asked, and stays
-until the next release. When all of it is there the note says `"set":true` and it is not looked at again.
+until the next release. When all of it is there the note says `"set":true` and it is not looked at again. Where one of these files is
+gone after all (the system clears what apps keep), all of the set is asked for once more in a session, and the app takes from its storage what is still there.
 
 Not in it: places by kind (`Search` with `tags`), which only the server's index has. For them `kante client` would have to write one more file for each
 release, `kinds.bin` with id, name, kinds and position of every such place, which then goes at the end of the set.

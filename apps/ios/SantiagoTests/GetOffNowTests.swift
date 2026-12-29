@@ -96,8 +96,14 @@ final class GetOffNowTests: XCTestCase {
             XCTAssertLessThan(fire, m.now + 290, "nor long after")
         }
         XCTAssertLessThan(times, 30, "not every few seconds")
-        let said = ride(&m, &r, from: 7000, to: 11990, 20)
-        XCTAssertEqual(said.filter { $0 == "now at once" }.count, 1)
+        let said = ride(&m, &r, from: 7000, to: 11990, 20), there = m.now + 0.5
+        // (it comes by the second it is booked for, or is said at once: either way it is there, some seconds before the train is, and once)
+        let came = r.offs.rides.values.first?.came
+        XCTAssertLessThanOrEqual(said.count { $0 == "now at once" }, 1)
+        XCTAssertGreaterThan(there - (came ?? there), 3)
+        XCTAssertLessThan(there - (came ?? 0), 15)
+        XCTAssertFalse(ride(&m, &r, from: 11990, to: 12000, 2).contains { $0.hasPrefix("now") }, "not again")
+        XCTAssertEqual(r.offs.rides.values.first?.came ?? came, came)
     }
 
     /// Held at the lights 300 m before the stop, past its time: not there, and once where it halts.
@@ -126,7 +132,8 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0 + 1050
         var said = ride(&m, &r, from: 2900, to: 3400, 10)
         for k in 1 ... 40 { m.fix(3400, 10 * Double(k), m.now + 1.5, speed: 1.4); said += look(&r, m) }
-        XCTAssertEqual(m.f.track?.i, 1)
+        // (they walk home to the door itself: they have arrived)
+        XCTAssertEqual(m.says?.action, .arrived)
         XCTAssertFalse(said.contains("now at once"), "\(said)")
         XCTAssertNil(r.offs.rides.values.first?.came)
     }
@@ -138,13 +145,121 @@ final class GetOffNowTests: XCTestCase {
         m.now = t0 + 700
         m.live(state: .observed, observed: 1)
         m.fix(-80, 0, t0 + 705, speed: 0)
+        // (80 m from its line they may be off their way: it is gone for them all the same)
         XCTAssertNotNil(m.f.track?.missed)
+        XCTAssertTrue(m.f.hasLeftWithout(0))
         _ = look(&r, m)
         XCTAssertTrue(r.offs.ids.isEmpty)
         for t in stride(from: 710.0, to: 1300, by: 10) {
             m.wait(until: t0 + t)
             XCTAssertEqual(look(&r, m).filter { !$0.hasPrefix("-") }, [], "\(Int(t) - 705) s after the last fix")
         }
+    }
+
+    /// …nor does the timetable bring it back, on the screen or after a restart of the app.
+    func testAMissedOneIsKept() throws {
+        var m = trip(), r = TripReminders()
+        for k in 0 ... 30 { m.fix(0, 0, t0 + 400 + 10 * Double(k), speed: 0) }
+        m.now = t0 + 700
+        m.live(state: .observed, observed: 1)
+        m.fix(0, 0, t0 + 705, speed: 0)
+        XCTAssertEqual(m.says?.action, .missed)
+        _ = look(&r, m)
+        for t in [720.0, 760, 850, 1000, 1190] {
+            m.wait(until: t0 + t)
+            XCTAssertEqual(m.says?.action, .missed, "\(t)")
+        }
+        let kept = try JSONDecoder().decode(TripOutcome.self, from: JSONEncoder().encode(m.f.outcome))
+        XCTAssertNotNil(kept.gone)
+        var again = trip()
+        again.f.restore(kept)
+        again.now = t0 + 1000
+        XCTAssertTrue(again.f.hasLeftWithout(0))
+        XCTAssertEqual(look(&r, again).filter { !$0.hasPrefix("-") }, [])
+        XCTAssertEqual(again.f.outcome, kept)
+    }
+
+    /// Off the last ride a stop too soon: that is said until they are at their stop on foot, and then they have arrived.
+    func testOffTheLastRideEarlyArrivesOnFoot() throws {
+        var m = trip()
+        m.f.restore(.init(early: m.f.trip.rides[0].legs[0].vehicle))
+        for k in 0 ... 20 { m.fix(2000 + 10 * Double(k), 60, t0 + 910 + 8 * Double(k), speed: 1.3) }
+        XCTAssertEqual(m.says?.action, .offRoute)
+        m.wait(until: m.now + 100)
+        XCTAssertEqual(m.says?.action, .offRoute, "without a position as well")
+        m.fix(3700, 20, t0 + 1900, speed: 1.3)
+        XCTAssertEqual(m.says?.action, .offRoute)
+        m.fix(4000, 8, t0 + 2150, speed: 1.3)
+        XCTAssertEqual(m.says?.action, .arrived)
+        XCTAssertTrue(m.f.arrivedForGood)
+    }
+
+    /// A forecast that is wrong: by it the tram is well on its way, and they stand at the stop. Two minutes of that take no notice back.
+    func testAForecastAloneTakesNothingBack() {
+        var m = trip(), r = TripReminders()
+        m.f.isWatched = true
+        for k in 0 ... 30 { m.fix(0, 0, t0 + 400 + 10 * Double(k), speed: 0) }
+        _ = look(&r, m)
+        m.now = t0 + 710
+        m.live()
+        for k in 0 ... 5 { m.fix(0, 0, t0 + 720 + 5 * Double(k), speed: 0) }
+        XCTAssertNil(m.f.track?.missed)
+        XCTAssertFalse(m.f.hasLeftWithout(0))
+        XCTAssertFalse(look(&r, m).contains { $0.hasPrefix("-") })
+    }
+
+    /// In the tram as the news comes that it leaves out the stop where they got on: both notices stay.
+    func testTheBoardingStopIsLeftOutBehindThem() {
+        var m = trip(), r = TripReminders()
+        m.now = t0 + 640
+        _ = ride(&m, &r, from: 100, to: 1500, 10)
+        XCTAssertTrue(m.f.riding.contains(0))
+        m.live { $0.calls[0].skipped = true }
+        XCTAssertFalse(look(&r, m).contains { $0.hasPrefix("-") })
+        XCTAssertFalse(r.offs.ids.isEmpty)
+    }
+
+    /// Held before the stop, one fix had them on the walk after it: it rolls on, and they are in it again, not on foot.
+    func testATrainThatGoesOnHasThemAgain() {
+        var m = Traveller([
+            T.ride(
+                "3",
+                T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600),
+                T.stop(3, "c", "Wabern", T.at(4000, 0), at: t0 + 1200)
+            ),
+            T.walk(.transfer, [T.at(4000, 0), T.at(3900, 0), T.at(3900, 200)], dep: t0 + 1200, seconds: 240),
+            T.ride(
+                "9",
+                T.stop(1, "d", "Wabern", T.at(3900, 200), at: t0 + 1800),
+                T.stop(2, "e", "Thun", T.at(9000, 200), at: t0 + 2400)
+            )
+        ], to: "Thun"), r = TripReminders()
+        m.now = t0 + 1130
+        _ = ride(&m, &r, from: 3000, to: 3900, 12)
+        XCTAssertEqual(m.f.track?.i, 0)
+        for k in 0 ... 40 { m.fix(3900, 2 + 1.3 * Double(k), m.now + 1, speed: 1.3, course: 0) }
+        XCTAssertEqual(m.f.track?.i, 1)
+        m.f.carriedOn = 0
+        m.fix(3930, 0, m.now + 5, speed: 10, course: 90)
+        XCTAssertEqual(m.f.track?.i, 0)
+    }
+
+    /// The vehicle's tracker knows nothing, and they are in the last coach, 90 m behind the stop's point: it comes as the train stands there from its time on.
+    func testTheLastCoachIsToldWithoutATracker() {
+        var m = Traveller([T.ride(
+            "1",
+            T.stop(1, "a", "Bern", T.at(0, 0), at: t0 + 600),
+            T.stop(2, "b", "Thun", T.at(12000, 0), at: t0 + 1200),
+            category: "S",
+            mode: .rail
+        )], to: "Thun"), r = TripReminders()
+        m.now = t0
+        _ = look(&r, m)
+        m.now = t0 + 950
+        _ = ride(&m, &r, from: 7000, to: 11910, 20)
+        m.now = max(m.now, t0 + 1200)
+        for _ in 0 ..< 15 { m.fix(11910, 0, m.now + 1, speed: 0); _ = look(&r, m) }
+        XCTAssertNotNil(r.offs.rides.values.first?.came)
     }
 
     /// No fix for minutes, and the steps say that they are off the last ride: they have arrived, and the notice has come.

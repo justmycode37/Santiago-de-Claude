@@ -182,7 +182,9 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
       ...rows,
       ...(shown.asOf != null
         ? [note(`${online() ? 'Departures' : 'No connection · departures'} as of ${clock(shown.asOf)}`)]
-        : []),
+        : shown.list.some((d) => d.isPlanOnly)
+          ? [note('Timetable only, no live data')]
+          : []),
     ];
   }
   const openStop = (id: string) => runApp((a) => void a.openBoardById(id));

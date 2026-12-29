@@ -112,6 +112,9 @@ impl Core for Handle {
     fn set(&self) -> Vec<String> {
         self.engine.set()
     }
+    fn is_over(&self) -> bool {
+        self.engine.is_over()
+    }
 }
 
 /// What it unpacks lies in a folder of the app, in one for each release.
@@ -180,6 +183,7 @@ enum What {
     Tidy,
     Log,
     Broken,
+    Paths,
 }
 #[repr(C)]
 pub struct Task {
@@ -213,14 +217,18 @@ fn task(d: Do) -> Task {
         Do::Note(what) => (What::Note, 0, 0, 0, what.into_bytes()),
         Do::Room => (What::Room, 0, 0, 0, Vec::new()),
         Do::Answer(id, said) => match said {
-            Said::Done { data, live } => (What::Done, live as i32, id, 0, data),
+            // (`code` 2: no live data, but there may be some)
+            Said::Done { data, live, late } => (What::Done, if late { 2 } else { live as i32 }, id, 0, data),
             Said::Refused { code, message } => (What::Refused, number(code), id, 0, message.into_bytes()),
-            // (`code` 1: not ready yet)
+            // (`code` 1: not ready yet; 2 and 3: only the footpaths are missing, which are being loaded, or are not)
             Said::None => (What::None, 0, id, 0, Vec::new()),
             Said::Later => (What::None, 1, id, 0, Vec::new()),
+            Said::PathsLater => (What::None, 2, id, 0, Vec::new()),
+            Said::PathsHeld => (What::None, 3, id, 0, Vec::new()),
             Said::Servers => (What::Servers, 0, id, 0, Vec::new()),
         },
         Do::State(s) => (What::State, s as i32, 0, 0, Vec::new()),
+        Do::Paths(p) => (What::Paths, p as i32, 0, 0, Vec::new()),
         Do::Tidy(release) => (What::Tidy, 0, 0, 0, release.into_bytes()),
         Do::Log(what) => (What::Log, 0, 0, 0, what.into_bytes()),
     };
@@ -336,7 +344,7 @@ pub unsafe extern "C" fn kante_session_next(s: *mut Whole, now: i64) -> Task {
 pub unsafe extern "C" fn kante_rules(question: *const u8, len: usize) -> Task {
     let question = String::from_utf8_lossy(unsafe { bytes(question, len) });
     match catch_unwind(|| kante_rules::answer(&question)) {
-        Ok(answer) => task(Do::Answer(0, Said::Done { data: answer.into_bytes(), live: false })),
+        Ok(answer) => task(Do::Answer(0, Said::Done { data: answer.into_bytes(), live: false, late: false })),
         Err(_) => Task { kind: What::Broken as i32, ..task(Do::More) },
     }
 }
@@ -353,7 +361,7 @@ pub unsafe extern "C" fn kante_said(journey: *const u8, len: usize, trips: *cons
         kante_answer::said::by_own(pb::HeldJourney::decode(journey).ok()?, trips)
     });
     match said {
-        Ok(Some(said)) => task(Do::Answer(0, Said::Done { data: said.encode_to_vec(), live: false })),
+        Ok(Some(said)) => task(Do::Answer(0, Said::Done { data: said.encode_to_vec(), live: false, late: false })),
         _ => Task { kind: What::Broken as i32, ..task(Do::More) },
     }
 }

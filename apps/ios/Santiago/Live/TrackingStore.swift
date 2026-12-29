@@ -79,7 +79,7 @@ final class TrackingStore {
     /// The trip as it was started: a new way is planned from this, whatever is on the timetable page meanwhile.
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
-    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip?)?
+    @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip?, outcome: TripOutcome?)?
     /// One that goes on by itself: whether they are on it at all say the first good fixes (`checks`), for at a start nobody knows yet where they are.
     @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
     @ObservationIgnored private var checks: KeptTrip.Check?
@@ -95,8 +95,8 @@ final class TrackingStore {
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private let defaults: UserDefaults
-    /// The followed trip as it changes, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
-    @ObservationIgnored var tellOutside: (JourneyTimeline?) -> Void = { _ in }
+    /// The followed trip as it changes and the rides they were seen on, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
+    @ObservationIgnored var tellOutside: (JourneyTimeline?, Set<Int>) -> Void = { _, _ in }
     /// The followed journey as it is kept on the device; from its start on, for the sheet may be on another trip later.
     @ObservationIgnored private var kept: KeptTrip?
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
@@ -238,12 +238,12 @@ final class TrackingStore {
         if !reminders.isDenied { feel.remember(t, alarms: reminders.rules, now: now) }
         reminders.run(reminders.rules.dropSnoozed(of: t))
         own = (resumed?.id == id ? resumed?.trip : nil) ?? app.journeys.followed(id)
+        var f = TripFollower(t, options: walking, destination: own?.to.coordinate,
+                             startsElsewhere: own?.startsHere == false)
+        // (before anything is booked)
+        if resumed?.id == id, let known = resumed?.outcome { f.restore(known) }
         resumed = nil
-        begin(
-            TripFollower(t, options: walking, destination: own?.to.coordinate,
-                         startsElsewhere: own?.startsHere == false),
-            id: j.id
-        )
+        begin(f, id: j.id)
         (checks, unchecked) = (unchecked?.id == id ? (unchecked?.kept).map { .init($0) } : nil, nil)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
@@ -289,7 +289,7 @@ final class TrackingStore {
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
         (drawnVersion, nextPoll, tripAt, toldAt, askedAt) = (nil, nil, 0, -.infinity, -.infinity)
         round += 1
-        (walkingAt, stationPlace) = (nil, nil)
+        leaveStation()
         for name in ["indoor", "trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         dropLateWays()
         ride.replanned()
@@ -327,6 +327,7 @@ final class TrackingStore {
         guard kept != nil else { return }
         keptState = KeptState(f)
         kept?.end = f.trip.end
+        kept?.outcome = f.outcome
         KeptTrip.keep(defaults) { [kept = kept!, trip = f.trip] in
             var k = kept
             k.plan = KeptJourney(trip, withLive: true)
@@ -431,7 +432,7 @@ final class TrackingStore {
             isResuming = false
             switch found {
             case .found(let j):
-                resumed = (j.id, k.trip)
+                resumed = (j.id, k.trip, k.outcome)
                 if automatically, !wantsAnotherWay { unchecked = (j.id, k) }
                 // Whatever is open by now, also what was opened in the meantime, stays in front, and the strip over it says that the journey goes on.
                 if automatically, !wantsAnotherWay, !(app.path + app.mapPath).isEmpty { return start(journeyID: j.id) }
@@ -445,7 +446,7 @@ final class TrackingStore {
     /// It is over for them: its alarms too.
     func forget() {
         guard !isTracking else { return }
-        tellOutside(nil)
+        tellOutside(nil, [])
         KeptTrip.forget(defaults)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay) = (nil, false, false, false, false)
         reminders.run(reminders.rules.stop())
@@ -460,7 +461,7 @@ final class TrackingStore {
     private func stop(keepsAlarms: Bool) {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
-        tellOutside(nil)
+        tellOutside(nil, [])
         session += 1
         loop?.cancel()
         tasks.cancelAll()
@@ -470,7 +471,7 @@ final class TrackingStore {
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
         (currentStep, mapProgress, mapWays, mapFromTraveller) = (nil, nil, [:], [])
-        (walkingAt, stationPlace) = (nil, nil)
+        leaveStation()
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
         (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
@@ -516,6 +517,7 @@ final class TrackingStore {
         guard var fix = LiveFix(l) else { return }
         // (its time as the trip's clock has it)
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
+        follower?.hear(live.own.tracker, now: now)
         if let ask = follower?.note(fix, now: now) { walk(ask) }
     }
 
@@ -523,6 +525,7 @@ final class TrackingStore {
     func tick() {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
+        follower!.hear(live.own.tracker, now: now)
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
         let t = EngineClock.instant
@@ -535,13 +538,24 @@ final class TrackingStore {
         }
     }
 
+    @ObservationIgnored private var hasAskedStops = false
     /// Tells everybody what has come of the last fix, second or answer.
     private func update(isNews: Bool = false, isOften: Bool = false) {
         guard follower != nil, let journeyID else { return }
         if follower!.otherEdges.isEmpty {
-            follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
-                ($0.offset, edges($0.element.from))
-            })
+            // (the stops may still be read, or nobody has asked for them yet: not kept as none)
+            if (app.stops as? StopStore)?.index != nil {
+                follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
+                    ($0.offset, edges($0.element.from))
+                })
+            } else if !hasAskedStops, let stops = app.stops as? StopStore {
+                hasAskedStops = true
+                Task { [weak self] in
+                    guard await stops.load() == nil else { return }
+                    try? await Task.sleep(for: .seconds(30))
+                    self?.hasAskedStops = false
+                }
+            }
         }
         let now = now, isCorrected = correct(now), isNews = isCorrected || isNews, isOften = isOften && !isCorrected
         if let off = live.own.gotOff, let step = follower?.step(leaving: off.id, at: off.seq) { follower?.gotOff(
@@ -550,6 +564,7 @@ final class TrackingStore {
             now: now
         ) }
         guard let f = follower else { return }
+        if kept != nil, kept?.outcome != f.outcome { keep(f) }
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(
@@ -606,7 +621,7 @@ final class TrackingStore {
             // (a new way every few steps, for who walks against it, is no news to the widgets and to what is kept)
             if !isOften || now - toldAt > 10 {
                 toldAt = now
-                tellOutside(f.trip)
+                tellOutside(f.trip, f.riding)
                 if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
             }
         }
@@ -878,6 +893,7 @@ final class TrackingStore {
     }
     /// The trip's lines are others now: looks where they are on them, and tells everybody.
     private func relaid() {
+        follower?.hear(live.own.tracker, now: now)
         if let ask = follower?.follow(now: now) { walk(ask) }
         update(isNews: true)
     }
@@ -888,25 +904,36 @@ final class TrackingStore {
         let step = f.track
             .flatMap { !isHidden && !$0.arrived && $0.missed == nil && f.trip.steps[$0.i].isFoot ? $0.i : nil }
         guard step != walkingAt else { return }
-        (walkingAt, stationPlace, told) = (step, nil, nil)
-        tasks.cancel("indoor")
+        leaveStation()
+        walkingAt = step
         let key = step.flatMap { JourneyStations(f.trip, destination: f.destination).ends(ofWalk: $0)?.key }
         set(\.stationKey, key)
         guard let i = step, let key else { return }
         run("indoor") { [weak self] isMine in
-            var progress = StationProgress(), model: Station3D.Model?
+            var progress = StationProgress(), model: Station3D.Model?, askedAt = -Double.infinity
             while isMine() {
-                if model == nil { model = try? await Station3DLoader.shared.model(key) }
+                // (its floors may come later than the model: a way worked out from then on is laid on them)
+                let t = ProcessInfo.processInfo.systemUptime
+                if model?.floor == nil, t - askedAt >= 10 {
+                    askedAt = t
+                    model = (try? await Station3DLoader.shared.model(key)) ?? model
+                }
                 if let model, isMine(),
                    let next = await self?.lookInside(progress, i, model, isMine) { progress = next }
                 try? await Task.sleep(for: model == nil ? .seconds(10) : .milliseconds(330))
             }
         }
     }
+    /// No walk is looked at any more.
+    private func leaveStation() {
+        tasks.cancel("indoor")
+        (walkingAt, stationPlace) = (nil, nil)
+        set(\.stationKey, nil)
+        set(\.told, nil)
+        set(\.justTold, nil)
+    }
     /// Metres before its end from which a walk is left to GPS and the clock: they stand there, or board.
     private static let nearEnd = 12.0
-    /// Nobody walks as fast (m/s).
-    private static let rides = 4.0
 
     /// One look; nil: it is not for the station to say now.
     private func lookInside(_ progress: StationProgress, _ i: Int, _ model: Station3D.Model,
@@ -915,7 +942,7 @@ final class TrackingStore {
         // (one of the two says where they are: the vehicle they are in, or the station)
         guard !live.own.isUnderWay else { stationPlace = nil; return nil }
         guard let f = follower, let t = f.activeTrack(now: now), t.i == i, !t.arrived, t.missed == nil,
-              let fix = f.taken, let position = f.position, fix.speed ?? 0 < Self.rides,
+              let fix = f.stationFix(now: now),
               let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i),
               ends.key == model.key else { stationIsOld(); return nil }
         let st = f.trip.steps[i], inM = (t.kmIn - f.walkedKm(i) - st.stationFromKm) * 1000
@@ -923,7 +950,7 @@ final class TrackingStore {
         guard let parts = st.parts, st.walks.count <= 1, inM > -Self.nearEnd,
               st.isStations || ends.to.ref != nil else { stationPlace = nil; return nil }
         let cum = LiveGeo.cumKm(parts.coordinates), n = LiveGeo.segAt(cum, max(0, t.kmIn - f.walkedKm(i))),
-            level = (parts.levels.indices.contains(n) ? parts.levels[n] : nil) ?? 0
+            onWay = (parts.levels.indices.contains(n) ? parts.levels[n] : nil) ?? 0
         var to = ends.to, exitM = Double.infinity
         if let exit = st.stationExit {
             let c = exit.from.pos.coordinate
@@ -938,12 +965,10 @@ final class TrackingStore {
         #if DEBUG
             if let pretendedReading { reading = pretendedReading }
         #endif
-        var at = fix
-        at.coordinate = position
-        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(position))
+        let floor = NumberedFloors(model, place: { $0 }).floor(onWay, at: model.toLocal(fix.coordinate))
         let (next, news) = await progress.looked(
             .init(
-                fix: at,
+                fix: fix,
                 reading: reading,
                 level: floor,
                 from: ends.from,
@@ -961,9 +986,11 @@ final class TrackingStore {
             at: p,
             now: ProcessInfo.processInfo.systemUptime
         ) }
+        let level = next.floor.map(model.levels.number)
         // (another walk, or none, by now)
         guard isMine(), walkingAt == i, follower?.version == f.version, follower?.track?.i == i else { return nil }
-        guard news == nil || live.own.walks() else { stationPlace = nil; return nil }
+        guard news == nil || live.own.walks(steps: reading.flatMap { $0.counts ? $0.steps : nil })
+        else { stationPlace = nil; return nil }
         if news != nil, let floor = next.floor, let p = next.last?.point.xy { stationPlace = .init(
             level: floor,
             coordinate: model.toCoordinate(p),
@@ -975,10 +1002,18 @@ final class TrackingStore {
             // (on the platform it goes to they are there, however near its end)
             guard next.length - m > Self.nearEnd || next.isThere else { break }
             let was = follower!.track!.kmIn
-            follower!.stationAlong(m, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
+            follower!.stationAlong(
+                m,
+                step: i,
+                now: now,
+                isThere: next.isThere,
+                isElsewhere: next.isElsewhere,
+                level: level
+            )
             if abs(follower!.track!.kmIn - was) > 0.0005 { update() }
         case .way(let way):
-            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
+            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere, isElsewhere: next.isElsewhere,
+                                       level: level)
             else { return nil }
             watch?.took(i, in: follower!.trip)
             // (who walks against the way has a new one every few steps: that is felt once)
@@ -1005,10 +1040,23 @@ final class TrackingStore {
     /// The station they walk through, if its ways are known.
     private(set) var stationKey: String?
     private(set) var told: StationProgress.Told?
-    /// They say which level they are on: the way goes on from there.
+    /// The level they have said just now: for a moment they are not asked again.
+    private(set) var justTold: Double?
+    private static let justS = 5.0
+    /// They say which level they are on: the way goes on from there, near to where they were.
     func stands(on level: Double) {
-        told = .init(level: level, n: (told?.n ?? 0) + 1)
-        Task { await IndoorNavigator.shared.session?.here(level: level) }
+        guard let walk = walkingAt else { return }
+        let at = stationPlace?.coordinate ?? follower?.shownPosition(now: now)
+        justTold = level
+        Task { [weak self] in
+            // (the sensors' filter first: else it would have them back on the level it took them to be on)
+            await IndoorNavigator.shared.session?.here(level: level, near: at)
+            guard let self, walkingAt == walk else { return }
+            let n = (told?.n ?? 0) + 1
+            told = .init(level: level, n: n)
+            try? await Task.sleep(for: .seconds(Self.justS))
+            if told?.n == n { set(\.justTold, nil) }
+        }
     }
 
     /// When they last went another way than the one shown.

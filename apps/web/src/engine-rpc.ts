@@ -12,6 +12,7 @@ import {
 } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine, MetaSchema, PlanRequestSchema, type PlanRequest } from './gen/kante/v1/engine_pb.js';
+import { NO_PATHS } from './kante-api.ts';
 import { loadRules, rulesNow } from './rules.ts';
 
 export interface EngineRpc {
@@ -75,6 +76,8 @@ export type EngineSaid =
       elsewhere?: boolean;
       /** Not ready yet: what everybody loads is still to come. */
       later?: boolean;
+      /** All that is missing are the footpaths for few stairs and none. (With `later` they are on their way.) */
+      noPaths?: boolean;
       live: boolean;
     };
 export interface WorkerLike {
@@ -105,7 +108,8 @@ export const engineRpc = (
         const bytes = toBinary(method.input, create(method.input, input)),
           reply = await both.askCached(name, bytes, signal, timeoutMs ?? 15000);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
-        if (reply.later) throw notReady();
+        if (reply.later) throw notReady(reply.noPaths);
+        if (reply.noPaths) throw new ConnectError(NO_PATHS, Code.Unavailable);
         if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
         if (!reply.done || (!reply.live && (method.name === 'Refresh' || context?.get(LIVE_ONLY))))
           throw new ConnectError('No local answer', Code.Unavailable);
@@ -133,7 +137,7 @@ export const engineRpc = (
 };
 
 /** A private question that is worth asking again: nothing is missing that would not come. */
-const notReady = () => new ConnectError('not ready yet', Code.Aborted);
+const notReady = (noPaths = false) => new ConnectError(noPaths ? NO_PATHS : 'not ready yet', Code.Aborted);
 // These session methods refuse missing data without fetching geographic files.
 const cachedMethod = new Map([
   ['Plan', 'CachedPlan'],

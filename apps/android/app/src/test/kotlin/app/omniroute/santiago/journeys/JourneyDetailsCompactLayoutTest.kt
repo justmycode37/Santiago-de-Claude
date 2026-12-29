@@ -528,8 +528,8 @@ class JourneyDetailsCompactLayoutTest {
             frPlat.left >= -1f && frPlat.right <= 361f,
         )
 
-        ui.onNodeWithText("Marcher jusqu’à Voie 43/44").performScrollTo().assertIsDisplayed()
-        assertTextFitsWithoutOverflow("Marcher jusqu’à Voie 43/44", 360f)
+        ui.onNodeWithText("Aller vers Voie 43/44").performScrollTo().assertIsDisplayed()
+        assertTextFitsWithoutOverflow("Aller vers Voie 43/44", 360f)
         ui.onNodeWithText("Romanshorn").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("CHF 56").apply { if (!isDisplayed()) performScrollTo() }.assertIsDisplayed()
         assertTextFitsWithoutOverflow("Départ", 360f)

@@ -102,8 +102,9 @@ final class LastWayStore {
 
     /// The engine on this device has opened: what had no answer without it is asked for now.
     func engineOpened() {
-        if asks.here.last == nil, asks.here.none == nil { asks.here.forget() }
-        if asks.there.last == nil, asks.there.none == nil { asks.there.forget() }
+        // (what is being asked just now waits for it by itself)
+        asks.here.engineOpened()
+        asks.there.engineOpened()
         look()
     }
 
@@ -239,7 +240,8 @@ final class LastWayStore {
                     $0,
                     from: from,
                     to: to,
-                    asked: s
+                    asked: s,
+                    avoidsStairs: settings.planOptions.stairs != .ok
                 ) })
             } catch { answer = .failed(isDown: [.down, .notYet].contains((error as? KanteError)?.reason)) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
@@ -280,7 +282,7 @@ private struct LastWayRoot: ViewModifier {
         content
             .environment(store)
             .task(id: isOn) { if isOn { await store.run() } }
-            .onChange(of: app.engine.opened) { if isOn { store.engineOpened() } }
+            .onChange(of: app.engine.news) { if isOn { store.engineOpened() } }
             .task(id: needsPlace) { if needsPlace { await app.location.keepFixGood(for: "last-way-home") } }
     }
 }

@@ -12,7 +12,8 @@ nonisolated extension OutsideJourney {
     }
 
     /// The one that is followed, to the minute, so that it is not news with every second. nil: on foot all the way.
-    init?(followed t: JourneyTimeline) {
+    /// - Parameter aboard: the rides they were seen on
+    init?(followed t: JourneyTimeline, aboard: Set<Int> = []) {
         func minute(_ s: Double) -> Double {
             (s / 60).rounded(.down) * 60
         }
@@ -24,7 +25,7 @@ nonisolated extension OutsideJourney {
             }
             return leg.key
         }
-        let rides = t.rides.map { r in
+        let rides = t.rides.enumerated().map { n, r in
             let q = QuayInfo(r, arrival: false)
             return Ride(
                 label: r.line.label,
@@ -41,14 +42,16 @@ nonisolated extension OutsideJourney {
                 platform: q.label.isEmpty ? nil : q.label,
                 planned: q.label.isEmpty ? nil : q.planned,
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
-                trouble: r.trouble().flatMap { Ride.Trouble(rawValue: $0.rawValue) },
+                trouble: r.trouble(aboard: aboard.contains(n)),
+                skipsBoth: r.skippedStop(aboard: false) == .from && r.skippedStop(aboard: true) == .to ? true : nil,
+                isAboard: aboard.contains(n) ? true : nil,
                 ask: key(r)
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }
         // (when it was heard last: in steps, for the same reason)
         let heard = t.rides.flatMap(\.live).filter { $0.trip != nil }.map(\.at.timeIntervalSince1970).max()
-            .map { ($0 / 600).rounded(.down) * 600 }
+            .map { ($0 / Self.heardStepS).rounded(.down) * Self.heardStepS }
         self.init(
             id: Self.followed,
             rides: rides,
@@ -64,7 +67,10 @@ nonisolated extension OutsideJourney {
 nonisolated extension OutsideWay {
     /// nil for one that says no stop's name (an answer kept by an earlier version).
     init?(_ o: NowOption) {
-        guard let line = o.line else { self.init(leave: o.leave, arrive: o.arrive); return }
+        guard let line = o.line else {
+            self.init(leave: o.leave, arrive: o.arrive, guess: o.guess, unchecked: o.unchecked)
+            return
+        }
         guard let stop = o.stop, let dep = o.dep else { return nil }
         self.init(
             leave: o.leave,
@@ -77,7 +83,9 @@ nonisolated extension OutsideWay {
                 toward: line.to,
                 stop: stop,
                 late: o.late
-            )
+            ),
+            guess: o.guess,
+            unchecked: o.unchecked
         )
     }
 }

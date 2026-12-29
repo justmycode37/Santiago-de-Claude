@@ -17,8 +17,8 @@ nonisolated struct WalkedPiece: Sendable {
         levels.count == coordinates.count ? levels : coordinates.map { _ in 0 }
     }
 
-    /// Who comes past a place again has gone round: what is drawn behind them is one line from there on, without the loop. `near` metres is the same place, on the same level.
-    static func withoutLoops(_ all: [WalkedPiece], near: Double = 6) -> [WalkedPiece] {
+    /// Who comes past a place again has gone round: what is drawn behind them is one line from there on, without the loop. `near` metres is the same place, on the same level (two passages side by side are not: a wall of one's own is between them), and a loop is `least` metres long.
+    static func withoutLoops(_ all: [WalkedPiece], near: Double = 2.5, least: Double = 18) -> [WalkedPiece] {
         guard let end = all.last?.coordinates.last, let top = all.last?.allLevels.last else { return all }
         var gone = 0.0
         let whole = all.reduce(0) { $0 + $1.lengthKm } * 1000
@@ -29,7 +29,7 @@ nonisolated struct WalkedPiece: Sendable {
                     len = LiveGeo.distM(a, b)
                 defer { gone += len }
                 // (nor a corner they came round just now)
-                guard q.d < near, whole - gone - q.t * len > 3 * near, abs(levels[i - 1] - top) < 0.6,
+                guard q.d < near, whole - gone - q.t * len > least, abs(levels[i - 1] - top) < 0.6,
                       abs(levels[i] - top) < 0.6 else { continue }
                 let at = CLLocationCoordinate2D(
                     latitude: a.latitude + q.t * (b.latitude - a.latitude),

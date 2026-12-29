@@ -664,7 +664,7 @@ nonisolated struct BridgeIndex: Sendable {
         }
         for i in lanes {
             guard let l = led[i], at.x >= l.low.x, at.y >= l.low.y, at.x <= l.high.x, at.y <= l.high.y else { continue }
-            let piece = file.pieces[i], n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
+            let n = Self.nearest(l.points, l.points.indices, q, m, toward, far)
             let a = SIMD2<Double>(l.sides[n.from]), s = (a + (SIMD2<Double>(l.sides[min(
                 n.from + 1,
                 l.sides.count - 1

@@ -20,14 +20,19 @@ enum {
   KANTE_DROP = 3,       // the kept file `data` (a path) is no good
   KANTE_NOTE = 4,       // `data` is to be kept for kante_session_new() at the next start
   KANTE_ROOM = 5,       // whether there is memory and storage: kante_session_room()
-  KANTE_SAID = 6,       // the answer to `id`: `data` its message, `code` 1: with the server's live data
+  KANTE_SAID = 6,       // the answer to `id`: `data` its message, `code` 1: with the server's live data, 0: it has none for this timetable, 2: there may be some, which was too
+                        // slow or did not come
   KANTE_SAID_NO = 7,    // the answer to `id`: `code` the gRPC status, `data` what is said of it
-  KANTE_NOT_NOW = 8,    // no answer to `id`: something is missing that cannot be had now, a file or live data (unless `alone`)
+  KANTE_NOT_NOW = 8,    // no answer to `id`: something is missing that cannot be had now, a file or live data (unless `alone`). `code` 0: asking
+                        // again changes nothing, 1: not ready yet, 2: only the footpaths for few stairs and none are missing, and on their way, 3: those are
+                        // missing and not being loaded
   KANTE_SERVERS = 9,    // no answer to `id`: only the server has it
   KANTE_STATE = 10,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
   KANTE_TIDY = 11,      // what is kept of other releases than `data` may go, and of very many files those not used for long
   KANTE_LOG = 12,       // `data` for the log
   KANTE_ENDED = 13,     // after a mistake in it: it does nothing any more, and answers nothing. A new one is to be told that the app is in front
+  KANTE_PATHS = 14,     // how the footpaths for few stairs and none stand, each time that it changes. `code` 0: missing and not being loaded, 1: on their way,
+                        // 2: there, and a trip that failed for want of them is worth asking for again
 };
 /// Freed with kante_task_free().
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
@@ -49,7 +54,7 @@ void kante_session_prepare(KanteSession *, const uint8_t *request, size_t len, b
 /// Nobody waits for this answer any more: there is none.
 void kante_session_cancel(KanteSession *, uint64_t id, int64_t now);
 void kante_session_room(KanteSession *, bool memory, bool storage);
-/// What came of KANTE_GET: the HTTP status (0: no answer), what is in it, the server's clock (unix s, 0: not said) and when it began to come.
+/// What came of KANTE_GET: the HTTP status (0: no answer, 507: it came with `data`, but could not be kept), what is in it, the server's clock (unix s, 0: not said) and when it began to come.
 void kante_session_got(KanteSession *, uint64_t id, uint32_t status, const uint8_t *data, size_t len, const char *etag, int64_t date, int64_t came, int64_t now);
 KanteTask kante_session_next(KanteSession *, int64_t now);
 /// The small rules shared by the apps, answered at once and on any thread: no session, no files (engine/rust/crates/rules/README.md). JSON in, JSON out:
