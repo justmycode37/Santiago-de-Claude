@@ -231,6 +231,8 @@ struct EngineStandTests {
             says.append(.get(ids, path: path, etag: "", pauseS: 20))
         }
         func front(_ on: Bool, _ now: Int64) {
+            // (what it asked for before counts no more)
+            asked = asked.filter { $0.value != EngineWatch.release }
             if on { if !isGivenUp { get(EngineWatch.release) } } else { says.append(.state(.closed)) }
         }
         func again(online: Bool, _ now: Int64) {
@@ -279,6 +281,10 @@ struct EngineStandTests {
             var got: [Int] = []
             /// How often the session asked for the timetable, and was answered.
             var bases = (asked: 0, got: 0)
+            /// How often the release was asked for, whether that has to wait, and which of them fails all the same.
+            var releases = 0, holdsRelease = false, fails = 0
+            /// What came as slow as it wants.
+            var large: [String] = []
             var loaded: [String] = [], answers: [LocalEngine.Answer] = []
         }
         let state = Mutex(State())
@@ -291,27 +297,37 @@ struct EngineStandTests {
                 server: URL(string: "https://engine.test")!,
                 folder: folder,
                 session: { _, _ in Session(self) },
-                get: { r, _ in
-                    let path = String(r.url!.path().dropFirst())
-                    self.state.withLock { $0.loaded.append(path) }
-                    while self.now.holds, EngineWatch.isBase(path) {
-                        self.state.withLock { $0.isHeld = true }
-                        try await Task.sleep(for: .milliseconds(5))
-                    }
-                    self.state.withLock { $0.isHeld = false }
-                    if self.now.isOff { throw URLError(.notConnectedToInternet) }
-                    if self.now.isSparing, !r.allowsConstrainedNetworkAccess { throw URLError(
-                        .notConnectedToInternet,
-                        userInfo: [NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained
-                            .rawValue]
-                    ) }
-                    return (
-                        path == EngineWatch.release ? EngineStandTests.release.data : Data("base".utf8),
-                        HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: [:])!
-                    )
+                get: { r, _ in try await self.answer(r) },
+                getLarge: { r, _ in
+                    self.state.withLock { $0.large.append(String(r.url!.path().dropFirst())) }
+                    return try await self.answer(r)
                 },
                 hasStorage: { self.now.hasStorage }
             ))
+        }
+        private func answer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = String(r.url!.path().dropFirst())
+            self.state.withLock { $0.loaded.append(path) }
+            if path == EngineWatch.release {
+                let n = self.state.withLock { $0.releases += 1; return $0.releases }
+                while self.now.holdsRelease, self.now.fails != n { try await Task.sleep(for: .milliseconds(2)) }
+                if self.now.fails == n { throw URLError(.timedOut) }
+            }
+            while self.now.holds, EngineWatch.isBase(path) {
+                self.state.withLock { $0.isHeld = true }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            self.state.withLock { $0.isHeld = false }
+            if self.now.isOff { throw URLError(.notConnectedToInternet) }
+            if self.now.isSparing, !r.allowsConstrainedNetworkAccess { throw URLError(
+                .notConnectedToInternet,
+                userInfo: [NSURLErrorNetworkUnavailableReasonKey: URLError.NetworkUnavailableReason.constrained
+                    .rawValue]
+            ) }
+            return (
+                path == EngineWatch.release ? EngineStandTests.release.data : Data("base".utf8),
+                HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: [:])!
+            )
         }
     }
     /// Waits until it is so, or until nothing more happens by itself: how fast the machine is does not matter.
@@ -351,6 +367,35 @@ struct EngineStandTests {
         while w.now.bases.got < 2 { await Task.yield() }
         while await !e.isAtRest { await Task.yield() }
         #expect(e.stand == .ready && w.now.loaded.count(where: EngineWatch.isBase) == 1)
+    }
+
+    /// Asked for before the app was away, and failed only now: a newer one is on its way.
+    @Test func anOlderRequestIsNoNews() async throws {
+        let w = World(), e = w.engine(), sides = Self.sides(e)
+        w.state.withLock { $0.holdsRelease = true }
+        await e.isInFront(true)
+        while w.now.releases < 1 { await Task.yield() }
+        await e.isInFront(false)
+        await e.isInFront(true)
+        while w.now.releases < 2 { await Task.yield() }
+        let plan = Task { try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
+        w.state.withLock { $0.fails = 1 }
+        while await e.gets > 1 { await Task.yield() }
+        #expect(e.stand == .opening)
+        w.state.withLock { $0.holdsRelease = false }
+        #expect(try await plan.value == Data("plan".utf8))
+        #expect(e.stand == .ready && w.now.agains == 0)
+    }
+
+    /// The timetable and the files for everybody have no limit in all, the others do.
+    @Test func whatIsLargeMayTakeItsTime() async {
+        let w = World(), e = w.engine()
+        await e.isInFront(true)
+        await Self.until(e, w) { e.stand == .ready }
+        w.state.withLock { $0.needsWays = true }
+        _ = await e.ask("CachedPlan", Data(), alone: true)
+        await Self.until(e, w) { e.ways == nil && w.now.got.count == 2 }
+        #expect(w.now.large.count == 3 && w.now.large.allSatisfy { EngineWatch.isBase($0) || EngineWatch.isWays($0) })
     }
 
     @Test func whoIsNotAnsweredHearsWhyAndWhetherToAskAgain() async throws {

@@ -313,7 +313,11 @@ actor LocalEngine {
     // MARK: Files
 
     private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) {
-        see { $0.asks(path) }
+        // (one for what is kept here loads nothing: that it is not here is no news)
+        if !diskOnly {
+            latest[path] = id
+            see { $0.asks(path) }
+        }
         gets += 1
         Task { [weak asks = session] in
             defer { gets -= 1 }
@@ -321,8 +325,11 @@ actor LocalEngine {
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
             // (only where it could be kept, not `notKept`: else it would be loaded again and again)
-            let isLate = EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
-            see { $0.got(path, file) }
+            let isNews = diskOnly ? file.code == 200 : latest[path] == id
+            if !diskOnly, isNews { latest[path] = nil }
+            let isLate = isNews && EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
+            // (one from before the app was away may end after it was asked for anew: how that ended says nothing any more)
+            if isNews { see { $0.got(path, file) } }
             tell { $0.got(id, file, $1) }
             // (it had given up waiting for it: now it is kept here)
             if isLate { tell { $0.again(online: true, $1) } }
@@ -356,7 +363,10 @@ actor LocalEngine {
         coming[path] = load
         return await load.value
     }
-    private var gets = 0
+    /// How many files are asked for.
+    private(set) var gets = 0
+    /// The last request for each path that is on its way.
+    private var latest: [String: UInt64] = [:]
     /// Nothing more happens by itself: the session waits, and no file is asked for. (What the tests wait for.)
     var isAtRest: Bool { !isGoing && gets == 0 }
     /// Nothing is on its way for it now.
