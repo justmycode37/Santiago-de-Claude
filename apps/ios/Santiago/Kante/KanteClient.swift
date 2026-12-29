@@ -212,6 +212,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
             r
         )
     }
+    /// A box around the phone, a trip or a saved place stays on this device.
+    func cachedVehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse {
+        try await cached("CachedVehicles", r, liveOnly: true)
+    }
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse {
         try await unary(
             "Vehicles",

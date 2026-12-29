@@ -114,6 +114,16 @@ final class LiveSessionTests: XCTestCase {
                         try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
                     }
                 }
+            case "CachedVehicles":
+                guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
+                    return tasks.append(.said(id, .none))
+                }
+                Wire.boxes.append(LiveBox(
+                    south: b.southWest.coordinate.latitude, west: b.southWest.coordinate.longitude,
+                    north: b.northEast.coordinate.latitude, east: b.northEast.coordinate.longitude
+                ))
+                answer = try? Wire.vehicles?.serializedData()
+                if answer == nil { Wire.vehiclesFailed += 1 }
             default: answer = nil
             }
             tasks.append(.said(id, answer.map { .done($0, isLive: true) } ?? .none))
@@ -126,7 +136,7 @@ final class LiveSessionTests: XCTestCase {
         func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {}
     }
 
-    /// Only public ride and map data are available over the wire.
+    /// These journeys have private ends. Only public ride data should come over the wire.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
@@ -144,36 +154,16 @@ final class LiveSessionTests: XCTestCase {
             request
         }
         override func stopLoading() {}
-        /// What was sent, without the five bytes before it.
-        private var sent: Data {
-            guard let s = request.httpBodyStream
-            else { return request.httpBody.map { Data($0.dropFirst(5)) } ?? Data() }
-            var all = Data(), part = [UInt8](repeating: 0, count: 4096)
-            s.open()
-            defer { s.close() }
-            while case let n = s.read(&part, maxLength: part.count), n > 0 { all.append(contentsOf: part[..<n]) }
-            return Data(all.dropFirst(5))
-        }
         override func startLoading() {
             if let method = request.url?.lastPathComponent,
-               method.hasPrefix("Cached") || ["Plan", "PlanWalk", "Refresh"].contains(method) {
+               method.hasPrefix("Cached") || ["Plan", "PlanWalk", "Refresh", "Vehicles", "StreamVehicles"].contains(method) {
                 XCTFail("Private journey request reached the wire: \(method)")
             }
-            if request.url?.lastPathComponent == "Vehicles",
-               let b = (try? Kante_V1_VehiclesRequest(serializedBytes: sent))?.bbox
-            { Self.boxes.append(LiveBox(
-                south: b.southWest.coordinate.latitude,
-                west: b.southWest.coordinate.longitude,
-                north: b.northEast.coordinate.latitude,
-                east: b.northEast.coordinate.longitude
-            )) }
             let answer: Data? = switch request.url?.lastPathComponent {
             case "GetTrip": try? Self.trip?.serializedData()
-            case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
             }
             guard let answer else {
-                if request.url?.lastPathComponent == "Vehicles" { Self.vehiclesFailed += 1 }
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }

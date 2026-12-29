@@ -105,7 +105,7 @@ final class OnboardStore {
         var request = Kante_V1_VehiclesRequest()
         request.bbox = OnboardModel.box(around: me, half: OnboardModel.halfBox(speed: speed)).proto
         let kante = app.kante
-        guard let answer = try? await kante.vehicles(request), id == generation else {
+        guard let answer = try? await kante.cachedVehicles(request), id == generation else {
             if id == generation { state = .fail(.down, line: nil) }
             return
         }

@@ -133,6 +133,7 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.plan(trip)
         _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
         _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }])
+        _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
         XCTAssertEqual(wire.asked, [])
         let answer = try await c.plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
