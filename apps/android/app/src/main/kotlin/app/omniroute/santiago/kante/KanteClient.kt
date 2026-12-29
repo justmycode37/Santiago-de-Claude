@@ -127,10 +127,10 @@ internal constructor(
             if (opened != null) {
                 delay(timeoutMs)
                 if (state.value == LocalEngine.State.Open) LocalEngine.Answer.None
-                else if (closedReason.value == LocalEngine.ClosedReason.None) LocalEngine.Answer.NotReady
+                else if (closedReason.value == LocalEngine.ClosedReason.None) LocalEngine.Answer.Later
                 else LocalEngine.Answer.None
             } else if (closedReason.value == LocalEngine.ClosedReason.None) {
-                LocalEngine.Answer.NotReady
+                LocalEngine.Answer.Later
             } else {
                 LocalEngine.Answer.None
             }
@@ -168,7 +168,7 @@ internal constructor(
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
         val reason = local.closedReason.value
         if (
-            answer is LocalEngine.Answer.NotReady ||
+            answer is LocalEngine.Answer.Later ||
                 answer == null && local.state.value != LocalEngine.State.Open && reason == LocalEngine.ClosedReason.None
         ) {
             throw KanteException(14, "Loading the timetable…", notReady = true)

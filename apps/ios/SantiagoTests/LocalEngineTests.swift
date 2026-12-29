@@ -412,6 +412,21 @@ struct LocalEngineTests {
         #expect(w.now.loaded.isEmpty)
     }
 
+    /// The stops beside the phone: with live data from here; by the timetable alone it is no answer, and a stop it does not know stays unknown.
+    @Test func departuresNearbyComeFromHere() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        let data = try Kante_V1_DeparturesResponse.with { $0.realtime = true; $0.station.name = "Teststadt" }
+            .serializedData()
+        w.change { $0.replies["CachedDepartures"] = .done(data, isLive: true) }
+        #expect(try await c.nearbyDepartures(.with { $0.station = "st:1" }).station.name == "Teststadt")
+        w.change { $0.replies["CachedDepartures"] = .refused(KanteError.notFound, "unknown station") }
+        let refusal = await #expect(throws: KanteError.self) {
+            try await c.nearbyDepartures(.with { $0.station = "st:2" })
+        }
+        #expect(refusal?.code == KanteError.notFound)
+        #expect(w.now.asked == ["CachedDepartures", "CachedDepartures"])
+    }
+
     @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let held = Journey(Fx.direct("saved", dep: 10)).asked()

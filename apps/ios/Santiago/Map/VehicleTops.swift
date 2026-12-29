@@ -12,8 +12,18 @@ final class VehicleTops {
     /// A car from its right and its left, its front to the right in both as it is painted, and its ends; from the rail to the roof. (Nil: that end is open, the next car is there.)
     struct Walls { var side: CGImage, left: CGImage, front: CGImage?, rear: CGImage? }
     struct Seen { var top: CGImage, walls: Walls? }
-    private enum File { case reading, broken(Double), there([Int: Seen], bytes: Int, hasWalls: Bool) }
+    /// What there is of a file, and what is still to come: while its walls are being read its roofs stay.
+    private struct File {
+        var cars: [Int: Seen] = [:], bytes = 0, isRead = false
+        /// Since when something of it could not be read.
+        var brokeAt: Double?
+        func has(_ car: Int, _ walls: Bool) -> Bool {
+            cars[car].map { !walls || $0.walls != nil } ?? false
+        }
+    }
     private var all: [String: File] = [:], used: [String: Double] = [:], reading = 0
+    /// Seconds until what could not be read is asked for again.
+    private static let again = 30.0
     /// Bytes of all pictures, and up to which those out of the picture may stay.
     private(set) var bytes = 0
     private let limit: Int, files: TrafficModels.Files, clock: () -> Double
@@ -38,57 +48,56 @@ final class VehicleTops {
     }
     /// - Parameter walls: those of its sides as well
     func has(_ car: Int, walls: Bool) -> Bool {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car) else { return false }
-        let file = fleet.cars[car].file, now = clock()
-        used[file] = now
-        switch all[file] {
-        case .there(let p, let size, let hasWalls):
-            if hasWalls || !walls { return p[car] != nil }
-            guard reading < 2 else { return false }
-            bytes -= size
-        case .reading: return false
-        // (what could not be read is asked for again after a while)
-        case .broken(let at) where now - at < 30: return false
-        default: break
-        }
-        guard reading < 2, let numbers = fleet.ofFile[file] else { return false }
-        all[file] = .reading
+        guard let name = file(car) else { return false }
+        let now = clock(), was = all[name] ?? File()
+        used[name] = now
+        if was.has(car, walls) { return true }
+        guard !was.isRead, was.brokeAt.map({ now - $0 >= Self.again }) ?? true, reading < 2,
+              let numbers = VehicleRoster.shared?.ofFile[name] else { return false }
+        all[name, default: was].isRead = true
         reading += 1
         Task {
-            let p = await Self.read(file, numbers, files, walls: walls), size = p.values.reduce(0) { n, s in
-                [s.top, s.walls?.side, s.walls?.left, s.walls?.front, s.walls?.rear]
-                    .reduce(n) { $0 + ($1.map { $0.bytesPerRow * $0.height } ?? 0) }
-            }
+            let p = await Self.read(name, numbers, files, walls: walls)
             reading -= 1
-            all[file] = p.isEmpty ? .broken(clock()) : .there(p, bytes: size, hasWalls: walls)
-            bytes += size
+            var f = all[name] ?? File()
+            f.isRead = false
+            if !p.isEmpty {
+                bytes -= f.bytes
+                (f.cars, f.bytes) = (p, p.values.reduce(0) { n, s in
+                    [s.top, s.walls?.side, s.walls?.left, s.walls?.front, s.walls?.rear]
+                        .reduce(n) { $0 + ($1.map { $0.bytesPerRow * $0.height } ?? 0) }
+                })
+                bytes += f.bytes
+            }
+            // (a file without a picture it should have is as good as one that cannot be read: not again in each frame)
+            f.brokeAt = numbers.values.allSatisfy { f.has($0, walls) } ? nil : clock()
+            all[name] = f
             if bytes > limit { keep(limit) }
         }
         return false
     }
+    private func file(_ car: Int) -> String? {
+        VehicleRoster.shared.flatMap { $0.cars.indices.contains(car) ? $0.cars[car].file : nil }
+    }
 
     /// The car is in the picture, drawn from its own a while ago: what it was drawn from is not the first to go.
     func see(_ car: Int) {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car),
-              case .there = all[fleet.cars[car].file] else { return }
-        used[fleet.cars[car].file] = clock()
+        guard let name = file(car), all[name]?.cars.isEmpty == false else { return }
+        used[name] = clock()
     }
 
-    /// Whether it will be there soon: the map asks again in its next frame.
-    func isComing(_ car: Int) -> Bool {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car) else { return false }
-        return switch all[fleet.cars[car].file] { case nil, .reading: true; default: false }
+    /// Whether it will be there soon, also while others are read first: the map asks again in its next frame.
+    /// - Parameter walls: those of its sides as well
+    func isComing(_ car: Int, walls: Bool = false) -> Bool {
+        guard let name = file(car) else { return false }
+        return all[name].map { $0.isRead || !$0.has(car, walls) && $0.brokeAt == nil } ?? true
     }
 
     func picture(_ car: Int) -> CGImage? {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car),
-              case .there(let p, _, _) = all[fleet.cars[car].file] else { return nil }
-        return p[car]?.top
+        file(car).flatMap { all[$0]?.cars[car]?.top }
     }
     func walls(_ car: Int) -> Walls? {
-        guard let fleet = VehicleRoster.shared, fleet.cars.indices.contains(car),
-              case .there(let p, _, _) = all[fleet.cars[car].file] else { return nil }
-        return p[car]?.walls
+        file(car).flatMap { all[$0]?.cars[car]?.walls }
     }
     func width(_ car: Int) -> Double {
         VehicleRoster.shared?.cars[car].width ?? 2.8
@@ -98,9 +107,9 @@ final class VehicleTops {
     func keep(_ most: Int) {
         let last = (used.values.max() ?? 0) - 1
         for (file, at) in used.sorted(by: { $0.value < $1.value }) where bytes > most && at < last {
-            guard case .there(_, let size, _) = all[file] else { continue }
+            guard let f = all[file], !f.isRead, !f.cars.isEmpty else { continue }
             (all[file], used[file]) = (nil, nil)
-            bytes -= size
+            bytes -= f.bytes
         }
     }
 

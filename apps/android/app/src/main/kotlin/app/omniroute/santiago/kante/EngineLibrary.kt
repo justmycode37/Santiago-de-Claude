@@ -91,7 +91,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
                 // (no memory for an answer: there is none; and the rest it can do without)
                 if (said[0] in SAID..SERVERS) {
                     val answer =
-                        if (said[0] == NOT_NOW && said[1] == 1L) LocalEngine.Answer.NotReady
+                        if (said[0] == NOT_NOW && said[1] == 1L) LocalEngine.Answer.Later
                         else LocalEngine.Answer.None
                     return EngineTask.Said(said[2], answer)
                 }
@@ -127,7 +127,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
                 EngineTask.Said(id, answer)
             }
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            NOT_NOW -> EngineTask.Said(id, if (code == 1L) LocalEngine.Answer.NotReady else LocalEngine.Answer.None)
+            NOT_NOW -> EngineTask.Said(id, if (code == 1L) LocalEngine.Answer.Later else LocalEngine.Answer.None)
             SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())

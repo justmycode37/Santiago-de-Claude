@@ -232,7 +232,7 @@ class DirectionsAndTextTest {
         assertEquals("Walk to Bundesplatz", FollowText.title(s) { it })
         assertEquals("Walk to Bundesplatz", s.walk?.text)
         assertTrue(
-            FollowText.body(s, (T + 930) * 1000, { it }, language = "fr").contains("Marcher jusqu’à Bundesplatz"),
+            FollowText.body(s, (T + 930) * 1000, { it }, language = "fr").contains("Aller vers Bundesplatz"),
         )
         assertFalse(FollowText.body(s, (T + 930) * 1000, { it }, includeStep = false).contains("Bundesplatz"))
     }

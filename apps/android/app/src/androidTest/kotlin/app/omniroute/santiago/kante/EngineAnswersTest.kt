@@ -120,7 +120,7 @@ class EngineAnswersTest {
                         is LocalEngine.Answer.Done -> here.use { text(it.buffer) }
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
-                        LocalEngine.Answer.NotReady -> "not_ready"
+                        LocalEngine.Answer.Later -> "not_ready"
                         LocalEngine.Answer.Servers -> "servers"
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")

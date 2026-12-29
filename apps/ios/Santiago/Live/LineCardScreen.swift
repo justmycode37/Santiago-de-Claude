@@ -34,8 +34,8 @@ struct LineCardScreen: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: line.title).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .accessibilityAddTraits(.isHeader)
-                PartsText(all
-                    .isEmpty ? String(localized: "None on the way nearby right now") :
+                PartsText(all.isEmpty ? String(localized: "None on the way nearby right now") :
+                    all.count == 1 ? String(localized: "1 on the way nearby · tap it on the map, or here") :
                     String(localized: "\(all.count) on the way nearby · tap one on the map, or here"))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

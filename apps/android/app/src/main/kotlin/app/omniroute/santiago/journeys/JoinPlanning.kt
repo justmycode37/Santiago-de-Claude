@@ -53,7 +53,7 @@ internal class JoinPlanner(
             when (answer) {
                 is LocalEngine.Answer.Done,
                 is LocalEngine.Answer.Refused -> failed.set(0)
-                is LocalEngine.Answer.NotReady -> {
+                is LocalEngine.Answer.Later -> {
                     notReady.set(true)
                     failed.incrementAndGet()
                 }

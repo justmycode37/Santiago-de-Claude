@@ -38,7 +38,7 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
             late: String(localized: "\(x) min late"), instead: String(localized: "not \(x)"),
             to: String(localized: "to \(x)"),
             walk: String(localized: "Walk"), getOn: String(localized: "Get on"), getOff: String(localized: "Get off"),
-            change: String(localized: "Change here"), then: String(localized: "Then"),
+            change: String(localized: "Transfer"), then: String(localized: "Then"),
             minutes: String(localized: "min"), leaveIn: String(localized: "Leave in"),
             leaveAt: String(localized: "Leave at"), leavesIn: String(localized: "Leaves in"),
             leavesAt: String(localized: "Leaves at"),

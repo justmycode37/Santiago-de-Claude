@@ -172,6 +172,11 @@ final class BuildingStore {
     private(set) var empty: Set<TileKey> = []
     private(set) var bytes = 0
     var limit = 96 << 20
+    /// Above this, what is further away than `far` and was not wanted for `long` seconds goes: less than `limit` only on an iPhone with little memory.
+    var soft = CacheRoom.here.buildings
+    static let long = 30.0
+    /// So far from the eye nothing is asked for, metres (`BuildingPart.choose`).
+    var far = Double.infinity
     var stations: StationBuildings?
     /// What stands in the place of some of them.
     var replacing: [String: Replacing] = [:] {
@@ -218,6 +223,7 @@ final class BuildingStore {
     func put(_ key: TileKey, _ blob: TileBlob?, _ gpu: WorldGPU, now: Double) -> Bool {
         guard cells[key] == nil, let cell = sets.cell(key) else { return true }
         guard let blob else { nothing(at: key); return true }
+        dropFar(blob.bytes, gpu, now: now)
         if bytes + blob.bytes > limit, !drop(bytes + blob.bytes - limit, gpu, now: now) { return false }
         var slice = gpu.arena.take(blob.bytes)
         // (what is dropped now is free in a frame or two: until then there is no room)
@@ -260,6 +266,18 @@ final class BuildingStore {
             take(c, gpu)
         }
         return left <= 0
+    }
+
+    /// Room for so many bytes below `soft`, as far as what is far away gives it: nothing that would be asked for again from here.
+    private func dropFar(_ size: Int, _ gpu: WorldGPU, now: Double) {
+        guard soft < limit, bytes + size > soft else { return }
+        for c in cells.values
+            .filter({ $0.away > far && now - $0.wanted > Self.long && $0.fade.isGone(now) })
+            .sorted(by: { $0.wanted < $1.wanted })
+        {
+            guard bytes + size > soft else { break }
+            take(c, gpu)
+        }
     }
 
     private func take(_ c: StandingCell, _ gpu: WorldGPU) {

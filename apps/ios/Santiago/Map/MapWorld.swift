@@ -95,6 +95,8 @@ protocol MapWorld: AnyObject {
     var heights: WorldHeights? { get }
     /// The station whose levels can be looked at here, and the one that is looked at (of `LevelScene.levels`); nil: the station as it is seen from outside.
     func look(into scene: LevelScene?, floor: Int?)
+    /// How far that level of a station is open in its picture, 0…1: nothing until its pit is there, and less and less while it closes or another one takes its place.
+    func opened(_ station: String, _ floor: Int) -> Double
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
     /// The traveller has gone on along one of them: it asks how far as it draws.

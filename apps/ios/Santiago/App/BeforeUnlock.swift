@@ -10,6 +10,7 @@ final class AppParts {
     let search = SearchStore()
     let lastWay: LastWayStore
     let now: NowHome
+    private let givesBack = GivesBack.listen()
 
     init() {
         CrashListener.shared.listen()

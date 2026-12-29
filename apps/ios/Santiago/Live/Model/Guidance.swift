@@ -50,6 +50,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var replan = false
     /// The stop to get off at is the next: said and felt once per ride (`key`).
     var alight = false
+    /// They are to get off now, as the notice at their stop says (`TripReminders.isGetOff`).
+    var isGetOff = false
     /// By position the stop to get off at is as near as `soonS`, whatever the planned times say (`TripFollower.isClose`).
     var isClose = false
     /// A position of this moment says how far it still is: then `isClose` alone counts. (A train that is late without anybody saying so is not there yet, whatever its times say.)
@@ -79,7 +81,7 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     /// The first line: what to do, or what is wrong.
     var title: String {
-        let place = place ?? "", line = line?.label ?? ""
+        let place = place ?? "", line = line.map(LiveNews.name) ?? ""
         return switch action {
         case .walk: place
             .isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
@@ -108,7 +110,7 @@ nonisolated struct Guidance: Sendable, Equatable {
             ) - now <= Self.soonS } ?? true))
     }
     /// Seconds before the arrival they are told: time to stand up and get to the door, and no stop too early. One moment for all: the buzz, the notification (`TripReminders`), and the
-    /// card, the strip and the Live Activity, which say "Get off now" from then on (`TripNow`).
+    /// Live Activity, which says "Next stop" from then on (`TripNow`). "Get off now" has its own, at the stop (`isGetOff`).
     static let soonS = 90.0
 
     var stopsText: String? {
@@ -118,6 +120,9 @@ nonisolated struct Guidance: Sendable, Equatable {
         toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") }
     }
     var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
+    private var movedSpoken: String? {
+        moved.map { String(localized: "\(Self.sign($0.kind, $0.to)), changed from \($0.from)") }
+    }
     var departureText: String? {
         switch departure {
         case .left(let t): String(localized: "It left at \(Self.clock(t))")
@@ -161,7 +166,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     }
     /// All of it, for VoiceOver.
     var spoken: String {
-        SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
+        let items = details.map { $0 == movedText ? movedSpoken ?? $0 : $0 }
+        return SignedNumber.spoken(([headline] + items + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
     }
 
     static func clock(_ t: Double) -> String {
@@ -193,7 +199,7 @@ nonisolated extension TripFollower {
     /// What to do now; nil where there is nothing to say.
     func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
         // (who has arrived has, also where no fix comes any more)
-        let t = hasPosition(now: now) || arrivedForGood ? track : nil
+        let t = hasPosition(now: now) || isOffUnseen || arrivedForGood ? track : nil
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
         return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(
@@ -401,20 +407,39 @@ nonisolated extension TripFollower {
                 now: now * 1000
             ) { cue = String(localized: "Continue straight") }
         }
+        // (inside a station: what they look for next is the stairs, the escalator or the lift, and where that goes)
+        let below = stationCue(t, now: now)
+        if let below { cue = below.text }
+        let isGuess = below?.isGuess == true
         guard !st.isFinal, let n = st.nextRide else {
             var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
-            (g.place, g.metres, g.cue) = (st.toName, left, cue)
+            (g.place, g.metres, g.cue) = (st.toName, isGuess ? nil : left, cue)
             return g
         }
         var g = boarding(n, step: i, left: left, now: now)
         if left >= 30 {
             g.cue = cue
+            if isGuess { g.metres = nil }
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// The next change of floor on a station's way, in the way's own words; `isGuess`: nobody has seen for a while how far along it they are, so no metres are said.
+    private func stationCue(_ t: TrackState, now: Double) -> (text: String, isGuess: Bool)? {
+        let st = trip.steps[t.i]
+        guard st.isStations, st.lines.count == 1, let way = st.parts, let line = st.lines.first else { return nil }
+        let cum = LiveGeo.cumKm(line), km = t.kmIn - walkedKm(t.i)
+        for d in way.directions where d.connector != nil {
+            guard let end = d.coordinates.last, let k = LiveGeo.project(end, onto: line, cum)?.km, k > km + 0.002,
+                  let from = d.from, let to = d.to, from != to else { continue }
+            // (a part of the way that leads over the street has the engine's words, which are English)
+            return (WalkWords.local(d.text), from < 0 && !isStationMatched(t.i, now: now))
+        }
+        return nil
     }
 
     /// Seconds for the metres of walk `i` that are left. (Through a station the stairs, escalators and lifts have their time.)

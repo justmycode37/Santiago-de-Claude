@@ -27,7 +27,7 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
         var key: String, stop: String, line: String
         /// When the vehicle is expected at the stop.
         var arrives: Double
-        /// It is wanted, and still ahead of them; they were on it.
+        /// It is wanted, and still ahead of them; they were on it, and have got off at its stop.
         var isAhead: Bool, wasOn: Bool
         /// By its place it is about to halt at their stop; by its place it is far from there still.
         var isThere: Bool, isFar: Bool
@@ -48,7 +48,7 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
             guard l.isAhead else {
                 guard let had = rides[l.key], !had.isOff, came == nil else { continue }
                 // (they are off it before anybody has said so: rather late than never)
-                if l.wasOn, now - l.arrives < Self.lateS, had.fire - now < 600 { say(); continue }
+                if l.wasOn, now - l.arrives < Self.lateS { say(); continue }
                 rides[l.key]!.isOff = true
                 out.append(.cancel(id))
                 continue
@@ -64,7 +64,9 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
             let fire = max(l.arrives - Self.leadS, l.isFar ? now + 20 : now + 1, came.map { $0 + Self.againS } ?? 0)
             // (what should have come long ago and never did is of no use to somebody who starts to follow now)
             if had == nil, now - l.arrives > Self.lateS, !l.isFar { continue }
-            if let had, had.came == nil, !had.isOff, !isAnew, abs(had.fire - fire) < Self.moveS { continue }
+            // (the further ahead it is, the less a few seconds matter: they are put right on the way there)
+            if let had, had.came == nil, !had.isOff, !isAnew,
+               abs(had.fire - fire) < max(Self.moveS, (had.fire - now) / 20) { continue }
             rides[l.key] = Ride(fire: fire)
             out.append(.book(Self.notice(l, at: fire)))
         }
@@ -74,6 +76,14 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
             rides[key] = nil
         }
         return out
+    }
+    /// One has come since then, now or a moment ago: where iOS shows none the app has to say so itself. (An app that was asleep for longer is too late.)
+    func hasCome(since was: GetOffNow, now: Double) -> Bool {
+        rides.contains { key, r in r.came.map { now - $0 < Self.moveS } == true && was.rides[key]?.came != r.came }
+    }
+    /// It has been said that they are to get off this ride now, and nothing has taken that back.
+    func isSaid(_ key: String) -> Bool {
+        rides[key].map { !$0.isOff && $0.came != nil } == true
     }
     mutating func stop() -> [NoticeOrder] {
         defer { rides = [:] }
@@ -93,7 +103,7 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
 
 nonisolated extension TripFollower {
     /// The rides from the one they are on, as the notice at their stop needs them.
-    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnRide.waits`)
+    /// - Parameter stands: which vehicle they are in, and the number of the stop at which it stands or has just stood, where that is known (`OwnRide.isAt`)
     func getOffs(wanted: Bool, stands: (id: String, seq: Int)? = nil, now: Double) -> [GetOffNow.Look] {
         let t = track, from = t.map { $0.off ? 0 : $0.i } ?? lastSeen?.i ?? 0
         return trip.steps.enumerated().compactMap { i, st in
@@ -107,20 +117,36 @@ nonisolated extension TripFollower {
             return .init(
                 key: TripReminders.stopKey(r),
                 stop: r.to.stopName,
-                line: r.line.label,
+                line: LiveNews.name(r.line),
                 arrives: max(t1, comesAt(i) ?? t1, on.flatMap { halts($0, now: now) } ?? t1),
-                isAhead: wanted && !isPast && !(t?.off == false && t?.missed == i) && r.trouble() == nil,
-                wasOn: wanted && isPast && riding.contains(n),
+                isAhead: wanted && !isPast && !hasLeftWithout(i) && r.trouble() == nil,
+                wasOn: wanted && isPast && riding.contains(n) && hasGotOffThere(i, now: now),
                 isThere: isAtStop,
                 isFar: !isAtStop && on.map { isFar($0, now: now) } == true
             )
         }
     }
-    /// When it can halt at their stop, by a fix of this moment: one that waits at the lights before it is not there, whatever its times say.
+    /// They have got off at the stop of that ride, and not at one before it: the vehicle's own tracker says so, or where they are; without a fix, that it should be there by now.
+    private func hasGotOffThere(_ i: Int, now: Double) -> Bool {
+        if gotOff?.step == i { return true }
+        guard fixAge(now: now) <= 30000, let taken, taken.accuracy <= T.poorAcc,
+              let stop = trip.steps[i].arrAt?.coordinate
+        else { return now >= (trip.steps[i].t1 ?? .infinity) - GetOffNow.leadS }
+        return LiveGeo.distM(taken.coordinate, stop) < (ride(i).mode == .rail ? 300 : 150) + taken.accuracy
+    }
+    /// When it can halt at their stop, by a fix of this moment: one that waits at the lights before it is not there, whatever its times say. It goes on as fast as it does by its times between the last two stops, and has to get up to that first.
     private func halts(_ t: TrackState, now: Double) -> Double? {
         guard isMeasured(t, now: now) else { return nil }
-        let left = (layout.lens[t.i] - ridingPlace(t, now: now).kmIn) * 1000
-        return now + left / max(4, taken?.speed ?? 0)
+        let left = max(0, layout.lens[t.i] - ridingPlace(t, now: now).kmIn) * 1000, v = max(0, taken?.speed ?? 0),
+            usual = max(4, v, lastSpeed(t.i) ?? 0)
+        return now + min(left / max(4, v), left / usual + pow(usual - v, 2) / (2 * 0.6 * usual))
+    }
+    /// How fast it goes from the stop before theirs to theirs, all in all (m/s).
+    private func lastSpeed(_ i: Int) -> Double? {
+        let r = ride(i), kms = layout.steps[i].stops, end = r.stops.count - 1
+        guard kms.count == r.stops.count, let last = r.lastDepartureIndex, let arr = r.to.live(arrival: true),
+              let dep = r.stops[last].live(arrival: false), arr > dep, kms[end] > kms[last] else { return nil }
+        return min(60, (kms[end] - kms[last]) * 1000 / (arr - dep))
     }
     /// By a fix of this moment the vehicle is about to halt at their stop: some ten seconds from there, braking as they do.
     private func comesIn(_ t: TrackState, now: Double) -> Bool {

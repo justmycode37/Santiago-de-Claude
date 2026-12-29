@@ -104,6 +104,38 @@ final class StationWayTests: XCTestCase {
         XCTAssertFalse(w.stepFree)
     }
 
+    /// The street's part of the way has the engine's words, which are English: what is said to somebody on it is in the app's language.
+    func testAChangeOfFloorOnTheStreetIsSaidInTheAppsLanguage() async throws {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        // (without that language's strings, a sentence that was put together anew is known by its comma)
+        AppText.shared.table = .init(language: try XCTUnwrap(AppLanguage.of("de")), bundle: .main)
+        var t = timeline()
+        let found = await StationWay.find(try ask(t), stations: stations) { r in
+            .with {
+                $0.durationS = 200; $0.distanceM = 260
+                let a = r.from.pos.coordinate, b = r.to.pos.coordinate
+                let mid = CLLocationCoordinate2D(
+                    latitude: (a.latitude + b.latitude) / 2,
+                    longitude: (a.longitude + b.longitude) / 2
+                )
+                $0.geometry = Polyline.encode([a, mid, b])
+                $0.steps = [
+                    .with { $0.kind = .depart; $0.text = "Walk 130 m"; $0.to = 1 },
+                    .with { $0.kind = .lift; $0.text = "Take the lift up to Bahnhofplatz"; $0.from = 1; $0.to = 2
+                        $0.level = -1; $0.toLevel = 0
+                    },
+                    .with { $0.kind = .arrive; $0.from = 2; $0.to = 2 },
+                ]
+            }
+        }
+        t.takeStationWay(try XCTUnwrap(found), for: 0, speed: 1.3)
+        let now = t.start
+        var f = TripFollower(t, options: .init(walkKmh: 4.7))
+        _ = f.note(LiveFix(coordinate: south(300), accuracy: 5, time: now * 1000), now: now)
+        XCTAssertEqual(f.guidance(now: now)?.cue, "Take the lift up, to Bahnhofplatz")
+    }
+
     func testTheJourneyTakesIt() async throws {
         var t = timeline()
         let found = try await way(t), way = try XCTUnwrap(found)
@@ -179,6 +211,26 @@ final class StationWayTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(asks[1].from.coordinate)
                 .isSame(as: try XCTUnwrap(t.steps[0].lines.first?.first)))
         }
+    }
+
+    /// The engine's walk ends at one end of the stop, the ride begins at the other: the street part leads to the ride, and not past it and back.
+    func testTheStreetEndsWhereTheRideBegins() async throws {
+        let t = timeline(platform: "9"), street = Street()
+        var q = try ask(t)
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(south(90)); $0.quay = "other" }
+        let found = await StationWay.find(q, stations: stations) { await street.walk($0, approximate: false) }
+        XCTAssertNotNil(found)
+        XCTAssertLessThan(GuidanceMath.distance(q.goal.pos.coordinate, try XCTUnwrap(q.to.coordinate)), 0.1)
+        XCTAssertFalse(q.goal.hasQuay)
+        let asked = await street.asked
+        XCTAssertFalse(asked.contains { GuidanceMath.distance($0.to.pos.coordinate, south(90)) < 1 })
+        // (one and the same place: the engine's own, with its platform)
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(q.to.coordinate!); $0.quay = "own" }
+        XCTAssertEqual(q.goal.quay, "own")
+        // (a door, a place on the map: where the engine says)
+        q.toPlace = true
+        q.whole.to = .with { $0.pos = Kante_V1_Coord(south(90)) }
+        XCTAssertEqual(q.goal, q.whole.to)
     }
 
     /// With no answer for the street the engine's own walk is the better one; a street without a way is a guess, the station is not.

@@ -10,6 +10,7 @@ nonisolated extension StationRouter {
         var stops: [Station3D.Stop]
         var sectors: [Station3D.Sector]
         var entrances: [Station3D.Entrance]
+        var floor: Station3D.Floor?
     }
 
     struct Loaded: Decodable { var id: UInt64, stopNodes: [[Int]] }
@@ -40,8 +41,8 @@ nonisolated extension StationRouter {
         private func reload(_ m: Station3D.Model) -> Loaded? {
             let model = Model(graph: m.graph, levels: m.levels,
                               areas: m.areas.filter { $0.kind == .platform || $0.closed != nil },
-                              connectors: m.connectors.filter { $0.closed != nil },
-                              stops: m.stops, sectors: m.sectors, entrances: m.entrances)
+                              connectors: m.connectors.filter { $0.closed != nil || m.floor != nil },
+                              stops: m.stops, sectors: m.sectors, entrances: m.entrances, floor: m.floor)
             loaded = Rules.ask("ways", ["load": model])
             return loaded
         }
@@ -116,7 +117,11 @@ nonisolated extension StationRouter {
         var warn: Bool
     }
 
+    /// The line somebody walks, and which of the segments each piece of it is of.
+    struct Shape: Decodable { var pts: [XYL], segs: [Int] }
+
     struct Walked: Decodable {
+        var shape: Shape?
         var length: Int, seconds: Int
         var closures: [ClosureInfo], relaxed: [Relaxed]
         var incomplete: Bool, through: Bool, blocked: Bool

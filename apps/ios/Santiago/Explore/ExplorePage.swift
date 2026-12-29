@@ -266,6 +266,8 @@ struct ExplorePage: View {
         var newcomer: Bool
         var asksLifts: Bool
         var clock: Int
+        /// The engine on this device has opened: the travel times are asked for again.
+        var opened: Int
     }
 
     private var isShown: Bool { scene == .active && app.isOnShow(.explore, search) }
@@ -294,7 +296,8 @@ struct ExplorePage: View {
             tags: settings.settings.eventTags,
             newcomer: settings.settings.newcomer,
             asksLifts: asksLifts,
-            clock: app.clockEra
+            clock: app.clockEra,
+            opened: app.engine.opened
         )
     }
 

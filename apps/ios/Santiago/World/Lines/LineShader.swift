@@ -145,8 +145,8 @@ enum LineShader {
         // (one that is faint already stays as it is; what lies behind the traveller is paler in there, too)
         float low = min(1.0, (shares.x > 0 ? shares.y : \(under)) / max(l.colour.a * sqrt(ahead), 0.05));
         ink *= mix(shares.x > 0 ? min(1.0, shares.x / sqrt(max(own, 0.05))) : 1.0, low, in.deep);
-        // (pale as on paper: the rails under it do not show through as a second line; behind a house one sees the house)
-        float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a * (shares.x > 0 ? 1.0 : 1 - in.deep), a = min(1.0, l.colour.a * join) * rim * mix(ink, 1.0, paper);
+        // (pale as on paper: the rails under it do not show through as a second line; behind a house one sees the house. A line's edge has nothing in a tunnel, no paper either: that would be a band over the streets above)
+        float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a * (shares.x > 0 ? 1 - in.deep * l.isEdge : 1 - in.deep), a = min(1.0, l.colour.a * join) * rim * mix(ink, 1.0, paper);
         return float4(mix(l.colour.rgb, mix(l.paper.rgb, l.colour.rgb, ink), paper) * a, a);
     }
     """

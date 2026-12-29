@@ -193,7 +193,7 @@ internal suspend fun NowQuery.loadOutcome(
         if (result is LocalEngine.Answer.Refused && result.code == 5) {
             return NowLoad.Ready(NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page))
         }
-        if (result is LocalEngine.Answer.NotReady) return NowLoad.NotReady
+        if (result is LocalEngine.Answer.Later) return NowLoad.NotReady
         if (result !is LocalEngine.Answer.Done) return NowLoad.Unavailable()
         val response =
             try {

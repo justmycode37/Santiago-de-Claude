@@ -22,7 +22,8 @@ nonisolated struct NowRetry: Equatable, Sendable {
     ///   - error: a refusal stays one, asked again or not: it is said at once
     ///   - secs: a clock that only runs forward (`clock`)
     mutating func miss(_ error: any Error, at secs: Double) {
-        let passes = [nil, .down].contains((error as? KanteError)?.reason)
+        // (what the engine on this device missed may be there the next time, unless it cannot open at all)
+        let e = error as? KanteError, passes = e?.reason != .refused && e?.canRetry != false
         missed = passes ? missed + 1 : max(missed + 1, Self.saidAt)
         again = passes && missed <= Self.pausesS.count ? secs + Self.pausesS[missed - 1] : nil
     }

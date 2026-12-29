@@ -33,6 +33,19 @@ With a library from before `kante_rules` the app is not linked: build it again. 
 [The shared rule](../../../engine/client/README.md#who-answers) decides when to use each engine.
 Swift handles the requests, timers and cancellation. The app announces when it falls back to the timetable.
 
+## Not ready yet, or not to be had
+
+`EngineWatch` finds out of what the session asks for, and what comes of it, how the engine stands (`EngineStand`); `EngineStanding` holds that for the screens.
+
+- **On its way** (`opening`, `loading` with how much is there): a plan waits for it, up to four minutes, and is made by itself then. Where the
+  server did not answer it is asked again three times meanwhile. The cards on Now, the last way home and Explore ask again when it opens (`opened`).
+- **Not to be had**: each cause has its words and, where one can do something, a button (`EngineWords`): Low Data Mode, too little storage, closed
+  for want of memory, left alone after it ended the app, a form of the files this version does not know, and one for the rest.
+- `KANTE_NOT_NOW` with code 1 is "not yet" as well (`KanteError.Reason.notYet`), with code 0 there will be no answer (`private`).
+- **An estimated walk** (`Walk.approximate`): "walk estimated" in the list and on the step, only direction and distance instead of turns, and the note
+  that it was not checked for stairs where few or none are wanted. It is looked for again as the journey opens and every five minutes. A change's
+  time is the timetable's, so nothing is said of it.
+
 ## Memory, data, battery
 
 - The app opens the engine 3 s after launch or immediately if a request has no server. In the background it releases the engine.
@@ -44,7 +57,8 @@ Swift handles the requests, timers and cancellation. The app announces when it f
 - Which phones (`EngineRoom`): with 6 GB of memory or more as much of the map as in the browser; with 4 GB (iPhone 11 to 13, SE 3) half of that;
   with 3 GB (SE 2) the server answers everything. It also waits while iOS leaves the app less than 450 MB.
 - When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
-- The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
+- The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode only the small files are
+  loaded (which release there is, the delays of now); the timetable after a tap on "Load 14 MB".
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
 
 The whole app on an iPhone 16 Pro Max, measured with the scene `engine-bench` (ten trips across the country, a debug build, 28 December 2026):

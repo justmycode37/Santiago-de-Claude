@@ -42,6 +42,11 @@ nonisolated struct JourneyStep: Sendable {
     /// The routed way, where there is one; `routed`: it is the engine's, not a line drawn for want of one.
     var parts: WalkParts?
     var routed = false
+    /// The engine did not know the way: its time is estimated by the distance, and its line is a straight one. Nobody is guided along it.
+    /// (Of a change only the way is not known: its time is the timetable's.)
+    var isGuess: Bool {
+        isFoot && kind != .change && !routed && walks.contains { $0.approximate && $0.kind != .transfer }
+    }
     /// Its way is the 3D station's own (StationWay.swift), and what is to be said about that: closed stairs, none without steps.
     var isStations = false
     /// The engine's walk on from the station's edge, and how far into the line the station begins (km): the way inside may become another one on the way.

@@ -2497,6 +2497,7 @@ internal fun IOException.readable(): String {
         3 -> "No connections found. Check the stops and travel options."
         5 -> "This stop or journey is no longer available."
         8 -> "The journey planner is busy. Try again in a moment."
+        NOT_READY -> "The timetable is still loading on this device. Try again in a moment."
         11 -> "Choose a date within the current timetable."
         else -> NOT_REACHED
     }

@@ -77,8 +77,10 @@ internal class LocalEngine(private val parts: Parts) {
         /** Something is missing that cannot be had now: a file, or live data (unless `alone`). */
         data object None : Answer
 
-        /** Timetable or footpaths are still on their way (KANTE_NOT_NOW code 1): wait and ask again. */
-        data object NotReady : Answer
+        /**
+         * Not ready yet: what it needs is still on its way, so ask again in a moment. Only for what is asked `alone`.
+         */
+        data object Later : Answer
 
         /** Only the server can answer this. */
         data object Servers : Answer

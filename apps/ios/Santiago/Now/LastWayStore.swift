@@ -100,6 +100,13 @@ final class LastWayStore {
     /// When the line on Now says something else by itself.
     var goes: [Date] { here.map { [$0.goes] } ?? [] }
 
+    /// The engine on this device has opened: what had no answer without it is asked for now.
+    func engineOpened() {
+        if asks.here.last == nil, asks.here.none == nil { asks.here.forget() }
+        if asks.there.last == nil, asks.there.none == nil { asks.there.forget() }
+        look()
+    }
+
     // MARK: From here
 
     /// Asks where it is due, shows what is known and says what is to be said.
@@ -234,7 +241,7 @@ final class LastWayStore {
                     to: to,
                     asked: s
                 ) })
-            } catch { answer = .failed(isDown: (error as? KanteError)?.reason == .down) }
+            } catch { answer = .failed(isDown: [.down, .notYet].contains((error as? KanteError)?.reason)) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
         }
     }
@@ -273,6 +280,7 @@ private struct LastWayRoot: ViewModifier {
         content
             .environment(store)
             .task(id: isOn) { if isOn { await store.run() } }
+            .onChange(of: app.engine.opened) { if isOn { store.engineOpened() } }
             .task(id: needsPlace) { if needsPlace { await app.location.keepFixGood(for: "last-way-home") } }
     }
 }

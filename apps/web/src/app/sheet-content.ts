@@ -65,6 +65,7 @@ import {
   continuesAs,
   earlyText,
   headwayText,
+  isGuessed,
   isOff,
   officialShort,
   rowNotes,
@@ -1756,8 +1757,17 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const rest =
     `, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}` +
     `${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`;
+  // (the time of a change is the timetable's)
+  const guessed = !transfer && isGuessed(st);
   const line =
-    meta || feats.stepFree ? sp('walk-meta', meta || null, feats.stepFree ? tagEl('ok', 'Step-free') : null) : null;
+    meta || feats.stepFree || guessed
+      ? sp(
+          'walk-meta',
+          meta || null,
+          guessed ? sp(null, meta ? ' · ' : null, sp(null, 'Walk estimated')) : null,
+          feats.stepFree ? tagEl('ok', 'Step-free') : null,
+        )
+      : null;
   if (target.name != null) line?.setAttribute('aria-hidden', 'true');
   const sum = withData(
     target.name == null

@@ -292,6 +292,8 @@ private struct TypedSearch: View {
             ) { again }
         case .unavailable:
             SheetNote("Search unavailable", symbol: "exclamationmark.magnifyingglass") { again }
+        case .placesComing, .placesHeldBack, .placesFailed:
+            SheetNote(verbatim: message.text, symbol: "mappin.and.ellipse")
         }
     }
 
