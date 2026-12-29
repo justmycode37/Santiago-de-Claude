@@ -627,7 +627,7 @@ mod tests {
             .into();
             tt.set_times(&[600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
         });
         let at_m = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
         for next_seq in [Some(0), Some(1), None] {
@@ -704,7 +704,7 @@ mod tests {
             tt.trips = vec![trip(1), trip(2)].into();
             tt.set_times(&mins.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = vec![0b010, 0b010].into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
         })
     }
 
@@ -755,7 +755,8 @@ mod tests {
             tt.trips = vec![trip(0, 0, 1), trip(1, 1, 2)].into();
             tt.set_times(&times.iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
             tt.service_bits = days.to_vec().into();
-            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
+            (tt.stop_pattern_off, tt.stop_patterns) =
+                (vec![0, 1, 3, 4].into(), vec![(0, 0), (0, 1), (1, 0), (1, 1)].into());
             edit(tt);
         })
     }
@@ -1070,7 +1071,7 @@ mod tests {
             );
             tt.service_bits = vec![0b010; 3].into();
             (tt.stop_pattern_off, tt.stop_patterns) =
-                (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)]);
+                (vec![0, 2, 3, 4, 5].into(), vec![(0, 0), (1, 0), (0, 1), (0, 2), (1, 1)].into());
         });
         let at_m = |m: i32| time::to_unix(today, m * 60) as u32;
         let walks_to = |r: &pb::PlanResponse| -> Vec<(i32, String)> {

@@ -130,7 +130,8 @@ class Questions:
             return unix(r.choice([self.first, self.last]) + days(r.randint(-2, 2)), r.uniform(0, 27))
         if kind == 'clocks':  # the nights in which they are changed
             year = self.day.year + (self.day.month > 10)
-            sunday = max(d for i in range(7) if (d := dt.date(year, r.choice([3, 10]), 31) - days(i)).weekday() == 6)
+            last = dt.date(year, r.choice([3, 10]), 31)
+            sunday = last - days((last.weekday() + 1) % 7)
             return unix(sunday, r.uniform(-1, 5))
         return unix(self.first + days(r.randrange((self.last - self.first).days)), r.uniform(4, 25))
 

@@ -233,7 +233,8 @@ pub struct Timetable {
     pub service_words: u32,
     pub service_bits: Arr<u64>,
     pub stop_pattern_off: Arr<u32>,
-    pub stop_patterns: Vec<(PatternIdx, u16)>,
+    #[serde(with = "crate::flat::inline")]
+    pub stop_patterns: Arr<(PatternIdx, u16)>,
     pub continuations: Arr<Continuation>,
     pub official_transfers: Vec<OfficialTransfer>,
     /// The trips' ids in short, where they are not among the `strings` (in a browser).

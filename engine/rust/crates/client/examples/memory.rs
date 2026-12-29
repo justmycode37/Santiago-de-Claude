@@ -52,31 +52,40 @@ fn main() -> anyhow::Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(2));
     });
     let none = mem::heap();
-    let base = read("base").unwrap();
     mem::reset_peak();
     let t = Instant::now();
     // KEEP: a folder for what is unpacked, as on a phone; REST=1: a pause after every tenth question.
     let mut e = match std::env::var_os("KEEP") {
-        None => pool.install(|| Engine::new(&base))?,
+        None => pool.install(|| Engine::new(&read("base").unwrap()))?,
         Some(f) => {
             let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
             match pool.install(|| Engine::in_folder(Path::new(&f), id, None))? {
                 Some(e) => e,
-                None => pool.install(|| Engine::in_folder(Path::new(&f), id, Some(&base)))?.unwrap(),
+                None => pool.install(|| Engine::in_folder(Path::new(&f), id, Some(&read("base").unwrap())))?.unwrap(),
             }
         }
     };
-    drop(base);
+    let of = |b: usize| mem::mb(b.saturating_sub(none));
+    println!(
+        "open: {:.0} MB, at most {:.0}, {:.2} s; {}",
+        of(mem::heap()),
+        of(mem::heap_peak()),
+        t.elapsed().as_secs_f64(),
+        mem::line()
+    );
+    // Again in the same process, as an app does that was put to rest.
+    if let Some(f) = std::env::var_os("KEEP") {
+        let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
+        drop(e);
+        mem::reset_peak();
+        let t = Instant::now();
+        e = pool.install(|| Engine::in_folder(Path::new(&f), id, None))?.unwrap();
+        let (now, most) = (of(mem::heap()), of(mem::heap_peak()));
+        println!("again: {now:.0} MB, at most {most:.0}, {:.3} s", t.elapsed().as_secs_f64());
+    }
     if let Ok(n) = std::env::var("WAYS") {
         e.ways_at_most = n.parse()?;
     }
-    let of = |b: usize| mem::mb(b.saturating_sub(none));
-    println!(
-        "open: {:.0} MB, at most {:.0}, {:.2} s",
-        of(mem::heap()),
-        of(mem::heap_peak()),
-        t.elapsed().as_secs_f64()
-    );
     if std::env::var_os("SIZES").is_some() {
         let tt = &e.app.tt;
         let strings = |v: &mut dyn Iterator<Item = usize>| v.sum::<usize>();
@@ -88,7 +97,7 @@ fn main() -> anyhow::Result<()> {
             ("service_bits", tt.service_bits.len(), tt.service_bits.heap_bytes()),
             ("patterns", tt.patterns.len(), tt.patterns.capacity() * size_of_val(&tt.patterns[0])),
             ("pattern_stops", tt.pattern_stops.len(), tt.pattern_stops.heap_bytes()),
-            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.capacity() * 8),
+            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.heap_bytes()),
             ("continuations", tt.continuations.len(), tt.continuations.heap_bytes()),
             (
                 "transfers",

@@ -4,7 +4,7 @@
 commits OLD NEW --data DIR   all of it on this machine
 build | data | run | report  its steps, as .github/workflows/same-answers.yml runs them in parallel"""
 
-import argparse, collections, contextlib, datetime as dt, json, os, re, shutil, statistics, subprocess, sys, tempfile, time, urllib.request
+import argparse, collections, contextlib, datetime as dt, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,11 +36,29 @@ def estimated(q, old, new):
     return bool(walks) and all(any(w.approximate for w in ws) for ws in walks)
 
 
+def equally_good(q, old, new):
+    """Guesses with the very same score in another order; of the last score perhaps others, where the list is cut at five."""
+    if q.method != 'Identify' or (old.kind, new.kind, old.code, old.live) != ('done', 'done', new.code, new.live):
+        return False
+    a, b = (read(ANSWERS, 'Identify', s.data) for s in (old, new))
+    if a is None or b is None or [c.score for c in a.candidates] != [c.score for c in b.candidates]:
+        return False
+    cut = a.candidates[-1].score if len(a.candidates) == 5 else None
+    sure = [sorted(c.SerializeToString(deterministic=True) for c in m.candidates if c.score != cut) for m in (a, b)]
+    for m in (a, b):
+        m.ClearField('candidates')
+    return sure[0] == sure[1] and a.SerializeToString(deterministic=True) == b.SerializeToString(deterministic=True)
+
+
 # Each with its reason. Whatever is not here fails.
 INTENDED = {
     'estimated walks': (
         estimated,
         'engine/local-answers (#860): without a piece of the map a plan is answered with estimated walks, not left without an answer',
+    ),
+    'equally good guesses': (
+        equally_good,
+        'Identify puts vehicles with the same score in no fixed order, also when the same program is asked twice',
     ),
 }
 
@@ -138,12 +156,14 @@ class Pair:
         asked = Asked(type_, METHOD.get(method, method), request, mode)
         lines = differences(asked, old, new)
         why = next((name for name, (is_it, _) in INTENDED.items() if lines and is_it(asked, old, new)), None)
+        answer = read(ANSWERS, asked.method, old.data) if old.kind == 'done' and asked.method in ANSWERS else None
+        kind = 'empty' if asked.method == 'Plan' and answer is not None and not answer.journeys else old.kind
         self.rows[type_].append(
-            (old.kind, bool(lines), why, *(x for s in said for x in (s.ms, s.own_mb, s.rss_mb, s.files)))
+            (kind, bool(lines), why, *(x for s in said for x in (s.ms, s.own_mb, s.rss_mb, s.files)))
         )
         if lines and not why:
             self.write(asked, method, lines)
-        return read(ANSWERS, asked.method, old.data) if old.kind == 'done' and asked.method in ANSWERS else None
+        return answer
 
     def write(self, q, method, lines):
         self.samples += 1
@@ -191,6 +211,8 @@ def run(args):
         with contextlib.suppress(Exception):
             e.close()
     result = {'name': name, 'set': args.set, 'asked': asked, 'wanted': args.questions, 'rows': pair.rows}
+    file = 'libkante_client.so' if is_client else 'kante'
+    result['programs'] = [hashlib.sha256((Path(p) / file).read_bytes()).hexdigest()[:12] for p in (args.old, args.new)]
     result['seconds'] = round(time.monotonic() - t0)
     (out / f'{name}.json').write_text(json.dumps(result))
     bad = sum(r[1] and not r[2] for rows in pair.rows.values() for r in rows)
@@ -225,7 +247,15 @@ def report(args):
             col = lambda i: [r[i] for r in rows]
             two = lambda f, i, form: ' → '.join(format(f(col(j)), form) for j in (i, i + 4))
             high = lambda v: sorted(v)[int(len(v) * 0.95)]
-            if done < LEAST and t not in ('invalid', 'meta', 'prepare', 'nothing kept', 'no connection'):
+            least = 1 if t.endswith(')') else LEAST  # (the kept and the locked ones are few)
+            if done < least and t not in (
+                'invalid',
+                'invalid (kept)',
+                'meta',
+                'prepare',
+                'nothing kept',
+                'no connection',
+            ):
                 failed.append(f'{s}, {t}: only {done} answers, which proves nothing')
             lines.append(
                 f'| {t} | {len(rows)} | {done} | {sum(bool(r[2]) for r in rows)} | {f"**{differ}**" if differ else 0} '
@@ -239,6 +269,9 @@ def report(args):
         f'{total} questions, each asked of both.',
     ]
     head += [f'- **{f}**' for f in failed]
+    for what, (x, y) in sorted({(p['set'].split('-')[0], tuple(p['programs'])) for p in parts}):
+        same = ': **the very same file, so nothing is compared but that file with itself**' if x == y else ''
+        head.append(f'- {what}: program {x} (old) and {y} (new){same}')
     head += [f'- {n} differ as intended ({why}): {INTENDED[why][1]}' for why, n in meant.items()]
     texts = [f.read_text() for f in sorted(Path(args.results).rglob('*.differences.txt'))]
     some = [e for t in texts for e in t.split('\n\n')[:3] if e.strip()][:12]
@@ -271,7 +304,8 @@ def build(args):
             sys.exit(f'the fault does not fit any more: {file}: {was} ({n} times)')
         (rust / file).write_text(text, encoding='utf-8')
         print('a fault put in:', what)
-    target = Path(os.environ.get('CARGO_TARGET_DIR', rust / 'target')).resolve()
+    # (a folder of its own, whatever CARGO_TARGET_DIR says: checkouts that share one get each other's crates)
+    target = (rust / 'target').resolve()
     env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': '0', 'CARGO_TARGET_DIR': str(target)}
     sh('cargo', 'build', '--release', '--locked', '-p', 'kante-client', '-p', 'kante-server', cwd=rust, env=env)
     out.mkdir(parents=True, exist_ok=True)
@@ -360,7 +394,7 @@ def data(args):
     """What is asked about: a release made from public sources, once, and kept. Then what a program needs in a form of its own."""
     out, own = Path(args.out), Path(args.own)
     programs = {'old': Path(args.old), 'new': Path(args.new)}
-    raw = Path(args.raw)
+    raw = Path(args.raw).resolve()  # (the script that fetches it works from another folder)
 
     def make(where):
         raw_data(raw)
@@ -452,7 +486,7 @@ def main():
     )
     command(build, 'source', 'out', fault=False)
     command(data, 'old', 'new', 'out', 'own', 'raw')
-    command(run, 'old', 'new', 'data', 'own', 'out', 'set', part=0, seed=1, questions=400, minutes=8.0)
+    command(run, 'old', 'new', 'data', 'own', 'out', 'set', part=0, seed=1, questions=1500, minutes=8.0)
     command(report, 'results', 'out', parts=1, title='')
     args = p.parse_args()
     args.f(args)

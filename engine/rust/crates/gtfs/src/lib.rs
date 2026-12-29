@@ -2114,7 +2114,7 @@ fn run_import(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             service_words: cal.words as u32,
             service_bits: cal.bits.into(),
             stop_pattern_off: counts.into(),
-            stop_patterns,
+            stop_patterns: stop_patterns.into(),
             continuations: continuations.into(),
             official_transfers: official,
             ids: None,

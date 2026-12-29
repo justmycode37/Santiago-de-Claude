@@ -68,8 +68,14 @@ impl Graph {
             tt.stops.iter().enumerate().all(|(i, s)| tt.stations[s.station as usize].stops.contains(&(i as StopIdx))),
             "a stop that its station does not know"
         );
-        let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
+        let tidy = |edges: &mut Vec<(Node, Node, Secs)>| {
+            edges.sort_unstable();
+            edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+        };
+        // (most of them come again and again: each part without its doubles before all are together)
+        let mut edges = (0..tt.patterns.len())
             .into_par_iter()
+            .with_max_len(1024)
             .flat_map_iter(|p| {
                 let pat = &tt.patterns[p];
                 let n = pat.n_stops as usize;
@@ -86,7 +92,18 @@ impl Graph {
                     .filter(move |&i| pat.n_trips > 0 && st[stops[i] as usize] != st[stops[i + 1] as usize])
                     .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
             })
-            .collect();
+            .fold(Vec::new, |mut part, edge| {
+                part.push(edge);
+                part
+            })
+            .map(|mut part| {
+                tidy(&mut part);
+                part
+            })
+            .reduce(Vec::new, |mut all, part| {
+                all.extend(part);
+                all
+            });
         let mut conts = Vec::new();
         for c in &tt.continuations {
             let (pa, pb) = (
@@ -103,8 +120,7 @@ impl Graph {
                 edges.push((v, u, 0));
             }
         }
-        edges.par_sort_unstable();
-        edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+        tidy(&mut edges);
         conts.sort_unstable();
         conts.dedup();
         conts.shrink_to_fit();

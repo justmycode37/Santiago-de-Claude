@@ -10,6 +10,8 @@ gh workflow run same-answers.yml -f new=COMMIT -f fault=true        # with small
 python3 engine/tools/same-answers/same_answers.py commits OLD NEW --data DIR   # on this machine (Rust, Node with `npm ci`, protobuf)
 ```
 
+A push to `engine/**` whose last commit says `[fault]` also puts them in (only into the program that the run builds).
+
 It also runs on every push to `engine/**` that changes the engine. The run's page has the report; `results-…` has every part's
 differences, each with its question.
 

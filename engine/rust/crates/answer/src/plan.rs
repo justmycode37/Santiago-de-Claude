@@ -2750,7 +2750,7 @@ mod tests {
         tt.trips = vec![trip(1), trip(2)].into();
         tt.set_times(&[590, 600, 610, 600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect::<Vec<i32>>());
         tt.service_bits = vec![0b1, 0b1].into();
-        (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
+        (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)].into());
         tt
     }
 
@@ -3104,7 +3104,7 @@ mod tests {
             service_words: 1,
             service_bits: vec![u64::MAX].into(),
             stop_pattern_off: vec![0, 2, 4].into(),
-            stop_patterns: vec![(0, 0), (1, 0), (0, 1), (1, 1)],
+            stop_patterns: vec![(0, 0), (1, 0), (0, 1), (1, 1)].into(),
             ..Timetable::default()
         };
         let trip = |pattern, short_name, gtfs_id| Trip {
