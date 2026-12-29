@@ -26,6 +26,8 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  # One test of Swift Testing at a time: side by side they saw each other's language, and those that wait for a time ran out of it
+  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 1
 
 jobs:
   logic:
@@ -58,10 +60,25 @@ jobs:
         with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
 
   app:
-    name: App tests in the simulator
+    name: App tests in the simulator (${{ matrix.part }})
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' }}
     runs-on: macos-26
     timeout-minutes: 120
+    # (each takes about three quarters of an hour there)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: app, tests: "-only-testing:SantiagoTests" }
+          - part: screens 1
+            tests: >-
+              -only-testing:SantiagoUITests/AuditTests -only-testing:SantiagoUITests/CardSwipeTests -only-testing:SantiagoUITests/HapticTouchTests -only-testing:SantiagoUITests/LiveActivityLookTests -only-testing:SantiagoUITests/NowSwipeTests
+          # (all the others, so that a new one is in it by itself; without those that fail on these Macs only, #806: `mac-tests.sh main` runs them)
+          - part: screens 2
+            tests: >-
+              -only-testing:SantiagoUITests
+              -skip-testing:SantiagoUITests/AuditTests -skip-testing:SantiagoUITests/CardSwipeTests -skip-testing:SantiagoUITests/HapticTouchTests -skip-testing:SantiagoUITests/LiveActivityLookTests -skip-testing:SantiagoUITests/NowSwipeTests
+              -skip-testing:SantiagoUITests/TourUITests -skip-testing:SantiagoUITests/SheetPullTests/testPulledUpItStaysWhereTheyRead
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -89,22 +106,40 @@ jobs:
           xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
           xcrun simctl location "$id" set 46.9490,7.4390
       - name: Test
+        # (a test run on these Macs may hang before its first test: it is begun again then, and says every few minutes how far it is)
         run: |
           set +e
-          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > test.txt 2>&1
-          xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
+          began='^Test Case .* started|^◇ Test |^Test case .* (passed|failed)'; done='^Test Case .* (passed|failed)|^[✔✘] Test [^r]|^Test case .* (passed|failed)'
+          for try in 1 2 3; do
+            rm -rf tests.xcresult; start=$SECONDS; said=0
+            perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
+              ${{ matrix.tests }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
+            pid=$!; hung=
+            while kill -0 $pid 2>/dev/null; do
+              sleep 10; s=$((SECONDS - start))
+              if [ $((s / 180)) -gt $said ]; then said=$((s / 180)); echo "$s s: $(grep -caE "$done" "test-$try.txt") tests done; $(grep -aE "$began" "test-$try.txt" | tail -1 | cut -c1-160)"; fi
+              if [ $s -gt 480 ] && ! grep -qaE "$began" "test-$try.txt"; then hung=1; kill $pid; sleep 10; kill -9 $pid 2>/dev/null; fi
+            done
+            wait $pid
+            [ -n "$hung" ] || break
+            echo "No test had begun after 8 minutes: once more"; tail -5 "test-$try.txt"
+            xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null
+            xcrun simctl uninstall "$SIM" app.omniroute.santiago; xcrun simctl install "$SIM" dd/Build/Products/Debug-iphonesimulator/Santiago.app
+            xcrun simctl privacy "$SIM" grant location app.omniroute.santiago; xcrun simctl location "$SIM" set 46.9490,7.4390
+          done
+          [ -f tests.xcresult/Info.plist ] || grep -aE '^Test Case .* failed|^✘ Test |: error: ' "test-$try.txt" | sort -u | cut -c1-400
+          xcrun xcresulttool get test-results summary --path tests.xcresult 2> /dev/null | python3 -c '
           import json, sys
           try: d = json.load(sys.stdin)
-          except ValueError: sys.exit("no result, see the log")
+          except ValueError: sys.exit("It was stopped before its end; what had failed until then is above, the rest in the log.")
           for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:400])
           print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
           sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
           { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $ok
       - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: app-logs, path: "*.txt", retention-days: 5 }
+        if: ${{ !success() }}
+        with: { name: "app-logs-${{ matrix.part }}", path: "*.txt", retention-days: 5 }
 
   pictures:
     name: Pictures
