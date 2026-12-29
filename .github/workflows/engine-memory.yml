@@ -1,0 +1,98 @@
+# How much memory the phones' engine takes for each kind of question, the one from before beside this one, and whether both
+# answer the same byte for byte (engine/client/README.md, Memory). On pushes to engine/any-phone.
+name: Engine memory
+
+on:
+  push:
+    branches: ['engine/any-phone']
+    paths: ['engine/rust/**', '.github/workflows/engine-memory.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: engine-memory-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OLD: 9557456be
+  # The release that "Same answers" makes and keeps.
+  KEY: same-answers-client-1-2026-12
+
+jobs:
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        side: [old, new]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          if [ ${{ matrix.side }} = old ]; then
+            cp -r engine/rust/crates/client/examples /tmp/examples
+            git checkout "$OLD" -- engine/rust engine/proto
+            cp /tmp/examples/* engine/rust/crates/client/examples/
+          fi
+          cd engine/rust
+          cargo build --release -p kante-client --features mem,kante-raptor/compact --example memory --example questions
+          mkdir -p /tmp/out && cp target/release/examples/{memory,questions} /tmp/out/
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: memory-${{ matrix.side }}
+          path: /tmp/out
+          retention-days: 3
+
+  measure:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+      - name: Until the release is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 110); do
+            gh cache list --key "$KEY" --ref "$GITHUB_REF" --json key --jq '.[].key' | grep -q . && exit 0
+            sleep 60
+          done
+          exit 1
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            data/client
+            data/live
+            data/about.json
+          key: ${{ env.KEY }}
+          fail-on-cache-miss: true
+      - run: |
+          chmod +x programs/*/*
+          day=$(python3 -c "import json; print(json.load(open('data/about.json'))['day'])")
+          mkdir -p keep-old keep-new keep-one out
+          programs/memory-new/questions data/client/$(ls data/client | grep -v json | head -1)/base.bin q 420 ${{ matrix.seed }} "$day"
+          export EACH=1 REST=1 THREADS=4 WAYS=1000000000
+          KEEP=keep-old programs/memory-old/memory data/client q '' out/answers > out/old.txt
+          KEEP=keep-new programs/memory-new/memory data/client q '' out/answers > out/new.txt
+          for s in old new; do grep -vE '^(rest|[0-9]+ )' out/$s.txt > out/$s-short.txt; { echo "### $s"; echo '```'; cat out/$s-short.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; done
+          cat out/*-short.txt
+          grep -q ' answers, 0 other than' out/new.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: measured-${{ matrix.seed }}
+          path: out

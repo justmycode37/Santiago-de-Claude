@@ -52,12 +52,14 @@ pub mod flat {
 
     pub struct Mapping {
         map: memmap2::Mmap,
+        /// Of a file that only this mapping has, and may write to.
+        is_own: bool,
     }
 
     impl Mapping {
         pub fn open(file: &std::fs::File) -> std::io::Result<Mapping> {
             // SAFETY: cache files are written atomically via temp+rename and mapped read-only.
-            Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? } })
+            Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? }, is_own: false })
         }
         pub fn bytes(&self) -> &[u8] {
             &self.map
@@ -296,6 +298,252 @@ pub mod flat {
         }
     }
 
+    /// Where large arrays that are made anew for a question lie, so that they take none of the program's own memory:
+    /// in files that have lost their names already, and are gone with the arrays.
+    #[derive(Clone, Debug, Default)]
+    pub struct Aside(Option<Arc<std::path::PathBuf>>);
+
+    impl Aside {
+        /// Smaller ones are not worth a file.
+        const LEAST_BYTES: usize = 64 << 10;
+
+        /// In no folder: everything stays in memory.
+        pub fn new(folder: Option<&std::path::Path>) -> Aside {
+            // (an open file cannot lose its name everywhere)
+            Aside(folder.filter(|_| cfg!(unix)).map(|f| Arc::new(f.to_owned())))
+        }
+        pub fn is_memory(&self) -> bool {
+            self.0.is_none()
+        }
+        /// (nobody else can open it once it has no name)
+        fn file(&self) -> std::io::Result<std::fs::File> {
+            use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+            static N: AtomicU32 = AtomicU32::new(0);
+            let folder = self.0.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+            let path = folder.join(format!("{}-{}.part", std::process::id(), N.fetch_add(1, Relaxed)));
+            let file = std::fs::File::options().read(true).write(true).create_new(true).open(&path)?;
+            std::fs::remove_file(&path)?;
+            Ok(file)
+        }
+        /// The same array, in a file if it can be.
+        pub fn put<T: Flat>(&self, a: impl Into<Arr<T>>) -> Arr<T> {
+            let a = a.into();
+            if self.is_memory() || a.heap_bytes() < Self::LEAST_BYTES {
+                return a;
+            }
+            let mut to = self.pour(0);
+            to.extend_from_slice(&a);
+            to.done()
+        }
+        /// An array that is written from its first item to its last.
+        pub fn pour<T: Flat>(&self, capacity: usize) -> Pour<T> {
+            let most = if self.is_memory() { usize::MAX } else { Self::LEAST_BYTES / std::mem::size_of::<T>() };
+            let capacity = capacity.min(most);
+            Pour { aside: self.clone(), most, here: Vec::with_capacity(capacity), file: None, len: 0 }
+        }
+        /// An array of `len` times `x`, that is then written in any order.
+        pub fn room<T: Flat>(&self, len: usize, x: T) -> Room<T> {
+            let bytes = len.saturating_mul(std::mem::size_of::<T>());
+            if self.is_memory() || bytes < Self::LEAST_BYTES {
+                return Room(RoomIn::Memory(vec![x; len]));
+            }
+            let make = || -> std::io::Result<RoomIn<T>> {
+                let file = self.file()?;
+                full(&file, bytes)?;
+                // SAFETY: the file has no name and is only this mapping's.
+                let map = unsafe { memmap2::MmapMut::map_mut(&file)? };
+                if map.len() != bytes {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
+                Ok(RoomIn::File(map, len, std::marker::PhantomData))
+            };
+            let mut room = Room(make().unwrap_or_else(|_| RoomIn::Memory(Vec::new())));
+            match &mut room.0 {
+                // (never read before it is written: not every `T` is one of zeros)
+                RoomIn::File(map, ..) => {
+                    let at = map.as_mut_ptr() as *mut T;
+                    // SAFETY: `len` items fit in it, and a mapping begins at a page.
+                    (0..len).for_each(|i| unsafe { at.add(i).write(x) });
+                }
+                RoomIn::Memory(v) => v.resize(len, x),
+            }
+            room
+        }
+        /// The same value, its arrays in one file.
+        pub fn keep<T: Serialize + serde::de::DeserializeOwned>(&self, value: T) -> T {
+            let make = || -> std::io::Result<T> {
+                let file = self.file()?;
+                let w = std::io::BufWriter::with_capacity(Self::LEAST_BYTES, file.try_clone()?);
+                let mut head = Vec::new();
+                let (done, mut sink) =
+                    with_sink(Sink { w: Box::new(w), pos: 0 }, || bincode::serialize_into(&mut head, &value));
+                done.map_err(std::io::Error::other)?;
+                sink.w.flush()?;
+                if sink.pos == 0 {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
+                with_source(Arc::new(Mapping::open(&file)?), || bincode::deserialize(&head))
+                    .map_err(std::io::Error::other)
+            };
+            if self.is_memory() {
+                return value;
+            }
+            make().unwrap_or(value)
+        }
+    }
+    /// Its whole length on the disk: to write into a mapping for which there is no more room would end the program.
+    fn full(mut file: &std::fs::File, bytes: usize) -> std::io::Result<()> {
+        use std::io::Write;
+        let none = vec![0u8; bytes.min(256 << 10)];
+        let mut left = bytes;
+        while left > 0 {
+            let n = left.min(none.len());
+            file.write_all(&none[..n])?;
+            left -= n;
+        }
+        Ok(())
+    }
+
+    pub struct Pour<T: Flat> {
+        aside: Aside,
+        most: usize,
+        here: Vec<T>,
+        file: Option<std::fs::File>,
+        /// Of those in the file.
+        len: usize,
+    }
+    impl<T: Flat> Pour<T> {
+        #[inline]
+        pub fn len(&self) -> usize {
+            self.len + self.here.len()
+        }
+        #[inline]
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+        #[inline]
+        pub fn push(&mut self, x: T) {
+            self.here.push(x);
+            if self.here.len() >= self.most {
+                self.spill();
+            }
+        }
+        pub fn extend_from_slice(&mut self, mut xs: &[T]) {
+            while !xs.is_empty() {
+                let n = xs.len().min(self.most - self.here.len());
+                self.here.extend_from_slice(&xs[..n]);
+                xs = &xs[n..];
+                if self.here.len() >= self.most {
+                    self.spill();
+                }
+            }
+        }
+        #[cold]
+        fn spill(&mut self) {
+            use std::io::Write;
+            let mut write = || -> std::io::Result<()> {
+                if self.file.is_none() {
+                    self.file = Some(self.aside.file()?);
+                }
+                // SAFETY: `T: Flat` has no uninitialized padding bytes.
+                let bytes = unsafe {
+                    std::slice::from_raw_parts(self.here.as_ptr() as *const u8, std::mem::size_of_val(&self.here[..]))
+                };
+                self.file.as_mut().unwrap().write_all(bytes)
+            };
+            if write().is_ok() {
+                self.len += self.here.len();
+                self.here.clear();
+                return;
+            }
+            // (a full disk: from here on in memory, with what is in the file already)
+            let mut all = self.file.take().and_then(|f| Self::read(&f, self.len)).map_or_else(Vec::new, Arr::into_vec);
+            assert_eq!(all.len(), self.len, "what was put aside cannot be read");
+            all.append(&mut self.here);
+            (self.here, self.len, self.most) = (all, 0, usize::MAX);
+        }
+        /// The first `len` that were written.
+        fn read(file: &std::fs::File, len: usize) -> Option<Arr<T>> {
+            if len == 0 {
+                return Some(Arr::new());
+            }
+            let map = Arc::new(Mapping::open(file).ok()?);
+            if map.bytes().len() < len.checked_mul(std::mem::size_of::<T>())? {
+                return None;
+            }
+            // SAFETY: they were all written from a `T`, are within the mapping, and a mapping begins at a page.
+            let ptr = map.bytes().as_ptr() as *const T;
+            Some(Arr { r: Repr::Mapped { map, ptr, len } })
+        }
+        pub fn done(mut self) -> Arr<T> {
+            if self.file.is_some() && !self.here.is_empty() {
+                self.spill();
+            }
+            // (`spill` may have taken it all back)
+            match &self.file {
+                Some(f) => Self::read(f, self.len).expect("what was put aside cannot be read"),
+                None => self.here.into(),
+            }
+        }
+    }
+
+    impl<T: Flat> Arr<T> {
+        /// To write to it again: in its file, if it came from a `Room` and nobody else has it.
+        pub fn into_room(self) -> Room<T> {
+            let (map, len) = match self.r {
+                Repr::Owned(v) => return Room(RoomIn::Memory(v)),
+                Repr::Mapped { ref map, .. } if !map.is_own => return Room(RoomIn::Memory(self.into_vec())),
+                Repr::Mapped { map, ptr, len } => match Arc::try_unwrap(map) {
+                    Ok(m) => (m.map, len),
+                    Err(map) => return Room(RoomIn::Memory(Arr { r: Repr::Mapped { map, ptr, len } }.into_vec())),
+                },
+            };
+            Room(RoomIn::File(map.make_mut().expect("a mapping of its own"), len, std::marker::PhantomData))
+        }
+    }
+
+    pub struct Room<T: Flat>(RoomIn<T>);
+    enum RoomIn<T> {
+        Memory(Vec<T>),
+        File(memmap2::MmapMut, usize, std::marker::PhantomData<T>),
+    }
+    impl<T: Flat> Room<T> {
+        pub fn done(self) -> Arr<T> {
+            match self.0 {
+                RoomIn::Memory(v) => v.into(),
+                RoomIn::File(map, len, _) => {
+                    let map = map.make_read_only().expect("a mapping of its own");
+                    let map = Arc::new(Mapping { map, is_own: true });
+                    let ptr = map.bytes().as_ptr() as *const T;
+                    Arr { r: Repr::Mapped { map, ptr, len } }
+                }
+            }
+        }
+    }
+    impl<T: Flat> Deref for Room<T> {
+        type Target = [T];
+        #[inline]
+        fn deref(&self) -> &[T] {
+            match &self.0 {
+                RoomIn::Memory(v) => v,
+                // SAFETY: `len` items were written to it when it was made.
+                RoomIn::File(map, len, _) => unsafe { std::slice::from_raw_parts(map.as_ptr() as *const T, *len) },
+            }
+        }
+    }
+    impl<T: Flat> DerefMut for Room<T> {
+        #[inline]
+        fn deref_mut(&mut self) -> &mut [T] {
+            match &mut self.0 {
+                RoomIn::Memory(v) => v,
+                // SAFETY: as above.
+                RoomIn::File(map, len, _) => unsafe {
+                    std::slice::from_raw_parts_mut(map.as_mut_ptr() as *mut T, *len)
+                },
+            }
+        }
+    }
+
     pub(crate) struct Sink {
         pub w: Box<dyn std::io::Write>,
         pub pos: u64,
@@ -510,6 +758,46 @@ pub mod flat {
         }
     }
 
+    #[cfg(test)]
+    mod aside_tests {
+        use super::*;
+
+        #[test]
+        fn what_is_put_aside_is_the_same_and_leaves_no_file() {
+            let dir = std::env::temp_dir().join(format!("kante-aside-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let all: Vec<[u32; 2]> = (0..70_000).map(|i| [i, i ^ 5]).collect();
+            // (the last: a folder that is not there)
+            for (folder, in_file) in [(None, false), (Some(dir.clone()), cfg!(unix)), (Some(dir.join("none")), false)] {
+                let aside = Aside::new(folder.as_deref());
+                let mut pour = aside.pour(3);
+                all[..9_000].iter().for_each(|&x| pour.push(x));
+                pour.extend_from_slice(&all[9_000..]);
+                assert_eq!(pour.len(), all.len());
+                let mut room = aside.room(all.len(), [7u32, 7]);
+                assert!(room.iter().all(|x| *x == [7, 7]));
+                room.copy_from_slice(&all);
+                for a in [pour.done(), aside.put(all.clone()), aside.keep(Arr::from(all.clone()))] {
+                    assert_eq!((a.is_mapped(), a.as_slice()), (in_file, &all[..]));
+                }
+                let sealed = room.done();
+                assert_eq!((sealed.is_mapped(), sealed.as_slice()), (in_file, &all[..]));
+                // With another one who has it, a copy is written to.
+                let (other, mut again) = (sealed.clone(), sealed.clone().into_room());
+                again[1] = [0, 0];
+                assert_eq!((other[1], again.done()[1]), (all[1], [0, 0]));
+                drop(other);
+                let mut again = sealed.into_room();
+                again[69_999] = [1, 2];
+                let again = again.done();
+                assert_eq!((again.is_mapped(), again[69_999], again[0]), (in_file, [1, 2], all[0]));
+                assert!(!aside.put(vec![1u8, 2]).is_mapped());
+                assert!(aside.pour::<u32>(9).done().is_empty() && aside.room(0, 0u32).done().is_empty());
+            }
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -823,7 +1111,24 @@ pub mod mem {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    /// `private`: what iOS counts as an app's memory too.
+    #[cfg(target_os = "macos")]
+    pub fn os() -> Os {
+        extern "C" {
+            fn proc_pid_rusage(pid: i32, flavor: i32, out: *mut u64) -> i32;
+        }
+        const V4: i32 = 4;
+        // `rusage_info_v4`: an id of 16 bytes and 35 numbers.
+        let mut v = [0u64; 64];
+        // SAFETY: the buffer is larger than what this version writes.
+        if unsafe { proc_pid_rusage(std::process::id() as i32, V4, v.as_mut_ptr()) } != 0 {
+            return Os::default();
+        }
+        let (resident, private, peak) = (v[2 + 6], v[2 + 7], v[2 + 28]);
+        Os { private, file: resident.saturating_sub(private), resident, peak_resident: peak }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     pub fn os() -> Os {
         Os::default()
     }

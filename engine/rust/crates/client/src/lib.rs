@@ -2,7 +2,7 @@
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
 use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
-use kante_core::{ground::Cell, Ground};
+use kante_core::{flat::Aside, ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,6 +62,8 @@ pub struct Engine {
     occupancy: Option<u64>,
     profiles: (Option<u64>, Option<u64>),
     was: Option<BTreeSet<String>>,
+    /// Where the network and the squares lie: on a phone not in this app's own memory.
+    aside: Aside,
     /// Where it may keep what it has unpacked.
     #[cfg(not(target_arch = "wasm32"))]
     folder: Option<std::path::PathBuf>,
@@ -102,7 +104,7 @@ impl Engine {
             }
         };
         let mut e = Self::of(release, base)?;
-        e.folder = Some(folder.to_owned());
+        (e.folder, e.aside) = (Some(folder.to_owned()), Aside::new(Some(folder)));
         kante_core::pool::released();
         Ok(Some(e))
     }
@@ -145,6 +147,7 @@ impl Engine {
             occupancy: None,
             profiles: (None, None),
             was: None,
+            aside: Aside::default(),
             #[cfg(not(target_arch = "wasm32"))]
             folder: None,
         };
@@ -185,7 +188,7 @@ impl Engine {
         self.app.doors = None;
         note("tiles");
         let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
-        let part = ground::join(&tiles, &self.ground, &self.lifts)?;
+        let part = ground::join(&tiles, &self.ground, &self.lifts, &self.aside)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() {
             l.snap_edge = u32::MAX;
@@ -252,7 +255,7 @@ impl Engine {
                         if !self.is_too_much() && !self.recall(cell) {
                             self.tiles.push(Loaded {
                                 cell,
-                                tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
+                                tile: self.aside.keep(file::read_one::<Tile>(data, self.release)?.unpack()?),
                                 asked: self.question,
                             });
                             self.stale = true;
@@ -820,7 +823,7 @@ mod tests {
     #[test]
     fn squares_that_overlap_are_one_map() {
         let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
-        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
+        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts, &Aside::default()).unwrap());
         let whole = of(&[&square(0, 9)]);
         assert_eq!(whole.iter().filter(|l| l.contains("Mo ")).count(), 4);
         let (a, b, c) = (square(0, 5), square(3, 7), square(6, 9));
