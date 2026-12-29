@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
       - uses: Swatinem/rust-cache@v2 # (the camera's tests ask the shared rules, engine/rust/crates/rules)
         with:
           workspaces: engine/rust

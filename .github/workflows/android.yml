@@ -1,6 +1,6 @@
 name: Android
 
-# Include the data, packers and source constants read by apps/android/tools/assets.mjs.
+# Include the data, packers and catalogues read by apps/android/tools/assets.mjs.
 on:
   pull_request:
     paths:
@@ -15,17 +15,13 @@ on:
       - "apps/web/scripts/models.mts"
       - "apps/web/scripts/rules.mts"
       - "apps/web/src/building-tiles.ts"
-      - "apps/web/src/extensions/events/index.ts"
       - "apps/web/src/geo.ts"
       - "apps/web/src/line-color-data.ts"
-      - "apps/web/src/map-layers.ts"
-      - "apps/web/src/places.ts"
       - "apps/web/src/platform-pack.ts"
       - "apps/web/src/ppocr.ts"
       - "apps/web/src/shell/drawings.ts"
       - "apps/web/src/shell/still.ts"
       - "apps/web/src/sw/names.ts"
-      - "apps/web/src/translate.ts"
       - "apps/web/src/util.ts"
       - "data/bridges/**"
       - "data/events/**"
@@ -67,15 +63,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/android/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - run: npm ci && npm ci --prefix apps/android
+      - run: npm ci
       - name: Prepare offline assets
         run: npm run assets --prefix apps/android
       # (the tests' app goes without: that it builds without the engine is checked there)

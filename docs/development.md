@@ -507,7 +507,8 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | line colours | `apps/web/src/line-color-data.ts` |
 | what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine) |
 | stops and platforms | `data/stops/platforms.js` |
-| events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |
+| Android map groups, colours, icons and aliases | `shared/catalogs/map-layers.mts` |
+| events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `shared/catalogs/events.mts` |
 | which stations have a 3D model or a layout | `data/stations3d/` |
 | the stations' buildings | `data/map/station-buildings.json` |
 | the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `apps/web/styles/shell.css`; the iPhone's others are its own (`Palette.swift`) |

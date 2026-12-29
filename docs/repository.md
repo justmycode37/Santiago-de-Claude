@@ -10,6 +10,7 @@ One shared engine, and an app of its own for each platform around it.
 | `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
 | `shared/server.json` | The address of the one server all of them ask |
+| `shared/catalogs/` | Place categories, map layers, languages and event listings used by the apps and their build scripts |
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |
 | `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |

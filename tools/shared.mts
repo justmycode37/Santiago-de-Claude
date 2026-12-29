@@ -64,6 +64,11 @@ const PALETTE = 'apps/ios/Santiago/Design/Palette.swift',
   SWIFT_SERVER = 'apps/ios/SantiagoShared/Model/OwnServer.swift';
 const COPIES: Copy[] = [
   {
+    from: 'shared/catalogs/map-layers.mts',
+    to: ['apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt'],
+    make: () => node('apps/android/tools/community-catalog.mjs'),
+  },
+  {
     from: 'apps/web/src/line-color-data.ts, data/stations3d/index.js',
     to: ['line-colors', 'station3d'].map((n) => `${DATA}/Journey/journey-${n}.json`),
     make: () => node('apps/ios/scripts/build-journey-data.mjs'),
@@ -74,7 +79,7 @@ const COPIES: Copy[] = [
     make: () => fs.writeFileSync(at(LINE_COLORS), JSON.stringify(LINE_COLOR_DATA)),
   },
   {
-    from: 'the event lists and apps/web/src/extensions/events/index.ts',
+    from: 'data/events/ and shared/catalogs/events.mts',
     to: [`${DATA}/Events/community-events.json`],
     make: () => node('apps/ios/scripts/build-events-json.mjs'),
   },

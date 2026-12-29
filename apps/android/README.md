@@ -23,7 +23,6 @@ following in PowerShell.
 
 ```powershell
 npm ci
-npm ci --prefix apps/android
 npm run assets --prefix apps/android
 Set-Location apps\android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
