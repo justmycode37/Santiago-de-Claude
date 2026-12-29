@@ -41,6 +41,11 @@ fn cached_method(method: &str) -> Option<&str> {
     match method {
         "CachedPlan" => Some(TRIP),
         "CachedWalk" => Some("PlanWalk"),
+        "CachedVehicles" => Some("Vehicles"),
+        "CachedRefresh" => Some("Refresh"),
+        "CachedDue" => Some("Due"),
+        "CachedIdentify" => Some("Identify"),
+        "CachedReverse" => Some("Reverse"),
         PREPARE => Some(PREPARE),
         _ => None,
     }

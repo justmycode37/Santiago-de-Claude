@@ -352,10 +352,21 @@ fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
     assert_eq!(a.is(), State::Closed);
 }
 
+const CACHED: [(&str, &str); 7] = [
+    ("CachedPlan", "Plan"),
+    ("CachedWalk", "PlanWalk"),
+    ("CachedVehicles", "Vehicles"),
+    ("CachedRefresh", "Refresh"),
+    ("CachedDue", "Due"),
+    ("CachedIdentify", "Identify"),
+    ("CachedReverse", "Reverse"),
+];
+
 #[test]
-fn cached_plans_and_walks_never_request_files_or_wake_the_engine() {
-    check_cached("CachedPlan", "Plan");
-    check_cached("CachedWalk", "PlanWalk");
+fn cached_questions_never_request_files_or_wake_the_engine() {
+    for (method, core) in CACHED {
+        check_cached(method, core);
+    }
 }
 
 fn check_cached(method: &str, core: &str) {
@@ -387,7 +398,7 @@ fn check_cached(method: &str, core: &str) {
 
 #[test]
 fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
-    for method in ["CachedPlan", "CachedWalk"] {
+    for (method, _) in CACHED {
         let mut a = App::open();
         a.asked.clear();
         a.w().breaks = true;
