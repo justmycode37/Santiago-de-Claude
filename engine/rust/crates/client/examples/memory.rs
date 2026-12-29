@@ -101,7 +101,6 @@ fn main() -> anyhow::Result<()> {
             ("service_bits", tt.service_bits.len(), tt.service_bits.heap_bytes()),
             ("patterns", tt.patterns.len(), tt.patterns.capacity() * size_of_val(&tt.patterns[0])),
             ("pattern_stops", tt.pattern_stops.len(), tt.pattern_stops.heap_bytes()),
-            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.heap_bytes()),
             ("continuations", tt.continuations.len(), tt.continuations.heap_bytes()),
             (
                 "transfers",
