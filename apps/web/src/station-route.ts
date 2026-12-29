@@ -6,6 +6,7 @@ import { swissDate } from './swiss-time.ts';
 import { clamp, stationFrame, type Frame } from './geo.ts';
 import { cumLength, inRing, lineDist, segAt } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
+import { askShape, floorOf, type StationShape } from './station-shape.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef {
@@ -92,6 +93,8 @@ export interface StationRouteResult {
   steps: StationRouteStep[];
   dists: number[];
   edges: number[];
+  /** `points` are the line somebody walks on the floors, not the graph's. */
+  laid?: true;
   fromDist: number;
   toDist: number;
   same?: true;
@@ -315,21 +318,25 @@ const nounFor = (stop: { mode?: StationMode } | null | undefined) =>
       ? 'Pier'
       : 'Bay';
 const prepCache = new WeakMap<StationModel, Prepared>();
+/** What the rules take of a station; with its floors they lay the line of a walk too. */
+const asked = (
+  { graph, levels, stops, sectors, areas, entrances, connectors }: StationModel,
+  floor?: StationFloor,
+) => ({
+  graph,
+  levels,
+  stops,
+  sectors,
+  entrances,
+  areas: areas?.filter((a) => a.closed || a.kind === 'platform'),
+  connectors: connectors?.filter((c) => c.closed || floor),
+  ...(floor && { floor }),
+});
 function prepare(model: StationModel): Prepared {
   const cached = prepCache.get(model);
   if (cached) return cached;
-  const { graph, levels, stops, sectors, areas: polygons, entrances, connectors } = model;
-  const handle = rulesNow()!<Prepared['graph']>('ways', {
-    load: {
-      graph,
-      levels,
-      stops,
-      sectors,
-      entrances,
-      areas: polygons?.filter((a) => a.closed || a.kind === 'platform'),
-      connectors: connectors?.filter((c) => c.closed),
-    },
-  });
+  const { graph } = model,
+    handle = rulesNow()!<Prepared['graph']>('ways', { load: asked(model) });
   const prioOf: Record<string, number> = { platform: 0, floor: 1, plaza: 2 };
   const areas = (model.areas || [])
     .filter((a) => a.ring?.length >= 3 && a.kind !== 'room')
@@ -411,16 +418,19 @@ type Reply = {
   ends?: Match[];
   times?: StationRouteSectorTimes;
 };
-function ask(model: StationModel, what: string, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): Reply {
-  const rules = rulesNow();
-  if (!rules || !model?.graph) return { fail: 'unknown-position' };
+function queryOf(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null) {
   const endpoint = (e: RouteEnd) => {
     if (!e?.ll) return e;
     const xy = toLocal(model, e.ll);
     const stop = e.stop && e.spot ? { ...e.stop, at: e.stop.at ?? xy } : e.stop;
     return { stop, xy: e.xy ?? xy, level: e.level };
   };
-  const query = { what, from: endpoint(from), to: endpoint(to), prefs: { ...prefs, day: dateKey(prefs?.date) } };
+  return { from: endpoint(from), to: endpoint(to), prefs: { ...prefs, day: dateKey(prefs?.date) } };
+}
+function ask(model: StationModel, what: string, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): Reply {
+  const rules = rulesNow();
+  if (!rules || !model?.graph) return { fail: 'unknown-position' };
+  const query = { what, ...queryOf(model, from, to, prefs) };
   const run = () => rules<Reply>('ways', { ask: { ...query, id: prepare(model).graph.id } });
   const reply = run();
   if (!reply.expired) return reply;
@@ -823,6 +833,48 @@ function assumed(P: Prepared, stop: StationStop, pt: XYL, segs: Segment[], atSta
         : `to the end of the ${noun} you reach first`;
   return { xy: [rd(pt[0]), rd(pt[1])], ...(sector ? { sector } : {}), text };
 }
+// ---------- The line somebody walks ----------
+const shapes = new WeakMap<StationModel, Map<string, StationShape>>(),
+  SHAPES = 30;
+type Asked = [from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null];
+/** Has the line of a walk worked out beside the page; from then on route() gives it. False: route() stays as it was. */
+async function shape(model: StationModel, solid: StationSolid, ...[from, to, prefs]: Asked): Promise<boolean> {
+  if (!model.graph) return false;
+  const query = queryOf(model, from, to, prefs),
+    key = JSON.stringify(query),
+    known = shapes.get(model) ?? shapes.set(model, new Map()).get(model)!;
+  if (known.has(key)) return false;
+  const line = await askShape(model, () => asked(model, floorOf(solid)), { what: 'walk', ...query });
+  if (!line) return false;
+  if (known.size >= SHAPES) known.delete(known.keys().next().value!);
+  known.set(key, line);
+  return true;
+}
+/** The line as it is walked in the place of the graph's. Steps, metres and edges keep their parts of it. */
+function lay(r: StationRouteResult, { pts, segs }: StationShape, own: Segment[]) {
+  if (pts.length !== segs.length + 1 || pts.length < 2 || !segs.every((s) => own[s])) return;
+  // (where each segment begins on it, and how long it is there)
+  const starts: number[] = Array(own.length + 1).fill(pts.length - 1),
+    lengths: number[] = Array(own.length).fill(0),
+    piece = (k: number) => h2(pts[k], pts[k + 1]);
+  segs.forEach((s, k) => {
+    starts[s] = Math.min(starts[s], k);
+    lengths[s] += piece(k);
+  });
+  for (let s = own.length - 1; s >= 0; s--) starts[s] = Math.min(starts[s], starts[s + 1]);
+  let sum = 0;
+  r.dists = [
+    0,
+    ...segs.map((s, k) => {
+      sum += lengths[s] > 0 ? (own[s].len * piece(k)) / lengths[s] : segs[k + 1] !== s ? own[s].len : 0;
+      return rd(sum);
+    }),
+  ];
+  r.edges = segs.map((s) => own[s].edge);
+  r.points = pts;
+  r.laid = true;
+  for (const s of r.steps) [s.from, s.to] = [starts[s.from], starts[s.to]];
+}
 // ---------- Route, warm, why & sectorTimes ----------
 function route(
   model: StationModel,
@@ -968,6 +1020,8 @@ function route(
     if (r.through) sentences.push('The way out goes through the closed part.');
   }
   if (sentences.length) out.notice = sentences.join(' ');
+  const line = still ? null : shapes.get(model)?.get(JSON.stringify(queryOf(model, from, to, prefs)));
+  if (line) lay(out, line, segs);
   return out;
 }
 // ---------- Snap & pointAt ----------
@@ -1098,6 +1152,7 @@ export const StationRoute = {
   toLngLat: (model: StationModel, xy: StationRouteXY): LngLat => frameOf(model).toLL(xy[0], xy[1]),
   z,
   route,
+  shape,
   snap,
   pointAt,
   sectorTimes,

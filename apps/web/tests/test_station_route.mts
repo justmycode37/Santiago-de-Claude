@@ -1695,4 +1695,91 @@ await testAsync('all generated rail layouts load cleanly and reviewed outlines m
   );
 });
 
+group('The line somebody walks');
+// (the real worker's own code, in this process)
+const beside: { station: number; load?: object }[] = [];
+class Beside {
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  constructor() {
+    Object.assign(globalThis, { postMessage: (data: unknown) => this.onmessage?.({ data }) });
+  }
+  postMessage(data: (typeof beside)[number]) {
+    beside.push(data);
+    (globalThis as unknown as { onmessage: (e: { data: unknown }) => void }).onmessage({ data: structuredClone(data) });
+  }
+  terminate() {}
+}
+Object.assign(globalThis, { Worker: Beside, __WAYS_WORKER__: 'data:,' });
+await import(new URL('../src/ways-worker.ts', import.meta.url).href);
+const { floorOf, soon } = await import(new URL('../src/station-shape.ts', import.meta.url).href);
+const solidOf = (key: string) => (
+  loadStation(`${key}.solid.js`, key),
+  (globalThis as unknown as { STATION3D_SOLID: Record<string, StationSolid> }).STATION3D_SOLID[key]
+);
+await testAsync(
+  'platform to platform at Zürich HB, Bern and Olten: on the floors, with the times and steps it had',
+  async () => {
+    for (const [key, uic, a, b] of [
+      ['zurich', '8503000', '7', '43'],
+      ['bern', '8507000', '3', '12'],
+      ['olten', '8500218', '4', '11'],
+    ]) {
+      const m = loadStation(`${key}.js`),
+        solid = solidOf(key),
+        ask = [m, st(a, uic), st(b, uic), { date: '2026-12-29' }] as const,
+        was = SR.route(...ask)!;
+      assert(!was.laid, 'only once it is there');
+      assert(await SR.shape(m, solid, ask[1], ask[2], ask[3]), key);
+      const now = SR.route(...ask)!;
+      assert(now.laid && now.points.length === now.dists.length && now.edges.length === now.points.length - 1, key);
+      eq([now.length, now.seconds, now.notice], [was.length, was.seconds, was.notice]);
+      eq(now.points[0], was.points[0]);
+      eq(now.points.at(-1), was.points.at(-1));
+      eq(
+        now.steps.map(({ from: _f, to: _t, ...s }) => s),
+        was.steps.map(({ from: _f, to: _t, ...s }) => s),
+      );
+      now.steps.forEach((s, k) => {
+        near(now.dists[s.from], was.dists[was.steps[k].from], 0.05);
+        near(now.dists[s.to], was.dists[was.steps[k].to], 0.05);
+        eq(now.points[s.from][2], was.points[was.steps[k].from][2], `${key}: step ${k} begins on its level`);
+      });
+      // no walk goes through a shop where the graph's did not
+      const through = (r: StationRouteResult) =>
+        r.points.filter((p) => solid.rooms.some((q) => q.level === p[2] && inRing([p[0], p[1]], q.ring, -0.3))).length;
+      assert(through(now) <= through(was), `${key}: ${through(now)} points in shops, ${through(was)} before`);
+      assert(!(await SR.shape(m, solid, ask[1], ask[2], ask[3])), 'asked once');
+    }
+    eq(
+      beside.map((q) => !!q.load),
+      [true, true, true],
+    );
+  },
+);
+await testAsync('a station the worker has let go of is loaded again', async () => {
+  const m = loadStation('zurich.js'),
+    solid = solidOf('zurich');
+  for (const key of ['basel', 'winterthur', 'geneve', 'olten', 'bern']) {
+    const other = loadStation(`${key}.js`),
+      [p, q] = other.stops.filter((s) => s.ref);
+    await SR.shape(other, solidOf(key), st(p.ref, p.uic), st(q.ref, q.uic));
+  }
+  const n = beside.length;
+  assert(await SR.shape(m, solid, st('3', '8503000'), st('41', '8503000')));
+  eq(
+    beside.slice(n).map((q) => !!q.load),
+    [false, true],
+  );
+});
+await testAsync('without a worker, or when it fails, the line stays as it was', async () => {
+  const m = loadStation('olten.js'),
+    solid = solidOf('olten'),
+    [a, b] = [st('7', '8500218'), st('1', '8500218')];
+  await withGlobals({ Worker: undefined }, async () => {
+    assert(!(await SR.shape(m, solid, a, b)) && !SR.route(m, a, b)!.laid);
+  });
+  assert(floorOf(solid).slabs.length > 0);
+  eq(await soon(Promise.resolve(true)), true);
+});
+
 finish('station_route');

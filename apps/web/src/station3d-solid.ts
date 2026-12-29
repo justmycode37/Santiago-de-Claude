@@ -2009,7 +2009,22 @@ export async function open(opts: SolidOptions) {
     if (!first && (had || focus || route || stale)) build();
     syncAmbient();
     labelsDirty = true;
+    if (!first) layLater(from, to, p);
     return route;
+  }
+  /** The line on the floors comes a moment later: drawn in the place of the other, wherever they are on it. */
+  function layLater(from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null) {
+    if (!route || route.same || route.laid || model.layoutNote) return;
+    const of = route;
+    SR.shape(model, solid, from, to, p || {}).then((there) => {
+      if (!there || disposed || route !== of) return;
+      if (pov || stepIdx >= 0) return void reaim(from, to, p);
+      // (nobody goes along it yet: the camera stays as they turned it)
+      plan(from, to, p);
+      if (mode.kind === 'whole') cutAlong(routePoints());
+      replayFix();
+      finishView();
+    });
   }
   const routePoints = () => route!.points.map(([x, y, l]) => V(x, y, zOf(l), ROUTE_Y));
   function stepWorld(s: StationRouteStep, raw: V3[]): V3[] {
@@ -2104,6 +2119,7 @@ export async function open(opts: SolidOptions) {
       }
     const N = sw.along.length;
     if (N < 2) return;
+    if (r.laid) return void (smooth = sw);
     const same = (i: number, j: number) => sw.walk[i] && sw.walk[j] && Math.round(sw.l[i]) === Math.round(sw.l[j]);
     const scanWin = (i: number, w: number, fn: (j: number) => void) => {
       for (let j = i; j >= 0 && sw.along[i] - sw.along[j] <= w; j--) fn(j);
@@ -4173,7 +4189,10 @@ export async function open(opts: SolidOptions) {
   if (opts.journeyRoute) {
     [route, routeN] = [opts.journeyRoute, routeN + 1];
     setFocus();
-  } else if (opts.from && opts.to) plan(opts.from, opts.to, opts.prefs, true);
+  } else if (opts.from && opts.to) {
+    plan(opts.from, opts.to, opts.prefs, true);
+    layLater(opts.from, opts.to, opts.prefs);
+  }
   build();
   resize();
   whole();

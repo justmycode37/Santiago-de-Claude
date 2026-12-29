@@ -1,82 +1,39 @@
-// Runs kante-ways walked-line shaping off the main thread so large stations do not stall the page.
-export type WaysWorkerAsk =
-  | { id: number; wasmUrl: string; kind: 'load'; key: string; model: object }
-  | { id: number; wasmUrl: string; kind: 'ask'; key: string; query: object };
-export type WaysWorkerAnswer =
-  | { id: number; ok?: true; expired?: true; reply?: unknown; error?: string };
+// The line of a walk in a station takes the shared rules up to some hundred milliseconds: worked out here, so the page does not stand still.
+import { openRules, type Rules } from './rules-door.ts';
 
-interface Door {
-  memory: { readonly buffer: ArrayBuffer };
-  room(length: number): number;
-  ask(): number;
-  len(): number;
+/** `station`: a number for each station's model; `load`: the model, with the first question about it and after `expired`. */
+export interface WaysAsk {
+  id: number;
+  rules: string;
+  station: number;
+  load?: object;
+  query: object;
 }
-type AskFn = <T>(crate: string, question: object) => T;
+export interface WaysAnswer {
+  id: number;
+  reply?: unknown;
+  expired?: boolean;
+}
 
 const scope = globalThis as unknown as {
-  postMessage(m: WaysWorkerAnswer): void;
-  onmessage: ((e: MessageEvent<WaysWorkerAsk>) => void) | null;
+  postMessage(m: WaysAnswer): void;
+  onmessage: ((e: { data: WaysAsk }) => void) | null;
 };
+const loaded = new Map<number, number>();
+let rules: Promise<Rules> | undefined;
 
-let rulesP: Promise<AskFn> | undefined,
-  rulesSrc = '';
-const handles = new Map<string, number>();
-
-function openRules(wasmUrl: string): Promise<AskFn> {
-  if (rulesP && rulesSrc === wasmUrl) return rulesP;
-  rulesSrc = wasmUrl;
-  handles.clear();
-  rulesP = fetch(wasmUrl, { signal: AbortSignal.timeout?.(20_000) })
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`the rules: HTTP ${r.status}`))))
-    .then((bytes) => WebAssembly.instantiate(bytes))
-    .then(({ instance }) => {
-      const door = instance.exports as unknown as Door,
-        write = new TextEncoder(),
-        read = new TextDecoder();
-      return <T>(crate: string, question: object): T => {
-        const text = write.encode(JSON.stringify({ [crate]: question })),
-          at = door.room(text.length);
-        new Uint8Array(door.memory.buffer, at, text.length).set(text);
-        const from = door.ask(),
-          said = JSON.parse(read.decode(new Uint8Array(door.memory.buffer, from, door.len()))) as {
-            is: T;
-            wrong?: string;
-          };
-        if (said.wrong !== undefined) throw new Error(`the rules do not understand: ${said.wrong}`);
-        return said.is;
-      };
-    })
-    .catch((e) => {
-      rulesP = undefined;
-      throw e;
-    });
-  return rulesP;
+async function answer({ id, rules: url, station, load, query }: WaysAsk): Promise<WaysAnswer> {
+  const ask = await (rules ??= openRules(url));
+  if (load) loaded.set(station, ask<{ id: number }>('ways', { load }).id);
+  const at = loaded.get(station);
+  if (at === undefined) return { id, expired: true };
+  const reply = ask<{ expired?: boolean }>('ways', { ask: { ...query, id: at } });
+  if (reply.expired) loaded.delete(station);
+  return reply.expired ? { id, expired: true } : { id, reply };
 }
-
-// Keep messages serialized so load completes before ask for the same station.
-let chain = Promise.resolve();
-scope.onmessage = ({ data: m }) => {
-  chain = chain.then(async () => {
-    try {
-      const ask = await openRules(m.wasmUrl);
-      if (m.kind === 'load') {
-        const loaded = ask<{ id: number }>('ways', { load: m.model });
-        handles.delete(m.key);
-        handles.set(m.key, loaded.id);
-        while (handles.size > 4) handles.delete(handles.keys().next().value!);
-        scope.postMessage({ id: m.id, ok: true });
-        return;
-      }
-      const handleId = handles.get(m.key);
-      if (handleId == null) return scope.postMessage({ id: m.id, expired: true });
-      const reply = ask<{ expired?: boolean }>('ways', { ask: { ...m.query, id: handleId } });
-      if (reply?.expired) {
-        handles.delete(m.key);
-        return scope.postMessage({ id: m.id, expired: true });
-      }
-      scope.postMessage({ id: m.id, reply });
-    } catch (e) {
-      scope.postMessage({ id: m.id, error: e instanceof Error ? e.message : String(e) });
-    }
-  });
-};
+scope.onmessage = ({ data }) =>
+  void answer(data).then(
+    (a) => scope.postMessage(a),
+    // (no answer in it: the line of the graph stays. Rules that did not come are asked for again)
+    () => ((rules = undefined), loaded.clear(), scope.postMessage({ id: data.id })),
+  );

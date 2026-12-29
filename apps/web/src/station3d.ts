@@ -438,6 +438,7 @@ export const Station3D = {
       .then((sv) => sv.ready().then(() => (key && sv.has(key) ? sv.preload(key) : false)))
       .catch(() => false)
   ),
+  loadSolid,
   loadData: (key: string, low?: boolean): Promise<StationModel | null> =>
     !/^[a-z0-9-]+$/.test(String(key))
       ? Promise.resolve(null)
