@@ -1,3 +1,4 @@
+import Combine
 import CoreLocation
 import CoreMotion
 import Foundation
@@ -20,7 +21,8 @@ final class IndoorNavigator {
     private(set) var isResting = false
     /// They stand and wait: the air pressure is heard, but no step is counted.
     private(set) var isStill = false
-    private var watchers: [NSObjectProtocol] = []
+    /// (They end with it by themselves. Not taken away in an `isolated deinit`: with one the tests' module sometimes does not compile, "containing class is not isolated to an actor".)
+    private var watchers: [AnyCancellable] = []
     private let motion = CMMotionManager(), altimeter = CMAltimeter()
     private var retained: Task<Void, Never>?
     private var signs: [(text: String, at: Double)] = []
@@ -36,14 +38,11 @@ final class IndoorNavigator {
             (UIApplication.didEnterBackgroundNotification, true),
             (UIApplication.willEnterForegroundNotification, false)
         ] {
-            watchers
-                .append(NotificationCenter.default
-                    .addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.rest(rests) }
-                    })
+            watchers.append(NotificationCenter.default.publisher(for: name).sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.rest(rests) }
+            })
         }
     }
-    isolated deinit { watchers.forEach(NotificationCenter.default.removeObserver) }
 
     private func rest(_ on: Bool) {
         guard on != isResting else { return }
