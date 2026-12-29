@@ -50,7 +50,7 @@ final class GroundASTC: @unchecked Sendable {
     nonisolated static func isSupported(_ device: any MTLDevice) -> Bool {
         let key = ObjectIdentifier(device)
         if let cached = supportCache.withLock({ $0[key] }) { return cached }
-        var supported = false
+        let supported: Bool
         if device.supportsFamily(.apple2) {
             let d = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: .astc_4x4_ldr,
@@ -61,14 +61,14 @@ final class GroundASTC: @unchecked Sendable {
             d.usage = .shaderRead
             d.storageMode = .private
             supported = device.makeTexture(descriptor: d) != nil
-        }
+        } else { supported = false }
         supportCache.withLock { $0[key] = supported }
         return supported
     }
 
-    private let pipeline: any MTLComputePipelineState
+    private nonisolated let pipeline: any MTLComputePipelineState
     /// Reusable `528×528` 4-mip BGRA8 texture for GPU mipmap generation + ASTC encoding of freshly drawn cold pages (1.48 MB).
-    let scratch: any MTLTexture
+    nonisolated let scratch: any MTLTexture
 
     private init(pipeline: any MTLComputePipelineState, scratch: any MTLTexture) {
         (self.pipeline, self.scratch) = (pipeline, scratch)

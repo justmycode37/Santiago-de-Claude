@@ -71,7 +71,7 @@ nonisolated final class DatedSet: Sendable {
             return s.now
         }
         guard let now, let file = file(now),
-              let answer = try? await TileFeed.$fetchLimit
+              let answer = try? await TileLimit.$bytes
                   .withValue(Self.maxBytes, operation: { try await fetch(file) }) else { return }
         let isGone = answer.1 != 200 || answer.0.count > Self.maxBytes,
             asked = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(
@@ -79,7 +79,7 @@ nonisolated final class DatedSet: Sendable {
                 from: $0
             ) }?.asked ?? .distantPast
         guard isGone || abs(asked.timeIntervalSinceNow) > patience else { return }
-        guard let (data, status) = try? await TileFeed.$fetchLimit.withValue(
+        guard let (data, status) = try? await TileLimit.$bytes.withValue(
                   Self.maxBytes,
                   operation: { try await fetch(list) }
               ),
@@ -87,7 +87,7 @@ nonisolated final class DatedSet: Sendable {
         // (a new folder is only believed when it is there)
         if new != now {
             guard let file = self.file(new),
-                  let answer = try? await TileFeed.$fetchLimit.withValue(
+                  let answer = try? await TileLimit.$bytes.withValue(
                       Self.maxBytes,
                       operation: { try await fetch(file) }
                   ),

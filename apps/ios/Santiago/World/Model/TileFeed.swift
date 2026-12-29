@@ -1,6 +1,11 @@
 import Foundation
 import os
 
+/// The most bytes a request may unpack to: read by `TileFeed.web`, and set for each source or list (`$bytes.withValue`).
+nonisolated enum TileLimit {
+    @TaskLocal static var bytes = TileFeed.largest
+}
+
 /// Where a part of the world gets its tiles from: an address and a decoder.
 nonisolated protocol TileSource: Sendable {
     /// The name of its folder on the disk, and the version of what the decoder writes: a new one starts afresh.
@@ -77,8 +82,6 @@ final class TileFeed {
     nonisolated struct Busy: Error { var seconds: Double }
     /// The unpacked network response exceeded the source's byte ceiling while streaming.
     nonisolated struct TooLarge: Error {}
-    /// Per-request unpacked byte ceiling read by `TileFeed.web` (overridden per source/list via `$fetchLimit.withValue`).
-    @TaskLocal nonisolated static var fetchLimit = TileFeed.largest
     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
     /// A tile, or nil for "there is nothing".
     typealias Take = (TileKey, TileBlob?) -> Void
@@ -87,7 +90,7 @@ final class TileFeed {
 
     static let uploads = 1_000_000
     /// No tile is nearly as large, bytes: what is comes from somebody else.
-    private nonisolated static let largest = 40_000_000
+    fileprivate nonisolated static let largest = 40_000_000
     /// Local lane (disk + bundled) never waits behind network transfers; network lane multiplexes HTTP/2 and tightens in Low Data Mode.
     private static let maxLocal = 24, maxLocalSlow = 12
     private static let maxNetwork = 24, maxNetworkConstrained = 6
@@ -366,7 +369,7 @@ final class TileFeed {
     }
 
     nonisolated static let web: Fetch = { url in
-        try await TileFeed.download(url, maxBytes: TileFeed.fetchLimit)
+        try await TileFeed.download(url, maxBytes: TileLimit.bytes)
     }
     /// How long an answer asks for quiet: 429, or 503 with a time. (A date instead of seconds: half a minute.)
     nonisolated static func pause(_ status: Int, _ after: String?) -> Double? {
@@ -1002,7 +1005,7 @@ final class TileFeed {
             let host = url.host ?? ""
             let ceiling = min(largest, source.maxBytes)
             let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) {
-                try await TileFeed.$fetchLimit.withValue(ceiling) { try await fetch(url) }
+                try await TileLimit.$bytes.withValue(ceiling) { try await fetch(url) }
             }
             if source.empty.contains(status) {
                 guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
@@ -1066,7 +1069,7 @@ actor TileProofs {
         if let k = known[url], k.until > Date() { return k.holds }
         if let task = inFlight[url] { return await task.value }
         let task = Task {
-            await TileFeed.$fetchLimit.withValue(Self.maxBytes) {
+            await TileLimit.$bytes.withValue(Self.maxBytes) {
                 guard let (data, status) = try? await fetch(url) else { return false }
                 return status == 200 && data.count <= Self.maxBytes
             }

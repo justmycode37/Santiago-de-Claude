@@ -69,7 +69,7 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
         _ defaults: @Sendable () -> UserDefaults = { .standard }
     ) async -> BuildingSets? {
         guard let root = URL(string: BuildingSet.root),
-              let (list, status) = try? await TileFeed.$fetchLimit.withValue(
+              let (list, status) = try? await TileLimit.$bytes.withValue(
                   maxListBytes,
                   operation: { try await fetch(root) }
               ),
@@ -77,7 +77,7 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
         var sets: [BuildingSet] = []
         for (name, url) in BuildingSet.lists(list) {
             guard let at = URL(string: url),
-                  let (own, status) = try? await TileFeed.$fetchLimit.withValue(
+                  let (own, status) = try? await TileLimit.$bytes.withValue(
                       maxListBytes,
                       operation: { try await fetch(at) }
                   ),

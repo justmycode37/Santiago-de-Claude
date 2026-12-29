@@ -5017,7 +5017,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: tmp) }
         let seenLimit = OSAllocatedUnfairLock(initialState: 0)
         let feed = TileFeed(folder: tmp, fetch: { _ in
-            seenLimit.withLock { $0 = TileFeed.fetchLimit }
+            seenLimit.withLock { $0 = TileLimit.bytes }
             return (Data(repeating: 1, count: 2048), 200)
         })
         var got = false
@@ -5028,7 +5028,7 @@ import Testing
         }
         #expect(
             seenLimit.withLock { $0 } == 1024,
-            "TileFeed.load must propagate source.maxBytes via TileFeed.fetchLimit"
+            "TileFeed.load must propagate source.maxBytes via TileLimit.bytes"
         )
         #expect(feed.counts.failed == 1 && !got)
         let shelfDir = tmp.appending(path: "smallcap-1", directoryHint: .isDirectory)

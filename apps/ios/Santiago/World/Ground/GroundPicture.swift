@@ -464,9 +464,10 @@ final class GroundPicture {
                     }
                     for s in saves { makerRef.recycleASTCBuffer(s.buffer) }
                     guard !copiedData.isEmpty else { return }
+                    let copies = copiedData
                     Task { @MainActor [weak makerRef] in
                         guard let makerRef else { return }
-                        for item in copiedData {
+                        for item in copies {
                             makerRef.saveCompressedPage(item.data, into: item.shelf, key: item.key, turn: item.turn)
                         }
                     }
