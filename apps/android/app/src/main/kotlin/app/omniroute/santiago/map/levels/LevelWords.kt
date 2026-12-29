@@ -14,24 +14,25 @@ import kotlin.math.abs
 internal object LevelWords {
     /**
      * Formats [refs] into compact ranges matching iOS `LevelWords.range`: numbers within gap <= 9 merge into one
-     * `lo–hi` run, non-numeric refs stay distinct and naturally sorted.
+     * `lo–hi` run, refs without a number stay distinct and naturally sorted.
      */
     fun platformRange(refs: Collection<String>): String {
         val unique = refs.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
         if (unique.isEmpty()) return ""
         if (unique.size == 1) return unique[0]
 
-        val numeric = ArrayList<Pair<Int, String>>(unique.size)
+        val numeric = ArrayList<Int>(unique.size)
         val extra = ArrayList<String>()
         for (ref in unique) {
-            val n = ref.toIntOrNull()
-            if (n != null && n >= 0 && n.toString() == ref) {
-                numeric.add(n to ref)
+            // ("13A" and "13B" are platform 13, as on the iPhone)
+            val n = ref.takeWhile { it in '0'..'9' }.toIntOrNull()
+            if (n != null) {
+                numeric.add(n)
             } else {
                 extra.add(ref)
             }
         }
-        numeric.sortBy { it.first }
+        numeric.sort()
         extra.sortWith { a, b ->
             val ka = StationRouter.platformKey(a).toIntOrNull()
             val kb = StationRouter.platformKey(b).toIntOrNull()
@@ -40,10 +41,10 @@ internal object LevelWords {
 
         val parts = ArrayList<String>()
         if (numeric.isNotEmpty()) {
-            var runStart = numeric[0].first
+            var runStart = numeric[0]
             var runEnd = runStart
             for (i in 1 until numeric.size) {
-                val cur = numeric[i].first
+                val cur = numeric[i]
                 if (cur - runEnd <= 9) {
                     runEnd = cur
                 } else {

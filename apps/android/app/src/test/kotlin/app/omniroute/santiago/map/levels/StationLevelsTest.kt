@@ -94,7 +94,8 @@ class StationLevelsTest {
     @Test
     fun levelWordsFormatsPlatformRangesAndTranslatesGenericNames() {
         assertEquals("3–18", LevelWords.platformRange(listOf("18", "3", "4", "10", "12")))
-        assertEquals("1–13, 49–50", LevelWords.platformRange(listOf("1", "2", "13", "49", "50")))
+        assertEquals("1–13, 49–50", LevelWords.platformRange(listOf("1", "2", "9", "12A", "13", "49", "50")))
+        assertEquals("1–2, 13", LevelWords.platformRange(listOf("1", "2", "13")))
         assertEquals("7", LevelWords.platformRange(listOf("7")))
 
         val enTr: (String, String) -> String = { k, arg -> k.replace("{1}", arg) }
