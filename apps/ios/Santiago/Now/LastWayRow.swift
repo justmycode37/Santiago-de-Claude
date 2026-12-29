@@ -15,7 +15,8 @@ struct LastWayRow: View {
                 QuietRow(
                     symbol: AppSymbol.house,
                     title: Text("Last way home"),
-                    detail: Text(verbatim: l.text(now: now)).monospacedDigit(),
+                    detail: Text(line: [l.text(now: now), NowOption.note(guess: l.guess, unchecked: l.unchecked)]
+                        .compactMap(\.self).joined(separator: " · ")).monospacedDigit(),
                     hasArrow: !hasBell(l)
                 ) { store.open() }
                 if hasBell(l) { bell(l).padding(.trailing, 18) }

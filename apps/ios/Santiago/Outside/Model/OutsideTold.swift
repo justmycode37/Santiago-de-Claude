@@ -64,7 +64,10 @@ nonisolated extension OutsideJourney {
 nonisolated extension OutsideWay {
     /// nil for one that says no stop's name (an answer kept by an earlier version).
     init?(_ o: NowOption) {
-        guard let line = o.line else { self.init(leave: o.leave, arrive: o.arrive); return }
+        guard let line = o.line else {
+            self.init(leave: o.leave, arrive: o.arrive, guess: o.guess, unchecked: o.unchecked)
+            return
+        }
         guard let stop = o.stop, let dep = o.dep else { return nil }
         self.init(
             leave: o.leave,
@@ -77,7 +80,9 @@ nonisolated extension OutsideWay {
                 toward: line.to,
                 stop: stop,
                 late: o.late
-            )
+            ),
+            guess: o.guess,
+            unchecked: o.unchecked
         )
     }
 }

@@ -234,8 +234,14 @@ nonisolated struct WalkWatch: Sendable {
     /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
     mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
         if walk == nil {
-            // (one that was a guess already is asked for again only now and then: `askGuesses`)
-            if t.steps.indices.contains(i), t.steps[i].isGuess { return }
+            // (one that was a guess already is asked for again only now and then, `askGuesses`; to another platform it is estimated anew)
+            if t.steps.indices.contains(i), t.steps[i].isWayUnknown, t.steps[i].walks.contains(where: \.approximate) {
+                guard routed[i] != asked[i]?.ends else { return }
+                t.rewalked(i, nil, speed: speed)
+                asked[i] = Self.state(t, i)
+                routed[i] = asked[i]?.ends
+                return
+            }
             defer { asked[i] = nil }
             if let ends = routed[i], ends == asked[i]?.ends { return }
             return t.rewalked(i, nil, speed: speed)

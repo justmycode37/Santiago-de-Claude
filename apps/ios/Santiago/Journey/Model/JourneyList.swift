@@ -229,7 +229,7 @@ nonisolated extension JourneyTimeline {
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
             guess: steps.contains(where: \.isGuess) ? JourneyNotes.guessText : nil,
-            stairs: (c.stepFree || c.fewerStairs) && steps.contains(where: \.isGuess) ? JourneyNotes
+            stairs: (c.stepFree || c.fewerStairs) && steps.contains(where: \.isWayUnknown) ? JourneyNotes
                 .stairsUnknownText : nil,
             outside: outsideText(c), meeting: c.meeting,
             crowd: c.onboard ? nil : Crowding.row(rides)
