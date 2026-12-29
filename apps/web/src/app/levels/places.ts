@@ -36,6 +36,17 @@ export function nearest(p: LngLat): string | null {
   }
   return best;
 }
+/** Without accents, capitals and signs: "zurich" finds Zürich HB, "st gallen" St. Gallen. */
+export const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+export const matching = (all: readonly Place[], query: string) =>
+  ((q) => (q ? all.filter((p) => fold(p[1]).includes(q)) : [...all]))(fold(query));
+
 const all = () => load(import.meta.url, () => import('./index.ts'));
 /** Waits, once the map has come to rest, for one of them. */
 export function start(map: MapLibre) {

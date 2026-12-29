@@ -6,19 +6,8 @@ import { icon } from '../../shell/icons.ts';
 import { go } from '../../shell/pages.ts';
 import { runApp } from '../app-bridge.ts';
 import { h, kBtn } from '../ui-bits.ts';
-import { stations, type Place } from './places.ts';
+import { matching, stations, type Place } from './places.ts';
 import { styled } from './style.ts';
-
-/** Without accents, capitals and signs: "zurich" finds Zürich HB, "st gallen" St. Gallen. */
-export const fold = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-export const matching = (all: readonly Place[], query: string) =>
-  ((q) => (q ? all.filter((p) => fold(p[1]).includes(q)) : [...all]))(fold(query));
 
 let made: { open(): void } | null = null;
 function make() {

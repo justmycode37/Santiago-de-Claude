@@ -9,6 +9,8 @@ import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
 import { STRIDE, TONES } from '../src/app/levels/mesh.ts';
 import { placesText } from '../../../tools/stations3d-places.mts';
+import { Guide, playOf, walkHere, wayOf } from '../src/app/levels/guide.ts';
+import { matching, type Place } from '../src/app/levels/places.ts';
 import { assert, deepEq, eq, finish, group, test } from './test-util.mts';
 
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
@@ -134,5 +136,60 @@ test('its numbers are those of the signs, its platforms those of the station', (
   eq(levelAt(s, -3, [0, 0]), l);
   eq(boardingLevel(s, 'train', '33', [0, 0], null), platformLevel(s, '33'));
   eq(boardingLevel(s, 'tram', '1', [9000, 0], null), 0);
+});
+test('the map goes along at the stairs, back only from some way before them, and leaves what somebody chose until the next step', () => {
+  const way = wayOf(
+      [
+        [0, 0],
+        [40, 0],
+        [60, 0],
+        [100, 0],
+      ],
+      [0, 0, -3, -3],
+    ),
+    g = new Guide(),
+    at = (metres: number, step = '1') => (g.go({ step, way, metres }), g.level);
+  deepEq([at(10), at(44), at(47), at(41), at(33)], [0, 0, -3, -3, 0]);
+  g.choose(-1);
+  deepEq([g.level, g.isByHand, at(50), g.own], [-1, true, -1, -3]);
+  g.choose(-3);
+  eq(g.isByHand, false);
+  g.choose(null);
+  eq(at(50), null);
+  deepEq([at(50, '2'), g.isByHand], [-3, false]);
+  g.go(null);
+  eq(g.level, null);
+});
+test('a walk is the station’s from a little before it until a little after it; one that is only looked at shows where it ends', () => {
+  const s = scene('zurich'),
+    f = field(s, s.floors.find((x) => x.id === 0)!.field),
+    at = (p: LngLat) => [p[0], p[1]] as const,
+    line: LngLat[] = [
+      [0, -900],
+      [0, 0],
+      [20, 0],
+    ],
+    w = walkHere(
+      s,
+      line,
+      [0, 0, -3],
+      at,
+      (p) => f.holds(p[0], p[1]) || Math.hypot(p[0], p[1]) < 30,
+      (l) => s.floors[floorOf(s, l)].id,
+    )!; // prettier-ignore
+  eq(w.end, platformLevel(s, '41'));
+  eq(playOf('1', w, 0), null);
+  assert(!!playOf('1', w, w.span[0] - 20) && !playOf('1', w, w.span[1] + 20));
+  const g = new Guide();
+  g.go(playOf('looked at 1', w, null));
+  eq(g.level, platformLevel(s, '41'));
+});
+
+group('The list of stations');
+test('it finds them without accents, capitals and signs', () => {
+  const all = JSON.parse(text('places.json')) as Place[],
+    names = (q: string) => matching(all, q).map((p) => p[1]);
+  assert(names('zurich hb').includes('Zürich HB') && names('ST GALLEN').includes('St. Gallen'));
+  deepEq([names('').length, names('nowhere at all').length], [all.length, 0]);
 });
 finish();

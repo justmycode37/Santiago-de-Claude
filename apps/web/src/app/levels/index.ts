@@ -173,11 +173,14 @@ function tell(always = false, byItself = false) {
   if (was.level !== level || always) {
     pit.show(level === null ? null : standing.scene.floors.findIndex((f) => f.id === level));
     const f = level !== null && state.station!.floors.find((x) => x.id === level);
-    if (byItself && f) announce(spoken(f));
+    if (byItself && f)
+      announce([
+        `Level ${f.tag}`,
+        ...button.wordsIn(f.name).map((p) => (typeof p === 'string' ? p : { asIs: p.name })),
+      ]);
   }
   told.forEach((fn) => fn(state));
 }
-export const spoken = (f: Level) => `Level ${f.tag}, ${f.name}`;
 let here: number | null = null;
 /** A level somebody tapped; null: the station from outside. */
 export function choose(level: number | null) {

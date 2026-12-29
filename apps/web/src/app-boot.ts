@@ -275,7 +275,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     on3D,
     showStation: (key) =>
       void showStation(key).catch((e: unknown) =>
-        showToast(reloadNote(e, 'to see the station') ?? 'The station could not be loaded.'),
+        showToast(reloadNote(e, 'to open the 3D view') ?? 'The station could not be loaded.'),
       ),
     isAddonOn: (id) => EXTENSIONS.isOn(id),
     addonsStarted: () => EXTENSIONS.start(),

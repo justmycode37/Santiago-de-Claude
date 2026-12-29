@@ -52,7 +52,7 @@ function followTrain() {
 const openStations = () =>
   void load(import.meta.url, () => import('../app/levels/list.ts'))
     .then((m) => m.open())
-    .catch((e: unknown) => showToast(reloadNote(e, 'to see the stations') ?? 'The stations could not be loaded.'));
+    .catch((e: unknown) => showToast(reloadNote(e, 'to open the 3D view') ?? 'The stations could not be loaded.'));
 const MORE: [string, IconName, () => void][] = [
   ['Stations in 3D', 'cube', openStations],
   ['AR camera', 'camera', withAddon('ar', 'Plan a journey to use the AR camera.')],
