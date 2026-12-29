@@ -19,6 +19,8 @@ import { rowsOfTile, tileFile, tileFileName } from '../src/places.ts';
 import { barTargets, TARGET, type BarSpan, type BarTarget } from '../src/geom2d.ts';
 import { nearbyServices } from '../src/engine-departures.ts';
 import { rideStopLabel, stopZoom } from '../src/geo.ts';
+import { NUM } from '../src/phrases.ts';
+import { PRIVACY, privacyTexts } from '../src/privacy-notice.ts';
 import { serve } from '../scripts/dev.mts';
 import { bundle, platformsBin } from '../scripts/build.mts';
 import {
@@ -646,14 +648,18 @@ test('map-places columnar tiles roundtrip and repository tile integrity', () => 
 
 group('Repo checks, dev server, bundle hashing & osm_pbf.py');
 test('external host allowlist, i18n dictionaries & bar-targets', () => {
-  const ALLOWED = new Set(
-    (
-      'vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com ' +
-      'photon.komoot.io api.openstreetmap.org www.wikidata.org api3.geo.admin.ch wmts.geo.admin.ch transport.opendata.ch liftradar.eu www.w3.org www.openstreetmap.org ' +
-      'www.swisstopo.admin.ch mapterhorn.com commons.wikimedia.org creativecommons.org api.panoramax.xyz www.mapillary.com github.com www.sbb.ch www.stadt-zuerich.ch ' +
-      'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
+  // Asked by the app itself: Settings › Privacy names each of them.
+  const ASKED = (
+      'vectortiles.geo.admin.ch wmts.geo.admin.ch 3d.geo.admin.ch api3.geo.admin.ch tiles.mapterhorn.com translate.googleapis.com commons.wikimedia.org ' +
+      'upload.wikimedia.org thumb.wikimedia.org photon.komoot.io api.openstreetmap.org www.wikidata.org transport.opendata.ch liftradar.eu'
     ).split(' '),
-  );
+    // Links, credits, and what the build puts into the app (unpkg.com).
+    NAMED = (
+      'unpkg.com www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
+      'www.sbb.ch www.stadt-zuerich.ch www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch ' +
+      'www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
+    ).split(' '),
+    ALLOWED = new Set([...ASKED, ...NAMED]);
   const srcDir = path.join(ROOT, 'apps/web/src'),
     found = new Set<string>();
   const srcFiles = fs
@@ -691,6 +697,19 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
         ['Walk to', 'Change to', 'Arrive at', 'The way to', '{1} m to', '{1} km to'].every((en) => !!dicts[l][en]),
     ) && Object.values(dicts.de).every((t) => !t.includes('ß')),
     'i18n dicts',
+  );
+  const notice = PRIVACY.flatMap((p) => p.says).flatMap((s) => (typeof s === 'string' ? [] : s.domains));
+  deepEq(
+    ASKED.filter((h) => !notice.includes(h)),
+    [],
+    'Settings › Privacy: every host the app asks',
+  );
+  deepEq(
+    privacyTexts()
+      .map((t) => t.replace(NUM, () => '{1}'))
+      .filter((en) => LANGS.some((l) => !dicts[l][en])),
+    [],
+    'Settings › Privacy: every sentence in each language',
   );
   const JOIN = [
     'Join this trip',
@@ -876,6 +895,7 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
           lines: 'l.js',
           buildings: 'b.js',
           models: 'm.js',
+          levels: 'v.js',
           platforms: 'p.js',
           ppocr: 'o.js',
           yolox: 'y.js',

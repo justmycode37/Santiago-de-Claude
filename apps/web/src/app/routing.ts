@@ -22,6 +22,7 @@ import {
   type JourneyChangeStep,
   type JourneyStep,
   type JourneyWalkStep,
+  wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { distKm, lengthKm } from '../geo.ts';
@@ -47,6 +48,8 @@ export interface RoutedWalk {
   /** Out of the station's own model. */
   inStation?: true;
   levels?: (number | null)[];
+  /** The station whose model `levels` are numbered by (its key); none: they are OpenStreetMap's. */
+  levelsOf?: string;
   coords: LngLat[];
   steps: null;
   dist: number | null;
@@ -209,7 +212,7 @@ async function routeStationWalk(
     (place || distKm(p, q) >= 0.002) && walks.push(await routeWalk(p, q, end));
   if (!route.fromStop)
     await join(lines[0][0], stationRouter()!.toLngLat(model!, route.points[0]), [ends[0]?.[0] || {}, { exact: true }]);
-  const within = insideWalk(model!, route, !walks.length),
+  const within = insideWalk(plan.key, model!, route, !walks.length),
     inside = within.coords;
   walks.push(within);
   const endPt = walkGoal(st, lines.at(-1)!.at(-1)!),
@@ -224,7 +227,7 @@ const floorsOf = (walks: RoutedWalk[]) =>
     .map<KanteFloorChange>((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector }))
     .concat(walks.flatMap((w) => w.floors || []));
 /** The part of a walk that the station's own model knows. */
-function insideWalk(model: StationModel, route: StationRouteResult, first: boolean): RoutedWalk {
+function insideWalk(key: string, model: StationModel, route: StationRouteResult, first: boolean): RoutedWalk {
   const coords = route.points.map((p) => stationRouter()!.toLngLat(model, p)),
     dirs = route.steps
       .filter((s) => s.kind !== 'arrive')
@@ -240,6 +243,7 @@ function insideWalk(model: StationModel, route: StationRouteResult, first: boole
   return {
     inStation: true,
     levels: route.points.map((p) => p[2]),
+    levelsOf: key,
     coords,
     steps: null,
     dist: route.length,
@@ -264,7 +268,7 @@ async function layWalk(
     await stationRouter()!.shape(model, solid, plan.from, plan.to, prefs);
     const route = st.lines === lines && stationRouter()!.route(model, plan.from, plan.to, prefs);
     if (!route || !route.laid) return null;
-    const within = insideWalk(model, route, at === 0),
+    const within = insideWalk(plan.key, model, route, at === 0),
       laid = walks.map((w, k) => (k === at ? within : w));
     return { lines: laid.map((w) => w.coords), walks: laid, floors: floorsOf(laid) };
   } catch {
@@ -317,7 +321,7 @@ function timeWalk(st: FootStep, walks: RoutedWalk[], steps: JourneyStep[]) {
   );
   Object.assign(
     st,
-    { walkS: s, walkEst: !walks.every(answered) },
+    { walkS: s, ...wayKnown(st, walks) },
     st.type === 'change' ? { walkMin: min } : { min, ...(!st.final && st.t1 != null && { t0: st.t1 - s * 1000 }) },
   );
   applyLiveTimes(steps);

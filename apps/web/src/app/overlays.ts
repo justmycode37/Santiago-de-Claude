@@ -511,12 +511,6 @@ const DRAW: Record<string, (p: string[], dark: boolean) => Sprite | null> = {
         ] as const
       ).forEach(([r, col, lw, sh]) => disc(c, 13, 13, r, col, lw, sh)),
     ),
-  portal: (_, dark) =>
-    makeSprite(16, 15, (c) =>
-      [dark ? INK : '#fff', dark ? '#F2F3F5' : INK].forEach((col, i) =>
-        stroke(c, 'M3 12V8A5 5 0 0 1 13 8V12', col, i ? 2 : 4),
-      ),
-    ),
 };
 const drawCanvasSprite = (id: string, p = id.split('|'), dark = p[p.length - 1] === 'dark') =>
   own13?.sign13(p, dark) ?? DRAW[p[0]]?.(p, dark) ?? null;

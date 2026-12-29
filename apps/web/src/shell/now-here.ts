@@ -2,6 +2,8 @@
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
+import { SEARCH_HISTORY } from '../search-history.ts';
+import { SETTINGS } from '../settings.ts';
 import { fmtDist } from '../util.ts';
 import { platformWord } from '../app/line-ui.ts';
 import { restsOverMap } from '../app/map13-pace.ts';
@@ -11,32 +13,27 @@ import { runApp } from '../app/app-bridge.ts';
 import { icon } from './icons.ts';
 import { plain, putKeyed, quietLine, quietRow, steady } from './now-bits.ts';
 import { clock, online, passes, secs } from './now-cards.ts';
-import {
-  BOARD_S,
-  GRACE_S,
-  boardNext,
-  boardShown,
-  minutesTo,
-  otherDay,
-  questions,
-  type NearbyBoard,
-  type Place,
-} from './now-rules.ts';
+import { boardsHeld } from './now-kept.ts';
+import { BOARD_S, GRACE_S, boardNext, boardShown, minutesTo, otherDay, questions, type Place } from './now-rules.ts';
 import { openSearch } from './strip.ts';
 interface Stop {
   id: string;
   name: string;
+  /** Its nearest platform. */
+  ll: LngLat;
   dist: number;
 }
 const NEAR_M = 1000,
   FARTHEST_M = 5000,
   MOVED_M = 65,
   JUST_S = 5,
+  KEEP_EVERY_S = 60,
   nowS = () => nowMs() / 1000;
 /** `wake`: a board had no answer, and `next()` says when it is asked for again. */
 export function departuresOf(host: HTMLElement, wake: () => void) {
   const list = h('div', 'now-stops'),
-    box = h('section', 'look-here kj', h('h2', null, 'From here'), list);
+    heading = h('h2', null, 'From here'),
+    box = h('section', 'look-here kj', heading, list);
   let stops: Stop[] = [],
     phase: 'loading' | 'shown' | 'noStops' = 'loading',
     at: LngLat | null = null,
@@ -44,9 +41,33 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     asked = -Infinity,
     version = 0,
     open = 0,
-    place: Place = { is: 'looking' };
-  const kept = new Map<string, NearbyBoard>(),
-    boards = questions({ secs, passes });
+    place: Place = { is: 'looking' },
+    ofLast = false, // (the stops are those of the last visit)
+    saidLast = false,
+    keptAt = -Infinity;
+  const kept = boardsHeld({ isOn: () => SEARCH_HISTORY.isOn(), now: nowS }),
+    boards = questions({ secs, passes }),
+    ownClock = () => Math.abs(nowMs() - Date.now()) > 60_000;
+  function showLast() {
+    if (ownClock()) return;
+    stops = kept.last().map(({ id, name, ll }) => ({ id, name, ll, dist: 0 }));
+    if (stops.length) [phase, ofLast] = ['shown', true];
+  }
+  function dropLast() {
+    if (!ofLast) return;
+    for (const s of stops) kept.drop(s.id);
+    [stops, phase, ofLast] = [[], 'loading', false];
+    draw();
+  }
+  const forget = () => (kept.forget(), dropLast());
+  SEARCH_HISTORY.KEY.onChange(() => !SEARCH_HISTORY.count() && forget());
+  SETTINGS.onChange((patch) => patch.searchHistory === false && forget());
+  function keep() {
+    if (ownClock() || secs() - keptAt < KEEP_EVERY_S) return;
+    keptAt = secs();
+    kept.save(stops);
+  }
+  showLast();
   /** Renews what is shown for the stops near `ll`: when it moved, when it is older than `after` seconds, or when asked to. Not known where that is just now: those of before. */
   async function refresh(ll: LngLat | null, within: number | null = null, { force = false, after = BOARD_S } = {}) {
     const near = ll ?? at,
@@ -62,23 +83,30 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     if (!PLATFORMS.size) return void (asked = -Infinity); // (no stops known yet: asked again at the next look)
     stops = nearestStops(near, 3, reach == null ? NEAR_M : Math.min(reach, FARTHEST_M)).map((id) => {
       const st = PLATFORMS.get(id)!,
-        recent = kept.has(id) ? null : KANTE_BOARD.recent(id, st);
-      if (recent) kept.set(id, { departures: recent, at: nowS() });
-      return { id, name: st.name, dist: Math.min(...st.edges.map((e) => distM(near, e.ll))) };
+        recent = kept.of(id) ? null : KANTE_BOARD.recent(id, st);
+      if (recent) kept.put(id, { departures: recent, at: nowS() });
+      const [dist, ll] = st.edges
+        .map((e): [number, LngLat] => [distM(near, e.ll), e.ll])
+        .reduce((a, b) => (b[0] < a[0] ? b : a));
+      return { id, name: st.name, ll, dist };
     });
+    if (moved) keptAt = -Infinity;
+    ofLast = false;
     phase = stops.length ? 'shown' : 'noStops';
     draw();
     await Promise.all(stops.map(ask));
+    if (request === version) keep();
     restsOverMap();
-    for (const id of kept.keys()) if (kept.size > 20 && !stops.some((s) => s.id === id)) kept.delete(id);
+    kept.trim(stops);
   }
   async function ask(s: Stop) {
-    const request = version;
+    const request = version,
+      era = kept.era();
     open++;
     const got = await boards.ask(s.id, () => KANTE_BOARD.nearby(s.id, PLATFORMS.get(s.id)!));
     if (request !== version) return;
     open--;
-    if (got) kept.set(s.id, { departures: got.answer, at: nowS() });
+    if (got) kept.put(s.id, { departures: got.answer, at: nowS() }, era);
     draw();
     if (!got) wake();
   }
@@ -129,7 +157,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     return el;
   };
   function stopRows(s: Stop, now: number): HTMLElement[] {
-    const shown = boardShown(kept.get(s.id), boards.isSaid(s.id, online()), now),
+    const shown = boardShown(kept.of(s.id), boards.isSaid(s.id, online()), now),
       key = (k: string) => `${s.id} ${k}`;
     const head = keyed(
       kBtn(
@@ -137,7 +165,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
         null,
         () => openStop(s.id),
         plain(h('strong', null, s.name)),
-        circle == null && h('small', null, fmtDist(s.dist)),
+        circle == null && !ofLast && h('small', null, fmtDist(s.dist)),
         icon('right', 16),
       ),
       key('head'),
@@ -190,6 +218,9 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
   const openStop = (id: string) => runApp((a) => void a.openBoardById(id));
   function draw() {
     const now = nowS();
+    // (of the last visit, only what still tells something: without a place none of it is asked for again)
+    if (ofLast && !(stops = kept.telling(stops)).length) [phase, ofLast] = ['loading', false];
+    if (saidLast !== ofLast) heading.textContent = (saidLast = ofLast) ? 'Departures' : 'From here'; // (else a translated one would be put back each time)
     steady(
       host,
       () => host.querySelectorAll('.now-card, .now-row-in, .look-stop, .look-dep'),
@@ -226,7 +257,8 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     /** Those near the traveller, or in the circle they are in. (Lost on the way, in a tunnel, those of before stay, but not where they lie outside of that circle: that is another town.) */
     look(here: LngLat | null, where: Place, back = false) {
       place = where;
-      if (online()) for (const s of stops) if (boards.isDue(s.id)) void ask(s);
+      if (here && ofLast && stops.every((s) => distM(here, s.ll) > NEAR_M)) dropLast();
+      if (online() && !ofLast) for (const s of stops) if (boards.isDue(s.id)) void ask(s);
       const after = back ? (stops.some((s) => boards.isFailing(s.id)) ? 0 : JUST_S) : BOARD_S;
       if (where.is === 'rough' && (circle != null || !at || distM(at, where.at) > where.within))
         return refresh(where.at, where.within, { after });
@@ -236,8 +268,6 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     /** Seconds until a board that had no answer is asked for again. */
     next: () => (online() ? boards.next(stops.map((s) => s.id)) : Infinity),
     goes: () =>
-      stops
-        .flatMap((s) => ((b) => (b ? boardNext(b, nowS()) : []))(kept.get(s.id)))
-        .map((d) => d.time / 1000 + GRACE_S),
+      stops.flatMap((s) => ((b) => (b ? boardNext(b, nowS()) : []))(kept.of(s.id))).map((d) => d.time / 1000 + GRACE_S),
   };
 }

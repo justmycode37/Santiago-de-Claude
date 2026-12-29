@@ -393,7 +393,7 @@ only (`journey-map.ts tiltRoute`; the ride's casing has a layer of its own under
   8 m at 13, 15 m at 12 and 30 m at 11.
 - **One tunnel, not pieces:** a stretch by no drawn track between two stretches in a tunnel is in the tunnel too (a
   coarse tile's line strays from the way; a long straight piece of the way is matched on its own).
-- **Mouths:** only where a drawn tunnel meets a drawn track out of it (as the portal icons); the ride's ends and the
+- **Mouths:** only where a drawn tunnel meets a drawn track out of it; the ride's ends and the
   edge of the map's tiles are no mouths.
 - Each stretch is a point every 40 m, drawn again when the ground at its ends changes (the terrain coming in).
 - The tracks are indexed by the cells along each piece of line, not all the cells of its box, which for a coarse

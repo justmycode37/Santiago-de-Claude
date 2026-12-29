@@ -28,6 +28,7 @@ import {
 } from './vehicle-3d.ts';
 import { EQUATOR_M, M_PER_DEG, kxAt, mercX, mercY, pointAtKm, segAt, tileLat, tileLng, tilesInBox } from '../geo.ts';
 import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
+import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { ROAD_CLASSES } from '../live-lines.ts';
 import {
   archCurve,
@@ -473,6 +474,7 @@ precision highp float;
 ${LIT}
 uniform float u_line; in vec3 v_pos; in float v_h; out vec4 fragColor;
 void main() { fragColor = vec4(u_line > 0.5 ? u_wall * 0.65 : shade(v_pos, v_h), 1.0); }`;
+const UNIFORMS = ['u_matrix', 'u_lift', 'u_eye', 'u_wall', 'u_roof', 'u_line'];
 const born = new WeakMap<Bridge, number>(),
   bornAt = new Map<string, number>(),
   gpus = new Map<Bridge, Gpu>(),
@@ -544,7 +546,7 @@ function setup(g: WebGL2RenderingContext): boolean {
   if (g.isContextLost()) return (freeAll(g), false);
   if (prog || broken) return !!prog;
   try {
-    return !!(prog = program(g, VS, FS, ['u_matrix', 'u_lift', 'u_eye', 'u_wall', 'u_roof', 'u_line']));
+    return !!(prog = program(g, VS, FS, UNIFORMS));
   } catch (e) {
     if (!g.isContextLost())
       (broken = true),
@@ -602,11 +604,13 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   const main = args.defaultProjectionData.mainMatrix,
     lift = risen(BRIDGE_ZOOM),
     now = performance.now(),
-    u = prog.u;
+    p = twin(g, 'the bridges', prog, (cut) => program(g, VS, pixelwise(FS), [...UNIFORMS, ...cut])),
+    u = p.u;
   g.enable(g.DEPTH_TEST);
   g.depthMask(true);
   [g.BLEND, g.CULL_FACE, g.STENCIL_TEST].forEach((cap) => g.disable(cap));
-  g.useProgram(prog.p);
+  g.useProgram(p.p);
+  bindCut(g, p);
   g.uniform3fv(u.u_wall, look.wall);
   g.uniform3fv(u.u_roof, look.roof);
   let rising = false;
@@ -620,6 +624,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
       g.uniformMatrix4fv(u.u_matrix, false, matrix);
       g.uniform1f(u.u_lift, lift * ease(rise));
       g.uniform3f(u.u_eye, (cx - x.ox) * x.k + cam.east, -(cy - x.oy) * x.k + cam.north, cam.up);
+      aim(g, p, mesh.origin);
       g.uniform1f(u.u_line, 0);
       g.bindVertexArray(x.vao);
       g.drawArrays(g.TRIANGLES, 0, mesh.tris);

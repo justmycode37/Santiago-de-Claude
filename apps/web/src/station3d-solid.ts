@@ -23,6 +23,7 @@ import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { lookIs13 } from './shell/look.ts';
 import { STATION_COLOURS, neutral, type StationColours } from './station3d-colours.ts';
 import { inRing, lineDist, segDist, SegmentGrid, segT } from './geom2d.ts';
+import { inSegBox, withDoors, type Crossing } from './station-walls.ts';
 const {
   Box3,
   BoxGeometry,
@@ -166,7 +167,6 @@ type SolidEnd = StationRouteEndpoint | null | undefined;
 type SolidMode = { kind: 'whole' } | { kind: 'step' } | { kind: 'floor'; id: number };
 type ShopKind = StationSolidPinKind | 'room';
 type SkinKind = 'c1' | 'c2' | 'c12' | 'rest' | 'loco' | 'plain' | 'single' | 'tram' | 'bus';
-type Crossing = [ax: number, ay: number, bx: number, by: number, gap: number];
 type Box4 = [number, number, number, number];
 type Boxed = { ring: XY[]; holes: XY[][]; b: Box4 };
 type WallIdx = SegmentGrid;
@@ -351,8 +351,6 @@ const decal = <M extends Mat>(m: M, f = -2): M =>
 const matsOf = (x: SolidDrawn) => (x.material ? (Array.isArray(x.material) ? x.material : [x.material]) : []);
 const h2 = (ax: number, ay: number, bx: number, by: number) => Math.hypot(bx - ax, by - ay),
   hXZ = (a: V3, b: V3) => Math.hypot(b.x - a.x, b.z - a.z);
-const inSegBox = (W: WallIdx, ax: number, ay: number, bx: number, by: number, fn: (i: number) => boolean | void) =>
-  W.inBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), fn);
 const disposeAll = (xs: Iterable<{ dispose(): void } | null | undefined>) => {
   for (const x of xs) x?.dispose();
 };
@@ -1274,69 +1272,6 @@ export async function open(opts: SolidOptions) {
           clip(c.pts[k][0], c.pts[k][1], c.pts[k][2], c.pts[k + 1][0], c.pts[k + 1][1], c.pts[k + 1][2], gap);
       }
     return out;
-  }
-  function withDoors(lines: XY[][], cross: Crossing[]): XY[][] {
-    const grid = new SegmentGrid(8),
-      out: XY[][] = [];
-    cross.forEach((c) => grid.add(c[0], c[1], c[2], c[3]));
-    for (const line of lines)
-      for (let s = 0; s + 1 < line.length; s++) {
-        const [ax, ay] = line[s],
-          [bx, by] = line[s + 1],
-          dx = bx - ax,
-          dy = by - ay,
-          L = Math.hypot(dx, dy);
-        if (L < 0.05) continue;
-        const cut: [number, number][] = [];
-        inSegBox(grid, ax, ay, bx, by, (i) => {
-          const [cx0, cy0, cx1, cy1, gap] = cross[i],
-            ex = cx1 - cx0,
-            ey = cy1 - cy0,
-            den = dx * ey - dy * ex,
-            el = Math.hypot(ex, ey);
-          if (el < 1e-6) return;
-          if (Math.abs(den) / (L * el) < 0.17) {
-            if (
-              Math.min(Math.abs((cx0 - ax) * dy - (cy0 - ay) * dx), Math.abs((cx1 - ax) * dy - (cy1 - ay) * dx)) / L >
-              0.4
-            )
-              return;
-            const s0 = ((cx0 - ax) * dx + (cy0 - ay) * dy) / (L * L),
-              s1 = ((cx1 - ax) * dx + (cy1 - ay) * dy) / (L * L);
-            if (Math.max(s0, s1) >= -0.02 && Math.min(s0, s1) <= 1.02)
-              cut.push([Math.min(s0, s1) - 0.5 / L, Math.max(s0, s1) + 0.5 / L]);
-            return;
-          }
-          const t = ((cx0 - ax) * ey - (cy0 - ay) * ex) / den,
-            u = ((cx0 - ax) * dy - (cy0 - ay) * dx) / den;
-          if (t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05) return;
-          const half = Math.min(gap / 2 / Math.max(Math.abs(den) / (L * el), 0.35), 4) / L;
-          cut.push([t - half, t + half]);
-        });
-        cut.sort((p, q) => p[0] - q[0]);
-        const openGaps: [number, number][] = [];
-        for (const c of cut) {
-          const last = openGaps.at(-1);
-          if (last && c[0] - last[1] < 1.2 / L) last[1] = Math.max(last[1], c[1]);
-          else openGaps.push([c[0], c[1]]);
-        }
-        let t0 = 0,
-          cutBefore = s === 0;
-        const piece = (u0: number, u1: number, cutAfter: boolean) => {
-          if (u1 - u0 > 0.02 / L && !((u1 - u0) * L < 1.0 && cutBefore && cutAfter && openGaps.length))
-            out.push([
-              [ax + dx * u0, ay + dy * u0],
-              [ax + dx * u1, ay + dy * u1],
-            ]);
-        };
-        for (const [c0, c1] of openGaps) {
-          if (t0 >= 1) break;
-          if (c0 > t0) piece(t0, Math.min(c0, 1), true);
-          [t0, cutBefore] = [Math.max(t0, c1), true];
-        }
-        if (t0 < 1) piece(t0, 1, s + 2 === line.length);
-      }
-    return out.filter((l) => Math.hypot(l[1][0] - l[0][0], l[1][1] - l[0][1]) > 0.05);
   }
   function clearOfWalls(x: number, y: number, level: number, d: number): XY {
     const W = wallIndex.get(Math.round(level));
