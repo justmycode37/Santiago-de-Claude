@@ -6,7 +6,6 @@ mod limits;
 mod live;
 mod liveapi;
 mod overlay;
-mod preview;
 mod state;
 
 pub use build::{clip, manifest};
@@ -134,7 +133,6 @@ fn serve(args: &Args) -> Result<()> {
             .layer(axum::middleware::from_fn_with_state(limits.clone(), limits::questions))
             .layer(tonic_web::GrpcWebLayer::new());
         let mut router = overlay::routes(app.clone(), &data.join("client"))
-            .route("/j/{token}", axum::routing::get(preview::page))
             .layer(axum::middleware::from_fn_with_state(limits, limits::pages))
             .merge(grpc_routes);
         let index = app_dir.join("index.html");

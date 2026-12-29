@@ -55,8 +55,6 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 
 ## Routes and link handoff
 
-Android opens the rides in a web snapshot through the timetable. Sending snapshots and reading them without a timetable are tracked in [#791](https://github.com/justmycode37/Santiago-de-Claude/issues/791).
-
 `MainActivity.handleLink` decides what each incoming link does.
 
 | Incoming | Result |

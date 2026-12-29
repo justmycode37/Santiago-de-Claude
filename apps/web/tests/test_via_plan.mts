@@ -75,7 +75,6 @@ class FEl {
   removeAttribute = nothing;
   remove = () => void (this.at && (this.at.rows = this.at.rows.filter((k) => k !== this)));
   at: FEl | null = null;
-  showModal = nothing;
   focus = nothing;
   blur = nothing;
   add = nothing;
@@ -169,8 +168,7 @@ const REAL = new Set(
     'app/journey-steps.ts',
     'app/live-line.ts',
     'app/journey-nav.ts',
-    'app/snapshot-dialog.ts',
-    'trip-snapshot.ts',
+    'sent-timetable.ts',
     'app/trip-ends.ts',
     'app/location.ts',
     'app/geo-core.ts',
@@ -1301,15 +1299,28 @@ group('20-23: links & shared trips');
     await settle(4);
   };
   NAV.start();
-  const snapshot = '#j1.Jsru3aQDnx5.13DzYqW8GKgIwaiBf8JtaDFHXQgV3h';
-  const calls = reverseCalls;
-  await openLink(snapshot);
-  const dialog = page.body.children.find((c) => c.className === 'trip-snapshot');
-  check(!!dialog && reverseCalls === calls && bodies.length === 0, '20. the schedule opens before Reverse or Plan');
-  dialog?.children.at(-1)?.children.at(-1)?.fire('click');
-  await settle(4);
-  check(reverseCalls > calls, '20. Show journey looks up the stations');
-  for (const bad of [snapshot.slice(0, -1), '#Jsru3aQDnx', hash.slice(0, -25), '#r=x']) {
+  const [zurich, olten] = ['st:Parentch:1:sloid:3000', 'st:Parentch:1:sloid:218'],
+    ic8 = {
+      from: { name: 'Zürich HB', platform: '4', pos: [4737820, 854000] },
+      to: { name: 'Olten', platform: '7', pos: [4735190, 790770] },
+      ...{ dep: 1798461900, arr: 1798463700, line: 'IC8', towards: 'Bern', stay: false },
+    };
+  const long = `#${rules('share', {
+    pack: {
+      trip: { from: { id: zurich }, to: { id: olten }, via: [], rides: `${zurich}|${ic8.dep}|${olten}|IC8`, at: 0 },
+      schedule: { from: 'Zürich HB', to: 'Olten', rides: [ic8] },
+    },
+  })}`;
+  // Nobody can say what its places are called: its own names and timetable are shown, and it can be asked for again.
+  reverseFails = 'down';
+  answer = null;
+  await openLink(long);
+  reverseFails = 'refused';
+  check(
+    endsNow() === 'Zürich HB > Olten' && NAV.sentTimetable()?.schedule.rides[0].line === 'IC8',
+    `20. a link with the timetable, and no engine (${endsNow()}, ${said})`,
+  );
+  for (const bad of [long.slice(0, -1), '#Jsru3aQDnx', hash.slice(0, -25), '#r=x']) {
     await openLink(bad);
     check(
       said.includes(UNREAD) && !S.journey.dest && !LAYERS.of('plan').isOpen(),
@@ -1400,7 +1411,7 @@ group('20-23: links & shared trips');
     },
   });
   await JA.shareJourney();
-  check(sent[0].url.includes('#j1.'), '22. Share sends the scheduled snapshot');
+  check(sent[0].url.includes('#j1.'), `22. what is sent has the timetable in it: ${sent[0].url}`);
   const linkIn = (url: string) => inLink(new URL(url).hash.slice(1))!,
     got = linkIn(sent[0].url),
     leg = (S.journey.conn as { legs: Leg[] }).legs[1].kind.value as { from: { dep: number } };

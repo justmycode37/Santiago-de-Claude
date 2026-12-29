@@ -17,7 +17,7 @@ import {
 } from './state.ts';
 import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
-import { fromSwiss, swissDate } from '../swiss-time.ts';
+import { fromSwiss, swissDate, swissDayLabel } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import {
   dayLabel,
@@ -137,7 +137,8 @@ import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
-import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, joinTrip, sentTimetable, tripClosed, tripOpened } from './journey-nav.ts';
+import type { SentTimetable } from '../sent-timetable.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -1907,10 +1908,10 @@ function standCard(st: JourneyRideStep, i: number) {
       )
     : null;
 }
-const copyCard = (c: JourneyCopy) =>
+const copyCard = (c: Pick<JourneyCopy, 'rides'>, head: string) =>
   dv(
     'jcopy',
-    h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`),
+    h('p', 'jcopy-head', head),
     h(
       'ol',
       'jcopy-list',
@@ -1924,6 +1925,23 @@ const copyCard = (c: JourneyCopy) =>
       ),
     ),
   );
+const sentCard = ({ schedule: { rides } }: SentTimetable) => {
+  const at = (label: string) => label && `${/^\d/.test(label) ? 'Platform' : 'Bay'} ${label}`;
+  return copyCard(
+    {
+      rides: rides.map((r) => ({
+        dep: fmtTime(r.dep * 1000),
+        line: r.line,
+        from: r.from.name,
+        fromAt: at(r.from.platform),
+        arr: fmtTime(r.arr * 1000),
+        to: r.to.name,
+        toAt: at(r.to.platform),
+      })),
+    },
+    `The timetable as it was shared · ${swissDayLabel(rides[0].dep * 1000, nowMs())}`,
+  );
+};
 const callTime = (
   stop: StopCall,
   which: StopTime,
@@ -2222,7 +2240,13 @@ function buildBody() {
       );
     else if (sheet.msg === 'Finding a connection…') frag.append(...Array.from({ length: 4 }, () => dv('skeleton')));
     else if (journey.dest) {
-      const node = sheet.retry ? ((c) => (c ? copyCard(c) : null))(copyFor(journey.dest.title)) : onboardCard();
+      const sent = sheet.retry && sentTimetable(),
+        copy = sheet.retry && copyFor(journey.dest.title);
+      const node = sent
+        ? sentCard(sent)
+        : copy
+          ? copyCard(copy, `Your journey as it was at ${fmtTime(copy.at)}`)
+          : !sheet.retry && onboardCard();
       if (node) frag.append(node);
     }
     return frag;

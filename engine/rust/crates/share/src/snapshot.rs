@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 
 const LIMIT: usize = 1800;
 const DAY: u32 = 86400;
-const MAX_WALKS: usize = 24;
 const TEXT: u32 = 256;
 const PREFIXES: [&str; 7] = ["", "IC", "IR", "RE", "S", "R", "EC"];
 
@@ -14,11 +13,7 @@ const PREFIXES: [&str; 7] = ["", "IC", "IR", "RE", "S", "R", "EC"];
 pub struct Schedule {
     pub from: String,
     pub to: String,
-    pub via: Vec<String>,
     pub rides: Vec<Service>,
-    pub walks: Vec<Walk>,
-    pub dep: u32,
-    pub arr: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -38,14 +33,6 @@ pub struct Stop {
     pub platform: String,
     /// Platform position, in hundred-thousandths of a degree.
     pub pos: Option<[i32; 2]>,
-}
-
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-pub struct Walk {
-    /// The number of rides before this walk.
-    pub after: usize,
-    pub seconds: u32,
-    pub metres: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -168,24 +155,6 @@ impl Words {
     }
 }
 
-// A short walk, including the time to board, is usually under 17 minutes.
-fn walk_time(out: &mut Fields, s: u32) -> Option<()> {
-    if s >= 3 * DAY {
-        return None;
-    }
-    out.put(s.min(1023), 1024);
-    if s >= 1023 {
-        out.put(s, 3 * DAY)
-    }
-    Some(())
-}
-fn walk_seconds(src: &mut Digits) -> u32 {
-    match src.take(1024) {
-        1023 => src.take(3 * DAY),
-        n => n,
-    }
-}
-
 // Rides usually last whole minutes.
 fn duration(out: &mut Fields, s: u32) -> Option<()> {
     if s >= 3 * DAY {
@@ -221,33 +190,15 @@ fn check(text: &str) -> u32 {
 pub fn pack(trip: &Trip, s: &Schedule) -> Option<String> {
     let key = write(trip)?;
     let rides = Ride::read(trip.rides.as_ref()?)?;
-    if s.rides.len() != rides.len()
-        || s.via.len() != trip.via.len()
-        || s.walks.len() > MAX_WALKS
-        || s.from.trim().is_empty()
-        || s.to.trim().is_empty()
-        || s.via.iter().any(|v| v.trim().is_empty())
-        || s.dep > s.arr
-        || s.arr - s.dep > 3 * DAY
-        || (s.rides.is_empty() && s.walks.is_empty())
-    {
+    if rides.is_empty() || s.rides.len() != rides.len() || s.from.trim().is_empty() || s.to.trim().is_empty() {
         return None;
     }
-    let first = rides.first().map_or(trip.at, |r| r.dep);
     let mut out = Fields::default();
     let mut words = Words::default();
     // The high part fixes the four-year window even when an old link is opened years later.
-    out.put(first / 60 / MINUTES, 35);
-    if rides.is_empty() {
-        out.put(first % 60, 60)
-    }
+    out.put(rides[0].dep / 60 / MINUTES, 35);
     for (service, r) in s.rides.iter().zip(&rides) {
-        if service.dep != r.dep
-            || service.dep < s.dep
-            || service.arr > s.arr
-            || service.line.trim().is_empty()
-            || !super::same_line(&service.line, &r.line)
-        {
+        if service.dep != r.dep || service.line.trim().is_empty() || !super::same_line(&service.line, &r.line) {
             return None;
         }
         out.put(u32::from(service.dep % 60 != 0), 2);
@@ -268,25 +219,8 @@ pub fn pack(trip: &Trip, s: &Schedule) -> Option<String> {
         }
         words.put(&mut out, &service.towards)?;
     }
-    walk_time(&mut out, first.checked_sub(s.dep)?)?;
-    walk_time(&mut out, s.arr.checked_sub(s.rides.last().map_or(first, |r| r.arr))?)?;
     words.put(&mut out, &s.from)?;
     words.put(&mut out, &s.to)?;
-    for via in &s.via {
-        words.put(&mut out, via)?
-    }
-    out.put(s.walks.len() as u32, MAX_WALKS as u32 + 1);
-    for w in &s.walks {
-        if w.after > rides.len() || w.metres >= 1 << 20 {
-            return None;
-        }
-        out.put(w.after as u32, rides.len() as u32 + 1);
-        walk_time(&mut out, w.seconds)?;
-        out.put(w.metres.min(1023), 1024);
-        if w.metres >= 1023 {
-            out.put(w.metres, 1 << 20)
-        }
-    }
     if out.len() > LIMIT {
         return None;
     }
@@ -312,9 +246,6 @@ pub fn open(token: &str) -> Option<Snapshot> {
     let now = (window * MINUTES + MINUTES / 2).saturating_mul(60);
     let mut trip = read(key, now)?;
     let mut names = Ride::read(trip.rides.as_ref()?)?;
-    if names.is_empty() {
-        trip.at = trip.at.checked_add(src.take(60))?;
-    }
     let mut words = Words::default();
     let mut rides = Vec::new();
     for r in &mut names {
@@ -333,23 +264,8 @@ pub fn open(token: &str) -> Option<Snapshot> {
         rides.push(Service { from, to, dep, arr, line, towards, stay });
     }
     trip.rides = Some(Ride::write(&names));
-    let first = rides.first().map_or(trip.at, |r| r.dep);
-    let dep = first.checked_sub(walk_seconds(&mut src))?;
-    let arr = rides.last().map_or(first, |r| r.arr).checked_add(walk_seconds(&mut src))?;
     let from = words.take(&mut src)?;
     let to = words.take(&mut src)?;
-    let via = (0..trip.via.len()).map(|_| words.take(&mut src)).collect::<Option<_>>()?;
-    let walks = (0..src.take(MAX_WALKS as u32 + 1))
-        .map(|_| {
-            let after = src.take(names.len() as u32 + 1) as usize;
-            let seconds = walk_seconds(&mut src);
-            let metres = match src.take(1024) {
-                1023 => src.take(1 << 20),
-                m => m,
-            };
-            Walk { after, seconds, metres }
-        })
-        .collect();
-    let schedule = Schedule { from, to, via, rides, walks, dep, arr };
+    let schedule = Schedule { from, to, rides };
     (pack(&trip, &schedule)? == token).then_some(Snapshot { trip, schedule })
 }

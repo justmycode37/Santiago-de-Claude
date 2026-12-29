@@ -1,6 +1,4 @@
 // Journey Back-stack layers (plan / trip / step / follow), reload restoration, and shared-link opening.
-import { dismissSnapshot, showSnapshot } from './snapshot-dialog.ts';
-import type { Snapshot } from '../trip-snapshot.ts';
 import { LAYERS, type Layer } from '../layers.ts';
 import {
   chainVias,
@@ -13,6 +11,7 @@ import {
   type LinkTrip,
   type SharedJourney,
 } from '../shared-journey.ts';
+import { timetableIn, type SentTimetable } from '../sent-timetable.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney, ridesOf } from '../engine-journey.ts';
 import { PlaceSearch } from '../places.ts';
@@ -195,11 +194,7 @@ export function viaDropped(rest?: JourneyVia | null) {
   entriesNoted();
 }
 export const planClosed = (keepPlan = false) => (
-  dismissSnapshot(),
-  ([wanted, reading, link] = [null, null, '']),
-  copyGone(),
-  planLayer.closed(),
-  keepPlan && planLayer.open()
+  ([wanted, reading, link] = [null, null, '']), copyGone(), planLayer.closed(), keepPlan && planLayer.open()
 );
 export const tripOpened = () => (endOnboard(), ((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
 export const tripClosed = () => (tripLayer.closed(), syncPlan());
@@ -303,6 +298,18 @@ async function journeyIn(link: string): Promise<{ s: SharedJourney; old: boolean
     mode = t.arrive_by ? 'arr' : 'dep';
   return { s: namedForAll({ from, to, mode, at: t.at, rides: t.rides ?? '', via }), old: t.rides == null };
 }
+/** The timetable in the link of the trip on show. */
+export const sentTimetable = () => timetableIn(link);
+/** What a link with the timetable says of its trip, where nobody else can. */
+function journeySaid({ trip: t, schedule: { from, to, rides } }: SentTimetable): SharedJourney | null {
+  const end = (e: LinkEnd, title: string, pos: SentTimetable['schedule']['rides'][number]['from']['pos']) => {
+    const lngLat: LngLat | null = e.lat != null ? [e.lon!, e.lat] : pos && [pos[1] / 1e5, pos[0] / 1e5];
+    return lngLat && { title, lngLat, ...(e.id && { kanteId: e.id }) };
+  };
+  const a = end(t.from, from, rides[0].from.pos),
+    b = end(t.to, to, rides.at(-1)!.to.pos);
+  return a && b && !t.via.length ? namedForAll({ from: a, to: b, mode: 'dep', at: t.at, rides: t.rides ?? '' }) : null;
+}
 function openLink(hash: string): boolean {
   const req = journey.req,
     stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
@@ -316,7 +323,11 @@ function openLink(hash: string): boolean {
     if (!journey.dest) planLayer.closed();
   };
   const fail = (e?: unknown) => {
-    const why = e && KANTE.failure(e);
+    const why = e && KANTE.failure(e),
+      sent = e ? timetableIn(hash.slice(1)) : null,
+      said = sent && journeySaid(sent);
+    // (it cannot be planned either: then the page has the timetable)
+    if (said) return open({ s: said, old: false });
     planLayer.closed();
     showToast(
       !e || why === 'refused'
@@ -327,28 +338,10 @@ function openLink(hash: string): boolean {
       6000,
     );
   };
-  const plan = () =>
-    journeyIn(hash.slice(1)).then(
-      (got) => !stale() && (got ? open(got) : fail()),
-      (e) => !stale() && fail(e),
-    );
-  dismissSnapshot();
-  if (hash.startsWith('#j1.')) {
-    loadRules()
-      .then((ask) => {
-        if (stale()) return;
-        const snapshot = ask<Snapshot | null>('share', { open: { link: hash.slice(1) } });
-        if (!snapshot) return fail();
-        showSnapshot(
-          snapshot,
-          () => {
-            if (!stale()) void plan();
-          },
-          () => planLayer.close(),
-        );
-      })
-      .catch((e) => !stale() && fail(e));
-  } else void plan();
+  journeyIn(hash.slice(1)).then(
+    (got) => !stale() && (got ? open(got) : fail()),
+    (e) => !stale() && fail(e),
+  );
   return ((link = hash.slice(1)), true);
 }
 export const linkInAddress = () => isLink(location.hash);

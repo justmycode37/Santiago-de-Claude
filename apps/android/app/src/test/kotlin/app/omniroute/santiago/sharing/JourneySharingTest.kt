@@ -112,7 +112,18 @@ class JourneySharingTest {
             val to = rides.last().ride.to.quay.stationId
             val goal = station(1).toBuilder().setId(to).build()
             // (no client is asked: a link is written without a connection)
-            assertEquals("$SITE#$said", link(station(3000), goal, journey(*rides)))
+            val url = requireNotNull(link(station(3000), goal, journey(*rides)))
+            assertTrue(url, url.startsWith("$SITE#j1.$said."))
+            val sent = sentRides(requireNotNull(readShareLink(url.substringAfter('#'), now)).getJSONArray("timetable"))
+            assertEquals(
+                rides.map { it.ride }.map { listOf(it.line.name, it.from.quay.stationName, it.to.quay.stationName) },
+                sent.map { listOf(it.line, it.from, it.to) },
+            )
+            assertEquals(
+                rides.map { listOf(it.ride.from.aimedDep, it.ride.to.aimedArr) },
+                sent.map { listOf(it.dep, it.arr) },
+            )
+            assertEquals(rides.map { "1" to "2" }, sent.map { it.fromPlatform to it.toPlatform })
             val read = requireNotNull(readShareLink(said, now))
             assertEquals(
                 "${SLOID}3000" to to,

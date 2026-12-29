@@ -89,6 +89,7 @@ export function installSheetMocks(
     'station-walk.ts': { s3Plan: () => null, s3Prefs: () => ({}), trainAtRide: () => null },
     'journey-nav.ts': {
       joinTrip: nothing,
+      sentTimetable: () => null,
       joinPlanned: nothing,
       planClosed: nothing,
       tripClosed: nothing,

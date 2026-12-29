@@ -133,10 +133,11 @@ fn an_older_link_still_says_from_where_to_where_and_when() {
 
 #[test]
 fn the_snapshot_reads_without_the_timetable_or_todays_date() {
-    const LINK: &str = "j1.Jsru3aQDnx5.13DzYqW8GKgIwaiBf8JtaDFHXQgV3h";
+    const LINK: &str = "j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO";
     let mut snap = snapshot::open(LINK).unwrap();
     let schedule = &mut snap.schedule;
-    assert_eq!((&*schedule.from, &*schedule.to, schedule.dep, schedule.arr), ("Zürich HB", "Olten", DEP, DEP + 1800));
+    assert_eq!((&*schedule.from, &*schedule.to), ("Zürich HB", "Olten"));
+    assert_eq!((schedule.rides[0].dep, schedule.rides[0].arr), (DEP, DEP + 1800));
     assert_eq!(schedule.rides[0].from.pos, Some([4737820, 854000]));
     assert_eq!(schedule.rides[0].to.platform, "7");
     assert_eq!(schedule.rides[0].towards, "Bern");
@@ -159,15 +160,17 @@ fn the_snapshot_reads_without_the_timetable_or_todays_date() {
 #[test]
 fn a_snapshot_keeps_seconds_and_literal_names() {
     let t = trip(station(3000), station(218), &[ride(3000, DEP + 23, 218, "IC8")]);
-    let mut schedule = snapshot::open("j1.Jsru3aQDnx5.13DzYqW8GKgIwaiBf8JtaDFHXQgV3h").unwrap().schedule;
+    let mut schedule = snapshot::open("j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO").unwrap().schedule;
     schedule.rides[0].dep += 23;
     schedule.rides[0].from.name = "Étoile près du marché".into();
     schedule.rides[0].from.platform = "A-12".into();
     schedule.rides[0].to.pos = Some([4737000, 850000]);
-    schedule.walks.push(snapshot::Walk { after: 1, seconds: 1234, metres: 2345 });
-    schedule.arr += 1234;
+    schedule.rides[0].arr += 1234;
     let link = snapshot::pack(&t, &schedule).unwrap();
     assert_eq!(snapshot::open(&link).unwrap().schedule, schedule);
-    schedule.walks[0].after = 2;
-    assert!(snapshot::pack(&t, &schedule).is_none());
+    schedule.rides.clear();
+    assert!(
+        snapshot::pack(&trip(station(3000), station(218), &[]), &schedule).is_none(),
+        "on foot there is no timetable"
+    );
 }

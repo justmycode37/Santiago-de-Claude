@@ -1,4 +1,4 @@
-import { snapshotLink, snapshotUrl } from '../trip-snapshot.ts';
+import { timetableLink } from '../sent-timetable.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
@@ -271,23 +271,7 @@ export async function shareJourney() {
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`;
     if (!rulesNow()) await loadRules().catch(() => {});
-    const snapshot =
-      shown &&
-      conn &&
-      snapshotLink(
-        shared,
-        conn.legs,
-        shared.from !== shown.from && shared.from.title !== 'Shared start',
-        shared.to !== shown.to && shared.to.title !== 'Shared destination',
-      );
-    // A walk-only or via link can still contain the sender's own pin. Keep it out of the preview request.
-    const preview =
-      shared.from.title === 'Shared start' || shared.to.title === 'Shared destination'
-        ? undefined
-        : window.APP_CONFIG?.journeyPreviewUrl;
-    const url = snapshot
-      ? snapshotUrl(linkPage(location.href, window.APP_CONFIG?.appUrl), snapshot, preview)
-      : shareUrl(shared);
+    const url = shareUrl(shared, (conn && timetableLink(shared, conn.legs)) || undefined);
     sharing = false;
     try {
       if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });
@@ -314,8 +298,7 @@ async function copyText(text: string) {
   if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
 /** Its link, which says all of it: nothing is kept of it anywhere. Null: `linkOf`. */
-export function shareUrl(s: SharedJourney): string | null {
-  const hash = linkOf(s);
+export function shareUrl(s: SharedJourney, hash = linkOf(s)): string | null {
   return hash && Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
