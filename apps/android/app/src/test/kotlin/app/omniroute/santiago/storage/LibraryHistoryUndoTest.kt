@@ -31,7 +31,7 @@ class LibraryHistoryUndoTest {
             .build()
 
     private fun seeded(): Library {
-        val library = Library(WebStorage(app)).apply { load() }
+        val library = Library(NativeStorage(app)).apply { load() }
         library.remember(station("Bern", "st:1", 46.94))
         Thread.sleep(2)
         library.remember(station("Thun", "st:2", 46.75))
@@ -48,12 +48,12 @@ class LibraryHistoryUndoTest {
         library.forget(middle.id)
         assertFalse(library.recents.any { it.id == middle.id })
         // Already persisted: a fresh load (process death) does not bring it back.
-        assertEquals(2, Library(WebStorage(app)).apply { load() }.recents.size)
+        assertEquals(2, Library(NativeStorage(app)).apply { load() }.recents.size)
 
         assertTrue(library.undoForget())
         assertEquals(before, library.recents)
         assertNull(library.removedRecent)
-        val reloaded = Library(WebStorage(app)).apply { load() }.recents
+        val reloaded = Library(NativeStorage(app)).apply { load() }.recents
         assertEquals(before.map { it.id to it.time }, reloaded.map { it.id to it.time })
         assertEquals(middle.score, reloaded[1].score, 0.0)
     }
@@ -72,7 +72,7 @@ class LibraryHistoryUndoTest {
         assertFalse(library.undoForget())
         library.dismissForget()
         assertEquals(listOf(fresh), library.recents.filter { it.destination?.id == "st:1" })
-        assertTrue(Library(WebStorage(app)).apply { load() }.recents.any { it.id == fresh.id })
+        assertTrue(Library(NativeStorage(app)).apply { load() }.recents.any { it.id == fresh.id })
     }
 
     @Test

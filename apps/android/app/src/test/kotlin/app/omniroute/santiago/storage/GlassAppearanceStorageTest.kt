@@ -2,7 +2,6 @@ package app.omniroute.santiago.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,7 +29,7 @@ class GlassAppearanceStorageTest {
         raw.edit().clear().commit()
     }
 
-    private fun relaunch() = Settings(WebStorage(app)).apply { load() }
+    private fun relaunch() = Settings(NativeStorage(app)).apply { load() }
 
     @Test
     fun freshInstallHasDefaultTuningAndLoadingWritesNothing() {
@@ -41,7 +40,7 @@ class GlassAppearanceStorageTest {
     }
 
     @Test
-    fun upgradeKeepsAnExistingOptInAndStartsWithDefaultTuning() {
+    fun optInWithoutSavedTuningUsesDefaults() {
         raw.edit().putString(NATIVE_LIQUID_GLASS_KEY, "1").commit()
         val settings = relaunch()
         assertTrue(settings.liquidGlass)
@@ -173,7 +172,7 @@ class GlassAppearanceStorageTest {
 
     @Test
     fun tuningTouchesOnlyItsOwnKey() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val settings = Settings(db).apply { load() }
         settings.setLiquidGlass(true)
         settings.update(settings.prefs.copy(wheelchair = true))
@@ -183,31 +182,15 @@ class GlassAppearanceStorageTest {
         settings.setGlassAppearance(tuned)
 
         assertEquals(before, HashMap(raw.all).apply { remove(NATIVE_GLASS_APPEARANCE_KEY) })
-        assertFalse(raw.contains("changed:$NATIVE_GLASS_APPEARANCE_KEY"))
+        assertEquals(tuned, relaunch().glassAppearance)
     }
 
     @Test
-    fun classicNeitherReceivesNorReplacesTheTuning() = runBlocking {
-        val db = WebStorage(app)
+    fun replacingSettingsDoesNotOverwriteSavedTuning() {
+        val db = NativeStorage(app)
         Settings(db).apply { load() }.setGlassAppearance(tuned)
-        val empty = sharedKeys.associateWith { null as String? }
-
-        var exported: Map<String, String?>? = null
-        assertTrue(
-            db.reconcile(empty, enteringWeb = true) {
-                exported = it
-                true
-            },
-        )
-        assertNull(exported)
-
-        val fromClassic =
-            empty +
-                mapOf(
-                    "app-settings" to JSONObject().put("wheelchair", true).toString(),
-                    NATIVE_GLASS_APPEARANCE_KEY to """{"tone":"light"}""",
-                )
-        assertTrue(db.reconcile(fromClassic, enteringWeb = false) { error("read only") })
+        assertNull(db["app-settings"])
+        db["app-settings"] = Preferences(wheelchair = true).encode().toString()
         assertEquals(tuned, relaunch().glassAppearance)
     }
 }
