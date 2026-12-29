@@ -451,7 +451,7 @@ internal fun Santiago(
                             else
                                 CameraScreen(
                                     model.client,
-                                    model.joinPreview?.shown(follow) ?: follow?.journey ?: model.active,
+                                    model.joinPreview?.shown(follow) ?: follow?.engineJourney ?: model.active,
                                     follow?.legIndex ?: model.highlightedLeg ?: 0,
                                     model.fix?.point,
                                     model.heading,

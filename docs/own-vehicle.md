@@ -10,9 +10,9 @@ Positions are in no request, no log and no error.
 | --- | --- | --- |
 | iPhone | its own Swift (`OwnTracker`, `GetOffNow`), which the Rust was written after | also with the phone locked |
 | Website | `apps/web/src/own.ts`, `app/own-vehicle.ts` (map), `app/own-ride.ts` (followed journey) | only while the page is open: [below](#on-the-website) |
-| Android | not yet: [android-parity.md](android-parity.md) | the notice before their stop only |
+| Android | `tracking/OwnVehicle.kt`, `tracking/OwnRide.kt` (followed journey), `map/OwnOnMap.kt` (map) | also with the phone locked: [below](#on-android) |
 
-**On the website and Android all of it is off** until it has proven itself on real rides: no detection, no other times, no other dot, no "Get off now", no faster GPS. On the website `?own=1` turns it on for a visit.
+**On the website and Android all of it is off** until it has proven itself on real rides: no detection, no other times, no other dot, no "Get off now", no faster GPS. On the website `?own=1` turns it on for a visit, on Android a build with `-PsantiagoOwnVehicle=true`.
 [What is open before that](#open-before-switching-on).
 
 ## What is asked
@@ -65,6 +65,19 @@ What is not the same, and why:
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - No steps are counted: browsers tell of none. Who has got off is known by the fixes.
 - Who gets off before their stop is not told so, as the iPhone does (#891).
+
+## On Android
+
+- Off but for a build with `-PsantiagoOwnVehicle=true` (`OwnSwitch`). With it off no rule is asked, nothing booked, and the fixes come as often as ever.
+- One `OwnVehicle` for the app (`Follow.own`) takes every fix the app has anyway: on screen, and from the foreground service of a followed journey behind other apps or with the phone locked. It asks for no permission.
+- The map tells it of the vehicles it draws. With the map out of sight `Follow` asks the engine in the app for those around, never the server.
+- The followed trip goes by the place of its vehicle. The journey that is kept and asked about keeps the engine's times, so nothing worked out from a position is sent. The details of a followed journey show the engine's times.
+- "Get off now" is booked as an exact alarm for the time the vehicle is expected, and moved as that changes. If it stands at their stop earlier, the notice comes at once and the alarm goes. Both share one claim, so it
+  comes once. Without the service (location refused behind other apps) the alarm stays at the last time known. Without the right to exact alarms Android may deliver it late.
+- Steps are counted near their stop only, from the accelerometer and barometer.
+- The engine's library is missing on 32-bit phones: all is as without it there.
+- The [3D terrain](map-terrain.md) still draws the vehicle by its times (#889).
+- Who gets off before their stop is not told so, as on the website (#891).
 
 ## Open before switching on
 

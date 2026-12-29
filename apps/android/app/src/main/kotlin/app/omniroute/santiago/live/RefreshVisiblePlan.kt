@@ -98,7 +98,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     // The following service is already retrieving this journey. Don't issue
     // a second set of live requests when opening its step-by-step view.
     if (visible == Panel.Details && follow != null && follow.journey.sameAs(model.active)) {
-        LaunchedEffect(follow.journey) { model.active = follow.journey }
+        LaunchedEffect(follow.engineJourney) { model.active = follow.engineJourney }
         return
     }
     if (model.timetable == null) return

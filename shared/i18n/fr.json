@@ -3486,8 +3486,6 @@
 "The page could not be loaded. Check the connection and try again.": "La page n’a pas pu être chargée. Vérifiez la connexion et réessayez.",
 "Tap a platform on the map to see its station in 3D": "Touchez un quai sur la carte pour voir sa gare en 3D",
 "Tap a vehicle on the map to follow it": "Touchez un véhicule sur la carte pour le suivre",
-"Data Saver is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": "L’économiseur de données est activé. Pour les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois.",
-"Santiago quit unexpectedly several times, so it does not open the timetable for a few days.": "Santiago s’est fermé plusieurs fois de manière inattendue et n’ouvre donc pas l’horaire pendant quelques jours.",
 "Not enough free memory for the timetable. Close other apps and try again.": "Pas assez de mémoire libre pour l’horaire. Fermez d’autres applications et réessayez.",
 "Not enough storage space for the timetable. Free up some space and try again.": "Pas assez d’espace de stockage pour l’horaire. Libérez un peu d’espace et réessayez.",
 "Update the app to load the timetable.": "Mettez à jour l’application pour charger l’horaire.",
@@ -3545,5 +3543,7 @@
 "Which places are in your results, for their photos.": "Les lieux qui figurent dans vos résultats, pour leurs photos.",
 "A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.": "Un lien que vous ouvrez, par exemple vers un billet sur sbb.ch, mène à ce site avec le trajet concerné.",
 "Your position comes from your phone or browser, and only after you allow it there.": "Votre position vient de votre téléphone ou de votre navigateur, et seulement après que vous l’y avez autorisée.",
-"English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.": "L’allemand, l’anglais, le français et l’italien font partie de l’app. Pour les autres langues, et pour les rares textes qui manquent dans celles-ci, le texte affiché à l’écran est envoyé à Google Translate. Les noms d’arrêts, de lignes et de lieux restent tels qu’ils sont écrits sur les panneaux."
+"English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.": "L’allemand, l’anglais, le français et l’italien font partie de l’app. Pour les autres langues, et pour les rares textes qui manquent dans celles-ci, le texte affiché à l’écran est envoyé à Google Translate. Les noms d’arrêts, de lignes et de lieux restent tels qu’ils sont écrits sur les panneaux.",
+ "Data Saver is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": "L’économiseur de données est activé. Pour les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois.",
+ "Santiago quit unexpectedly several times, so it does not open the timetable for a few days.": "Santiago s’est fermé plusieurs fois de manière inattendue et n’ouvre donc pas l’horaire pendant quelques jours."
 }
