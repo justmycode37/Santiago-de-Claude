@@ -196,10 +196,13 @@ private struct TripLineOf: View {
             if let warning = now.warning {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 7) { badge; warns(warning).fixedSize() }
-                    HStack(spacing: 7) { badge; warns(warning).font(.footnote).lineLimit(2).lineSpacing(-2).fixedSize(
-                        horizontal: false,
-                        vertical: true
-                    ) }
+                    HStack(spacing: 7) {
+                        badge; warns(warning).font(.footnote).lineLimit(2).minimumScaleFactor(0.75).lineSpacing(-2)
+                            .fixedSize(
+                                horizontal: false,
+                                vertical: true
+                            )
+                    }
                 }
             } else {
                 let parts = now.detail.map(TripNow.parts) ?? []

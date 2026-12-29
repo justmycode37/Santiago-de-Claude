@@ -126,24 +126,11 @@ private struct TripCard: View {
                     clock.foregroundStyle(ink).layoutPriority(1)
                 }
             }
-            HStack(spacing: 6) {
-                if let sign = now.sign, !isOver { TripSign(
-                    sign: sign,
-                    size: sign.count > 2 ? 15 : 18,
-                    isOutline: now.isAhead
-                ) } else if now.tone != .trouble, let place = now.place {
-                    FittedLine(text: place, size: 17, weight: .semibold)
-                }
-                if let badge = now.badge, !isOver { TripBadge(badge: badge, isCompact: true) }
-                Spacer(minLength: 0)
-                if let t = now.untilText, !isOver {
-                    Text(verbatim: t).foregroundStyle(Palette.small).fixedSize()
-                    if let late = now
-                        .untilLate
-                    {
-                        Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert).fixedSize()
-                    }
-                }
+            // (a wide sign and its line leave no room for the time on the smallest watch: the minutes above say the same)
+            ViewThatFits(in: .horizontal) {
+                about(isOver: isOver, hasTime: true)
+                // (a name gets smaller instead)
+                if now.sign != nil { about(isOver: isOver, hasTime: false) }
             }
             .font(.footnote).monospacedDigit()
             if let age = page
@@ -153,6 +140,30 @@ private struct TripCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    /// Where, with which line, and when.
+    private func about(isOver: Bool, hasTime: Bool) -> some View {
+        let now = page.now
+        return HStack(spacing: 6) {
+            if let sign = now.sign, !isOver { TripSign(
+                sign: sign,
+                size: sign.count > 2 ? 15 : 18,
+                isOutline: now.isAhead
+            ) } else if now.tone != .trouble, let place = now.place {
+                FittedLine(text: place, size: 17, weight: .semibold)
+            }
+            if let badge = now.badge, !isOver { TripBadge(badge: badge, isCompact: true) }
+            Spacer(minLength: 0)
+            if hasTime, let t = now.untilText, !isOver {
+                Text(verbatim: t).foregroundStyle(Palette.small).fixedSize()
+                if let late = now
+                    .untilLate
+                {
+                    Text(verbatim: late).fontWeight(.semibold).foregroundStyle(Palette.alert).fixedSize()
+                }
+            }
+        }
     }
 
     private func task(_ verb: String, _ font: Font) -> some View {
