@@ -517,6 +517,31 @@ draws the route as the flat map does: no walk at its floors' heights, no ride un
 changes as icons only. The terrain, the buildings in 3D (stations among them), the vehicles and bridges in 3D and the
 road tunnel icons stay (a train on a bridge is at its deck's height either way).
 
+## Trains on their own tracks (`apps/web/src/track-net.ts`, `apps/web/src/rail-tracks.ts`)
+
+The web's port of the iPhone's `TrackNet`: a train's way is laid on the surveyed tracks, and one that stands is put at its platform.
+It is worked out in the lines worker, not on the page. The build cuts the iPhone's `rails.bin` into tiles of zoom 10
+(`railTileFiles`: 1.4 MB in all, the largest 120 KB); only those near the vehicles are loaded, together with `platform-tracks.bin`.
+Without them, or where a way fits no track, a train goes as before.
+
+## What is dug into the ground (`apps/web/src/app/map13-dug.ts`, `apps/web/src/dug.ts`, `apps/web/scripts/dug.mts`)
+
+Underpasses, tunnel mouths, retaining walls and quays, from the iPhone's `tunnels.bin`, `walls.bin` and `shores.bin`. Only in the new
+look, tilted, from zoom 15.5 and up to 1100 m from the middle of the map (less at a lower `level()`).
+
+- **Files:** the build makes one for each square of zoom 12 (683 files, 4.9 MB; the largest 58 KB, 17 KB packed) and a list of them. A
+  square is loaded when it comes into view. Lines are simplified to 25 cm (quays) and 10 cm (retaining walls).
+- **Holes:** MapLibre's land has none and is too coarse to be cut. So the pieces of it that lie over something dug (`lids`) are marked
+  in the stencil where they are seen, their depth is set to the farthest, and what lies below is drawn as if there were no land. Lids
+  are tested two metres nearer to the eye, as the land is drawn some decimetres off; nothing but land is in the depth by then.
+- **Heights:** everything goes by the land as it is drawn, and is made again when that becomes finer. A front moves by -3.5 to +1.5 m so that its
+  top meets the land behind it; a way down goes on for up to 24 m, at 13 % at most if there is room, until it has come up. A tube never
+  comes out of the land. A wall that was measured in quite another land than the drawn one is left out.
+- **Vehicles:** `wayDown()` gives them the height of the way they drive on, before the front and in the tube.
+- **Cost:** shapes are made 2 ms at a time (`digging`). 1300 to 4900 triangles in view. Phone's size, processor slowed four times, the
+  layer on and off in turns on one page (29 December 2026, a busy computer), middle value of a whole picture: Bern 23.4 and 22.5 ms, Zürich 17.9 and 17.7 ms.
+- **Not drawn:** the roofs of galleries. The land's own waves along a cutting stay. Android has none of this yet.
+
 ## Road tunnel icons (`apps/web/src/app/xray.ts`, `tunnelPortals()`)
 
 From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not

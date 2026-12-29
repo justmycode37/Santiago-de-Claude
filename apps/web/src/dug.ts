@@ -498,9 +498,17 @@ function wall(out: Shapes, w: DugWall, toXY: ToXY, land: Land) {
   }
 }
 export function dig(cell: DugCell, toXY: ToXY, land: Land): Dug {
+  const work = digging(cell, toXY, land);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+/** The same a wall or a front at a time, to go on with in the next picture. */
+export function* digging(cell: DugCell, toXY: ToXY, land: Land): Generator<void, Dug> {
   const out = new Shapes();
-  for (const w of cell.walls) wall(out, w, toXY, land);
-  for (const f of cell.fronts) if (f.holes.length) front(out, f, toXY(f.at), land);
+  for (const w of cell.walls) yield wall(out, w, toXY, land);
+  for (const f of cell.fronts) if (f.holes.length) yield front(out, f, toXY(f.at), land);
   return {
     lids: new Float32Array(out.lids),
     solids: new Float32Array(out.solids),

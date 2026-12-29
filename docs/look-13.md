@@ -133,6 +133,7 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
   Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
 - **Trees** (`map13-trees.ts`; `map13-tree-file.ts` is without the page): swisstopo's own trees as clay, loaded once the map and
   its first houses stand, fewer and simpler the further away. Not over the satellite map. Unlike the iPhone's, crowns are not moved out of houses.
+- **What is dug into the ground** (`map13-dug.ts`): underpasses, tunnel mouths, retaining walls and quays, from zoom 15.5 (docs/map-terrain.md).
 - **A journey** (`map13-route.ts`): the only drawing of it. No pin at the start while you stand within 60 m of it (`startPin`).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.
   From 8.5 to 12.5 each area is one sign with its name, the larger first and 58 points apart (`areaSigns13`); a tap goes there.
@@ -149,7 +150,7 @@ last touch (`finish`); without the switch none of the `map13-*.ts` files changes
 **When something fails:** without its chunk the look goes on with swisstopo's plain map and offers the reload (`orWithout` in `lazy.ts`); an error among
 the vehicles or landmarks turns their layers off for the visit (`safely` in `model-layer.ts`). Behind a page that covers the map nothing is drawn (`isCovered`).
 
-**For models on the map:** layers stand in the order `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
+**For models on the map:** layers stand in the order `dug`, `trees`, `bridges`, `buildings`, `xray`; landmarks go before `trees`, vehicles
 after `xray`. All of them share MapLibre's depth and one light, from (-0.3807, 0.4568, 0.8037) in east, north, up (`SUN` in `CLAY`).
 
 **What it costs** (M-series Mac, `tools/perf/look13.mjs`; the phone's size at three pixels a point with the processor slowed four times).

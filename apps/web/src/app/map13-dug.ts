@@ -20,7 +20,7 @@ import {
 } from './buildings.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';
-import { CELL_Z, CORNER, DUG_Z, dig, rampAt, type DugCell, type Ramp } from '../dug.ts';
+import { CELL_Z, CORNER, DUG_Z, digging, rampAt, type Dug, type DugCell, type Ramp } from '../dug.ts';
 import { currentTheme } from '../theme.ts';
 import { distM, EQUATOR_M, mercX, mercY, tileKey, tileLat, tileLng, tilesInBox } from '../geo.ts';
 
@@ -30,7 +30,7 @@ const FROM_ZOOM = 15.5,
   REACH = 1100,
   RETRY_MS = 30_000,
   KEEP_FILES = 12,
-  BUILD_MS = 3,
+  BUILD_MS = 2,
   FADE_MS = 350,
   /** The one bit of the stencil that is used, and left as it was. */
   BIT = 0x80;
@@ -44,6 +44,8 @@ type Square = {
   data: DugCell;
   land: number;
   gpu: Gpu | null;
+  /** Its shapes in the making, and the land they go by. */
+  work: { land: number; go: Generator<void, Dug> } | null;
   ramps: Ramp[];
   low: number;
   high: number;
@@ -76,7 +78,7 @@ function squareOf(key: string, data: DugCell): Square {
   const [x, y] = key.split('/').map(Number),
     center: LngLat = [tileLng(x + 0.5, CELL_Z), tileLat(y + 0.5, CELL_Z)];
   return {
-    ...{ key, center, data, land: -1, gpu: null, ramps: [], low: 0, high: 0, born: 0 },
+    ...{ key, center, data, land: -1, gpu: null, work: null, ramps: [], low: 0, high: 0, born: 0 },
     ox: mercX(center[0]),
     oy: mercY(center[1]),
     metre: 1 / (EQUATOR_M * Math.cos((center[1] * Math.PI) / 180)),
@@ -137,7 +139,7 @@ function pick() {
 function free(s: Square) {
   if (s.gpu && gl && !gl.isContextLost())
     s.gpu.vaos.forEach((v) => gl!.deleteVertexArray(v)), s.gpu.bufs.forEach((b) => gl!.deleteBuffer(b));
-  [s.gpu, s.land] = [null, -1];
+  [s.gpu, s.land, s.work] = [null, -1, null];
 }
 const GRAIN = `float grain(ivec2 p) { int[16] m = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[(p.x & 3) + (p.y & 3) * 4]) + 0.5) / 16.0; }`;
 /** Two metres nearer to the eye, so in the same place of the picture: the land as drawn is some decimetres off, and nothing but land is there yet. */
@@ -172,25 +174,34 @@ function setup(g: WebGL2RenderingContext) {
   }
   return !!progs;
 }
-/** Shapes go by the land as it is drawn: again when that has become finer, one square or two in each picture. */
+/** Shapes go by the land as it is drawn: again when that has become finer, a few milliseconds in each picture. */
 function build(g: WebGL2RenderingContext) {
   const version = drawnLandVersion(),
     t0 = performance.now();
   if (!wanted.some((w) => w.land !== version)) return;
-  const land = drawnLand();
-  if (!land) return;
-  let some = false;
+  let land: ReturnType<typeof drawnLand> = null;
+  const spent = () => performance.now() - t0 > BUILD_MS;
   for (const fresh of [true, false])
     for (const w of wanted) {
       if (w.land === version || w.land < 0 !== fresh) continue;
-      if ((some && performance.now() - t0 > BUILD_MS) || (!fresh && map.isMoving())) return map.triggerRepaint();
-      some = true;
-      const { ox, oy, metre } = w,
-        made = dig(
-          w.data,
-          (p) => [(mercX(p[0]) - ox) / metre, (oy - mercY(p[1])) / metre],
-          (x, y) => land(ox + x * metre, oy - y * metre),
-        );
+      if (spent() || (!fresh && map.isMoving())) return done(t0);
+      if (w.work?.land !== version) {
+        const { ox, oy, metre } = w,
+          here = (land ??= drawnLand());
+        if (!here) return;
+        w.work = {
+          land: version,
+          go: digging(
+            w.data,
+            (p) => [(mercX(p[0]) - ox) / metre, (oy - mercY(p[1])) / metre],
+            (x, y) => here(ox + x * metre, oy - y * metre),
+          ),
+        };
+      }
+      let step = w.work.go.next();
+      while (!step.done && !spent()) step = w.work.go.next();
+      if (!step.done) return done(t0);
+      const made = step.value;
       free(w);
       const bufs = [made.lids, made.solids, made.linings].map((d) => makeBuf(g, d));
       [w.low, w.high] = [Infinity, -Infinity];
@@ -213,7 +224,11 @@ function build(g: WebGL2RenderingContext) {
       };
       Object.assign(w, { ramps: made.ramps, land: version, born: w.born || performance.now() });
     }
+  done(t0, false);
+}
+function done(t0: number, more = true) {
   stats.buildMs = Math.max(stats.buildMs, performance.now() - t0);
+  if (more) map.triggerRepaint();
 }
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 /** As the land has them, where light falls on it (`SUNLIT` in map13-ground.ts): road, bed of the railway, track, water, ground. */
@@ -339,7 +354,7 @@ const layer: maplibregl.CustomLayerInterface = {
     if (gl === g) return;
     gl = g as WebGL2RenderingContext;
     progs = null;
-    files.forEach((f) => f.cells?.forEach((s) => ([s.gpu, s.land] = [null, -1])));
+    files.forEach((f) => f.cells?.forEach((s) => ([s.gpu, s.land, s.work] = [null, -1, null])));
   },
   prerender: (g) =>
     timed(
