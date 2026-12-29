@@ -5,6 +5,8 @@ import Foundation
 // are shown, in which order and which one first is the engine's word (`Choice`), alike for every app. It times everything with
 // the traveller's settings; nothing is retimed or filtered here.
 
+nonisolated struct UnsupportedPreferences: Error {}
+
 nonisolated enum JourneyPlanning {
     /// Every part of it is there: a ride without the stop to get on or off, or a leg that is neither ride nor walk, is nothing to travel by.
     static func isWhole(_ j: Kante_V1_Journey) -> Bool {
@@ -140,11 +142,17 @@ nonisolated extension JourneyPlanning {
 nonisolated extension JourneyPlanning {
     /// What the engine chooses by; `shown`: its choice so far, for a page.
     static func choose(
+        preferences: Kante_V1_Choose = .init(),
         lessOutside: Bool,
         wanted: String?,
         shown: Kante_V1_Choice? = nil
     ) -> Kante_V1_Choose {
         .with { c in
+            c.windowS = preferences.windowS
+            c.lessWalking = preferences.lessWalking
+            c.flatter = preferences.flatter
+            c.fewerChanges = preferences.fewerChanges
+            c.strictWalk = preferences.strictWalk
             c.lessOutside = lessOutside
             if let wanted { c.wanted.rides = wanted }
             if let shown { c.shown = shown }
@@ -265,9 +273,17 @@ nonisolated struct JourneyPlanner: Sendable {
         wanted: String? = nil
     ) async throws -> PlanResult? {
         var asked = request
-        asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: wanted)
+        asked.choose = JourneyPlanning.choose(
+            preferences: request.choose,
+            lessOutside: lessOutside,
+            wanted: wanted
+        )
         guard let a = try await ask(asked) else { return nil }
         try Task.checkCancellation()
+        let c = asked.choose
+        if (c.windowS > 0 || c.lessWalking || c.flatter || c.fewerChanges) && !a.answer.choice.ranked {
+            throw UnsupportedPreferences()
+        }
         return JourneyPlanning.chosen(a.answer, request: request, wanted: wanted, leftOut: a.leftOut)
     }
 
@@ -278,7 +294,12 @@ nonisolated struct JourneyPlanner: Sendable {
         guard let cursor = earlier ? r.earlier : r.later else { return nil }
         var page = r.request
         page.page = cursor
-        page.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: r.wanted, shown: r.choice)
+        page.choose = JourneyPlanning.choose(
+            preferences: r.request.choose,
+            lessOutside: lessOutside,
+            wanted: r.wanted,
+            shown: r.choice
+        )
         guard let a = try await ask(page) else {
             // (it has no way there: none is left)
             var r = r

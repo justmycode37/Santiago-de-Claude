@@ -1369,7 +1369,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ['journey-steps.ts', stub(['dayLabel', 'icon'])],
         ['now.ts', stub(['nowMs']), SRC_URL],
         ['store.ts', stub(['defineKey']), SRC_URL],
-        ['swiss-time.ts', stub(['fromSwiss', 'swissDate', 'swissHm']), SRC_URL],
+        ['swiss-time.ts', stub(['fromSwiss', 'nextDay', 'swissDate', 'swissHm']), SRC_URL],
         ['settings.ts', stub(['SETTINGS']), SRC_URL],
       ],
       async () => {

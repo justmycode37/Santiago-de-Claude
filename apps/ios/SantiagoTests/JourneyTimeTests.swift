@@ -3,6 +3,18 @@ import XCTest
 @testable import Santiago
 
 final class JourneyTimeTests: XCTestCase {
+    func testOvernightWindowUsesTheSameStartAndEndInBothDirections() throws {
+        let start = try XCTUnwrap(SwissTime.moment(date: "2027-01-05", time: "23:40"))
+        let end = try XCTUnwrap(SwissTime.moment(date: "2027-01-06", time: "00:25"))
+        let leave = JourneyTimeQuery(date: start, windowS: 2700)
+        let arrive = JourneyTimeQuery(arriveBy: true, date: end, windowS: 2700)
+        XCTAssertEqual(leave.start, arrive.start)
+        for q in [leave, arrive] {
+            XCTAssertTrue(q.title.contains("23:40–00:25 +1"))
+            XCTAssertEqual(try JSONDecoder().decode(JourneyTimeQuery.self, from: JSONEncoder().encode(q)), q)
+        }
+    }
+
     func testDurations() {
         XCTAssertEqual(SwissTime.shortDuration(0), "0 min")
         XCTAssertEqual(SwissTime.shortDuration(20), "< 1 min", "never 0 min for a time that is not zero")
