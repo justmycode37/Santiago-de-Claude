@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: programs
-          key: same-answers-programs-1-${{ env.CODE }}
+          key: same-answers-programs-2-${{ env.CODE }}
       - uses: actions/checkout@v7
         if: steps.made.outputs.cache-hit != 'true'
         with:

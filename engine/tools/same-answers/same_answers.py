@@ -304,6 +304,14 @@ def build(args):
             sys.exit(f'the fault does not fit any more: {file}: {was} ({n} times)')
         (rust / file).write_text(text, encoding='utf-8')
         print('a fault put in:', what)
+    # An engine that leaves large questions to the server says nothing to compare: without that limit both answer them (#860).
+    lib_rs = rust / 'crates/client/src/lib.rs'
+    text, n = re.subn(
+        r'(const WAYS_AT_MOST: usize = )300_000;', r'\g<1>usize::MAX;', lib_rs.read_text(encoding='utf-8')
+    )
+    if not n and not re.search(r'const WAYS_AT_MOST: usize = .*usize::MAX', text):
+        sys.exit('the limit of ways is written in another way now: crates/client/src/lib.rs')
+    lib_rs.write_text(text, encoding='utf-8')
     # (a folder of its own, whatever CARGO_TARGET_DIR says: checkouts that share one get each other's crates)
     target = (rust / 'target').resolve()
     env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': '0', 'CARGO_TARGET_DIR': str(target)}

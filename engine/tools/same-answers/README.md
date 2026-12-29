@@ -23,6 +23,7 @@ differences, each with its question.
   the country, mountains, at lakes, cableways and borders; days, nights, the timetable's first and last days, the nights in which the
   clocks change; start and destination the same; questions that have to be refused. (There is no option for bicycles: `RideLeg.bikes`
   is compared.) Pages, trips and held journeys build on the old engine's answers.
+- **No limit of ways**: both programs are built without it. With it, an engine leaves large questions to the server, and there is nothing to compare.
 - **What may differ**: `INTENDED` in `same_answers.py`, each with its reason. All else fails, and so does a type of question that got
   too few answers to prove anything. Only the time a plan took and the program's own name are left out.
 - **Time and memory** for each type, the two asked in turns on the same machine. *Own memory* does not count files that the system reads
