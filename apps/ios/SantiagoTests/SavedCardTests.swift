@@ -150,15 +150,15 @@ final class SavedCardTests: XCTestCase {
         var s = kept()
         let e = Engine(), now = Date(timeIntervalSince1970: t - 600)
         let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine, now: { now })
-        var said = plan(s).journey.api.said
-        said.changes[0].level = .missed
-        e.response = .with { $0.said = [said]; $0.realtime = true }
+        var answer = Engine.live(plan(s).wholeQuestion.journey)
+        answer.said[0].changes[0].level = .missed
+        e.response = answer
         await store.refresh()
         let v = try XCTUnwrap(store.cards(now: t - 600).first?.says)
         XCTAssertEqual(v.off, .missed(v.rides[1]))
         XCTAssertEqual(v.when(now: t - 600), .at(t, day: nil))
-        said.changes[0].level = .tight
-        e.response = .with { $0.said = [said]; $0.realtime = true }
+        answer.said[0].changes[0].level = .tight
+        e.response = answer
         await store.refresh(all: true)
         let tight = try XCTUnwrap(store.cards(now: t - 600).first?.says)
         XCTAssertTrue(tight.tight)
@@ -249,11 +249,24 @@ final class SavedCardTests: XCTestCase {
         var asked: [[Kante_V1_HeldJourney]] { lock.withLock { _asked } }
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         var failure: KanteError?
+        var planFailure: KanteError?
         var response: Kante_V1_RefreshResponse?
         var offered: [Kante_V1_Journey] = []
+        static func live(_ j: Kante_V1_HeldJourney) -> Kante_V1_RefreshResponse {
+            let trips = j.legs.compactMap { leg -> Kante_V1_Trip? in
+                guard case .ride(let r)? = leg.kind else { return nil }
+                return .with {
+                    ($0.tripID, $0.serviceDate) = (r.tripID, r.serviceDate)
+                    $0.calls = [Fx.call(r.fromSeq, "From", dep: r.dep, live: true),
+                                Fx.call(r.toSeq, "To", arr: r.arr, live: true)]
+                }
+            }
+            return SaidStandIn.refresh([j], trips)
+        }
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 self.lock.withLock { self._plans.append(r) }
+                if let failure = self.planFailure { throw failure }
                 return Fx.chosen(.with { $0.journeys = self.offered }, for: r)
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in
                 XCTFail("A saved card asked for an individual trip")
@@ -264,13 +277,14 @@ final class SavedCardTests: XCTestCase {
             }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 self.lock.withLock { self._asked.append(q) }
                 if let failure = self.failure { throw failure }
-                return self.response ?? .with { $0.realtime = true; $0.said = q.map(\.said) }
+                return self.response ?? Self.live(q[0])
             })
         }
     }
 
     func testPartialRefreshLostTheLastConfirmedDelay() async throws {
-        let s = kept(), now = Date(timeIntervalSince1970: t - 120)
+        let s = kept(), first = Date(timeIntervalSince1970: t - 120)
+        var now = first
         let timeline = plan(s), e = Engine()
         let suite = UUID().uuidString, d = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { d.removePersistentDomain(forName: suite) }
@@ -287,17 +301,25 @@ final class SavedCardTests: XCTestCase {
             $0.calls = [Fx.call(1, "Bern", label: "7", dep: UInt32(t + 180), aimedDep: UInt32(t),
                                 live: true, planned: "4"), timeline.rides[0].to]
         }
-        e.response = SaidStandIn.refresh([timeline.wholeQuestion.journey], [trip])
+        let question = timeline.wholeQuestion.journey
+        var second = Engine.live(question).trips[1]
+        e.response = SaidStandIn.refresh([question], [trip, second])
         await reopen().refresh()
         let next = reopen()
         await next.refresh()
         XCTAssertEqual(e.asked.count, 1, "reloading a fresh card asked again")
-        e.response = nil
+        now = Date(timeIntervalSince1970: t + 1800)
+        second.calls[1].arr += 300
+        let held = try XCTUnwrap(SavedJourneyLog.read(d).items.first?.timeline?.wholeQuestion.journey)
+        e.response = SaidStandIn.refresh([held], [second])
         await next.refresh(all: true)
         XCTAssertEqual(e.asked.last?.first?.legs.first?.ride.lastDep, UInt32(t + 180))
         let stored = try XCTUnwrap(SavedJourneyLog.read(d).items.first)
         XCTAssertEqual(stored.j, s.j)
-        XCTAssertEqual(stored.heard, now.timeIntervalSince1970)
+        XCTAssertEqual(stored.heard, first.timeIntervalSince1970)
+        XCTAssertEqual(stored.checked, now.timeIntervalSince1970)
+        XCTAssertEqual(stored.timeline?.rides.map { $0.live[0].at }, [first, now])
+        XCTAssertEqual(stored.arr, s.arr + 300)
         let card = try XCTUnwrap(reopen().cards(now: t).first?.says)
         XCTAssertEqual(card.rides.first?.late, 3)
         XCTAssertEqual(card.rides.first?.quay, .init(kind: .platform, label: "7", planned: "4"))
@@ -316,10 +338,70 @@ final class SavedCardTests: XCTestCase {
         await store.refresh()
         e.response = .with { $0.realtime = true; $0.said = [.init()] }
         await store.refresh(all: true)
-        XCTAssertEqual(e.asked.count, 2)
+        e.response = .with { $0.realtime = true; $0.said = [said] }
+        await store.refresh(all: true)
+        var unrelated = Engine.live(plan(s).wholeQuestion.journey)
+        for i in unrelated.trips.indices { unrelated.trips[i].serviceDate = "2026-12-09" }
+        e.response = unrelated
+        await store.refresh(all: true)
+        XCTAssertEqual(e.asked.count, 4)
         let card = try XCTUnwrap(store.cards(now: t - 60).first)
         XCTAssertEqual(store.note(card, now: t - 60, isOnline: true)?.asked, t - 900)
         XCTAssertEqual(card.says.leave, t)
+    }
+
+    func testDelayedJourneyExpiredBeforeArrival() async {
+        var s = kept()
+        let e = Engine(), now = Date(timeIntervalSince1970: t - 60), scheduled = s.arr
+        let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine, now: { now })
+        let q = plan(s).wholeQuestion.journey
+        var trips = Engine.live(q).trips
+        trips[1].calls[1].arr += 10800
+        e.response = SaidStandIn.refresh([q], trips)
+        await store.refresh()
+        let oldExpiry = Date(timeIntervalSince1970: Double(scheduled + SavedJourneyLog.keepAfterS))
+        XCTAssertEqual(SavedJourneyLog(items: [s]).list(now: oldExpiry).first?.arr, scheduled + 10800)
+        e.response = nil
+        await store.refresh(all: true)
+        XCTAssertEqual(s.arr, scheduled + 10800)
+        XCTAssertEqual(store.cards(now: t).first?.says.arrive, Double(scheduled))
+    }
+
+    func testTemporaryPlanFailureStoppedRenewal() async {
+        var s = kept(), secs = 0.0
+        let e = Engine(), now = Date(timeIntervalSince1970: t - 60)
+        let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine,
+                                   now: { now }, secs: { secs })
+        var partial = Engine.live(plan(s).wholeQuestion.journey)
+        partial.trips.removeLast()
+        e.response = partial
+        await store.refresh()
+        XCTAssertEqual(s.checked, now.timeIntervalSince1970)
+        XCTAssertNil(s.heard)
+        e.failure = .status(KanteError.notFound, message: nil)
+        e.planFailure = KanteError(reason: .down)
+        await store.refresh(all: true)
+        XCTAssertEqual(store.waiting.count, 1)
+        XCTAssertEqual(store.cards(now: t).first?.says.rides.count, 2)
+        secs = 3
+        e.planFailure = nil
+        e.offered = [plan(s, first: "new").journey.api]
+        await store.refresh()
+        XCTAssertEqual(e.plans.count, 2)
+        XCTAssertEqual(s.timeline?.rides.first?.legs.first?.tripID, "new")
+        XCTAssertTrue(store.waiting.isEmpty)
+    }
+
+    func testRefusedPlanIsNotRetried() async {
+        let s = kept(), e = Engine(), now = Date(timeIntervalSince1970: t - 60)
+        let store = SavedCardStore(list: { _ in [s] }, keep: { _, _ in XCTFail("Refused plan saved") },
+                                   engine: e.engine, now: { now })
+        e.failure = .status(KanteError.notFound, message: nil)
+        e.planFailure = .status(KanteError.notFound, message: nil)
+        await store.refresh()
+        await store.refresh(all: true)
+        XCTAssertEqual(e.plans.count, 1)
+        XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
     }
 
     func testReissuedTripCouldBeReplacedByTheBestTrain() async throws {
@@ -366,7 +448,7 @@ final class SavedCardTests: XCTestCase {
         engine.cachedRefresh = { q in
             await start.open()
             await finish.wait()
-            return .with { $0.said = [q[0].said]; $0.realtime = true }
+            return Engine.live(q[0])
         }
         let store = SavedCardStore(list: { _ in [s] }, keep: { _, _ in XCTFail("An old reply was saved") },
                                    engine: engine, now: { now })

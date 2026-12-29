@@ -88,9 +88,9 @@ final class SavedCardStore {
 
     var waiting: [NowRetry] { records.values.map(\.retry).filter(\.isFailing) }
 
-    private nonisolated struct Update: Sendable {
-        let timeline: JourneyTimeline
-        let live: Bool
+    private nonisolated enum Update: Sendable {
+        case unchanged, missing
+        case save(JourneyTimeline, heard: Double?)
     }
 
     func refresh(all: Bool = false) async {
@@ -102,7 +102,7 @@ final class SavedCardStore {
         let current = turn
         let saved = list(at)
         records = records.filter { saved.contains($0.value.saved) }
-        await withTaskGroup(of: NowAnswer<Update?>.self) { group in
+        await withTaskGroup(of: NowAnswer<Update>.self) { group in
             for c in placed(now: t).all where c.says.stage != .there {
                 let s = c.saved, r = record(s)
                 guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
@@ -123,15 +123,17 @@ final class SavedCardStore {
                 switch a.result {
                 case .success(let update):
                     r.retry = NowRetry()
-                    guard let update else { r.timeline = nil; continue }
-                    guard let plan = KeptJourney(update.timeline, at: at, withLive: true) else { continue }
+                    if case .missing = update { r.timeline = nil }
+                    guard case .save(let timeline, let heard) = update,
+                          let plan = KeptJourney(timeline, at: at, withLive: true) else { continue }
                     var new = r.saved
                     new.plan = plan
+                    new.arr = max(new.arr, Int(timeline.journey.api.said.arrive))
                     new.checked = t
-                    new.heard = update.live ? t : nil
+                    new.heard = heard
                     keep(r.saved, new)
                     r.saved = new
-                    r.timeline = update.timeline
+                    r.timeline = timeline
                 case .failure(let error): r.retry.miss(error, at: secs())
                 }
             }
@@ -141,19 +143,27 @@ final class SavedCardStore {
     private nonisolated static func update(
         _ timeline: JourneyTimeline, _ bookmark: SavedJourney, _ engine: JourneyEngine,
         _ options: Kante_V1_PlanOptions, _ at: Date
-    ) async throws -> Update? {
-        let q = timeline.wholeQuestion
+    ) async throws -> Update {
+        var q = timeline.wholeQuestion
         do {
             let answer = try await engine.cachedRefresh([q.journey])
-            guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0 else {
+            guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0,
+                  answer.said[0].rides.count == timeline.rides.count else {
                 throw KanteError(reason: .down)
             }
+            // A missing trip is no observation, even after its scheduled arrival.
+            q.asks = q.asks.filter { ask in
+                answer.trips.contains { $0.tripID == ask.trip && $0.serviceDate == ask.date }
+            }
+            guard !q.asks.isEmpty else { return .unchanged }
             var updated = timeline
             updated.take(answer, to: q, at: at)
-            return Update(timeline: updated, live: true)
+            let oldest = updated.rides.flatMap(\.live).map(\.at).min() ?? .distantPast
+            return .save(updated, heard: oldest > .distantPast ? oldest.timeIntervalSince1970 : bookmark.heard)
         } catch let e as KanteError where e.code == KanteError.notFound {
-            // If even the renewed version was refused, do not keep planning it again.
-            guard bookmark.checked == nil || bookmark.heard != nil else { return nil }
+            // A first partial answer and a renewed timetable both have no whole-journey timestamp.
+            let hasNews = timeline.rides.contains { $0.live.contains { $0.told != nil } }
+            guard bookmark.checked == nil || bookmark.heard != nil || hasNews else { return .missing }
             let saved = bookmark.j
             // The timetable may have renumbered a train. With the position this can only go to CachedPlan.
             try Task.checkCancellation()
@@ -163,10 +173,13 @@ final class SavedCardStore {
             )
             request.from = saved.from.ref
             request.choose = JourneyPlanning.choose(lessOutside: false, wanted: saved.rides)
-            guard let answer = try? await engine.plan(request),
-                  let match = JourneyPlanning.chosen(answer, request: request)?.shared,
-                  !match.rides.isEmpty, match.api.said.leave > 0 else { return nil }
-            return Update(timeline: JourneyTimeline(match, destination: saved.to.title, via: saved.via), live: false)
+            let answer: Kante_V1_PlanResponse
+            do {
+                answer = try await engine.plan(request)
+            } catch let e as KanteError where e.reason == .refused { return .missing }
+            guard let match = JourneyPlanning.chosen(answer, request: request)?.shared,
+                  !match.rides.isEmpty, match.api.said.leave > 0 else { return .missing }
+            return .save(JourneyTimeline(match, destination: saved.to.title, via: saved.via), heard: nil)
         }
     }
 
