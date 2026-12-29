@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.TIMETABLE_LATER
+import app.omniroute.santiago.isWhyClosed
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.networkAvailability
@@ -97,8 +98,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-private const val TIMETABLE_AGAIN_MS = 2_000L
 
 private enum class BoardBodyPhase {
     LOADING,
@@ -319,8 +318,7 @@ internal fun internalBoardSheet(
     LaunchedEffect(controller, lifecycleOwner, waitsForTimetable) {
         if (!waitsForTimetable) return@LaunchedEffect
         lifecycleOwner.whileStarted {
-            while (controller.uiState.error == TIMETABLE_LATER) {
-                delay(TIMETABLE_AGAIN_MS)
+            awaitTimetable(dataSource, { controller.uiState.error == TIMETABLE_LATER }) {
                 controller
                     .launchRefresh(
                         scope = this,
@@ -645,7 +643,7 @@ internal fun internalBoardSheet(
                     SheetLoadingState(message = tr("Loading departures…"))
                 }
                 BoardBodyPhase.ERROR -> {
-                    val showOfflineError = isOffline && uiState.error != "Stop not found"
+                    val showOfflineError = isOffline && uiState.error != "Stop not found" && !isWhyClosed(uiState.error)
                     SheetErrorState(
                         message =
                             tr(

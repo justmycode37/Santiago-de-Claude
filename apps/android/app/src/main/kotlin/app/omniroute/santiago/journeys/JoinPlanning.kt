@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
+import app.omniroute.santiago.kante.PATHS_NOT_READY
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
@@ -18,7 +19,6 @@ import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.*
 import kotlinx.coroutines.*
@@ -45,7 +45,8 @@ internal class JoinPlanner(
 ) {
     private val gate = Semaphore(6)
     private val failed = AtomicInteger()
-    private val notReady = AtomicBoolean(false)
+    /** What is still on its way: the timetable before the footpaths. 0: nothing. */
+    private val notReady = AtomicInteger()
 
     private suspend fun <T : MessageLite> request(method: String, question: MessageLite, parser: Parser<T>): T? =
         gate.withPermit {
@@ -54,9 +55,12 @@ internal class JoinPlanner(
             when (answer) {
                 is LocalEngine.Answer.Done,
                 is LocalEngine.Answer.Refused -> failed.set(0)
-                LocalEngine.Answer.Later,
+                LocalEngine.Answer.Later -> {
+                    notReady.set(NOT_READY)
+                    failed.incrementAndGet()
+                }
                 LocalEngine.Answer.PathsLater -> {
-                    notReady.set(true)
+                    notReady.compareAndSet(0, PATHS_NOT_READY)
                     failed.incrementAndGet()
                 }
                 else -> failed.incrementAndGet()
@@ -67,6 +71,9 @@ internal class JoinPlanner(
                 parser.parseBuffer(done.buffer)
             }
         }
+
+    private fun notThere(): IOException =
+        notReady.get().let { if (it == 0) IOException("No cached plan") else KanteException(it, "Still loading.") }
 
     private suspend fun plan(query: PlanRequest): PlanResponse? = request("CachedPlan", query, PlanResponse.parser())
 
@@ -264,16 +271,12 @@ internal class JoinPlanner(
             val together = refresh(ways(friend, query), options)
             val alone = solo.await()
             if (together.isEmpty() && alone == null) {
-                if (notReady.get()) throw KanteException(NOT_READY, "The timetable is still loading.")
-                throw IOException("No cached plan")
+                throw notThere()
             }
             val rows = rank(together, alone?.journeysList.orEmpty().map { JoinOption(it, checked = it.hasSaid()) })
             if (rows.isNotEmpty()) return@withContext rows
             val fromNow = choosing(query.toBuilder().clearTime().setArriveBy(false).build(), lessOutside)
-            val later =
-                plan(fromNow)
-                    ?: if (notReady.get()) throw KanteException(NOT_READY, "The timetable is still loading.")
-                    else throw IOException("No cached plan")
+            val later = plan(fromNow) ?: throw notThere()
             (later.journeysList + listOfNotNull(later.walkOnly.takeIf { later.hasWalkOnly() }))
                 .map { JoinOption(it, checked = it.hasSaid()) }
                 .filter { it.runs }
