@@ -1388,6 +1388,28 @@
         }
       }
     },
+    "This walk was not checked for stairs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Fussweg wurde nicht auf Treppen geprüft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet à pied n’a pas été vérifié pour les escaliers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo percorso a piedi non è stato verificato se ci sono scale"
+          }
+        }
+      }
+    },
     "Tomorrow": {
       "localizations": {
         "de": {
@@ -1648,6 +1670,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "per %1$@"
+          }
+        }
+      }
+    },
+    "walk estimated": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fussweg geschätzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "marche estimée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "percorso a piedi stimato"
           }
         }
       }

@@ -504,7 +504,7 @@ nonisolated struct TripFollower: Sendable {
         if !rolls, ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s
             .km + aside / 1000 < 0.025) || (there && ridden)
         {
-            var a = arrival(cost: s.cost, d: s.d)
+            var a = self.arrival(cost: s.cost, d: s.d)
             (a.offCount, a.onRoute, a.lastOn) = (offCount, onRoute, lastOn)
             track = a
             if there { arrivedForGood = true }

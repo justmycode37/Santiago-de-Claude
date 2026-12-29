@@ -166,7 +166,7 @@ final class JourneySheetTests: XCTestCase {
         func guessed(_ j: inout Kante_V1_Journey) {
             for i in [0, 2, 4] {
                 j.legs[i].walk.approximate = true
-                j.legs[i].walk.steps = [.with { $0.instruction = "Turn left" }]
+                j.legs[i].walk.steps = [.with { $0.text = "Turn left" }]
             }
         }
         var t = timeline(guessed)

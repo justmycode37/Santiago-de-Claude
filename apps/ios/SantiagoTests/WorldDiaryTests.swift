@@ -140,18 +140,21 @@ struct WorldDiaryTests {
     /// Much more memory than was written down is written at once.
     @Test func muchMemoryIsWrittenAtOnce() {
         var p = DiaryPace()
+        func due(_ t: Double, _ mb: Int) -> Bool {
+            p.isDue(t, memory: mb << 20)
+        }
         p.begin()
         p.wrote(0, memory: 100 << 20)
-        #expect(!p.isDue(2, memory: 163 << 20))
-        #expect(p.isDue(2, memory: 164 << 20))
+        #expect(!due(2, 163))
+        #expect(due(2, 164))
         p.wrote(2, memory: 164 << 20)
-        #expect(!p.isDue(4, memory: 170 << 20) && p.isDue(5, memory: 170 << 20))
+        #expect(!due(4, 170) && due(5, 170))
         p.wrote(5, memory: 170 << 20)
-        #expect(!p.isDue(10, memory: 170 << 20) && p.isDue(11, memory: 170 << 20))
+        #expect(!due(10, 170) && due(11, 170))
         // opened again it begins anew
         p.begin()
         p.wrote(20, memory: 170 << 20)
-        #expect(p.isDue(23, memory: 170 << 20))
+        #expect(due(23, 170))
     }
 
     /// Late with the least detail, for long: only then.

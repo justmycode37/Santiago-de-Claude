@@ -106,7 +106,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 
 | Host | When | What goes there |
 |---|---|---|
-| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches; journeys between two stops picked in the search, with the settings they are planned with, and their trains; the stops, trips and trains looked at; the view for live vehicles while there is no position; the stops near the phone while the engine on it cannot answer ([now.md](now.md)); files that are the same for everybody ([engine.md](engine.md)) |
+| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches; journeys between two stops picked in the search, with the settings they are planned with, and their trains; the stops, trips and trains looked at; the view for live vehicles while there is no position; files that are the same for everybody ([engine.md](engine.md)) |
 | justmycode37.github.io | always | which files: the whole set of the map's places ([addons.md](addons.md)), station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |

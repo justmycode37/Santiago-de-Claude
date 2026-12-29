@@ -239,7 +239,8 @@ final class LastWayStore {
                     $0,
                     from: from,
                     to: to,
-                    asked: s
+                    asked: s,
+                    avoidsStairs: settings.planOptions.stairs != .ok
                 ) })
             } catch { answer = .failed(isDown: [.down, .notYet].contains((error as? KanteError)?.reason)) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }

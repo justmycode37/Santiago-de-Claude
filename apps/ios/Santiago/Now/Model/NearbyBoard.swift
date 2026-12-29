@@ -7,6 +7,8 @@ nonisolated struct NearbyBoard: Sendable {
     var at: Date
     /// Restored from the last launch before a live refresh has answered: always shown with `asOf`, never as live.
     var isKept = false
+    /// By the timetable alone: there was no live data.
+    var isTimetable = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
     static let graceS = 30.0

@@ -175,7 +175,7 @@ final class AppRouter {
         let stop = await app.stops?.nearestStops(to: app.here, count: 1).first
         guard !Task.isCancelled else { return }
         if let stop {
-            app.open(.departures(stop.place))
+            app.open(.departures(stop.place.asNearest()))
             if isHere,
                app.location
                    .isRough
