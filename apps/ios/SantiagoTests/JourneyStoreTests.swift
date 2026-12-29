@@ -2705,7 +2705,11 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         engine.isOnline = false
         let link = store.share(store.selected!)
-        XCTAssertEqual(link?.link?.absoluteString.hasPrefix(SharedJourney.webApp + "#"), true, "no network is needed")
+        XCTAssertEqual(
+            link?.link?.absoluteString.hasPrefix(OwnServer.address + "/j/"),
+            true,
+            "no network is needed"
+        )
         XCTAssertEqual(link?.text.hasPrefix("Home to Work: 12:07 – 13:06 · IC 8"), true, link?.text ?? "")
     }
 

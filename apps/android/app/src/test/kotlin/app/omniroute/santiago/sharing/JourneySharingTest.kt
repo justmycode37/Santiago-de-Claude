@@ -1,6 +1,7 @@
 package app.omniroute.santiago.sharing
 
-import app.omniroute.santiago.SITE
+import app.omniroute.santiago.BuildConfig
+import app.omniroute.santiago.incoming.previewKey
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
@@ -114,7 +115,9 @@ class JourneySharingTest {
             val to = rides.last().ride.to.quay.stationId
             val goal = station(1).toBuilder().setId(to).build()
             // (no client is asked: a link is written without a connection)
-            assertEquals("$SITE#$said", link(station(3000), goal, journey(*rides)))
+            val url = requireNotNull(link(station(3000), goal, journey(*rides)))
+            assertEquals("${BuildConfig.SHARE_SERVER}/j/$said", url)
+            assertEquals(said, previewKey(url))
             val read = requireNotNull(readShareLink(said, now))
             assertEquals(
                 "${SLOID}3000" to to,
@@ -130,7 +133,8 @@ class JourneySharingTest {
         val home = Place.newBuilder().setName("Home").setPos(coord(46.9481, 7.447425)).build()
         val trip = journey(three[0], three[1])
         val url = requireNotNull(link(home, station(7000), trip, station(218) to 600))
-        val read = requireNotNull(readShareLink(url.substringAfter('#'), now))
+        assertEquals("${BuildConfig.SHARE_SERVER}/j/RFZc5nLA2Kx5D4nM", url.substringBefore('#'))
+        val read = requireNotNull(readShareLink(requireNotNull(previewKey(url)), now))
         assertEquals(46.9481, read.getJSONObject("from").getDouble("lat"), 1e-6)
         val via = read.getJSONArray("via").getJSONObject(0)
         assertEquals("${SLOID}218" to 600, via.getString("id") to via.getInt("stay"))
@@ -512,10 +516,13 @@ class JourneySharingTest {
         val at = exampleDep - 86_400
         val sent = sentTrip(buildShare(privateStart, target, journey), journey)
         assertEquals("15:33 – 16:27 · IC 1\n15:33 Bern → 16:27 Zürich HB · IC 1", sent.description)
-        val read = requireNotNull(readShareLink(requireNotNull(sent.link).substringAfter('#'), at))
+        val read =
+            requireNotNull(readShareLink(requireNotNull(sent.link).substringAfterLast('/').substringAfter('#'), at))
         assertEquals("${SLOID}7000", read.getJSONObject("from").getString("id"))
         val home = sentTrip(buildShare(target, privateStart, journey), journey)
-        val goal = requireNotNull(readShareLink(requireNotNull(home.link).substringAfter('#'), at)).getJSONObject("to")
+        val goal =
+            requireNotNull(readShareLink(requireNotNull(home.link).substringAfterLast('/').substringAfter('#'), at))
+                .getJSONObject("to")
         assertFalse("where the sender is", goal.has("lat"))
     }
 
@@ -523,7 +530,9 @@ class JourneySharingTest {
     fun aTripBeginsAtThePlaceOnTheWalkToTheFirstStopAndAWalkIsSharedAtItsDeparture() {
         fun read(journey: Journey, arriveBy: Boolean = false, vias: List<Via> = emptyList()): JSONObject {
             val sent = sentTrip(buildShare(privateStart, target, journey, arriveBy, vias), journey)
-            return requireNotNull(readShareLink(requireNotNull(sent.link).substringAfter('#'), exampleDep))
+            return requireNotNull(
+                readShareLink(requireNotNull(sent.link).substringAfterLast('/').substringAfter('#'), exampleDep),
+            )
         }
         fun from(journey: Journey, via: Via): JSONObject {
             val read = read(journey, vias = listOf(via, viaOf(station(218), 300)))
@@ -549,7 +558,10 @@ class JourneySharingTest {
         assertEquals("${SLOID}7000", from(journey, viaOf(station(7000), 600)).getString("id"))
         val home =
             sentTrip(buildShare(target, privateStart, journey, vias = listOf(viaOf(station(3000), 600))), journey)
-        val goal = requireNotNull(readShareLink(requireNotNull(home.link).substringAfter('#'), exampleDep))
+        val goal =
+            requireNotNull(
+                readShareLink(requireNotNull(home.link).substringAfterLast('/').substringAfter('#'), exampleDep),
+            )
         assertEquals(0 to "${SLOID}3000", goal.getJSONArray("via").length() to goal.getJSONObject("to").getString("id"))
         val onFoot = journey.toBuilder().clearLegs().addLegs(journey.getLegs(0)).build()
         val walk = read(onFoot, arriveBy = true)
