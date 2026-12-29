@@ -1400,7 +1400,14 @@ internal fun Stations3dSheet(model: Planner, modifier: Modifier = Modifier) {
             all.asSequence()
                 .filter { (key, stop) -> term.isEmpty() || folded(stop.name + " " + key).contains(term) }
                 .map { (key, stop) -> Triple(key, stop, metres(stop.pos, anchor).roundToInt()) }
-                .sortedWith(compareBy({ term.isNotEmpty() && !folded(it.second.name).startsWith(term) }, { it.third }))
+                // (the shortest name first: with "Zurich" that is Zürich HB, not the suburb that is nearest)
+                .sortedWith(
+                    compareBy(
+                        { term.isNotEmpty() && !folded(it.second.name).startsWith(term) },
+                        { if (term.isEmpty()) 0 else it.second.name.length },
+                        { it.third },
+                    ),
+                )
                 .toList()
         }
     val items = filtered.orEmpty()

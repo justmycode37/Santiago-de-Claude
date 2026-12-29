@@ -28,6 +28,8 @@ def screen():
 def tap(words):
     found = []
     for node in re.findall(r"<node [^>]*>", screen()):
+        if f'package="{APP}"' not in node:
+            continue
         box = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
         for key in ("text", "content-desc"):
             said = html.unescape(re.search(rf'{key}="([^"]*)"', node)[1])
