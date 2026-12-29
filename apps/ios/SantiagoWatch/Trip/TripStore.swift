@@ -36,6 +36,8 @@ import WidgetKit
     @ObservationIgnored private var saved: [OutsideJourney] = []
     @ObservationIgnored private var asked = WatchTrips.Asked()
     @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var askRound = 0
+    @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var askedPhone = 0.0
     /// Up to here what has come was felt; nil: not on screen.
     @ObservationIgnored private var felt: Double?
@@ -54,10 +56,16 @@ import WidgetKit
 
     /// A letter of the iPhone's, or what of it was kept.
     func take(_ news: WatchNews) {
+        let t = time, before = trips.followed(now: t)
         texts = WatchTexts(words: news.state.words, watch: news.words, isRightToLeft: news.state.isRightToLeft)
         engine = news.state.engine
         saved = news.journeys.filter { !$0.isFollowed }
-        if trips.hear(news, now: time) { tellEnd() }
+        if trips.hear(news, now: t) { tellEnd() }
+        let after = trips.followed(now: t)
+        if let before, after.map({ !WatchTripRules.isSame(before, $0) }) ?? true {
+            cancelAsk()
+            if after != nil { asked = WatchTrips.Asked(isHasty: true) }
+        }
         look()
     }
 
@@ -80,6 +88,7 @@ import WidgetKit
     /// Follow this one from the watch.
     func start(_ journey: OutsideJourney) {
         if trips.start(journey, isPhoneNear: phone.isNear, now: time) { tellEnd() }
+        cancelAsk()
         asked = WatchTrips.Asked(isHasty: true)
         look()
         guard trips.own != nil else { return }
@@ -91,7 +100,14 @@ import WidgetKit
     /// Follow no more, wherever it was started.
     func end() {
         if trips.end(now: time) { tellEnd() }
+        cancelAsk()
         look()
+    }
+    private func cancelAsk() {
+        askRound += 1
+        askTask?.cancel()
+        askTask = nil
+        isAsking = false
     }
     /// (should it get lost, the iPhone's next letter still has the trip, and it is told again)
     private func tellEnd() {
@@ -104,13 +120,22 @@ import WidgetKit
     private func look() {
         let t = time
         if let from = felt {
-            trips.due(after: from, by: t).forEach(notices.feel)
+            for n in trips.due(after: from, by: t) {
+                notices.cancelPending(n.id)
+                notices.feel(n)
+            }
             felt = t
         }
         trips.tidy(now: t)
         for order in trips.sync(texts, now: t) {
             switch order {
-            case .book(let n): if n.at <= t, sight == .front { notices.feel(n) } else { notices.book(n, now: t) }
+            case .book(let n):
+                if n.at <= t, sight == .front {
+                    notices.cancelPending(n.id)
+                    notices.feel(n)
+                } else {
+                    notices.book(n, now: t)
+                }
             case .cancel(let id): notices.cancel(id)
             }
         }
@@ -121,7 +146,7 @@ import WidgetKit
         clock = nil
         guard sight != .away else { return }
         let ask = isAsking ? nil : trips.nextAsk(asked, sight, now: t)
-        if let ask, ask <= t { Task { await self.ask() } }
+        if let ask, ask <= t { askTask = Task { await self.ask() } }
         if sight == .front, trips.asksPhone(last: askedPhone, now: t), phone.isNear {
             askedPhone = t
             phone.askForNews()
@@ -161,7 +186,7 @@ import WidgetKit
     // MARK: Live times
 
     private func ask() async {
-        let sent = time
+        let sent = time, errorBefore = store.clockError, round = askRound
         guard !isAsking, let j = trips.asking(now: sent) else { return }
         isAsking = true
         asked.isHasty = false
@@ -173,10 +198,15 @@ import WidgetKit
                 Self.compare(store, response, tookS: PhoneClock.steady - sent)
                 return (data, response)
             }
-            trips.took(OutsideHeard(rides: rides, at: sent, tried: sent))
+            guard askRound == round else { return }
+            let at = sent + (store.clockError - errorBefore)
+            trips.took(OutsideHeard(rides: rides, at: at, tried: at))
             asked.fails = 0
-        } catch { asked.fails += 1 }
-        (asked.last, isAsking) = (time, false)
+        } catch {
+            guard askRound == round else { return }
+            asked.fails += 1
+        }
+        (asked.last, isAsking, askTask) = (time, false, nil)
         look()
     }
     /// The watch's clock beside the engine's: nobody else on the watch looks.

@@ -37,6 +37,10 @@ final class TripNotices: NSObject {
         center.removePendingNotificationRequests(withIdentifiers: [id])
         center.removeDeliveredNotifications(withIdentifiers: [id])
     }
+    /// Removes a pending trigger once the notice has been felt on screen.
+    func cancelPending(_ id: String) {
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+    }
 
     /// What is booked is what is to come: watchOS takes nothing before it may show it, and nothing of an earlier trip is to be left.
     func check(_ ahead: () -> (all: [WatchNotice], now: Double)) async {
