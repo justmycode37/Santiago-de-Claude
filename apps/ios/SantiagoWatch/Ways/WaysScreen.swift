@@ -55,6 +55,7 @@ struct WayRow: View {
     let now: Double
     let words: OutsideWords
     var isFirst = false
+    @Environment(WatchModel.self) private var model
 
     var body: some View {
         let off = journey.off(now)
@@ -76,7 +77,8 @@ struct WayRow: View {
         }
         .accessibilityElement(children: .combine)
     }
+    /// They can set out at once: how long it takes stands with "Walk", for the minutes here are those until one leaves.
     private var onFoot: some View {
-        Minutes(until: now + journey.before + journey.after, now: now, words: words, size: isFirst ? 26 : 22)
+        Text(verbatim: model.watchWords.now).font(.system(size: isFirst ? 26 : 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
     }
 }

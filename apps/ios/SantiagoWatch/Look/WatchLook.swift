@@ -95,7 +95,7 @@ struct LineBadges: View {
         if journey.isOnFoot {
             HStack(spacing: 5) {
                 Image(systemName: "figure.walk").accessibilityHidden(true)
-                Text(verbatim: words.walk)
+                Text(verbatim: "\(words.walk) · \(max(1, Int(((journey.before + journey.after) / 60).rounded(.up)))) \(words.minutes)")
             }
             .font(.callout).foregroundStyle(Palette.small)
         } else {

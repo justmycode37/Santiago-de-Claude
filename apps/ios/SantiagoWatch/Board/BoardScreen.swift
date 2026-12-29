@@ -26,7 +26,7 @@ struct BoardScreen: View {
                     // (they are not there in time for it)
                     DepartureRow(departure: d, now: now, words: words, isFirst: d == first).opacity(d.isTooSoon(walk, now) ? 0.45 : 1).plainRow(top: 1, bottom: 1)
                 }
-                PhoneButton(link: stop.link).buttonStyle(.bordered).plainRow(top: 10).id("end")
+                PhoneButton(link: stop.link).buttonStyle(.glass).plainRow(top: 10).id("end")
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
