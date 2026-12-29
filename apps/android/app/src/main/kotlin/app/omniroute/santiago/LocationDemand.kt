@@ -38,6 +38,7 @@ internal fun needsForegroundPosition(
         Panel.Settings,
         Panel.Addons,
         Panel.Language,
+        Panel.Privacy,
         Panel.Intro,
         Panel.Options,
         is Panel.Explore,

@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import app.omniroute.santiago.BuildConfig
@@ -14,6 +15,29 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
+
+/** Action to take on the on-device engine for a given [ComponentCallbacks2] trim level. */
+internal enum class TrimAction {
+    Ignore,
+    Rest,
+    CloseForeground,
+    CloseBackground,
+    CloseBackgroundHard,
+}
+
+@Suppress("DEPRECATION")
+internal fun trimAction(level: Int, inFront: Boolean): TrimAction =
+    when {
+        level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> TrimAction.Ignore
+        // (one of the levels for the background that comes late: the app is back in front)
+        level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ->
+            if (inFront) TrimAction.Ignore else TrimAction.CloseBackgroundHard
+        level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ->
+            if (inFront) TrimAction.Ignore else TrimAction.CloseBackground
+        level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> TrimAction.CloseForeground
+        level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> TrimAction.Rest
+        else -> TrimAction.Ignore
+    }
 
 /**
  * How often the app ended unasked with the engine open and in front, as it does when it takes too much memory: twice in
@@ -57,8 +81,32 @@ internal data class EngineEnds(
 }
 
 /**
- * The engine in the app is open while the app is in front. In the background, also where a trip is followed there, the
- * server answers.
+ * When the engine is opened again that was closed on the screen for want of memory: once there is room, but not within
+ * a minute, or it would open and close all the time.
+ */
+internal class RoomAgain(private val clockMs: () -> Long = EngineClock::elapsedMs) {
+    private var sinceMs: Long? = null
+
+    /** Asked now and then. [hasRoom] is only looked at when it matters. */
+    fun isDue(isClosedForMemory: Boolean, hasRoom: () -> Boolean): Boolean {
+        if (!isClosedForMemory) {
+            sinceMs = null
+            return false
+        }
+        val since = sinceMs ?: clockMs().also { sinceMs = it }
+        if (clockMs() - since < PAUSE_MS || !hasRoom()) return false
+        sinceMs = null
+        return true
+    }
+
+    companion object {
+        const val PAUSE_MS = 60_000L
+    }
+}
+
+/**
+ * The engine in the app is open while the app is in front. In the background it stays closed unless a followed trip
+ * refreshes its kept timetable.
  */
 internal class EngineInFront private constructor(private val app: Context, private val engine: LocalEngine) {
     // One thing after the other.
@@ -68,40 +116,82 @@ internal class EngineInFront private constructor(private val app: Context, priva
     private var turning: Job? = null
 
     @Volatile private var isInFront = false
+    @Volatile private var firstFrame = false
+    @Volatile private var pendingClose = false
 
     init {
         scope.launch { engine.state.collect { mark() } }
     }
 
+    /** Called once the first UI frame has been posted so opening the kept timetable never steals frame-1 time. */
+    fun firstFrameDrawn() {
+        firstFrame = true
+        engine.wakeSoon()
+    }
+
     fun started() {
         isInFront = true
+        pendingClose = false
         turn {
             mark()
-            // (not before the page has what it starts with)
-            if (!engine.isReady) engine.notYet(AFTER_MS)
+            // Wait until the first frame commits (at most AFTER_MS) so launch loses zero frames while still opening
+            // an already-loaded timetable well within 1 s.
+            if (!engine.isReady && !firstFrame) engine.notYet(AFTER_MS)
+            // Warm the native library on this IO worker so UI-thread Rules calls never stall on dlopen.
+            EngineLibrary.isThere
             val ends = ends ?: startedEnds().also { ends = it }
-            engine.isInFront(!ends.isTooOften)
-            if (ends.isTooOften) return@turn
+            if (ends.isTooOften) return@turn engine.leaveAlone()
+            engine.isInFront(true)
+            val room = RoomAgain()
             while (isActive) {
                 delay(LOOK_MS)
                 if (isOpen && EngineRoom.isShort(app)) engine.memoryIsShort()
+                val isClosed = !engine.isReady && engine.closedReason.value == LocalEngine.ClosedReason.LowMemory
+                if (room.isDue(isClosed, engine::hasRoom)) engine.isInFront(true)
             }
         }
     }
 
     fun stopped() {
         isInFront = false
+        pendingClose = true
         turn {
             mark()
             // (a look at another app; after ten seconds Android may stop everything here, with the memory still taken)
             delay(LEAVE_MS)
+            pendingClose = false
             engine.isInFront(false)
         }
     }
 
-    /** Android says so. */
-    fun short() {
-        engine.memoryIsShort()
+    /**
+     * Reacts to Android's trim levels without killing the engine on mild advisory callbacks or waking it when closed.
+     */
+    fun onTrimMemory(level: Int) {
+        when (trimAction(level, isInFront)) {
+            TrimAction.Ignore -> {}
+            TrimAction.Rest -> if (isOpen) engine.memoryIsShort()
+            TrimAction.CloseForeground ->
+                if (isInFront) {
+                    // Two short signals in the same window tell the session to drop its engine (or abort opening)
+                    // immediately while keeping foreground recovery clean when the app returns.
+                    engine.memoryIsShort()
+                    engine.memoryIsShort()
+                }
+            TrimAction.CloseBackground -> closeBackground(hard = false)
+            TrimAction.CloseBackgroundHard -> closeBackground(hard = true)
+        }
+    }
+
+    private fun closeBackground(hard: Boolean) {
+        if (!pendingClose && !engine.isReady) return
+        val wasOpen = isOpen
+        pendingClose = false
+        turn {
+            mark()
+            engine.isInFront(false)
+            if (hard && wasOpen) engine.memoryIsShort()
+        }
     }
 
     private val isOpen
@@ -153,6 +243,9 @@ internal class EngineInFront private constructor(private val app: Context, priva
     companion object {
         private var one: EngineInFront? = null
 
+        /** Returns the active controller without constructing one (for background trim / stop). */
+        @Synchronized fun existing(): EngineInFront? = one
+
         /** One for the process, as the engine is; null where there is none. */
         @Synchronized
         fun of(context: Context): EngineInFront? {
@@ -161,7 +254,7 @@ internal class EngineInFront private constructor(private val app: Context, priva
         }
 
         private const val ENDS = "ends"
-        private const val AFTER_MS = 3_000L
+        private const val AFTER_MS = 250L
         private const val LEAVE_MS = 5_000L
         private const val LOOK_MS = 10_000L
     }

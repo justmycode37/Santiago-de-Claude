@@ -21,10 +21,10 @@ if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
 }
 // What a build asks.
 def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
-// tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
+// tools/build-engine.sh builds all release ABIs (64-bit and 32-bit ARM). Keep x86 available for debug builds.
 def engineLibraries = file('../engine')
-def supportedAbis = ['arm64-v8a', 'x86_64']
-def allAbis = supportedAbis + ['armeabi-v7a', 'x86']
+def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+def allAbis = supportedAbis + ['x86']
 if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
 def debugAbis = singleAbi == null ? allAbis : [singleAbi]
 def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]

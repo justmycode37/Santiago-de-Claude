@@ -6,7 +6,7 @@ See the [feature and upgrade guide](../../docs/android-parity.md).
 
 ## Install an update
 
-Release APKs require 64-bit Android 8.0 or newer (`arm64-v8a` or `x86_64`). Leave Santiago installed, open the new APK and choose
+Release APKs support Android 8.0 or newer (`arm64-v8a`, `armeabi-v7a` and `x86_64`). Leave Santiago installed, open the new APK and choose
 **Update**. A local update must match the package `app.omniroute.santiago` and the
 signing certificate of the copy on the phone. Check it against your earlier APK with
 [Verify-Apk.ps1](tools/Verify-Apk.ps1). Keep the existing installation and its data
@@ -51,7 +51,7 @@ Release builds use the shared server.
 ## The engine in the app
 
 Before building a release, run `tools/build-engine.sh` (Git Bash on Windows, needs [Rust](https://rustup.rs)).
-Debug builds warn for each ABI missing [the engine](docs/engine.md), including both 32-bit ABIs. On those devices
+Debug builds warn for each ABI missing [the engine](docs/engine.md), including debug-only `x86`. On those devices
 the server plans trips, prices are unavailable and the [camera](../../docs/ar-matching.md) cannot identify stops or departures.
 The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds it), so they need Rust too.
 
@@ -77,4 +77,4 @@ The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds i
   Check translations with `node apps/android/tools/audit-native-i18n.mjs --strict` and
   `node apps/android/tools/translation-keys.mjs --self-test`.
 - [Android CI](../../.github/workflows/android.yml) runs these checks and verifies the release APK contains
-  the offline data and the engine for both supported architectures.
+  the offline data and the engine for all three supported architectures.

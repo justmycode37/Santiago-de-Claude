@@ -5,11 +5,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.omniroute.santiago.NOT_REACHED
+import app.omniroute.santiago.DepartureRefreshOutcome
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.keptDeparture
+import app.omniroute.santiago.refreshKeptDeparture
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
@@ -63,12 +66,35 @@ internal suspend fun runVisiblePlanRefresh(
 @Composable
 internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val visible = model.panel
-    WatchNetworkReturns { model.networkReturns++ }
-    val again = visible == Panel.Results && model.routeWaitsForNetwork
-    LaunchedEffect(again) { if (again) model.routeAgain() }
-    if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    WatchNetworkReturns { model.networkReturns++ }
+    val opened = model.client.sides?.local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
+    val again = visible == Panel.Results && model.routeWaitsForNetwork
+    LaunchedEffect(again) { if (again) model.routeAgain() }
+    // Keep any set departure bell up to date across every screen, not only while JourneyDetails is open.
+    LaunchedEffect(lifecycle, model.reminderRevision) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (currentCoroutineContext().isActive) {
+                val kept = context.keptDeparture()
+                if (kept == null || kept.delivered) break
+                val outcome = context.refreshKeptDeparture(model.client, notifyIfCancelled = false)
+                when (outcome) {
+                    DepartureRefreshOutcome.CANCELLED -> {
+                        model.reminderRevision++
+                        model.tell("Reminder cancelled because boarding is no longer possible.")
+                        break
+                    }
+                    DepartureRefreshOutcome.RESCHEDULED -> model.reminderRevision++
+                    DepartureRefreshOutcome.UNCHANGED -> Unit
+                }
+                delay(60_000L)
+            }
+        }
+    }
+    val readyAgain = visible == Panel.Results && model.routeIsReady(opened)
+    LaunchedEffect(readyAgain) { if (readyAgain) model.routeAgain() }
+    if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     // The following service is already retrieving this journey. Don't issue
     // a second set of live requests when opening its step-by-step view.
     if (visible == Panel.Details && follow != null && follow.journey.sameAs(model.active)) {
