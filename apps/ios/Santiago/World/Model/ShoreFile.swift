@@ -60,7 +60,7 @@ nonisolated struct ShoreFile: Sendable {
             walls.append(Wall(points: from ..< end, isClosed: v & 1 != 0))
             from = end
         }
-        guard from == m else { return false }
+        guard c.columnComplete, from == m else { return false }
         points = [Point](repeating: Point(at: .zero, level: 0), count: m)
         var isWhole = true
         func steps(_ body: (Int, Int) -> Bool) {

@@ -22,7 +22,8 @@ nonisolated struct WorldColumns {
     private let all: UnsafeRawBufferPointer
     private var at = 0, end: Int
     private(set) var isBroken = false
-    var isAtTheEnd: Bool { !isBroken && at == end && end == all.count }
+    var columnComplete: Bool { !isBroken && at == end }
+    var isAtTheEnd: Bool { columnComplete && end == all.count }
 
     init(_ all: UnsafeRawBufferPointer, header: Int) {
         self.all = all
@@ -30,7 +31,7 @@ nonisolated struct WorldColumns {
     }
 
     mutating func next() {
-        guard !isBroken, at == end, at + 4 <= all.count else { isBroken = true; return }
+        guard columnComplete, at + 4 <= all.count else { isBroken = true; return }
         end += 4
         let length = Int(word())
         guard length <= all.count - at else { isBroken = true; return }
