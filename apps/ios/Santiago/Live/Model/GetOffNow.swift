@@ -29,7 +29,7 @@ nonisolated struct GetOffNow: Codable, Sendable, Equatable {
         var arrives: Double
         /// It is wanted, and still ahead of them; they were on it, and have got off at its stop.
         var isAhead: Bool, wasOn: Bool
-        /// By its place it is about to halt at their stop; by its place it is far from there still.
+        /// By its place it is about to halt at their stop; by its place it is far from there still, or they are not in it yet.
         var isThere: Bool, isFar: Bool
     }
 
@@ -122,7 +122,7 @@ nonisolated extension TripFollower {
                 isAhead: wanted && !isPast && !hasLeftWithout(i) && trouble(ofRide: n) == nil,
                 wasOn: wanted && isPast && riding.contains(n) && hasGotOffThere(i, now: now),
                 isThere: isAtStop,
-                isFar: !isAtStop && on.map { isFar($0, now: now) } == true
+                isFar: !isAtStop && (on.map { isFar($0, now: now) } == true || isBehind(i, now: now))
             )
         }
     }
@@ -153,8 +153,14 @@ nonisolated extension TripFollower {
         guard !isTracked, ride(t.i).mode == .rail, isMeasured(t, now: now), !isFar(t, now: now),
               let t1 = trip.steps[t.i].t1, now >= t1, let last = recent.last, last.time >= now * 1000 - 5000,
               (layout.lens[t.i] - ridingPlace(t, now: now).kmIn) * 1000 < 200 else { return false }
-        let stood = recent.reversed().prefix { $0.speed.map { $0 < 0.5 } == true }
-        return stood.last.map { last.time - $0.time >= 8000 } == true
+        // (good fixes in a row at the same place: one from the stop before, and nothing between, is no halt)
+        var since = last
+        for f in recent.reversed() {
+            guard f.speed.map({ $0 < 0.5 }) == true, f.accuracy <= T.poorAcc, since.time - f.time <= 5000,
+                  LiveGeo.distM(f.coordinate, last.coordinate) < 30 + f.accuracy else { break }
+            since = f
+        }
+        return last.time - since.time >= 8000
     }
     /// By a fix of this moment the vehicle is about to halt at their stop: some ten seconds from there, braking as they do.
     private func comesIn(_ t: TrackState, now: Double) -> Bool {
