@@ -393,8 +393,22 @@ constructor(
     var faceForward by mutableStateOf(false)
     var waitingFor by mutableStateOf<Locate?>(null)
     private var mapChosen by mutableStateOf(false)
+    // The 3D station opens over the board or trip that supplied its stop.
+    val localSelection: Boolean
+        get() =
+            when (val page = stack.lastOrNull { it !is Panel.Station }) {
+                is Panel.Board -> page.localOnly
+                is Panel.TripInfo -> page.localOnly
+                Panel.Nearby,
+                Panel.Onboard,
+                Panel.FollowRide -> true
+                Panel.Details -> joinPreview != null || active?.let(::publicSelection) != true
+                Panel.Results -> !publicRequest
+                else -> false
+            }
+
     val privateViewport: Boolean
-        get() = !mapChosen || joinPreview != null || (plannedTo != null && !publicRequest)
+        get() = !mapChosen || localSelection || joinPreview != null || (plannedTo != null && !publicRequest)
 
     val explorer = VehicleExplorer()
     val recentSigns = RecentStationSigns()
@@ -1506,7 +1520,7 @@ constructor(
         return if (matchCategory(categories, text) == null) reply.narrowed(text, searchArea) else null
     }
 
-    fun choose(place: Place, start: Boolean = false, role: String? = null) {
+    fun choose(place: Place, start: Boolean = false, role: String? = null, localOnly: Boolean = localSelection) {
         if (role != null) {
             if (!library.savePlace(place, role)) tell("Could not save this place.")
             if (panel is Panel.Search) back()
@@ -1516,6 +1530,7 @@ constructor(
         gesture()
         val keepHike = hikePins?.takeIf { it.includes(if (start) destination else place) }
         val trail = if (hikePins == null || keepHike != null) trails else emptyList()
+        if (localOnly) tripEnds = if (start) TripEnds(place, destination, false) else TripEnds(origin, place, false)
         clearForPlan(if (start) destination else null)
         if (start) {
             origin = place
@@ -1574,10 +1589,7 @@ constructor(
             time = null
             arriveBy = false
         }
-        if (search?.role == null)
-            tripEnds =
-                if (search?.start == true) TripEnds(place, destination, false) else TripEnds(origin, place, false)
-        choose(place, search?.start == true, search?.role)
+        choose(place, search?.start == true, search?.role, localOnly = true)
     }
 
     internal fun cancelNearestBoard() {
@@ -1656,7 +1668,7 @@ constructor(
         route()
     }
 
-    fun show(place: Place, platform: String? = null, localOnly: Boolean = false) {
+    fun show(place: Place, platform: String? = null, localOnly: Boolean = localSelection) {
         gesture()
         if (place.hasPos())
             move(
@@ -1682,6 +1694,7 @@ constructor(
 
     private fun openStation(id: String, labelPoint: Coord?) {
         cancelNearestBoard()
+        val localOnly = localSelection
         val app = getApplication<Application>()
         val task =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -1692,7 +1705,7 @@ constructor(
                         }
                 ensureActive()
                 nearestBoardJob = null
-                if (stop != null) show(stop) else tell("Stop not found")
+                if (stop != null) show(stop, localOnly = localOnly) else tell("Stop not found")
             }
         nearestBoardJob = task
         task.start()
@@ -1746,9 +1759,9 @@ constructor(
         explorer.inspect(vehicle, live?.t)
     }
 
-    fun ride(tripId: String, serviceDate: String, quayId: String? = null) {
+    fun ride(tripId: String, serviceDate: String, quayId: String? = null, localOnly: Boolean = localSelection) {
         trip = null
-        push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build(), quayId))
+        push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build(), quayId, localOnly))
     }
 
     fun resumeDirections(state: FollowState) {

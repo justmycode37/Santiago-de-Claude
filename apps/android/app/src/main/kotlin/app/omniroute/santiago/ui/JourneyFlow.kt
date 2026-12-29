@@ -959,7 +959,7 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
             model.trip = null
             model.push(Panel.TripInfo(it, localOnly = panel.localOnly))
         },
-        onDirections = { model.choose(it) },
+        onDirections = { model.choose(it, localOnly = panel.localOnly) },
         onTripAt = { request, quay ->
             model.trip = null
             model.push(Panel.TripInfo(request, quay, panel.localOnly))
@@ -977,7 +977,7 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
         onPlatformChange = { panel.filter = it },
         onModel = key?.let { id -> { model.push(Panel.Station(id, panel.platform)) } },
         onModelAt = key?.let { id -> { from -> model.push(Panel.Station(id, from)) } },
-        onFrom = { model.choose(station, true) },
+        onFrom = { model.choose(station, start = true, localOnly = panel.localOnly) },
         onFavorite = { model.toggleFavorite(station) },
         saved = model.library.places.any { samePlace(it.place, station) },
     )

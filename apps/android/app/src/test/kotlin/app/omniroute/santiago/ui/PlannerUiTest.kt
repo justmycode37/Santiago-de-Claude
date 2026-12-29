@@ -910,9 +910,21 @@ class PlannerUiTest {
     }
 
     @Test
+    fun localDeparturesDoNotOfferTheOnlineWidget() {
+        ui.runOnIdle {
+            model.push(Panel.Nearby)
+            model.show(bern)
+        }
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Refresh").assertExists()
+        ui.onNodeWithContentDescription("Add to home screen").assertDoesNotExist()
+    }
+
+    @Test
     fun departureBoardToTripAndBackKeepsTheBoard() {
         ui.runOnIdle { model.show(bern) }
         awaitText("Wabern")
+        ui.onNodeWithContentDescription("Add to home screen").assertExists()
         awaitText("Wankdorf Bahnhof")
         ui.onNodeWithText("Live times").assertExists()
         ui.onNodeWithText("Timetable only").assertDoesNotExist()

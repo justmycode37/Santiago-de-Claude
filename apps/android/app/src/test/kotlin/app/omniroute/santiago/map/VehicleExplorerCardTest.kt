@@ -656,6 +656,7 @@ class VehicleExplorerCardTest {
                         .build(),
             )
         val currentLive = mutableStateOf<VehiclesResponse?>(live)
+        val localOnly = mutableStateOf(true)
         state.inspect(leaving, now)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -671,6 +672,7 @@ class VehicleExplorerCardTest {
                         userLocation = bern,
                         onTrip = { trip, date -> opened = VehicleKey(trip, date) },
                         onBoard = { board = it },
+                        localOnly = localOnly.value,
                     )
                 }
             }
@@ -683,6 +685,17 @@ class VehicleExplorerCardTest {
             }
         }
 
+        // An empty local cache cannot send a nearby vehicle ID to the server, even on retry.
+        waitForRetryBanner()
+        assertEquals(0, calls.get())
+        ui.onNodeWithTag("vehicle-retry").performClick()
+        ui.waitForIdle()
+        assertEquals(0, calls.get())
+        ui.runOnIdle { localOnly.value = false }
+        ui.waitUntil(10_000L) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            calls.get() > 0
+        }
         // Healthy live tracking + failed getTrip: never says "Live updates unavailable"
         waitForRetryBanner()
         ui.onNodeWithText("Estimated position").assertIsDisplayed()

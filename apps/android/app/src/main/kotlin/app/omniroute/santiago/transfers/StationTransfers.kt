@@ -48,21 +48,24 @@ suspend fun refineTransfers(
     client: KanteClient? = null,
     allowInsert: Boolean = true,
     firstLeg: Int = 0,
+    localOnly: Boolean = false,
 ): Journey =
     withContext(Dispatchers.Default) {
-        stationTransfers(context, client, liveOnly = true).refine(journey, options, allowInsert, firstLeg)
+        stationTransfers(context, client, liveOnly = true, localOnly = localOnly)
+            .refine(journey, options, allowInsert, firstLeg)
     }
 
 internal suspend fun stationTransfers(
     context: Context,
     client: KanteClient? = null,
     liveOnly: Boolean = false,
+    localOnly: Boolean = false,
 ): StationTransfers {
     val models = optionalModel { StationCatalog.index(context).byUic }.orEmpty()
     val streets = client?.let { engine ->
         StreetRequests(liveOnly) { query ->
             // Only a platform or a model entrance is public. Either end of a journey can be a private point.
-            if ((query.from.hasQuay() || query.from.exact) && (query.to.hasQuay() || query.to.exact))
+            if (!localOnly && (query.from.hasQuay() || query.from.exact) && (query.to.hasQuay() || query.to.exact))
                 engine.planWalk(query)
             else engine.cachedWalk(query)
         }

@@ -70,6 +70,7 @@ import app.omniroute.santiago.board.BoardPalette
 import app.omniroute.santiago.board.BoardRoundButton
 import app.omniroute.santiago.board.BoardTag
 import app.omniroute.santiago.board.BoardTagStyle
+import app.omniroute.santiago.board.KanteBoardDataSource
 import app.omniroute.santiago.board.LineBadge
 import app.omniroute.santiago.board.LiveDot
 import app.omniroute.santiago.board.boardPaletteFor
@@ -428,6 +429,7 @@ fun VehicleExplorerCard(
     onTrip: (String, String) -> Unit,
     onBoard: (Place) -> Unit,
     modifier: Modifier = Modifier,
+    localOnly: Boolean = false,
 ) {
     if (!state.active) return
     val owner = LocalLifecycleOwner.current
@@ -549,15 +551,16 @@ fun VehicleExplorerCard(
     }
 
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(owner, target?.key, client, attempt, preview) {
+    LaunchedEffect(owner, target?.key, client, attempt, preview, localOnly) {
         if (target == null || preview || target.cancelled) return@LaunchedEffect
+        val trips = KanteBoardDataSource(client, localOnly)
         val request = TripRequest.newBuilder().setId(target.key.tripId).setDate(target.key.serviceDate).build()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             runExplorerTripPolling(
                 online = networkAvailability(appContext),
                 initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
                 initiallyFailed = { failed },
-                fetch = { if (answer == null) client.getTrip(request) else client.liveTrip(request) },
+                fetch = { if (answer == null) trips.getTrip(request) else trips.liveTrip(request) },
                 onAnswer = { fresh ->
                     if (fresh.key == target.key) {
                         answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))

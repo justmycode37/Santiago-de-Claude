@@ -141,7 +141,8 @@ fun BoardSheet(
         onTrip = onTrip,
         onDirections = onDirections,
         onStation = onStation,
-        onWidget = onWidget,
+        // The home-screen widget always requests departures online.
+        onWidget = onWidget.takeUnless { localOnly },
         modifier = modifier,
         initialPlatform = initialPlatform,
         onModel = onModel,
@@ -170,7 +171,7 @@ internal fun internalBoardSheet(
     onTrip: (TripRequest) -> Unit,
     onDirections: (Place) -> Unit,
     onStation: (String) -> Unit,
-    onWidget: () -> Unit,
+    onWidget: (() -> Unit)?,
     modifier: Modifier = Modifier,
     initialPlatform: String? = null,
     onModel: (() -> Unit)? = null,
@@ -433,16 +434,17 @@ internal fun internalBoardSheet(
             onRefresh = ::triggerManualRefresh,
             onClose = onClose,
             extraAction = {
-                BoardRoundButton(
-                    onClick = onWidget,
-                    contentDescription = tr("Add to home screen"),
-                ) {
-                    Icon(
-                        imageVector = BoardIcons.Widget,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                if (onWidget != null)
+                    BoardRoundButton(
+                        onClick = onWidget,
+                        contentDescription = tr("Add to home screen"),
+                    ) {
+                        Icon(
+                            imageVector = BoardIcons.Widget,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
             },
         )
 

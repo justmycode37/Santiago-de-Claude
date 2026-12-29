@@ -487,6 +487,21 @@ class JourneyRecoveryTest {
     // ---- 5. More -> Date and time, Travel options, and shareRecord stay bound to the displayed journey
 
     @Test
+    fun aNearbyBoardKeepsItsTripStopsAndDirectionsLocal() {
+        val model = planner()
+        model.push(Panel.Nearby)
+        model.show(bern)
+        assertTrue((model.panel as Panel.Board).localOnly)
+        model.ride("train", "20270115")
+        assertTrue((model.panel as Panel.TripInfo).localOnly)
+        model.show(zurich)
+        assertTrue((model.panel as Panel.Board).localOnly)
+        model.origin = basel
+        model.choose(zurich)
+        awaitPlan(model, 0, cached = true)
+    }
+
+    @Test
     fun guidanceTimeDraftUsesJoinedEndpointsOnlyOnSubmitAndKeepsStationPairsPrivate() {
         val model = planner()
         val friend = trip("friend", ride("IC", 900, 3900))

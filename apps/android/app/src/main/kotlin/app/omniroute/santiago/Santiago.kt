@@ -456,12 +456,12 @@ internal fun Santiago(
                                     model.heading,
                                     onStop = {
                                         model.back()
-                                        model.show(it)
+                                        model.show(it, localOnly = true)
                                     },
                                     onTrip = {
                                         model.back()
                                         model.trip = null
-                                        model.push(Panel.TripInfo(it))
+                                        model.push(Panel.TripInfo(it, localOnly = true))
                                     },
                                     onBack = { model.back() },
                                     modifier = Modifier.fillMaxSize(),
@@ -1516,7 +1516,8 @@ private fun MapWorkspace(
                     .widthIn(max = floatingWidth)
                     .fillMaxWidth()
                     .then(reportBar)
-            if (exploring)
+            if (exploring) {
+                val localTrip = if (panel is Panel.Board || panel is Panel.TripInfo) model.localSelection else localOnly
                 VehicleExplorerCard(
                     model.explorer,
                     model.client,
@@ -1524,11 +1525,12 @@ private fun MapWorkspace(
                     model.center,
                     model.bounds,
                     fix?.takeIf { it.current }?.point,
-                    model::ride,
-                    { model.show(it) },
+                    { id, date -> model.ride(id, date, localOnly = localTrip) },
+                    { model.show(it, localOnly = localTrip) },
                     bar,
+                    localOnly = localTrip,
                 )
-            else if (guidance != null)
+            } else if (guidance != null)
                 JourneyProgressPill(
                     guidance,
                     onEdit = { openGuidanceDetails(model, guidance) },

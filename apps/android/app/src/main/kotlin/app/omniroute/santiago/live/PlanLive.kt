@@ -3,11 +3,10 @@ package app.omniroute.santiago.live
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.asHeld
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.journeys.saying
-import app.omniroute.santiago.journeys.transfers
+import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.key
@@ -54,6 +53,16 @@ internal class Refreshed(
     val said: Map<String, JourneySaid>,
     val realtime: Boolean,
 ) {
+    /** A live feed can omit an unfinished ride whose last forecast still stands. */
+    fun freshFor(journey: Journey, nowMs: Long): Boolean =
+        realtime &&
+            journey.legsList.none { leg ->
+                leg.hasRide() &&
+                    leg.ride.key !in trips &&
+                    (leg.ride.to.arrival?.toLong() ?: Long.MAX_VALUE) >= nowMs / 1000 &&
+                    (leg.ride.cancelled || leg.ride.hasLiveForecast())
+            }
+
     /** Only changed trips come back. Keep the previous calls for every other ride. */
     fun updated(journey: Journey, options: PlanOptions): Journey? {
         val words = said[journey.rideKey()] ?: return null
@@ -121,8 +130,14 @@ internal class PlanLive(
     /** Null: no answer. */
     private suspend fun refreshed(journeys: List<Journey>, nowMs: Long, force: Boolean): Refreshed? {
         last?.let { (answer, at) ->
-            if (!force && nowMs - at in 0L until 23_000L && journeys.all { it.rideKey() in answer.said }) return answer
+            if (
+                !force &&
+                    nowMs - at in 0L until 23_000L &&
+                    journeys.all { it.rideKey() in answer.said && answer.freshFor(it, nowMs) }
+            )
+                return answer
         }
+        last = null
         return try {
             askRefresh(journeys, seen, nowMs, ask).also { if (it.realtime) last = it to nowMs }
         } catch (_: IOException) {
@@ -158,7 +173,7 @@ internal class PlanLive(
                     }
                 }
             }
-            LiveResult(changed?.build() ?: plan, selected, answer.realtime)
+            LiveResult(changed?.build() ?: plan, selected, open.all { answer.freshFor(it, nowMs) })
         }
 }
 

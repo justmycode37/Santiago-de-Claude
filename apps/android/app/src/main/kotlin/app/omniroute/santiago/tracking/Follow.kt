@@ -1050,7 +1050,7 @@ object Follow {
             val at = timetableNow()
             if (answer != null) {
                 answer.trips.forEach { (key, t) -> trips[key] = LiveTrip(t.trip, at) }
-                if (answer.realtime) liveAt = at
+                if (answer.freshFor(journey, now)) liveAt = at
                 offline = false
             }
             val previous = journey
@@ -1105,7 +1105,15 @@ object Follow {
             transferJob = scope.launch {
                 val result =
                     try {
-                        refineTransfers(app, source, snapshot.options, kante(), allowInsert = false, firstLeg = first)
+                        refineTransfers(
+                            app,
+                            source,
+                            snapshot.options,
+                            kante(),
+                            allowInsert = false,
+                            firstLeg = first,
+                            localOnly = !publicRequest,
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

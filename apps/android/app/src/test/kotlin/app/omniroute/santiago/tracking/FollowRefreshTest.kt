@@ -29,6 +29,7 @@ import kante.v1.RefreshRequest
 import kante.v1.RefreshResponse
 import kante.v1.SaidRide
 import kante.v1.Trip
+import kante.v1.WalkKind
 import kante.v1.WalkRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -243,7 +244,9 @@ class FollowRefreshTest {
                     { _, _, _ ->
                         WalkSession({ request ->
                             refreshes.add(request)
-                            refreshed(trip, start.dep, walk.arr)
+                            if (request.journeysList.single().legsCount == 3)
+                                RefreshResponse.newBuilder().setRealtime(true).addTrips(trip).build()
+                            else refreshed(trip, start.dep, walk.arr)
                         }) { request ->
                             requests.add(request)
                             val points = TestTrips.line(TestTrips.walkStart, changed.pos.ll(), 4)
@@ -297,11 +300,33 @@ class FollowRefreshTest {
             assertEquals(2, saved().legsCount)
             assertEquals(changed, saved().getLegs(0).walk.to.quay)
             assertEquals(old + 120_000L, alarms.scheduledAlarms.single().triggerAtMs)
-            // Older installations stored only the journey, with no public provenance.
+            // A legacy trip has no public provenance, even when both ends of the change are quays.
+            // Only the onward trip is still in the feed. Keep the first ride's delay without renewing it.
             Follow.stop(app)
-            store.edit().putString("journey", Base64.encodeToString(start.toByteArray(), Base64.NO_WRAP)).apply()
+            val first = TestTrips.ride(now - TestTrips.T - 980, live = true)
+            val late = first.toBuilder().setTripId("incoming").setTo(first.to.toBuilder().setArr((now + 40).toInt()))
+            val transfer =
+                walk
+                    .toBuilder()
+                    .setKind(WalkKind.WALK_KIND_TRANSFER)
+                    .setFrom(walk.from.toBuilder().setQuay(first.to.quay).setPos(first.to.quay.pos))
+                    .setDep(late.to.arr)
+                    .setArr(late.to.arr + walk.durationS)
+            val legacy =
+                start
+                    .toBuilder()
+                    .setDep(late.from.dep)
+                    .setLegs(0, Leg.newBuilder().setWalk(transfer))
+                    .addLegs(0, Leg.newBuilder().setRide(late))
+                    .build()
+            store.edit().putString("journey", Base64.encodeToString(legacy.toByteArray(), Base64.NO_WRAP)).apply()
             Follow.restore(app, startService = false)
-            pumpUntil { refreshes.size == 2 }
+            pumpUntil { requests.size == 3 }
+            assertEquals(2, refreshes.size)
+            assertEquals(first.to.quay.id, requests.last().from.quay)
+            assertEquals(changed.id, requests.last().to.quay)
+            assertEquals(late.to.arr, Follow.state.value!!.journey.getLegs(0).ride.to.arr)
+            assertNull(Follow.state.value!!.liveAtMs)
             assertTrue(sent.isEmpty())
         } finally {
             Follow.stop(app)
