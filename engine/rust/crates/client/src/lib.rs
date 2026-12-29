@@ -459,6 +459,13 @@ impl Engine {
         let paths = ["footpaths/step-free", "footpaths/few"].map(String::from);
         paths.into_iter().chain((0..lines).map(|n| format!("shapes/{n}"))).collect()
     }
+    /// Its last day is over, by the clock of the device.
+    pub fn is_over(&self) -> bool {
+        Self::ended(&self.app.tt, kante_answer::moment::now_unix())
+    }
+    fn ended(tt: &kante_core::Timetable, now_s: i64) -> bool {
+        now_s >= kante_core::util::time::service_day_start_unix(tt.end_date() + 1)
+    }
     fn trim_shapes(&mut self, kept: usize) {
         if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
             for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
@@ -655,6 +662,9 @@ mod web {
         }
         fn set(&self) -> Vec<String> {
             Engine::set(self)
+        }
+        fn is_over(&self) -> bool {
+            Engine::is_over(self)
         }
     }
     pub struct Files;
@@ -1021,6 +1031,9 @@ mod tests {
         fn set(&self) -> Vec<String> {
             self.0.set()
         }
+        fn is_over(&self) -> bool {
+            self.0.is_over()
+        }
     }
     fn failed(e: anyhow::Error) -> session::Fault {
         session::Fault::Failed(format!("{e:#}"))
@@ -1086,6 +1099,13 @@ mod tests {
             assert!(matches!(said, Said::Done { .. }), "{is_first}: {said:?}");
             assert_eq!(looked, 2);
         }
+    }
+
+    #[test]
+    fn a_timetable_is_over_after_its_last_day() {
+        // (29 to 31 December 2026, by the clock of Switzerland)
+        let new_year = 1_798_758_000;
+        assert!(!Engine::ended(&two_stops(), new_year - 1) && Engine::ended(&two_stops(), new_year));
     }
 
     #[test]
