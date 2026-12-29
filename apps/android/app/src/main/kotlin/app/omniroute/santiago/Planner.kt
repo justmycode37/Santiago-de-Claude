@@ -2123,10 +2123,11 @@ constructor(
 
     fun save() {
         val record = shareRecord() ?: return
-        val bookmark = bookmarkFor(record, active ?: return) ?: return
+        val journey = active ?: return
+        val bookmark = bookmarkFor(record, journey) ?: return
         val previous = library.findTrip(bookmark.trip)
         if (previous == null) {
-            if (library.saveTrip(bookmark.trip, bookmark.dep, bookmark.arr)) tell("Journey saved")
+            if (library.saveTrip(bookmark.trip, bookmark.dep, bookmark.arr, journey)) tell("Journey saved")
             else tell("Could not save this journey. You can keep up to 20 at a time.")
         } else {
             library.removeTrip(previous.id)
@@ -2166,7 +2167,7 @@ constructor(
         // (an older link, once it has been opened, is a search as any other)
         lastShared = now ?: shared.takeIf { it.rides != null }
         if (now == null || found == null || now == shared) return
-        bookmarkFor(now, found)?.let { library.renewTrip(shared, it.trip, it.dep, it.arr) }
+        bookmarkFor(now, found)?.let { library.renewTrip(shared, it.trip, it.dep, it.arr, found) }
     }
 
     fun share() {

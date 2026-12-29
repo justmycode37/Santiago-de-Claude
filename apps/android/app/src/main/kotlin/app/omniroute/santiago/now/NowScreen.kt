@@ -40,11 +40,10 @@ import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.guidanceSettings
 import app.omniroute.santiago.ui.placeIcon
 import app.omniroute.santiago.ui.tr
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
+import kante.v1.ChangeLevel
+import kante.v1.Journey
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
 /** Reading cards never runs the planner. Only a tap on a restored bookmark opens its shared journey. */
@@ -84,7 +83,6 @@ internal fun NowScreen(
     val visible = lifecycle == Lifecycle.State.RESUMED && selected == null && stored == null
     val local = model.client.sides?.local
     val ready = local?.opened?.collectAsStateWithLifecycle()?.value
-    val timetable = remember(local) { local?.let { NowTimetable(it.state, it::prepare) } }
     val recents = if (prefs.searchHistory) library.recents else emptyList()
     val page =
         remember(now, here, riding, library.places, recents, library.trips, pins, all) {
@@ -94,7 +92,7 @@ internal fun NowScreen(
     val home = library.places.firstOrNull { it.role == "home" }
     val work = library.places.firstOrNull { it.role == "work" }
     val origin = here?.let { coordinatePlace(it, "Your location") }
-    val session = NowSession(local, timetable, ready, revision, now, visible)
+    val session = NowSession(local, ready, revision, now, visible)
     @Composable
     fun Pin(key: String) {
         val pinned = key in pins
@@ -105,8 +103,21 @@ internal fun NowScreen(
         val saved = card.trip
         val trip = saved.trip
         val query = NowQuery(trip.from, trip.to, options, prefs.lessOutside, saved = trip)
-        val result = session.plan(query, card.refresh)
-        val pick = result?.reading?.selected
+        var result by remember(saved, query) { mutableStateOf<SavedResult?>(null) }
+        var restored by remember(saved, query, ready, revision) { mutableStateOf(false) }
+        session.refresh(saved to query, card.refresh) {
+            val previous = result?.card ?: if (restored) null else library.card(saved)
+            val next =
+                query.refreshSaved(previous, now, model.client::cachedRefresh) {
+                    if (restored) null else query.loadCached(local, now).also { restored = true }
+                }
+            currentCoroutineContext().ensureActive()
+            if (!next.stale && next.card != null && next.card.journey != previous?.journey) {
+                library.updateCard(saved, next.card)
+            }
+            result = next
+        }
+        val current = result?.card
         val whenText =
             when {
                 card.arrived -> tr("Arrived")
@@ -116,22 +127,22 @@ internal fun NowScreen(
                 else -> phrase("Leaves in {1} min", card.minutes)
             }
         val via =
-            if (trip.vias.isEmpty()) ""
-            else " · " + tr("Via") + " " + trip.vias.joinToString(" → ") { it.place.name }
+            if (trip.vias.isEmpty()) "" else " · " + tr("Via") + " " + trip.vias.joinToString(" → ") { it.place.name }
         val title = trip.from.displayName() + " → " + trip.to.displayName()
         val detail =
-            if (pick == null) {
+            if (current == null) {
                 val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
-                whenText + " · " + times + via + "\n" + tr("Timetable")
+                val written = trip.description?.takeIf { it.isNotBlank() } ?: times + via
+                whenText + " · " + tr("Timetable") + "\n" + written
             } else {
-                journeyText(pick, result, now) + via
+                savedText(current.journey, current.live, now) + via
             }
         Group {
             Entry(
                 title,
                 Icons.Rounded.Bookmark,
-                result.withFreshness(detail),
-                onClick = { if (pick != null) openShared(pick.trip) else written = saved.id },
+                withFreshness(detail, current?.at?.takeIf { result?.stale == true }),
+                onClick = { if (current != null) openShared(trip) else written = saved.id },
             ) {
                 Pin(card.key)
             }
@@ -190,7 +201,10 @@ internal fun NowScreen(
                             "work" -> Icons.Rounded.Work
                             else -> placeIcon(to)
                         },
-                        result.withFreshness(listOf(name, status).filter { it.isNotEmpty() }.joinToString("\n")),
+                        withFreshness(
+                            listOf(name, status).filter { it.isNotEmpty() }.joinToString("\n"),
+                            result?.staleAt,
+                        ),
                         onClick = pick?.let { { selected = it } },
                     ) {
                         Pin(target.key)
@@ -218,7 +232,7 @@ internal fun NowScreen(
                             Entry(
                                 tr("Last way home"),
                                 Icons.Rounded.NightsStay,
-                                result.withFreshness(whenText + "\n" + rideText(j, result.live)),
+                                withFreshness(whenText + "\n" + rideText(j, result.live), result.staleAt),
                                 onClick = { selected = pick },
                             )
                         }
@@ -263,71 +277,57 @@ internal fun NowScreen(
     if (stored != null) WrittenDetails(stored) { written = null }
 }
 
-/** An empty Prepare can reopen the retained timetable without asking for any files or revealing a place. */
-internal class NowTimetable(
-    private val state: StateFlow<LocalEngine.State>,
-    private val prepare: (ByteArray, Boolean) -> Unit,
-) {
-    private val waking = Mutex()
-
-    suspend fun ready(): Boolean {
-        if (state.value != LocalEngine.State.Asleep) return state.value == LocalEngine.State.Open
-        // Several visible cards can be due together. If the timetable is gone, the engine stays asleep.
-        return withTimeoutOrNull(8_000) {
-            waking.withLock {
-                if (state.value == LocalEngine.State.Asleep) prepare(byteArrayOf(), true)
-                state.first { it != LocalEngine.State.Asleep }
-            }
-        } == LocalEngine.State.Open
-    }
-}
-
 internal data class NowSnapshot(val answer: NowAnswer, val at: Int, val stale: Boolean = false)
 
 /** A successful empty plan supersedes the previous one. Only a failed request keeps it. */
 internal fun NowQuery.refreshed(previous: NowSnapshot?, answer: NowAnswer?, now: Int): NowSnapshot? =
-    if (answer != null) NowSnapshot(answer, now)
-    else previous?.takeIf { it.answer.query == this }?.copy(stale = true)
+    if (answer != null) NowSnapshot(answer, now) else previous?.takeIf { it.answer.query == this }?.copy(stale = true)
 
 private data class Result(val reading: Reading?, val live: Boolean, val staleAt: Int?)
 
 @Composable
-private fun Result?.withFreshness(detail: String): String {
-    val at = this?.staleAt ?: return detail
+private fun withFreshness(detail: String, at: Int?): String {
+    if (at == null) return detail
     return phrase("Not updated · as of {1}", swissTime(at)) + "\n" + detail
 }
 
 /** A visible card owns its request. A changed address, options or evening discards its answer immediately. */
 private class NowSession(
     val local: LocalEngine?,
-    val timetable: NowTimetable?,
     val opened: Int?,
     val revision: Int,
     val now: Int,
     val visible: Boolean,
 ) {
     @Composable
-    fun plan(query: NowQuery, savedRefresh: Int? = null): Result? {
-        var anchor by remember(revision, query.saved) { mutableStateOf(query.from) }
+    fun refresh(request: Any, interval: Int, load: suspend () -> Unit): Boolean {
+        var tried by remember(request, revision, opened) { mutableStateOf<Int?>(null) }
+        val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
+        if (visible && due) {
+            LaunchedEffect(local, opened, request, revision) {
+                load()
+                tried = now
+            }
+        }
+        return tried != null
+    }
+
+    @Composable
+    fun plan(query: NowQuery): Result? {
+        var anchor by remember(revision) { mutableStateOf(query.from) }
         val distance = metres(anchor.pos, query.from.pos)
         val threshold = if (query.evening == null) 200 else 500
         val from = if (distance >= threshold) query.from else anchor
         SideEffect { anchor = from }
         val request = query.copy(from = from)
         var snapshot by remember(request) { mutableStateOf<NowSnapshot?>(null) }
-        var tried by remember(request, revision, opened) { mutableStateOf<Int?>(null) }
         val answer = snapshot?.answer
         val reading = remember(answer, now) { answer?.read(now) }
-        val interval = savedRefresh ?: reading?.refresh ?: 60
-        val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
-        if (visible && due) {
-            LaunchedEffect(local, opened, request, revision) {
-                val next = if (timetable?.ready() == true) request.loadCached(local, now) else null
-                snapshot = request.refreshed(snapshot, next, now)
-                tried = now
+        val tried =
+            refresh(request, reading?.refresh ?: 60) {
+                snapshot = request.refreshed(snapshot, request.loadCached(local, now), now)
             }
-        }
-        if (tried == null && snapshot == null) return null
+        if (!tried && snapshot == null) return null
         return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at)
     }
 }
@@ -340,7 +340,7 @@ private fun dated(time: Int, now: Int): String {
 }
 
 @Composable
-private fun rideText(journey: kante.v1.Journey, live: Boolean): String {
+private fun rideText(journey: Journey, live: Boolean): String {
     val first = journey.legsList.firstOrNull { it.hasRide() }?.ride ?: return tr("On foot")
     val delay = journey.startDelay() ?: 0
     return listOf(
@@ -354,17 +354,37 @@ private fun rideText(journey: kante.v1.Journey, live: Boolean): String {
 }
 
 @Composable
+private fun savedText(j: Journey, live: Boolean, now: Int): String {
+    val said = j.said
+    val skipped = said.ridesList.firstOrNull { it.board.leftOut || it.alight.leftOut }
+    val arrival = said.arrive.takeIf { it > 0 } ?: j.shownArr
+    val status =
+        when {
+            said.ridesList.any { it.cancelled } -> tr("Cancelled")
+            skipped != null -> {
+                val stop =
+                    if (skipped.board.leftOut) j.legsList.getOrNull(skipped.firstLeg)?.ride?.from
+                    else j.legsList.getOrNull(skipped.lastLeg)?.ride?.to
+                tr("No longer stops at") + " " + stop?.quay?.stationName.orEmpty()
+            }
+            said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED ||
+                said.changesList.any { it.level == ChangeLevel.CHANGE_LEVEL_MISSED } -> tr("Missed connection")
+            said.first.level == ChangeLevel.CHANGE_LEVEL_TIGHT ||
+                said.changesList.any { it.level == ChangeLevel.CHANGE_LEVEL_TIGHT } -> tr("Tight connection")
+            arrival <= now -> tr("Arrived")
+            else -> departureMessage(j, now.toLong())
+        }
+    val times = dated(said.leave.takeIf { it > 0 } ?: j.dep, now) + " → " + dated(arrival, now)
+    return listOf(status, times).filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + rideText(j, live)
+}
+
+@Composable
 private fun journeyText(pick: NowSelection, result: Result, now: Int): String {
     val j = pick.journey
     val minutes = result.reading?.minutes
     val text =
         when {
             j.cancelled || j.leftOut != null || j.missed -> tr("This connection is no longer available")
-            pick.query.saved != null && j.arr <= now -> tr("Arrived")
-            pick.query.saved != null -> {
-                val status = departureMessage(j, now.toLong())
-                listOf(status, dated(j.dep, now)).filter { it.isNotEmpty() }.joinToString(" · ")
-            }
             minutes == null -> dated(j.dep, now)
             minutes == 0 -> tr("Leave now")
             else -> phrase("Leave in {1} min", minutes)

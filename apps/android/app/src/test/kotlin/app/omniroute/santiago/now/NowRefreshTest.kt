@@ -1,47 +1,93 @@
 package app.omniroute.santiago.now
 
-import app.omniroute.santiago.kante.LocalEngine.State
+import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.startDelay
+import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
-import kante.v1.Journey
-import kante.v1.Place
-import kante.v1.PlanOptions
-import kante.v1.PlanResponse
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
+import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.storage.SavedCard
+import kante.v1.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class NowRefreshTest {
+    private val from = Place.newBuilder().setPos(coord(46.95, 7.44)).build()
+    private val to = Place.newBuilder().setPos(coord(47.05, 8.31)).build()
+    private val query = NowQuery(from, to, PlanOptions.getDefaultInstance(), lessOutside = false)
+    private val saved = query.copy(saved = SharedTrip(from, to, T, "st:A|${T + 60}|st:B|IC1"))
+    private val train = ride("old", 60, 600)
+    private val original = SavedCard(trip("one", train, walk(600, 120), ride("bus", 900, 1200)).held(), T)
+
     @Test
-    fun simultaneousCardsWaitForOneLocalWakeWithoutSendingPlaces() = runBlocking {
-        val state = MutableStateFlow(State.Asleep)
-        var wakes = 0
-        val timetable = NowTimetable(state) { bytes, wake ->
-            assertTrue(wake)
-            assertTrue(bytes.isEmpty())
-            wakes++
-        }
-        val first = async(start = CoroutineStart.UNDISPATCHED) { timetable.ready() }
-        val second = async(start = CoroutineStart.UNDISPATCHED) { timetable.ready() }
-        assertEquals(1, wakes)
-        assertFalse(first.isCompleted)
-        assertFalse(second.isCompleted)
-        state.value = State.Open
-        assertTrue(first.await())
-        assertTrue(second.await())
-        assertTrue(timetable.ready())
-        state.value = State.Closed
-        assertFalse(timetable.ready())
-        assertEquals(1, wakes)
+    fun askingByRideLosesTheWalkAndANewslessReplyMustNotEraseTheDelay() = runBlocking {
+        val late = train.ride.from.toBuilder().setLive(true).setDep(T + 300)
+        val news = Trip.newBuilder().setTripId("old").setServiceDate(train.ride.serviceDate).addCalls(late)
+        val words =
+            JourneySaid.newBuilder()
+                .setLeave(T + 300)
+                .setLateMin(4)
+                .addChanges(SaidChange.newBuilder().setLevel(ChangeLevel.CHANGE_LEVEL_TIGHT))
+                .build()
+        val response = RefreshResponse.newBuilder().setRealtime(true).addSaid(words)
+        val asked = mutableListOf<HeldJourney>()
+        suspend fun read(card: SavedCard, at: Int, reply: RefreshResponse) =
+            saved.refreshSaved(
+                card,
+                at,
+                { journeys ->
+                    asked += journeys.single()
+                    reply
+                },
+            ) {
+                error("must not replan")
+            }
+
+        val first = read(original, T, response.addTrips(news).build())
+        val next = read(requireNotNull(first.card), T + 90, response.clearTrips().build())
+        assertEquals(2, asked.size)
+        assertEquals(listOf("old", "", "bus"), asked.first().legsList.map { it.ride.tripId })
+        assertEquals(120, asked.last().getLegs(1).walk.durationS)
+        assertEquals(T + 60, asked.last().getLegs(0).ride.dep)
+        assertEquals(T + 300, asked.last().getLegs(0).ride.lastDep)
+        assertEquals(words, asked.last().said)
+        val confirmed = requireNotNull(next.card)
+        assertEquals(words, confirmed.journey.said)
+        assertEquals(4, confirmed.journey.startDelay())
+        val failed = read(confirmed, T + 180, response.clearSaid().build())
+        assertTrue(failed.stale)
+        assertSame(confirmed, failed.card)
+    }
+
+    @Test
+    fun onlyAnUnknownRideAsksAgainAndBestCannotReplaceWanted() = runBlocking {
+        val alternative = trip("other", ride("other", 30, 500))
+        val restored = trip("same", ride("renamed", 60, 600))
+        val choice = Choice.newBuilder().setBest(alternative.id)
+        var plans = 0
+        suspend fun read(card: SavedCard?, code: Int) =
+            saved.refreshSaved(card, T, { throw KanteException(code, "unavailable") }) {
+                plans++
+                val answer = PlanResponse.newBuilder().addJourneys(alternative).addJourneys(restored).setChoice(choice)
+                NowAnswer(saved, answer.build(), true, 0)
+            }
+        assertNull(read(null, 5).card)
+        assertNull(read(SavedCard(trip("foot", walk(0, 30)), T), 5).card)
+        assertSame(original, read(original, 14).card)
+        assertEquals(0, plans)
+        assertNull(read(original, 5).card)
+        assertEquals(1, plans)
+        choice.setWanted(restored.id)
+        assertEquals(restored, read(original, 5).card?.journey)
+        assertEquals(2, plans)
     }
 
     @Test
     fun failedRefreshKeepsOnlyTheSameRequestUntilASuccessfulEmptyAnswer() {
-        val from = Place.newBuilder().setPos(coord(46.95, 7.44)).build()
-        val to = Place.newBuilder().setPos(coord(47.05, 8.31)).build()
-        val query = NowQuery(from, to, PlanOptions.getDefaultInstance(), lessOutside = false)
         val plan = PlanResponse.newBuilder().addJourneys(Journey.newBuilder().setId("IC")).build()
         val answer = NowAnswer(query, plan, true, 0)
         assertNull(query.refreshed(null, null, 10))

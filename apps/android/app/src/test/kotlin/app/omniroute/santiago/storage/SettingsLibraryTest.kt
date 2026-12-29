@@ -9,6 +9,9 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
+import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.json
@@ -138,6 +141,36 @@ class SettingsLibraryTest {
         assertEquals(saved.id, reloaded.findTrip(moved)?.id)
         assertEquals(moved, reloaded.findTrip(moved)?.trip)
         assertEquals(direct, reloaded.findTrip(direct)?.trip)
+    }
+
+    @Test
+    fun aLateReplyCannotRestoreADeletedCardOrReplaceANewSave() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val db = NativeStorage(app)
+        val library = Library(db)
+        val record = kept("Bern", "Biel", now, "st:1|${now + 60}|st:2|IC1")
+        val transfer = walk(600, 150) { setGeometry("private walk geometry") }
+        fun journey(id: String) = trip("one", ride(id, 60, 600), transfer, ride("bus", 900, 1200))
+        assertTrue(library.saveTrip(record, now, now + 1200, journey("original-id")))
+        val old = library.trips.single()
+        val card = requireNotNull(Library(NativeStorage(app)).card(old))
+        assertEquals(150, card.journey.held.getLegs(1).walk.durationS)
+        assertTrue(card.journey.getLegs(1).walk.geometry.isEmpty())
+        assertFalse(db["saved-journeys-v1"].orEmpty().contains("original-id"))
+        assertEquals(record, old.trip)
+        library.removeTrip(old.id)
+        assertTrue(library.saveTrip(record, now, now + 1200, journey("new-id")))
+        library.updateCard(old, card)
+        assertNull(library.card(old))
+        val replacement = requireNotNull(library.card(library.trips.single()))
+        assertEquals("new-id", replacement.journey.getLegs(0).ride.tripId)
+        val moved = record.copy(rides = "st:1|${now + 180}|st:2|IC1")
+        val before = library.trips.single()
+        library.renewTrip(record, moved, now + 120, now + 1320, journey("renamed"))
+        library.updateCard(before, replacement)
+        val renewed = requireNotNull(library.card(library.trips.single()))
+        assertEquals("renamed", renewed.journey.getLegs(0).ride.tripId)
+        assertNull(library.card(before))
     }
 
     @Test

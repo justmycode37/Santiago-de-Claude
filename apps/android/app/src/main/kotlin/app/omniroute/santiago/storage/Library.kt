@@ -13,6 +13,7 @@ import app.omniroute.santiago.sharing.readTrip
 import java.text.Normalizer
 import java.util.UUID
 import kante.v1.Coord
+import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kotlin.math.abs
@@ -264,6 +265,7 @@ internal class Library(private val storage: NativeStorage) {
                 .distinctBy { it.id }
                 .sortedBy { it.dep }
                 .take(MAX_TRIPS)
+        storage.cards.keep(trips)
     }
 
     fun savePlace(place: Place, role: String, name: String = ""): Boolean {
@@ -309,13 +311,10 @@ internal class Library(private val storage: NativeStorage) {
     fun findTrip(trip: SharedTrip): SavedTrip? = trips.find {
         val old = it.trip
         fun same(a: Place, b: Place) = (a.id.startsWith("st:") && a.id == b.id) || close(a.pos, b.pos)
-        old.rides == trip.rides &&
-            same(old.from, trip.from) &&
-            same(old.to, trip.to) &&
-            old.sameVias(trip)
+        old.rides == trip.rides && same(old.from, trip.from) && same(old.to, trip.to) && old.sameVias(trip)
     }
 
-    fun saveTrip(trip: SharedTrip, dep: Int, arr: Int): Boolean {
+    fun saveTrip(trip: SharedTrip, dep: Int, arr: Int, journey: Journey? = null): Boolean {
         refreshTrips()
         if (
             trip.rides.isNullOrEmpty() ||
@@ -324,14 +323,24 @@ internal class Library(private val storage: NativeStorage) {
                 findTrip(trip) != null
         )
             return false
-        saveTrips(trips + SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis()))
+        val saved = SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis())
+        saveTrips(trips + saved)
+        if (journey != null) storage.cards.write(saved, SavedCard(journey, EngineClock.nowS()))
         return true
     }
 
     /** [old] was opened, and its rides have other names by now: [now]. */
-    fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int) {
-        val id = findTrip(old)?.id ?: return
-        saveTrips(trips.map { if (it.id == id) it.copy(trip = now, dep = dep, arr = arr) else it })
+    fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int, journey: Journey? = null) {
+        val saved = findTrip(old)?.copy(trip = now, dep = dep, arr = arr) ?: return
+        saveTrips(trips.map { if (it.id == saved.id) saved else it })
+        storage.cards.write(saved, journey?.let { SavedCard(it, EngineClock.nowS()) })
+    }
+
+    suspend fun card(saved: SavedTrip) = storage.cards.read(saved)
+
+    /** A result for a removed or renewed bookmark must never overwrite its replacement. */
+    fun updateCard(saved: SavedTrip, card: SavedCard) {
+        if (saved in trips) storage.cards.write(saved, card)
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */
@@ -341,7 +350,10 @@ internal class Library(private val storage: NativeStorage) {
         saveTrips(trips.map { if (it.id == id) it.copy(arr = arrival) else it })
     }
 
-    fun removeTrip(id: String) = saveTrips(trips.filterNot { it.id == id })
+    fun removeTrip(id: String) {
+        saveTrips(trips.filterNot { it.id == id })
+        storage.cards.keep(trips)
+    }
 
     private fun saveTrips(updated: List<SavedTrip>) {
         trips = updated.sortedBy { it.dep }

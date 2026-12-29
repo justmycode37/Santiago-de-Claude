@@ -75,7 +75,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
                                     if (existing != null) {
                                         model.library.removeTrip(existing.id)
                                         model.tell("Journey removed")
-                                    } else if (model.library.saveTrip(item.trip, item.dep, item.arr)) {
+                                    } else if (model.library.saveTrip(item.trip, item.dep, item.arr, journey)) {
                                         model.tell("Journey saved")
                                     } else model.tell("Could not save this journey. You can keep up to 20 at a time.")
                                 }

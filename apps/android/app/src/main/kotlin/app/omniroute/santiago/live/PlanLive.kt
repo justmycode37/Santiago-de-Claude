@@ -53,7 +53,14 @@ internal class Refreshed(
     val trips: Map<String, LiveTrip>,
     val said: Map<String, JourneySaid>,
     val realtime: Boolean,
-)
+) {
+    /** Only changed trips come back. Keep the previous calls for every other ride. */
+    fun updated(journey: Journey, options: PlanOptions): Journey? {
+        val words = said[journey.rideKey()] ?: return null
+        val rides = applyTrips(journey, trips).saying(words)
+        return if (rides === journey) journey else rides.retimeWalks(options, trips.keys)
+    }
+}
 
 /**
  * Asks the engine for [journeys] as they are now, with as few questions as may be. [seen] is brought up to date: a ride
@@ -137,10 +144,8 @@ internal class PlanLive(
             if (open.isEmpty()) return@withContext LiveResult(plan, active, null)
             val answer = refreshed(open, nowMs, force) ?: return@withContext LiveResult(plan, active, false)
             suspend fun fresh(journey: Journey): Journey {
-                val said = answer.said[journey.rideKey()] ?: return journey
-                val rides = applyTrips(journey, answer.trips).saying(said)
-                if (rides === journey) return journey
-                return refine(rides.retimeWalks(options, answer.trips.keys), options)
+                val updated = answer.updated(journey, options) ?: return journey
+                return if (updated === journey) journey else refine(updated, options)
             }
             val selected = fresh(active)
             var changed: PlanResponse.Builder? = null

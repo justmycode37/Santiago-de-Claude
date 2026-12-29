@@ -26,6 +26,7 @@ private val storageKeys =
 
 /** Settings and the saved library. Fares, hikes and sports have their own stores. */
 internal class NativeStorage(context: Context) {
+    val cards = SavedCards(context.applicationContext)
     private val prefs = context.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
 
     operator fun get(key: String): String? =
