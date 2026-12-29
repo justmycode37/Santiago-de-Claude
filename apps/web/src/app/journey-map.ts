@@ -18,7 +18,7 @@ export interface RouteFeatureProps {
   transfer?: boolean;
   edge?: string;
   dedge?: string;
-  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
+  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'friend';
   under?: boolean;
   /** How deep in a tunnel, 0 to 1; `tier`: drawn only from SLICES_FROM_ZOOM on, or only further out. */
   deep?: number;
@@ -363,13 +363,6 @@ export function routeLayers(theme: Theme): {
         { 'text-color': names, 'text-halo-color': casing, 'text-halo-width': 2.5, 'text-opacity': routeOpacity(0.7) },
       ),
       sym(
-        'route-portals',
-        kind('portal'),
-        { visibility: streets, 'icon-image': img, 'icon-padding': 2 },
-        { 'icon-opacity': op4 },
-        14,
-      ),
-      sym(
         'route-lvl',
         kind('lvl'),
         { 'icon-image': img, 'icon-padding': 3, 'icon-anchor': 'left', 'icon-offset': [5, 0] },
@@ -439,8 +432,7 @@ export function refreshRouteHighlight() {
   for (const [id, dim, on] of LINE_OPACITIES) setP(id, 'line-opacity', routeOpacity(dim, on));
   setP('route-ride-tunnel', 'line-opacity', tunnelOpacity(0.4));
   setP('route-ride-casing-under', 'line-opacity', tunnelCasingOpacity(0.5));
-  for (const id of ['route-lvl', 'route-portals', 'route-walk-arrows', 'route-walk-arrows-under'])
-    setP(id, 'icon-opacity', op4);
+  for (const id of ['route-lvl', 'route-walk-arrows', 'route-walk-arrows-under']) setP(id, 'icon-opacity', op4);
   for (const id of ['route-door', 'route-stops'])
     for (const p of ['circle-opacity', 'circle-stroke-opacity'] as const) setP(id, p, op4);
 }

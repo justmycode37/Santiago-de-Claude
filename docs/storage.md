@@ -67,7 +67,8 @@ speed set in one tab and an access need set in the other are both kept. `apps/we
 | `saved-journeys-v1` | `saved-places.ts` | Journeys you saved (`storedList`) |
 | `now-pins-v1` | `apps/web/src/shell/now-targets.ts` | The new look's page Now: the pinned cards, the last one first (`storedList`) |
 | `now-journey-pins-v1` | `apps/web/src/shell/now-saved.ts` | The pinned cards of saved journeys, by the journey's id (`storedList`) |
-| `now-answers-v1` | `apps/web/src/shell/now-cards.ts` | The last connections of its cards and the place they go to, for when there is no network: at most 12 hours old, and gone with the search history |
+| `now-answers-v1` | `apps/web/src/shell/now-cards.ts` | The last connections of its cards and the place they go to, for when there is no network: at most 12 hours old, only while searches are remembered, and gone with the search history |
+| `now-boards-v1` | `apps/web/src/shell/now-kept.ts` | The next departures at the last stops of "From here", shown with their time until new ones have come: at most 12 hours old, only while searches are remembered, and gone with the search history |
 | `now-enough-places` | `apps/web/src/shell/now.ts` | `1`: do not ask for the missing Home or Work any more |
 | `journey-copy` | `apps/web/src/app/journey-actions.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |

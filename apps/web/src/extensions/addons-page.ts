@@ -158,7 +158,7 @@ function setOpen(open: boolean) {
   if (open) back.focus({ preventScroll: true });
   else if (settingsPage.classList.contains('open')) row.focus({ preventScroll: true });
 }
-export function setAddonsOpen(open: boolean) {
+export function show(open: boolean) {
   if (open !== pageOpen) setOpen(open);
 }
 export function start(layer: { open(p?: { h?: string }): void; close(): void }) {
