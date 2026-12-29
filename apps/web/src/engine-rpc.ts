@@ -98,9 +98,9 @@ export const engineRpc = (
       },
       async unary(method, signal, timeoutMs, _header, input) {
         const name = cachedMethod.get(method.name);
-        if (!name || !both?.canRead()) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+        if (!name || !both) throw new ConnectError('Local engine unavailable', Code.Unavailable);
         const bytes = toBinary(method.input, create(method.input, input)),
-          reply = await both.askHere(name, bytes, true, signal, timeoutMs ?? 15000);
+          reply = await both.askCached(name, bytes, signal, timeoutMs ?? 15000);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
         if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
         if (!reply.done || (method.name === 'Refresh' && !reply.live))
@@ -159,7 +159,8 @@ interface Decision {
   finish: 'direct' | 'server' | 'local' | 'failure' | 'refusal' | null;
   alone: boolean;
 }
-const LATE_META_MS = 3000;
+const LATE_META_MS = 3000,
+  OPENING_MS = 15000;
 const LIVE_ONLY = createContextKey(false),
   liveOnly = (o?: CallOptions): CallOptions => ({ ...o, contextValues: createContextValues().set(LIVE_ONLY, true) });
 /** No answer, rather than one that says no: also when it has too much to do. */
@@ -196,17 +197,26 @@ function withLocal(
     meta: Uint8Array | undefined,
     next: Parameters<LocalSide['prepare']>[0] | undefined;
   const waiting = new Map<number, { ask: EngineAsk; done: (a: EngineSaid & { type: 'answer' }) => void }>();
+  const opening = new Set<() => void>();
   const none = (id: number) => ({ type: 'answer', id, live: false }) as const;
   const noAnswers = () => {
     // (not of the next one what this one ended over)
     for (const [id, { done }] of [...waiting]) done({ ...none(id), elsewhere: true });
   };
   const over = (ms: number) => {
+    if (worker) worker.onmessage = worker.onerror = null;
     [ready, worker, offTill] = [false, null, performance.now() + ms];
+    opening.forEach((wake) => wake());
     noAnswers();
     onOnOff();
   };
-  const tell = (m: EngineAsk) => worker!.postMessage(m);
+  const tell = (m: EngineAsk) => {
+    try {
+      worker?.postMessage(m);
+    } catch {
+      over(AGAIN_MS);
+    }
+  };
   const start = () => {
     if (started) return;
     started = true;
@@ -234,8 +244,9 @@ function withLocal(
         isAgain ? over(AGAIN_MS) : begin(true);
       } else if (m.type === 'off')
         over(m.isSoon ? SOON_AGAIN_MS : AGAIN_MS), console.info('Engine in the browser: not used;', m.why);
-      else {
+      else if (m.type === 'ready') {
         [ready, isChanging, meta] = [true, false, meta ?? m.meta];
+        opening.forEach((wake) => wake());
         if (next) prepare(next);
         next = undefined;
         onReady();
@@ -268,6 +279,29 @@ function withLocal(
       signal?.addEventListener('abort', stop, { once: true });
       tell(ask);
     });
+  // A first private trip starts the worker immediately. Keep its coordinates here
+  // until the session opens, and give it its full planning time from then on.
+  async function askCached(method: string, request: Uint8Array, signal: AbortSignal | undefined, ms: number) {
+    if (!signal?.aborted) {
+      if (offTill && performance.now() > offTill) begin();
+      else start();
+      if (worker && (!ready || isChanging))
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', wake);
+            opening.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, OPENING_MS);
+          opening.add(wake);
+          signal?.addEventListener('abort', wake, { once: true });
+        });
+    }
+    if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
+    if (!worker || !ready || isChanging) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+    return askHere(method, request, true, signal, ms);
+  }
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
@@ -414,8 +448,7 @@ function withLocal(
   };
   return {
     transport,
-    askHere,
-    canRead: () => ready && !isChanging,
+    askCached,
     start,
     online: () => (downAt = undefined),
     prepare,
@@ -423,7 +456,7 @@ function withLocal(
     ready: () => ready,
     alone: () => ready && alone,
     metaKept: () => metaKept,
-  } satisfies LocalSide & { transport: Transport; askHere: typeof askHere; canRead: () => boolean };
+  } satisfies LocalSide & { transport: Transport; askCached: typeof askCached };
 }
 /** A signal that stops with `signal`, or by `stop`. */
 function until(signal?: AbortSignal) {
