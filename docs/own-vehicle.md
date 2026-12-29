@@ -58,6 +58,7 @@ What is not the same, and why:
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - No steps are counted: browsers tell of none. Who has got off is known by the fixes.
+- Who gets off before their stop is not told so, as the iPhone does (#891).
 
 ## On Android
 
