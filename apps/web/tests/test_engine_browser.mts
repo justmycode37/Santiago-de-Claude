@@ -579,21 +579,47 @@ await testAsync('timeout or shutdown during opening releases private requests wi
   stillTime(async (pass) => {
     const { rpc, took, say, st } = both(() => ({ done: new Uint8Array() }), false);
     const first = code(rpc.cached.plan({}));
-    await pass(15000);
-    eq(await first, 'Unavailable');
+    await pass(60000);
+    eq(await first, 'Aborted');
     say({ type: 'ready' });
     deepEq(took(), ['', '']);
     say({ type: 'broke' });
     const second = code(rpc.cached.plan({}));
     await pass(1);
     say({ type: 'off', why: 'offline', isSoon: true });
-    deepEq([await second, took()], ['Unavailable', ['', '']]);
+    deepEq([await second, took()], ['Aborted', ['', '']]);
     await pass(61000);
     const retry = code(rpc.cached.plan({}));
     await pass(1);
     deepEq([st.workers, took()], [3, ['', '']]);
     say({ type: 'ready' });
     deepEq([await retry, took()], ['answered', ['', 'CachedPlan alone']]);
+  }),
+);
+await testAsync('what is not ready yet is told apart from what cannot be had, and tried again soon', () =>
+  stillTime(async (pass) => {
+    const { rpc, took, say, st } = both(() => ({ later: true }), false);
+    const trip = code(rpc.cached.plan({})),
+      board = code(rpc.cached.departures(AT));
+    await pass(15000);
+    eq(await board, 'Aborted');
+    await pass(44999);
+    deepEq(took(), ['', '']);
+    await pass(1);
+    eq(await trip, 'Aborted');
+    say({ type: 'ready' });
+    eq(await code(rpc.cached.plan({})), 'Aborted');
+    // The server did not answer: only that is tried again after some seconds.
+    say({ type: 'off', why: 'offline', isSoon: true });
+    deepEq([await code(rpc.cached.plan({})), st.workers], ['Aborted', 1]);
+    await pass(5001);
+    const again = code(rpc.cached.plan({}));
+    await pass(1);
+    eq(st.workers, 2);
+    say({ type: 'off', why: 'no files', isSoon: false });
+    eq(await again, 'Unavailable');
+    await pass(5001);
+    deepEq([await code(rpc.cached.plan({})), st.workers], ['Unavailable', 2]);
   }),
 );
 await testAsync('a private question never enters the server race, even after a miss or a worker restart', async () => {

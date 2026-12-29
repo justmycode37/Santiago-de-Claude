@@ -2745,6 +2745,8 @@
 "Places could not be loaded right now.": "Les lieux n’ont pas pu être chargés pour le moment.",
 "No connection. Journeys load once you're back online.": "Pas de connexion. Les trajets se chargeront dès que vous serez de nouveau en ligne.",
 "No connection. Departures load once you're back online.": "Pas de connexion. Les départs se chargeront dès que vous serez de nouveau en ligne.",
+"The timetable is still loading on this device. Try again in a moment.": "L’horaire est encore en cours de chargement sur cet appareil. Réessayez dans un instant.",
+"Walk estimated": "Trajet à pied estimé",
 "This trip needs data that is not available on this device. Try choosing two stops in search.": "Il manque des données sur cet appareil pour ce trajet. Essayez de choisir deux arrêts dans la recherche.",
 "Journeys unavailable right now.": "Trajets indisponibles pour le moment.",
 "Departures unavailable right now.": "Départs indisponibles pour le moment.",
