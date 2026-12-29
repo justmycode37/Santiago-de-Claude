@@ -114,7 +114,7 @@ scripts/dev.sh test                  # all unit tests in the simulator
 scripts/test-logic.sh                # the pure logic on the Mac, seconds
 scripts/dev.sh shot home /tmp/home.png --dark
 scripts/mac-tests.sh                 # before a merge: the pushed commit, tested on the Mac, from any computer
-scripts/mac-tests.sh main            # after it: everything, also what is slow; nobody waits for it
+scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
 `mac-tests.sh` is the only way to run all the tests on a Mac: no scripts of one's own beside it, and no files copied there. It takes one commit at
@@ -132,7 +132,9 @@ including when the full run is under way. The worker picks up script updates bet
 The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
 build. It checks the Git tree, runner, tool versions, resolved packages, build products and list of tests against a clean branch
 pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
-`main` runs memory checks and the remaining screens, including the other methods of a partially tested suite.
+`main` runs memory checks, suites with skipped cases and the remaining screens, including the other methods of a partially
+tested suite. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
+its merge can use the build directory. The runner drops the saved builds when fewer than 6 GB are free.
 
 Files marked `LOGIC_TEST, and in the simulator` exercise different code on the two platforms. A new test belongs to the logic
 when it can. Add a screen test only for what no other test sees.

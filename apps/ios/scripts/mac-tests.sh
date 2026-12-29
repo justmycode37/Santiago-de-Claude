@@ -101,10 +101,13 @@ room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 # The merge commit usually has another ID but exactly the same files. Include the
 # runner and tools outside the checkout too. Missing evidence means a fresh run.
 inputs() {
-  [ -z "${SIGN_PHOTOS:-}" ] && [ ! -e "$dd/failed" ] && [ -s "$logic/Package.resolved" ] &&
+  # A local filter or external fixture may change the cases without changing their count.
+  local dir=$1
+  if compgen -e | grep -E '^(SIGN_PHOTOS|WALK_ONLY|STATIONS|STATION_WITHOUT|STATION3D_PARITY|OWN_NONE|OWN_BREAKS|SEARCH_REPLAY|RIDE_LOG|WIDGET_LOOKS|TRIP_STATES|SANTIAGO_CHECK_SHADER_PACK)$' >/dev/null; then return 1; fi
+  [ ! -e "$dd/failed" ] && [ -s "$logic/Package.resolved" ] &&
     [ "$runner" = "$(shasum <"$code/apps/ios/scripts/mac-tests.sh")" ] &&
-    [ -d "$dd/Build/Products/Debug-iphonesimulator/Santiago.app" ] &&
-    [ -s "$dd"/Build/Products/*.xctestrun ] || return 1
+    [ -d "$dir/Products/Debug-iphonesimulator/Santiago.app" ] &&
+    [ -s "$(ls -t "$dir"/Products/*.xctestrun | head -1)" ] || return 1
   {
     git -C "$code" rev-parse "$sha^{tree}" &&
       echo "$runner" &&
@@ -114,7 +117,7 @@ inputs() {
       (cd "$code/engine/rust" && rustc -Vv) &&
       node --version &&
       shasum <"$logic/Package.resolved" &&
-      tar -cf - -C "$dd/Build" Products
+      tar -cf - -C "$dir" Products
   } | shasum -a 256 | cut -d' ' -f1
 }
 
@@ -126,8 +129,12 @@ record_quick() {
   for part in "$dd"/parts/[0-9]*.tests; do
     grep -aq '^Passed: ' "${part%.tests}.result" || return 1
   done
-  key=$(inputs) || return
-  cat "$dd"/parts/[0-9]*.tests >"$logs/selected" &&
+  # Keep two recent builds across intervening jobs. APFS clones share unchanged blocks.
+  ls -td "$home"/logs/*/Products 2>/dev/null | tail -n +2 | while read -r old; do rm -rf "$old"; done
+  cp -cRp "$dd/Build/Products" "$logs/" || return 1
+  touch "$logs/Products"
+  key=$(inputs "$logs") || return
+  cat "$dd"/parts/[0-9]*.covered >"$logs/selected" &&
     grep -q '^-only-testing:SantiagoTests/' "$logs/selected" &&
     grep -q '^-only-testing:SantiagoUITests/' "$logs/selected" &&
     { echo "$key" && shasum -a 256 <"$logs/selected"; } >"$logs/verified"
@@ -135,9 +142,9 @@ record_quick() {
 
 verified_quick() {
   local key dir
-  key=$(inputs) || return
   for dir in "$home"/logs/*; do
-    [ -s "$dir/selected" ] && [ -f "$dir/verified" ] || continue
+    [ -s "$dir/selected" ] && [ -f "$dir/verified" ] && [ -d "$dir/Products" ] || continue
+    key=$(inputs "$dir") || continue
     { echo "$key" && shasum -a 256 <"$dir/selected"; } | cmp -s - "$dir/verified" || continue
     tail -1 "$home/results/${dir##*/}" | grep -q '^PASSED ' || continue
     echo "$dir/selected"
@@ -170,6 +177,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
   rm -rf "$dd/parts" "$logic/test.log"
+  [ "$(room)" -ge 6 ] || rm -rf "${home:?}"/logs/*/Products
   # A warm run used up to 2 GiB. Allow a further GiB above the 3 GiB stop,
   # so a nearly full disk does not force two complete Swift builds every time.
   if [ -d "$dd/Build/Products" ] && [ -d "$logic/.build" ] && [ "$(room)" -ge 6 ]; then
@@ -244,7 +252,6 @@ case "${1:-}" in
     exit
     ;;
   --status)
-    work
     echo "in the line:"
     line | while read -r t; do
       sha=$(cat "$home/queue/$t")
@@ -292,9 +299,6 @@ mac=$(git config santiago.mac)
 [ "$(uname)" = Darwin ] || [ -n "$mac" ] || {
   echo "which Mac? git config --global santiago.mac <its name for ssh>" >&2; exit 2
 }
-send || {
-  echo "the Mac cannot be reached: nothing was tested" >&2; exit 3
-}
 [ "${1:-}" != status ] || {
   on_mac --status; exit
 }
@@ -309,6 +313,9 @@ esac
 }
 [ $# -gt 0 ] || [ "$sha" = "$(git rev-parse HEAD)" ] || {
   echo "the last commit of $branch is not pushed" >&2; exit 2
+}
+send || {
+  echo "the Mac cannot be reached: nothing was tested" >&2; exit 3
 }
 if [ "$(uname)" = Darwin ]; then lockf -k "$home/line" bash "$home/mac-tests.sh" --ask "$branch" "$sha"; else "${there[@]}" "$mac" "lockf -k santiago-tests/line bash santiago-tests/mac-tests.sh --ask $branch $sha" </dev/null; fi || exit 3
 shown=0 last= lost=0
