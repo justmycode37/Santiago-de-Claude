@@ -4,6 +4,10 @@ import XCTest
 
 /// The station view's geometry: what is shown of a station, walls with doorways, the smoothed way and following it.
 final class StationPlanTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias XY = Station3D.XY
     private typealias XYL = Station3D.XYL
 

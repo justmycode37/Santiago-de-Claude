@@ -1617,6 +1617,7 @@ function viaLine(...hosts: ViaHost[]) {
 const hostOf = (via: JourneyVia) => viaHost(journey.steps, via, journey.from, journey.dest?.title);
 const viaAt = (via: JourneyVia) => viaStep(journey.steps, via.kanteId, viasOf(via).length);
 function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
+  if (level == null) return null;
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
   const missed = est
     ? `Change may be missed — about ${Math.max(1, Math.round(-s / 60))} min short`

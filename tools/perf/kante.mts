@@ -5,7 +5,7 @@ import { create, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 import { PlanResponseSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
@@ -362,7 +362,12 @@ function cmdPlatformsPass(argv: string[]) {
 }
 
 async function cmdStationRoute(argv: string[]) {
-  const srMod = await import(process.env.SRC ? path.resolve(process.env.SRC) : '../../apps/web/src/station-route.ts');
+  const { withRules } = await import('../../apps/web/tests/test-util.mts');
+  withRules();
+  await (await import('../../apps/web/src/rules.ts')).loadRules();
+  const srMod = await import(
+    process.env.SRC ? pathToFileURL(process.env.SRC).href : '../../apps/web/src/station-route.ts'
+  );
   const SR = srMod.StationRoute as typeof import('../../apps/web/src/station-route.ts').StationRoute;
   const g = globalThis as unknown as { window: typeof globalThis; STATION3D?: Record<string, StationModel> };
   g.window = globalThis;

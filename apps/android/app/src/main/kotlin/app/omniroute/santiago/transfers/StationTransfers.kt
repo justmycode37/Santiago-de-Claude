@@ -5,15 +5,19 @@ import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.saidChanges
-import app.omniroute.santiago.journeys.stands
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
+import kante.v1.Quay
 import kante.v1.QuayPrecision
+import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
@@ -23,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Route before ranking the rows so that a walk to the lift counts against the same departure and change margin as in
@@ -104,7 +110,7 @@ internal class StationTransfers(
         for ((i, leg) in legs.withIndex()) {
             currentCoroutineContext().ensureActive()
             if (leg.hasRide() && !(leg.ride.stayOnBoard && i > 0)) rides++
-            val stands = said.getOrNull(rides - 1).stands // (of the change after the ride one has been on)
+            val change = said.getOrNull(rides - 1) // (of the change after the ride one has been on)
             indices[i] = out.size
             if (i < firstLeg) {
                 out.add(leg)
@@ -114,7 +120,7 @@ internal class StationTransfers(
             val next = legs.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride
             val timed =
                 if (leg.hasWalk() && next?.stayOnBoard != true) {
-                    replace(leg.walk, previous, next?.from, options, stands)
+                    replace(leg.walk, previous, next?.from, options, change)
                 } else null
             if (timed != null) {
                 changes[out.size] = timed
@@ -125,7 +131,7 @@ internal class StationTransfers(
             // turn that gap into a real walk, even at the same map position.
             if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
                 val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
-                val added = replace(missing, leg.ride.to, next.from, options, stands) ?: continue
+                val added = replace(missing, leg.ride.to, next.from, options, change) ?: continue
                 if (added.keepEnginePath) continue // No walk to retain here.
                 changes[out.size] = added
                 out.add(Leg.newBuilder().setWalk(added.walk).build())
@@ -140,7 +146,7 @@ internal class StationTransfers(
         before: StopCall?,
         after: StopCall?,
         options: PlanOptions,
-        stands: Boolean,
+        change: SaidChange?,
     ): TimedWalk? {
         when (original.kind) {
             WalkKind.WALK_KIND_TRANSFER -> if (before == null || after == null) return null
@@ -162,7 +168,7 @@ internal class StationTransfers(
                 }
         currentCoroutineContext().ensureActive()
         if (path is StationPath)
-            path.timed(original, before, after, options, stands)?.let {
+            path.timed(original, before, after, options, change)?.let {
                 return it
             }
         if (canRequest && !underway) {
@@ -171,7 +177,7 @@ internal class StationTransfers(
             if (path is StationApproach) {
                 streets
                     .connect(path, original, before, after, options)
-                    ?.timed(original, before, after, options, stands)
+                    ?.timed(original, before, after, options, change)
                     ?.let {
                         return it
                     }
@@ -179,7 +185,7 @@ internal class StationTransfers(
             if (moved && path !is StationWarning) {
                 streets
                     .connect(null, original, before, after, options)
-                    ?.timed(original, before, after, options, stands)
+                    ?.timed(original, before, after, options, change)
                     ?.let {
                         return it
                     }
@@ -191,7 +197,7 @@ internal class StationTransfers(
             val unknown =
                 Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
             return StationPath(unknown, PLATFORM_CHANGED)
-                .timed(original, before.takeUnless { underway }, after, options, stands)
+                .timed(original, before.takeUnless { underway }, after, options, change)
         }
         val warning = (path as? StationWarning)?.text
         // A delay alone changes how much time is left, even at an unmodelled
@@ -205,10 +211,11 @@ internal class StationTransfers(
                 !original.directionsUnavailable &&
                 (original.dep != start ||
                     original.hasSlackS() &&
-                        original.slackS != dep - start - original.durationS - options.transferMarginS)
+                        original.slackS !=
+                            dep - start - (change?.stayS ?: 0) - original.durationS - options.transferMarginS)
         ) {
             return StationPath(original, warning)
-                .timed(original, before, after, options, stands)
+                .timed(original, before, after, options, change)
                 ?.copy(keepEnginePath = true)
         }
         return warning?.let { TimedWalk(original, null, it, keepEnginePath = true) }
@@ -220,23 +227,20 @@ internal fun WalkPoint.changed(call: StopCall?): Boolean {
     // A walk without its own quay can still carry turn-by-turn directions
     // to the timetabled platform. Trust an explicit change on the ride.
     if (!hasQuay()) return call.hasPlannedLabel() && call.plannedLabel != call.quay.label
-    val next = call.quay
-    fun differs(a: String, b: String) = a.isNotBlank() && b.isNotBlank() && a != b
-    val bayMoved =
-        quay.label.isBlank() &&
-            next.label.isBlank() &&
-            quay.hasPos() &&
-            next.hasPos() &&
-            quay.precision == QuayPrecision.QUAY_PRECISION_EDGE &&
-            next.precision == QuayPrecision.QUAY_PRECISION_EDGE &&
-            !quay.pos.withinMetres(next.pos, 3.0)
-    return quay.label != next.label ||
-        differs(quay.stationId, next.stationId) ||
-        differs(quay.id, next.id) ||
-        differs(quay.sloid, next.sloid) ||
-        differs(quay.sectors, next.sectors) ||
-        (quay.hasLevel() && next.hasLevel() && quay.level != next.level) ||
-        bayMoved
+    fun Quay.endpoint() =
+        JSONObject()
+            .put("label", label)
+            .put("stationId", stationId)
+            .put("id", id)
+            .put("sloid", sloid)
+            .put("sectors", sectors)
+            .apply {
+                if (hasLevel()) put("level", level.toDouble())
+                if (hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE)
+                    put("pos", JSONArray().put(pos.lat).put(pos.lon))
+            }
+    val pair = JSONObject().put("was", quay.endpoint()).put("now", call.quay.endpoint())
+    return Rules.ask("ways", JSONObject().put("moved", pair)) as? Boolean ?: (quay != call.quay)
 }
 
 internal const val PLATFORM_CHANGED = "Platform changed. Check the station signs for the new walking route."

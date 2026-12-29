@@ -77,7 +77,13 @@ final class PlaceSearchTests: XCTestCase {
                 area: SearchArea? = nil) async throws -> PlaceAnswer
     {
         (engine.asked, web.asked) = ([], [])
-        return try await places.search(q, center: at ?? center, origin: from ?? at ?? center, area: area)
+        return try await places.search(
+            q,
+            center: at ?? center,
+            origin: from ?? at ?? center,
+            area: area,
+            publicMap: true
+        )
     }
     func place(_ title: String, _ info: [String: String]? = nil, lon: Double = 7.447, id: String? = nil) -> AppPlace {
         AppPlace(name: title, coordinate: LatLon(lat: 46.948, lon: lon).coordinate, kind: .poi, kanteID: id, info: info)
@@ -97,6 +103,7 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(a.results.first?.fromOSM, true)
         let b = try await search("Zytglogge", from: origin)
         XCTAssertTrue(web.asked[0].contains("photon.komoot.io/api/?"))
+        XCTAssertFalse(web.asked[0].contains("lat=") || web.asked[0].contains("lon="))
         XCTAssertNil(b.category)
         XCTAssertEqual(b.results.count, 1)
         let c = try await search("pharmacy open now", from: origin)
@@ -304,27 +311,12 @@ final class PlaceSearchTests: XCTestCase {
         return [d.address, d.phone, d.website, d.weekLines.isEmpty ? "" : "hours", d.photo == nil ? "" : "photo"]
     }
 
-    func testAPlaceKeptByItsNameIsLookedUp() async {
-        let found = ["Kramgasse 9, Bern", "+41 31 222 22 22", "https://bijou.ch", "hours", "photo"], none = [
-            "",
-            "",
-            "",
-            "",
-            ""
-        ]
-        var got = await kept(place("cafe bijou"))
-        XCTAssertEqual(got, found)
-        XCTAssertEqual(engine.asked.map(\.q), ["cafe bijou"])
-        XCTAssertTrue(engine.asked[0].hasWithin)
-        got = await kept(place("Bijou, old name", id: "poi:50"))
-        XCTAssertEqual(got, found, "by its id under another name")
-        got = await kept(place("Café Bijou", lon: 7.4495))
-        XCTAssertEqual(got, none, "not one of its name 190 m away")
-        got = await kept(place("Something else"))
-        XCTAssertEqual(got, none)
-        engine.isDown = true
-        got = await kept(place("Café Bijou", lon: 7.4471))
-        XCTAssertEqual(got, none, "offline: what is kept")
+    func testStoredNamesAndPrivateOriginsStayOnDevice() async throws {
+        let got = await kept(place("Bijou, old name", id: "poi:50"))
+        XCTAssertEqual(got, ["", "", "", "", ""])
+        let local = try await places.search("pharmacy", center: center, origin: origin)
+        XCTAssertEqual(local.category, "Pharmacies")
+        XCTAssertTrue(engine.asked.isEmpty && web.asked.isEmpty)
     }
 
     func testAPlaceOfTheMapIsNotLookedUpByItsName() async {

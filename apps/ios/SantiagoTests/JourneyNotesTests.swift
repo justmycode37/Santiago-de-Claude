@@ -3,6 +3,10 @@ import XCTest
 @testable import Santiago
 
 final class JourneyNotesTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// A then B by ride, with `walkS` s on foot between and the second ride leaving `spare` s after the walk ends.
     /// - Parameters:
     ///   - late: the first ride is heard to be so many seconds late, which `spare` counts already
@@ -131,6 +135,7 @@ final class JourneyNotesTests: XCTestCase {
             Spare(-200, estimated: false, extraMin: 0, isAsPlanned: true),
             Spare(-10, estimated: false, extraMin: 0)
         ]
+        XCTAssertEqual(both.map(\.level), [.tight, .missed])
         XCTAssertEqual(
             JourneyNotes.rowNotes(change(spare: 400), spares: both).flag,
             .missed,

@@ -250,21 +250,21 @@ extension SearchStore {
         return r
     }
 
-    /// Where the traveller stands, as a place for good: called by its address, or a pin where nobody answers soon. nil: abroad.
+    /// A GPS fix stays a pin on this device. Reverse geocoding would send the fix to a service.
     func spot(at c: CLLocationCoordinate2D) async -> AppPlace? {
         let at = LatLon(c)
-        guard at.inSwitzerland else { return nil }
-        let asked = Task { [places] in try? await places.reverse(at) }
-        return Self.pin(at, title: await Within.seconds(4) { await asked.value }).appPlace
+        return at.inSwitzerland ? Self.pin(at).appPlace : nil
     }
 
     /// Long-press on the map: a pin, named by what stands there, with a card to go there from or to.
-    func dropPin(at c: CLLocationCoordinate2D) {
+    @discardableResult
+    func dropPin(at c: CLLocationCoordinate2D) -> Task<Void, Never>? {
         let at = LatLon(c)
-        guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
-        let r = Self.pin(at)
+        guard at.inSwitzerland else { flash(Self.onlySwitzerland); return nil }
+        let r = Self.pin(at), mayName = context.publicMap
         openCard(r)
-        Task { [weak self, places] in
+        guard mayName else { return nil }
+        return Task { [weak self, places] in
             if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
         }
     }

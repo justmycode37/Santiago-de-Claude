@@ -5,6 +5,10 @@ import XCTest
 
 /// The 3D stations' own ways on a trip that is followed already (`refineStep` of apps/web/src/app/routing.ts), on the made-up station of `StationWayTests`.
 final class LiveStationWalkTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
     private func south(_ m: Double) -> CLLocationCoordinate2D {

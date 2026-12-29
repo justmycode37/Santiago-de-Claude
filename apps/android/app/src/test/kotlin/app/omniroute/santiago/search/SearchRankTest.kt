@@ -1,5 +1,7 @@
 package app.omniroute.santiago.search
 
+import app.omniroute.santiago.kante.Rules
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -9,9 +11,12 @@ import app.omniroute.santiago.storage.folded
 import kante.v1.Place
 import kante.v1.PlaceKind
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class SearchRankTest {
+    @get:Rule val rules = SharedRules.use()
+
     private fun category(label: String, vararg words: String) =
         Category(label, words.map(::folded), listOf("amenity:" + folded(label)))
 
@@ -160,11 +165,13 @@ class SearchRankTest {
     }
 
     @Test
-    fun aWellKnownPlaceCountsAsNearer() {
-        val aviary = place("Aviary", PlaceKind.PLACE_KIND_POI, 47.37, 8.54, "poi:1", dist = 1700, prominence = 72)
-        val zoo = place("Zoo Zürich", PlaceKind.PLACE_KIND_POI, 47.38, 8.57, "poi:2", dist = 2800, prominence = 86)
-        val shop = place("Pharmacy", PlaceKind.PLACE_KIND_POI, 47.37, 8.54, "poi:3", dist = 300)
-        assertEquals(listOf(shop, zoo, aviary), bestFirst(listOf(aviary, zoo, shop)))
+    fun noRulesKeepsSourceRowsAndDoesNotGuessSuggestions() {
+        Rules.forTests = { null }
+        val flat = place("Kramgasse 12", PlaceKind.PLACE_KIND_ADDRESS, 46.9479, 7.4510, "addr:12")
+        val rows = listOf(flat, flat)
+        assertSame(rows, bestFirst(rows))
+        val saved = SavedPlace("h", flat, "home", "", 0)
+        assertTrue(suggestions("Kram", emptyList(), listOf(saved), emptyList(), 0).first.isEmpty())
     }
 
     @Test
@@ -174,18 +181,15 @@ class SearchRankTest {
         val home = SavedPlace("h", flat, "home", "", 0)
         val mum =
             SavedPlace("m", place("Seestrasse 3", PlaceKind.PLACE_KIND_ADDRESS, 47.3, 8.5, "addr:3"), "fav", "Mum", 0)
-        assertEquals(listOf(home), savedMatches(listOf(mum, home), "zuh"))
-        assertEquals(listOf(home), savedMatches(listOf(mum, home), "kram"))
-        assertEquals(listOf(mum), savedMatches(listOf(mum, home), "mu"))
-        assertTrue(savedMatches(listOf(mum, home), "").isEmpty())
-
         val recent = Recent("r", hb, null, null, "", 1_000, 1.0)
         val trip = Recent("t", hb, flat, null, "", 1_000, 3.0)
-        assertEquals(listOf(recent), recentMatches(listOf(trip, recent), "zur hb", emptyList(), emptyList(), 2_000))
-        assertTrue(recentMatches(listOf(recent), "zur hb", listOf(hb), emptyList(), 2_000).isEmpty())
-        assertTrue(typedMatch("Zürich HB", "hb zur"))
-        assertFalse(typedMatch("Bern", "zur"))
-        assertEquals(listOf(hb), withoutSaved(listOf(flat, hb), listOf(home)))
+        fun rows(q: String, hits: List<Place> = emptyList()) =
+            suggestions(q, hits, listOf(mum, home), listOf(trip, recent), 2_000)
+        assertSame(home, rows("zuh").first.single())
+        assertSame(mum, rows("mu").first.single())
+        assertSame(recent, rows("zur hb").second.single())
+        assertTrue(rows("zur hb", listOf(hb)).second.isEmpty())
+        assertTrue(rows("kram", listOf(flat)).first.isEmpty())
     }
 
     @Test

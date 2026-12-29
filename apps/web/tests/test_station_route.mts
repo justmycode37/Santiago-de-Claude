@@ -1,4 +1,5 @@
 // Tests for apps/web/src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
+import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -29,7 +30,10 @@ import {
   testAsync,
   withGlobals,
   withMocks,
+  withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 const { INDOORLOC } = await import(new URL('../src/indoorloc.ts', import.meta.url).href);
 const SHOW_SAMPLES = process.argv.includes('--samples');
 const kinds = (r: StationRouteResult) => r.steps.map((s) => s.kind);
@@ -602,7 +606,7 @@ test('free positions, fragment merging, turns, grid, timing, pointAt & noisy sna
   assert(up > down && up >= 12 && up <= 20 && down >= 8 && down <= 15);
   nears([
     [rg.length, 80, 0.01],
-    [rl.steps[1].seconds, SR.TIME.liftWait + 2 * SR.TIME.liftPerEdge + 9.6 / SR.TIME.liftSpeed, 1],
+    [rl.steps[1].seconds, 43.6, 1],
     [rt(mWalk, nd(0), nd(1))!.seconds, 100 / (4.7 / 3.6), 1],
     [rt(mWalk, nd(0), nd(1), { walkKmh: 3 })!.seconds, 120, 1],
     [
@@ -1287,6 +1291,12 @@ test('Zürich HB: SZU island has three ShopVille accesses, two west lifts, and c
 });
 test('Bern: endpoints, sectorTimes, whole-platform agreement, from Zürich street entry', () => {
   const B = loadStation('bern.js', 'bern');
+  const blocked = rt(B, st('10', '8507000'), st('3', '8507000'), { date: '2026-12-10' })!;
+  eq(
+    blocked.closed?.map((c) => c.what),
+    ['stop', 'edge'],
+  );
+  eq(blocked.closed![0].note, blocked.closed![1].note);
   const find = (mode: string | null, ref: string) =>
     B.stops.find((s) => (!mode || s.mode === mode) && SR.platformKey(s.ref) === SR.platformKey(ref)) || null;
   const ep = (s: StationStop | null) => (s ? st(s.ref, s.uic) : null),
@@ -1306,6 +1316,19 @@ test('Bern: endpoints, sectorTimes, whole-platform agreement, from Zürich stree
     for (const prefs of [{}, { stepFree: true }]) checkSectors(B, p7, to, prefs);
   const fromZh = rt(B, { ll: [8.5402, 47.3782] }, p7);
   assert(fromZh && Math.abs(fromZh.points[0][2]) <= 0.6 && fromZh.fromDist > 90000);
+});
+
+test('Belp: cumulative sloped lengths preserve the rounded metres of the next instruction', () => {
+  const model = loadStation('belp.js', 'belp');
+  const walk = rt(model, { entrance: 'Belpbergstrasse (Bus F & E)' }, st('A', '8571632'), {
+    date: '2026-12-10',
+    wheelchair: true,
+  })!;
+  eq(
+    walk.steps.map((s) => s.len),
+    [25, 30, 0],
+  );
+  eq(walk.seconds, 43);
 });
 
 group("From where one train stands to where the next one does (the engine's changes of 25 and 28 December 2026)");

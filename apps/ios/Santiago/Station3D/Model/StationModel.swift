@@ -8,7 +8,17 @@ nonisolated enum Station3D {
     /// A point in the model's local frame (metres).
     typealias XY = SIMD2<Double>
     /// A point with its level (the OpenStreetMap level number; fractional on stairs and ramps).
-    struct XYL: Hashable, Sendable {
+    struct XYL: Hashable, Sendable, Codable {
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.unkeyedContainer()
+            try c.encode(x)
+            try c.encode(y)
+            try c.encode(level)
+        }
+        init(from decoder: Decoder) throws {
+            var c = try decoder.unkeyedContainer()
+            try self.init(c.decode(Double.self), c.decode(Double.self), c.decode(Double.self))
+        }
         var x: Double, y: Double, level: Double
         init(_ x: Double, _ y: Double, _ level: Double) {
             self.x = x; self.y = y; self.level = level
@@ -17,7 +27,7 @@ nonisolated enum Station3D {
     }
 
     /// Closed when `from <= day < until`; a missing bound is open-ended. `true` in old models: always closed.
-    struct Closure: Decodable, Hashable, Sendable {
+    struct Closure: Codable, Hashable, Sendable {
         var from: String?
         var until: String?
         var note: String?
@@ -72,7 +82,7 @@ nonisolated enum Station3D {
         private enum CodingKeys: String, CodingKey { case text, from, until }
     }
 
-    struct Level: Decodable, Hashable, Sendable, Identifiable {
+    struct Level: Codable, Hashable, Sendable, Identifiable {
         var id: Double
         var z: Double
         var name: String
@@ -94,8 +104,8 @@ nonisolated enum Station3D {
         private enum CodingKeys: String, CodingKey { case id, z, name, sh }
     }
 
-    struct Area: Decodable, Sendable {
-        enum Kind: String, Decodable, Sendable { case platform, floor, room, plaza, other }
+    struct Area: Codable, Sendable {
+        enum Kind: String, Codable, Sendable { case platform, floor, room, plaza, other }
         var level: Double
         var kind: Kind
         var ring: [XY]
@@ -149,7 +159,7 @@ nonisolated enum Station3D {
     }
 
     /// Stairs, an escalator or a ramp (`line`), or a lift (`xy` and `levels`).
-    struct Connector: Decodable, Sendable {
+    struct Connector: Codable, Sendable {
         var kind: String
         var line: [XYL]
         var width: Double
@@ -186,7 +196,7 @@ nonisolated enum Station3D {
     }
 
     /// A platform or stop edge of the complex, tied to the graph.
-    struct Stop: Decodable, Sendable, Identifiable {
+    struct Stop: Codable, Sendable, Identifiable {
         var id: String { "\(uic)|\(ref)|\(node)" }
         var uic: String
         var ref: String
@@ -235,7 +245,7 @@ nonisolated enum Station3D {
         var isTrain: Bool { ["train", "cable", "cableway", "rack", "funicular"].contains(mode) }
     }
 
-    struct Sector: Decodable, Sendable {
+    struct Sector: Codable, Sendable {
         var ref: String
         var name: String
         var xy: XY?
@@ -273,7 +283,7 @@ nonisolated enum Station3D {
         private enum CodingKeys: String, CodingKey { case ref, name, a, b, line }
     }
 
-    struct Entrance: Decodable, Sendable {
+    struct Entrance: Codable, Sendable {
         var name: String
         var level: Double
         var xy: XY
@@ -332,7 +342,7 @@ nonisolated enum Station3D {
     }
 
     /// An edge of the walking graph. `len`: horizontal metres; undirected unless `oneway` (then only a → b).
-    struct Edge: Decodable, Sendable {
+    struct Edge: Codable, Sendable {
         var a: Int
         var b: Int
         var kind: String
@@ -379,7 +389,7 @@ nonisolated enum Station3D {
             CodingKey { case a, b, kind, len, oneway, name, outdoor, wheelchair, incline, closed, inferred }
     }
 
-    struct Graph: Decodable, Sendable {
+    struct Graph: Codable, Sendable {
         var nodes: [XYL]
         var edges: [Edge]
         init(nodes: [XYL], edges: [Edge]) {
