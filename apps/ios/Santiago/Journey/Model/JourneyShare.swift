@@ -49,15 +49,29 @@ nonisolated extension JourneyTimeline {
         return JourneyEnd(c)
     }
 
-    /// It for a link: not from where the sender is but from the stop it boards at (and to the stop, likewise), unless a via is on that walk. A link
-    /// says when it leaves only of one on foot, and of the others by their rides.
+    /// It for a link: not from where the sender is but from the stop it boards at (and to the stop, likewise). A via on that walk, or at that stop, is
+    /// where it begins: the rides are the same. A link says when it leaves only of one on foot, and of the others by their rides.
     func forAll(_ s: SharedJourney) -> SharedJourney {
         let first = rides.first?.from, last = rides.last?.to
-        let board = stop(first, viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false), alight = stop(
-            last,
-            viaThere: spot(1).map { $0.i > lastRide ?? 0 } ?? false
-        )
+        var vias = s.via?.all ?? []
+        func end(_ c: Kante_V1_StopCall?) -> JourneyEnd? {
+            c.flatMap { $0.quay.hasPos && !$0.stopName.isEmpty ? JourneyEnd($0) : nil }
+        }
+        var board = end(first), alight = end(last)
+        if s.from.isSenders, let first, let v = vias.first,
+           v.place.kanteID == first.quay.stationID || viaSpot.map({ $0.i < firstRide ?? 0 }) == true
+        {
+            board = v.place
+            vias.removeFirst()
+        }
+        if s.to.isSenders, let last, let v = vias.last,
+           v.place.kanteID == last.quay.stationID || spot(1).map({ $0.i > lastRide ?? 0 }) == true
+        {
+            alight = v.place
+            vias.removeLast()
+        }
         var out = s.namedForAll(board: board, alight: alight)
+        out.via = .chain(vias)
         let off = s.from.isSenders && board != nil, on = s.to.isSenders && alight != nil
         (out.arriveBy, out.at) = (
             false,

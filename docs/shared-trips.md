@@ -29,8 +29,8 @@ the last stop. A place is a station's number or a point to about a metre and a h
 It does not say names (the engine knows what a station is called and what is at a point), the sender's settings, or a description. The numbers are packed one after the other without gaps
 and written in letters and digits, so that a message app takes all of it for the link and nothing in it is ever escaped.
 
-A trip is shared from its first stop to its last, not from where the sender stands. Only where there is no such stop does the link say the point itself: on foot all the way, and where a
-place one goes by is on the walk to the first stop or is that stop (likewise at the end). A walk is shared at the time one sets out.
+A trip is shared from its first stop to its last, not from where the sender stands. Where a place one goes by is on the walk to the first stop, or is that stop, the trip begins at that
+place (likewise at the end). Only of a trip on foot all the way does the link say the sender's point. It is shared at the time one sets out.
 
 The minute of departure starts over after four years: the one nearest to now is meant.
 
