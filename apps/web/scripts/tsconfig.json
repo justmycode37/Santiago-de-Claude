@@ -1,9 +1,9 @@
 {
-  // The build scripts. Node runs them as they are (node apps/web/scripts/build.mts), so only erasable syntax here too.
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023"],
     "module": "nodenext",
+    "resolveJsonModule": true,
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -12,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": [".", "../src/types/data.d.ts", "../src/types/station-model.d.ts"]
+  "include": ["*.mts"]
 }
