@@ -23,14 +23,20 @@ internal const val PATHS_NOT_READY = 1010
 internal const val NO_PATHS = 1014
 
 /** gRPC status code. A refused request (e.g. no route) does not mean the engine is down. */
-class KanteException(
+class KanteException
+internal constructor(
     val code: Int,
     message: String,
     cause: Throwable? = null,
     streaming: Boolean = false,
+    internal val closedReason: LocalEngine.ClosedReason = LocalEngine.ClosedReason.None,
 ) : IOException(message, cause) {
     // If the engine runs out of stream slots, polling Vehicles is still available.
     val refused: Boolean = code == 3 || code == 5 || code == 9 || code == 11 || (streaming && code == 8)
+
+    /** What the engine in the app needs is still on its way: worth asking again soon. */
+    internal val notReady: Boolean
+        get() = code == NOT_READY || code == PATHS_NOT_READY
 
     internal companion object {
         fun from(e: IOException): KanteException =

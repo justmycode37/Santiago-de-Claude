@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -1362,6 +1363,92 @@ internal fun ModelList(model: Planner, modifier: Modifier = Modifier) {
                             trailingIcon = Icons.Rounded.DepartureBoard,
                             trailingDescription = stationDeparturesActionLabel(departuresLabel, stop.name),
                             onTrailingClick = { model.show(stop) },
+                            showTopDivider = index > 0,
+                        )
+                    }
+                }
+        }
+    }
+}
+
+/**
+ * Searchable offline list of stations in 3D, leading straight to the chosen station on the tilted map (with a trailing
+ * shortcut to open the separate 3D walk viewer). Matches iOS `StationsScreen.swift`.
+ */
+@Composable
+internal fun Stations3dSheet(model: Planner, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
+    val anchor = remember { model.center }
+    var query by rememberSaveable { mutableStateOf("") }
+    val stations by
+        produceState<List<Pair<String, Place>>?>(null, appContext) {
+            value =
+                withContext(Dispatchers.Default) {
+                    val catalog = StationCatalog.index(appContext)
+                    catalog.byUic.entries
+                        .filter { it.value in catalog.keys }
+                        .mapNotNull { (uic, key) ->
+                            lookupStop(appContext, uic)?.let { key to it }
+                        }
+                        .distinctBy { it.first }
+                }
+        }
+    val filtered =
+        remember(stations, query, anchor) {
+            val all = stations ?: return@remember null
+            val term = folded(query)
+            all.asSequence()
+                .filter { (key, stop) -> term.isEmpty() || folded(stop.name + " " + key).contains(term) }
+                .map { (key, stop) -> Triple(key, stop, metres(stop.pos, anchor).roundToInt()) }
+                // (the shortest name first: with "Zurich" that is Zürich HB, not the suburb that is nearest)
+                .sortedWith(
+                    compareBy(
+                        { term.isNotEmpty() && !folded(it.second.name).startsWith(term) },
+                        { if (term.isEmpty()) 0 else it.second.name.length },
+                        { it.third },
+                    ),
+                )
+                .toList()
+        }
+    val items = filtered.orEmpty()
+    val stationKeys = remember(items) { stableStationModelKeys(items.map { it.first to it.second }) }
+    val phase = modelListUiPhase(filtered, query)
+    // (another search begins at the top: the list would stay with the row that was there)
+    val listState = rememberSaveable(query, saver = LazyListState.Saver) { LazyListState() }
+    val open3dTpl = tr("Open 3D view: {1}")
+
+    Column(modifier) {
+        PlacesSheetHeader(title = tr("Stations in 3D"), onClose = { model.back() })
+        PlacesFilterField(
+            value = query,
+            onValueChange = { query = it.take(150) },
+            label = null,
+            placeholder = tr("Search for a station"),
+        )
+        when (phase) {
+            ModelListUiPhase.LOADING -> Pending("Finding stops…")
+            ModelListUiPhase.EMPTY_SEARCH -> Notice("No station of that name", "Clear") { query = "" }
+            ModelListUiPhase.EMPTY_CATALOG -> Notice("No stops found")
+            ModelListUiPhase.LIST ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    itemsIndexed(
+                        items = items,
+                        key = { index, _ -> stationKeys[index] },
+                        contentType = { _, _ -> "station-3d-map" },
+                    ) { index, (id, stop, distanceM) ->
+                        FlatStationRow(
+                            title = stop.name,
+                            subtitle = distanceLabel(distanceM),
+                            icon = Icons.Rounded.Apartment,
+                            onClick = { model.showStationOnMap(stop.pos) },
+                            trailingIcon = Icons.Rounded.ViewInAr,
+                            trailingDescription = open3dTpl.replace("{1}", stop.name),
+                            onTrailingClick = { model.push(Panel.Station(id)) },
                             showTopDivider = index > 0,
                         )
                     }

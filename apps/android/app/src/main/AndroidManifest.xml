@@ -74,6 +74,10 @@
         </activity>
 
         <service android:name=".tracking.FollowService" android:foregroundServiceType="location" android:exported="false" />
+        <service
+            android:name=".DepartureRefreshJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
         <receiver android:name=".JourneyAlarm" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

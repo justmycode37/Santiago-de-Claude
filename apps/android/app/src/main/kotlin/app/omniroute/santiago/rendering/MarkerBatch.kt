@@ -314,7 +314,7 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
     }
 
     /** A straight band on the map, [widthPx] logical pixels wide at the map's middle, its long sides smoothed. */
-    fun band(x0: Double, y0: Double, x1: Double, y1: Double, widthPx: Double, color: Int) {
+    fun band(x0: Double, y0: Double, x1: Double, y1: Double, widthPx: Double, color: Int, z: Double = 0.0) {
         val dx = x1 - x0
         val dy = y1 - y0
         val length = hypot(dx, dy)
@@ -326,23 +326,23 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
         val mx = (x0 + x1) * 0.5
         val my = (y0 + y1) * 0.5
         // Project centre and four corners once (5 projections instead of 12).
-        camera.project(mx, my, 0.0)
+        camera.project(mx, my, z)
         val mcx = camera.cx
         val mcy = camera.cy
         val mcw = camera.cw
-        camera.project(x0 + nx, y0 + ny, 0.0)
+        camera.project(x0 + nx, y0 + ny, z)
         val ax = camera.cx
         val ay = camera.cy
         val aw = camera.cw
-        camera.project(x1 + nx, y1 + ny, 0.0)
+        camera.project(x1 + nx, y1 + ny, z)
         val bx = camera.cx
         val by = camera.cy
         val bw = camera.cw
-        camera.project(x1 - nx, y1 - ny, 0.0)
+        camera.project(x1 - nx, y1 - ny, z)
         val cx = camera.cx
         val cy = camera.cy
         val cw = camera.cw
-        camera.project(x0 - nx, y0 - ny, 0.0)
+        camera.project(x0 - nx, y0 - ny, z)
         val dxp = camera.cx
         val dyp = camera.cy
         val dwp = camera.cw
@@ -370,7 +370,15 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
      * north-west light the vehicles have always worn and darker towards the ground. Only the faces towards the eye are
      * drawn, so a see-through body shows no inside. False when a corner lies behind the eye: nothing was drawn.
      */
-    fun prism(points: FloatArray, offset: Int, n: Int, height: Double, argb: Int, alpha: Float): Boolean {
+    fun prism(
+        points: FloatArray,
+        offset: Int,
+        n: Int,
+        height: Double,
+        argb: Int,
+        alpha: Float,
+        baseZ: Double = 0.0,
+    ): Boolean {
         if (n < 3 || n > MAX_POINTS) return false
         var area = 0.0
         var mx = 0.0
@@ -382,14 +390,14 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
             area += x * points[offset + 2 * k + 1] - points[offset + 2 * k] * y
             mx += x
             my += y
-            if (!camera.project(x, y, 0.0)) return false
+            if (!camera.project(x, y, baseZ)) return false
             val bOff = 3 * i
             bottom[bOff] = camera.cx
             bottom[bOff + 1] = camera.cy
             bottom[bOff + 2] = camera.cw
             botNdcX[i] = camera.cx / camera.cw
             botNdcY[i] = camera.cy / camera.cw
-            if (!camera.project(x, y, height)) return false
+            if (!camera.project(x, y, baseZ + height)) return false
             top[bOff] = camera.cx
             top[bOff + 1] = camera.cy
             top[bOff + 2] = camera.cw
@@ -438,7 +446,7 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
             batch.vertex(top[bk], top[bk + 1], top[bk + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
             batch.vertex(top[bi], top[bi + 1], top[bi + 2], 1f, 0f, high, 0, side, 0f, 0f, 0f)
         }
-        camera.project(mx, my, height)
+        camera.project(mx, my, baseZ + height)
         val ccx = camera.cx
         val ccy = camera.cy
         val ccw = camera.cw
@@ -520,8 +528,8 @@ internal class MarkerPen(val camera: MarkerCamera, val batch: MarkerBatch) {
      * A circle facing the screen, [radius] logical pixels at the map's middle and smaller further away as MapLibre's
      * circles are, with a [stroke] wide ring outside it. Alphas are in the colours.
      */
-    fun circle(x: Double, y: Double, radius: Double, stroke: Double, fill: Int, line: Int) {
-        if (!camera.project(x, y, 0.0)) return
+    fun circle(x: Double, y: Double, radius: Double, stroke: Double, fill: Int, line: Int, z: Double = 0.0) {
+        if (!camera.project(x, y, z)) return
         val cx = camera.cx
         val cy = camera.cy
         val cw = camera.cw

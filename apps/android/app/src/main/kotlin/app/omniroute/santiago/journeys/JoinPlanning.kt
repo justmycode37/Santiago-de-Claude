@@ -1,10 +1,15 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.NOT_READY
+import app.omniroute.santiago.kante.PATHS_NOT_READY
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
+import app.omniroute.santiago.kante.askWithin
+import app.omniroute.santiago.kante.parseBuffer
 import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.tracking.LiveTrip
@@ -12,6 +17,7 @@ import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
+import com.google.protobuf.Parser
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.*
@@ -39,26 +45,43 @@ internal class JoinPlanner(
 ) {
     private val gate = Semaphore(6)
     private val failed = AtomicInteger()
+    /** What is still on its way: the timetable before the footpaths. 0: nothing. */
+    private val notReady = AtomicInteger()
 
-    private suspend fun request(method: String, question: MessageLite): ByteArray? = gate.withPermit {
-        if (failed.get() >= 6) return@withPermit null
-        val answer = withTimeoutOrNull(8_000) { ask(method, question.toByteArray(), true) }
-        when (answer) {
-            is LocalEngine.Answer.Done,
-            is LocalEngine.Answer.Refused -> failed.set(0)
-            else -> failed.incrementAndGet()
+    private suspend fun <T : MessageLite> request(method: String, question: MessageLite, parser: Parser<T>): T? =
+        gate.withPermit {
+            if (failed.get() >= 6) return@withPermit null
+            val answer = askWithin(9_000) { ask(method, question.toByteArray(), true) }
+            when (answer) {
+                is LocalEngine.Answer.Done,
+                is LocalEngine.Answer.Refused -> failed.set(0)
+                LocalEngine.Answer.Later -> {
+                    notReady.set(NOT_READY)
+                    failed.incrementAndGet()
+                }
+                LocalEngine.Answer.PathsLater -> {
+                    notReady.compareAndSet(0, PATHS_NOT_READY)
+                    failed.incrementAndGet()
+                }
+                else -> failed.incrementAndGet()
+            }
+            if (answer !is LocalEngine.Answer.Done) return@withPermit null
+            answer.use { done ->
+                if (method == "CachedRefresh" && !done.isLive) return@withPermit null
+                parser.parseBuffer(done.buffer)
+            }
         }
-        (answer as? LocalEngine.Answer.Done)?.takeIf { method != "CachedRefresh" || it.isLive }?.data
-    }
 
-    private suspend fun plan(query: PlanRequest): PlanResponse? =
-        request("CachedPlan", query)?.let { PlanResponse.parseFrom(it) }
+    private fun notThere(): IOException =
+        notReady.get().let { if (it == 0) IOException("No cached plan") else KanteException(it, "Still loading.") }
+
+    private suspend fun plan(query: PlanRequest): PlanResponse? = request("CachedPlan", query, PlanResponse.parser())
 
     private suspend fun trip(ride: RideLeg): Trip? {
         val query = TripRequest.newBuilder().setId(ride.tripId).setDate(ride.serviceDate).build()
-        return request("GetTrip", query)
-            ?.let { Trip.parseFrom(it) }
-            ?.takeIf { it.tripId == ride.tripId && it.serviceDate == ride.serviceDate }
+        return request("GetTrip", query, Trip.parser())?.takeIf {
+            it.tripId == ride.tripId && it.serviceDate == ride.serviceDate
+        }
     }
 
     private suspend fun wayTo(query: PlanRequest, call: StopCall, target: JSONObject): Journey? {
@@ -72,7 +95,7 @@ internal class JoinPlanner(
                     .setOptions(query.options)
                     .setTime(call.dep)
                     .build()
-            return request("CachedWalk", q)?.let { Walk.parseFrom(it) }
+            return request("CachedWalk", q, Walk.parser())
         }
         if (target.getBoolean("walk")) {
             val path = walk(query.from)
@@ -174,7 +197,7 @@ internal class JoinPlanner(
                 val batch = batches.getJSONArray(i)
                 val ways = batch.indices().map { found[batch.getInt(it)] }
                 val q = RefreshRequest.newBuilder().addAllJourneys(ways.map { it.journey.asHeld(emptyMap()) }).build()
-                val answer = request("CachedRefresh", q)?.let { RefreshResponse.parseFrom(it) }?.takeIf { it.realtime }
+                val answer = request("CachedRefresh", q, RefreshResponse.parser())?.takeIf { it.realtime }
                 val trips =
                     answer?.tripsList.orEmpty().associate {
                         tripKey(it.tripId, it.serviceDate) to LiveTrip(it, EngineClock.nowMs())
@@ -247,11 +270,13 @@ internal class JoinPlanner(
             val solo = async { plan(query) }
             val together = refresh(ways(friend, query), options)
             val alone = solo.await()
-            if (together.isEmpty() && alone == null) throw IOException("No cached plan")
+            if (together.isEmpty() && alone == null) {
+                throw notThere()
+            }
             val rows = rank(together, alone?.journeysList.orEmpty().map { JoinOption(it, checked = it.hasSaid()) })
             if (rows.isNotEmpty()) return@withContext rows
             val fromNow = choosing(query.toBuilder().clearTime().setArriveBy(false).build(), lessOutside)
-            val later = plan(fromNow) ?: throw IOException("No cached plan")
+            val later = plan(fromNow) ?: throw notThere()
             (later.journeysList + listOfNotNull(later.walkOnly.takeIf { later.hasWalkOnly() }))
                 .map { JoinOption(it, checked = it.hasSaid()) }
                 .filter { it.runs }

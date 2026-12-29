@@ -26,6 +26,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
 import kante.v1.Coord
@@ -241,6 +242,15 @@ internal class MapMarkers(
             if (field === value) return
             field = value
             vehicleDirty = true
+            if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
+        }
+
+    var levelFilter: ActiveLevelFilter? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            vehicleDirty = true
+            replay?.forget()
             if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
         }
 
@@ -1538,6 +1548,7 @@ internal class MapMarkers(
                     nightMap = frame.theme == BaseMap.NIGHT,
                     edgeMarginM = edgeMarginM(zoom, pxPerMetre),
                     openBounds = openBounds,
+                    levelFilter = levelFilter,
                 )
             // A full atlas is emptied (and grows while it may) and the same instant laid out once more. Should
             // even that not hold what is on screen, the sprites without a place wait rather than churn it.

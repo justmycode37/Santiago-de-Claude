@@ -2299,6 +2299,47 @@ internal fun MapTopicsPopover(
                     },
                 )
 
+                val openStations3d = {
+                    onClose()
+                    model.push(Panel.Stations3d)
+                }
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (aimedKey == "stations-3d-list") palette.rowBg else Color.Transparent)
+                            .clickable(role = Role.Button, onClick = openStations3d)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TopicIconTile(palette.navy) {
+                        Icon(
+                            painter = painterResource(R.drawable.chrome_topic_stations3d),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = Color.White,
+                        )
+                    }
+                    Text(
+                        text = tr("Stations in 3D"),
+                        color = palette.barText,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = palette.barSecondary,
+                    )
+                }
+
                 // Individual community overlay layers when master overlays switch is enabled
                 // (apps/web/src/app/overlays.ts:97)
                 for (group in communityGroups) {
