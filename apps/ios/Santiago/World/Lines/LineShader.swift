@@ -47,6 +47,7 @@ enum LineShader {
     static let source = """
     struct Corner { packed_float3 at; float along, before, deep; uint look; };
     struct Look { float4 colour; float width, dash, period, round, passed, soft, pale, isEdge; float4 paper, ends; };
+    static_assert(sizeof(Look) == \(MemoryLayout<LineLook>.stride) && sizeof(Corner) == \(MemoryLayout<Corner>.stride), "as in Swift");
     struct Out {
         float4 at [[position]];
         float across [[center_no_perspective]];
