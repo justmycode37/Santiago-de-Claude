@@ -1,260 +1,248 @@
 package app.omniroute.santiago.ui
 
-import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.omniroute.santiago.DeferredEmojiCompat
-import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.i18n.TranslateRules
-import app.omniroute.santiago.i18n.TranslationSnapshot
-import app.omniroute.santiago.i18n.isRtlLanguage
-import app.omniroute.santiago.ui.glass.GlassHost
+import app.omniroute.santiago.api.LineStyle
+import app.omniroute.santiago.api.PlatformLabel
+import app.omniroute.santiago.api.SwissFormat
+import app.omniroute.santiago.data.ThemePreference
 
-val Tang = Color(0xFFFF7241)
-val Sun = Color(0xFFFFD34B)
-val Navy = Color(0xFF344D77)
-val Rose = Color(0xFFC55A82)
+object SantiagoColors {
+    val SwissRed = Color(0xFFD61F26)
+    val SwissRedDark = Color(0xFFFF6B6B)
+    val LiveGreen = Color(0xFF1B8A5A)
+    val LiveGreenDark = Color(0xFF4CD996)
+    val DelayAmber = Color(0xFFC25E00)
+    val DelayAmberDark = Color(0xFFFFB259)
+    val CancelledRed = Color(0xFFB3261E)
+    val CancelledRedDark = Color(0xFFF2B8B5)
+    val WalkBlue = Color(0xFF3E6B94)
+}
 
-private val Light =
+private val LightColors =
     lightColorScheme(
-        primary = Navy,
+        primary = SantiagoColors.SwissRed,
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFE1EBFD),
-        onPrimaryContainer = Color(0xFF1C345B),
-        secondary = Color(0xFF455E84),
-        secondaryContainer = Color(0xFFECEEF1),
-        onSecondaryContainer = Color(0xFF1C345B),
-        tertiary = Color(0xFFA64826),
-        error = Color(0xFFA8456B),
-        background = Color(0xFFF2F2F7),
-        onBackground = Color(0xFF1C1C1E),
-        surface = Color.White,
-        onSurface = Color(0xFF1C1C1E),
-        surfaceVariant = Color(0xFFF2F2F7),
-        surfaceContainer = Color(0xFFF2F2F7),
-        surfaceContainerLow = Color(0xFFFCFCFC),
-        surfaceContainerLowest = Color.White,
-        surfaceContainerHigh = Color(0xFFECEEF1),
-        surfaceContainerHighest = Color(0xFFDFE2E7),
-        onSurfaceVariant = Color(0xFF6C6C70),
-        outline = Color(0xFF8B919C),
-        outlineVariant = Color(0xFFE3E5E9),
+        primaryContainer = Color(0xFFFFDAD6),
+        onPrimaryContainer = Color(0xFF410002),
+        secondary = Color(0xFF3B536E),
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFD7E3F3),
+        onSecondaryContainer = Color(0xFF102033),
+        tertiary = SantiagoColors.LiveGreen,
+        onTertiary = Color.White,
+        background = Color(0xFFF7F8FA),
+        onBackground = Color(0xFF15181E),
+        surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF15181E),
+        surfaceVariant = Color(0xFFEBEEF2),
+        onSurfaceVariant = Color(0xFF4A5260),
+        outline = Color(0xFFCFD6DF),
+        outlineVariant = Color(0xFFE2E6EC),
+        error = SantiagoColors.CancelledRed,
+        onError = Color.White,
     )
 
-private val Dark =
+private val DarkColors =
     darkColorScheme(
-        primary = Color(0xFF9DB4DD),
-        onPrimary = Color(0xFF102447),
-        primaryContainer = Color(0xFF4A6AA3),
-        onPrimaryContainer = Color.White,
-        secondary = Color(0xFF9DB4DD),
-        secondaryContainer = Color(0xFF2C3B55),
-        onSecondaryContainer = Color(0xFFE3ECFD),
-        tertiary = Color(0xFFFF7241),
-        error = Color(0xFFE28CAD),
-        background = Color(0xFF1C1F24),
-        onBackground = Color.White,
-        surface = Color(0xFF1C1C1E),
-        onSurface = Color.White,
-        surfaceVariant = Color(0xFF3A3A3C),
-        surfaceContainer = Color(0xFF2C2C2E),
-        surfaceContainerLow = Color(0xFF1F2329),
-        surfaceContainerLowest = Color(0xFF16191E),
-        surfaceContainerHigh = Color(0xFF262A31),
-        surfaceContainerHighest = Color(0xFF333842),
-        onSurfaceVariant = Color(0xFFAEAEB2),
-        outline = Color(0xFF666D78),
-        outlineVariant = Color(0xFF2C3139),
+        primary = SantiagoColors.SwissRedDark,
+        onPrimary = Color(0xFF5C0A0C),
+        primaryContainer = Color(0xFF8C141A),
+        onPrimaryContainer = Color(0xFFFFDAD6),
+        secondary = Color(0xFFAEC7E6),
+        onSecondary = Color(0xFF162B42),
+        secondaryContainer = Color(0xFF283E57),
+        onSecondaryContainer = Color(0xFFD7E3F3),
+        tertiary = SantiagoColors.LiveGreenDark,
+        onTertiary = Color(0xFF003822),
+        background = Color(0xFF13161B),
+        onBackground = Color(0xFFECEFF4),
+        surface = Color(0xFF1B1F26),
+        onSurface = Color(0xFFECEFF4),
+        surfaceVariant = Color(0xFF272C35),
+        onSurfaceVariant = Color(0xFFB5BDC9),
+        outline = Color(0xFF3D4452),
+        outlineVariant = Color(0xFF2E3440),
+        error = SantiagoColors.CancelledRedDark,
+        onError = Color(0xFF601410),
     )
 
 private val SantiagoTypography =
     Typography(
-        headlineLarge =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Bold,
-                fontSize = 32.sp,
-                lineHeight = 36.sp,
-                letterSpacing = (-0.2).sp,
-            ),
-        headlineMedium =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                lineHeight = 31.sp,
-            ),
-        headlineSmall =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-            ),
-        titleLarge =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                lineHeight = 26.sp,
-            ),
-        titleMedium =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                lineHeight = 24.sp,
-            ),
-        titleSmall =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-            ),
-        bodyLarge =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Normal,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-            ),
-        bodyMedium =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Normal,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-            ),
-        bodySmall =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Normal,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-            ),
-        labelLarge =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-            ),
-        labelMedium =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-            ),
-        labelSmall =
-            TextStyle(
-                fontFamily = FontFamily.Default,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-            ),
+        titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 26.sp),
+        titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp),
+        titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp),
+        bodyLarge = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 21.sp),
+        bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, lineHeight = 19.sp),
+        bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, lineHeight = 16.sp),
+        labelLarge = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp),
+        labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
+        labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp),
     )
-
-/**
- * [SantiagoTypography] under another name: text already on the screen is laid out again, and finds EmojiCompat, only
- * when its style differs. Simple is what an unspecified line break means anyway, so nothing else changes.
- */
-private val SantiagoTypographyWithEmoji =
-    with(SantiagoTypography) {
-        fun TextStyle.again() = copy(lineBreak = LineBreak.Simple)
-        Typography(
-            headlineLarge = headlineLarge.again(),
-            headlineMedium = headlineMedium.again(),
-            headlineSmall = headlineSmall.again(),
-            titleLarge = titleLarge.again(),
-            titleMedium = titleMedium.again(),
-            titleSmall = titleSmall.again(),
-            bodyLarge = bodyLarge.again(),
-            bodyMedium = bodyMedium.again(),
-            bodySmall = bodySmall.again(),
-            labelLarge = labelLarge.again(),
-            labelMedium = labelMedium.again(),
-            labelSmall = labelSmall.again(),
-        )
-    }
-
-private class ComposeTranslationSession(
-    val snapshot: TranslationSnapshot,
-    val fallbackLookup: (String) -> String,
-) : (String) -> String {
-    override fun invoke(english: String): String {
-        if (english.isEmpty() || snapshot.language == "en") return english
-        return TranslateRules.resolveTranslation(english, snapshot.words) ?: fallbackLookup(english)
-    }
-}
-
-private val DefaultTranslationSession =
-    ComposeTranslationSession(
-        snapshot = TranslationSnapshot(),
-        fallbackLookup = { it },
-    )
-
-private val LocalTranslationSession = compositionLocalOf { DefaultTranslationSession }
-
-@Composable internal fun currentTranslationSnapshot(): TranslationSnapshot = LocalTranslationSession.current.snapshot
-
-@Composable internal fun currentTranslator(): (String) -> String = LocalTranslationSession.current
-
-@Composable fun tr(english: String): String = LocalTranslationSession.current(english)
 
 @Composable
 fun SantiagoTheme(
-    language: String = "en",
-    dark: Boolean = isSystemInDarkTheme(),
+    preference: ThemePreference = ThemePreference.SYSTEM,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
-    val engine = remember(context) { AppLocalization.initialize(context, language) }
-    LaunchedEffect(engine, language) {
-        AppLocalization.setLanguage(context, language)
-    }
-    val snapshot by engine.state.collectAsState()
-    // Another typography lays every text out again. Only Android 12 and older lack so many emoji that this is worth it
-    // for the text already on the screen; what appears later finds EmojiCompat ready in any case.
-    val emojiReady = if (Build.VERSION.SDK_INT >= 33) false else DeferredEmojiCompat.ready.collectAsState().value
-    val session =
-        remember(snapshot, engine) {
-            ComposeTranslationSession(snapshot = snapshot, fallbackLookup = engine::translate)
+    val dark =
+        when (preference) {
+            ThemePreference.SYSTEM -> isSystemInDarkTheme()
+            ThemePreference.LIGHT -> false
+            ThemePreference.DARK -> true
         }
-    val direction = if (isRtlLanguage(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val colors = if (dark) DarkSantiagoColors else LightSantiagoColors
-    val reducedMotion = rememberSystemReducedMotion()
-    CompositionLocalProvider(
-        LocalTranslationSession provides session,
-        LocalLayoutDirection provides direction,
-        LocalSantiagoColors provides colors,
-        LocalReducedMotion provides reducedMotion,
+    MaterialTheme(
+        colorScheme = if (dark) DarkColors else LightColors,
+        typography = SantiagoTypography,
+        content = content,
+    )
+}
+
+@Composable
+fun LineBadge(
+    label: String,
+    style: LineStyle,
+    modifier: Modifier = Modifier,
+    cancelled: Boolean = false,
+) {
+    val bg = if (cancelled) MaterialTheme.colorScheme.errorContainer else Color(style.backgroundArgb)
+    val fg = if (cancelled) MaterialTheme.colorScheme.onErrorContainer else Color(style.foregroundArgb)
+    val needsBorder = !cancelled && (style.backgroundRgb and 0xFFFFFF) == 0xFFFFFF
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        border = if (needsBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
     ) {
-        MaterialTheme(
-            colorScheme = if (dark) Dark else Light,
-            typography = if (emojiReady) SantiagoTypographyWithEmoji else SantiagoTypography,
-            // One glass registry for the window: the map and its chrome meet in it.
-            content = { GlassHost(content) },
+        Text(
+            text = label.ifBlank { "•" },
+            color = fg,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
         )
+    }
+}
+
+@Composable
+fun PlatformBadge(
+    platform: PlatformLabel,
+    modifier: Modifier = Modifier,
+) {
+    val bg =
+        if (platform.changed) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        }
+    val fg =
+        if (platform.changed) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+    ) {
+        Text(
+            text = platform.text,
+            color = fg,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+fun DelayBadge(
+    delayMinutes: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (delayMinutes == 0) return
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val tint =
+        when {
+            delayMinutes >= 5 -> MaterialTheme.colorScheme.error
+            delayMinutes > 0 -> if (isDark) SantiagoColors.DelayAmberDark else SantiagoColors.DelayAmber
+            else -> if (isDark) SantiagoColors.LiveGreenDark else SantiagoColors.LiveGreen
+        }
+    Text(
+        text = SwissFormat.formatDelay(delayMinutes),
+        color = tint,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier.background(containerColor, RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = contentColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        trailing?.invoke()
     }
 }

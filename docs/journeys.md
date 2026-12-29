@@ -667,7 +667,7 @@ journey is visible. It does not schedule alarms or post trip notifications.
   While following a trip, `FollowService` can show progress and alert you to changes. With get-off alerts
   enabled, `FollowAlarm` books an alarm for each eligible exit, normally two minutes before the last known
   arrival and never before boarding. The live alert and the alarm share a record so you are alerted only once.
-  See [Android tracking](../apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/TRACKING.md#get-off-alerts)
+  See [the Android README](../apps/android/README.md)
   and the [background policy](android-parity.md#background-policy).
 - **iPhone.** `TripReminders` decides which alerts are due and `ReminderCenter` books them with iOS.
   `TripNowMaker.swift` prepares the current step for the Live Activity. See [iPhone reminders](../apps/ios/docs/live.md#reminders-what-is-promised)

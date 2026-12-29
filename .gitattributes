@@ -19,6 +19,5 @@ apps/ios/Santiago/Kante/Generated/** linguist-generated=true
 apps/web/src/line-color-data.ts linguist-generated=true
 **/vendor/** linguist-generated=true
 # Written by programs: not formatted either (tools/format.mts)
-apps/android/app/src/main/kotlin/app/omniroute/santiago/community/PlaceCatalog.kt linguist-generated=true
 apps/ios/SantiagoTests/Station3DFixture.swift linguist-generated=true
 apps/ios/SantiagoTests/Station3DParityData.swift linguist-generated=true

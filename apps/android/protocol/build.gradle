@@ -1,8 +1,6 @@
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-// Reuse Kante's contract. Java options, and what only this app notes down on a journey, are applied to a
-// build copy so the server, web client and existing generated sources need no changes.
 plugins {
     id 'java-library'
 }
@@ -22,20 +20,14 @@ java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
 }
-// Never sent by the engine, nor to it: far above its own numbers.
-def noted = [
-    // What the journey was asked to go through, and what the engine is asked with while it is open: as it came, before any walk was measured here.
-    'message Journey {': 'repeated Via via = 1001; HeldJourney held = 1002;',
-]
+
 def source = rootProject.file('../../engine/proto/kante/v1/engine.proto')
-def session = file('src/main/proto/session.proto')
 def generatedDir = layout.buildDirectory.dir('generated/kante')
 def protoc = configurations.compilerBinary
+
 def generate = tasks.register('generateEngine', Exec) {
     inputs.file source
-    inputs.file session
     inputs.files protoc
-    inputs.property 'noted', noted
     outputs.dir generatedDir
     doFirst {
         def dir = temporaryDir
@@ -44,17 +36,18 @@ def generate = tasks.register('generateEngine', Exec) {
         target.mkdirs()
         def schema = new File(dir, 'engine.proto')
         def text = source.getText('UTF-8')
-        noted.each { message, field ->
-            if (!text.contains(message)) throw new GradleException("engine.proto has no '${message}'")
-            text = text.replace(message, "${message}\n  ${field}")
-        }
-        schema.setText(text.replace('package kante.v1;',
-            'package kante.v1;\noption java_multiple_files = true;\noption java_outer_classname = "EngineProto";'), 'UTF-8')
+        schema.setText(
+            text.replace(
+                'package kante.v1;',
+                'package kante.v1;\noption java_multiple_files = true;\noption java_outer_classname = "EngineProto";',
+            ),
+            'UTF-8',
+        )
         def binary = new File(dir, platform == 'windows' ? 'protoc.exe' : 'protoc')
         Files.copy(protoc.singleFile.toPath(), binary.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        Files.copy(session.toPath(), new File(dir, 'session.proto').toPath(), StandardCopyOption.REPLACE_EXISTING)
         binary.setExecutable(true)
-        commandLine binary, "--proto_path=${dir}", "--java_out=lite:${target}", 'engine.proto', 'session.proto'
+        commandLine binary, "--proto_path=${dir}", "--java_out=lite:${target}", 'engine.proto'
     }
 }
+
 sourceSets.main.java.srcDir(generate)
