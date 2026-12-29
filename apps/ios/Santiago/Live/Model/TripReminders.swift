@@ -408,7 +408,11 @@ nonisolated struct TripReminders: Sendable, Equatable {
             let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
             // (late without a word of it, the vehicle has yet to leave the stop before at that time, or is a long way off still: it is put off for as long as the fixes say so.
             // It is booked for when it can be there by the last of them: that is right also where no other one follows, or iOS ends the app)
-            let waiting = on.map { f.isFar($0, now: now) } == true, byFix = f.comesAt(i), comes = max(t1, byFix ?? t1)
+            let waiting = on.map { f.isFar($0, now: now) } == true || f.isBehind(i, now: now), byFix = f.comesAt(i),
+                comes = max(
+                    t1,
+                    byFix ?? t1
+                )
             // (it came in a tunnel, say, and out of it the stop is far off still: that was too early)
             let cameEarly = waiting && had.map { !$0.isOff && $0.fire <= now && $0.isRight != true } == true
             if let had, had.fire <= now, now - had.fire < Self.againS, let on,

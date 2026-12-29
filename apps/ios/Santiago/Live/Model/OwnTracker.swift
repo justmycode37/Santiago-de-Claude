@@ -239,7 +239,7 @@ nonisolated struct OwnTracker: Sendable {
                 .long : Self
                 .staysS.other
             let isOver = r.isOver(t, by: stays, isExit: isExit) || isExit && r.isAt.map {
-                r.isHeld(t) ? t - $0.since > Self.getsOffS.held :
+                r.isHeld(t) || r.isGuess ? t - $0.since > Self.getsOffS.held :
                     t - max($0.since, r.isUnsure ? r.expected ?? 0 : 0) > Self.getsOffS.there
             } == true
             ride = r
@@ -247,7 +247,7 @@ nonisolated struct OwnTracker: Sendable {
             // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
             if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(
                 since: w.since,
-                for: ride.isHeld(t) ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
+                for: ride.isHeld(t) || ride.isGuess ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
             ) { leave(t, .onFoot) }
             // (at a stop before that too, where they go away from its way: they have got off early)
             if let ride, trial == nil, let w = ride.waits, w.seq != exit || ride.isAt == nil,
@@ -293,7 +293,9 @@ nonisolated struct OwnTracker: Sendable {
         if let g = gotOut, found?.id == g.id, ride == nil, t - g.t < Self.staysOutS,
            let here = detect.fixes.last?.coordinate,
            LiveGeo.distM(here, g.at) < (g.isExit ? Self.staysOutM.exit : Self.staysOutM.other) ||
-           found!.late - g.late > Self.goneS { return }
+           found!.late - g.late > Self.goneS &&
+           // (let go in a jam, wrongly, they ride on in it: late as well)
+           (g.isExit || ways[g.id].map { detect.isRiding(along: $0.way, run: found!.run) } != true) { return }
         guard let found, found.id != ride?.id,
               let c = all.first(where: { $0.id == found.id }) else { rival = nil; return }
         if ride != nil {
@@ -410,7 +412,11 @@ nonisolated struct OwnTracker: Sendable {
     private func hasWalkedOff(_ t: Double) -> Bool {
         guard let ride, let exit else { return false }
         if let w = ride.isAt, w.seq == exit {
-            return hasGone(since: w.since, to: t, ride.isHeld(t) ? Self.walksOff.unsure : Self.walksOff.seen)
+            return hasGone(
+                since: w.since,
+                to: t,
+                ride.isHeld(t) || ride.isGuess ? Self.walksOff.unsure : Self.walksOff.seen
+            )
         }
         guard !ride.isSeen(t), let since = ride.coastedTo, since.seq == exit else { return false }
         return hasGone(since: since.t, to: t, Self.walksOff.blind)
