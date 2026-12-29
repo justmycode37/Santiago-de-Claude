@@ -24,7 +24,7 @@ nonisolated extension TripFollower {
             if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(
                 line: line,
                 behind: layout.steps[i].walkedPoints,
-                pastLevels: walked[i]?.flatMap(\.levels) ?? [],
+                pastLevels: walked[i]?.flatMap(\.allLevels) ?? [],
                 walk: mapWalk(i, part)
             ) }
         }

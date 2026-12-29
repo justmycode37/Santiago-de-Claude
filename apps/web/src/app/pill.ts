@@ -1261,7 +1261,14 @@ export async function startJourney(
   } catch (e) {
     if (stale()) return;
     if (KANTE?.failure(e) === 'private') {
-      const msg = 'This trip needs data that is not available on this device. Try choosing two stops in search.';
+      const isSoon = KANTE?.isSoon(e);
+      const msg = KANTE?.noPaths(e)
+        ? isSoon
+          ? 'The paths with few or no stairs are still loading on this device. Try again in a moment.'
+          : 'The paths with few or no stairs could not be loaded on this device. Check the connection and free storage.'
+        : isSoon
+          ? 'The timetable is still loading on this device. Try again in a moment.'
+          : 'This trip needs data that is not available on this device. Try choosing two stops in search.';
       if (back) return (back(), void showToast(msg, 8000));
       return showPlanFail(msg, true, restore, true);
     }

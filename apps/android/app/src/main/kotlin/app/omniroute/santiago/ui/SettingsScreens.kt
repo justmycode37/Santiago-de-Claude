@@ -342,7 +342,7 @@ internal suspend fun jumpToSettingsSection(
     }
 }
 
-@Composable private fun SettingsRowDivider() = GroupDivider(startInset = 58.dp)
+@Composable internal fun SettingsRowDivider() = GroupDivider(startInset = 58.dp)
 
 @Composable
 internal fun SettingsScreen(

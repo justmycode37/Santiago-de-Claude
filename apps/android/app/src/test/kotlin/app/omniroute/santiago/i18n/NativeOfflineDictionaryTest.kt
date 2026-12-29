@@ -120,7 +120,11 @@ class NativeOfflineDictionaryTest {
                         "Cambio allo stesso binario",
                     ),
                 "Platform changed" to
-                    Triple("Abfahrtsort geändert", "Changement de voie ou de quai", "Binario o corsia cambiati"),
+                    Triple(
+                        "Abfahrtsort geändert",
+                        "Changement de voie, quai ou embarcadère",
+                        "Cambio di binario, corsia o imbarcadero",
+                    ),
                 "All floors" to Triple("Alle Ebenen", "Tous les étages", "Tutti i piani"),
                 "Straight on" to Triple("Geradeaus", "Tout droit", "Dritto"),
                 // Camera

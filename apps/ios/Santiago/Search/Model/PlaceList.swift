@@ -39,6 +39,8 @@ nonisolated struct PlaceList: Equatable, Sendable {
 
     /// The hours of some of them are known: "Open now" can pick.
     var knowsHours: Bool { found.contains { $0.openNow != nil } }
+    /// Nothing was found while the places were not all on this device: looked for again once they are.
+    var waitsForPlaces = false
     /// What stands in place of the rows when there are none.
     var emptyText: String {
         message ??

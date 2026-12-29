@@ -21,7 +21,7 @@ enum PrivacyNotice {
             gets: "iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy."
         ),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
-              gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
+              gets: "Hosts the app’s data. The places on the map are loaded all together, the same for everybody. Some requests tell where you look or travel: the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. Until all places are there, also those around a map that you have moved yourself while the app does not know where you are. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org", "thumb.wikimedia.org"],
               gets: "Holds the photos of places and stops, and part of those in Explore, which are loaded as they are shown. It gets which photos you load, and in Explore that tells what is suggested near you. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
@@ -50,7 +50,7 @@ enum PrivacyNotice {
         .init(
             name: "Photon (Komoot)",
             domains: ["photon.komoot.io"],
-            gets: "What you search and the middle of the map to about 100 m, or a point you tap to about 1 m."
+            gets: "What you search. Only if you have moved the map yourself and the app does not know where you are, also the middle of the map to about 100 m, or a point you tap to about 1 m."
         ),
         .init(name: "swisstopo", domains: ["api3.geo.admin.ch"], gets: "What you search."),
         .init(

@@ -9,6 +9,8 @@ actor LocalEngine {
         case done(Data, isLive: Bool), refused(Int, String)
         /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
         case none
+        /// The timetable, or the ways without stairs, are still on their way.
+        case notYet
         /// Only the server can answer this.
         case servers
     }
@@ -23,6 +25,9 @@ actor LocalEngine {
         var session: @Sendable (Data?, Int64) -> any EngineSession
         /// Asks the server, and tells when its answer begins to come.
         var get: @Sendable (URLRequest, @Sendable () -> Void) async throws -> (Data, HTTPURLResponse)
+        /// The same for the timetable, and tells how much of it is here (0 to 1), where that is known.
+        var getLarge: (@Sendable (URLRequest, @escaping @Sendable (Double) -> Void) async throws
+            -> (Data, HTTPURLResponse))?
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
         /// There is memory for it now.
         var hasRoom: @Sendable () -> Bool = { true }
@@ -46,6 +51,18 @@ actor LocalEngine {
     /// Tells what it is from now on.
     nonisolated let states: AsyncStream<State>
     private let tellState: AsyncStream<State>.Continuation
+    /// Whether it can answer, and why not.
+    private let watch = Mutex(EngineWatch())
+    nonisolated var stand: EngineStand { watch.withLock { $0.stand } }
+    /// Tells that from now on (the last of it: what was between nobody needs).
+    nonisolated let stands: AsyncStream<EngineStand>
+    private let tellStand: AsyncStream<EngineStand>.Continuation
+    /// Who waits until it is open, or cannot be.
+    private var patient: [UInt64: AsyncStream<Void>.Continuation] = [:]
+    /// When the server was asked last because somebody waits; in seconds.
+    private var triedAt = -Double.infinity
+    /// In Low Data Mode too the timetable is loaded: somebody said so.
+    private var mayLoad = false
 
     /// The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that.
     private var isSoon = true, isNeeded = false
@@ -59,13 +76,17 @@ actor LocalEngine {
     init(_ parts: Parts) {
         self.parts = parts
         (states, tellState) = AsyncStream.makeStream()
+        (stands, tellStand) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
-    func isInFront(_ on: Bool) {
+    /// - Parameter leftAlone: it ended the app too often, and stays closed
+    func isInFront(_ on: Bool, leftAlone: Bool = false) {
         if on, session == nil {
             session = parts.session(try? Data(contentsOf: noted), parts.now)
         }
+        // (told again while it is open, nothing changes)
+        if !on || !isReady { see { $0.front(on, leftAlone: leftAlone) } }
         tell { $0.front(on, $1) }
         for signal in early.values { signal.finish() }
         (isSoon, isNeeded, pause, early) = (false, false, nil, [:])
@@ -86,6 +107,68 @@ actor LocalEngine {
     func again(atOnce: Bool = false) {
         tell { $0.again(online: atOnce, $1) }
     }
+    /// Somebody wants it to try once more: there may be room for it by now. As at the start of the app.
+    func startAgain() {
+        guard state == .closed, stand != .away, !stand.isComing else { return }
+        tell { $0.front(false, $1) }
+        for id in Array(waiting.keys) { give(id, .none) }
+        (session, triedAt) = (nil, -.infinity)
+        isInFront(true)
+    }
+    /// In Low Data Mode: the timetable is loaded all the same, this once.
+    func load() {
+        mayLoad = true
+        again(atOnce: true)
+    }
+
+    private func see(_ what: (inout EngineWatch) -> Void) {
+        let (old, new) = watch.withLock { w in
+            let old = w.stand
+            what(&w)
+            return (old, w.stand)
+        }
+        guard old != new else { return }
+        tellStand.yield(new)
+        guard !new.isComing else { return }
+        for signal in patient.values { signal.finish() }
+        patient = [:]
+    }
+    /// Waits while it is being opened or its timetable is on the way, at most `s` seconds. Where the server did not answer it is asked again, so often.
+    /// - Returns: `ready`, or why there will be no answer now
+    func comes(within s: Double, tries: Int = 1) async -> EngineStand {
+        let end = parts.clock() + s
+        var left = tries
+        while !Task.isCancelled {
+            // (before the page is drawn: who has no server does not wait for that)
+            if isSoon { isNeeded = true; pause?.cancel() }
+            if stand == .offline, left > 0, session != nil {
+                left -= 1
+                // (many ask at the same time, and again and again)
+                if parts.clock() - triedAt >= Self.tryS {
+                    triedAt = parts.clock()
+                    again(atOnce: true)
+                    // (the session is told, and asks for the release beside this)
+                    for _ in 0 ..< 20 where stand == .offline { try? await Task.sleep(for: .milliseconds(20)) }
+                }
+            }
+            let rest = end - parts.clock()
+            guard stand.isComing, rest > 0 else { break }
+            ids += 1
+            let id = ids, signal = AsyncStream<Void>.makeStream()
+            patient[id] = signal.continuation
+            let timer = Task { if (try? await Task.sleep(for: .seconds(rest))) != nil { signal.continuation.finish() } }
+            var events = signal.stream.makeAsyncIterator()
+            _ = await events.next()
+            timer.cancel()
+            patient[id] = nil
+            if stand.isComing { break }
+            if stand == .offline, left > 0 { try? await Task.sleep(for: .seconds(Self.tryS)) }
+        }
+        return stand
+    }
+    /// The server is not asked more often than this for those who wait (seconds).
+    static let tryS = 5.0
+
     /// The engine may have fallen asleep since the place was chosen.
     func prepare(_ request: Data) {
         tell { $0.prepare(request, wakes: false, $1) }
@@ -140,6 +223,7 @@ actor LocalEngine {
             switch session.next(parts.now) {
             case .wait(let till):
                 isGoing = false
+                see { $0.rests() }
                 guard till >= 0 else { return }
                 let ms = max(0, till - parts.now)
                 waking = Task { [weak self] in
@@ -150,9 +234,14 @@ actor LocalEngine {
             // (what happened meanwhile is told first)
             case .more: await Task.yield()
             case .get(let id, let path, let etag, let pauseS, let diskOnly): get(id, path, etag, pauseS, diskOnly)
-            case .drop(let path): place(path).map { try? FileManager.default.removeItem(at: $0) }
+            case .drop(let path):
+                see { $0.drops(path) }
+                place(path).map { try? FileManager.default.removeItem(at: $0) }
             case .note(let what): Self.keep(what, at: noted)
-            case .room: session.room(memory: parts.hasRoom(), storage: parts.hasStorage())
+            case .room:
+                let memory = parts.hasRoom(), storage = parts.hasStorage()
+                see { $0.room(memory: memory, storage: storage) }
+                session.room(memory: memory, storage: storage)
             case .said(let id, let answer): give(id, answer)
             case .state(let state): now(state)
             case .tidy(let release):
@@ -171,6 +260,8 @@ actor LocalEngine {
     }
     private func now(_ state: State) {
         said.withLock { $0 = state }
+        if state != .closed { mayLoad = false }
+        see { $0.now(state) }
         if state == .open {
             for signal in opening.values { signal.finish() }
             opening.removeAll()
@@ -181,10 +272,12 @@ actor LocalEngine {
     // MARK: Files
 
     private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) {
+        see { $0.asks(path) }
         Task { [weak asks = session] in
             let file = await fetched(path, etag, pauseS, diskOnly)
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
+            see { $0.got(path, file) }
             tell { $0.got(id, file, $1) }
         }
     }
@@ -196,18 +289,34 @@ actor LocalEngine {
             cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: pauseS
         )
+        r.allowsConstrainedNetworkAccess = Self.isSmall(path) || mayLoad && EngineWatch.isBase(path)
         if !etag.isEmpty { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         guard let at = place(path) else { return await Self.asked(r, parts) }
-        let load = coming[path] ?? Task { [r] in
+        var tells: (@Sendable (Double) -> Void)?
+        if EngineWatch.isBase(path) {
+            tells = { [weak self] part in Task { [weak self] in await self?.came(part) } }
+        }
+        let load = coming[path] ?? Task<EngineFile, Never> { [r, tells] in
             defer { coming[path] = nil }
-            return await Self.kept(at, or: r, parts)
+            return await Self.kept(at, or: r, parts, came: tells)
         }
         coming[path] = load
         return await load.value
     }
-    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts) async -> EngineFile {
+    /// Nothing is on its way for it now.
+    var isSettled: Bool { coming.isEmpty }
+    private func came(_ part: Double) {
+        see { $0.came(part) }
+    }
+    /// In Low Data Mode too: which release there is, and the delays of now.
+    private nonisolated static func isSmall(_ path: String) -> Bool {
+        path == EngineWatch.release || path == "live/now"
+    }
+    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts,
+                                                     came: (@Sendable (Double) -> Void)?) async -> EngineFile
+    {
         if let file = await onDisk(at) { return file }
-        let file = await asked(r, parts)
+        let file = await asked(r, parts, came: came)
         if file.code == 200 { keep(file.data, at: at) }
         return file
     }
@@ -226,10 +335,15 @@ actor LocalEngine {
         return nil
     }
     /// (away from the engine's own thread: a long question may keep that busy, and what came is not newer for it)
-    @concurrent private nonisolated static func asked(_ r: URLRequest, _ parts: Parts) async -> EngineFile {
+    @concurrent private nonisolated static func asked(_ r: URLRequest, _ parts: Parts,
+                                                      came part: (@Sendable (Double) -> Void)? = nil) async
+        -> EngineFile
+    {
         do {
             let came = Mutex(parts.now)
-            let (data, said) = try await parts.get(r) { came.withLock { $0 = parts.now } }
+            let (data, said) = if let part, let large = parts.getLarge {
+                try await large(r, part)
+            } else { try await parts.get(r) { came.withLock { $0 = parts.now } } }
             let date = said.value(forHTTPHeaderField: "Date").flatMap { try? Date($0, strategy: httpDate) }
             return EngineFile(
                 code: said.statusCode,
@@ -241,7 +355,11 @@ actor LocalEngine {
         } catch {
             // (not which file: that tells where one is)
             parts.log("A file did not come: \((error as? URLError)?.code.rawValue ?? 0)")
-            return EngineFile(code: 0, data: Data())
+            return EngineFile(
+                code: 0,
+                data: Data(),
+                isHeldBack: (error as? URLError)?.networkUnavailableReason == .constrained
+            )
         }
     }
     private static let httpDate = Date.VerbatimFormatStyle(
@@ -288,7 +406,9 @@ actor LocalEngine {
             includingPropertiesForKeys: [.contentModificationDateKey]
         )
         while let f = walk?.nextObject() as? URL {
-            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin" else { continue }
+            // (the lines are few, and are loaded all or not at all)
+            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin",
+                  f.deletingLastPathComponent().lastPathComponent != "shapes" else { continue }
             let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             all.append((f, used ?? .distantPast))
         }

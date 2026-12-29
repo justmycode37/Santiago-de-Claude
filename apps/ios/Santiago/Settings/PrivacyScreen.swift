@@ -16,13 +16,16 @@ struct PrivacyScreen: View {
             }
             Section {
                 paragraph(
-                    "There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them."
+                    "There is no account, no advertising and no analytics. Your iPhone works out much by itself, but the app has to send some things over the internet. This page lists all of them."
                 )
             }
             if AppContact.ours.isReachable { responsible(.ours) }
             Section {
                 paragraph(
-                    "Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below."
+                    "Your position and the addresses you plan with. This iPhone has the timetable and works out by itself: journeys from where you are, or from or to an address or a saved place, walks, when to leave for Home and Work, the last way home, how long it takes to the places in Explore, another way when you miss a train, and which vehicle you are on."
+                )
+                paragraph(
+                    "Your settings and language. When you plan between two stops, the walking and accessibility settings are also sent, as listed below."
                 )
                 paragraph("Home, Work, the places you star, and the ones you pin on the Now page.")
                 paragraph("Your search history. You can switch it off or clear it in Settings.")
@@ -52,56 +55,47 @@ struct PrivacyScreen: View {
                     "How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them."
                 )
                 paragraph(
-                    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it."
+                    "In test versions of the app, the recordings under “Ride recording”: the exact way you travelled while the app was open or you followed a journey. In TestFlight’s versions this is on until you turn it off there. After 7 days a recording is deleted the next time you open the app. It leaves this iPhone only if you share it."
                 )
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
                 paragraph(
-                    "Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Tailscale, which passes the requests on and cannot read them. The server gets:"
+                    "Search, journeys between two stops, delays and departures come from our own server, \(PrivacyNotice.server). It is reached through Tailscale, which passes the requests on and cannot read them. Your position is not sent to it. The server gets:"
                 )
                 paragraph(
-                    "What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey."
+                    "What you type in the search, as you type it. If you look for a kind of place on a map you have moved yourself, while the app does not know where you are, also the middle of that map."
                 )
                 paragraph(
-                    "The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position."
+                    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays."
                 )
                 paragraph(
-                    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave."
+                    "With such a plan, the settings it is made with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types."
                 )
                 paragraph(
-                    "Between 17:00 and 4:00, while the app is open and Home is set: your exact position together with Home, about every ten minutes, and every minute when the last way home is near. On the page of a journey that arrives in the evening, also the place it goes to together with Home."
+                    "The part of the map you are looking at, for the live vehicles, but only if you have moved the map yourself, no journey is chosen and the app does not know where you are. Otherwise this iPhone works out itself where the vehicles are."
                 )
                 paragraph(
-                    "With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types."
-                )
-                paragraph("While you follow a journey: your exact position again when you leave the walking route.")
-                paragraph(
-                    "While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there."
+                    "The stops whose departures you open, the vehicles you tap, and the trains of a journey you open, for the order of their coaches."
                 )
                 paragraph(
-                    "To tell which vehicle you are on, your exact position: when you tap “Already on board?”, and while you follow a journey and seem to be on another vehicle than the planned one."
-                )
-                paragraph("The part of the map you are looking at, for the live vehicles.")
-                paragraph(
-                    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for. And the trains of the journeys you saved, while the Now page shows them."
+                    "The stops nearest to you, but only while this iPhone cannot work out their departures itself, because its timetable is not ready or it has no live data: about every 30 seconds while the Now page is open. From these stops one can tell roughly where you are."
                 )
                 paragraph(
-                    "While the app is open, also which parts of the timetable and the map it loads to work out journeys on this iPhone: those around you, in squares 1 to 8 km wide, those around the first place you find in a search, and those along your journeys. They stay on this iPhone until iOS needs the space or the app is deleted."
+                    "While the app is open, it loads the timetable, the delays and the lines of all Switzerland: the same files for everybody. Of the map of footpaths it loads only the parts for journeys between two stops that you picked, in squares 1 to 8 km wide. They stay on this iPhone until iOS needs the space or the app is deleted."
                 )
                 paragraph(
-                    "From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on."
+                    "From the camera, only which departures to show: the stop that Scan recognised."
                 )
                 paragraph(
                     "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them."
                 )
-                paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: {
                 Text("The server stores none of these requests. Tailscale may keep its own records of the connections.")
             }
             Section {
                 paragraph(
-                    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it asks our server for these trains and for the names of the places."
+                    "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it may ask our server for its stops and trains."
                 )
                 paragraph(
                     "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand."

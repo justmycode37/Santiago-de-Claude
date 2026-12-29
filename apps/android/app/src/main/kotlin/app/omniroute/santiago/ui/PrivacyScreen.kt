@@ -43,18 +43,19 @@ internal object PrivacyNotice {
                 domains =
                     listOf("vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"),
                 description =
-                    "Draws the map, aerial imagery, hiking overlay, 3D buildings and 3D terrain. With the Hiking add-on, searches hikes and loads height profiles for hikes you open, including imported GPX tracks. If you enable swisstopo search, searches addresses and places.",
+                    "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile. If our server does not answer and you tap “Search with swisstopo”: what you typed.",
             ),
             PrivacyHost(
                 name = "Mapterhorn",
                 domains = listOf("tiles.mapterhorn.com"),
-                description = "Elevation tiles for relief shading on the map and for the 3D terrain view.",
+                description =
+                    "Holds the heights for the relief on the map and in 3D. It gets the parts of the map you look at.",
             ),
             PrivacyHost(
                 name = "Opendata.ch",
                 domains = listOf("transport.opendata.ch"),
                 description =
-                    "Gets the stations and times of a journey you open for ticket fares, and coach or occupancy data when our server does not have it.",
+                    "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time.",
             ),
             PrivacyHost(
                 name = "Google Translate",
@@ -63,16 +64,28 @@ internal object PrivacyNotice {
                     "Only when you choose a language other than English, German, French or Italian and allow it: the language and static app labels. Stop, line and place names and what you type are never sent.",
             ),
             PrivacyHost(
+                name = "Google Maps",
+                domains = listOf("maps.app.goo.gl", "goo.gl"),
+                description =
+                    "Only when you share a short Google Maps link with the app: that link, to find out which place it means.",
+            ),
+            PrivacyHost(
                 name = "LiftRadar",
                 domains = listOf("liftradar.eu"),
-                description =
-                    "Only in the Ski areas add-on when checking open lifts and lift busyness for ski areas you open.",
+                description = "Only when you tap “Check which lifts are open” in Ski day: the ski area.",
             ),
             PrivacyHost(
                 name = "Lift companies",
                 domains = emptyList(),
                 description =
                     "Only when you open a ski area’s piste map: the website hosting that piste map gets which map you opened.",
+                translateName = true,
+            ),
+            PrivacyHost(
+                name = "Websites with photos",
+                domains = emptyList(),
+                description =
+                    "Only when you tap “Show photo” or “Show logo” for a place: Wikimedia, or the website that OpenStreetMap names for the picture, gets which picture you load.",
                 translateName = true,
             ),
         )
@@ -82,7 +95,7 @@ internal object PrivacyNotice {
 internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
     val colors = santiagoColors
     Column(modifier.fillMaxSize().background(colors.settingsBg)) {
-        TopBar(tr("Privacy")) { model.back() }
+        TopBar(tr("Privacy"), back = { model.back() })
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 32.dp),
@@ -91,7 +104,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                 Group {
                     PrivacyParagraph(
                         tr(
-                            "There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.",
+                            "There is no account, no advertising and no analytics. Your device works out much by itself, but the app has to send some things over the internet. This page lists all of them.",
                         ),
                     )
                 }
@@ -105,25 +118,37 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             tr(
-                                "Your settings, appearance and language. Walking and accessibility settings are also sent with server journey requests, as listed below.",
+                                "Your position and the addresses you plan with. This device has the timetable and works out by itself: journeys from where you are, or from or to an address or a saved place, walks, when to leave for Home and Work, the last way home, how long it takes to the places in Explore, another way when you miss a train, and which vehicle you are on.",
                             ),
                         )
                         SettingsRowDivider()
-                        PrivacyParagraph(tr("Home, Work, starred places, and places you pin on the Now page."))
+                        PrivacyParagraph(
+                            tr(
+                                "Your settings and language. When you plan between two stops, the walking and accessibility settings are also sent, as listed below.",
+                            ),
+                        )
+                        SettingsRowDivider()
+                        PrivacyParagraph(tr("Home, Work, the places you star, and the ones you pin on the Now page."))
                         SettingsRowDivider()
                         PrivacyParagraph(tr("Your search history. You can switch it off or clear it in Settings."))
                         SettingsRowDivider()
                         PrivacyParagraph(
                             phrase(
-                                "The journeys last shown on the Now page while Remember searches is on, with your position rounded to about {1} metres, until you clear search history, turn off location, or open the app more than {2} hours later.",
-                                10,
+                                "The journeys that the Now page last showed, and where you were then, until you switch off “Remember searches”, clear your search history, turn off location for the app, or open it more than {1} hours later.",
+                                12,
+                            ),
+                        )
+                        SettingsRowDivider()
+                        PrivacyParagraph(
+                            phrase(
+                                "What you were doing in the app, with the journey on show, for up to {1} hours, so that Android can bring you back to it. It is deleted when you start the app anew.",
                                 12,
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "The measurements behind “Learn my walking speed” while it is on. The walking speed they set is sent like any walking speed.",
+                                "The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.",
                             ),
                         )
                         SettingsRowDivider()
@@ -159,7 +184,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     }
                     GroupFootnote(
                         tr(
-                            "Deleting the app removes its local data from this device. Settings and saved places may be included in Android backup if it is enabled on this device.",
+                            "Deleting the app removes all of it from this device. If Android’s backup is on, it can hold what is listed here too, except the journeys of the Now page.",
                         ),
                     )
                 }
@@ -173,44 +198,52 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                     Group {
                         PrivacyParagraph(
                             phrase(
-                                "Journeys, walks, search and live vehicles come from our own server, {1}. It is reached through Tailscale, which passes requests on and cannot read them. The server gets:",
+                                "Search, journeys between two stops, delays and departures come from our own server, {1}. It is reached through Tailscale, which passes the requests on and cannot read them. Your position is not sent to it. The server gets:",
                                 PrivacyNotice.serverHost,
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "What you type in search, with your position or the middle of the map so nearby places come first. Category searches use packaged data on this device.",
+                                "What you type in the search, as you type it. If you look for a kind of place on a map you have moved yourself, while the app does not know where you are, also the middle of that map.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "The start, end and via stops of journeys and walks planned on the server, together with your walking, accessibility, hill, transfer-time and transport settings. When the on-device engine answers from cached files, your location and saved places stay on this device.",
+                                "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "The part of the map you view for live vehicles when browsing without your location or a followed trip.",
+                                "With such a plan, the settings it is made with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "The stops whose departures you open, the vehicles and trains you view, and live updates for public journeys, departure reminders and the departures widget.",
+                                "The part of the map you are looking at, for the live vehicles, but only if you have moved the map yourself, no journey is chosen and the app does not know where you are. Otherwise this device works out itself where the vehicles are.",
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "While the app is open, the timetable and map files loaded for the on-device engine: the timetable, footpaths, line shapes, and map squares around you, search results and planned routes. They stay in app cache until Android needs the space or the app is deleted.",
+                                "The stops whose departures you open, and the vehicles and trains you tap, also for the order of their coaches. Not for stops that the app found by your position: for these it uses what it has loaded.",
+                            ),
+                        )
+                        SettingsRowDivider()
+                        PrivacyParagraph(
+                            phrase(
+                                "While the app is open, it loads the timetable, the delays, the lines and where the stairs are for all Switzerland: the same files for everybody. Of the map of footpaths itself it loads only the parts for journeys between two stops that you picked, in squares {1} to {2} km wide. They stay on this device until Android needs the space or the app is deleted.",
+                                1,
+                                8,
                             ),
                         )
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "A point you tap to drop a pin or set Home or Work, when looking up its address on the server.",
+                                "Also while the app is closed: the stop of a departures widget, and the trains of a journey you set a reminder for, if you planned it between two stops that you picked.",
                             ),
                         )
                         SettingsRowDivider()
@@ -228,18 +261,20 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                 SettingsSectionHeader("Shared journeys", accentColor = colors.barSecondary)
             }
             item(key = "shared-group") {
-                Group {
-                    PrivacyParagraph(
-                        tr(
-                            "A shared journey is encoded in its link, or stored briefly as a short link on our server when you tap Share. It contains the start, end, via stops and rides with their times. Anyone who has the link can see it, and opening it asks our server for those trains and place names.",
-                        ),
-                    )
-                    SettingsRowDivider()
-                    PrivacyParagraph(
-                        tr(
-                            "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand.",
-                        ),
-                    )
+                Column {
+                    Group {
+                        PrivacyParagraph(
+                            tr(
+                                "A shared journey is its link and nothing else: our server keeps nothing of it. The link says where the journey starts and ends, the stops you added on the way, and its rides with their times. Anyone who has the link can see it. Whoever opens it may ask our server for its stops and trains.",
+                            ),
+                        )
+                        SettingsRowDivider()
+                        PrivacyParagraph(
+                            tr(
+                                "A journey from your location starts in the link at the stop where you get on. On foot all the way, or with a via stop before the first ride, it starts where you stand.",
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -283,7 +318,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
 private fun PrivacyParagraph(text: String) {
     Text(
         text = text,
-        color = santiagoColors.ink,
+        color = santiagoColors.barText,
         fontSize = 15.sp,
         lineHeight = 21.sp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -300,14 +335,14 @@ private fun PrivacyHostRow(host: PrivacyHost) {
     ) {
         Text(
             text = if (host.translateName) tr(host.name) else host.name,
-            color = colors.ink,
+            color = colors.barText,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )
         if (host.domains.isNotEmpty()) {
             Text(
                 text = host.domains.joinToString("\n"),
-                color = colors.muted,
+                color = colors.barSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 fontFamily = FontFamily.Monospace,
@@ -315,7 +350,7 @@ private fun PrivacyHostRow(host: PrivacyHost) {
         }
         Text(
             text = tr(host.description),
-            color = colors.ink,
+            color = colors.barText,
             fontSize = 14.sp,
             lineHeight = 20.sp,
         )

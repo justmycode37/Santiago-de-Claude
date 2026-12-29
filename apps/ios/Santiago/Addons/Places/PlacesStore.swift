@@ -35,20 +35,24 @@ final class PlacesStore {
     @ObservationIgnored private var index: PlaceIndex?
     @ObservationIgnored private var indexTask: Task<PlaceIndex?, Never>?
     @ObservationIgnored private var tiles: [String: [MapPlace]] = [:]
-    @ObservationIgnored private var tileTasks: [String: Task<TileOutcome, Never>] = [:]
+    @ObservationIgnored private var tileTasks: [String: Task<PlaceSet.Outcome, Never>] = [:]
     @ObservationIgnored private var recent: [String] = []
     @ObservationIgnored private var viewTask: Task<Void, Never>?
-    private let base: URL
-    private let directory: URL
+    /// How far the whole set is on this device (`loadSet`).
+    private(set) var setState = PlaceSet.State.coming
+    private let files: PlaceSet
     /// Tiles kept in memory (the ones in view stay).
     private let memoryLimit = 80
     @ObservationIgnored private var saidSomeFailedAt = Date.distantPast
     /// When the index in memory was read.
     @ObservationIgnored private var indexReadAt = Date.distantPast
 
-    init(base: URL = PlacesSource.base, directory: URL = PlacesSource.cacheDirectory()) {
-        self.base = base
-        self.directory = directory
+    init(
+        base: URL = PlacesSource.base,
+        directory: URL = PlacesSource.cacheDirectory(),
+        get: @escaping PlaceSet.Get = PlaceSet.overTheNet
+    ) {
+        files = PlaceSet(base: base, directory: directory, get: get)
     }
 
     /// The sources of the data (names), for the card's "Source:" line; empty before the index has come.
@@ -67,7 +71,7 @@ final class PlacesStore {
     ///   - zoom: the map's zoom
     ///   - hidden: the groups switched off (`Settings.mapHidden`)
     ///   - enabled: whether the Places add-on is on
-    ///   - publicMap: only a view chosen by hand may request new tiles
+    ///   - publicMap: only a view chosen by hand may request new tiles; else those of the whole set are read (`loadSet`)
     func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool, publicMap: Bool) {
         viewTask?.cancel()
         let groups = Set(MapGroup.placeGroups.filter { !hidden.contains($0.rawValue) })
@@ -84,14 +88,9 @@ final class PlacesStore {
         )
         let around = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta,
                             longitudeDelta: region.span.longitudeDelta, margin: 0.25)
-        guard publicMap else {
-            self.zoom = zoom
-            shown = PlaceLayout.select(loaded(in: around).flatMap { $0 }, in: view, groups: groups, zoom: zoom)
-            return
-        }
         viewTask = Task { [weak self] in
             guard let self else { return }
-            let keys = await self.loadBox(around)
+            let keys = await self.loadBox(around, onlyKept: !publicMap)
             guard !Task.isCancelled else { return }
             let loaded = keys.compactMap { self.tiles[$0] }.flatMap { $0 }
             self.zoom = zoom
@@ -102,20 +101,18 @@ final class PlacesStore {
     // MARK: Loading
 
     /// Loads the tiles that touch the box, those nearest to its middle first; → their keys (also those that could not be loaded).
+    /// - Parameter onlyKept: only what is on this device already is read
     @discardableResult
-    func loadBox(_ box: GeoBox) async -> [String] {
-        guard let index = await loadIndex() else { return [] }
-        let (keys, outcomes) = await loadTiles(box, index: index)
+    func loadBox(_ box: GeoBox, onlyKept: Bool = false) async -> [String] {
+        guard let index = await loadIndex(onlyKept: onlyKept) else { return [] }
+        let (keys, outcomes) = await loadTiles(box, index: index, onlyKept: onlyKept)
+        if onlyKept { return keys }
         // Tiles of a newer build than the index this process read (the site was deployed while the app lived on): read the
         // index again, at most once a minute, and start over with its tiles. The web asks to reload the page here.
         if outcomes.contains(.updated), Date().timeIntervalSince(indexReadAt) > Self.indexRecheckSeconds {
-            if index.version == self.index?.version {
-                self.index = nil
-                tiles = [:]
-                recent = []
-            }
-            guard let fresh = await loadIndex() else { return [] }
-            return await loadTiles(box, index: fresh).keys
+            if index.version == self.index?.version { (self.index, tiles, recent) = (nil, [:], []) }
+            guard let fresh = await loadIndex(onlyKept: false) else { return [] }
+            return await loadTiles(box, index: fresh, onlyKept: false).keys
         }
         if outcomes.contains(.failed), Date().timeIntervalSince(saidSomeFailedAt) > 30 {
             saidSomeFailedAt = Date()
@@ -124,16 +121,64 @@ final class PlacesStore {
         return keys
     }
 
-    private func loadTiles(_ box: GeoBox, index: PlaceIndex) async -> (keys: [String], outcomes: Set<TileOutcome>) {
+    private func loadTiles(_ box: GeoBox, index: PlaceIndex,
+                           onlyKept: Bool) async -> (keys: [String], outcomes: Set<PlaceSet.Outcome>)
+    {
         let keys = index.tiles(touching: box).map(\.key)
-        let outcomes = await withTaskGroup(of: TileOutcome.self) { group in
-            for key in keys { group.addTask { await self.loadTile(key, index: index) } }
-            var all: Set<TileOutcome> = []
+        let outcomes = await withTaskGroup(of: PlaceSet.Outcome.self) { group in
+            for key in keys { group.addTask { await self.loadTile(key, index: index, onlyKept: onlyKept) } }
+            var all: Set<PlaceSet.Outcome> = []
             for await o in group { all.insert(o) }
             return all
         }
         touch(keys)
         return (keys, outcomes)
+    }
+
+    // MARK: The whole set
+
+    /// Loads the whole set, once a build, and looks for a newer build. Until that is whole the one before it stays in use.
+    /// - Parameters:
+    ///   - rounds: how often what could not be loaded is tried
+    ///   - pause: between two of them
+    func loadSet(rounds: Int = 3, pause: Duration = .seconds(60)) async {
+        var using = await files.saved()
+        if let saved = using, await !files.missing(of: saved).isEmpty { using = nil }
+        if let using {
+            adopt(using)
+            setState = .whole
+        } else { setState = .coming }
+        for round in 0 ..< rounds {
+            if round > 0 { try? await Task.sleep(for: pause) }
+            // (away from the screen: it goes on at the next time, and is still on its way)
+            guard !Task.isCancelled else { return }
+            guard let new = await files.published() else { continue }
+            guard new.index.version != using?.version else { return }
+            if using == nil {
+                await files.use(new.index, new.data)
+                adopt(new.index)
+            }
+            let outcome = await files.load(new.index)
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .whole:
+                if using != nil {
+                    await files.use(new.index, new.data)
+                    adopt(new.index)
+                }
+                setState = .whole
+                return
+            case .heldBack: if using == nil { setState = .heldBack }; return
+            case .failed, .updated: break
+            }
+        }
+        if using == nil, !Task.isCancelled { setState = .failed }
+    }
+
+    private func adopt(_ new: PlaceIndex) {
+        (failed, generated, indexReadAt) = (false, new.generated, Date())
+        guard new.version != index?.version else { return }
+        (index, tiles, recent) = (new, [:], [])
     }
 
     private func say(_ text: String) {
@@ -143,8 +188,6 @@ final class PlacesStore {
 
     /// How long an index is trusted before tiles of another build make the store read it again.
     static let indexRecheckSeconds: TimeInterval = 60
-
-    enum TileOutcome: Sendable { case loaded, updated, failed }
 
     /// The places loaded so far that are within the box, for the search.
     func loaded(in box: GeoBox) -> [[MapPlace]] {
@@ -157,32 +200,41 @@ final class PlacesStore {
         return index.tiles(touching: box).allSatisfy { tiles[$0.key] != nil }
     }
 
-    private func loadIndex() async -> PlaceIndex? {
+    private func loadIndex(onlyKept: Bool) async -> PlaceIndex? {
         if let index { return index }
+        if onlyKept {
+            guard let saved = await files.saved() else { return nil }
+            // (a newer one may have come meanwhile)
+            if index == nil { adopt(saved) }
+            return index
+        }
         if let indexTask { return await indexTask.value }
-        let task = Task { [base, directory] () -> PlaceIndex? in
-            await Self.fetchIndex(base: base, directory: directory)
+        let task = Task { [files] () -> PlaceIndex? in
+            // (a whole set stays in use until a newer one is whole: `loadSet`; without a network the last one)
+            let saved = await files.saved()
+            if let saved, await files.missing(of: saved).isEmpty { return saved }
+            guard let new = await files.published() else { return saved }
+            await files.use(new.index, new.data)
+            return new.index
         }
         indexTask = task
         let result = await task.value
         indexTask = nil
-        if let result {
-            indexReadAt = Date()
-            index = result
-            generated = result.generated
-            failed = false
-        } else {
+        if let result { adopt(result) } else {
             failed = true
             say("Places could not be loaded.") // tried again at the next call
         }
         return result
     }
 
-    private func loadTile(_ key: String, index: PlaceIndex) async -> TileOutcome {
-        if tiles[key] != nil { return .loaded }
-        if let task = tileTasks[key] { return await task.value }
-        let task = Task { [base, directory] () -> TileOutcome in
-            let (places, outcome) = await Self.fetchTile(key, index: index, base: base, directory: directory)
+    private func loadTile(_ key: String, index: PlaceIndex, onlyKept: Bool) async -> PlaceSet.Outcome {
+        if tiles[key] != nil { return .whole }
+        if let task = tileTasks[key] {
+            let outcome = await task.value
+            if outcome == .whole || onlyKept { return outcome }
+        }
+        let task = Task { [files] () -> PlaceSet.Outcome in
+            let (places, outcome) = await files.tile(key, of: index, onlyKept: onlyKept)
             // (the index may have been read again meanwhile: these rows are the old one's)
             if let places, index.version == self.index?.version { self.tiles[key] = places }
             return outcome
@@ -200,71 +252,6 @@ final class PlacesStore {
         while tiles.count > memoryLimit, let oldest = recent.first {
             recent.removeFirst()
             tiles[oldest] = nil
-        }
-    }
-
-    // MARK: Network and disk (off the main actor)
-
-    /// Bytes of the index or of a tile (the largest tile has 0.3 MB).
-    nonisolated private static let maxBytes = 16 << 20
-
-    /// The index: asked for each launch (an unchanged file costs a revalidation), the saved copy when offline.
-    @concurrent
-    static func fetchIndex(base: URL, directory: URL) async -> PlaceIndex? {
-        let saved = directory.appendingPathComponent("index.json")
-        var request = URLRequest(url: base.appendingPathComponent("index.json"))
-        request.cachePolicy = .reloadRevalidatingCacheData
-        request.timeoutInterval = 20
-        if let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes),
-           (response as? HTTPURLResponse)?.statusCode == 200, let index = try? PlaceParsing.index(data)
-        {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: saved, options: .atomic)
-            removeOtherBuilds(keeping: index.version, in: directory)
-            return index
-        }
-        if let data = try? Data(contentsOf: saved) { return try? PlaceParsing.index(data) }
-        return nil
-    }
-
-    @concurrent
-    static func fetchTile(_ key: String, index: PlaceIndex, base: URL,
-                          directory: URL) async -> ([MapPlace]?, TileOutcome)
-    {
-        guard PlaceParsing.isFileName(key), PlaceParsing.isFileName(index.version) else { return (nil, .failed) }
-        let folder = directory.appendingPathComponent(index.version, isDirectory: true),
-            name = PlaceParsing.fileName(tile: key)
-        let file = folder.appendingPathComponent(name)
-        if let data = try? Data(contentsOf: file), let places = try? PlaceParsing.places(
-            tile: key,
-            data: data,
-            index: index
-        ) {
-            return (places, .loaded)
-        }
-        var request = URLRequest(url: base.appendingPathComponent(name))
-        request.timeoutInterval = 30
-        request.cachePolicy = .reloadRevalidatingCacheData // (a tile keeps its name from build to build)
-        guard let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes) else { return (
-            nil,
-            .failed
-        ) }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 404 { return (nil, .updated) }
-        guard status == 200 else { return (nil, .failed) }
-        guard let places = try? PlaceParsing.places(tile: key, data: data, index: index) else { return (nil, .updated) }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
-        return (places, .loaded)
-    }
-
-    /// A new build of the data makes the old tiles useless.
-    nonisolated private static func removeOtherBuilds(keeping version: String, in directory: URL) {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
-        else { return }
-        for url in items where url.lastPathComponent != version && url.lastPathComponent != "index.json" {
-            try? fm.removeItem(at: url)
         }
     }
 }

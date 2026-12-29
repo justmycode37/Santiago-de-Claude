@@ -347,6 +347,20 @@ class DepartureReminderTest {
     }
 
     @Test
+    fun onlyAJourneyBetweenPickedStopsIsRefreshedWithTheServer() {
+        // Stops of the public timetable at both ends say nothing about how they were picked.
+        val stops = a.copy(from = a.from.toBuilder().setId("st:1").build(), to = a.to.toBuilder().setId("st:2").build())
+        app.toggleReminder(Effect.Reminder(stops, plan()))
+        assertFalse(requireNotNull(app.keptDeparture()).publicTrip)
+        app.forgetDeparture()
+
+        app.toggleReminder(Effect.Reminder(stops, plan(), publicTrip = true))
+        assertTrue(requireNotNull(app.keptDeparture()).publicTrip)
+        assertTrue(app.syncDeparture(stops, plan(80)))
+        assertTrue(requireNotNull(app.keptDeparture()).publicTrip)
+    }
+
+    @Test
     fun nextDepartureCheckDelaySchedulesFifteenAndFiveMinuteChecks() {
         val now = 1_000_000_000L
         assertEquals(25 * 60_000L, nextDepartureCheckDelayMs(now + 40 * 60_000L, now))

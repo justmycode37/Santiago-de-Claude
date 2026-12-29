@@ -66,7 +66,7 @@ final class JourneySheetTests: XCTestCase {
         items.map {
             switch $0 {
             case .place(let p): return "\(p.kind) \(p.clock) \(p.name)"
-            case .walk(let w): return "\(w.lead) \(w.target)"
+            case .walk(let w): return w.target.isEmpty ? w.lead : "\(w.lead) \(w.target)"
             case .ladder: return "ladder"
             case .ride(let r): return r.line.label
             }
@@ -107,6 +107,11 @@ final class JourneySheetTests: XCTestCase {
                 "to 13:13 Home"
             ]
         )
+        let emptyDest = JourneyTimeline(Journey(api()), destination: "", extraMin: 0)
+        let lastWalk = emptyDest.items(ctx(0)).compactMap { if case .walk(let w) = $0 { return w } else { return nil } }
+            .last
+        XCTAssertEqual(lastWalk?.lead, "Walk to your destination")
+        XCTAssertEqual(lastWalk?.target, "")
         XCTAssertEqual(timeline().head(ctx(0)).times, "12:04 – 13:13")
         XCTAssertEqual(timeline().head(ctx(0)).summary, "1 h 09 min · 1 change")
     }
@@ -154,6 +159,50 @@ final class JourneySheetTests: XCTestCase {
         // to the train: there when it had to be
         watch.answered(0, walk, in: &t, speed: 1.2)
         XCTAssertEqual(t.journey.parts[0].walk.map { [$0.dep, $0.arr] }, [Fx.at(2), Fx.at(9)])
+    }
+
+    /// A walk whose way the engine did not know: said so, where it leads to and no turns, until a real one is there.
+    func testAnEstimatedWalkSaysSoAndGivesNoTurns() throws {
+        func guessed(_ j: inout Kante_V1_Journey) {
+            for i in [0, 2, 4] {
+                j.legs[i].walk.approximate = true
+                j.legs[i].walk.steps = [.with { $0.text = "Turn left" }]
+            }
+        }
+        var t = timeline(guessed)
+        XCTAssertEqual(t.steps.map(\.isGuess), [true, false, false, false, true], "a change's time is the timetable's")
+        let row = t.row(ctx(0))
+        XCTAssertEqual(row.guess, "walk estimated")
+        XCTAssertNil(row.stairs)
+        XCTAssertTrue(row.spoken.contains("walk estimated"))
+        XCTAssertTrue(walk(t, 0, ctx(0)).meta.contains("walk estimated"))
+        XCTAssertFalse(walk(t, 1, ctx(0)).meta.contains("walk estimated"))
+        let ways = t.directions(0).map(\.text)
+        XCTAssertEqual(ways.count, 2)
+        XCTAssertTrue(ways[0].hasPrefix("Head north · "), ways[0])
+        XCTAssertFalse(ways.contains("Turn left"))
+        // few stairs, or none: it was not looked at for them
+        for c in [ctx(0) { $0.stepFree = true }, ctx(0) { $0.fewerStairs = true }] {
+            XCTAssertEqual(t.row(c).stairs, "This walk was not checked for stairs")
+            XCTAssertTrue(walk(t, 0, c).notes.contains { $0.text == "This walk was not checked for stairs" })
+        }
+        XCTAssertFalse(walk(t, 0, ctx(0)).notes.contains { $0.text == "This walk was not checked for stairs" })
+        // a real one takes its place
+        var watch = WalkWatch(t)
+        XCTAssertEqual(watch.due(t), [])
+        watch.askGuesses(t)
+        XCTAssertEqual(watch.due(t), [0, 4])
+        watch.answered(0, nil, in: &t, speed: 1.2)
+        XCTAssertEqual(watch.due(t), [], "without one it is asked for again only now and then")
+        XCTAssertTrue(t.steps[0].isGuess)
+        let real = Kante_V1_Walk.with { $0.durationS = 240; $0.distanceM = 420; $0.geometry = Polyline.encode([
+            north(0),
+            north(200),
+            north(400)
+        ]) }
+        watch.answered(0, real, in: &t, speed: 1.2)
+        XCTAssertFalse(t.steps[0].isGuess)
+        XCTAssertFalse(walk(t, 0, ctx(0)).meta.contains("walk estimated"))
     }
 
     /// Over midnight, and in the nights when the clocks change: the time that really passes.

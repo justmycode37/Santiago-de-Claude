@@ -124,7 +124,8 @@ final class SearchReplayTests: XCTestCase {
             let index = try PlaceParsing.index(try Data(contentsOf: folder.appendingPathComponent("index.json")))
             (kinds, self.index, self.folder) = (index.cats, index, folder)
         }
-        func load(_ box: GeoBox) async {
+        let setState = PlaceSet.State.whole
+        func load(_ box: GeoBox, onlyKept: Bool) async {
             guard let index, let folder else { return }
             for t in index.tiles where t.touches(box) && loaded.insert(t.key).inserted {
                 if let data = try? Data(contentsOf: folder.appendingPathComponent(PlaceParsing.fileName(tile: t.key))),

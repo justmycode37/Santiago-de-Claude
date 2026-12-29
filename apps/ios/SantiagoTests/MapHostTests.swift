@@ -893,13 +893,21 @@ struct MapHostTests {
             sea * blend
         }
         var isSeen: Bool { blend > 0 }
+        /// How far the level that is looked at is open.
+        var pit = 0.0
+        func opened(_: String, _: Int) -> Double {
+            pit
+        }
         var drives = 0.0, takes = false, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?
         func drive(_ t: Traffic, now: Bool) {
             driven = (t.coaches, t.vehicles.count, t.zero); drove()
         }
         var drove: () -> Void = {}
         /// What the ways' heights are, when they are known, and the metres that were asked for.
-        var ways: WayHeights?, asked: [Double] = []
+        var ways: WayHeights?, asked: [Double] = [], isMaking = false
+        func awaits(_: RideWay, near _: Double) -> Bool {
+            isMaking
+        }
         func heights(of ride: RideWay,
                      near metres: Double) -> RideHeights?
         {

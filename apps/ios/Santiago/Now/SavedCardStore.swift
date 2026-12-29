@@ -98,6 +98,11 @@ final class SavedCardStore {
         case save(JourneyTimeline, heard: Double?)
     }
 
+    /// What had no answer without the engine on this device is asked for with the next `refresh`.
+    func engineOpened() {
+        for r in records.values where r.retry.isFailing { (r.retry, r.tried) = (NowRetry(), nil) }
+    }
+
     func refresh(all: Bool = false) async {
         #if DEBUG
             if standIn != nil { return }

@@ -81,6 +81,27 @@
             await ride(app, live, p.id, way, length: 200) { nil } first: { _ in }
         }
 
+        /// Milliseconds of the main thread a second, by what they go to, for all vehicles and for the journey's own.
+        static func meter(_ app: AppModel) async {
+            LiveVehiclesStore.crowd = 300
+            app.settings.settings.liveVehicles = true
+            guard let live = await vehicles() else { return }
+            try? await Task.sleep(for: .seconds(35))
+            for isAll in [true, false] {
+                LiveVehiclesStore.crowd = isAll ? 300 : nil
+                app.settings.settings.liveVehicles = isAll
+                try? await Task.sleep(for: .seconds(isAll ? 1 : 12))
+                _ = MapCost.take()
+                let busy = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), began = CACurrentMediaTime()
+                try? await Task.sleep(for: .seconds(16))
+                let took = CACurrentMediaTime() - began, spent = MapCost.take(),
+                    all = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - busy) / 1e6 / took
+                say("METER \(live.vehicles.count) vehicles, main \(Int(all)) ms/s, " + spent
+                    .sorted { $0.key < $1.key }.map { "\($0.key) \(String(format: "%.1f", $0.value * 1000 / took))" }
+                    .joined(separator: ", "))
+            }
+        }
+
         private static let late = 40.0
 
         private static func vehicles() async -> LiveVehiclesStore? {

@@ -1,6 +1,7 @@
 #if DEBUG
     import CoreLocation
     import MapLibre
+    import OSLog
     import os
     import QuartzCore
     import SwiftUI
@@ -184,6 +185,9 @@
             // file `tour` in the app's temporary folder, and once that is taken away it goes on to the next one. A sixth number as in `world-bus`, `live` for the vehicles, `dark` as the last word.
             "world-tour": { app, at in await tour(app, at) },
             "world-traffic-meter": { app, at in await trafficMeter(app, at) },
+            // What made-up vehicles cost, the same ones at the same places each time: to compare two builds. `world-fleet-meter:47.3785,8.5385,17,60,0,200,zurich,-1`: how many, then a station's level that is opened for the last part.
+            // The map draws them, then the world, then the world with that level open; each time the map turns for 6 s, then rests for 6 s. In the log, category "Meter" (`FLEET …`), and on the map; takes up to two minutes.
+            "world-fleet-meter": { app, at in await fleetMeter(app, at) },
             // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
             // With `follow` after that the cabins go, and the camera goes along with the one nearest to there: `world-cabins:46.5568,7.8963,16,60,330,_,follow`.
             "world-cabins": { app, at in
@@ -240,11 +244,14 @@
         ]
 
         private static func level(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
-            let words = at.split(separator: ",").dropFirst(5).map(String.init)
+            var words = at.split(separator: ",").dropFirst(5).map(String.init)
+            // (`…,baden,-1,live`: with the vehicles)
+            let isLive = words.last == "live"
+            if isLive { words.removeLast() }
             guard let key = words.first else { return }
             // (looked at straight from above: as the flat map has it)
             if camera(at).pitch == 0 { app.settings.settings.map3d = false }
-            await show(app, at, style)
+            await show(app, at, style, isLive: isLive)
             // (by the button's own way: what it does is seen, and the signs of the level are there)
             let levels = app.map.levels, began = CACurrentMediaTime()
             while levels.scene?.key != key,
@@ -474,6 +481,87 @@
                 try? Data("\(n)".utf8).write(to: file)
                 while FileManager.default
                     .fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(200)) }
+            }
+        }
+
+        private static func fleetMeter(_ app: AppModel, _ at: String) async {
+            let words = at.split(separator: ",").dropFirst(5).map(String.init), c = camera(at)
+            let fleet = VehicleFleet(round: c.center, count: words.first.flatMap { Int($0) } ?? 200, isReal: true)
+            app.map.add(VehicleLayer(source: fleet))
+            await show(app, at)
+            label(app.map.hostView())
+            note.frame.size.height = 220
+            try? await Task.sleep(for: .seconds(18))
+            guard let r = renderer(app) else { return }
+            let log = Logger(subsystem: "app.omniroute.santiago", category: "Meter")
+            var lines: [String] = []
+            for part in ["MAP", "WORLD", "LEVEL"] {
+                TrafficPart.isOff = part == "MAP"
+                app.map.hostView().heightsChanged()
+                if part == "LEVEL" {
+                    guard words.count > 2, let level = Double(words[2]) else { continue }
+                    let began = CACurrentMediaTime()
+                    while app.map.levels.scene?.key != words[1], CACurrentMediaTime() - began < 60 {
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    app.map.levels.choose(level)
+                    try? await Task.sleep(for: .seconds(3))
+                }
+                for isTurning in [true, false] {
+                    app.map.setCamera(heading: c.heading, duration: 0)
+                    fleet.restart()
+                    try? await Task.sleep(for: .seconds(2))
+                    r.numbers = WorldNumbers()
+                    r.numbers.on = true
+                    _ = MapCost.take()
+                    let beat = Beat(), busy = Beat.work, began = CACurrentMediaTime()
+                    for i in 1 ... 2 {
+                        if isTurning { app.map.setCamera(
+                            heading: c.heading + Double(i) * 180,
+                            duration: 3,
+                            curve: .linear
+                        ) }
+                        try? await Task.sleep(for: .seconds(3))
+                    }
+                    let all = (Beat.work - busy) * 1000, took = CACurrentMediaTime() - began, own = MapCost.take(),
+                        n = r.numbers
+                    beat.stop()
+                    r.numbers.on = false
+                    // (a layer notes each of its draws as a millisecond)
+                    let draws = max(1, own["v draws", default: 0] * 1000)
+                    func each(_ k: String) -> String {
+                        String(format: "%.2f", own[k, default: 0] * 1000 / draws)
+                    }
+                    let line = String(
+                        format: "%@ %@: main %.2f ms a tick (95 %%: %.2f), %.0f ms/s, %d ticks, %d world frames, world cpu %.2f gpu %.2f, ",
+                        part, isTurning ? "turning" : "rest", WorldNumbers.share(beat.each, 0.5) * 1000,
+                        WorldNumbers.share(beat.each, 0.95) * 1000, all / took, beat.each.count, n.cpu.count,
+                        WorldNumbers.share(n.cpu, 0.5) * 1000, WorldNumbers.share(n.gpu, 0.5) * 1000
+                    ) + "\(Int(draws)) draws, each: all \(each("v all")) place \(each("v place")) draw \(each("v draw")) order \(each("v order")) room \(each("v room")), \(each("v vehicles")) vehicles, painted \(each("v paints"))"
+                    log.notice("FLEET \(line, privacy: .public)")
+                    lines.append(line)
+                    note.text = lines.joined(separator: "\n")
+                }
+            }
+            log.notice("FLEET done")
+        }
+        /// What the main thread worked from one of the display's frames to the next, seconds.
+        private final class Beat: NSObject {
+            private(set) var each: [Double] = []
+            private var last = Beat.work, link: CADisplayLink?
+            static var work: Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+            override init() {
+                super.init()
+                link = CADisplayLink(target: self, selector: #selector(tick))
+                link?.add(to: .main, forMode: .common)
+            }
+            @objc private func tick() {
+                let now = Beat.work
+                each.append(now - last)
+                last = now
+            }
+            func stop() {
+                link?.invalidate()
             }
         }
 

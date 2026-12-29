@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import android.util.Log
 import java.io.File
+import java.nio.ByteBuffer
 
 /**
  * The team's engine as it runs in the app: the server's own answering code over those parts of the timetable and the
@@ -51,6 +52,9 @@ internal sealed interface EngineTask {
 
     class Is(val state: LocalEngine.State) : EngineTask
 
+    /** Whether the footpaths for few stairs and none are here. */
+    class Paths(val state: LocalEngine.Paths) : EngineTask
+
     class Tidy(val release: String) : EngineTask
 
     class Log(val what: String) : EngineTask
@@ -82,43 +86,86 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
     override fun free() = KanteNative.free(handle)
 
     override fun next(now: Long): EngineTask {
-        val said = LongArray(4)
-        val data =
+        val said = LongArray(6)
+        val payload =
             try {
                 KanteNative.next(handle, now, said)
             } catch (_: OutOfMemoryError) {
                 // (no memory for an answer: there is none; and the rest it can do without)
-                if (said[0] in SAID..SERVERS) return EngineTask.Said(said[2], LocalEngine.Answer.None)
+                if (said[0] in SAID..SERVERS) {
+                    val answer = if (said[0] == NOT_NOW) notNow(said[1]) else LocalEngine.Answer.None
+                    return EngineTask.Said(said[2], answer)
+                }
                 return EngineTask.More
             }
-        val (kind, code, id, ms) = said
-        fun text() = String(data)
+        val kind = said[0]
+        val code = said[1]
+        val id = said[2]
+        val ms = said[3]
+        val ptr = said[4]
+        val len = said[5]
+        fun bytes() = payload as? ByteArray ?: EMPTY_BYTES
+        fun text() = String(bytes())
         return when (kind) {
             0L -> EngineTask.Wait(ms)
             1L -> EngineTask.More
             2L -> {
-                val (path, etag) = text().split('\n')
-                EngineTask.Get(id, path, etag, ms.toInt(), diskOnly = code == 1L)
+                val parts = text().split('\n')
+                EngineTask.Get(id, parts[0], parts.getOrNull(1).orEmpty(), ms.toInt(), diskOnly = code == 1L)
             }
             3L -> EngineTask.Drop(text())
-            4L -> EngineTask.Note(data)
+            4L -> EngineTask.Note(bytes())
             5L -> EngineTask.Room
-            SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L))
+            SAID -> {
+                val buffer = payload as? ByteBuffer
+                val answer =
+                    if (buffer != null) {
+                        val close = if (ptr != 0L) ({ KanteNative.freeTask(ptr, len) }) else null
+                        LocalEngine.Answer.Done(
+                            buffer.asReadOnlyBuffer(),
+                            isLive = code == 1L,
+                            isLate = code == 2L,
+                            onClose = close,
+                        )
+                    } else {
+                        LocalEngine.Answer.Done(
+                            EMPTY_BUFFER.duplicate(),
+                            isLive = code == 1L,
+                            isLate = code == 2L,
+                        )
+                    }
+                EngineTask.Said(id, answer)
+            }
             7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            8L -> EngineTask.Said(id, LocalEngine.Answer.None)
+            NOT_NOW -> EngineTask.Said(id, notNow(code))
             SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())
             12L -> EngineTask.Log(text())
-            else -> EngineTask.Ended
+            14L -> EngineTask.Paths(LocalEngine.Paths.entries[code.toInt()])
+            ENDED -> EngineTask.Ended
+            // (what a newer engine says besides is nothing to stop for)
+            else -> EngineTask.More
         }
     }
 
+    private fun notNow(code: Long) =
+        when (code) {
+            1L -> LocalEngine.Answer.Later
+            2L -> LocalEngine.Answer.PathsLater
+            3L -> LocalEngine.Answer.PathsHeld
+            else -> LocalEngine.Answer.None
+        }
+
     companion object {
         private const val SAID = 6L
+        private const val NOT_NOW = 8L
         private const val SERVERS = 9L
+        private const val ENDED = 13L
+        private val EMPTY_BYTES = ByteArray(0)
+        private val EMPTY_BUFFER: ByteBuffer = ByteBuffer.allocate(0).asReadOnlyBuffer()
 
-        /** Not where the app was built without it, or for this phone (32 bits). */
+        /** False only in debug builds compiled without the engine library for this ABI. */
         val isThere by lazy {
             try {
                 System.loadLibrary("kanteengine")
@@ -130,15 +177,14 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
         }
 
         /**
-         * [folder]: where it keeps what it unpacks of the timetable (100 MB), read from there without taking memory of
-         * the app. [noted]: what [EngineTask.Note] said another time. [ways]: how much of the map one question may
-         * need, beyond which it is the server's; 0: as much as the engine finds right.
+         * [folder]: where it keeps what it unpacks of the timetable, read from there without taking memory of the app.
+         * [noted]: what [EngineTask.Note] said another time. [threads]: worker threads for the engine. [ways]: how much
+         * of the map one question may need, beyond which it is the server's (or estimated); 0: as much as the engine
+         * finds right.
          */
-        fun open(folder: File, noted: ByteArray?, ways: Int, now: Long): EngineSession? {
+        fun open(folder: File, noted: ByteArray?, threads: Int, ways: Int, now: Long): EngineSession? {
             if (!isThere) return null
-            // (two cores stay for the map)
-            val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
-            return EngineLibrary(KanteNative.open(folder.path, noted, threads, ways, now))
+            return EngineLibrary(KanteNative.open(folder.path, noted, threads.coerceIn(1, 4), ways, now))
         }
     }
 }
@@ -174,8 +220,13 @@ internal object KanteNative {
         now: Long,
     )
 
-    /** `said`: its kind, code, id and time; returned: its data. */
-    external fun next(handle: Long, now: Long, said: LongArray): ByteArray
+    /**
+     * `said`: kind, code, id, time, native buffer pointer, native buffer length. Returns a direct [ByteBuffer] for
+     * non-empty `KANTE_SAID` answers (freed with [freeTask]), a [ByteArray] for small tasks, or null when empty.
+     */
+    external fun next(handle: Long, now: Long, said: LongArray): Any?
+
+    external fun freeTask(ptr: Long, len: Long)
 
     /** Of [Rules]. Empty after a mistake in them. */
     external fun rules(question: ByteArray): ByteArray

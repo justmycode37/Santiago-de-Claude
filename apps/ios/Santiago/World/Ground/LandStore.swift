@@ -12,6 +12,10 @@ final class LandStore {
 
     /// Bytes of land at most: what the graphics chip reads, and what a tile keeps besides to say how high it is.
     var limit = 96 << 20
+    /// Above this, what nobody has drawn for `long` frames goes: less than `limit` only on an iPhone with little memory.
+    var soft = CacheRoom.here.land
+    /// Half a minute to a minute of a map that moves.
+    static let long = 3600
     private(set) var bytes = 0
     private(set) var places: [Place?] = []
     var slots: [TileKey: LandSlot] = [:]
@@ -249,6 +253,7 @@ final class LandStore {
                         let indexBytes = meta.corners * (meta.short ? 2 : 4)
                         let size = verticesBytes + indexBytes
                         let extraOwn = preopened?.own ?? 0
+                        dropOld(for: size + extraOwn, gpu)
                         drop(to: limit - size - extraOwn, gpu)
                         guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
                         // Start opening the height-query LandSheet in parallel with copying baked GPU bytes unless already pre-opened in `earlySheets`.
@@ -398,6 +403,7 @@ final class LandStore {
             }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride,
                 size = vertices + sheet.corners * (sheet.short ? 2 : 4)
+            dropOld(for: size + own, gpu)
             drop(to: limit - size - own, gpu)
             guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
             let to = Memory(
@@ -565,6 +571,17 @@ final class LandStore {
         if bytes + earlyBytes > size, !earlySheets.isEmpty { earlySheets = [:] }
         guard bytes > size else { return }
         let last = all ? Int.max : gpu.ring.frame - 8, first = all ? LandSource.inside : LandTree.first
+        go(to: size, before: last, above: first, gpu)
+    }
+
+    /// Room for so many bytes below `soft`, as far as what has long not been drawn gives it. (What the picture asks for is drawn in every frame, so
+    /// a map that stands still never loses a tile it would have to load again.)
+    private func dropOld(for size: Int, _ gpu: WorldGPU) {
+        guard soft < limit, bytes + size > soft else { return }
+        go(to: soft - size, before: gpu.ring.frame - Self.long, above: LandTree.first, gpu)
+    }
+
+    private func go(to size: Int, before last: Int, above first: Int, _ gpu: WorldGPU) {
         // (one is of use whenever its children are, so they come before it)
         let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (
             uses[$0.value.place],

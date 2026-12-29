@@ -34,10 +34,14 @@ final class LiveSessionTests: XCTestCase {
         func name(_ categories: Set<UNNotificationCategory>) {
             buttons = categories.flatMap { $0.actions.map(\.title) }
         }
+        /// The question is on the screen: until it is answered iOS keeps nothing.
+        var isAsking = false
         func authorize() async -> Bool {
-            true
+            while isAsking { try? await Task.sleep(for: .milliseconds(10)) }
+            return !denied
         }
         func add(_ r: UNNotificationRequest) {
+            guard !isAsking, !denied else { return }
             pending[r.identifier] = r
         }
         /// (iOS takes a moment)
@@ -312,6 +316,26 @@ final class LiveSessionTests: XCTestCase {
             online: online
         )
     }
+    /// The first journey ever: both notices of its ride are there once iOS may show them, and again after they were refused for a while.
+    func testBothNoticesAreBookedAfterThePermission() async {
+        func offs() -> Int {
+            notices.pending.keys.count { $0.hasPrefix(GetOffNow.prefix) }
+        }
+        notices.isAsking = true
+        list("first", in: 5)
+        tracking.start(journeyID: "first")
+        try? await Task.sleep(for: .milliseconds(1200))
+        XCTAssertEqual([notices.stops.count, offs()], [0, 0])
+        notices.isAsking = false
+        await until("both are booked") { notices.stops.count == 1 && offs() == 1 }
+        notices.denied = true
+        await reminders.readPermission()
+        notices.remove(Array(notices.pending.keys))
+        notices.denied = false
+        await reminders.readPermission()
+        await until("both again") { notices.stops.count == 1 && offs() == 1 }
+    }
+
     /// The app was ended while the train `id` was followed, and is started again.
     private func leaveOff(
         _ id: String = "old",
@@ -2078,14 +2102,14 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: "a")
         await until("its alarm is booked") { notices.stops.count == 1 }
         let id = notices.stops[0]
-        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [.banner, .sound])
+        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [.banner, .sound, .list])
         XCTAssertEqual(reminders.shown(TripReminders.changeID, TripNotice.Kind.change.rawValue), [], "the page says it")
         XCTAssertEqual(reminders.shown(TripReminders.leaveID, TripNotice.Kind.leave.rawValue), [.banner, .sound, .list])
         tracking.stop()
         XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [], "over")
         // the app was ended and is open again, unanswered: heard as well
         await leaveOff("b", in: -27) { _ in .gone }
-        XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
+        XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound, .list])
     }
 
     /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once.
@@ -3165,6 +3189,72 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(dep["other|2026-12-08"], (now - 100).rounded(.down) + 18)
         vehicles.show(line: nil)
         vehicles.stop()
+    }
+
+    /// A journey is followed: from near all vehicles are on the map as without one, from further off the journey's own; and of too many it is not those that are left out.
+    func testTheOthersStayOnTheMapDuringAJourney() async throws {
+        let now = Date.now.timeIntervalSince1970, line = Fx.line("4", category: "T", mode: .tram)
+        defer { (Wire.vehicles, Wire.boxes) = (nil, []) }
+        func vehicle(_ id: String, _ east: Double) -> Kante_V1_Vehicle {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (
+                    id,
+                    "2026-12-08",
+                    line,
+                    Kante_V1_Coord(Town.at(east, 0)),
+                    Kante_V1_Coord(Town.at(east + 400, 0))
+                )
+                ($0.dep, $0.arr, $0.nextSeq) = (UInt32(now - 60), UInt32(now + 600), 2)
+            }
+        }
+        Wire.vehicles = .with { v in
+            v.vehicles = (0 ..< LiveVehiclesStore.cap + 20).map { vehicle("other\($0)", Double($0 % 40) * 10) }
+            v.vehicles.append(vehicle("mine", 9000))
+        }
+        wire()
+        app.settings.settings.liveVehicles = true
+        app.map.hasDrawn = true
+        let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { nil }), c = Town.at(0, 0),
+            mine = "mine|2026-12-08"
+        defer { vehicles.watch(trips: nil); vehicles.stop() }
+        func look(from zoom: Double) {
+            app.map.settled(MapViewport(
+                center: c,
+                region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900),
+                bounds: GeoBox(
+                    west: c.longitude - 0.006,
+                    south: c.latitude - 0.004,
+                    east: c.longitude + 0.006,
+                    north: c.latitude + 0.004
+                ),
+                zoom: zoom,
+                heading: 0,
+                pitch: 0,
+                distance: 1500,
+                size: CGSize(width: 393, height: 852)
+            ))
+            vehicles.update()
+        }
+        look(from: 16)
+        vehicles.watch(trips: [mine], view: LiveBox(
+            south: c.latitude - 0.02,
+            west: c.longitude - 0.02,
+            north: c.latitude + 0.02,
+            east: c.longitude + 0.13
+        ))
+        await until("all of them") { vehicles.vehicles.count == LiveVehiclesStore.cap }
+        XCTAssertNotNil(vehicles.vehicle(mine), "the farthest of them, and never left out")
+        XCTAssertLessThan(try XCTUnwrap(Wire.boxes.last).diagonalKm, 4, "asked for is what the map shows")
+        vehicles.mineKey = mine
+        XCTAssertEqual(vehicles.focusedVehicle, mine)
+        XCTAssertFalse(vehicles.stepsOthersBack)
+        look(from: 12)
+        await until("the journey's own") { vehicles.vehicles.map(\.id) == [mine] }
+        look(from: 16)
+        await until("all of them again") { vehicles.vehicles.count > 200 }
+        app.settings.settings.liveVehicles = false
+        vehicles.update()
+        await until("as Settings says") { vehicles.vehicles.map(\.id) == [mine] }
     }
 
     /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.

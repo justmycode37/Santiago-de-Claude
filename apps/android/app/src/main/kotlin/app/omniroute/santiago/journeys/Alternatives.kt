@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
+import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
@@ -446,6 +447,7 @@ internal fun TransferLadder(
     walkWarnings: List<JourneyAlert>,
     activeLeg: Int,
     activeStep: Int,
+    fewerStairs: Boolean = false,
 ) {
     val kj = kjColors()
     val reduced = reduceJourneyMotion()
@@ -643,9 +645,12 @@ internal fun TransferLadder(
 
         // Extras row: walk features, official short, shelter wait, 3D view, walk directions
         val gone = endsAtLast && !folded
+        val uncheckedStairs =
+            fewerStairs && !stepFree && change.walks.any { it.walk.approximate && !it.walk.directionsUnavailable }
         val hasExtras =
             (change.officialSeconds != null && change.gap < change.officialSeconds) ||
                 (wait != null && wait.seconds >= 120) ||
+                uncheckedStairs ||
                 walkWarnings.isNotEmpty() ||
                 change.walks.any { it.walk.stepsCount > 0 || it.walk.distanceM > 0 } ||
                 actions.onStationWalk != null ||
@@ -678,6 +683,7 @@ internal fun TransferLadder(
                     else Notice(msg)
                 }
                 if (!change.missingPath) WaitShelterLine(wait)
+                if (uncheckedStairs) Notice(tr("Not checked for stairs"))
                 for (alert in walkWarnings) {
                     if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {
                         Notice(

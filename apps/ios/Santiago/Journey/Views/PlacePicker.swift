@@ -194,6 +194,8 @@ struct PlacePicker: View {
                     ) {
                         Button("Try again") { s.again() }.buttonStyle(.chip())
                     }
+                case .placesComing, .placesHeldBack, .placesFailed:
+                    SheetNote(verbatim: message.text, symbol: "mappin.and.ellipse")
                 }
             }
             .sheetRow()

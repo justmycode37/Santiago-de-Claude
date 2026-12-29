@@ -12,7 +12,7 @@ import {
   SearchResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
-import { coord } from '../src/kante-api.ts';
+import { NO_PATHS, coord } from '../src/kante-api.ts';
 import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { useBackend } from '../src/store.ts';
 import {
@@ -480,6 +480,9 @@ await testAsync('kept reads only disk, even on error, while live data can still 
       ['kept', 'client/r/near/error'],
       ['kept', 'client/r/near/broken'],
       ['get', 'live/vehicles'],
+      // (the disk is full)
+      ['get', 'client/r/shapes/0'],
+      ['get', 'client/r/ground/1'],
     ];
     const network: string[] = [],
       disk: string[] = [],
@@ -510,6 +513,9 @@ await testAsync('kept reads only disk, even on error, while live data can still 
               },
             };
           if (url.endsWith('hit')) return new Response(Uint8Array.of(7));
+        },
+        async put() {
+          throw new Error('full');
         },
       },
       fetch = async (url: string) => {
@@ -542,12 +548,17 @@ await testAsync('kept reads only disk, even on error, while live data can still 
           await loadMod('engine-worker.ts', SRC_URL);
           self.onmessage({ data: { type: 'start', server, wasm: 'test.wasm' } });
           await pass(1);
-          deepEq(network, [server + '/client/release.json', server + '/live/vehicles']);
+          deepEq(
+            network,
+            ['client/release.json', 'live/vehicles', 'client/r/shapes/0', 'client/r/ground/1'].map(
+              (p) => `${server}/${p}`,
+            ),
+          );
           deepEq(
             disk,
-            tasks.slice(0, 4).map(([, path]) => server + '/' + path),
+            tasks.filter(([, path]) => path.startsWith('client/')).map(([, path]) => server + '/' + path),
           );
-          deepEq(got, [[200, 7], [0], [0], [0], [200, 9]]);
+          deepEq(got, [[200, 7], [0], [0], [0], [200, 9], [507, 9], [200, 9]]);
         },
       );
     } finally {
@@ -579,15 +590,15 @@ await testAsync('timeout or shutdown during opening releases private requests wi
   stillTime(async (pass) => {
     const { rpc, took, say, st } = both(() => ({ done: new Uint8Array() }), false);
     const first = code(rpc.cached.plan({}));
-    await pass(15000);
-    eq(await first, 'Unavailable');
+    await pass(60000);
+    eq(await first, 'Aborted');
     say({ type: 'ready' });
     deepEq(took(), ['', '']);
     say({ type: 'broke' });
     const second = code(rpc.cached.plan({}));
     await pass(1);
     say({ type: 'off', why: 'offline', isSoon: true });
-    deepEq([await second, took()], ['Unavailable', ['', '']]);
+    deepEq([await second, took()], ['Aborted', ['', '']]);
     await pass(61000);
     const retry = code(rpc.cached.plan({}));
     await pass(1);
@@ -595,6 +606,50 @@ await testAsync('timeout or shutdown during opening releases private requests wi
     say({ type: 'ready' });
     deepEq([await retry, took()], ['answered', ['', 'CachedPlan alone']]);
   }),
+);
+await testAsync('what is not ready yet is told apart from what cannot be had, and tried again soon', () =>
+  stillTime(async (pass) => {
+    const { rpc, took, say, st } = both(() => ({ later: true }), false);
+    const trip = code(rpc.cached.plan({})),
+      board = code(rpc.cached.departures(AT));
+    await pass(15000);
+    eq(await board, 'Aborted');
+    await pass(44999);
+    deepEq(took(), ['', '']);
+    await pass(1);
+    eq(await trip, 'Aborted');
+    say({ type: 'ready' });
+    eq(await code(rpc.cached.plan({})), 'Aborted');
+    // The server did not answer: only that is tried again after some seconds.
+    say({ type: 'off', why: 'offline', isSoon: true });
+    deepEq([await code(rpc.cached.plan({})), st.workers], ['Aborted', 1]);
+    await pass(5001);
+    const again = code(rpc.cached.plan({}));
+    await pass(1);
+    eq(st.workers, 2);
+    say({ type: 'off', why: 'no files', isSoon: false });
+    eq(await again, 'Unavailable');
+    await pass(5001);
+    deepEq([await code(rpc.cached.plan({})), st.workers], ['Unavailable', 2]);
+  }),
+);
+await testAsync(
+  'where only the footpaths without stairs are missing it is said, and whether they are on their way',
+  async () => {
+    const said = async (a: Partial<EngineSaid & { type: 'answer' }>) => {
+      const { rpc } = both(() => a);
+      const e = rpc.errorOf(await rpc.cached.plan({}).catch((e: unknown) => e));
+      return [e.codeName, e.rawMessage === NO_PATHS];
+    };
+    deepEq(
+      [await said({ later: true }), await said({ later: true, noPaths: true }), await said({ noPaths: true })],
+      [
+        ['Aborted', false],
+        ['Aborted', true],
+        ['Unavailable', true],
+      ],
+    );
+  },
 );
 await testAsync('a private question never enters the server race, even after a miss or a worker restart', async () => {
   const pos = coord([7.4123456, 46.9654321]),

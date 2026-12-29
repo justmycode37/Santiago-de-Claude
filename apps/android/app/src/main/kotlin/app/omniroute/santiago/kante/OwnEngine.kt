@@ -3,7 +3,6 @@ package app.omniroute.santiago.kante
 import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
-import android.os.Process
 import android.util.Log
 import app.omniroute.santiago.network.SharedHttp
 import java.io.File
@@ -23,39 +22,64 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 
-/** Whether a phone has the memory for the engine. Measured: docs/engine.md. */
+/** Memory and storage gates for the on-device engine. Measured: docs/engine.md. */
 internal object EngineRoom {
-    /** (a phone sold with 4 GB says 3.7) */
-    const val LEAST_BYTES = 3_500_000_000L
+    /** (a phone sold with 4 GB says 3.7; below this, pass tighter working limits instead of locking it out) */
+    const val SMALL_BYTES = 3_500_000_000L
     const val PLENTY_BYTES = 5_300_000_000L
 
-    /** What has to be free beyond the point at which Android begins to end apps, to open it and to go on with it. */
-    const val FREE_BYTES = 450_000_000L
-    const val SPARE_BYTES = 150_000_000L
+    /** Headroom above Android's low-memory threshold to open the engine and to keep it open. */
+    const val FREE_BYTES = 150_000_000L
+    const val SPARE_BYTES = 80_000_000L
 
-    /** For the timetable (14 MB) and what is unpacked of it (100 MB), with something left. */
-    const val STORAGE_BYTES = 300_000_000L
+    /** To unpack a timetable the first time takes more for a moment (178 MB) than to open one that is unpacked. */
+    const val UNPACK_BYTES = 250_000_000L
 
-    fun isIn(isSmall: Boolean, bytes: Long) = !isSmall && bytes >= LEAST_BYTES
+    /** For the timetable (14 MB), unpacked files (~100 MB), footpaths and line shapes, with margin. */
+    const val STORAGE_BYTES = 200_000_000L
 
-    /** How much of the map one question may need, beyond which the server answers it; 0: as the engine finds right. */
-    fun ways(bytes: Long) = if (bytes >= PLENTY_BYTES) 0 else 150_000
+    /**
+     * Every supported phone (Android 8.0+, including 2 GB, low-RAM and 32-bit) may open the engine when memory is free.
+     */
+    fun isIn(isSmall: Boolean, bytes: Long) = bytes > 0L
+
+    /**
+     * How much of the map one question may need before falling back to the server or estimated walks; 0: engine default
+     * (300,000).
+     */
+    fun ways(isSmall: Boolean, bytes: Long) =
+        when {
+            isSmall || bytes < SMALL_BYTES -> 75_000
+            bytes < PLENTY_BYTES -> 150_000
+            else -> 0
+        }
+
+    /** Worker threads for the engine's Rayon pool: 1 on low-RAM / < 4 GB phones to limit stack and scratch memory. */
+    fun threads(isSmall: Boolean, bytes: Long, cores: Int = Runtime.getRuntime().availableProcessors()): Int =
+        if (isSmall || bytes < SMALL_BYTES) 1 else (cores - 2).coerceIn(1, 4)
 
     private fun left(app: Context): Long {
+        val phone = app.getSystemService(ActivityManager::class.java) ?: return 0L
         val now = ActivityManager.MemoryInfo()
-        app.getSystemService(ActivityManager::class.java).getMemoryInfo(now)
-        return if (now.lowMemory) 0 else now.availMem - now.threshold
+        phone.getMemoryInfo(now)
+        return if (now.lowMemory) 0L else (now.availMem - now.threshold).coerceAtLeast(0L)
     }
 
-    fun isFree(app: Context) = left(app) >= FREE_BYTES
+    fun isFree(app: Context, isUnpacked: Boolean) = left(app) >= if (isUnpacked) FREE_BYTES else UNPACK_BYTES
+
+    /** The newest release in the engine's [folder] was unpacked before. */
+    fun isUnpacked(folder: File): Boolean =
+        folder.listFiles()?.filter(File::isDirectory)?.maxByOrNull(File::lastModified)?.let {
+            File(it, "base.kept").exists()
+        } == true
 
     /** (since Android 14 nobody tells an app on the screen that memory is short: it has to look) */
     fun isShort(app: Context) = left(app) < SPARE_BYTES
 }
 
 /**
- * The engine in the app, one for the process, with the files of [ENGINE]. Null where it is not to run: on a phone with
- * little memory or of 32 bits, and in the tests. (In a build without its library it never opens.)
+ * The engine in the app, one for the process, with the files of [ENGINE]. Null only in JVM unit tests or without an
+ * engine address. (In a debug build without its library it never opens.)
  */
 internal object OwnEngine {
     private const val TAG = "Engine"
@@ -80,21 +104,33 @@ internal object OwnEngine {
         )
     }
 
-    /** With the files of [server]; null where this phone or this build has none. */
+    /** With the files of [server]. Defers cacheDir and memory inspection off the UI thread. */
     fun local(app: Context, server: String): LocalEngine? {
-        val phone = app.getSystemService(ActivityManager::class.java) ?: return null
-        val memory = ActivityManager.MemoryInfo().also(phone::getMemoryInfo)
-        if (!Process.is64Bit() || !EngineRoom.isIn(phone.isLowRamDevice, memory.totalMem)) return null
         val url = server.toHttpUrl()
+        val dirName = "Kante/${url.host}_${url.port}"
+        val folder = lazy { File(app.cacheDir, dirName) }
         return LocalEngine(
             LocalEngine.Parts(
-                folder = File(app.cacheDir, "Kante/${url.host}_${url.port}"),
-                session = { folder, noted, now ->
-                    EngineLibrary.open(folder, noted, EngineRoom.ways(memory.totalMem), now)
+                folderProvider = { folder.value },
+                session = { dir, noted, now ->
+                    val phone = app.getSystemService(ActivityManager::class.java)
+                    val memory = ActivityManager.MemoryInfo().also { phone?.getMemoryInfo(it) }
+                    val isSmall = phone?.isLowRamDevice ?: true
+                    if (!EngineRoom.isIn(isSmall, memory.totalMem)) return@Parts null
+                    EngineLibrary.open(
+                        dir,
+                        noted,
+                        EngineRoom.threads(isSmall, memory.totalMem),
+                        EngineRoom.ways(isSmall, memory.totalMem),
+                        now,
+                    )
                 },
                 get = EngineFiles(app, server)::get,
-                hasRoom = { EngineRoom.isFree(app) },
-                hasStorage = { app.cacheDir.usableSpace >= EngineRoom.STORAGE_BYTES },
+                hasRoom = { EngineRoom.isFree(app, EngineRoom.isUnpacked(folder.value)) },
+                hasStorage = {
+                    (folder.value.takeIf(File::exists)?.usableSpace ?: app.cacheDir.usableSpace) >=
+                        EngineRoom.STORAGE_BYTES
+                },
                 log = { Log.i(TAG, it) },
             ),
         )
@@ -102,7 +138,7 @@ internal object OwnEngine {
 }
 
 /** Fetches the engine's files and its live data from the server. */
-private class EngineFiles(private val app: Context, private val server: String) {
+internal class EngineFiles(private val app: Context, private val server: String) {
     private class Pause(val ms: Int)
 
     private val http by lazy {
@@ -113,7 +149,8 @@ private class EngineFiles(private val app: Context, private val server: String) 
             .followSslRedirects(false)
             .cookieJar(CookieJar.NO_COOKIES)
             .cache(null)
-            .callTimeout(180, TimeUnit.SECONDS) // (what only trickles ends)
+            // (however slowly the timetable comes: it ends once nothing has come for a while)
+            .callTimeout(0, TimeUnit.SECONDS)
             .addInterceptor {
                 val ms = it.request().tag(Pause::class.java)?.ms ?: 20_000
                 it.withConnectTimeout(ms.coerceAtMost(8_000), TimeUnit.MILLISECONDS)
@@ -123,15 +160,8 @@ private class EngineFiles(private val app: Context, private val server: String) 
             .build()
     }
 
-    /** With Data Saver on a mobile network the server does it all. */
-    private fun savesData(): Boolean {
-        val net = app.getSystemService(ConnectivityManager::class.java) ?: return false
-        return net.isActiveNetworkMetered &&
-            net.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-    }
-
     suspend fun get(path: String, pauseMs: Int, etag: String?): EngineFile {
-        if (savesData()) throw IOException("Data Saver is on")
+        if (savesData(app)) throw IOException("Data Saver is on")
         val request =
             Request.Builder()
                 .url("$server/$path")
@@ -185,7 +215,14 @@ private class EngineFiles(private val app: Context, private val server: String) 
         return EngineFile(reply.code, data, reply.header("ETag").orEmpty(), (date ?: 0) / 1000, came)
     }
 
-    private companion object {
-        const val MOST_BYTES = 64 shl 20
+    companion object {
+        private const val MOST_BYTES = 64 shl 20
+
+        /** With Data Saver on a metered network, do not download engine files against the person's wish. */
+        fun savesData(app: Context): Boolean {
+            val net = app.getSystemService(ConnectivityManager::class.java) ?: return false
+            return net.isActiveNetworkMetered &&
+                net.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }
     }
 }

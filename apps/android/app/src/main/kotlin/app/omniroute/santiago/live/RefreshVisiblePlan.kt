@@ -5,12 +5,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.DepartureRefreshOutcome
 import app.omniroute.santiago.NOT_REACHED
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.TIMETABLE_LATER
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.keptDeparture
 import app.omniroute.santiago.refreshKeptDeparture
 import app.omniroute.santiago.tracking.FollowState
@@ -69,6 +72,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     WatchNetworkReturns { model.networkReturns++ }
+    val localState = model.client.sides?.local?.state?.collectAsStateWithLifecycle()?.value
     val again = visible == Panel.Results && model.routeWaitsForNetwork
     LaunchedEffect(again) { if (again) model.routeAgain() }
     // Keep any set departure bell up to date across every screen, not only while JourneyDetails is open.
@@ -91,6 +95,12 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
             }
         }
     }
+    val readyAgain =
+        visible == Panel.Results &&
+            !model.loading &&
+            model.planError == TIMETABLE_LATER &&
+            localState == LocalEngine.State.Open
+    LaunchedEffect(readyAgain) { if (readyAgain) model.routeAgain() }
     if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     // The following service is already retrieving this journey. Don't issue
     // a second set of live requests when opening its step-by-step view.

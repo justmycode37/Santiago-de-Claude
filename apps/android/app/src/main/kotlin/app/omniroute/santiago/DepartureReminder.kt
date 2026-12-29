@@ -123,9 +123,6 @@ internal data class DepartureBell(
     fun due(now: Long) = !delivered && now - fireMs in -2_000L..LEAD_MS
 }
 
-private fun SharedTrip.isPublicDeparture(): Boolean =
-    from.id.startsWith("st:") && to.id.startsWith("st:") && vias.all { it.place.id.startsWith("st:") }
-
 /** Compact journey snapshot kept for background/cross-page live refresh of the reminder's rides. */
 private fun Journey.forBellBytes(): String {
     if (legsList.none { it.hasRide() }) return ""
@@ -162,7 +159,7 @@ private fun Journey.forBellBytes(): String {
     return Base64.encodeToString(copy.build().toByteArray(), Base64.NO_WRAP)
 }
 
-internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
+internal fun departureFor(trip: SharedTrip, journey: Journey, publicTrip: Boolean = false): DepartureBell {
     val legs = journey.legsList
     val ride = legs.firstOrNull { it.hasRide() }?.ride
     val walk = journey.startsOnFoot
@@ -179,7 +176,7 @@ internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
         walk,
         UUID.randomUUID().toString(),
         heldBytes = journey.forBellBytes(),
-        publicTrip = trip.isPublicDeparture(),
+        publicTrip = publicTrip,
     )
 }
 
@@ -357,7 +354,7 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String {
         forgetDeparture()
         return "Reminder cancelled"
     }
-    val item = departureFor(action.trip, action.journey)
+    val item = departureFor(action.trip, action.journey, action.publicTrip)
     if (item.fireMs <= System.currentTimeMillis()) return "This trip leaves in less than a minute"
     if (
         action.journey.cancelled ||
@@ -403,7 +400,7 @@ internal fun Context.syncDeparture(
         return removed
     }
     if (previous.walk != journey.startsOnFoot || previous.fireMs <= now) return false
-    val item = departureFor(trip, journey)
+    val item = departureFor(trip, journey, previous.publicTrip)
     if (!previous.changed(item)) return false
     if (EngineClock.onPhone(item.leaveMs) <= now) return forgetDeparture()
     return when (setBell(item.copy(fireMs = maxOf(now, item.fireMs)), previous)) {

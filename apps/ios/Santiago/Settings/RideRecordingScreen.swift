@@ -8,13 +8,13 @@ struct RideRecordingScreen: View {
         GroupedList {
             Section {
                 SettingToggle(
-                    title: "Record my next ride",
+                    title: "Record my rides",
                     symbol: "record.circle",
-                    isOn: Binding(get: { recorder.isOn }, set: { $0 ? recorder.start() : recorder.stop() })
+                    isOn: Binding(get: { recorder.isWanted }, set: { recorder.turn($0) })
                 )
             } footer: {
                 Text(
-                    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. It turns itself off 10 minutes after the ride, or after 4 hours."
+                    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. A recording ends 10 minutes after the ride, or after 4 hours. In TestFlight’s versions the next one begins when you open the app again, until you turn this off."
                 )
             }
             Section {

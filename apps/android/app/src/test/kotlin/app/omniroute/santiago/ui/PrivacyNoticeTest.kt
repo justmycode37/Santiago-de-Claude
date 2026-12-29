@@ -14,6 +14,7 @@ class PrivacyNoticeTest {
         assertTrue("transport.opendata.ch" in domains)
         assertTrue("translate.googleapis.com" in domains)
         assertTrue("liftradar.eu" in domains)
+        assertTrue("maps.app.goo.gl" in domains)
         // Android packages offline explore/stop photos and camera models in the APK.
         assertFalse("photon.komoot.io" in domains)
         assertFalse("commons.wikimedia.org" in domains)
