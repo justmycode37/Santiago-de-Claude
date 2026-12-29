@@ -130,6 +130,7 @@
 				Model/OutsideWay.swift,
 				Model/StopSearch.swift,
 				Model/TripNow.swift,
+				Model/TripShown.swift,
 				TripActivity.swift,
 				Views/BoardViews.swift,
 				Views/NextTripViews.swift,
