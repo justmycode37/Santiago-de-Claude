@@ -19,6 +19,7 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    prepared: Option<Vec<u8>>,
     breaks: bool,
     /// What it unpacked is there.
     kept: Vec<String>,
@@ -53,11 +54,14 @@ impl Fake {
     }
 }
 impl Core for Fake {
-    fn ask(&mut self, method: &str, _: &[u8]) -> Result<Answer, Fault> {
+    fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
         self.used()?;
-        let w = self.w.borrow();
+        let mut w = self.w.borrow_mut();
         let missing: Vec<String> = w.wants.iter().map(|n| n.to_string()).filter(|n| !self.has.contains(n)).collect();
         Ok(if missing.is_empty() {
+            if method == "Prepare" {
+                w.prepared = Some(request.to_vec());
+            }
             Answer::Done(
                 format!("{method} {}{}", self.has.join(","), if self.live { " live" } else { "" }).into_bytes(),
             )
@@ -141,6 +145,7 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            prepared: None,
             breaks: false,
             kept: vec![],
             is_base_bad: false,
@@ -281,6 +286,70 @@ impl App {
 }
 fn release(name: &str) -> Vec<u8> {
     format!("{{\"format\": 2, \"release\":\"{name}\",\"trips\":\"1\",\"more\":[1]}}").into_bytes()
+}
+
+#[test]
+fn preparing_a_trip_never_downloads_live_data_or_missing_pieces() {
+    use kante_answer::pb::{plan_request::Start, Coord, PlaceRef, PlanRequest};
+    use prost::Message;
+
+    let place = PlaceRef { pos: Some(Coord { lat_e7: 470_123_456, lon_e7: 80_123_456 }), ..Default::default() };
+    let here = PlanRequest { start: Some(Start::From(place.clone())), ..Default::default() }.encode_to_vec();
+    let found = PlanRequest { to: Some(place), ..Default::default() }.encode_to_vec();
+    let mut a = App::open();
+    a.asked.clear();
+    a.w().wants = vec!["ground/1"];
+    a.s.prepare(here, false, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 1);
+    assert!(a.said.is_empty());
+
+    // A search result can also be a personal place, even when it can wake the engine.
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().given_up, 2);
+
+    // An explicit trip loads the piece. The next search can use it even when live data is old.
+    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    a.asked.clear();
+    a.run(LIVE);
+    a.s.prepare(found.clone(), true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(found));
+}
+
+#[test]
+fn preparing_a_trip_can_wake_only_with_the_kept_timetable() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.run(SLEEP);
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.w().prepared, Some(vec![]));
+
+    a.run(SLEEP);
+    a.w().kept.clear();
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.answer("Plan", false).0, "Plan  live");
+    assert_eq!(a.times("base.bin"), 1);
+}
+
+#[test]
+fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
+    let mut a = App::open();
+    a.asked.clear();
+    a.w().breaks = true;
+    a.s.prepare(vec![], true, a.t);
+    a.run(100);
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Closed);
 }
 
 #[test]
