@@ -3,6 +3,7 @@ package app.omniroute.santiago.now
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.storage.SavedCard
+import app.omniroute.santiago.tracking.key
 import java.io.IOException
 import kante.v1.HeldJourney
 import kante.v1.RefreshResponse
@@ -15,6 +16,7 @@ internal suspend fun NowQuery.refreshSaved(
     previous: SavedCard?,
     now: Int,
     refresh: suspend (List<HeldJourney>) -> RefreshResponse,
+    restored: Boolean = false,
     restore: suspend () -> NowAnswer?,
 ): SavedResult {
     val journey = previous?.journey ?: return SavedResult(null)
@@ -26,11 +28,17 @@ internal suspend fun NowQuery.refreshSaved(
         } catch (e: IOException) {
             if (e !is KanteException || e.code != 5) return failed
             // Timetable changed. Only the engine's exact wanted match can replace these obsolete ride IDs.
-            val plan = restore() ?: return SavedResult(null)
+            if (restored) return SavedResult(null)
+            val plan = restore() ?: return failed
             val exact = plan.read(now)?.selected?.journey ?: return SavedResult(null)
-            return SavedResult(SavedCard(exact, now, plan.live))
+            return SavedResult(previous.copy(journey = exact, at = now, live = plan.live))
         }
     if (!answer.realtime) return failed
+    // Refresh leaves out trips with no news. Their old calls still contribute to what the engine says.
+    val rides = journey.legsList.filter { it.hasRide() }
+    val heard = rides.count { it.ride.key in answer.trips }
+    if (heard == 0) return failed
     val updated = answer.updated(journey, options) ?: return failed
-    return SavedResult(SavedCard(updated, now, live = true))
+    val partial = heard < rides.size
+    return SavedResult(previous.copy(journey = updated, at = if (partial) previous.at else now, live = true), partial)
 }

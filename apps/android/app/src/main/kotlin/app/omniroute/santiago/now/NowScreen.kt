@@ -27,6 +27,7 @@ import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.storage.SavedCard
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
@@ -103,17 +104,19 @@ internal fun NowScreen(
         val saved = card.trip
         val trip = saved.trip
         val query = NowQuery(trip.from, trip.to, options, prefs.lessOutside, saved = trip)
-        var result by remember(saved, query) { mutableStateOf<SavedResult?>(null) }
-        var restored by remember(saved, query, ready, revision) { mutableStateOf(false) }
-        session.refresh(saved to query, card.refresh) {
+        // Extending the arrival changes the polling interval, not the request or its last answer.
+        val request = saved.id to query
+        var result by remember(request) { mutableStateOf<SavedResult?>(null) }
+        var restored by remember(request, ready, revision) { mutableStateOf(false) }
+        session.refresh(request, card.refresh) {
             val previous = result?.card ?: if (restored) null else library.card(saved)
             val next =
-                query.refreshSaved(previous, now, model.client::cachedRefresh) {
-                    if (restored) null else query.loadCached(local, now).also { restored = true }
+                query.refreshSaved(previous, now, model.client::cachedRefresh, restored) {
+                    query.loadCached(local, now)?.also { restored = true }
                 }
             currentCoroutineContext().ensureActive()
-            if (!next.stale && next.card != null && next.card.journey != previous?.journey) {
-                library.updateCard(saved, next.card)
+            next.card?.let {
+                if (it.journey != previous?.journey || it.journey.said.arrive > saved.arr) library.updateCard(saved, it)
             }
             result = next
         }
@@ -135,7 +138,7 @@ internal fun NowScreen(
                 val written = trip.description?.takeIf { it.isNotBlank() } ?: times + via
                 whenText + " · " + tr("Timetable") + "\n" + written
             } else {
-                savedText(current.journey, current.live, now) + via
+                savedText(current, now) + via
             }
         Group {
             Entry(
@@ -353,8 +356,17 @@ private fun rideText(journey: Journey, live: Boolean): String {
         .joinToString(" · ")
 }
 
+/** The countdown and clock start at boarding for a GPS bookmark. Refresh still needs the original leg indices. */
+internal fun SavedCard.departureJourney(): Journey {
+    if (!fromBoarding) return journey
+    val first = journey.legsList.firstOrNull { it.hasRide() } ?: return journey
+    return Journey.newBuilder().addLegs(first).setDep(first.ride.from.departure ?: journey.dep).build()
+}
+
 @Composable
-private fun savedText(j: Journey, live: Boolean, now: Int): String {
+private fun savedText(card: SavedCard, now: Int): String {
+    val j = card.journey
+    val start = remember(card) { card.departureJourney() }
     val said = j.said
     val skipped = said.ridesList.firstOrNull { it.board.leftOut || it.alight.leftOut }
     val arrival = said.arrive.takeIf { it > 0 } ?: j.shownArr
@@ -367,15 +379,15 @@ private fun savedText(j: Journey, live: Boolean, now: Int): String {
                     else j.legsList.getOrNull(skipped.lastLeg)?.ride?.to
                 tr("No longer stops at") + " " + stop?.quay?.stationName.orEmpty()
             }
-            said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED ||
+            (!card.fromBoarding && said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED) ||
                 said.changesList.any { it.level == ChangeLevel.CHANGE_LEVEL_MISSED } -> tr("Missed connection")
-            said.first.level == ChangeLevel.CHANGE_LEVEL_TIGHT ||
+            (!card.fromBoarding && said.first.level == ChangeLevel.CHANGE_LEVEL_TIGHT) ||
                 said.changesList.any { it.level == ChangeLevel.CHANGE_LEVEL_TIGHT } -> tr("Tight connection")
             arrival <= now -> tr("Arrived")
-            else -> departureMessage(j, now.toLong())
+            else -> departureMessage(start, now.toLong())
         }
-    val times = dated(said.leave.takeIf { it > 0 } ?: j.dep, now) + " → " + dated(arrival, now)
-    return listOf(status, times).filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + rideText(j, live)
+    val times = dated(start.said.leave.takeIf { it > 0 } ?: start.dep, now) + " → " + dated(arrival, now)
+    return listOf(status, times).filter { it.isNotEmpty() }.joinToString(" · ") + "\n" + rideText(j, card.live)
 }
 
 @Composable

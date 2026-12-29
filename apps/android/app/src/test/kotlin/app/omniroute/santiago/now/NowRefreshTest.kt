@@ -47,8 +47,13 @@ class NowRefreshTest {
                 error("must not replan")
             }
 
-        val first = read(original, T, response.addTrips(news).build())
-        val next = read(requireNotNull(first.card), T + 90, response.clearTrips().build())
+        val first = read(original, T + 90, response.addTrips(news).build())
+        assertTrue(first.stale)
+        val partial = requireNotNull(first.card)
+        assertEquals(T, partial.at)
+        val next = read(partial, T + 180, response.clearTrips().setSaid(0, words.toBuilder().clearLateMin()).build())
+        assertTrue(next.stale)
+        assertSame(partial, next.card)
         assertEquals(2, asked.size)
         assertEquals(listOf("old", "", "bus"), asked.first().legsList.map { it.ride.tripId })
         assertEquals(120, asked.last().getLegs(1).walk.durationS)
@@ -58,9 +63,35 @@ class NowRefreshTest {
         val confirmed = requireNotNull(next.card)
         assertEquals(words, confirmed.journey.said)
         assertEquals(4, confirmed.journey.startDelay())
-        val failed = read(confirmed, T + 180, response.clearSaid().build())
+        val bus = Trip.newBuilder().setTripId("bus").setServiceDate(train.ride.serviceDate)
+        val complete = read(confirmed, T + 270, response.setSaid(0, words).addTrips(news).addTrips(bus).build())
+        assertFalse(complete.stale)
+        assertEquals(T + 270, complete.card?.at)
+        val failed = read(confirmed, T + 360, response.clearSaid().build())
         assertTrue(failed.stale)
         assertSame(confirmed, failed.card)
+    }
+
+    @Test
+    fun aTemporaryCacheMissKeepsTheCardUntilTheNextPollCanRestoreIt() = runBlocking {
+        val replacement = trip("same", ride("renamed", 60, 600))
+        val plan =
+            PlanResponse.newBuilder()
+                .addJourneys(replacement)
+                .setChoice(Choice.newBuilder().setWanted(replacement.id))
+                .build()
+        var attempts = 0
+        suspend fun poll(card: SavedCard?, restored: Boolean = false) =
+            saved.refreshSaved(card, T, { throw KanteException(5, "unknown") }, restored) {
+                if (++attempts == 1) null else NowAnswer(saved, plan, true, 0)
+            }
+        val missed = poll(original)
+        assertSame(original, missed.card)
+        assertTrue(missed.stale)
+        val retried = poll(missed.card)
+        assertEquals(replacement, retried.card?.journey)
+        assertNull(poll(retried.card, restored = true).card)
+        assertEquals(2, attempts)
     }
 
     @Test

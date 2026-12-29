@@ -9,17 +9,22 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
+import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.now.departureJourney
 import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.json
 import app.omniroute.santiago.sharing.viaOf
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
 import java.io.File
+import kante.v1.JourneySaid
 import kante.v1.Place
+import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -171,6 +176,45 @@ class SettingsLibraryTest {
         val renewed = requireNotNull(library.card(library.trips.single()))
         assertEquals("renamed", renewed.journey.getLegs(0).ride.tripId)
         assertNull(library.card(before))
+    }
+
+    @Test
+    fun aStationBookmarkCountsDownToLiveBoardingAndKeepsTheWalksForRefresh() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(NativeStorage(app))
+        val gps = kept("Your location", "Biel", now, "st:1|${now + 600}|st:2|IC1")
+        val start = now - T
+        val access = walk(start, 480, WalkKind.WALK_KIND_ACCESS)
+        val first = ride("train", start + 600, start + 1200) {
+            setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setStationId("st:1").setPos(coord(46.96, 7.44))))
+        }
+        val transfer = walk(start + 1200, 120)
+        val journey = trip("one", access, first, transfer, ride("bus", start + 1500, start + 1800))
+        val bookmark = requireNotNull(bookmarkFor(gps, journey))
+        assertTrue(library.saveTrip(bookmark.trip, bookmark.dep, bookmark.arr, journey))
+        val saved = library.trips.single()
+        val card = requireNotNull(library.card(saved))
+        val train = card.journey.getLegs(1).ride
+        val late = train.toBuilder().setFrom(train.from.toBuilder().setDep(now + 900).setLive(true))
+        val updated =
+            card.journey
+                .toBuilder()
+                .setLegs(1, card.journey.getLegs(1).toBuilder().setRide(late))
+                .setSaid(JourneySaid.newBuilder().setLeave(now + 300).setArrive(now + 2400))
+                .build()
+        library.updateCard(saved, card.copy(journey = updated))
+        val extended = library.trips.single()
+        assertEquals(saved.copy(arr = now + 2400), extended)
+        val current = requireNotNull(library.card(extended))
+        assertEquals(now + 900, current.departureJourney().dep)
+        assertTrue(current.departureJourney().getLegs(0).hasRide())
+        assertEquals(480, current.journey.held.getLegs(0).walk.durationS)
+        assertEquals(120, current.journey.held.getLegs(2).walk.durationS)
+        library.removeTrip(saved.id)
+        val pin = kept("Dropped pin", "Biel", now, requireNotNull(gps.rides))
+        assertTrue(library.saveTrip(pin, journey.dep, journey.arr, journey))
+        val explicit = requireNotNull(library.card(library.trips.single()))
+        assertSame(explicit.journey, explicit.departureJourney())
     }
 
     @Test

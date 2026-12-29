@@ -325,7 +325,7 @@ internal class Library(private val storage: NativeStorage) {
             return false
         val saved = SavedTrip(newId(), trip, dep, arr, System.currentTimeMillis())
         saveTrips(trips + saved)
-        if (journey != null) storage.cards.write(saved, SavedCard(journey, EngineClock.nowS()))
+        if (journey != null) storage.cards.write(saved, saved.snapshot(journey, EngineClock.nowS()))
         return true
     }
 
@@ -333,14 +333,16 @@ internal class Library(private val storage: NativeStorage) {
     fun renewTrip(old: SharedTrip, now: SharedTrip, dep: Int, arr: Int, journey: Journey? = null) {
         val saved = findTrip(old)?.copy(trip = now, dep = dep, arr = arr) ?: return
         saveTrips(trips.map { if (it.id == saved.id) saved else it })
-        storage.cards.write(saved, journey?.let { SavedCard(it, EngineClock.nowS()) })
+        storage.cards.write(saved, journey?.let { saved.snapshot(it, EngineClock.nowS()) })
     }
 
     suspend fun card(saved: SavedTrip) = storage.cards.read(saved)
 
     /** A result for a removed or renewed bookmark must never overwrite its replacement. */
     fun updateCard(saved: SavedTrip, card: SavedCard) {
-        if (saved in trips) storage.cards.write(saved, card)
+        if (saved !in trips) return
+        storage.cards.write(saved, card)
+        extendTrip(saved.id, card.journey.said.arrive)
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */

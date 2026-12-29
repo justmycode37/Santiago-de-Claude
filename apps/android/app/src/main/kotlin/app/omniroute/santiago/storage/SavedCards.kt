@@ -1,6 +1,7 @@
 package app.omniroute.santiago.storage
 
 import android.content.Context
+import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.held
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -23,7 +24,14 @@ internal data class SavedCard(
     val journey: Journey,
     val at: Int,
     val live: Boolean = journey.legsList.any { it.hasRide() && (it.ride.from.live || it.ride.to.live) },
+    val fromBoarding: Boolean = false,
 )
+
+/** Only bookmarkFor can move the start from an access walk to the first boarding. Remember it before times move. */
+internal fun SavedTrip.snapshot(journey: Journey, at: Int): SavedCard {
+    val boarding = journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.departure
+    return SavedCard(journey, at, fromBoarding = dep != journey.dep && dep == boarding)
+}
 
 /** Keep the engine's original walks and the calls needed for live updates. A walk may start at a private GPS fix. */
 private fun Journey.forCard(): Journey {
@@ -88,7 +96,8 @@ internal class SavedCards(app: Context) {
             DataOutputStream(pending.outputStream().buffered()).use { out ->
                 out.writeUTF(saved.trip.rides.orEmpty())
                 out.writeInt(card.at)
-                out.writeBoolean(card.live)
+                // Older cards wrote a boolean here. Keep the low bit for live times.
+                out.writeByte((if (card.live) 1 else 0) or (if (card.fromBoarding) 2 else 0))
                 card.journey.forCard().writeTo(out)
             }
             Files.move(pending.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
@@ -105,11 +114,11 @@ internal class SavedCards(app: Context) {
                     // Renewal keeps the ID. An interrupted save could leave the old timetable on disk.
                     if (input.readUTF() != saved.trip.rides) return@use null
                     val at = input.readInt()
-                    val live = input.readBoolean()
+                    val flags = input.readUnsignedByte()
                     val journey = Journey.parseFrom(input)
                     val rides = journey.legsList.count { it.hasRide() }
                     if (rides == 0 || rides != journey.held.legsList.count { it.hasRide() }) null
-                    else SavedCard(journey, at, live)
+                    else SavedCard(journey, at, live = flags and 1 != 0, fromBoarding = flags and 2 != 0)
                 }
             } catch (_: IOException) {
                 null
