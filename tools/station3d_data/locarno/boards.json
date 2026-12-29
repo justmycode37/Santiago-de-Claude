@@ -1,0 +1,15 @@
+[
+{"ref":"1","xy":[-88.74,-1.56],"front":"A","back":"A","mounting":"BA-Dach_BE Pensilina FV, PL 01","hanging":true,"ref_from":"sbb","fid":"fid 35458907"},
+{"ref":"1","xy":[-27.91,-8.28],"front":"B","back":"A","mounting":"BA-Dach_BE PL01, prolu est 1968","hanging":true,"ref_from":"sbb","fid":"fid 35458879"},
+{"ref":"1","xy":[15.66,-10.78],"front":"C","back":"B","mounting":"BA-Dach_BE PL01, prolu est 1968","hanging":true,"ref_from":"sbb","fid":"fid 379680531"},
+{"ref":"1","xy":[66.5,-14.63],"front":"D","back":"C","mounting":"FS-Mast 36","hanging":true,"ref_from":"sbb","fid":"fid 256586023"},
+{"ref":"1","xy":[128.06,-19.01],"front":"D","back":"-","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 256586059"},
+{"ref":"2","xy":[-87.27,10.07],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35458897"},
+{"ref":"2","xy":[-25.59,5.62],"front":"B","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35483514"},
+{"ref":"2","xy":[15.45,2.78],"front":"C","back":"B","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 256586050"},
+{"ref":"2","xy":[67.73,-0.96],"front":"C","back":"-","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 256586018"},
+{"ref":"3","xy":[-87.27,10.07],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35458887"},
+{"ref":"3","xy":[-25.59,5.62],"front":"B","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35458871"},
+{"ref":"3","xy":[15.45,2.78],"front":"C","back":"B","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 256586019"},
+{"ref":"3","xy":[67.73,-0.96],"front":"C","back":"-","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 256586033"}
+]

@@ -1,0 +1,133 @@
+{
+  "about": "To be there by 17:00.",
+  "now": "2027-01-12 12:00",
+  "from": {
+    "name": "Bern",
+    "at": [46.9488311, 7.4391285],
+    "id": "st:Parentch:1:sloid:7000"
+  },
+  "to": {
+    "name": "Basel SBB",
+    "at": [47.5474126, 7.5895604],
+    "id": "st:Parentch:1:sloid:10"
+  },
+  "arrive": "2027-01-12 17:00",
+  "shows": {
+    "trips": [
+      {
+        "leaves": "14:28",
+        "arrives": "15:29",
+        "lasts": "1 h 01 min",
+        "changes": "Direct",
+        "chain": [
+          "walk 4",
+          "IC 6"
+        ],
+        "boards": "14:33",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "14:33",
+        "arrives": "15:29",
+        "lasts": "56 min",
+        "changes": "1 change",
+        "chain": [
+          "IR 16",
+          "IC 6"
+        ],
+        "boards": "14:36",
+        "platform": "Platform 12",
+        "flag": "Tight connection"
+      },
+      {
+        "leaves": "15:01",
+        "arrives": "16:00",
+        "lasts": "59 min",
+        "changes": "Direct",
+        "chain": [
+          "ICE"
+        ],
+        "boards": "15:04",
+        "platform": "Platform 5"
+      },
+      {
+        "leaves": "15:28",
+        "arrives": "16:29",
+        "lasts": "1 h 01 min",
+        "changes": "Direct",
+        "chain": [
+          "walk 4",
+          "IC 61"
+        ],
+        "boards": "15:33",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "15:33",
+        "arrives": "16:29",
+        "lasts": "56 min",
+        "changes": "1 change",
+        "chain": [
+          "IR 16",
+          "IC 61"
+        ],
+        "boards": "15:36",
+        "platform": "Platform 12",
+        "flag": "Tight connection"
+      },
+      {
+        "leaves": "16:01",
+        "arrives": "17:00",
+        "lasts": "59 min",
+        "changes": "Direct",
+        "chain": [
+          "IC 61"
+        ],
+        "boards": "16:04",
+        "platform": "Platform 5"
+      }
+    ],
+    "first": 6,
+    "opened": {
+      "trip": 6,
+      "leaves": "16:01",
+      "arrives": "17:00",
+      "lasts": "59 min",
+      "changes": "Direct",
+      "platform": "Platform 5",
+      "steps": [
+        {
+          "place": "Bern",
+          "time": "16:01"
+        },
+        {
+          "walk": "to Platform 5",
+          "lasts": "2 min",
+          "far": "180 m"
+        },
+        {
+          "ride": "IC 61",
+          "to": "Basel SBB",
+          "board": {
+            "time": "16:04",
+            "stop": "Bern",
+            "platform": "Platform 5"
+          },
+          "stops": "3 stops · 56 min",
+          "leave": {
+            "time": "17:00",
+            "stop": "Basel SBB",
+            "platform": "Platform 6"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.1.gap": "1 min",
+      "trips.4.gap": "1 min"
+    }
+  }
+}

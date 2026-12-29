@@ -161,6 +161,14 @@ impl LocalFrame {
     }
 }
 
+pub fn in_ring_deg(p: LatLon, ring: &[LatLon]) -> bool {
+    planar::in_ring_by((p.lon as f64, p.lat as f64), ring.len(), |i| (ring[i].lon as f64, ring[i].lat as f64))
+}
+
+pub fn in_rings_deg<R: AsRef<[LatLon]>>(p: LatLon, rings: &[R]) -> bool {
+    rings.iter().fold(false, |inside, r| inside != in_ring_deg(p, r.as_ref()))
+}
+
 /// Project `p` onto segment `a`–`b` in planar metres; returns `(frac 0..=1, dist_m)`.
 pub fn project_on_segment(p: &LatLon, a: &LatLon, b: &LatLon) -> (f32, f32) {
     let f = LocalFrame::new(*p);
@@ -292,6 +300,18 @@ pub mod planar {
     pub fn in_rings<T: Real, R: AsRef<[Pt<T>]>>(p: Pt<T>, rings: &[R]) -> bool {
         rings.iter().fold(false, |inside, r| inside != in_ring(p, r.as_ref()))
     }
+    pub fn rings_dist<T: Real, R: AsRef<[Pt<T>]>>(p: Pt<T>, rings: &[R]) -> T {
+        let mut best: Option<T> = None;
+        for r in rings {
+            for (a, b) in ring_segments(r.as_ref()) {
+                let d = seg_dist(p, a, b);
+                if best.is_none_or(|x| d < x) {
+                    best = Some(d);
+                }
+            }
+        }
+        best.unwrap_or(T::from_f64(f64::INFINITY))
+    }
     pub fn signed_area<T: Real>(ring: &[Pt<T>]) -> T {
         ring_segments(ring).fold(T::ZERO, |s, (a, b)| s + (a.0 * b.1 - b.0 * a.1)) * T::from_f64(0.5)
     }
@@ -316,6 +336,18 @@ pub mod planar {
         let z = T::ZERO;
         let (d1, d2, d3, d4) = (orient(p, q, u), orient(p, q, v), orient(u, v, p), orient(u, v, q));
         ((d1 > z && d2 < z) || (d1 < z && d2 > z)) && ((d3 > z && d4 < z) || (d3 < z && d4 > z))
+    }
+    pub fn hit<T: Real>(p: Pt<T>, q: Pt<T>, u: Pt<T>, v: Pt<T>) -> Option<T> {
+        let (rx, ry) = (q.0 - p.0, q.1 - p.1);
+        let (dx, dy) = (v.0 - u.0, v.1 - u.1);
+        let den = rx * dy - ry * dx;
+        if den.abs() < T::from_f64(1e-9) {
+            return None;
+        }
+        let (wx, wy) = (u.0 - p.0, u.1 - p.1);
+        let (t, s) = ((wx * dy - wy * dx) / den, (wx * ry - wy * rx) / den);
+        let (lo, hi) = (T::from_f64(-1e-5), T::from_f64(1.0 + 1e-5));
+        (t >= lo && t <= hi && s >= lo && s <= hi).then_some(t)
     }
 }
 
@@ -547,6 +579,9 @@ pub mod grid {
         pub fn around(&self, x: f64, y: f64, r: f64, f: impl FnMut(T)) {
             self.for_box(x - r, y - r, x + r, y + r, f);
         }
+        pub fn heap_bytes(&self) -> usize {
+            self.keys.heap_bytes() + self.off.heap_bytes() + self.items.heap_bytes()
+        }
     }
 }
 
@@ -578,6 +613,13 @@ mod tests {
         assert!((x32 as f64 - x).abs() < 1e-3 && (y32 as f64 - y).abs() < 1e-3);
         let (t, d) = project_on_segment(&f.ll((50.0, 10.0)), &f.ll((0.0, 0.0)), &f.ll((100.0, 0.0)));
         assert!((t - 0.5).abs() < 1e-3 && (d - 10.0).abs() < 0.02);
+        let sq = [f.ll((0.0, 0.0)), f.ll((10.0, 0.0)), f.ll((10.0, 10.0)), f.ll((0.0, 10.0))];
+        let hole = [f.ll((4.0, 4.0)), f.ll((6.0, 4.0)), f.ll((6.0, 6.0)), f.ll((4.0, 6.0))];
+        assert!(in_ring_deg(f.ll((2.0, 5.0)), &sq) && !in_ring_deg(f.ll((12.0, 5.0)), &sq));
+        assert!(
+            !in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]])
+                && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]])
+        );
     }
 
     #[test]
@@ -603,12 +645,17 @@ mod tests {
         assert_eq!(seg_param((-5.0, 1.0), a, b), -0.5);
         assert!(orient(a, b, (3.0, 1.0)) > 0.0 && orient(a, b, (3.0, -1.0)) < 0.0);
         assert!(crosses(a, b, (5.0, -1.0), (5.0, 1.0)) && !crosses(a, b, (5.0, 0.0), (5.0, 1.0)));
+        assert_eq!(hit(a, b, (5.0, 0.0), (5.0, 1.0)), Some(0.5));
+        assert_eq!(hit(a, b, (0.0, 1.0), (10.0, 1.0)), None);
+        assert_eq!(hit(a, b, (11.0, -1.0), (11.0, 1.0)), None);
 
         let sq: Vec<Pt<f64>> = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
         let hole: Vec<Pt<f64>> = vec![(4.0, 4.0), (6.0, 4.0), (6.0, 6.0), (4.0, 6.0)];
         assert!(in_ring((5.0, 5.0), &sq) && !in_ring((15.0, 5.0), &sq));
         let both = [sq.clone(), hole];
         assert!(!in_rings((5.0, 5.0), &both) && in_rings((2.0, 5.0), &both));
+        assert_eq!(rings_dist((5.0, 5.0), &both), 1.0);
+        assert_eq!(rings_dist::<f64, Vec<Pt<f64>>>((5.0, 5.0), &[]), f64::INFINITY);
         assert_eq!(signed_area(&sq), 100.0);
         assert_eq!(centroid(&sq), (5.0, 5.0));
         assert_eq!(centroid(&[(0.0, 0.0), (2.0, 0.0)]), (1.0, 0.0));
@@ -672,5 +719,6 @@ mod tests {
         assert_eq!(seen, seen2);
         assert_eq!(f.cell((2, 0)), &[4]);
         assert_eq!(f.cell((9, 9)), &[] as &[u32]);
+        assert!(f.heap_bytes() > 0);
     }
 }

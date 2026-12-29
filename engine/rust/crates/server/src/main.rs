@@ -1,20 +1,28 @@
-//! `kante` — data build pipeline, probe CLI, and HTTP/gRPC-Web server.
+//! `kante` — data build pipeline, probe CLI, and HTTP/gRPC server.
 
 mod build;
+mod card;
 mod grpc;
 mod limits;
 mod live;
+mod liveapi;
+mod overlay;
+mod preview;
 mod state;
 
-pub use build::manifest;
+pub use build::{clip, manifest};
 pub use kante_answer::{moment, pb, wire};
-pub use live::occupancy;
+pub use live::{occupancy, profiles};
+pub use liveapi::formation;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 pub use kante_core::util::Args;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[global_allocator]
+static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
 
 pub fn data_dir(args: &Args) -> PathBuf {
     args.get("data")
@@ -25,10 +33,12 @@ pub fn data_dir(args: &Args) -> PathBuf {
 
 const USAGE: &str = concat!(
     "usage:\n",
-    "  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,walkindex,links,shapes,search] [--force]\n",
+    "  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n",
     "  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR]\n",
     "  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n",
-    "  kante features [--data DIR]",
+    "  kante features [--data DIR]\n",
+    "  kante client --out DIR [--data DIR]\n",
+    "  kante wikidata-wanted [--data DIR] [--pbf FILE]",
 );
 
 fn main() -> Result<()> {
@@ -37,9 +47,12 @@ fn main() -> Result<()> {
     let args = Args::parse(rest)?;
     match cmd {
         "build" => build::run(&args),
+        "clip" => build::clip::run(&args),
         "serve" => serve(&args),
         "probe" => probe::run(&args),
         "features" => features(&args),
+        "client" => client(&args),
+        "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
             eprintln!("{USAGE}");
             Ok(())
@@ -54,45 +67,44 @@ fn features(args: &Args) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn app_router(app: Arc<state::App>, app_dir: Option<&std::path::Path>) -> axum::Router {
-    use tower_http::{compression::CompressionLayer, services::ServeDir};
-    let limits = limits::Limits::default();
-    let grpc_routes = tonic::service::Routes::new(grpc::service(app))
-        .into_axum_router()
-        .layer(axum::middleware::from_fn_with_state(limits.clone(), limits::questions))
-        .layer(tonic_web::GrpcWebLayer::new());
-    let mut router = axum::Router::new()
-        .route("/health", axum::routing::get(|| async { "ok" }))
-        .layer(axum::middleware::from_fn_with_state(limits, limits::pages))
-        .merge(grpc_routes);
-    if let Some(dir) = app_dir {
-        let index = dir.join("index.html");
-        if index.exists() {
-            let missing = move |uri: axum::http::Uri| {
-                let index = index.clone();
-                async move { app_fallback(uri.path(), &index) }
-            };
-            router = router.fallback_service(
-                ServeDir::new(dir).fallback(axum::handler::HandlerWithoutStateExt::into_service(missing)),
-            );
-        } else {
-            eprintln!("note: {} has no index.html; serving the API only", dir.display());
-            router = router.fallback(|| async { axum::http::StatusCode::NOT_FOUND });
-        }
-    } else {
-        router = router.fallback(|| async { axum::http::StatusCode::NOT_FOUND });
+/// The files with which a browser answers by itself.
+fn client(args: &Args) -> Result<()> {
+    let (data, out) = (data_dir(args), PathBuf::from(args.get("out").context("--out DIR")?));
+    let app = state::App::load(&data)?;
+    let links = kante_core::io::load::<kante_core::LinkData>(&data.join("built/links.bin"), kante_core::LINKS_SCHEMA)?;
+    let index = kante_search::load(&data.join("built/search.bin"))?;
+    let mut stamp = kante_core::util::Fnv(0xcbf2_9ce4_8422_2325);
+    stamp.bytes(&std::fs::read(data.join("built/search.bin"))?);
+    if app.links.is_none() || app.search.is_none() || app.doors.is_none() || app.shapes.is_none() {
+        bail!("not all of the data is there");
     }
-    let cors = tower_http::cors::CorsLayer::permissive().max_age(Duration::from_secs(86_400));
-    router
-        .layer(axum::middleware::from_fn(server_timing))
-        .layer(CompressionLayer::new().compress_when(Compressible))
-        .layer(cors)
+    kante_client::pack::pack(&app, &links, Some(&index), stamp.0, &out)
+}
+
+fn wikidata_wanted(args: &Args) -> Result<()> {
+    use std::io::Write;
+    let pbfs =
+        args.get("pbf").map(|p| vec![PathBuf::from(p)]).unwrap_or_else(|| build::extracts(&data_dir(args), false));
+    if pbfs.is_empty() || pbfs.iter().any(|p| !p.exists()) {
+        bail!(
+            "no OpenStreetMap extract ({})",
+            pbfs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+        );
+    }
+    let qids = kante_search::wikidata_wanted(&pbfs, &mut |l| eprintln!("  {l}"))?;
+    eprintln!("{} Wikidata items", qids.len());
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for q in qids {
+        writeln!(out, "{q}")?;
+    }
+    Ok(out.flush()?)
 }
 
 fn serve(args: &Args) -> Result<()> {
     let data = data_dir(args);
     let app = Arc::new(state::App::load(&data)?);
     live::start(app.clone());
+    profiles::start(app.clone());
     occupancy::start(app.clone());
     warm::start(app.clone());
     std::thread::spawn(|| loop {
@@ -101,6 +113,13 @@ fn serve(args: &Args) -> Result<()> {
             kante_core::pool::released();
         }
     });
+    eprintln!("memory: {}", kante_core::mem::line());
+    if kante_core::mem::report() {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(20));
+            eprintln!("mem: {}; {}", kante_core::mem::line(), kante_core::mem::scratch_line());
+        });
+    }
 
     let port: u16 = args.get("port").map(str::parse).transpose().context("--port")?.unwrap_or(8080);
     let bind = args.get("bind").unwrap_or("0.0.0.0").to_string();
@@ -108,8 +127,38 @@ fn serve(args: &Args) -> Result<()> {
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
+        use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
-        let router = app_router(app, Some(&app_dir));
+        let limits = limits::Limits::default();
+        let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone()))
+            .into_axum_router()
+            .layer(axum::middleware::from_fn_with_state(limits.clone(), limits::questions))
+            .layer(tonic_web::GrpcWebLayer::new());
+        let mut router = overlay::routes(app.clone(), &data.join("client"))
+            .merge(preview::routes(app.clone()))
+            .layer(axum::middleware::from_fn_with_state(limits, limits::pages))
+            .merge(grpc_routes);
+        let index = app_dir.join("index.html");
+        if index.exists() {
+            let missing = move |uri: axum::http::Uri| {
+                let index = index.clone();
+                async move { app_fallback(uri.path(), &index) }
+            };
+            router = router.fallback_service(
+                ServeDir::new(&app_dir).fallback(axum::handler::HandlerWithoutStateExt::into_service(missing)),
+            );
+        } else {
+            eprintln!(
+                "note: {} has no index.html; serving the API only (build the app with `npm run build` in app/)",
+                app_dir.display()
+            );
+            router = router.fallback(|| async { axum::http::StatusCode::NOT_FOUND });
+        }
+        let cors = tower_http::cors::CorsLayer::permissive().max_age(Duration::from_secs(86_400));
+        let router = router
+            .layer(axum::middleware::from_fn(server_timing))
+            .layer(CompressionLayer::new().compress_when(Compressible))
+            .layer(cors);
         let listener = tokio::net::TcpListener::bind((bind.as_str(), port))
             .await
             .with_context(|| format!("bind {bind}:{port}"))?;
@@ -141,7 +190,11 @@ impl tower_http::compression::Predicate for Compressible {
     fn should_compress<B: axum::body::HttpBody>(&self, res: &axum::http::Response<B>) -> bool {
         let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
         if header("content-type").starts_with("application/grpc-web") {
-            return true;
+            return header("x-accel-buffering") != "no";
+        }
+        // (the browser's files are gzip already)
+        if header("content-type") == overlay::PACKED {
+            return false;
         }
         tower_http::compression::predicate::DefaultPredicate::new().should_compress(res)
     }
@@ -194,6 +247,9 @@ mod probe {
             ("valid_to", m.valid_to.clone()),
             ("stations", c.stations.to_string()),
             ("trips", c.trips.to_string()),
+            ("doors", c.doors.to_string()),
+            ("register_doors", c.register_doors.to_string()),
+            ("sloped_edges", c.sloped_edges.to_string()),
             ("realtime_enabled", u8::from(r.enabled).to_string()),
             ("realtime_trips", r.trips.unwrap_or(0).to_string()),
             ("realtime_updated_at", r.updated_at.map(|t| t.to_string()).unwrap_or_default()),
@@ -264,11 +320,12 @@ mod probe {
 mod warm {
     use crate::state::App;
     use kante_answer::{
+        moment::Moment,
         plan::{far_reach, longest_walk, profile_from},
         state::Endpoint,
         wire,
     };
-    use kante_core::StationIdx;
+    use kante_core::{StationIdx, WalkProfile};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -302,9 +359,9 @@ mod warm {
         }
     }
 
-    pub fn warm(app: &App, stations: &[StationIdx]) -> usize {
+    pub fn warm(app: &App, stations: &[StationIdx], at: Moment) -> usize {
         let opt = app_options();
-        let (profile, reach) = (profile_from(&opt), longest_walk(&opt));
+        let (profile, reach) = (WalkProfile { at: Some(at.walk_time()), ..profile_from(&opt) }, longest_walk(&opt));
         let (far, mut n) = (far_reach(false, &profile, reach, reach), 0);
         for &st in stations {
             let (station, point) = (app.station_end(st), start_at(app, st));
@@ -324,6 +381,9 @@ mod warm {
                 STATIONS
             })
         });
+        if n > MOST {
+            eprintln!("warm: KANTE_WARM_STATIONS={n} is more than {MOST}; {MOST} stations");
+        }
         let n = n.min(MOST);
         if n == 0 || app.walk.is_none() {
             return;
@@ -331,16 +391,19 @@ mod warm {
         let stations = busiest(&app, n);
         if let Err(e) = std::thread::Builder::new().name("warm".into()).spawn(move || loop {
             let t0 = Instant::now();
-            let searched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| warm(&app, &stations)))
-                .unwrap_or_else(|_| {
-                    eprintln!("warm: a search panicked; again in {} minutes", EVERY.as_secs() / 60);
-                    0
-                });
+            let searched =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| warm(&app, &stations, Moment::now())))
+                    .unwrap_or_else(|_| {
+                        eprintln!("warm: a search panicked; again in {} minutes", EVERY.as_secs() / 60);
+                        0
+                    });
             if searched > 0 {
+                let (kept, bytes) = app.reaches.lock().warm_size();
                 eprintln!(
-                    "warm: {searched} stop searches of {} stations in {:.1} s",
+                    "warm: {searched} stop searches of {} stations in {:.1} s ({kept} kept, about {} kB)",
                     stations.len(),
-                    t0.elapsed().as_secs_f64()
+                    t0.elapsed().as_secs_f64(),
+                    bytes / 1024
                 );
             }
             std::thread::sleep(EVERY);
@@ -355,27 +418,52 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn health_and_server_timing() {
+    async fn every_answer_says_how_long_the_server_took() {
         use tower::ServiceExt;
-        let app = Arc::new(state::App::bare(kante_core::Timetable::default()));
-        let router = app_router(app, None);
-        let res = router
-            .oneshot(axum::http::Request::builder().uri("/health").body(axum::body::Body::empty()).unwrap())
+        let slow = || async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            "ok"
+        };
+        let app = axum::Router::new()
+            .route("/slow", axum::routing::get(slow))
+            .layer(axum::middleware::from_fn(server_timing));
+        let res = app
+            .oneshot(axum::http::Request::builder().uri("/slow").body(axum::body::Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(res.status(), axum::http::StatusCode::OK);
         let st = res.headers().get("server-timing").unwrap().to_str().unwrap();
-        assert!(st.starts_with("engine;dur=") && res.headers().get("timing-allow-origin").unwrap() == "*");
+        let ms: f64 = st.strip_prefix("engine;dur=").unwrap().parse().unwrap();
+        assert!((20.0..2000.0).contains(&ms) && res.headers().get("timing-allow-origin").unwrap() == "*", "{st}");
     }
 
     #[test]
     fn page_addresses_fall_back_files_do_not() {
-        for page in ["/", "/journey", "/Santiago-de-Claude/", "/settings"] {
+        for page in ["/", "/journey", "/Santiago-de-Claude/", "/settings/addons"] {
             assert!(is_page_address(page), "{page}");
         }
-        for file in ["/main-AB12.js", "/chunks/app-3F2A.js", "/pricing.css"] {
+        for file in ["/main-AB12.js", "/chunks/ar-3F2A.js", "/map-places/index.json", "/bern-events.js", "/pricing.css"]
+        {
             assert!(!is_page_address(file), "{file}");
         }
+    }
+
+    #[test]
+    fn moment_range_and_serde() {
+        use moment::{now_unix, Moment};
+        let now = now_unix();
+        for t in [now, now - 86_400, now + 300 * 86_400] {
+            assert_eq!(Moment::try_from(t).map(Moment::unix).ok(), Some(t));
+        }
+        for t in [now + 500 * 86_400, now - 500 * 86_400, i64::MAX, i64::MIN, 99_999_999_999_999] {
+            assert!(Moment::try_from(t).is_err(), "{t}");
+        }
+        #[derive(serde::Deserialize)]
+        struct P {
+            t: Option<Moment>,
+        }
+        let read = |s: &str| serde_json::from_str::<P>(s).map(|p| p.t.map(Moment::unix));
+        assert_eq!((read("{}").unwrap(), read(&format!("{{\"t\":{now}}}")).unwrap()), (None, Some(now)));
+        assert!(read("{\"t\":99999999999999}").unwrap_err().to_string().contains("time out of range"));
     }
 
     #[test]
@@ -395,15 +483,16 @@ mod tests {
             valid_to: "2026-12-12".into(),
             counts: Some(pb::Counts { trips: 5, ..Default::default() }),
             realtime: Some(pb::RealtimeMeta { enabled: true, error: Some("a\nb".into()), ..Default::default() }),
-            features: vec!["choose".into(), "walks-abroad".into()],
+            features: vec!["match".into(), "walks-abroad".into()],
             ..Default::default()
         };
         let lines = probe::meta_lines(&m);
         let get = |k: &str| lines.iter().find(|l| l.0 == k).map(|l| l.1.clone()).unwrap();
         assert_eq!(
-            (get("valid_to"), get("trips"), get("realtime_enabled"), get("realtime_error"), get("features")),
-            ("2026-12-12".into(), "5".into(), "1".into(), "a b".into(), "choose,walks-abroad".into())
+            (get("valid_to"), get("trips"), get("realtime_enabled"), get("realtime_error")),
+            ("2026-12-12".into(), "5".into(), "1".into(), "a b".into())
         );
+        assert_eq!(get("features"), "match,walks-abroad");
     }
 
     #[test]

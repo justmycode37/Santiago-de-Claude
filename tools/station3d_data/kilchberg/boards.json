@@ -1,0 +1,11 @@
+[
+{"ref":"1","xy":[-7.63,68.83],"front":"B","back":"B","mounting":"FS-Mast 101","hanging":true,"ref_from":"sbb","fid":"fid 35461496"},
+{"ref":"1","xy":[11.77,-6.28],"front":"B","back":"B","mounting":"IB-Bruecke_Unterbau","hanging":true,"ref_from":"sbb","fid":"fid 35461511"},
+{"ref":"1","xy":[14.87,-31.41],"front":"C","back":"C","mounting":"FS-Mast 105","hanging":true,"ref_from":"sbb","fid":"fid 35461520"},
+{"ref":"1","xy":[38.03,-138.07],"front":"C","back":"C","mounting":"FS-Mast 109","hanging":true,"ref_from":"sbb","fid":"fid 35461548"},
+{"ref":"2","xy":[-30.83,94.14],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kandelaber >6m","hanging":false,"ref_from":"sbb","fid":"fid 35461480"},
+{"ref":"2","xy":[-21.64,65.71],"front":"B","back":"B","mounting":"BA-Dach_BE PD Aussenperron","hanging":true,"ref_from":"sbb","fid":"fid 35461488"},
+{"ref":"2","xy":[-4.8,-10.04],"front":"B","back":"B","mounting":"IB-Bruecke_Unterbau","hanging":true,"ref_from":"sbb","fid":"fid 35461504"},
+{"ref":"2","xy":[0.61,-34.5],"front":"C","back":"C","mounting":"FS-Mast 106","hanging":true,"ref_from":"sbb","fid":"fid 35461531"},
+{"ref":"2","xy":[24.0,-140.77],"front":"C","back":"C","mounting":"FS-Mast 110","hanging":true,"ref_from":"sbb","fid":"fid 35461540"}
+]

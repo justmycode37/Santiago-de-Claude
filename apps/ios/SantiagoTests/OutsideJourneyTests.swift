@@ -1,0 +1,501 @@
+// LOGIC_TEST
+import Foundation
+import SwiftProtobuf
+import Testing
+@testable import Santiago
+
+/// The widget "Next trip": its own reader of a trip against the app's, which journey it shows, what it says at each moment, and when it asks again. And when to
+/// leave for Home and Work, as the Now page had it last.
+struct OutsideJourneyTests {
+    private let noon = Double(Fx.noon), min = 60.0
+    private let w = OutsideWords.own
+
+    private func ride(
+        _ label: String,
+        _ from: String,
+        _ to: String,
+        _ dep: Double,
+        _ arr: Double,
+        _ change: (inout OutsideJourney.Ride) -> Void = { _ in }
+    ) -> OutsideJourney.Ride {
+        var r = OutsideJourney.Ride(
+            label: label,
+            category: String(label.prefix { $0.isLetter }),
+            number: String(label.drop { !$0.isNumber }),
+            operator: "SBB",
+            toward: "Rapperswil",
+            from: from,
+            to: to,
+            dep: noon + dep * min,
+            arr: noon + arr * min,
+            platform: "2",
+            ask: "st:\(label)"
+        )
+        change(&r)
+        return r
+    }
+    /// 12:10 on foot, S3 12:20 – 12:34, IC 8 12:43 – 13:39 from platform 7, there at 13:45.
+    private func journey(
+        _ id: String = "a",
+        by later: Double = 0,
+        first: (inout OutsideJourney.Ride) -> Void = { _ in },
+        second: (inout OutsideJourney.Ride) -> Void = { _ in }
+    ) -> OutsideJourney {
+        OutsideJourney(
+            id: id,
+            rides: [
+                ride("S3", "Münchenbuchsee", "Bern", 20 + later, 34 + later, first),
+                ride("IC 8", "Bern", "Zürich HB", 43 + later, 99 + later) { $0.platform = "7"; second(&$0) }
+            ],
+            before: 10 * min,
+            after: 6 * min,
+            destination: "Uster",
+            day: "Tue 8 Dec"
+        )
+    }
+    private func at(_ m: Double) -> Double {
+        noon + m * min
+    }
+
+    // MARK: The engine's answer
+
+    private func body(_ message: Data) -> Data {
+        func frame(_ flag: UInt8,
+                   _ d: Data) -> Data
+        {
+            Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
+        }
+        return frame(0, message) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
+    }
+    private let ok = HTTPURLResponse(
+        url: URL(string: OwnServer.address)!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: ["Content-Type": "application/grpc-web+proto"]
+    )!
+
+    @Test func itReadsATripAsTheAppDoes() throws {
+        let lines = [
+            Fx.line("S3", category: "S", mode: .rail),
+            Fx.line("IC8", category: "IC", mode: .rail),
+            Fx.line("10", category: "B", mode: .bus),
+            Fx.line("9", category: "T", mode: .tram),
+            Fx.line("3", category: "BAT", mode: .boat),
+            Fx.line("", category: "IC", mode: .rail),
+            Fx.line("M2", category: "M", mode: .metro),
+            Fx.line("5", category: "XY", mode: .onDemand)
+        ]
+        let mine = "st:be|1|st:us|S3"
+        for (n, line) in lines.enumerated() {
+            for state in 0 ..< 6 {
+                let trip = Kante_V1_Trip.with { t in
+                    (t.line, t.headsign, t.cancelled) = (line, "Nach \(n) Zürich", state == 1)
+                    var a = Fx.call(
+                        2,
+                        "Bern",
+                        label: ["7", "7AB", "Kante H", ""][n % 4],
+                        dep: Fx.at(20, state * 40),
+                        aimedDep: Fx.at(20),
+                        live: state != 4,
+                        planned: state == 5 ? "3" : nil
+                    )
+                    var b = Fx.call(
+                        4,
+                        "Uster",
+                        label: "1",
+                        arr: Fx.at(50, state * 70),
+                        aimedArr: Fx.at(50),
+                        live: state != 4
+                    )
+                    (a.skipped, b.skipped) = (state == 2, state == 3)
+                    (t.fromSeq, t.toSeq) = (2, 4)
+                    t.calls = [
+                        Fx.call(1, "Thun", dep: Fx.at(1)),
+                        a,
+                        Fx.call(3, "Olten", arr: Fx.at(30), dep: Fx.at(31)),
+                        b
+                    ]
+                }
+                let leg = Fx.ride("t", line: line, headsign: trip.headsign, from: trip.calls[1],
+                                  to: trip.calls[3], cancelled: trip.cancelled)
+                let t = JourneyTimeline(Journey(Fx.journey("t", [leg])), destination: "Uster")
+                let app = SavedRide(t.rides[0], in: t), m = try #require(try OutsideTrip.ride(
+                    [UInt8](trip.serializedData())[...],
+                    mine
+                ))
+                #expect(
+                    [m.label, m.from, m.to, m.category] == [app.label, app.from, app.to, app.category],
+                    "\(n) \(state)"
+                )
+                let late = t.rides[0].from.lateMinutes(arrival: false)
+                #expect([m.dep, m.arr, Double(m.late)] == [app.dep, app.arr, Double(late)], "\(n) \(state)")
+                #expect(
+                    [m.platform, m.planned, m.trouble?.rawValue] == [
+                        app.quay?.label,
+                        app.quay?.planned,
+                        t.rides[0].trouble()?.rawValue
+                    ],
+                    "\(n) \(state)"
+                )
+                #expect(app.quay == nil || m.kind.rawValue == app.quay?.kind.rawValue, "\(n) \(state)")
+                #expect(m.line == ShownLine(line, to: trip.headsign) && m.ask == mine)
+            }
+        }
+        let without = Kante_V1_Trip.with {
+            ($0.fromSeq, $0.toSeq) = (2, 4)
+            $0.calls = [Fx.call(2, "Bern", dep: Fx.at(1))]
+        }
+        #expect(
+            try OutsideTrip.ride([UInt8](without.serializedData())[...], mine) == nil,
+            "it does not make the two stops"
+        )
+    }
+
+    @Test func itAsksForTheRidesOneByOne() async throws {
+        let trip = Kante_V1_Trip.with { t in
+            (t.line, t.headsign) = (Fx.line("S3", category: "S", mode: .rail), "Belp")
+            (t.fromSeq, t.toSeq) = (1, 5)
+            t.calls = [
+                Fx.call(1, "Münchenbuchsee", dep: Fx.at(22), aimedDep: Fx.at(20), live: true),
+                Fx.call(5, "Bern", arr: Fx.at(36), aimedArr: Fx.at(34), live: true)
+            ]
+        }
+        nonisolated(unsafe) var asked: [String] = []
+        let answer = body(try trip.serializedData()), ok = ok
+        let unknown = HTTPURLResponse(
+            url: ok.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["grpc-status": "5"]
+        )!
+        let got = try await OutsideTrip.load(journey(), engine: OwnServer.address) { q in
+            #expect(q.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/GetTrip")
+            let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
+            asked.append(t.id)
+            return t.id == "st:S3" ? (answer, ok) : (Data(), unknown)
+        }
+        #expect(asked == ["st:S3", "st:IC 8"])
+        #expect(got.count == 2 && got[0]?.late == 2 && got[1] == nil)
+        // It keeps the names it was saved with, and what the engine does not know as it was.
+        let j = journey().with(OutsideHeard(rides: got, at: at(5), tried: at(5)))
+        #expect(j.rides[0].dep == at(22) && j.rides[0].late == 2)
+        #expect(j.rides[1] == journey().rides[1] && j.asOf == at(5))
+        #expect(
+            journey().with(OutsideHeard(rides: [nil], at: at(5), tried: at(5))) == journey(),
+            "another journey's by now"
+        )
+        var newer = journey()
+        newer.asOf = at(6)
+        #expect(newer.with(OutsideHeard(rides: got, at: at(5), tried: at(5))) == newer, "the app knew it later")
+    }
+
+    private func store()
+        -> OutsideStore
+    {
+        OutsideStore(defaults: UserDefaults(suiteName: "outside-tests-\(UUID().uuidString)")!)
+    }
+
+    /// Without a network it goes on with what it has, asks again soon, and a second widget does not ask at once for the same.
+    @Test func whatFailedLeavesWhatWasKnown() async throws {
+        let s = store(),
+            gone: (URLRequest) async throws -> (Data, URLResponse) = { _ in throw URLError(.notConnectedToInternet) }
+        #expect(s.tell([journey()]) && !s.tell([journey()]))
+        s.keep(OutsideHeard(rides: [journey(by: 3).rides[0], nil], at: at(-20), tried: at(-20)), of: "a")
+        let heard = await OutsideTrip.ask(s, now: at(0), send: gone)
+        let h = try #require(heard["a"])
+        #expect(h.fails == 1 && h.at == at(-20) && h.tried == at(0))
+        #expect(h.rides.first??.dep == at(23))
+        #expect(OutsideJourney.nextAsk(of: s.journeys, heard: heard, now: at(0)) == at(5))
+        #expect(OutsideJourney.due(of: s.journeys, heard: heard, now: at(1)).isEmpty)
+        #expect(OutsideJourney.due(of: s.journeys, heard: heard, now: at(5)).map(\.id) == ["a"])
+        // removed: nothing of it stays
+        s.tell([])
+        #expect(s.journeys.isEmpty && s.heard.isEmpty)
+        s.keep(OutsideHeard(tried: at(1)), of: "a")
+        #expect(s.heard.isEmpty)
+    }
+
+    // MARK: Which one
+
+    @Test func theFollowedOneComesFirstThenTheNextToLeaveFor() {
+        let a = journey("a"), b = journey("b", by: 100), c = journey(OutsideJourney.followed, by: 300)
+        func id(_ all: [OutsideJourney], _ m: Double) -> String? {
+            OutsideJourney.next(of: all, now: at(m))?.id
+        }
+        #expect(id([b, a], 0) == "a" && id([b, a, c], 0) == OutsideJourney.followed && id([], 0) == nil)
+        #expect(id([a, b], 60) == "a", "under way")
+        #expect(id([a, b], 85) == "b", "soon to leave for, while nobody knows whether they are on the other")
+        #expect(id([a, b], 111) == "b" && id([a], 111) == nil, "it is over")
+    }
+
+    // MARK: What it says
+
+    private func says(_ m: Double, _ j: OutsideJourney? = nil) -> TripNow {
+        (j ?? journey()).said(w, now: at(m))
+    }
+
+    @Test func itSaysWhatToDoAtEachMoment() {
+        let ahead = says(0)
+        #expect(ahead.clock == .leave && ahead.day == nil)
+        #expect([ahead.untilText, ahead.place, ahead.badge?.label, ahead.detail] == [
+            "12:10",
+            "Münchenbuchsee",
+            "S3",
+            "12:20 · Platform 2"
+        ])
+        #expect(ahead.arrival == "13:45" && ahead.legs?.count == 5)
+        let there = says(12)
+        #expect(there.clock == .departure && [there.verb, there.untilText, there.detail] == [
+            "Get on",
+            "12:20",
+            "Platform 2"
+        ])
+        let on = says(25)
+        #expect(on.isThen == true && [on.verb, on.place, on.untilText, on.badge?.label, on.detail] == [
+            "Get off",
+            "Bern",
+            "12:34",
+            "IC 8",
+            "Platform 7 · 12:43"
+        ])
+        let change = says(36)
+        #expect([change.verb, change.place, change.sign, change.untilText, change.badge?.label] == [
+            "Change here",
+            "Platform",
+            "7",
+            "12:43",
+            "IC 8"
+        ])
+        let last = says(60), home = says(100)
+        #expect(last.isThen != true && [last.place, last.detail] == ["Zürich HB", "to Rapperswil"])
+        #expect([home.verb, home.place, home.untilText] == ["Walk", "Uster", "13:45"])
+        #expect([says(-24 * 60).day, says(-3 * 24 * 60).day] == ["Tomorrow", "Tue 8 Dec"])
+    }
+
+    @Test func itsStopHasTheSignOfThePlatformToGoTo() {
+        func stop(_ m: Double) -> OutsideJourney.Stop {
+            journey().stop(now: at(m))
+        }
+        let wanted: [OutsideJourney.Stop] = [
+            .init(name: "Münchenbuchsee", sign: "2"),
+            .init(name: "Bern", sign: "7", isThen: true),
+            .init(name: "Bern", sign: "7"),
+            .init(name: "Zürich HB", isThen: true),
+            .init(name: "Uster")
+        ]
+        #expect([0, 25, 36, 60, 100].map(stop) == wanted)
+        #expect(journey(first: { ($0.platform, $0.planned) = ("4", "2") }).stop(now: at(0)) == .init(
+            name: "Münchenbuchsee",
+            sign: "4",
+            isChanged: true
+        ))
+    }
+
+    @Test func whatIsOffIsSaid() {
+        #expect(says(0, journey(second: { $0.trouble = .cancelled })).title == "IC 8 is cancelled")
+        #expect(says(0, journey(first: { $0.trouble = .cancelled })).tone == .trouble)
+        #expect(says(25, journey(first: { $0.trouble = .cancelled })).tone == .ride, "it has left: they are on it")
+        #expect(says(25, journey(first: { $0.trouble = .to })).title == "S3 no longer stops at Bern")
+        #expect(says(0, journey(first: { $0.arr += 10 * 60 })).title == "Not enough time to change at Bern")
+        #expect(says(0, journey(first: { ($0.platform, $0.planned) = ("4", "2") })).warning == "Platform 4, not 2")
+        #expect(says(12, journey(first: { $0.late = 3 })).untilLate == "+3")
+    }
+
+    /// Whenever iOS looks: the picture on show counts down to nothing that has gone, and once all are over there is none.
+    @Test func nothingThatIsOverStays() {
+        for all in [
+            [journey()],
+            [journey(), journey("b", by: 30), journey("c", by: 60 * 26)],
+            (0 ..< 6).map { journey("\($0)", by: Double($0) * 95) },
+            []
+        ] {
+            for start in [-60.0 * 30, -90, 0, 24, 40, 105] {
+                let dates = OutsideJourney.dates(of: all, from: at(start))
+                #expect(dates.first == at(start) && dates.count <= OutsideJourney.maxEntries && zip(
+                    dates,
+                    dates.dropFirst()
+                ).allSatisfy { $1 - $0 >= OutsideJourney.apartS })
+                // (the last one is drawn without a journey, so it may stay)
+                #expect(all.allSatisfy { $0.isOver(at(start)) } || dates.count > 1)
+                for (from, to) in zip(dates, dates.dropFirst()) {
+                    guard let j = OutsideJourney.next(of: all, now: from) else { continue }
+                    let n = j.said(w, now: from)
+                    if n.tone != .trouble, let until = n.until?.timeIntervalSince1970 { #expect(
+                        to - until <= OutsideJourney.apartS,
+                        "\(j.id) at \((from - noon) / 60): \(n.title)"
+                    ) }
+                    #expect(j.arrive + OutsideJourney.apartS >= to, "\(j.id) is over")
+                }
+                if all.count < 3 { #expect(OutsideJourney.next(of: all, now: dates[dates.count - 1]) == nil) }
+            }
+        }
+    }
+
+    // MARK: Asking
+
+    /// Few asks of the 40 to 70 a day iOS gives: for one journey a day ahead no more than one in a quarter of an hour of its last hour and on the way.
+    @Test func itAsksOftenOnlyWhereItMatters() {
+        var t = at(-60 * 30), asks = 0, heard: [String: OutsideHeard] = [:]
+        let all = [journey()]
+        while let next = OutsideJourney.nextAsk(of: all, heard: heard, now: t) {
+            if !OutsideJourney.due(of: all.map { $0.with(heard[$0.id]) }, heard: heard, now: t)
+                .isEmpty
+            { asks += 1; heard["a"] = OutsideHeard(
+                rides: [nil, nil],
+                at: t,
+                tried: t
+            ) }
+            #expect(next >= t + 300)
+            t = next
+        }
+        #expect((10 ... 14).contains(asks), "\(asks)")
+        #expect(OutsideJourney.nextAsk(of: [], heard: [:], now: at(0)) == nil)
+        let short = OutsideJourney(
+            id: "s",
+            rides: [ride("IC 8", "Bern", "Zürich HB", 0, 56) { $0.ask = nil }],
+            destination: "Zürich HB",
+            day: ""
+        )
+        #expect(OutsideJourney.due(of: [short], heard: [:], now: at(-5)).isEmpty && !short.isOld(at(-5)))
+        #expect(OutsideJourney.nextAsk(of: [short], heard: [:], now: at(-5)) == at(56))
+    }
+
+    @Test func itSaysWhenItsTimesAreOld() {
+        var j = journey()
+        #expect(j.isOld(at(0)) && !j.isOld(at(-120)), "never heard of: said in the hour before")
+        j.asOf = at(-10)
+        #expect(!j.isOld(at(0)) && j.isOld(at(21)))
+    }
+
+    // MARK: What the app writes
+
+    private func saved(_ description: String, _ rides: String = "st:be|1|st:zh|IC8 st:zh|2|st:us|S15") -> SavedJourney {
+        func end(_ name: String, _ lon: Double) -> JourneyEnd {
+            JourneyEnd(HistoryPlace(
+                title: name,
+                sub: "",
+                kind: "station",
+                origin: "kante",
+                lat: 47,
+                lon: lon,
+                kanteID: "st:\(name)"
+            ).searchResult.appPlace)
+        }
+        return SavedJourney(
+            id: "A1-B2",
+            j: SharedJourney(
+                from: end("Bern", 7.4),
+                to: end("Uster", 8.7),
+                arriveBy: false,
+                at: Int(noon),
+                rides: rides,
+                description: description
+            ),
+            dep: Int(noon),
+            arr: Int(noon + 80 * 60),
+            t: 1
+        )
+    }
+
+    @Test func aSavedJourneyIsWrittenAsTheCardHasIt() throws {
+        var s = saved("As written")
+        let legs = [
+            Fx.walk(.access, dep: Fx.noon, arr: Fx.at(7)),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", dep: Fx.at(7)),
+                    to: Fx.call(2, "Zürich HB", arr: Fx.at(62))),
+            Fx.ride("s", line: Fx.line("S15", category: "S", mode: .rail), headsign: "Uster",
+                    from: Fx.call(1, "Zürich HB", dep: Fx.at(65)), to: Fx.call(2, "Uster", arr: Fx.at(76))),
+            Fx.walk(.egress, dep: Fx.at(76), arr: Fx.at(80))
+        ]
+        let timeline = JourneyTimeline(Journey(Fx.journey("saved", legs)), destination: "Uster")
+        s.plan = KeptJourney(timeline)
+        let j = try #require(OutsideJourney(s))
+        #expect(j.leave == noon && j.arrive == at(80))
+        #expect([j.id, j.destination, j.day] + j.rides.map(\.label) == ["A1-B2", "Uster", "Tue 8 Dec", "IC 8", "S15"])
+        for (i, ride) in j.rides.enumerated() {
+            let key = try #require(ride.ask)
+            #expect(key == legs[i + 1].ride.key)
+            let body = try #require(OutsideTrip.request(key, engine: OwnServer.address)?.httpBody)
+            let request = try Kante_V1_TripRequest(serializedBytes: body.dropFirst(5))
+            let expected = Kante_V1_TripRequest.with { $0.id = key }
+            #expect(request == expected)
+        }
+        var invalid = legs
+        invalid[1].ride.to.quay.stationID = "home"
+        s.plan = KeptJourney(JourneyTimeline(Journey(Fx.journey("private", invalid)), destination: "Home"))
+        let other = try #require(OutsideJourney(s))
+        #expect(other.rides[0].ask == nil && other.rides[1].ask != nil)
+        #expect(other.with(OutsideHeard(rides: [j.rides[0], nil], at: noon, tried: noon)) == other)
+        #expect(OutsideJourney(saved("on foot", "")) == nil)
+    }
+
+    @Test func theFollowedTripIsNewsByTheMinuteOnly() throws {
+        func timeline(_ s: Int) -> JourneyTimeline {
+            var a = Fx.direct("a", dep: 10)
+            a.legs[1].ride.from.dep += UInt32(s)
+            return JourneyTimeline(Journey(a), destination: "Uster")
+        }
+        let j = try #require(OutsideJourney(followed: timeline(0)))
+        #expect(j.isFollowed && j.destination == "Uster" && j.rides.count == 1)
+        #expect(j.rides[0].ask == timeline(0).journey.ridesKey)
+        #expect(OutsideJourney(followed: timeline(20)) == j && OutsideJourney(followed: timeline(90)) != j)
+    }
+
+    // MARK: When to leave for Home and Work
+
+    private func option(_ leave: Double, _ arrive: Double, stop: String? = "Stettbach") -> NowOption {
+        var o = NowOption(leave: at(leave), arrive: at(arrive))
+        (o.line, o.stop, o.dep) = (
+            .init(category: "S", number: "15", operator: "SBB", to: "Rapperswil"),
+            stop,
+            at(leave + 6)
+        )
+        return o
+    }
+
+    @Test func whenToLeaveIsWhatTheCardSays() throws {
+        let options = [option(5, 40), option(20, 55), option(8, 40)], ways = OutsideWays(
+            ways: options.compactMap { OutsideWay($0) },
+            asked: noon
+        )
+        for m in stride(from: 0.0, to: 30, by: 0.5) {
+            #expect(ways.next(at(m))?.leave == NowOption.next(options, now: at(m))?.leave, "\(m)")
+        }
+        #expect(ways.next(noon)?.ride?.line.label == "S15" && ways.next(noon)?.ride?.stop == "Stettbach")
+        #expect(OutsideWay(option(1, 2, stop: nil)) == nil, "kept by an earlier version")
+        let walk = OutsideWays(ways: [try #require(OutsideWay(NowOption(leave: at(0), arrive: at(12))))], asked: noon)
+        #expect(
+            walk.next(at(60)) == OutsideWay(leave: at(60), arrive: at(72)) && walk.next(at(180)) == nil,
+            "a walk never leaves, but they may be elsewhere by then"
+        )
+    }
+
+    @Test func noTimeToLeaveStaysOnceItHasPassed() {
+        let many = OutsideWays(
+            ways: (0 ..< 30).compactMap { OutsideWay(option(Double($0) * 5, Double($0) * 5 + 30)) },
+            asked: noon
+        ), one = OutsideWays(ways: [OutsideWay(option(5, 40))!], asked: noon)
+        for all in [[many], [one], [many, one], []] {
+            let dates = OutsideWays.dates(of: all, from: at(1))
+            #expect(dates.first == at(1) && dates == dates.sorted() && dates.count <= OutsideWays.maxEntries)
+            for (from, to) in zip(dates.dropLast(), dates.dropFirst()) {
+                for w in all { if let next = w.next(from) { #expect(to <= next.leave + OutsideJourney.grace + 1.5) } }
+            }
+            if dates.count < OutsideWays
+                .maxEntries { #expect(all.allSatisfy { $0.next(dates[dates.count - 1]) == nil }) }
+        }
+        #expect(OutsideWays.dates(of: [one], from: at(6)) == [at(6)], "it has left: only the place is left to show")
+    }
+
+    @Test func whatIsWrittenSaysNoPosition() throws {
+        let s = store()
+        s.tell(ways: [OutsidePlace.home: OutsideWays(ways: [OutsideWay(option(5, 40))!], asked: noon)])
+        let text = String(decoding: try #require(s.defaults.data(forKey: "outside.ways.v1")), as: UTF8.self)
+        #expect(s.ways[OutsidePlace.home]?.ways.count == 1)
+        for key in ["\"lat\"", "\"lon\"", "latitude", "longitude", "coord", "pos\""] { #expect(
+            !text.contains(key),
+            "\(key)"
+        ) }
+        #expect(s.tell(ways: [:]) && s.ways.isEmpty)
+    }
+}

@@ -1,0 +1,14 @@
+[
+{"kind":"clock","xy":[32.24,0.5],"mounting":"BA-Dach_BE Perrondach 1","level":null,"source":"SBB haltestelle-uhr","source_id":"415408295"},
+{"kind":"clock","xy":[62.39,38.46],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38849538"},
+{"kind":"clock","xy":[1.8,-13.64],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38849529"},
+{"kind":"clock","xy":[72.07,68.98],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"415408276"},
+{"kind":"clock","xy":[54.59,78.08],"mounting":"BA-Dach_BE Perrondach OJB","level":null,"source":"SBB haltestelle-uhr","source_id":"38849544"},
+{"kind":"clock","xy":[11.13,20.06],"mounting":"BA-Dach_BE automatisiert","level":null,"source":"SBB haltestelle-uhr","source_id":"415408259"},
+{"kind":"clock","xy":[-38.8,-63.79],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"415408280"},
+{"kind":"clock","xy":[110.18,77.83],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"136928377"},
+{"kind":"clock","xy":[-58.8,-38.74],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"415408334"},
+{"kind":"ticket_machine","xy":[54.58,80.56],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"08160252"},
+{"kind":"ticket_machine","xy":[31.24,-3.36],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"76937252"},
+{"kind":"ticket_machine","xy":[30.06,-2.02],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

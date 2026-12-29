@@ -13,14 +13,66 @@ use rustc_hash::FxHashMap;
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
 
+#[cfg(feature = "stats")]
+pub mod stats {
+    use std::cell::Cell;
+    pub const NAMES: [&str; 22] = [
+        "iterations",
+        "seeds",
+        "queue_pairs",
+        "pattern_scans",
+        "scan_steps",
+        "lookups",
+        "boardings",
+        "ride_steps",
+        "arrivals",
+        "fp_relax",
+        "ready_set",
+        "marked",
+        "us_seeds",
+        "us_seed_rides",
+        "us_queue",
+        "us_scan",
+        "us_transfers",
+        "us_collect",
+        "us_reset",
+        "lb_pruned",
+        "lb_settled",
+        "us_bounds",
+    ];
+    thread_local! { pub static C: [Cell<u64>; 22] = const { [const { Cell::new(0) }; 22] }; }
+    #[inline]
+    pub fn add(i: usize, n: u64) {
+        C.with(|c| c[i].set(c[i].get() + n));
+    }
+    pub fn take() -> Vec<(&'static str, u64)> {
+        C.with(|c| {
+            NAMES
+                .iter()
+                .zip(c)
+                .map(|(n, c)| (*n, if n.starts_with("us_") { c.replace(0) / 1000 } else { c.replace(0) }))
+                .collect()
+        })
+    }
+}
 macro_rules! count {
-    ($i:expr) => {};
-    ($i:expr, $n:expr) => {};
+    ($i:expr) => {
+        count!($i, 1)
+    };
+    ($i:expr, $n:expr) => {
+        #[cfg(feature = "stats")]
+        stats::add($i, $n as u64);
+    };
 }
 macro_rules! timed {
-    ($i:expr, $e:expr) => {
-        $e
-    };
+    ($i:expr, $e:expr) => {{
+        #[cfg(feature = "stats")]
+        let t0 = std::time::Instant::now();
+        let r = $e;
+        #[cfg(feature = "stats")]
+        stats::add($i, t0.elapsed().as_nanos() as u64);
+        r
+    }};
 }
 
 const INF: Secs = Secs::MAX;
@@ -194,6 +246,10 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
         self.win.fill(v);
         self.pool.fill(v);
     }
+    pub(crate) fn heap_bytes(&self) -> usize {
+        (self.win.capacity() + self.pool.capacity()) * std::mem::size_of::<T>()
+            + (self.dir.capacity() + self.mapped.capacity()) * 4
+    }
 }
 
 type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
@@ -293,6 +349,7 @@ struct Scratch {
     boards: Vec<Board>,
     seeds: Vec<Seed>,
     cont_done: FxHashMap<(TripIdx, i8), u8>,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
 impl Scratch {
@@ -321,13 +378,28 @@ impl Scratch {
     #[inline(never)]
     fn grow_slots(&mut self, need: usize) {
         // (all of them are written to, so that each takes memory)
-        let n = need.next_power_of_two().max(1024);
+        let n = if crate::COMPACT { need + need / 4 } else { need.next_power_of_two() }.max(1024);
         self.hot.reserve_exact(n - self.hot.len());
         self.lab.reserve_exact(n - self.lab.len());
         self.par.reserve_exact(n - self.par.len());
         self.hot.resize(n, EMPTY_HOT);
         self.lab.resize(n, [NO_LABEL; R]);
         self.par.resize(n, NO_PAR);
+    }
+
+    fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.stop_slot.heap_bytes()
+            + self.sflags.heap_bytes()
+            + self.queue_pos.heap_bytes()
+            + self.hot.capacity() * size_of::<SlotHot>()
+            + self.lab.capacity() * size_of::<[Label; R]>()
+            + self.par.capacity() * size_of::<SlotPar>()
+            + (self.egress.capacity() + self.touched.capacity() + self.queue.capacity()) * 4
+            + (self.marked.capacity() + self.improved.capacity()) * 8
+            + self.acc_stops.capacity() * size_of::<(StopIdx, u32, Secs, Secs)>()
+            + self.boards.capacity() * size_of::<Board>()
+            + self.seeds.capacity() * size_of::<Seed>()
     }
 }
 
@@ -639,6 +711,7 @@ impl<'a> Engine<'a> {
         if s.cont_done.capacity() > 4096 {
             s.cont_done.shrink_to(1024);
         }
+        s.kept.set(s.heap_bytes());
     }
 
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
@@ -701,7 +774,7 @@ impl<'a> Engine<'a> {
                 if pmin + shift >= best_dep.saturating_add(early) {
                     continue;
                 }
-                let col = self.days.column(h, d, i);
+                let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
                 let mut first_slot = None;
                 for j in col.first_at(target)..col.trips.len() {
@@ -728,7 +801,7 @@ impl<'a> Engine<'a> {
                     }
                     continue;
                 }
-                let col = self.days.column(h, d, i);
+                let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(t, shift);
                 let j = col.first_at(target);
                 if j < col.trips.len() {
@@ -771,7 +844,7 @@ impl<'a> Engine<'a> {
     fn prev_dep_ge(&self, h: &PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
         if c.slot > 0 {
-            return self.days.column(h, d, i).at(c.slot as usize - 1) + c.shift >= r;
+            return self.days.column(self.tt, h, d, i).at(c.slot as usize - 1) + c.shift >= r;
         }
         for dd in (0..d).rev() {
             let shift = self.days.shift(dd as i32 - 1);
@@ -779,7 +852,7 @@ impl<'a> Engine<'a> {
                 return false;
             }
             if h.m[dd] > 0 {
-                return self.days.column(h, dd, i).at(h.m[dd] as usize - 1) + shift >= r;
+                return self.days.column(self.tt, h, dd, i).at(h.m[dd] as usize - 1) + shift >= r;
             }
         }
         false
@@ -795,7 +868,7 @@ impl<'a> Engine<'a> {
             if pmax + shift < slo || pmin + shift > shi {
                 continue;
             }
-            let (col, date) = (self.days.column(h, d, i), self.q.date + d as Date - 1);
+            let (col, date) = (self.days.column(self.tt, h, d, i), self.q.date + d as Date - 1);
             let target = sub_shift(slo, shift);
             for j in col.first_at(target)..col.trips.len() {
                 let sd = col.at(j) + shift;
@@ -1212,7 +1285,7 @@ impl<'a> Engine<'a> {
             if h.max < lo || h.min + shift - early >= before.min(self.target_best[k]) {
                 continue;
             }
-            let col = self.days.column(h, d, i);
+            let col = self.days.column(self.tt, h, d, i);
             let start = if day == first.day && i == first.pos as usize && first.slot != NONE {
                 first.slot as usize
             } else {

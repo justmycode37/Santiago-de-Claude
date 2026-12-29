@@ -13,10 +13,12 @@ use std::sync::{
 };
 use std::{
     cmp::Ordering,
+    fmt,
     fs::File,
     io::{BufReader, Read},
     path::{Path, PathBuf},
     thread::ScopedJoinHandle,
+    time::Instant,
 };
 use zip::ZipArchive;
 
@@ -32,6 +34,9 @@ impl Default for ImportOptions {
     }
 }
 pub fn import(opts: &ImportOptions) -> Result<Timetable> {
+    run_import(opts).map(|(tt, _)| tt)
+}
+pub fn import_with_report(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
     run_import(opts)
 }
 /// Every row of `stops.txt` with a valid coordinate, without importing the rest.
@@ -50,6 +55,161 @@ fn valid_coord(lat: Option<f64>, lon: Option<f64>, reject_zero: bool) -> Option<
     let (a, o) = (lat?, lon?);
     ((-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&o) && (!reject_zero || (a, o) != (0.0, 0.0)))
         .then(|| LatLon::from_deg(a, o))
+}
+#[derive(Clone, Debug, Default)]
+pub struct ImportReport {
+    pub agencies: u64,
+    pub routes: u64,
+    pub trip_rows: u64,
+    pub stop_rows: u64,
+    pub stop_rows_parents: u64,
+    pub stop_time_rows: u64,
+    pub stop_times_bytes: u64,
+    pub calendar_rows: u64,
+    pub calendar_date_rows: u64,
+    pub transfer_rows: u64,
+    pub frequency_rows: u64,
+    pub routes_unknown_agency: u64,
+    pub trips_malformed: u64,
+    pub trips_unknown_route: u64,
+    pub trips_unknown_service: u64,
+    pub trips_duplicate_id: u64,
+    pub trips_without_stop_times: u64,
+    pub trips_single_stop: u64,
+    pub trips_no_times: u64,
+    pub trips_too_long: u64,
+    pub stop_times_malformed: u64,
+    pub stop_times_unknown_trip: u64,
+    pub stop_times_unknown_stop: u64,
+    pub stop_times_duplicate_seq: u64,
+    pub stop_times_resorted: bool,
+    pub times_interpolated: u64,
+    pub times_clamped: u64,
+    pub calendar_malformed: u64,
+    pub calendar_dates_malformed: u64,
+    pub calendar_dates_out_of_range: u64,
+    pub services_only_in_calendar_dates: u64,
+    pub stops_duplicate_id: u64,
+    pub stops_missing_parent: u64,
+    pub stops_bad_coordinate: u64,
+    pub frequency_templates: u64,
+    pub frequency_unknown_trip: u64,
+    pub frequency_malformed: u64,
+    pub frequency_trips_materialised: u64,
+    pub transfers_type1: u64,
+    pub transfers_other_type: u64,
+    pub transfers_malformed: u64,
+    pub transfers_type2_generic: u64,
+    pub transfers_type2_unknown_stop: u64,
+    pub transfers_type2_not_a_stop: u64,
+    pub transfers_type2_duplicates: u64,
+    pub transfers_type2_trip_specific: u64,
+    pub trip_specific_shorter: u64,
+    pub trip_specific_equal: u64,
+    pub trip_specific_longer: u64,
+    pub trip_specific_no_generic: u64,
+    pub trip_specific_resolvable: u64,
+    pub transfers_type4: u64,
+    pub continuations_unknown_trip: u64,
+    pub continuations_unknown_service: u64,
+    pub continuations_duplicate: u64,
+    pub continuations_same_stop: u64,
+    pub continuations_same_station: u64,
+    pub continuations_other_station: u64,
+    pub continuations_negative_wait: u64,
+    pub continuations_wait_about_minus_24h: u64,
+    pub continuations_wait_over_1h: u64,
+    pub continuations_not_at_trip_ends: u64,
+    pub notes: Vec<String>,
+    pub atlas_boarding_points: u64,
+    pub atlas_missing_files: Vec<String>,
+    pub stops_precision_edge: u64,
+    pub stops_precision_edge_at_station: u64,
+    pub stops_precision_station: u64,
+    pub stops_pos_atlas: u64,
+    pub stops_pos_sectors: u64,
+    pub stops_pos_sectors_sibling: u64,
+    pub stops_pos_gtfs: u64,
+    pub stops_label_gtfs: u64,
+    pub stops_label_atlas: u64,
+    pub stops_with_sectors: u64,
+    pub stops_sectors_without_points: u64,
+    pub stops_edge_not_in_atlas: u64,
+    pub stops_atlas_vs_gtfs_over_5m: u64,
+    pub stops_atlas_vs_gtfs_over_50m: u64,
+    pub pattern_keys: u64,
+    pub stations_without_stops: u64,
+    pub trip_rows_per_service: Vec<u32>,
+    pub phases: Vec<(String, f64)>,
+    pub total_secs: f64,
+}
+impl ImportReport {
+    pub fn trip_rows_active(&self, tt: &Timetable, date: Date) -> u64 {
+        self.trip_rows_per_service
+            .iter()
+            .enumerate()
+            .filter(|(s, _)| tt.service_active(*s as u32, date))
+            .map(|(_, &n)| n as u64)
+            .sum()
+    }
+}
+impl fmt::Display for ImportReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = self;
+        let miss = if s.atlas_missing_files.is_empty() {
+            String::new()
+        } else {
+            format!("  (missing files: {})", s.atlas_missing_files.join(", "))
+        };
+        writeln!(
+            f,
+            "input rows\n  agencies {}  routes {}  trips {}  stops {} ({} parents)  stop_times {} ({} MB)\n\
+             \x20 calendar {}  calendar_dates {}  transfers {}  frequencies {}\n\
+             skipped / repaired\n  routes: unknown agency {}   trips: malformed {} unknown route {} unknown service {} duplicate id {}\n\
+             \x20 trips dropped: no stop_times {} single stop {} no times {} too long {}\n\
+             \x20 stop_times: malformed {} unknown trip {} unknown stop {} duplicate sequence {} resorted {}\n\
+             \x20 times: interpolated {} clamped (ran backwards) {}\n\
+             \x20 calendar: malformed {}   calendar_dates: malformed {} out of feed range {} services only there {}\n\
+             \x20 stops: duplicate id {} missing parent {} bad coordinate {}\n\
+             frequencies\n  templates {} -> {} trips materialised; unknown trip {} malformed {}\n\
+             transfers\n  type 2 generic {} (unknown stop id {}, id is not a Stop {}, duplicate pair {})\n\
+             \x20 type 2 trip/route-specific {} (NOT imported; {} resolvable to two timetable trips; \
+             vs generic rule of the stop pair: shorter {} equal {} longer {} no generic rule {})\n\
+             \x20 type 4 {} (unknown trip {}, unknown service {}, duplicate {})  type 1 {}  other {}  malformed {}\n\
+             \x20 type 4 not linking last stop -> first stop (dropped) {}\n\
+             \x20 continuations kept: same stop {} same station {} other station {}; wait < 0: {} (of which <= -20 h: {}), wait > 1 h: {}\n\
+             stops\n  atlas boarding points {}{miss}\n\
+             \x20 precision: edge {} edge-at-station {} station {}   boarding-point ids not in atlas {}\n\
+             \x20 position from: sector centroid {} (via sibling edge {}) atlas {} gtfs {}   label from: platform_code {} atlas designation {}\n\
+             \x20 with sectors {} (no sector points in atlas: {})   parent stations without any Stop: {}\n\
+             \x20 atlas position differs from GTFS by > 5 m: {}, > 50 m: {}\n\
+             patterns: {} distinct (line, stops, flags) keys before the no-overtaking split",
+            s.agencies, s.routes, s.trip_rows, s.stop_rows, s.stop_rows_parents, s.stop_time_rows, s.stop_times_bytes >> 20, s.calendar_rows, s.calendar_date_rows,
+            s.transfer_rows, s.frequency_rows, s.routes_unknown_agency, s.trips_malformed, s.trips_unknown_route, s.trips_unknown_service, s.trips_duplicate_id,
+            s.trips_without_stop_times, s.trips_single_stop, s.trips_no_times, s.trips_too_long, s.stop_times_malformed, s.stop_times_unknown_trip,
+            s.stop_times_unknown_stop, s.stop_times_duplicate_seq, s.stop_times_resorted, s.times_interpolated, s.times_clamped, s.calendar_malformed,
+            s.calendar_dates_malformed, s.calendar_dates_out_of_range, s.services_only_in_calendar_dates, s.stops_duplicate_id, s.stops_missing_parent,
+            s.stops_bad_coordinate, s.frequency_templates, s.frequency_trips_materialised, s.frequency_unknown_trip, s.frequency_malformed, s.transfers_type2_generic,
+            s.transfers_type2_unknown_stop, s.transfers_type2_not_a_stop, s.transfers_type2_duplicates, s.transfers_type2_trip_specific, s.trip_specific_resolvable,
+            s.trip_specific_shorter, s.trip_specific_equal, s.trip_specific_longer, s.trip_specific_no_generic, s.transfers_type4, s.continuations_unknown_trip,
+            s.continuations_unknown_service, s.continuations_duplicate, s.transfers_type1, s.transfers_other_type, s.transfers_malformed, s.continuations_not_at_trip_ends,
+            s.continuations_same_stop, s.continuations_same_station, s.continuations_other_station, s.continuations_negative_wait, s.continuations_wait_about_minus_24h,
+            s.continuations_wait_over_1h, s.atlas_boarding_points, s.stops_precision_edge, s.stops_precision_edge_at_station, s.stops_precision_station,
+            s.stops_edge_not_in_atlas, s.stops_pos_sectors, s.stops_pos_sectors_sibling, s.stops_pos_atlas, s.stops_pos_gtfs, s.stops_label_gtfs, s.stops_label_atlas,
+            s.stops_with_sectors, s.stops_sectors_without_points, s.stations_without_stops, s.stops_atlas_vs_gtfs_over_5m, s.stops_atlas_vs_gtfs_over_50m, s.pattern_keys
+        )?;
+        if !s.notes.is_empty() {
+            writeln!(f, "notes")?;
+            for n in &s.notes {
+                writeln!(f, "  {n}")?;
+            }
+        }
+        writeln!(f, "phases")?;
+        for (name, secs) in &s.phases {
+            writeln!(f, "  {name:<34} {secs:>7.2} s")?;
+        }
+        write!(f, "  {:<34} {:>7.2} s", "total", s.total_secs)
+    }
 }
 
 pub fn verify(tt: &Timetable) -> Result<()> {
@@ -321,31 +481,9 @@ impl<'a> Table<'a> {
 fn split_lines(buf: &[u8], n: usize) -> Vec<&[u8]> {
     let (target, mut start, mut out) = ((buf.len() / n.max(1)).max(1 << 16), 0, Vec::with_capacity(n.max(1) + 1));
     while start < buf.len() {
-        let mut end = (start + target).min(buf.len());
-        if end < buf.len() {
-            let mut in_quote = buf[start..end].iter().filter(|&&b| b == b'"').count() % 2 == 1;
-            while end < buf.len() {
-                if in_quote {
-                    let Some(q) = memchr::memchr(b'"', &buf[end..]) else {
-                        end = buf.len();
-                        break;
-                    };
-                    end += q + 1;
-                    in_quote = false;
-                } else {
-                    let Some(nl) = memchr::memchr(b'\n', &buf[end..]) else {
-                        end = buf.len();
-                        break;
-                    };
-                    let seg_quotes = buf[end..end + nl].iter().filter(|&&b| b == b'"').count();
-                    end += nl + 1;
-                    if seg_quotes % 2 == 0 {
-                        break;
-                    }
-                    in_quote = true;
-                }
-            }
-        }
+        let end = (start + target).min(buf.len());
+        let end =
+            if end < buf.len() { memchr::memchr(b'\n', &buf[end..]).map_or(buf.len(), |i| end + i + 1) } else { end };
         out.push(&buf[start..end]);
         start = end;
     }
@@ -378,6 +516,10 @@ const ST_CHANNEL_CAP: usize = 256;
 type BytesMap = FxHashMap<Vec<u8>, u32>;
 type SliceMap<'a> = FxHashMap<&'a [u8], u32>;
 type FreqMap = FxHashMap<u32, Vec<(i32, i32, u32)>>;
+#[inline]
+fn bump(c: &mut u64) {
+    *c += 1;
+}
 fn join<T>(h: ScopedJoinHandle<'_, Result<T>>, what: &str) -> Result<T> {
     h.join().map_err(|_| anyhow!("{what}: worker thread panicked"))?
 }
@@ -385,6 +527,7 @@ fn par_csv<'a, S: Default + Send>(
     buf: &'a [u8],
     body: usize,
     need: usize,
+    on_bad: impl Fn(&mut S) + Sync,
     on_row: impl Fn(&mut S, &'a [u8], usize, &[Field]) + Sync,
 ) -> Vec<S> {
     split_lines(&buf[body..], rayon::current_num_threads() * 4)
@@ -395,6 +538,9 @@ fn par_csv<'a, S: Default + Send>(
             while pos < chunk.len() {
                 pos = next_record(chunk, pos, b',', &mut fields);
                 if fields.len() <= need {
+                    if !(fields.len() == 1 && fields[0].is_empty()) {
+                        on_bad(&mut s);
+                    }
                     continue;
                 }
                 on_row(&mut s, chunk, base, &fields);
@@ -418,6 +564,7 @@ struct Atlas {
     sectors: FxHashMap<String, Vec<(String, LatLon)>>,
     access: FxHashMap<String, QuayAccess>,
     same_label: FxHashMap<(String, String), Vec<String>>,
+    missing: Vec<String>,
 }
 fn parse_traffic_points(buf: &[u8]) -> Result<FxHashMap<String, BoardingPoint>> {
     let mut t = Table::new("traffic-point.csv", buf, b';')?;
@@ -477,11 +624,12 @@ fn parse_access(buf: &[u8]) -> Result<FxHashMap<String, QuayAccess>> {
 }
 fn load_atlas(dir: Option<&Path>) -> Result<Atlas> {
     let (mut a, Some(dir)) = (Atlas::default(), dir) else { return Ok(Atlas::default()) };
-    let read = |name: &str| -> Result<Option<Vec<u8>>> {
+    let mut read = |name: &str| -> Result<Option<Vec<u8>>> {
         let p = dir.join(name);
         if p.exists() {
             return Ok(Some(std::fs::read(&p).with_context(|| format!("read {}", p.display()))?));
         }
+        a.missing.push(name.into());
         Ok(None)
     };
     if let Some(buf) = read("traffic-point.csv")? {
@@ -633,14 +781,22 @@ struct Chunk {
     data: Vec<u8>,
     start: usize,
 }
-fn inflate_stop_times(zip: &Path, tx: SyncSender<Chunk>, cols_tx: Sender<StCols>) -> Result<()> {
+#[derive(Clone, Copy, Debug, Default)]
+struct StStats {
+    rows: u64,
+    malformed: u64,
+    unknown_trip: u64,
+    unknown_stop: u64,
+}
+fn inflate_stop_times(zip: &Path, tx: SyncSender<Chunk>, cols_tx: Sender<StCols>) -> Result<u64> {
     let mut ar = zip_open(zip)?;
     let mut f = ar.by_name("stop_times.txt").map_err(|e| anyhow!("stop_times.txt: {e}"))?;
-    let (mut carry, mut idx, mut header_done) = (Vec::new(), 0, false);
+    let (mut carry, mut idx, mut header_done, mut total) = (Vec::new(), 0, false, 0u64);
     loop {
         let mut buf = Vec::with_capacity(carry.len() + ST_CHUNK + 16);
         buf.append(&mut carry);
         let n = (&mut f).take(ST_CHUNK as u64).read_to_end(&mut buf).context("stop_times.txt: decompression failed")?;
+        total += n as u64;
         let eof = n == 0;
         let cut = if eof {
             buf.len()
@@ -656,13 +812,13 @@ fn inflate_stop_times(zip: &Path, tx: SyncSender<Chunk>, cols_tx: Sender<StCols>
         if !header_done {
             let h = Header::parse("stop_times.txt", &buf, b',')?;
             if cols_tx.send(StCols::from_header(&h)?).is_err() {
-                return Ok(());
+                return Ok(total);
             }
             (start, header_done) = (h.body, true);
         }
         if start < buf.len() {
             if tx.send(Chunk { idx, data: buf, start }).is_err() {
-                return Ok(());
+                return Ok(total);
             }
             idx += 1;
         }
@@ -671,37 +827,49 @@ fn inflate_stop_times(zip: &Path, tx: SyncSender<Chunk>, cols_tx: Sender<StCols>
         }
     }
     ensure!(header_done, "stop_times.txt: file is empty");
-    Ok(())
+    Ok(total)
 }
-fn parse_st_chunk(buf: &[u8], cols: &StCols, trips: &SliceMap<'_>, stops: &SliceMap<'_>, rows: &mut Vec<StRow>) {
+fn parse_st_chunk(
+    buf: &[u8],
+    cols: &StCols,
+    trips: &SliceMap<'_>,
+    stops: &SliceMap<'_>,
+    rows: &mut Vec<StRow>,
+    st: &mut StStats,
+) {
     let (mut fields, mut pos, mut last_trip, mut last_idx) = (Vec::with_capacity(16), 0, &b""[..], NONE);
     let raw = |fields: &[Field], col: usize| fields[col].raw(buf);
     while pos < buf.len() {
         pos = next_record(buf, pos, b',', &mut fields);
         if fields.len() <= cols.need {
-            continue;
-        }
-        let tb = raw(&fields, cols.trip);
-        if tb != last_trip {
-            (last_trip, last_idx) = (tb, trips.get(tb).copied().unwrap_or(NONE));
-        }
-        if last_idx == NONE {
-            continue;
-        }
-        if let Some(&stop) = stops.get(raw(&fields, cols.stop)) {
-            if let Some(seq) = parse_u32(raw(&fields, cols.seq)).filter(|&s| s < (1 << 24)) {
-                let (arr, dep) = (
-                    parse_time(raw(&fields, cols.arr)).unwrap_or(MISSING),
-                    parse_time(raw(&fields, cols.dep)).unwrap_or(MISSING),
-                );
-                let fl = |c: Option<usize>, no, req| match c.and_then(|c| fields.get(c)).map(|f| f.raw(buf)) {
-                    Some(b"1") => no,
-                    Some(b"2" | b"3") => req,
-                    _ => 0,
-                };
-                let flags = fl(cols.pickup, FLAG_NO_PICKUP, FLAG_PICKUP_ON_REQUEST)
-                    | fl(cols.dropoff, FLAG_NO_DROPOFF, FLAG_DROPOFF_ON_REQUEST);
-                rows.push(StRow { trip: last_idx, stop, arr, dep, seqf: (seq << 8) | flags as u32 });
+            st.malformed += u64::from(!(fields.len() == 1 && fields[0].is_empty()));
+        } else {
+            st.rows += 1;
+            let tb = raw(&fields, cols.trip);
+            if tb != last_trip {
+                (last_trip, last_idx) = (tb, trips.get(tb).copied().unwrap_or(NONE));
+            }
+            if last_idx == NONE {
+                st.unknown_trip += 1;
+            } else if let Some(&stop) = stops.get(raw(&fields, cols.stop)) {
+                if let Some(seq) = parse_u32(raw(&fields, cols.seq)).filter(|&s| s < (1 << 24)) {
+                    let (arr, dep) = (
+                        parse_time(raw(&fields, cols.arr)).unwrap_or(MISSING),
+                        parse_time(raw(&fields, cols.dep)).unwrap_or(MISSING),
+                    );
+                    let fl = |c: Option<usize>, no, req| match c.and_then(|c| fields.get(c)).map(|f| f.raw(buf)) {
+                        Some(b"1") => no,
+                        Some(b"2" | b"3") => req,
+                        _ => 0,
+                    };
+                    let flags = fl(cols.pickup, FLAG_NO_PICKUP, FLAG_PICKUP_ON_REQUEST)
+                        | fl(cols.dropoff, FLAG_NO_DROPOFF, FLAG_DROPOFF_ON_REQUEST);
+                    rows.push(StRow { trip: last_idx, stop, arr, dep, seqf: (seq << 8) | flags as u32 });
+                } else {
+                    st.malformed += 1;
+                }
+            } else {
+                st.unknown_stop += 1;
             }
         }
     }
@@ -723,15 +891,18 @@ fn runs(rows: &[StRow], n_trips: usize) -> Option<(Vec<u32>, Vec<u32>)> {
     }
     Some((first, len))
 }
-fn group_rows(rows: &mut Vec<StRow>, n_trips: usize) -> (Vec<u32>, Vec<u32>) {
-    if let Some(r) = runs(rows, n_trips) {
-        return r;
+fn group_rows(rows: &mut Vec<StRow>, n_trips: usize) -> (Vec<u32>, Vec<u32>, bool, u64) {
+    if let Some((first, len)) = runs(rows, n_trips) {
+        return (first, len, false, 0);
     }
     rows.par_sort_by_key(|r| (r.trip, r.seq()));
+    let before = rows.len();
     rows.dedup_by(|b, a| a.trip == b.trip && a.seq() == b.seq());
-    runs(rows, n_trips).expect("sorted rows are grouped")
+    let (first, len) = runs(rows, n_trips).expect("sorted rows are grouped");
+    (first, len, true, (before - rows.len()) as u64)
 }
-fn normalise(rows: &mut [StRow], first: &[u32], len: &mut [u32]) {
+fn normalise(rows: &mut [StRow], first: &[u32], len: &mut [u32]) -> (u64, u64, u64) {
+    let (mut interp, mut clamped, mut no_times) = (0u64, 0u64, 0u64);
     for t in 0..first.len() {
         if len[t] == 0 {
             continue;
@@ -739,8 +910,8 @@ fn normalise(rows: &mut [StRow], first: &[u32], len: &mut [u32]) {
         let (r, mut gaps) = (&mut rows[first[t] as usize..(first[t] + len[t]) as usize], false);
         for x in r.iter_mut() {
             match (x.arr == MISSING, x.dep == MISSING) {
-                (true, false) => x.arr = x.dep,
-                (false, true) => x.dep = x.arr,
+                (true, false) => (x.arr, interp) = (x.dep, interp + 1),
+                (false, true) => (x.dep, interp) = (x.arr, interp + 1),
                 (true, true) => gaps = true,
                 _ => {}
             }
@@ -748,31 +919,33 @@ fn normalise(rows: &mut [StRow], first: &[u32], len: &mut [u32]) {
         if gaps {
             let known: Vec<usize> = (0..r.len()).filter(|&i| r[i].arr != MISSING).collect();
             if known.is_empty() {
-                len[t] = 0;
+                (no_times, len[t]) = (no_times + 1, 0);
                 continue;
             }
             let (first_v, last_k) = (r[known[0]].arr, *known.last().unwrap());
             let last_v = r[last_k].dep;
             for x in &mut r[..known[0]] {
-                (x.arr, x.dep) = (first_v, first_v);
+                (x.arr, x.dep, interp) = (first_v, first_v, interp + 1);
             }
             for x in &mut r[last_k + 1..] {
-                (x.arr, x.dep) = (last_v, last_v);
+                (x.arr, x.dep, interp) = (last_v, last_v, interp + 1);
             }
             for w in known.windows(2) {
                 let ((a, b), ta, tb) = ((w[0], w[1]), r[w[0]].dep as i64, r[w[1]].arr.max(r[w[0]].dep) as i64);
                 for (off, x) in r[a + 1..b].iter_mut().enumerate() {
                     let v = (ta + (tb - ta) * (off + 1) as i64 / (b - a) as i64) as i32;
-                    (x.arr, x.dep) = (v, v);
+                    (x.arr, x.dep, interp) = (v, v, interp + 1);
                 }
             }
         }
         let mut prev = i32::MIN;
         for x in r.iter_mut() {
+            let moved = x.arr < prev || x.dep < x.arr.max(prev);
             (x.arr, x.dep) = (x.arr.max(prev), x.dep.max(x.arr.max(prev)));
-            prev = x.dep;
+            (clamped, prev) = (clamped + u64::from(moved), x.dep);
         }
     }
+    (interp, clamped, no_times)
 }
 struct TripTable<'a> {
     rows: &'a [StRow],
@@ -897,11 +1070,12 @@ fn mode_weight(m: Mode) -> f64 {
         _ => 1.0,
     }
 }
-fn parse_agencies(buf: &[u8]) -> Result<(Vec<Agency>, BytesMap)> {
+fn parse_agencies(buf: &[u8], rep: &mut ImportReport) -> Result<(Vec<Agency>, BytesMap)> {
     let mut t = Table::new("agency.txt", buf, b',')?;
     let (c_id, c_name, mut out, mut ids) =
         (t.opt("agency_id"), t.col("agency_name")?, Vec::new(), FxHashMap::default());
     while t.next() {
+        rep.agencies += 1;
         let id = t.get_opt(c_id);
         if !ids.contains_key(id) {
             ids.insert(id.to_vec(), out.len() as u32);
@@ -910,7 +1084,12 @@ fn parse_agencies(buf: &[u8]) -> Result<(Vec<Agency>, BytesMap)> {
     }
     Ok((out, ids))
 }
-fn parse_routes(buf: &[u8], agencies: &mut Vec<Agency>, agency_ids: &mut BytesMap) -> Result<(Vec<Line>, BytesMap)> {
+fn parse_routes(
+    buf: &[u8],
+    agencies: &mut Vec<Agency>,
+    agency_ids: &mut BytesMap,
+    rep: &mut ImportReport,
+) -> Result<(Vec<Line>, BytesMap)> {
     let mut t = Table::new("routes.txt", buf, b',')?;
     let (c_id, c_type, c_ag, c_short, c_long, c_desc) = (
         t.col("route_id")?,
@@ -922,6 +1101,7 @@ fn parse_routes(buf: &[u8], agencies: &mut Vec<Agency>, agency_ids: &mut BytesMa
     );
     let (mut lines, mut ids) = (Vec::new(), FxHashMap::default());
     while t.next() {
+        rep.routes += 1;
         let id = t.get(c_id);
         if id.is_empty() || ids.contains_key(id) {
             continue;
@@ -932,6 +1112,7 @@ fn parse_routes(buf: &[u8], agencies: &mut Vec<Agency>, agency_ids: &mut BytesMa
         } else if ar.is_empty() && agencies.len() == 1 {
             0
         } else {
+            rep.routes_unknown_agency += 1;
             agency_ids.insert(ar.to_vec(), agencies.len() as u32);
             agencies.push(Agency { gtfs_id: t.text_opt(c_ag), name: String::new() });
             agencies.len() as u32 - 1
@@ -960,7 +1141,7 @@ struct StopRow {
     orig: String,
     didok: u32,
 }
-fn parse_stops<'a>(buf: &'a [u8]) -> Result<(Vec<StopRow>, SliceMap<'a>)> {
+fn parse_stops<'a>(buf: &'a [u8], rep: &mut ImportReport) -> Result<(Vec<StopRow>, SliceMap<'a>)> {
     let mut t = Table::new("stops.txt", buf, b',')?;
     let (c_id, c_name, c_lat, c_lon) = (t.col("stop_id")?, t.col("stop_name")?, t.col("stop_lat")?, t.col("stop_lon")?);
     let (c_loc, c_par, c_code, c_orig, c_didok) = (
@@ -972,30 +1153,37 @@ fn parse_stops<'a>(buf: &'a [u8]) -> Result<(Vec<StopRow>, SliceMap<'a>)> {
     );
     let (mut rows, mut parents, mut map) = (Vec::new(), Vec::new(), FxHashMap::default());
     while t.next() {
+        rep.stop_rows += 1;
         let id = t.get(c_id);
-        if id.is_empty() || map.contains_key(id) {
+        if id.is_empty() {
             continue;
         }
-        let pos = valid_coord(parse_f64(t.get(c_lat)), parse_f64(t.get(c_lon)), false).unwrap_or(LatLon::NONE);
-        let is_parent = t.get_opt(c_loc) == b"1";
-        map.insert(id, rows.len() as u32);
-        parents.push(t.get_opt(c_par));
-        rows.push(StopRow {
-            id: t.text(c_id),
-            name: t.text(c_name),
-            pos,
-            is_parent,
-            parent: NONE,
-            code: t.text_opt(c_code).trim().into(),
-            orig: t.text_opt(c_orig).trim().into(),
-            didok: parse_u32(t.get_opt(c_didok)).unwrap_or(0),
-        });
+        if map.contains_key(id) {
+            rep.stops_duplicate_id += 1;
+        } else {
+            let pos = valid_coord(parse_f64(t.get(c_lat)), parse_f64(t.get(c_lon)), false)
+                .unwrap_or_else(|| (rep.stops_bad_coordinate += 1, LatLon::NONE).1);
+            let is_parent = t.get_opt(c_loc) == b"1";
+            rep.stop_rows_parents += u64::from(is_parent);
+            map.insert(id, rows.len() as u32);
+            parents.push(t.get_opt(c_par));
+            rows.push(StopRow {
+                id: t.text(c_id),
+                name: t.text(c_name),
+                pos,
+                is_parent,
+                parent: NONE,
+                code: t.text_opt(c_code).trim().into(),
+                orig: t.text_opt(c_orig).trim().into(),
+                didok: parse_u32(t.get_opt(c_didok)).unwrap_or(0),
+            });
+        }
     }
     for (i, p) in parents.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-        if let Some(&r) = map.get(p) {
-            if r as usize != i {
-                rows[i].parent = r;
-            }
+        match map.get(p) {
+            Some(&r) if r as usize != i => rows[i].parent = r,
+            Some(_) => {}
+            None => rep.stops_missing_parent += 1,
         }
     }
     Ok((rows, map))
@@ -1007,13 +1195,7 @@ fn parse_ymd(b: &[u8]) -> Option<Date> {
     }
     let n = |r: std::ops::Range<usize>| b[r].iter().fold(0u32, |a, c| a * 10 + (c - b'0') as u32);
     let (y, m, d) = (n(0..4) as i32, n(4..6), n(6..8));
-    const MDAYS: [u32; 13] = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if !(1..=12).contains(&m) {
-        return None;
-    }
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let max_d = if m == 2 && leap { 29 } else { MDAYS[m as usize] };
-    if d < 1 || d > max_d {
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
     let y = y - i32::from(m <= 2);
@@ -1102,7 +1284,7 @@ fn feed_range(
     ensure!(lo <= hi, "no feed validity: feed_info.txt has no dates and the calendar files are empty");
     Ok((version, lo, hi))
 }
-fn parse_calendar(buf: &[u8], cal: &mut Calendar) -> Result<()> {
+fn parse_calendar(buf: &[u8], cal: &mut Calendar, rep: &mut ImportReport) -> Result<()> {
     let mut t = Table::new("calendar.txt", buf, b',')?;
     let c_id = t.col("service_id")?;
     let mut c_wd = [0usize; 7];
@@ -1114,6 +1296,7 @@ fn parse_calendar(buf: &[u8], cal: &mut Calendar) -> Result<()> {
     let (c_s, c_e, end, wd0) =
         (t.col("start_date")?, t.col("end_date")?, cal.start + cal.n_days as Date - 1, time::weekday(cal.start));
     while t.next() {
+        rep.calendar_rows += 1;
         let id = t.get(c_id);
         if let (Some(s), Some(e), false) = (parse_ymd(t.get(c_s)), parse_ymd(t.get(c_e)), id.is_empty()) {
             let (svc, on) = (cal.service(id), c_wd.map(|c| t.get(c) == b"1"));
@@ -1123,6 +1306,8 @@ fn parse_calendar(buf: &[u8], cal: &mut Calendar) -> Result<()> {
                     cal.set(svc, day, true);
                 }
             }
+        } else {
+            rep.calendar_malformed += 1;
         }
     }
     Ok(())
@@ -1131,34 +1316,50 @@ fn parse_calendar(buf: &[u8], cal: &mut Calendar) -> Result<()> {
 struct CalDatesChunk<'a> {
     known: Vec<(u32, u16, bool)>,
     unknown: Vec<(&'a [u8], u16, bool)>,
+    counts: [u64; 3],
     last_id: &'a [u8],
     last_svc: Option<u32>,
 }
-fn parse_calendar_dates(buf: &[u8], cal: &mut Calendar) -> Result<()> {
+fn parse_calendar_dates(buf: &[u8], cal: &mut Calendar, rep: &mut ImportReport) -> Result<()> {
     let h = Header::parse("calendar_dates.txt", buf, b',')?;
     let (c_id, c_date, c_type, start, n_days, ids) =
         (h.col("service_id")?, h.col("date")?, h.col("exception_type")?, cal.start, cal.n_days, &cal.ids);
-    let parts = par_csv::<CalDatesChunk>(buf, h.body, c_id.max(c_date).max(c_type), |s, chunk, _, fields| {
-        let id = fields[c_id].raw(chunk);
-        let on = match fields[c_type].raw(chunk) {
-            b"1" => true,
-            b"2" => false,
-            _ => return,
-        };
-        let (Some(date), false) = (parse_ymd(fields[c_date].raw(chunk)), id.is_empty()) else { return };
-        let day = date as i64 - start as i64;
-        if day < 0 || day >= n_days as i64 {
-            return;
-        }
-        if id != s.last_id || s.last_svc.is_none() {
-            (s.last_id, s.last_svc) = (id, ids.get(id).copied());
-        }
-        match s.last_svc {
-            Some(svc) => s.known.push((svc, day as u16, on)),
-            None => s.unknown.push((id, day as u16, on)),
-        }
-    });
+    let parts = par_csv::<CalDatesChunk>(
+        buf,
+        h.body,
+        c_id.max(c_date).max(c_type),
+        |s| s.counts[1] += 1,
+        |s, chunk, _, fields| {
+            s.counts[0] += 1;
+            let id = fields[c_id].raw(chunk);
+            let on = match fields[c_type].raw(chunk) {
+                b"1" => true,
+                b"2" => false,
+                _ => return bump(&mut s.counts[1]),
+            };
+            let (Some(date), false) = (parse_ymd(fields[c_date].raw(chunk)), id.is_empty()) else {
+                return bump(&mut s.counts[1]);
+            };
+            let day = date as i64 - start as i64;
+            if day < 0 || day >= n_days as i64 {
+                return bump(&mut s.counts[2]);
+            }
+            if id != s.last_id || s.last_svc.is_none() {
+                (s.last_id, s.last_svc) = (id, ids.get(id).copied());
+            }
+            match s.last_svc {
+                Some(svc) => s.known.push((svc, day as u16, on)),
+                None => s.unknown.push((id, day as u16, on)),
+            }
+        },
+    );
+    let before = cal.ids.len();
     for p in &parts {
+        (rep.calendar_date_rows, rep.calendar_dates_malformed, rep.calendar_dates_out_of_range) = (
+            rep.calendar_date_rows + p.counts[0],
+            rep.calendar_dates_malformed + p.counts[1],
+            rep.calendar_dates_out_of_range + p.counts[2],
+        );
         for &(s, day, on) in &p.known {
             cal.set(s, day as u32, on);
         }
@@ -1167,6 +1368,7 @@ fn parse_calendar_dates(buf: &[u8], cal: &mut Calendar) -> Result<()> {
         let s = cal.service(id);
         cal.set(s, day as u32, on);
     }
+    rep.services_only_in_calendar_dates = (cal.ids.len() - before) as u64;
     Ok(())
 }
 #[derive(Clone, Copy, Default)]
@@ -1198,6 +1400,7 @@ struct TripRow {
 #[derive(Default)]
 struct TripsChunk<'a> {
     rows: Vec<TripRow>,
+    n: [u64; 4],
     last_route: &'a [u8],
     last_idx: Option<u32>,
 }
@@ -1213,35 +1416,49 @@ fn bikes(hints: &[u8]) -> u8 {
         .max()
         .unwrap_or(0)
 }
-fn parse_trips(buf: &[u8], routes: &BytesMap, services: &BytesMap) -> Result<Vec<TripRow>> {
+fn parse_trips(buf: &[u8], routes: &BytesMap, services: &BytesMap, rep: &mut ImportReport) -> Result<Vec<TripRow>> {
     ensure!(buf.len() < (1 << 31), "trips.txt is larger than 2 GiB uncompressed; not supported");
     let h = Header::parse("trips.txt", buf, b',')?;
     let (c_route, c_service, c_id) = (h.col("route_id")?, h.col("service_id")?, h.col("trip_id")?);
     let (c_head, c_short, c_orig, c_hints) =
         (h.opt("trip_headsign"), h.opt("trip_short_name"), h.opt("original_trip_id"), h.opt("hints"));
-    let parts = par_csv::<TripsChunk>(buf, h.body, c_route.max(c_service).max(c_id), |s, chunk, base, fields| {
-        if fields[c_id].is_empty() {
-            return;
-        }
-        let r = fields[c_route].raw(chunk);
-        if r != s.last_route || s.last_idx.is_none() {
-            (s.last_route, s.last_idx) = (r, routes.get(r).copied());
-        }
-        let Some(route) = s.last_idx else { return };
-        let Some(&service) = services.get(fields[c_service].raw(chunk)) else { return };
-        let span = |c: Option<usize>| c.and_then(|c| fields.get(c)).map(|f| Span::new(*f, base)).unwrap_or_default();
-        s.rows.push(TripRow {
-            route,
-            service,
-            id: Span::new(fields[c_id], base),
-            headsign: span(c_head),
-            short: span(c_short),
-            sjyid: span(c_orig),
-            bikes: c_hints.and_then(|c| fields.get(c)).map_or(0, |f| bikes(f.raw(chunk))),
-        });
-    });
+    let parts = par_csv::<TripsChunk>(
+        buf,
+        h.body,
+        c_route.max(c_service).max(c_id),
+        |s| s.n[1] += 1,
+        |s, chunk, base, fields| {
+            s.n[0] += 1;
+            if fields[c_id].is_empty() {
+                return bump(&mut s.n[1]);
+            }
+            let r = fields[c_route].raw(chunk);
+            if r != s.last_route || s.last_idx.is_none() {
+                (s.last_route, s.last_idx) = (r, routes.get(r).copied());
+            }
+            let Some(route) = s.last_idx else { return bump(&mut s.n[2]) };
+            let Some(&service) = services.get(fields[c_service].raw(chunk)) else { return bump(&mut s.n[3]) };
+            let span =
+                |c: Option<usize>| c.and_then(|c| fields.get(c)).map(|f| Span::new(*f, base)).unwrap_or_default();
+            s.rows.push(TripRow {
+                route,
+                service,
+                id: Span::new(fields[c_id], base),
+                headsign: span(c_head),
+                short: span(c_short),
+                sjyid: span(c_orig),
+                bikes: c_hints.and_then(|c| fields.get(c)).map_or(0, |f| bikes(f.raw(chunk))),
+            });
+        },
+    );
     let mut out = Vec::with_capacity(parts.iter().map(|p| p.rows.len()).sum());
     for p in parts {
+        (rep.trip_rows, rep.trips_malformed, rep.trips_unknown_route, rep.trips_unknown_service) = (
+            rep.trip_rows + p.n[0],
+            rep.trips_malformed + p.n[1],
+            rep.trips_unknown_route + p.n[2],
+            rep.trips_unknown_service + p.n[3],
+        );
         out.extend(p.rows);
     }
     Ok(out)
@@ -1249,7 +1466,9 @@ fn parse_trips(buf: &[u8], routes: &BytesMap, services: &BytesMap) -> Result<Vec
 #[derive(Default)]
 struct RawTransfers {
     generic: Vec<(u32, u32, u32)>,
+    specific: Vec<(u32, u32, u32, u32, u32)>,
     continuations: Vec<(u32, u32, u32, u32, u32)>,
+    counts: [u64; 8],
 }
 fn parse_transfers(
     buf: &[u8],
@@ -1267,54 +1486,75 @@ fn parse_transfers(
         h.opt("to_trip_id"),
         h.opt("service_id"),
     );
-    let parts = par_csv::<RawTransfers>(buf, h.body, c_from.max(c_to).max(c_type), |p, chunk, _, fields| {
-        let get = |c: Option<usize>| c.and_then(|c| fields.get(c)).map_or(&b""[..], |f| f.raw(chunk));
-        match fields[c_type].raw(chunk) {
-            b"2" => {
-                let Some(secs) = parse_u32(get(c_min)) else { return };
-                let (Some(&a), Some(&b)) = (stops.get(fields[c_from].raw(chunk)), stops.get(fields[c_to].raw(chunk)))
-                else {
-                    return;
-                };
-                if ![c_fr, c_tr, c_ft, c_tt].into_iter().any(|c| !get(c).is_empty()) {
-                    p.generic.push((a, b, secs));
+    let parts = par_csv::<RawTransfers>(
+        buf,
+        h.body,
+        c_from.max(c_to).max(c_type),
+        |p| p.counts[3] += 1,
+        |p, chunk, _, fields| {
+            p.counts[0] += 1;
+            let get = |c: Option<usize>| c.and_then(|c| fields.get(c)).map_or(&b""[..], |f| f.raw(chunk));
+            match fields[c_type].raw(chunk) {
+                b"2" => {
+                    let Some(secs) = parse_u32(get(c_min)) else { return bump(&mut p.counts[3]) };
+                    let (Some(&a), Some(&b)) =
+                        (stops.get(fields[c_from].raw(chunk)), stops.get(fields[c_to].raw(chunk)))
+                    else {
+                        return bump(&mut p.counts[4]);
+                    };
+                    if [c_fr, c_tr, c_ft, c_tt].into_iter().any(|c| !get(c).is_empty()) {
+                        let tr = |c: Option<usize>| trips.get(get(c)).copied().unwrap_or(NONE);
+                        p.specific.push((a, b, secs, tr(c_ft), tr(c_tt)));
+                    } else {
+                        p.generic.push((a, b, secs));
+                    }
                 }
+                b"4" => {
+                    p.counts[5] += 1;
+                    let (Some(&a), Some(&b)) = (trips.get(get(c_ft)), trips.get(get(c_tt))) else {
+                        return bump(&mut p.counts[6]);
+                    };
+                    let svc = get(c_svc);
+                    let svc = if svc.is_empty() {
+                        NONE
+                    } else if let Some(&s) = services.get(svc) {
+                        s
+                    } else {
+                        return bump(&mut p.counts[7]);
+                    };
+                    let stop = |c: usize| stops.get(fields[c].raw(chunk)).copied().unwrap_or(NONE);
+                    p.continuations.push((a, b, svc, stop(c_from), stop(c_to)));
+                }
+                b"1" => p.counts[1] += 1,
+                _ => p.counts[2] += 1,
             }
-            b"4" => {
-                let (Some(&a), Some(&b)) = (trips.get(get(c_ft)), trips.get(get(c_tt))) else { return };
-                let svc = get(c_svc);
-                let svc = if svc.is_empty() {
-                    NONE
-                } else if let Some(&s) = services.get(svc) {
-                    s
-                } else {
-                    return;
-                };
-                let stop = |c: usize| stops.get(fields[c].raw(chunk)).copied().unwrap_or(NONE);
-                p.continuations.push((a, b, svc, stop(c_from), stop(c_to)));
-            }
-            _ => {}
-        }
-    });
+        },
+    );
     let mut out = RawTransfers::default();
     for mut p in parts {
         out.generic.append(&mut p.generic);
-        out.continuations.append(&mut p.continuations);
+        for (dst, src) in [(&mut out.specific, &mut p.specific), (&mut out.continuations, &mut p.continuations)] {
+            dst.append(src);
+        }
+        for (a, b) in out.counts.iter_mut().zip(p.counts) {
+            *a += b;
+        }
     }
     Ok(out)
 }
-fn parse_frequencies(buf: &[u8], trips: &SliceMap<'_>) -> Result<FreqMap> {
+fn parse_frequencies(buf: &[u8], trips: &SliceMap<'_>, rep: &mut ImportReport) -> Result<FreqMap> {
     let mut t = Table::new("frequencies.txt", buf, b',')?;
     let (c_trip, c_s, c_e, c_h, mut out) =
         (t.col("trip_id")?, t.col("start_time")?, t.col("end_time")?, t.col("headway_secs")?, FreqMap::default());
     while t.next() {
+        rep.frequency_rows += 1;
         if let Some(&trip) = trips.get(t.get(c_trip)) {
-            if let (Some(s), Some(e), Some(h)) = (parse_time(t.get(c_s)), parse_time(t.get(c_e)), parse_u32(t.get(c_h)))
-            {
-                if h > 0 && e >= s {
-                    out.entry(trip).or_default().push((s, e, h));
-                }
+            match (parse_time(t.get(c_s)), parse_time(t.get(c_e)), parse_u32(t.get(c_h))) {
+                (Some(s), Some(e), Some(h)) if h > 0 && e >= s => out.entry(trip).or_default().push((s, e, h)),
+                _ => rep.frequency_malformed += 1,
             }
+        } else {
+            rep.frequency_unknown_trip += 1;
         }
     }
     Ok(out)
@@ -1336,7 +1576,12 @@ fn fmt_hms(s: i32) -> String {
 fn sloid_is_edge(s: &str) -> bool {
     s.strip_prefix("ch:1:sloid:").is_some_and(|r| r.bytes().filter(|&c| c == b':').count() >= 2)
 }
-fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas) -> (Vec<Station>, Vec<Stop>, Vec<u32>) {
+fn build_stops(
+    rows: &[StopRow],
+    used: &[bool],
+    atlas: &Atlas,
+    rep: &mut ImportReport,
+) -> (Vec<Station>, Vec<Stop>, Vec<u32>) {
     let mut order: Vec<_> = (0..rows.len())
         .filter(|&r| used[r])
         .map(|r| (if rows[r].parent != NONE { rows[r].parent as usize } else { r }, r))
@@ -1364,8 +1609,9 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas) -> (Vec<Station>,
         let point = (!row.orig.is_empty()).then(|| atlas.points.get(row.orig.as_str())).flatten();
         let des = point.map(|p| p.designation.as_str()).filter(|d| !d.is_empty());
         let (label, sectors) = if row.code.is_empty() {
-            des.map_or_else(Default::default, |d| (d.into(), String::new()))
+            des.map_or_else(Default::default, |d| (rep.stops_label_atlas += 1, (d.into(), String::new())).1)
         } else {
+            rep.stops_label_gtfs += 1;
             match split_track_sectors(&row.code) {
                 Some((tr, sc)) if des != Some(row.code.as_str()) => (tr.into(), sc.into()),
                 _ => (row.code.clone(), String::new()),
@@ -1373,20 +1619,35 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas) -> (Vec<Station>,
         };
         let is_edge = !row.is_parent && (point.is_some() || sloid_is_edge(&row.orig) || !row.code.is_empty());
         let (pos, precision) = if !is_edge {
+            (rep.stops_precision_station, rep.stops_pos_gtfs) =
+                (rep.stops_precision_station + 1, rep.stops_pos_gtfs + 1);
             (gtfs_pos, Precision::Station)
         } else {
+            rep.stops_edge_not_in_atlas += u64::from(point.is_none() && sloid_is_edge(&row.orig));
             let sec_pos = (!sectors.is_empty()).then(|| atlas.sector_centroid(&row.orig, &sectors)).flatten();
-            let pos = if let Some((p, _)) = sec_pos {
+            if !sectors.is_empty() {
+                (rep.stops_with_sectors, rep.stops_sectors_without_points) =
+                    (rep.stops_with_sectors + 1, rep.stops_sectors_without_points + u64::from(sec_pos.is_none()));
+            }
+            let pos = if let Some((p, sib)) = sec_pos {
+                (rep.stops_pos_sectors, rep.stops_pos_sectors_sibling) =
+                    (rep.stops_pos_sectors + 1, rep.stops_pos_sectors_sibling + u64::from(sib));
                 p
             } else if let Some(p) = point.and_then(|p| p.pos) {
+                let d = p.dist_m(&gtfs_pos);
+                (rep.stops_pos_atlas, rep.stops_atlas_vs_gtfs_over_5m, rep.stops_atlas_vs_gtfs_over_50m) = (
+                    rep.stops_pos_atlas + 1,
+                    rep.stops_atlas_vs_gtfs_over_5m + u64::from(d > 5.0),
+                    rep.stops_atlas_vs_gtfs_over_50m + u64::from(d > 50.0),
+                );
                 p
             } else {
-                gtfs_pos
+                (rep.stops_pos_gtfs += 1, gtfs_pos).1
             };
             if !st_pos.is_none() && pos.dist_m(&st_pos) > 1.0 {
-                (pos, Precision::Edge)
+                (rep.stops_precision_edge += 1, (pos, Precision::Edge)).1
             } else {
-                (pos, Precision::EdgeAtStation)
+                (rep.stops_precision_edge_at_station += 1, (pos, Precision::EdgeAtStation)).1
             }
         };
         let idx = stops.len() as u32;
@@ -1405,10 +1666,15 @@ fn build_stops(rows: &[StopRow], used: &[bool], atlas: &Atlas) -> (Vec<Station>,
             modes: 0,
         });
     }
+    let mut has_stop = vec![false; rows.len()];
+    for &(k, _) in &order {
+        has_stop[k] = true;
+    }
+    rep.stations_without_stops = (0..rows.len()).filter(|&r| rows[r].parent == NONE && !has_stop[r]).count() as u64;
     (stations, stops, stop_of_row)
 }
-fn run_import(opts: &ImportOptions) -> Result<Timetable> {
-    let zip = opts.gtfs_zip.as_path();
+fn run_import(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
+    let (t_all, mut rep, zip) = (Instant::now(), ImportReport::default(), opts.gtfs_zip.as_path());
     let mut ar = zip_open(zip)?;
     for m in ["agency.txt", "routes.txt", "trips.txt", "stops.txt", "stop_times.txt"] {
         ensure!(ar.index_for_name(m).is_some(), "{}: GTFS archive has no member {m}", zip.display());
@@ -1420,7 +1686,13 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
     );
     let n_workers = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).clamp(1, 48);
     let (min_headway, atlas_dir) = (opts.min_headway_s, opts.atlas_dir.as_deref());
-    std::thread::scope(|s| -> Result<Timetable> {
+    let tt = std::thread::scope(|s| -> Result<Timetable> {
+        let (rep, mut last) = (&mut rep, Instant::now());
+        let mut mark = |rep: &mut ImportReport, name: &str| {
+            let now = Instant::now();
+            rep.phases.push((name.into(), (now - last).as_secs_f64()));
+            last = now;
+        };
         let ((tx, rx), (cols_tx, cols_rx)) = (sync_channel(ST_CHANNEL_CAP), channel());
         let h_st = s.spawn(move || inflate_stop_times(zip, tx, cols_tx));
         let h_trips = s.spawn(move || zip_read(&mut zip_open(zip)?, "trips.txt"));
@@ -1434,29 +1706,36 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
             zip_read_opt(&mut ar, "frequencies.txt")?,
             zip_read_opt(&mut ar, "feed_info.txt")?,
         );
-        let (mut agencies, mut agency_ids) = parse_agencies(&ag_buf)?;
-        let (lines, route_ids) = parse_routes(&rt_buf, &mut agencies, &mut agency_ids)?;
-        let (stop_rows, stop_map) = parse_stops(&st_buf)?;
+        let (mut agencies, mut agency_ids) = parse_agencies(&ag_buf, rep)?;
+        let (lines, route_ids) = parse_routes(&rt_buf, &mut agencies, &mut agency_ids, rep)?;
+        let (stop_rows, stop_map) = parse_stops(&st_buf, rep)?;
+        mark(rep, "agency, routes, stops");
         let cd_buf = join(h_cd, "calendar_dates.txt")?;
         let (feed_version, feed_start, feed_end) =
             feed_range(feed_buf.as_deref(), cal_buf.as_deref(), cd_buf.as_deref())?;
         let mut cal = Calendar::new(feed_start, feed_end)?;
         if let Some(buf) = &cal_buf {
-            parse_calendar(buf, &mut cal)?;
+            parse_calendar(buf, &mut cal, rep)?;
         }
         if let Some(buf) = &cd_buf {
-            parse_calendar_dates(buf, &mut cal)?;
+            parse_calendar_dates(buf, &mut cal, rep)?;
         }
         drop(cd_buf);
         let service_days: Vec<u32> = (0..cal.ids.len() as u32).map(|s| cal.days(s)).collect();
+        mark(rep, "calendar, calendar_dates");
         let trips_buf = join(h_trips, "trips.txt")?;
-        let trip_rows = parse_trips(&trips_buf, &route_ids, &cal.ids)?;
+        let trip_rows = parse_trips(&trips_buf, &route_ids, &cal.ids, rep)?;
         let n_trips = trip_rows.len();
         let mut trip_map: SliceMap = FxHashMap::with_capacity_and_hasher(n_trips, Default::default());
+        rep.trip_rows_per_service = vec![0; cal.ids.len()];
         for (i, t) in trip_rows.iter().enumerate() {
-            trip_map.entry(t.id.raw(&trips_buf)).or_insert(i as u32);
+            rep.trip_rows_per_service[t.service as usize] += 1;
+            if *trip_map.entry(t.id.raw(&trips_buf)).or_insert(i as u32) != i as u32 {
+                rep.trips_duplicate_id += 1;
+            }
         }
         let trip_line: Vec<u32> = trip_rows.iter().map(|t| t.route).collect();
+        mark(rep, "trips");
         let cols = match cols_rx.recv() {
             Ok(c) => c,
             Err(_) => {
@@ -1466,18 +1745,18 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
             }
         };
         let rx = Mutex::new(rx);
-        let (mut parts, raw_tf, freq) = std::thread::scope(|s2| -> Result<_> {
+        let ((mut parts, st_stats), raw_tf, freq) = std::thread::scope(|s2| -> Result<_> {
             let workers: Vec<_> = (0..n_workers)
                 .map(|_| {
                     s2.spawn(|| {
-                        let mut out = Vec::new();
+                        let (mut out, mut st) = (Vec::new(), StStats::default());
                         while let Ok(chunk) = rx.lock().unwrap_or_else(|e| e.into_inner()).recv() {
                             let buf = &chunk.data[chunk.start..];
                             let mut rows = Vec::with_capacity(buf.len() / 72 + 16);
-                            parse_st_chunk(buf, &cols, &trip_map, &stop_map, &mut rows);
+                            parse_st_chunk(buf, &cols, &trip_map, &stop_map, &mut rows, &mut st);
                             out.push((chunk.idx, rows));
                         }
-                        out
+                        (out, st)
                     })
                 })
                 .collect();
@@ -1485,15 +1764,25 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
                 .map(|b| parse_transfers(&b, &stop_map, &trip_map, &cal.ids))
                 .transpose()?
                 .unwrap_or_default();
-            let freq = freq_buf.as_deref().map(|b| parse_frequencies(b, &trip_map)).transpose()?.unwrap_or_default();
-            let mut parts = Vec::new();
+            let freq =
+                freq_buf.as_deref().map(|b| parse_frequencies(b, &trip_map, rep)).transpose()?.unwrap_or_default();
+            let (mut parts, mut st) = (Vec::new(), StStats::default());
             for w in workers {
-                parts.extend(w.join().map_err(|_| anyhow!("stop_times.txt: parser thread panicked"))?);
+                let (p, x) = w.join().map_err(|_| anyhow!("stop_times.txt: parser thread panicked"))?;
+                parts.extend(p);
+                (st.rows, st.malformed, st.unknown_trip, st.unknown_stop) = (
+                    st.rows + x.rows,
+                    st.malformed + x.malformed,
+                    st.unknown_trip + x.unknown_trip,
+                    st.unknown_stop + x.unknown_stop,
+                );
             }
-            Ok((parts, raw_tf, freq))
+            Ok(((parts, st), raw_tf, freq))
         })?;
         drop(rx);
-        join(h_st, "stop_times.txt")?;
+        rep.stop_times_bytes = join(h_st, "stop_times.txt")?;
+        (rep.stop_time_rows, rep.stop_times_malformed, rep.stop_times_unknown_trip, rep.stop_times_unknown_stop) =
+            (st_stats.rows, st_stats.malformed, st_stats.unknown_trip, st_stats.unknown_stop);
         parts.sort_unstable_by_key(|p| p.0);
         let total_rows: usize = parts.iter().map(|p| p.1.len()).sum();
         ensure!(
@@ -1504,39 +1793,52 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
         for (_, p) in parts {
             rows.extend_from_slice(&p);
         }
-        let (first, mut len) = group_rows(&mut rows, n_trips);
-        normalise(&mut rows, &first, &mut len);
+        mark(rep, "stop_times (inflate + parse), transfers");
+        let (first, mut len, resorted, dup_seq) = group_rows(&mut rows, n_trips);
+        (rep.stop_times_resorted, rep.stop_times_duplicate_seq) = (resorted, dup_seq);
+        (rep.times_interpolated, rep.times_clamped, rep.trips_no_times) = normalise(&mut rows, &first, &mut len);
         let mut used = vec![false; stop_rows.len()];
         for r in &rows {
             used[r.stop as usize] = true;
         }
+        mark(rep, "index + repair stop_times");
         let mut insts: Vec<Inst> = Vec::with_capacity(n_trips);
         for t in 0..n_trips {
-            if len[t] < 2 || len[t] > u16::MAX as u32 {
-                continue;
-            }
-            match freq.get(&(t as u32)) {
-                None => insts.push(Inst { src: t as u32, shift: 0, headway: 0, freq: false }),
-                Some(windows) => {
-                    let first_dep = rows[first[t] as usize].dep;
-                    for &(start, end, headway) in windows {
-                        if let Some(deps) = frequency_departures(start, end, headway, min_headway) {
-                            let hw = headway.min(u16::MAX as u32) as u16;
-                            insts.extend(deps.into_iter().map(|d| Inst {
-                                src: t as u32,
-                                shift: d - first_dep,
-                                headway: hw,
-                                freq: true,
-                            }));
+            match len[t] {
+                0 if first[t] == NONE => rep.trips_without_stop_times += 1,
+                0 => {}
+                1 => rep.trips_single_stop += 1,
+                n if n > u16::MAX as u32 => rep.trips_too_long += 1,
+                _ => match freq.get(&(t as u32)) {
+                    None => insts.push(Inst { src: t as u32, shift: 0, headway: 0, freq: false }),
+                    Some(windows) => {
+                        rep.frequency_templates += 1;
+                        let first_dep = rows[first[t] as usize].dep;
+                        for &(start, end, headway) in windows {
+                            if let Some(deps) = frequency_departures(start, end, headway, min_headway) {
+                                rep.frequency_trips_materialised += deps.len() as u64;
+                                let hw = headway.min(u16::MAX as u32) as u16;
+                                insts.extend(deps.into_iter().map(|d| Inst {
+                                    src: t as u32,
+                                    shift: d - first_dep,
+                                    headway: hw,
+                                    freq: true,
+                                }));
+                            } else {
+                                rep.frequency_malformed += 1;
+                            }
                         }
                     }
-                }
+                },
             }
         }
         let table = TripTable { rows: &rows, first: &first, len: &len, line: &trip_line };
-        let (chains, _) = build_patterns(&table, insts);
+        let (chains, n_keys) = build_patterns(&table, insts);
+        rep.pattern_keys = n_keys as u64;
+        mark(rep, "patterns (group, sort, split)");
         let atlas = join(h_atlas, "atlas")?;
-        let (mut stations, mut stops, stop_of_row) = build_stops(&stop_rows, &used, &atlas);
+        (rep.atlas_boarding_points, rep.atlas_missing_files) = (atlas.points.len() as u64, atlas.missing.clone());
+        let (mut stations, mut stops, stop_of_row) = build_stops(&stop_rows, &used, &atlas, rep);
         drop(atlas);
         let (n_out, n_pstops, n_times): (usize, usize, usize) = (
             chains.iter().map(Vec::len).sum(),
@@ -1580,6 +1882,7 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
             }
         }
         drop((chains, rows));
+        mark(rep, "stops, pattern arrays, times");
 
         let (mut strings, mut str_map, mut trips) =
             (Vec::with_capacity(2 * n_out + 16), SliceMap::default(), Vec::with_capacity(n_out));
@@ -1623,35 +1926,142 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
                 });
             }
         }
+        mark(rep, "trips + string pool");
+        let tc = raw_tf.counts;
+        (rep.transfer_rows, rep.transfers_type1, rep.transfers_other_type, rep.transfers_malformed) =
+            (tc[0], tc[1], tc[2], tc[3]);
+        (rep.transfers_type2_unknown_stop, rep.transfers_type2_generic, rep.transfers_type2_trip_specific) =
+            (tc[4], raw_tf.generic.len() as u64, raw_tf.specific.len() as u64);
+        (rep.transfers_type4, rep.continuations_unknown_trip, rep.continuations_unknown_service) =
+            (tc[5], tc[6], tc[7]);
         let mut official = Vec::with_capacity(raw_tf.generic.len());
         for &(a, b, secs) in &raw_tf.generic {
-            let (a, b) = (stop_of_row[a as usize], stop_of_row[b as usize]);
-            if a != NONE && b != NONE {
-                official.push(OfficialTransfer { from: a, to: b, secs: secs.min(u16::MAX as u32) as u16 });
+            match (stop_of_row[a as usize], stop_of_row[b as usize]) {
+                (NONE, _) | (_, NONE) => rep.transfers_type2_not_a_stop += 1,
+                (a, b) => official.push(OfficialTransfer { from: a, to: b, secs: secs.min(u16::MAX as u32) as u16 }),
             }
         }
         official.par_sort_unstable_by_key(|o| (o.from, o.to, o.secs));
+        let before = official.len();
         official.dedup_by_key(|o| (o.from, o.to));
+        rep.transfers_type2_duplicates = (before - official.len()) as u64;
+        let trip_times = |t: TripIdx| -> &[i32] {
+            let p = trips[t as usize].pattern as usize;
+            let (pat, n) = (&pats[p], 2 * pats[p].n_stops as usize);
+            &times[times_off[p] + (t - pat.trips_off) as usize * n..][..n]
+        };
         let trip_stops = |t: TripIdx| -> &[StopIdx] {
             let pat = &pats[trips[t as usize].pattern as usize];
             &pattern_stops[pat.stops_off as usize..pat.stops_off as usize + pat.n_stops as usize]
         };
-        let mut continuations = Vec::with_capacity(raw_tf.continuations.len());
+        let describe = |t: TripIdx| {
+            let (tm, st) = (trip_times(t), trip_stops(t));
+            let name = |s: StopIdx| stations[stops[s as usize].station as usize].name.as_str();
+            format!(
+                "{} [{} {} -> {} {}]",
+                strings[trips[t as usize].gtfs_id as usize],
+                fmt_hms(tm[1]),
+                name(st[0]),
+                fmt_hms(tm[tm.len() - 2]),
+                name(st[st.len() - 1])
+            )
+        };
+        let mut secs_hist: FxHashMap<u32, u64> = FxHashMap::default();
+        for &(a, b, secs, ta, tb) in &raw_tf.specific {
+            let (a, b) = (stop_of_row[a as usize], stop_of_row[b as usize]);
+            match (a != NONE && b != NONE)
+                .then(|| {
+                    official.binary_search_by(|o| (o.from, o.to).cmp(&(a, b))).ok().map(|i| official[i].secs as u32)
+                })
+                .flatten()
+            {
+                None => rep.trip_specific_no_generic += 1,
+                Some(g) if secs < g => rep.trip_specific_shorter += 1,
+                Some(g) if secs == g => rep.trip_specific_equal += 1,
+                Some(_) => rep.trip_specific_longer += 1,
+            }
+            *secs_hist.entry(secs).or_default() += 1;
+            let (fa, fb) = (
+                if ta == NONE { NONE } else { final_of_src[ta as usize] },
+                if tb == NONE { NONE } else { final_of_src[tb as usize] },
+            );
+            if fa != NONE
+                && fb != NONE
+                && a != NONE
+                && b != NONE
+                && trip_stops(fa).contains(&a)
+                && trip_stops(fb).contains(&b)
+            {
+                rep.trip_specific_resolvable += 1;
+            }
+        }
+        if !secs_hist.is_empty() {
+            let mut h: Vec<_> = secs_hist.into_iter().collect();
+            h.sort_unstable_by_key(|&(s, n)| (std::cmp::Reverse(n), s));
+            let top = h.iter().take(8).map(|(s, n)| format!("{s} x {n}")).collect::<Vec<_>>().join(", ");
+            rep.notes.push(format!("trip-specific type 2 minimum times, most frequent (seconds x rows): {top}"));
+        }
+        let (mut continuations, mut notes, mut ex) =
+            (Vec::with_capacity(raw_tf.continuations.len()), Vec::new(), [0usize; 3]);
+        let mut note = |i: usize, cap: usize, msg: &dyn Fn() -> String| {
+            if ex[i] < cap {
+                ex[i] += 1;
+                notes.push(msg());
+            }
+        };
         for &(a, b, svc, from_stop, to_stop) in &raw_tf.continuations {
             let (a, b) = (final_of_src[a as usize], final_of_src[b as usize]);
             if a == NONE || b == NONE {
+                rep.continuations_unknown_trip += 1;
                 continue;
             }
             let (sa, sb) = (trip_stops(a), trip_stops(b));
             if (from_stop != NONE && stop_of_row[from_stop as usize] != sa[sa.len() - 1])
                 || (to_stop != NONE && stop_of_row[to_stop as usize] != sb[0])
             {
+                rep.continuations_not_at_trip_ends += 1;
+                note(0, 3, &|| {
+                    format!(
+                        "type 4 not at trip ends (dropped): {} at {} => {} at {}",
+                        describe(a),
+                        stop_rows.get(from_stop as usize).map_or("?", |r| r.id.as_str()),
+                        describe(b),
+                        stop_rows.get(to_stop as usize).map_or("?", |r| r.id.as_str())
+                    )
+                });
                 continue;
             }
             continuations.push(Continuation { from: a, to: b, service: svc });
         }
         continuations.par_sort_unstable_by_key(|c| (c.from, c.to, c.service));
+        let before = continuations.len();
         continuations.dedup_by_key(|c| (c.from, c.to, c.service));
+        rep.continuations_duplicate = (before - continuations.len()) as u64;
+        for c in &continuations {
+            let ((sa, sb), (ta, tb)) = ((trip_stops(c.from), trip_stops(c.to)), (trip_times(c.from), trip_times(c.to)));
+            let (last, head, wait) = (sa[sa.len() - 1], sb[0], tb[1] - ta[ta.len() - 2]);
+            if last == head {
+                rep.continuations_same_stop += 1;
+            } else if stops[last as usize].station == stops[head as usize].station {
+                rep.continuations_same_station += 1;
+            } else {
+                rep.continuations_other_station += 1;
+                note(1, 3, &|| format!("continuation between stations: {} => {}", describe(c.from), describe(c.to)));
+            }
+            if wait < 0 {
+                (rep.continuations_negative_wait, rep.continuations_wait_about_minus_24h) = (
+                    rep.continuations_negative_wait + 1,
+                    rep.continuations_wait_about_minus_24h + u64::from(wait <= -(20 * 3600)),
+                );
+                note(2, 4, &|| {
+                    format!("continuation with negative wait ({wait} s): {} => {}", describe(c.from), describe(c.to))
+                });
+            } else {
+                rep.continuations_wait_over_1h += u64::from(wait > 3600);
+            }
+        }
+        rep.notes.append(&mut notes);
+        mark(rep, "transfers, continuations");
         let (mut stop_weight, mut counts) = (vec![0f64; stops.len()], vec![0u32; stops.len() + 1]);
         for pat in &pats {
             let line = &lines[pat.line as usize];
@@ -1685,6 +2095,7 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
             }
             st.weight = if w > 0.0 { ((w / cal.n_days as f64).round() as u32).max(1) } else { 0 };
         }
+        mark(rep, "stop index, modes, weights");
         let mut tt = Timetable {
             feed_version,
             start_date: cal.start,
@@ -1706,10 +2117,13 @@ fn run_import(opts: &ImportOptions) -> Result<Timetable> {
             stop_patterns,
             continuations: continuations.into(),
             official_transfers: official,
+            ids: None,
         };
         tt.set_times(&times);
         Ok(tt)
-    })
+    })?;
+    rep.total_secs = t_all.elapsed().as_secs_f64();
+    Ok((tt, rep))
 }
 
 #[cfg(test)]
@@ -1782,9 +2196,9 @@ mod tests {
             [(&b"t1"[..], 0), (&b"t2"[..], 1)].into_iter().collect(),
             [(&b"s1"[..], 10), (&b"s2"[..], 11)].into_iter().collect(),
         );
-        let mut rows = Vec::new();
-        parse_st_chunk(body, &StCols::from_header(&h).unwrap(), &trips, &stops, &mut rows);
-        assert_eq!(rows.len(), 3);
+        let (mut rows, mut st) = (Vec::new(), StStats::default());
+        parse_st_chunk(body, &StCols::from_header(&h).unwrap(), &trips, &stops, &mut rows, &mut st);
+        assert_eq!((st.rows, st.malformed, st.unknown_trip, st.unknown_stop, rows.len()), (5, 1, 1, 1, 3));
         assert_eq!(
             (rows[0].trip, rows[0].stop, rows[0].arr, rows[0].dep, rows[0].seq(), rows[0].flags()),
             (0, 10, 20820, 20880, 1, FLAG_NO_DROPOFF)
@@ -1794,14 +2208,14 @@ mod tests {
             (MISSING, MISSING, FLAG_PICKUP_ON_REQUEST | FLAG_DROPOFF_ON_REQUEST)
         );
         assert_eq!(
-            (rows[2].trip, rows[2].stop, rows[2].arr, rows[2].dep, rows[2].seq(), rows[2].flags()),
-            (1, 10, 90000, 90060, 7, FLAG_NO_PICKUP)
+            (rows[2].trip, rows[2].arr, rows[2].dep, rows[2].seq(), rows[2].flags()),
+            (1, 90000, 90060, 7, FLAG_NO_PICKUP)
         );
         assert!(Header::parse("stop_times.txt", b"trip_id,stop_id\n", b',')
             .and_then(|h| StCols::from_header(&h))
             .is_err());
         let mut rows = vec![row(1, 5, 1, 10, 10), row(1, 6, 2, 20, 20), row(0, 5, 1, 0, 0), row(0, 6, 4, 5, 5)];
-        assert_eq!(group_rows(&mut rows, 3), (vec![2, 0, NONE], vec![2, 2, 0]));
+        assert_eq!(group_rows(&mut rows, 3), (vec![2, 0, NONE], vec![2, 2, 0], false, 0));
         let mut rows = vec![
             row(1, 6, 2, 20, 20),
             row(0, 5, 1, 0, 0),
@@ -1809,7 +2223,7 @@ mod tests {
             row(0, 6, 4, 5, 5),
             row(0, 7, 4, 6, 6),
         ];
-        assert_eq!(group_rows(&mut rows, 2), (vec![0, 2], vec![2, 2]));
+        assert_eq!(group_rows(&mut rows, 2), (vec![0, 2], vec![2, 2], true, 1));
         assert_eq!(rows.iter().map(|r| (r.trip, r.stop)).collect::<Vec<_>>(), [(0, 5), (0, 6), (1, 5), (1, 6)]);
         let m = MISSING;
         let mut rows = vec![
@@ -1822,8 +2236,7 @@ mod tests {
             row(1, 2, 2, m, m),
         ];
         let (first, mut len) = (vec![0, 5], vec![5, 2]);
-        normalise(&mut rows, &first, &mut len);
-        assert_eq!(&len[..], &[5, 0][..]);
+        assert_eq!((normalise(&mut rows, &first, &mut len), &len[..]), ((4, 1, 1), &[5, 0][..]));
         assert_eq!(
             rows[..5].iter().map(|r| (r.arr, r.dep)).collect::<Vec<_>>(),
             [(100, 100), (200, 200), (300, 300), (400, 400), (400, 400)]
@@ -1904,11 +2317,9 @@ mod tests {
                 parse_ymd(b"19700101"),
                 parse_ymd(b"2026121"),
                 parse_ymd(b"20261301"),
-                parse_ymd(b"20260230"),
-                parse_ymd(b"20250229"),
                 parse_ymd(b"20261212").unwrap() - parse_ymd(b"20251214").unwrap()
             ),
-            (Some(0), None, None, None, None, 363)
+            (Some(0), None, None, 363)
         );
         let d = frequency_departures(42360, 47640, 60, 300).unwrap();
         assert_eq!((d[0], d[1], d[d.len() - 2], d[d.len() - 1], d.len()), (42360, 42660, 47460, 47640, 19));

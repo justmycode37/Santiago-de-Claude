@@ -1,0 +1,22 @@
+[
+{"kind":"clock","xy":[-5.96,107.66],"mounting":"BA-Dach_BE Pensilina nord PL01","level":null,"source":"SBB haltestelle-uhr","source_id":"397321218"},
+{"kind":"clock","xy":[-19.05,104.89],"mounting":"BA-Dach_BE Pensilina 2,  PL02","level":null,"source":"SBB haltestelle-uhr","source_id":"397736790"},
+{"kind":"clock","xy":[-18.32,9.78],"mounting":"BA-Dach_BE Pensilina 3, PL 03","level":null,"source":"SBB haltestelle-uhr","source_id":"397321215"},
+{"kind":"clock","xy":[33.84,-24.77],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"215587853"},
+{"kind":"clock","xy":[-0.24,-75.89],"mounting":"BA-Dach_BE Pensilina 3, PL 03","level":null,"source":"SBB haltestelle-uhr","source_id":"38851343"},
+{"kind":"clock","xy":[32.75,-80.16],"mounting":"BA-Dach_BE Pensilina sud, PE01","level":null,"source":"SBB haltestelle-uhr","source_id":"215587944"},
+{"kind":"clock","xy":[-25.18,103.65],"mounting":"BA-Dach_BE Pensilina 2,  PL02","level":null,"source":"SBB haltestelle-uhr","source_id":"397321201"},
+{"kind":"clock","xy":[38.99,-59.78],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"399433026"},
+{"kind":"clock","xy":[12.52,15.34],"mounting":"BA-Dach_BE Pensilina nord, PL01","level":null,"source":"SBB haltestelle-uhr","source_id":"397321242"},
+{"kind":"clock","xy":[0.08,-2.9],"mounting":"BA-Dach_BE Pensilina 2, PL 02","level":null,"source":"SBB haltestelle-uhr","source_id":"397321198"},
+{"kind":"clock","xy":[50.4,-43.27],"mounting":"BA-Treppe","level":null,"source":"SBB haltestelle-uhr","source_id":"217673875"},
+{"kind":"clock","xy":[19.52,-106.8],"mounting":"BA-Dach_BE Pensilina 2, PL 02","level":null,"source":"SBB haltestelle-uhr","source_id":"38852162"},
+{"kind":"clock","xy":[24.61,-105.74],"mounting":"BA-Dach_BE Pensilina 2, PL 02","level":null,"source":"SBB haltestelle-uhr","source_id":"173710176"},
+{"kind":"ticket_machine","xy":[31.26,-30.35],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"05300257"},
+{"kind":"ticket_machine","xy":[31.47,-31.56],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[25.6,-52.14],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"05300 259"},
+{"kind":"ticket_machine","xy":[47.37,23.68],"mounting":"Altri","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-34.89,51.58],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[25.28,-50.62],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"05300 258"},
+{"kind":"ticket_machine","xy":[52.93,-75.18],"mounting":"Altri","level":null,"source":"SBB billetautomat","source_id":"-"}
+]

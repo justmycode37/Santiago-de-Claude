@@ -1,0 +1,15 @@
+[
+{"ref":"1","xy":[-6.16,-102.52],"front":"D","back":"-","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 358005209"},
+{"ref":"1","xy":[-1.24,-69.08],"front":"C","back":"D","mounting":"FS-Fahrleitungsjoch","hanging":true,"ref_from":"sbb","fid":"fid 358005210"},
+{"ref":"1","xy":[6.88,-30.29],"front":"B","back":"C","mounting":"BA-Dach_BE Perrondach 1","hanging":true,"ref_from":"sbb","fid":"fid 358005212"},
+{"ref":"1","xy":[14.89,10.44],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 1","hanging":true,"ref_from":"sbb","fid":"fid 358005213"},
+{"ref":"1","xy":[23.76,57.34],"front":"-","back":"A","mounting":"BA-Dach_BE Perrondach 1","hanging":true,"ref_from":"sbb","fid":"fid 358005215"},
+{"ref":"2","xy":[-1.27,-151.3],"front":"D","back":"D","mounting":"FS-Mast 108","hanging":true,"ref_from":"sbb","fid":"fid 35461973"},
+{"ref":"2","xy":[9.93,-90.97],"front":"B","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35461988"},
+{"ref":"2","xy":[24.79,-12.66],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35462002"},
+{"ref":"2","xy":[39.67,65.35],"front":"-","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35462016"},
+{"ref":"3","xy":[-1.27,-151.3],"front":"D","back":"D","mounting":"FS-Mast 108","hanging":true,"ref_from":"sbb","fid":"fid 35461965"},
+{"ref":"3","xy":[9.93,-90.97],"front":"B","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35461981"},
+{"ref":"3","xy":[24.79,-12.66],"front":"A","back":"B","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35461995"},
+{"ref":"3","xy":[39.67,65.35],"front":"-","back":"A","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35462008"}
+]

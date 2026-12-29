@@ -11,7 +11,7 @@ check() {
 }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp"/{bin,conf,state} "$tmp"/from/{raw,state,occupancy,secrets,releases} "$tmp"/server/{releases,occupancy,state,secrets}
+mkdir -p "$tmp"/{bin,conf,state} "$tmp"/from/{state,occupancy,profiles,secrets,releases} "$tmp"/server/{releases,occupancy,profiles,state,secrets}
 export PATH=$tmp/bin:$PATH KANTE_HOME=$tmp/server KANTE_FREE_GB=0
 export KANTE_SEND_CONF=$tmp/conf KANTE_SEND_FROM=$tmp/from STATE_DIRECTORY=$tmp/state KANTE_SSH=$tmp/bin/ssh
 echo server >"$tmp/conf/server" && : >"$tmp/from/state/lock"
@@ -51,7 +51,7 @@ echo forecast >"$tmp/from/occupancy/occupancy.zip"
 
 release() { # <name> [file…]: as deploy.sh leaves one
   local d=$tmp/from/releases/$1 f
-  mkdir -p "$d"/data/built
+  mkdir -p "$d"/data/{built,client/ab}
   echo program >"$d/kante" && chmod +x "$d/kante"
   echo "${1##*-}000" >"$d/COMMIT"
   echo same >"$d/data/built/same.bin" && touch -d 2027-01-01 "$d/data/built/same.bin"

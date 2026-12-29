@@ -1,0 +1,9 @@
+[
+{"ref":"1","xy":[-50.65,118.12],"front":"A","back":"A","mounting":"FS-Mast 18","hanging":true,"ref_from":"sbb","fid":"fid 35472332"},
+{"ref":"1","xy":[-36.0,70.22],"front":"B","back":"B","mounting":"FS-Mast 20","hanging":true,"ref_from":"sbb","fid":"fid 35472360"},
+{"ref":"1","xy":[-0.14,-19.86],"front":"B","back":"B","mounting":"BA-Dach_BE PD Perron 1","hanging":true,"ref_from":"sbb","fid":"fid 35484779"},
+{"ref":"1","xy":[14.01,-57.84],"front":"C","back":"C","mounting":"FS-Mast 28","hanging":true,"ref_from":"sbb","fid":"fid 35472381"},
+{"ref":"2","xy":[-21.24,75.85],"front":"A","back":"A","mounting":"FS-Mast 19","hanging":true,"ref_from":"sbb","fid":"fid 169003501"},
+{"ref":"2","xy":[4.54,9.2],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 169003507"},
+{"ref":"2","xy":[44.57,-96.05],"front":"C","back":"C","mounting":"FS-Mast 29","hanging":true,"ref_from":"sbb","fid":"fid 169003520"}
+]

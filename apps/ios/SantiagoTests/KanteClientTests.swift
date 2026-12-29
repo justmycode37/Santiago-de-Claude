@@ -1,222 +1,271 @@
 // LOGIC_TEST
-import Foundation
-#if canImport(FoundationNetworking)
-    import FoundationNetworking
-#endif
-import SwiftProtobuf
 import XCTest
 @testable import Santiago
 
-private nonisolated final class MockTransport: KanteTransport, @unchecked Sendable {
-    typealias Handler = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-
-    private let lock = NSLock()
-    private var requests: [URLRequest] = []
-    private let handler: Handler
-
-    init(handler: @escaping Handler) {
-        self.handler = handler
-    }
-
-    var recordedRequests: [URLRequest] {
-        lock.withLock { requests }
-    }
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        lock.withLock { requests.append(request) }
-        return try await handler(request)
-    }
-
-    static func grpcOK<M: SwiftProtobuf.Message>(_ message: M, url: URL) throws -> (Data, HTTPURLResponse) {
-        let dataFrame = try GrpcWebCodec.encode(payload: try message.serializedData())
-        let trailers = Data("grpc-status: 0\r\n".utf8)
-        var trailerFrame = Data([GrpcWebCodec.trailerFlag])
-        var len = UInt32(trailers.count).bigEndian
-        withUnsafeBytes(of: &len) { trailerFrame.append(contentsOf: $0) }
-        trailerFrame.append(trailers)
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-        return (dataFrame + trailerFrame, response)
-    }
-}
-
-private nonisolated final class MutableClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current: Date
-
-    init(_ start: Date) {
-        self.current = start
-    }
-
-    func now() -> Date {
-        lock.withLock { current }
-    }
-
-    func advance(by seconds: TimeInterval) {
-        lock.withLock { current = current.addingTimeInterval(seconds) }
-    }
-}
-
-nonisolated final class KanteClientTests: XCTestCase {
-    private let baseURL = URL(string: "https://kante.test.local:10000")!
-
-    func testGetMetaAndSearchRoundTrip() async throws {
-        let transport = MockTransport { req in
-            let url = req.url!
-            if url.path.hasSuffix("/GetMeta") {
-                var meta = Kante_V1_Meta()
-                meta.feedVersion = "2026.12"
-                meta.validFrom = "2026-12-01"
-                meta.validTo = "2027-12-11"
-                return try MockTransport.grpcOK(meta, url: url)
-            }
-            if url.path.hasSuffix("/Search") {
-                var place = Kante_V1_Place()
-                place.id = "st:8507000"
-                place.kind = .station
-                place.name = "Bern"
-                place.pos = GeoPoint.bern.kanteCoord
-                var res = Kante_V1_SearchResponse()
-                res.results = [place]
-                return try MockTransport.grpcOK(res, url: url)
-            }
-            XCTFail("Unexpected endpoint \(url)")
-            throw KanteError.network("unexpected")
+/// How long the engine's client waits, and what it keeps of what the engine said of itself.
+final class KanteClientTests: XCTestCase {
+    /// The engine over the wire, which can be slow or away.
+    private nonisolated final class Wire: URLProtocol {
+        struct State {
+            var isOff = false
+            /// Its answers come in this many pieces, one every 40 ms; nil: a byte at a time, without end.
+            var pieces: Int? = 1
+            var validTo = "2026-12-12"
+            var asked: [String] = [], cancelled: [String] = []
+            /// So many pieces were sent.
+            var sent = 0
         }
+        private static let lock = NSLock()
+        /// By the engine's host: each test has its own, so that a call one of them leaves behind is not counted by the next.
+        nonisolated(unsafe) private static var states: [String: State] = [:]
+        static func state(_ host: String) -> State {
+            lock.withLock { states[host] ?? State() }
+        }
+        static func change(_ host: String, _ change: (inout State) -> Void) {
+            lock.withLock { change(&states[
+                host,
+                default: State()
+            ]) }
+        }
+        private func note(_ change: (inout State) -> Void) {
+            Self.change(host, change)
+        }
+        private var host: String { request.url!.host()! }
 
-        let client = KanteClient(baseURL: baseURL, transport: transport)
-        let meta = try await client.getMeta()
-        XCTAssertEqual(meta.feedVersion, "2026.12")
-        XCTAssertTrue(client.isReachable)
+        private let own = NSLock()
+        private var _isOver = false
+        private var isOver: Bool { get { own.withLock { _isOver } } set { own.withLock { _isOver = newValue } } }
+        private var method: String { request.url!.lastPathComponent }
 
-        var req = Kante_V1_SearchRequest()
-        req.q = "Bern"
-        let search = try await client.search(req)
-        XCTAssertEqual(search.results.count, 1)
-        XCTAssertEqual(search.results.first?.name, "Bern")
-        XCTAssertEqual(transport.recordedRequests.count, 2)
-    }
-
-    func testAllNineRPCPathsMatchProtoService() async throws {
-        let transport = MockTransport { req in
-            let url = req.url!
-            switch url.lastPathComponent {
-            case "GetMeta": return try MockTransport.grpcOK(Kante_V1_Meta(), url: url)
-            case "Search": return try MockTransport.grpcOK(Kante_V1_SearchResponse(), url: url)
-            case "Reverse": return try MockTransport.grpcOK(Kante_V1_Place(), url: url)
-            case "Plan": return try MockTransport.grpcOK(Kante_V1_PlanResponse(), url: url)
-            case "PlanWalk": return try MockTransport.grpcOK(Kante_V1_Walk(), url: url)
-            case "Departures": return try MockTransport.grpcOK(Kante_V1_DeparturesResponse(), url: url)
-            case "GetTrip": return try MockTransport.grpcOK(Kante_V1_Trip(), url: url)
-            case "Refresh": return try MockTransport.grpcOK(Kante_V1_RefreshResponse(), url: url)
-            case "Vehicles": return try MockTransport.grpcOK(Kante_V1_VehiclesResponse(), url: url)
-            default:
-                XCTFail("Unknown method \(url.lastPathComponent)")
-                throw KanteError.network("unknown")
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
+        override func stopLoading() {
+            if !isOver { note { $0.cancelled.append(method) } }
+            isOver = true
+        }
+        override func startLoading() {
+            note { $0.asked.append(method) }
+            let state = Self.state(host)
+            if state.isOff {
+                isOver = true
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            client?.urlProtocol(
+                self,
+                didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                            headerFields: ["Content-Type": "application/grpc-web+proto"])!,
+                cacheStoragePolicy: .notAllowed
+            )
+            func frame(_ flag: UInt8,
+                       _ d: Data) -> Data
+            {
+                Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
+            }
+            if method == "StreamVehicles" { return send { [update = frame(0, Data())] _ in update } }
+            guard let pieces = state.pieces else { return send { _ in Data([0]) } }
+            let meta = Kante_V1_Meta.with { $0.validTo = state.validTo },
+                plan = Kante_V1_PlanResponse.with { $0.later = "p" }
+            let whole = frame(
+                0,
+                (method == "GetMeta" ? try? meta.serializedData() : try? plan.serializedData()) ?? Data()
+            ) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
+            let size = whole.count / pieces + 1
+            send { n in
+                n * size < whole.count ? whole.subdata(in: n * size ..< min(whole.count, (n + 1) * size)) : nil
             }
         }
-
-        let client = KanteClient(baseURL: baseURL, transport: transport)
-        _ = try await client.getMeta()
-        _ = try await client.search(Kante_V1_SearchRequest())
-        _ = try await client.reverse(Kante_V1_ReverseRequest())
-        _ = try await client.plan(Kante_V1_PlanRequest())
-        _ = try await client.planWalk(Kante_V1_WalkRequest())
-        _ = try await client.departures(Kante_V1_DeparturesRequest())
-        _ = try await client.getTrip(Kante_V1_TripRequest())
-        _ = try await client.refresh(Kante_V1_RefreshRequest())
-        _ = try await client.vehicles(Kante_V1_VehiclesRequest())
-
-        let methods = transport.recordedRequests.map { $0.url?.path ?? "" }
-        XCTAssertEqual(methods, [
-            "/kante.v1.Engine/GetMeta",
-            "/kante.v1.Engine/Search",
-            "/kante.v1.Engine/Reverse",
-            "/kante.v1.Engine/Plan",
-            "/kante.v1.Engine/PlanWalk",
-            "/kante.v1.Engine/Departures",
-            "/kante.v1.Engine/GetTrip",
-            "/kante.v1.Engine/Refresh",
-            "/kante.v1.Engine/Vehicles",
-        ])
-    }
-
-    func testNilBaseURLThrowsOff() async {
-        let transport = MockTransport { _ in
-            XCTFail("Should not invoke transport when baseURL is nil")
-            throw KanteError.off
-        }
-        let client = KanteClient(baseURL: nil, transport: transport)
-        do {
-            _ = try await client.getMeta()
-            XCTFail("Expected KanteError.off")
-        } catch let error as KanteError {
-            XCTAssertEqual(error, .off)
-        } catch {
-            XCTFail("Unexpected error \(error)")
-        }
-    }
-
-    func testRefusedErrorKeepsReachableWhileServerErrorMarksUnreachable() async {
-        let transport = MockTransport { req in
-            let url = req.url!
-            if url.lastPathComponent == "Plan" {
-                let res = HTTPURLResponse(
-                    url: url,
-                    statusCode: 200,
-                    httpVersion: nil,
-                    headerFields: ["grpc-status": "5", "grpc-message": "No%20route"]
-                )!
-                return (Data(), res)
+        /// A piece every 40 ms until there is none, or nobody waits for it any more.
+        private func send(_ n: Int = 0, _ piece: @escaping @Sendable (Int) -> Data?) {
+            if isOver { return }
+            guard let d = piece(n) else {
+                isOver = true
+                client?.urlProtocolDidFinishLoading(self)
+                return
             }
-            let res = HTTPURLResponse(url: url, statusCode: 502, httpVersion: nil, headerFields: nil)!
-            return (Data(), res)
-        }
-
-        let client = KanteClient(baseURL: baseURL, transport: transport)
-        do {
-            _ = try await client.plan(Kante_V1_PlanRequest())
-            XCTFail("Expected refused error")
-        } catch let error as KanteError {
-            XCTAssertEqual(error, .grpc(.notFound, "No route"))
-            XCTAssertTrue(client.isReachable)
-        } catch {
-            XCTFail("Unexpected \(error)")
-        }
-
-        do {
-            _ = try await client.getMeta()
-            XCTFail("Expected HTTP 502")
-        } catch let error as KanteError {
-            XCTAssertEqual(error, .http(502, nil))
-            XCTAssertFalse(client.isReachable)
-        } catch {
-            XCTFail("Unexpected \(error)")
+            client?.urlProtocol(self, didLoad: d)
+            note { $0.sent += 1 }
+            nonisolated(unsafe) let wire = self // (one piece after the other, and `isOver` has its lock)
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { wire.send(n + 1, piece) }
         }
     }
 
-    func testLoadMetaCachesWithinTTL() async throws {
-        let clock = MutableClock(Date(timeIntervalSince1970: 1_767_000_000))
-        let transport = MockTransport { req in
-            var meta = Kante_V1_Meta()
-            meta.feedVersion = "v1"
-            return try MockTransport.grpcOK(meta, url: req.url!)
-        }
+    private nonisolated final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _t = 1000.0
+        var t: Double { get { lock.withLock { _t } } set { lock.withLock { _t = newValue } } }
+    }
+    private let clock = Clock()
+    private let host = "\(UUID().uuidString.lowercased()).test"
+    private var wire: Wire.State { Wire.state(host) }
 
-        let client = KanteClient(
-            baseURL: baseURL,
-            transport: transport,
-            now: { clock.now() }
+    private func client(limit: Double = 20) -> KanteClient {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [Wire.self]
+        return KanteClient(
+            baseURL: URL(string: "https://\(host)")!,
+            session: URLSession(configuration: c),
+            limit: { _ in limit },
+            clock: { [clock] in clock.t }
         )
+    }
 
-        let first = await client.loadMetaIfNeeded()
-        let second = await client.loadMetaIfNeeded()
-        XCTAssertEqual(first?.feedVersion, "v1")
-        XCTAssertEqual(second?.feedVersion, "v1")
-        XCTAssertEqual(transport.recordedRequests.count, 1)
+    private var publicTrip: Kante_V1_PlanRequest {
+        .with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" }
+    }
 
-        // Advance past 12h TTL -> fetches again.
-        clock.advance(by: KanteClient.metaCacheTTL + 5)
-        _ = await client.loadMetaIfNeeded()
-        XCTAssertEqual(transport.recordedRequests.count, 2)
+    func testPrivateRequestsNeverGoOverTheWireWithoutALocalEngine() async throws {
+        let c = client()
+        var trip = publicTrip
+        trip.from.exact = false
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.choose.wanted.rides = "st:Bern|1|st:Thun|IC"
+        _ = try? await c.plan(trip)
+        let incoming = trip
+        trip = publicTrip
+        trip.from.pos.latE7 = 469_500_000
+        _ = try? await c.plan(trip)
+        _ = try? await c.plan(trip, linked: true)
+        trip.page = "later"
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.to.name = "Home"
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.via = [.with { $0.place.pos.lonE7 = 74_000_000 }]
+        _ = try? await c.plan(trip)
+        _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
+        _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }], localOnly: false)
+        var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
+        unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown], localOnly: false)
+        unknown.said.first = .init()
+        unknown.said.first.stationWalk.board.pos = try Kante_V1_Coord(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown], localOnly: false)
+        _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
+        let point = trip.via[0].place.pos
+        _ = try? await c.due(.with { $0.near = point })
+        _ = try? await c.identify(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.station = "st:Bern"; $0.pos = point })
+        _ = try? await c.due(.with { $0.station = "st:Bern" })
+        _ = try? await c.match(.with { $0.from = "st:Bern" })
+        XCTAssertEqual(wire.asked, [])
+        let answer = try await c.plan(publicTrip)
+        XCTAssertEqual(answer.later, "p")
+        // The first successful public request also starts the timetable metadata lookup.
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta"])
+        _ = try await c.plan(incoming, linked: true)
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan"])
+        _ = try? await c.reverse(.with { $0.station = "st:Bern" })
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan", "Reverse"])
+    }
+
+    func testPrivateRidesWentOnlineWhenTheLocalEngineWasMissing() async {
+        let c = client(), held = Journey(Fx.direct("held", dep: 10)).asked()
+        let trip = Kante_V1_TripRequest.with { $0.id = "trip-held"; $0.date = "2026-12-08" }
+        _ = try? await c.refresh([held])
+        _ = try? await c.cachedTrip(trip)
+        _ = try? await c.cachedTrip(trip, liveOnly: true)
+        XCTAssertEqual(wire.asked, [])
+        _ = try? await c.trip(trip)
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["GetTrip", "GetMeta"], "a public vehicle is still available")
+    }
+
+    // MARK: How long it waits
+
+    /// A byte now and then keeps the pause short for ever: the whole answer has a limit too, and the request ends with it.
+    func testAnAnswerThatOnlyTricklesEnds() async {
+        Wire.change(host) { $0.pieces = nil }
+        do {
+            _ = try await client(limit: 0.3).plan(publicTrip)
+            XCTFail("there was no answer")
+        } catch { XCTAssertEqual((error as? KanteError)?.reason, .down) }
+        // (counted in what came, 40 ms each: where the Mac stands still, so does the wire)
+        XCTAssertLessThan(wire.sent, 125, "not after 5 s and more")
+        await eventually { wire.cancelled.contains("Plan") }
+        XCTAssertTrue(wire.cancelled.contains("Plan"), "nothing goes on in the background")
+    }
+
+    func testASlowAnswerIsWaitedFor() async throws {
+        Wire.change(host) { $0.pieces = 6 }
+        let answer = try await client().plan(publicTrip)
+        XCTAssertEqual(answer.later, "p")
+    }
+
+    func testTheLimitIsGenerous() {
+        XCTAssertEqual([15, 8, 4, 2.5].map { KanteClient.limit(pause: $0) }, [45, 24, 12, 10])
+        // a plan through several vias is as long again in the making
+        XCTAssertEqual(
+            [0, 1, 2, 3].map { n in KanteClient.planPause(.with { $0.via = Array(repeating: .init(), count: n) }) },
+            [15, 15, 30, 30]
+        )
+    }
+
+    /// The vehicles come for as long as the map is looked at.
+    func testTheStreamHasNoLimit() async throws {
+        var n = 0
+        let started = ContinuousClock.now
+        for try await _ in client(limit: 0.1).streamVehicles(.init()) {
+            n += 1
+            if n == 10 { break }
+        }
+        XCTAssertEqual(n, 10)
+        XCTAssertGreaterThan(started.duration(to: .now), .milliseconds(200), "longer than the limit of the others")
+    }
+
+    // MARK: What the engine says of itself
+
+    private var askedMeta: Int { wire.asked.count { $0 == "GetMeta" } }
+
+    func testWhatItSaysOfItselfIsAskedAgainAfterHalfADay() async {
+        let c = client(), first = await c.ready()
+        XCTAssertEqual(first?.validTo, "2026-12-12")
+        Wire.change(host) { $0.validTo = "2027-12-11" }
+        clock.t += KanteClient.metaS - 1
+        let kept = await c.ready()
+        XCTAssertEqual(kept?.validTo, "2026-12-12")
+        XCTAssertEqual(askedMeta, 1)
+        clock.t += 1
+        let new = await c.ready()
+        XCTAssertEqual(new?.validTo, "2027-12-11")
+        XCTAssertEqual(askedMeta, 2)
+    }
+
+    func testTheOldOneStaysWhileNoNewOneComes() async {
+        let c = client()
+        await c.ready()
+        clock.t += KanteClient.metaS
+        Wire.change(host) { $0.isOff = true }
+        for _ in 0 ..< 2 {
+            let old = await c.ready()
+            XCTAssertEqual(old?.validTo, "2026-12-12")
+        }
+        XCTAssertEqual(askedMeta, 2, "then it rests for half a minute")
+        Wire.change(host) { ($0.isOff, $0.validTo) = (false, "2027-12-11") }
+        clock.t += KanteClient.retryS
+        let new = await c.ready()
+        XCTAssertEqual(new?.validTo, "2027-12-11")
+    }
+
+    /// Nobody asks for it by itself for days: any answer does.
+    func testAnyAnswerAsksAgainForAnOldOne() async throws {
+        let c = client()
+        await c.ready()
+        _ = try await c.plan(publicTrip)
+        XCTAssertEqual(askedMeta, 1)
+        Wire.change(host) { $0.validTo = "2027-12-11" }
+        clock.t += KanteClient.metaS
+        _ = try await c.plan(publicTrip)
+        await eventually { c.knownMeta?.validTo == "2027-12-11" }
+        XCTAssertEqual(c.knownMeta?.validTo, "2027-12-11")
+        XCTAssertEqual(askedMeta, 2)
     }
 }

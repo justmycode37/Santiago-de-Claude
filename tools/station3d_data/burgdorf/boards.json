@@ -1,0 +1,21 @@
+[
+{"ref":"1","xy":[-155.71,-0.83],"front":"D","back":"D","mounting":"FS-Mast 71","hanging":true,"ref_from":"sbb","fid":"fid 35480576"},
+{"ref":"1","xy":[-47.38,-7.57],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 5","hanging":true,"ref_from":"sbb","fid":"fid 35480560"},
+{"ref":"1","xy":[24.33,-14.4],"front":"B","back":"B","mounting":"BA-Dach_BE Hausperrondach","hanging":true,"ref_from":"sbb","fid":"fid 35480521"},
+{"ref":"2","xy":[-23.08,0.82],"front":"D","back":"D","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480553"},
+{"ref":"2","xy":[34.96,-4.18],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480512"},
+{"ref":"2","xy":[77.21,-6.93],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480474"},
+{"ref":"2","xy":[154.42,-13.38],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35481771"},
+{"ref":"3","xy":[-22.86,3.7],"front":"D","back":"D","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480545"},
+{"ref":"3","xy":[35.25,-0.19],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480503"},
+{"ref":"3","xy":[77.45,-4.2],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35480484"},
+{"ref":"3","xy":[154.65,-10.8],"front":"A","back":"A","mounting":"BA-Dach_BE Perrondach 2 SBB","hanging":true,"ref_from":"sbb","fid":"fid 35481763"},
+{"ref":"4","xy":[9.8,11.25],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 3 EBT","hanging":true,"ref_from":"sbb","fid":"fid 35480535"},
+{"ref":"4","xy":[77.74,6.62],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 3 EBT","hanging":true,"ref_from":"sbb","fid":"fid 35480468"},
+{"ref":"4","xy":[112.02,5.3],"front":"A","back":"A","mounting":"FS-Mast 48","hanging":true,"ref_from":"sbb","fid":"fid 177628360"},
+{"ref":"5","xy":[10.14,15.76],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 3 EBT","hanging":true,"ref_from":"sbb","fid":"fid 35480528"},
+{"ref":"5","xy":[77.96,9.55],"front":"B","back":"B","mounting":"BA-Dach_BE Perrondach 3 EBT","hanging":true,"ref_from":"sbb","fid":"fid 35480494"},
+{"ref":"5","xy":[112.02,5.3],"front":"A","back":"A","mounting":"FS-Mast 48","hanging":true,"ref_from":"sbb","fid":"fid 177628358"},
+{"ref":"11","xy":[-155.71,-0.83],"front":"D","back":"D","mounting":"FS-Mast 71","hanging":true,"ref_from":"sbb","fid":"fid 35480585"},
+{"ref":"11","xy":[-47.8,-12.3],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 5","hanging":true,"ref_from":"sbb","fid":"fid 35480568"}
+]

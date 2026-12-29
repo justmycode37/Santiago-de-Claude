@@ -1,0 +1,10 @@
+[
+{"kind":"clock","xy":[-36.3,29.85],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"164755295"},
+{"kind":"clock","xy":[-13.56,20.95],"mounting":"BA-Dach_BE PD Aussenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38852840"},
+{"kind":"clock","xy":[34.26,-47.26],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"164754855"},
+{"kind":"clock","xy":[44.68,-38.05],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"164758891"},
+{"kind":"clock","xy":[-76.69,91.11],"mounting":"BA-Dach_BE PD Aussenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38852829"},
+{"kind":"clock","xy":[-59.22,37.95],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38852833"},
+{"kind":"ticket_machine","xy":[-55.51,36.85],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"03301254"},
+{"kind":"ticket_machine","xy":[-26.97,40.95],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03301253"}
+]

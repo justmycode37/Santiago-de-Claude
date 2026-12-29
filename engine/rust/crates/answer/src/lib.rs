@@ -1,15 +1,23 @@
-//! What the engine answers, and how: trips, walks, departures, vehicles, and places.
+//! What the engine answers, and how: trips, walks, departures and places, from a timetable and what goes with it.
+//! The server (`kante-server`) and the browser (`kante-client`) both answer with this code.
 
 pub mod answers;
 pub mod choose;
+pub mod file;
 mod finite;
+pub mod identify;
 pub mod liveapi;
 pub mod moment;
 pub mod motion;
 pub mod occupancy;
+pub mod outside;
+pub mod overlay;
+pub mod places;
 pub mod plan;
+pub mod profiles;
 pub mod said;
 pub mod state;
+pub mod stations;
 pub mod status;
 pub mod wire;
 

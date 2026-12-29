@@ -1,0 +1,18 @@
+[
+{"ref":"1","xy":[-25.41,198.92],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219219"},
+{"ref":"1","xy":[-14.3,140.33],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219238"},
+{"ref":"1","xy":[-5.48,96.45],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219214"},
+{"ref":"1","xy":[4.11,52.75],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219212"},
+{"ref":"1","xy":[14.44,7.18],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219211"},
+{"ref":"1","xy":[26.33,-44.91],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219233"},
+{"ref":"1","xy":[38.16,-97.42],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219226"},
+{"ref":"1","xy":[50.05,-150.03],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219237"},
+{"ref":"4","xy":[-46.65,194.18],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219221"},
+{"ref":"4","xy":[-36.83,135.24],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219239"},
+{"ref":"4","xy":[-28.27,91.24],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 278219218"},
+{"ref":"4","xy":[-14.37,41.75],"front":"D","back":"E","mounting":"BA-Dach_BE PD02","hanging":true,"ref_from":"sbb","fid":"fid 278219217"},
+{"ref":"4","xy":[-6.49,0.7],"front":"E","back":"F","mounting":"BA-Dach_BE Perrondach 1","hanging":true,"ref_from":"sbb","fid":"fid 278219234"},
+{"ref":"4","xy":[15.94,-102.41],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219223"},
+{"ref":"4","xy":[27.74,-154.89],"front":"H","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219216"},
+{"ref":"5","xy":[4.24,-50.08],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 278219225"}
+]

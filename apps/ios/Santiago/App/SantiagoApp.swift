@@ -1,86 +1,75 @@
-import CoreLocation
 import SwiftUI
-
-/// Lightweight CoreLocation wrapper updating `AppStore.userLocation` while the app is in use.
-@MainActor
-final class LocationCoordinator: NSObject, CLLocationManagerDelegate {
-    private let manager = CLLocationManager()
-    private let onUpdate: @MainActor (GeoPoint) -> Void
-
-    init(onUpdate: @escaping @MainActor (GeoPoint) -> Void) {
-        self.onUpdate = onUpdate
-        super.init()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.distanceFilter = 25
-    }
-
-    func requestIfNeeded() {
-        switch manager.authorizationStatus {
-        case .notDetermined:
-            manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            manager.startUpdatingLocation()
-        default:
-            break
-        }
-    }
-
-    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
-        Task { @MainActor in
-            if status == .authorizedWhenInUse || status == .authorizedAlways {
-                self.manager.startUpdatingLocation()
-            }
-        }
-    }
-
-    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last else { return }
-        let point = GeoPoint(lat: last.coordinate.latitude, lon: last.coordinate.longitude)
-        Task { @MainActor in
-            self.onUpdate(point)
-        }
-    }
-}
 
 @main
 struct SantiagoApp: App {
-    @State private var store: AppStore
-    @State private var locationCoordinator: LocationCoordinator?
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    /// The stores. No other property here may read what is kept on the device: it may still be locked (`WhenUnlocked`).
+    private let start: WhenUnlocked<AppParts>
+    private let before: BeforeUnlock?
 
     init() {
-        let i18n = I18n.loadFromBundle(.main)
-        let colors = LineColors.loadFromBundle(.main)
-        _store = State(initialValue: AppStore(i18n: i18n, colors: colors))
-    }
-
-    private var preferredScheme: ColorScheme? {
-        switch store.settings.theme {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
+        // (read beside the main thread; whoever needs them before waits for it)
+        Task.detached(priority: .userInitiated) { _ = LineColors.bundled }
+        // (the group's too: what the widgets have must not be written over either)
+        start = WhenUnlocked(
+            AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)),
+            isUnlocked: {
+                let app = UIApplication.shared
+                return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
+            },
+            make: { AppParts() }
+        )
+        before = start.value == nil ? BeforeUnlock(start) : nil
+        OutsideActions.open = { AppRouter.shared.open(.go($0)) }
     }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView(store: store)
-                .preferredColorScheme(preferredScheme)
-                .task {
-                    let coordinator = LocationCoordinator { point in
-                        store.userLocation = point
-                    }
-                    locationCoordinator = coordinator
-                    coordinator.requestIfNeeded()
-                    await store.loadMeta()
-                    store.startLivePolling()
-                }
-                .onOpenURL { url in
-                    Task {
-                        await store.handleIncomingURL(url)
-                    }
-                }
-        }
+        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search, $0.lastWay, $0.now) } }
+    }
+
+    private func content(
+        _ app: AppModel,
+        _ live: LiveServices,
+        _ search: SearchStore,
+        _ lastWay: LastWayStore,
+        _ now: NowHome
+    ) -> some View {
+        RootView()
+        #if DEBUG
+            .frame(maxWidth: Self.width)
+        #endif
+            .environment(app)
+            .environment(app.settings)
+            .environment(app.location)
+            .environment(app.journeys)
+            .outdoorStores(app)
+            .environment(search) // (after the add-ons: they ask it for Home)
+            .environment(now)
+            .addonStores(app)
+            .liveStores(live)
+            .lastWay(lastWay, app)
+            .modifier(EngineInFront(app: app, search: search))
+            .modifier(AppLanguageRoot(settings: app.settings))
+            .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
+            .background { WindowLook(appearance: app.settings.settings.appearance) }
+        #if DEBUG
+            .task { await DebugScene.run(app) }
+        #endif
+    }
+
+    #if DEBUG
+        /// `-santiago.width 375`: as wide as the smallest iPhone, for a picture.
+        private static let width = UserDefaults.standard.object(forKey: "santiago.width") == nil ? CGFloat
+            .infinity : UserDefaults.standard.double(forKey: "santiago.width")
+    #endif
+}
+
+/// The app, or what stands in for it. (A view of its own: what it reads draws only this anew, not the whole scene.)
+private struct StartView<Content: View>: View {
+    let start: WhenUnlocked<AppParts>
+    let content: (AppParts) -> Content
+
+    var body: some View {
+        if let parts = start.value { content(parts) } else { BeforeUnlockScreen(start: start) }
     }
 }

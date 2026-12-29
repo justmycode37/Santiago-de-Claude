@@ -1,0 +1,468 @@
+/* The page Now of the look after the iPhone app (src/shell/now.ts). Loaded by it; every rule starts with :root[data-look]. The colours are those of shell.css. */
+:root[data-look] .look-now [hidden] {
+  display: none !important;
+}
+:root[data-look] .now-keep {
+  white-space: nowrap;
+}
+:root[data-look] :is(.now-alert, .look-page small.now-alert) {
+  color: var(--l-alert);
+}
+
+:root[data-look] .look-now .look-card-text {
+  gap: 3px;
+}
+:root[data-look] .look-now .look-card {
+  padding: 18px !important;
+}
+
+/* A card: its face on a ground that shows as it is moved aside */
+:root[data-look] .now-card {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--corner-24);
+  corner-shape: var(--corner);
+}
+:root[data-look] .now-face {
+  position: relative;
+  height: 100%;
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:root[data-look] .now-face.now-face:active {
+  opacity: 1;
+}
+:root[data-look] .now-face.now-face:active > * {
+  opacity: 0.6;
+}
+:root[data-look] .now-card.settles .now-face {
+  transition: transform 0.3s var(--l-spring);
+}
+:root[data-look] .now-sign {
+  flex: none;
+  width: 30px;
+  display: grid;
+  place-items: center;
+}
+:root[data-look] .now-name {
+  display: block;
+  font-size: 1.25rem;
+}
+:root[data-look] .now-name strong {
+  display: inline;
+}
+:root[data-look] .now-name .look-icon {
+  display: inline-block;
+  vertical-align: -0.05em;
+  color: var(--l-small);
+}
+:root[data-look] .now-face small {
+  display: block;
+}
+:root[data-look] .now-face small .delay {
+  font-weight: 600;
+  white-space: nowrap;
+}
+:root[data-look] .now-face small .delay.late {
+  color: var(--l-alert);
+}
+:root[data-look] .now-face small.now-alert {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-weight: 600;
+}
+:root[data-look] .now-card.dim .look-when {
+  opacity: 0.35;
+}
+:root[data-look] .now-card.dim small:not(.now-note, .look-when small) {
+  opacity: 0.5;
+}
+:root[data-look] .look-when {
+  white-space: nowrap;
+}
+/* "tomorrow" under a time of day */
+:root[data-look] .look-now .now-day {
+  display: block;
+  text-align: end;
+  font: 400 var(--type-15);
+  letter-spacing: normal;
+  color: var(--l-small);
+}
+:root[data-look] .now-busy {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--l-line);
+  border-top-color: var(--l-small);
+  animation: now-turn 0.9s linear infinite;
+}
+@keyframes now-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+:root[data-look] .now-ground {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--corner-24);
+  corner-shape: var(--corner);
+  overflow: hidden;
+  visibility: hidden;
+  color: #ffffff;
+}
+:root[data-look] .now-card:is(.bin, .to-pin) .now-ground {
+  visibility: visible;
+}
+:root[data-look] .now-card.bin .now-ground {
+  background: #d70015;
+}
+:root[data-look] .now-card.to-pin:not(.bin) .now-ground {
+  background: var(--l-accent);
+  color: var(--l-on-accent);
+}
+:root[data-look] :is(.now-pin, .now-bin) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 84px;
+  display: grid !important;
+  place-items: center;
+  transition: transform 0.2s var(--l-spring);
+}
+:root[data-look] .now-pin {
+  inset-inline-start: 0;
+}
+:root[data-look] .now-bin.now-bin {
+  inset-inline-end: 0;
+  color: inherit;
+}
+:root[data-look] .now-card.bin .now-pin,
+:root[data-look] .now-card:not(.bin) .now-bin {
+  visibility: hidden;
+}
+:root[data-look] .now-card.past :is(.now-pin, .now-bin) {
+  transform: scale(1.22);
+}
+
+/* Pin and bin for a mouse and the keyboard: in the place of the small line over the time */
+:root[data-look] .now-acts {
+  position: absolute;
+  z-index: 2;
+  top: 7px;
+  inset-inline-end: 10px;
+  height: 36px;
+  padding: 0 3px;
+  border-radius: 18px;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+:root[data-look] .now-act {
+  width: 38px;
+  height: 36px;
+  display: grid !important;
+  place-items: center;
+  border-radius: 18px;
+}
+:root[data-look] .now-act:hover {
+  color: var(--l-accent);
+}
+:root[data-look] .now-act:last-child:hover {
+  color: var(--l-alert);
+}
+:root[data-look] .now-card .look-when small {
+  transition: opacity 0.16s ease;
+}
+:root[data-look] .now-card:has(:focus-visible) .now-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+:root[data-look] .now-card:has(:focus-visible) .look-when small {
+  opacity: 0;
+}
+@media (hover: hover) {
+  :root[data-look] .now-card:not(.bin):hover .now-acts {
+    opacity: 1;
+    pointer-events: auto;
+    transition-delay: 0.1s;
+  }
+  :root[data-look] .now-card:not(.bin):hover .look-when small {
+    opacity: 0;
+    transition-delay: 0.1s;
+  }
+  :root[data-look] .now-card:hover .now-face {
+    background: color-mix(in srgb, var(--l-chosen) 55%, var(--l-tile)) !important;
+  }
+}
+
+/* The menu of a card */
+:root[data-look] .now-menu {
+  position: fixed;
+  z-index: 60;
+  width: 230px;
+  padding: 7px;
+  border-radius: var(--corner-22);
+  corner-shape: var(--corner);
+  animation: now-in 0.16s ease;
+}
+:root[data-look] .now-menu-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 13px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: var(--corner-14);
+  corner-shape: var(--corner);
+}
+:root[data-look] .now-menu-row:is(:hover, :focus-visible) {
+  background: var(--l-quiet);
+  outline: none;
+}
+:root[data-look] .now-menu-row.alert {
+  color: var(--l-alert);
+}
+@keyframes now-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* The journeys you saved: above and below the places. (Two places in a name: smaller letters, two lines at most, the pin beside them) */
+:root[data-look] .now-saved .now-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+:root[data-look] .now-saved .now-name strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+}
+/* (a name is not broken where it fits on a line of its own) */
+:root[data-look] .now-way {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+:root[data-look] .now-saved .look-card-text :is(.now-name, strong) {
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+:root[data-look] .now-saved:not(:empty) {
+  margin-bottom: 10px;
+}
+:root[data-look] .look-cards:not([hidden]):not(:empty) + .now-saved:not(:empty) {
+  margin: 10px 0 0;
+}
+:root[data-look] .now-more:not(:empty) {
+  margin-top: 10px;
+}
+
+/* Quiet rows and notes */
+:root[data-look] :is(.now-above, .now-below) {
+  display: grid;
+  gap: 10px;
+}
+:root[data-look] .now-above:not(:empty) {
+  margin-bottom: 10px;
+}
+:root[data-look] .now-below:not(:empty) {
+  margin-top: 10px;
+}
+:root[data-look] .now-row-in {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+}
+:root[data-look] .now-row {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 0 !important;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+:root[data-look] .now-row:active {
+  opacity: 0.6;
+}
+:root[data-look] .now-row-sign {
+  flex: none;
+  width: 30px;
+  display: grid;
+  place-items: center;
+}
+:root[data-look] .now-row .look-card-text strong {
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+:root[data-look] .now-row .look-card-text {
+  gap: 2px;
+}
+:root[data-look] :is(.now-row .end, .look-stop > .look-icon) {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2.1;
+  margin-inline: -7px -6.5px;
+  color: var(--l-faint);
+}
+:root[data-look] .look-stop > .look-icon {
+  color: inherit;
+}
+:root[data-look] .now-row-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid !important;
+  place-items: center;
+  margin-inline-end: -15px !important;
+  color: var(--l-small) !important;
+}
+:root[data-look] .now-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--l-small);
+  font-size: 0.9375rem;
+}
+:root[data-look] .look-here .now-line {
+  padding: 6px 0;
+}
+
+/* From here */
+:root[data-look] .look-here.look-here {
+  margin-top: 10px;
+  padding-top: 16px;
+}
+:root[data-look] .look-here .now-row-in {
+  padding: 0;
+}
+:root[data-look] .look-now .look-stop {
+  min-height: 44px;
+}
+:root[data-look] .look-now .look-stop strong {
+  font-size: 1.0625rem;
+}
+:root[data-look] .look-now .look-dep {
+  min-height: 64.5px;
+  padding: 10px 0 !important;
+  border-top: 0.5px solid var(--l-faint) !important;
+}
+:root[data-look] .look-now .look-dep .look-card-text {
+  gap: 1px;
+}
+:root[data-look] .look-now .look-dep .look-card-text strong {
+  font-size: 1.0625rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+:root[data-look][data-big-text] .look-now .look-dep .look-card-text strong {
+  -webkit-line-clamp: none;
+}
+:root[data-look] .look-now .look-dep .badge.lg {
+  padding: 0 9px;
+  gap: 5px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+:root[data-look] .look-now .look-dep .badge svg {
+  width: 18px;
+  height: 18px;
+  margin: 0 -1px 0 -2px;
+}
+:root[data-look] .look-now .look-dep b {
+  font-size: 1.25rem;
+  letter-spacing: normal;
+}
+:root[data-look] .look-now .look-dep b.off {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+:root[data-look] .look-now .look-dep b.live::before {
+  margin-inline-end: 7px;
+  vertical-align: 0.13em;
+}
+:root[data-look] .look-dep small.now-alert {
+  font-weight: 600;
+}
+:root[data-look] .look-here .now-says {
+  padding: 8px 0;
+  font-size: 0.9375rem;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+:root[data-look] .now-again {
+  color: var(--l-accent) !important;
+  font-weight: 500 !important;
+  min-height: 44px;
+  margin: -13px 0 !important;
+}
+:root[data-look] :is(.look-dep, .now-says, .now-wait) + .look-stop {
+  margin-top: 14px !important;
+}
+:root[data-look] .now-wait i {
+  display: flex;
+  align-items: center;
+  height: 64px;
+}
+:root[data-look] .now-wait i::before {
+  content: "";
+  width: 76px;
+  height: 38px;
+  border-radius: var(--corner-10);
+  corner-shape: var(--corner);
+  background: var(--l-fill);
+}
+:root[data-look] .now-wait i::after {
+  content: "";
+  width: 150px;
+  height: 12px;
+  border-radius: 6px;
+  margin-inline-start: 14px;
+  background: var(--l-fill);
+}
+
+@media (min-width: 700px) and (max-width: 999.98px) {
+  :root[data-look] :is(.now-above, .now-below) {
+    grid-template-columns: 1fr 1fr;
+  }
+  /* (the strip is narrower than the rows here: they are gone before they reach it) */
+  :root[data-look][data-page="now"] .look-edge.foot {
+    height: calc(var(--l-foot) + var(--l-tabs) + 104px);
+    background: linear-gradient(
+      var(--l-page-0),
+      color-mix(in srgb, var(--l-page) 70%, transparent) 16%,
+      var(--l-page) 32%
+    );
+    -webkit-mask-image: linear-gradient(transparent, #000 30%);
+    mask-image: linear-gradient(transparent, #000 30%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look] :is(.now-card.settles .now-face, .now-pin, .now-bin, .now-menu) {
+    transition: none;
+    animation: none;
+  }
+  :root[data-look] .now-busy {
+    animation-duration: 3s;
+  }
+}

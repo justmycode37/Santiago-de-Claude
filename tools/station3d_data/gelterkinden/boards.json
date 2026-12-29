@@ -1,0 +1,15 @@
+[
+{"ref":"2","xy":[-65.96,-30.71],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 340945683"},
+{"ref":"2","xy":[-9.6,-13.72],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 340945722"},
+{"ref":"2","xy":[34.34,-0.46],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 340945700"},
+{"ref":"2","xy":[76.53,12.27],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 340945730"},
+{"ref":"2","xy":[118.82,25.45],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 340945776"},
+{"ref":"3","xy":[-142.82,-39.63],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35461866"},
+{"ref":"3","xy":[-39.79,-8.57],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35461854"},
+{"ref":"3","xy":[29.92,11.23],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35461832"},
+{"ref":"3","xy":[119.37,39.07],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35456273"},
+{"ref":"4","xy":[-142.82,-39.63],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35461861"},
+{"ref":"4","xy":[-39.79,-8.57],"front":"B","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35461847"},
+{"ref":"4","xy":[29.23,13.53],"front":"C","back":"C","mounting":"BA-Dach_BE Perrondach 2","hanging":true,"ref_from":"sbb","fid":"fid 35461839"},
+{"ref":"4","xy":[119.37,39.07],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 35456263"}
+]

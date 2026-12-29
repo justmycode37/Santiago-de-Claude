@@ -7,12 +7,10 @@ use std::sync::{
     Arc,
 };
 
-type PlanEntry = (Vec<i64>, Vec<Journey>, bool);
-
 #[derive(Default)]
 pub(crate) struct Memo {
     on: AtomicBool,
-    plans: Mutex<Vec<PlanEntry>>,
+    plans: Mutex<Vec<(Vec<i64>, Vec<Journey>, bool)>>,
     rides: Mutex<Vec<(Vec<i64>, Arc<RideBounds>)>>,
 }
 
@@ -25,14 +23,14 @@ fn put_walks(k: &mut Vec<i64>, w: &[(StopIdx, i32)]) {
 }
 /// By where they are; while they are not loaded yet they are empty.
 fn put_paths(k: &mut Vec<i64>, f: &Footpaths) {
-    k.extend([std::ptr::from_ref(f) as usize as i64, f.off.len() as i64, f.edges.len() as i64]);
+    k.extend([std::ptr::from_ref(f) as usize as i64, f.edges.len() as i64]);
 }
 fn put_vias(k: &mut Vec<i64>, vias: &[Via]) {
     k.push(vias.len() as i64);
     for v in vias {
         let Via { stops, stay, arrive, leave, from_origin, to_dest } = *v;
         put_all(k, stops, i64::from);
-        k.extend([stay.into(), from_origin.map_or(i64::MIN, i64::from), to_dest.map_or(i64::MIN, i64::from)]);
+        k.extend([stay.into(), from_origin.map_or(-1, i64::from), to_dest.map_or(-1, i64::from)]);
         put_walks(k, arrive);
         put_walks(k, leave);
     }
@@ -76,15 +74,15 @@ impl Memo {
             date.into(),
             from.into(),
             window.into(),
-            max_arr.map_or(i64::MIN, i64::from),
+            max_arr.map_or(-1, i64::from),
             walk_speed.to_bits().into(),
             transfer_margin.into(),
             max_walk.into(),
             max_transfers.into(),
             modes.into(),
-            live.map_or(0, |l| (std::ptr::from_ref(l) as *const () as usize) as i64),
+            live.is_some().into(),
         ];
-        k.extend(onboard.map_or([i64::MIN; 3], |o| [o.trip.into(), o.date.into(), o.next_pos.into()]));
+        k.extend(onboard.map_or([-1; 3], |o| [o.trip.into(), o.date.into(), o.next_pos.into()]));
         put_walks(&mut k, access);
         put_all(&mut k, access_late, i64::from);
         put_walks(&mut k, egress);

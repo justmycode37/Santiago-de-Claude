@@ -1,0 +1,17 @@
+[
+{"kind":"clock","xy":[-64.53,-43.43],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"318373012"},
+{"kind":"clock","xy":[-44.43,-50.74],"mounting":"BA-Dach_BE Marquise de BV","level":null,"source":"SBB haltestelle-uhr","source_id":"38855784"},
+{"kind":"clock","xy":[-70.95,-30.12],"mounting":"BA-Dach_BE Marquise quai 3","level":null,"source":"SBB haltestelle-uhr","source_id":"300458951"},
+{"kind":"clock","xy":[-36.23,0.31],"mounting":"BA-Dach_BE Marquise quai 4","level":null,"source":"SBB haltestelle-uhr","source_id":"300115359"},
+{"kind":"clock","xy":[8.34,7.94],"mounting":"BA-Dach_BE Marquise quai 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38858625"},
+{"kind":"clock","xy":[36.43,40.91],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38858491"},
+{"kind":"clock","xy":[8.64,-25.29],"mounting":"BA-Dach_BE Marquise de BV","level":null,"source":"SBB haltestelle-uhr","source_id":"38849494"},
+{"kind":"clock","xy":[1.9,20.84],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38858486"},
+{"kind":"clock","xy":[42.96,28.23],"mounting":"BA-Dach_BE Marquise quai 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38858629"},
+{"kind":"clock","xy":[57.95,-21.83],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"226341388"},
+{"kind":"clock","xy":[15.01,-4.85],"mounting":"BA-Dach_BE Marquise quai 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38861233"},
+{"kind":"ticket_machine","xy":[-20.41,-53.87],"mounting":"BATS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-25.51,10.41],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"04221257"},
+{"kind":"ticket_machine","xy":[-5.97,-47.58],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"04221261"},
+{"kind":"ticket_machine","xy":[-13.0,-54.73],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"04221258"}
+]

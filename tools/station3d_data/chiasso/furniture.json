@@ -1,0 +1,12 @@
+[
+{"kind":"clock","xy":[-84.4,68.56],"mounting":"BA-Dach_BE Pensilina marc. 1","level":null,"source":"SBB haltestelle-uhr","source_id":"232408620"},
+{"kind":"clock","xy":[2.79,-13.39],"mounting":"BA-Dach_BE Pensilina","level":null,"source":"SBB haltestelle-uhr","source_id":"249101011"},
+{"kind":"clock","xy":[103.37,-42.33],"mounting":"BA-Ausruestungsstaender Supporto ribaltabile","level":null,"source":"SBB haltestelle-uhr","source_id":"232408633"},
+{"kind":"clock","xy":[-155.76,106.01],"mounting":"BA-Ausruestungsstaender Supporto ribaltabile","level":null,"source":"SBB haltestelle-uhr","source_id":"232408596"},
+{"kind":"clock","xy":[-6.22,22.98],"mounting":"BA-Dach_BE Pensilina marc. 1","level":null,"source":"SBB haltestelle-uhr","source_id":"232408599"},
+{"kind":"clock","xy":[-168.67,84.06],"mounting":"BA-Ausruestungsstaender Supporto ribaltabile","level":null,"source":"SBB haltestelle-uhr","source_id":"249101140"},
+{"kind":"clock","xy":[-7.09,28.64],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"387645594"},
+{"kind":"ticket_machine","xy":[-67.93,30.99],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[8.47,42.57],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[7.58,41.04],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

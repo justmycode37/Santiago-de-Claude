@@ -1,0 +1,14 @@
+[
+{"kind":"clock","xy":[-31.91,-36.15],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38851775"},
+{"kind":"clock","xy":[-47.76,-12.2],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38860882"},
+{"kind":"clock","xy":[-60.87,10.7],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"272332780"},
+{"kind":"clock","xy":[-51.44,28.5],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851793"},
+{"kind":"clock","xy":[21.09,-42.36],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38851784"},
+{"kind":"clock","xy":[29.84,-20.73],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38851789"},
+{"kind":"clock","xy":[37.33,-1.53],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851797"},
+{"kind":"clock","xy":[0.3,61.62],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"272332530"},
+{"kind":"ticket_machine","xy":[1.64,63.52],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03001260"},
+{"kind":"ticket_machine","xy":[-37.44,-25.03],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03001261"},
+{"kind":"ticket_machine","xy":[-38.01,-26.48],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03001259"},
+{"kind":"ticket_machine","xy":[-38.62,-27.98],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03001258"}
+]

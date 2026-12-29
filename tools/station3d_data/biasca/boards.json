@@ -1,0 +1,20 @@
+[
+{"ref":"2","xy":[-36.79,186.09],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681076"},
+{"ref":"2","xy":[-24.97,131.16],"front":"A","back":"B","mounting":"BA-Dach_BE Pensilina 2/3","hanging":true,"ref_from":"sbb","fid":"fid 324681126"},
+{"ref":"2","xy":[-12.28,72.47],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681090"},
+{"ref":"2","xy":[-2.85,28.72],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681096"},
+{"ref":"2","xy":[6.57,-15.0],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681070"},
+{"ref":"2","xy":[15.81,-57.77],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681112"},
+{"ref":"2","xy":[24.51,-98.1],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681125"},
+{"ref":"2","xy":[36.74,-155.01],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681130"},
+{"ref":"2","xy":[48.17,-211.57],"front":"H","back":"-","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681113"},
+{"ref":"3","xy":[-36.79,186.09],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681121"},
+{"ref":"3","xy":[-24.97,131.16],"front":"A","back":"B","mounting":"BA-Dach_BE Pensilina 2/3","hanging":true,"ref_from":"sbb","fid":"fid 324681116"},
+{"ref":"3","xy":[-12.28,72.47],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681072"},
+{"ref":"3","xy":[-2.85,28.72],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681069"},
+{"ref":"3","xy":[6.57,-15.0],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681107"},
+{"ref":"3","xy":[15.81,-57.77],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681063"},
+{"ref":"3","xy":[24.51,-98.1],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681075"},
+{"ref":"3","xy":[36.74,-155.01],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681143"},
+{"ref":"3","xy":[48.17,-211.57],"front":"H","back":"-","mounting":"BA-Ausruestungsstaender Supporto ribaltabile","hanging":false,"ref_from":"sbb","fid":"fid 324681149"}
+]

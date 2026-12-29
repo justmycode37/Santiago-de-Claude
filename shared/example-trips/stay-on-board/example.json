@@ -1,0 +1,174 @@
+{
+  "about": "The second train is split on the way and one stays on board: that is no change.",
+  "now": "2027-01-12 08:15",
+  "from": {
+    "name": "Thun",
+    "at": [46.7548515, 7.6296073],
+    "id": "st:Parentch:1:sloid:7100"
+  },
+  "to": {
+    "name": "Neuchâtel",
+    "at": [46.9967279, 6.9357037],
+    "id": "st:Parentch:1:sloid:4221"
+  },
+  "leave": "2027-01-12 08:20",
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 17 min",
+        "leaves": "08:32",
+        "arrives": "09:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 81",
+          "walk 4",
+          "S5"
+        ],
+        "boards": "08:34",
+        "platform": "Platform 2"
+      },
+      {
+        "says": "Leave in 55 min",
+        "leaves": "09:10",
+        "arrives": "10:28",
+        "lasts": "1 h 18 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "09:12",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "09:32",
+        "arrives": "10:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 61",
+          "S5"
+        ],
+        "boards": "09:34",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "10:10",
+        "arrives": "11:28",
+        "lasts": "1 h 18 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "10:12",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "10:32",
+        "arrives": "11:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 81",
+          "walk 4",
+          "S5"
+        ],
+        "boards": "10:34",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "11:10",
+        "arrives": "12:28",
+        "lasts": "1 h 18 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "11:12",
+        "platform": "Platform 4"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "08:32",
+      "arrives": "09:56",
+      "lasts": "1 h 24 min",
+      "changes": "1 change",
+      "says": "Leave in 17 min",
+      "platform": "Platform 2",
+      "steps": [
+        {
+          "place": "Thun",
+          "time": "08:32"
+        },
+        {
+          "walk": "to Platform 2",
+          "lasts": "1 min",
+          "far": "110 m"
+        },
+        {
+          "ride": "IC 81",
+          "to": "Romanshorn",
+          "board": {
+            "time": "08:34",
+            "stop": "Thun",
+            "platform": "Platform 2"
+          },
+          "stops": "Non-stop · 22 min",
+          "leave": {
+            "time": "08:56",
+            "stop": "Bern",
+            "platform": "Platform 4"
+          },
+          "timetableOnly": true
+        },
+        {
+          "change": "to Platform 13",
+          "lasts": "4 min",
+          "far": "320 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
+          "spare": "7 min to spare"
+        },
+        {
+          "ride": "S5",
+          "to": "Neuchâtel | Avenches",
+          "board": {
+            "time": "09:08",
+            "stop": "Bern",
+            "platform": "Platform 13"
+          },
+          "stops": "5 stops · 22 min",
+          "leave": {
+            "time": "09:56",
+            "stop": "Neuchâtel",
+            "platform": "Platform 2"
+          },
+          "timetableOnly": true,
+          "turns": [
+            "09:30 Stay on board · Train splits at Kerzers · S5 to Neuchâtel · 7 stops · 25 min"
+          ],
+          "notes": [
+            "Board the section for Neuchâtel. Train splits at Kerzers."
+          ]
+        }
+      ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.0.gap": "12 min",
+      "trips.1.gap": "10 min",
+      "trips.2.gap": "12 min",
+      "trips.3.gap": "10 min",
+      "trips.4.gap": "12 min",
+      "trips.5.gap": "10 min"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+[
+{"ref":"1","xy":[41.6,-62.71],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35478928"},
+{"ref":"1","xy":[67.7,-112.88],"front":"D","back":"D","mounting":"BA-Ausruestungsstaender Andere","hanging":false,"ref_from":"sbb","fid":"fid 35478920"},
+{"ref":"2","xy":[-66.09,115.86],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467757"},
+{"ref":"2","xy":[-47.32,77.54],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467790"},
+{"ref":"2","xy":[-28.23,39.47],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467739"},
+{"ref":"2","xy":[-3.91,-3.92],"front":"C","back":"D","mounting":"BA-Dach_BE PD02","hanging":true,"ref_from":"sbb","fid":"fid 277467772"},
+{"ref":"2","xy":[17.13,-48.1],"front":"D","back":"E","mounting":"BA-Dach_BE PD02","hanging":true,"ref_from":"sbb","fid":"fid 277467738"},
+{"ref":"2","xy":[39.7,-91.33],"front":"E","back":"F","mounting":"BA-Dach_BE Verlanger. Sud","hanging":true,"ref_from":"sbb","fid":"fid 277467699"},
+{"ref":"2","xy":[58.4,-127.16],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467804"},
+{"ref":"2","xy":[84.59,-177.58],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467780"},
+{"ref":"2","xy":[109.92,-226.26],"front":"H","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467726"},
+{"ref":"3","xy":[-47.32,77.54],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467766"},
+{"ref":"3","xy":[-28.23,39.47],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467734"},
+{"ref":"3","xy":[-6.86,-5.46],"front":"C","back":"D","mounting":"BA-Dach_BE PD02","hanging":true,"ref_from":"sbb","fid":"fid 277467761"},
+{"ref":"3","xy":[17.13,-48.1],"front":"D","back":"E","mounting":"BA-Dach_BE PD02","hanging":true,"ref_from":"sbb","fid":"fid 277467791"},
+{"ref":"3","xy":[39.7,-91.33],"front":"E","back":"F","mounting":"BA-Dach_BE Verlanger. Sud","hanging":true,"ref_from":"sbb","fid":"fid 277467765"},
+{"ref":"3","xy":[58.4,-127.16],"front":"F","back":"G","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467762"},
+{"ref":"3","xy":[84.59,-177.58],"front":"G","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467785"},
+{"ref":"3","xy":[109.92,-226.26],"front":"H","back":"H","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 277467713"}
+]

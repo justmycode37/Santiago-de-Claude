@@ -1,0 +1,18 @@
+[
+{"ref":"1","xy":[-24.93,-33.35],"front":"B","back":"B","mounting":"FS-Mast 56","hanging":true,"ref_from":"sbb","fid":"fid 35475471"},
+{"ref":"1","xy":[7.59,47.54],"front":"B","back":"B","mounting":"FS-Mast 60","hanging":true,"ref_from":"sbb","fid":"fid 35475515"},
+{"ref":"2","xy":[-49.97,-136.31],"front":"A","back":"A","mounting":"FS-Mast 43","hanging":true,"ref_from":"sbb","fid":"fid 35475433"},
+{"ref":"2","xy":[-13.16,-36.46],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475481"},
+{"ref":"2","xy":[-12.93,-46.08],"front":"A","back":"A","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475452"},
+{"ref":"2","xy":[4.93,0.36],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475498"},
+{"ref":"2","xy":[22.16,54.73],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475523"},
+{"ref":"2","xy":[28.54,71.06],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475541"},
+{"ref":"2","xy":[53.73,130.25],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475557"},
+{"ref":"3","xy":[-46.9,-137.54],"front":"A","back":"A","mounting":"FS-Mast 44","hanging":true,"ref_from":"sbb","fid":"fid 35475444"},
+{"ref":"3","xy":[-12.93,-46.08],"front":"A","back":"A","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475463"},
+{"ref":"3","xy":[-6.26,-39.0],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475490"},
+{"ref":"3","xy":[4.93,0.36],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475506"},
+{"ref":"3","xy":[28.71,52.36],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475531"},
+{"ref":"3","xy":[34.55,68.87],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475548"},
+{"ref":"3","xy":[53.73,130.25],"front":"C","back":"C","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 35475566"}
+]

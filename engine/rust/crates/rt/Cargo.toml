@@ -10,3 +10,6 @@ quick-xml.workspace = true
 flate2.workspace = true
 ureq.workspace = true
 
+[[bin]]
+name = "rt-inspect"
+path = "src/bin/rt-inspect.rs"

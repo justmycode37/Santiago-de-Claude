@@ -1,0 +1,1478 @@
+{
+  "advice": [
+    {
+      "name": "no-trips",
+      "about": "Nobody has travelled: nothing is suggested.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true},
+      "trips": [],
+      "is": {
+        "ranked": [],
+        "tripCount": 0,
+        "dayCount": 0,
+        "missingCount": 0,
+        "monthlySpend": 0,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": []
+      }
+    },
+    {
+      "name": "there-and-back",
+      "about": "One day there and back, nothing said about the traveller: only the tickets.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":112,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "half-fare-pays",
+      "about": "Five days of commuting: the Half Fare Travelcard already pays in one month.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-18T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-18","departure":"2026-12-18T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-18T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-18","departure":"2026-12-18T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-17T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-17","departure":"2026-12-17T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-17T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-17","departure":"2026-12-17T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-16T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-16","departure":"2026-12-16T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-16T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-16","departure":"2026-12-16T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-15T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-15","departure":"2026-12-15T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-15T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-15","departure":"2026-12-15T16:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":475,"card":195,"counts":[{"count":5,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":560,"counts":[{"count":5,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 10,
+        "dayCount": 5,
+        "missingCount": 0,
+        "monthlySpend": 560,
+        "savings": 85,
+        "repeatedRoute": {"dayCount":5,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":112,"date":"2026-12-15","trips":2},{"amount":112,"date":"2026-12-16","trips":2},{"amount":112,"date":"2026-12-17","trips":2},{"amount":112,"date":"2026-12-18","trips":2},{"amount":112,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "half-fare-does-not-pay",
+      "about": "One day: a travelcard costs more than it saves.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"buy-half-fare","cost":251,"card":195,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":112,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "month-ga-pays",
+      "about": "Six long days in a month: a GA for one month. The Half Fare Day Pass limits what a day costs.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "year-ga-pays",
+      "about": "The same for twelve months: a GA for a year.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"months":12},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"annual-ga","cost":4095,"months":12,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"monthly-ga","cost":4380,"months":12,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"one-month-ga","cost":5580,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":6027,"card":195,"counts":[{"count":72,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":14400,"counts":[{"count":72,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 10305,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "seven-months",
+      "about": "The GA paid monthly runs at least six months, here seven.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"months":7},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":1329,"card":195,"counts":[{"count":14,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"monthly-ga","cost":2555,"months":7,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"tickets","cost":2800,"counts":[{"count":14,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":3255,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"annual-ga","cost":4095,"months":7,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 1471,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1}]
+      }
+    },
+    {
+      "name": "two-months",
+      "about": "For two months the GA paid monthly still costs six.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"months":2},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":519,"card":195,"counts":[{"count":4,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":800,"counts":[{"count":4,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":930,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":2,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 281,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1}]
+      }
+    },
+    {
+      "name": "not-covered",
+      "about": "Not all routes are where the GA is valid: no pass and no GA, only tickets and the Half Fare Travelcard.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":false,"groupSize":3,"allUnder25":true,"saver":{"full":50,"half":30}},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":395,"card":195,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":400,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 5,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1}]
+      }
+    },
+    {
+      "name": "age-unknown",
+      "about": "Without an age nothing whose price depends on it.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-24",
+      "about": "Under 25: the prices for young people.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":24,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"tickets","cost":480,"counts":[{"count":6,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/friends-day-pass-youth"},
+          {"kind":"buy-half-fare","cost":600,"card":120,"counts":[{"count":6,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 890,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-25",
+      "about": "At 25 the GA has a price of its own, all else costs what it does for adults.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":25,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":1890,"months":6,"price":315,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":3535,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-26",
+      "about": "From 26 the adults’ GA.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":26,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-64-not-said",
+      "about": "At 64 the GA for seniors is for women: without knowing no GA for a year.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":64,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-64-senior",
+      "about": "At 64 with the GA for seniors.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":64,"covered":true,"seniorEligibility":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":1770,"months":6,"price":295,"senior":true,"url":"https://www.sbb.ch/en/offers/ga-travelcard-senior"},
+          {"kind":"annual-ga","cost":3260,"months":1,"senior":true,"url":"https://www.sbb.ch/en/offers/ga-travelcard-senior"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-64-not-senior",
+      "about": "At 64 without it.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":64,"covered":true,"seniorEligibility":false},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "age-65",
+      "about": "From 65 the GA for seniors is for everybody.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":65,"covered":true,"seniorEligibility":false},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-03T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-03","departure":"2026-12-03T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-08T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-08","departure":"2026-12-08T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-15T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-15","departure":"2026-12-15T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-17T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-17","departure":"2026-12-17T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"buy-half-fare","cost":681,"card":195,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"monthly-ga","cost":1770,"months":6,"price":295,"senior":true,"url":"https://www.sbb.ch/en/offers/ga-travelcard-senior"},
+          {"kind":"annual-ga","cost":3260,"months":1,"senior":true,"url":"https://www.sbb.ch/en/offers/ga-travelcard-senior"}
+        ],
+        "tripCount": 6,
+        "dayCount": 6,
+        "missingCount": 0,
+        "monthlySpend": 1200,
+        "savings": 735,
+        "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "friends-of-three",
+      "about": "Three under 25 together: a third of the group’s day pass each.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":20,"covered":true,"groupSize":3,"allUnder25":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":53.33,"counts":[{"count":2,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/friends-day-pass-youth"},
+          {"kind":"buy-half-fare","cost":173.33,"card":120,"counts":[{"count":2,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 346.67,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "friends-alone",
+      "about": "The Friends Day Pass for Youth is for up to four: one may travel with it alone.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":20,"covered":true,"groupSize":1,"allUnder25":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":80,"counts":[{"count":1,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/friends-day-pass-youth"},
+          {"kind":"buy-half-fare","cost":200,"card":120,"counts":[{"count":1,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 200,
+        "savings": 120,
+        "repeatedRoute": null,
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "friends-not-all-under-25",
+      "about": "Where not all are under 25 the traveller can only use it alone.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":20,"covered":true,"groupSize":4,"allUnder25":false},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":80,"counts":[{"count":1,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/friends-day-pass-youth"},
+          {"kind":"buy-half-fare","cost":200,"card":120,"counts":[{"count":1,"offer":"friends-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 200,
+        "savings": 120,
+        "repeatedRoute": null,
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "friends-too-old",
+      "about": "At 25 there is no pass for friends.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":25,"covered":true,"groupSize":2,"allUnder25":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":200,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"buy-half-fare","cost":276,"card":195,"counts":[{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":1890,"months":6,"price":315,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":3535,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 200,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "saver-day-pass",
+      "about": "With a quoted Saver Day Pass: one price without the Half Fare Travelcard and one with it.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"saver":{"full":88,"half":59}},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-22T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-22","departure":"2026-12-22T16:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":176,"counts":[{"count":2,"offer":"saver-day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/saver-day-pass"},
+          {"kind":"buy-half-fare","cost":310,"card":195,"counts":[{"count":1,"offer":"saver-day-pass"},{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 3,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 312,
+        "savings": 136,
+        "repeatedRoute": null,
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1},{"amount":112,"date":"2026-12-22","trips":2}]
+      }
+    },
+    {
+      "name": "has-half-fare",
+      "about": "Has the Half Fare Travelcard: reduced fares, and it is not suggested again.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"hasHalfFare":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Genève|St. Moritz|2026-12-22T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-22","departure":"2026-12-22T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":137,"counts":[{"count":1,"offer":"tickets"},{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 3,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 156,
+        "savings": 19,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-12-21","trips":2},{"amount":100,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "only-reduced-fares-known",
+      "about": "The reduced fares alone are enough for who has the Half Fare Travelcard.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":null,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":null,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":56,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 56,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "only-reduced-fares-no-card",
+      "about": "They are not for who has none: the day is missing.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":false},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":null,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":null,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [],
+        "tripCount": 2,
+        "dayCount": 0,
+        "missingCount": 1,
+        "monthlySpend": 0,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":null,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "reduced-fare-guessed",
+      "about": "A reduced fare nobody knows is half the full one, and that is said.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":56,"counts":[{"count":1,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 56,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-12-21","trips":2}]
+      }
+    },
+    {
+      "name": "half-a-rappen",
+      "about": "Half of CHF 12.25 is 6.125: half a Rappen is rounded up.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true},
+      "trips": [
+        {"id":"Bern|Thun|2026-12-21T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":12.25,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":6.13,"counts":[{"count":1,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 6.13,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":6.13,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "half-a-rappen-again",
+      "about": "Half of CHF 1.15 is 0.575, rounded up too.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true},
+      "trips": [
+        {"id":"Bern|Thun|2026-12-21T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":1.15,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":0.58,"counts":[{"count":1,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 0.58,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":0.58,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "no-savings-by-rounding",
+      "about": "The same for twelve months: tickets save nothing against tickets.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true,"months":12},
+      "trips": [
+        {"id":"Bern|Thun|2026-12-21T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":12.25,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":73.5,"counts":[{"count":12,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 6.13,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":6.13,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "same-price-as-the-day-pass",
+      "about": "Three tickets for exactly CHF 81, as much as the Half Fare Day Pass: the tickets.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"hasHalfFare":true,"covered":true},
+      "trips": [
+        {"id":"Bern|Thun|2026-12-21T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":null,"halfFare":24.6},
+        {"id":"Thun|Spiez|2026-12-21T09:04:00.000Z","from":"Thun","to":"Spiez","date":"2026-12-21","departure":"2026-12-21T09:04:00.000Z","fare":null,"halfFare":39.7},
+        {"id":"Spiez|Bern|2026-12-21T17:04:00.000Z","from":"Spiez","to":"Bern","date":"2026-12-21","departure":"2026-12-21T17:04:00.000Z","fare":null,"halfFare":16.7}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":81,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 3,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 81,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":81,"date":"2026-12-21","trips":3}]
+      }
+    },
+    {
+      "name": "one-fare-missing",
+      "about": "A day of which one fare is not known is left out and counted.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Chur|2026-12-22T16:37:00.000Z","from":"Zürich HB","to":"Chur","date":"2026-12-22","departure":"2026-12-22T16:37:00.000Z","fare":null,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"buy-half-fare","cost":251,"card":195,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"}
+        ],
+        "tripCount": 4,
+        "dayCount": 1,
+        "missingCount": 1,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":112,"date":"2026-12-21","trips":2},{"amount":null,"date":"2026-12-22","trips":2}]
+      }
+    },
+    {
+      "name": "all-fares-missing",
+      "about": "No fare is known: nothing is suggested.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":null,"halfFare":null}
+      ],
+      "is": {
+        "ranked": [],
+        "tripCount": 1,
+        "dayCount": 0,
+        "missingCount": 1,
+        "monthlySpend": 0,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":null,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "no-prices",
+      "about": "What is below zero is no price; zero is one.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":-5,"halfFare":null},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":0,"halfFare":0}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":0,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 1,
+        "missingCount": 1,
+        "monthlySpend": 0,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":null,"date":"2026-12-21","trips":1},{"amount":0,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "has-ga",
+      "about": "Has the GA: nothing to buy, and no travelcard for the usual way.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"covered":true,"hasHalfFare":false,"hasGA":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-22T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-22","departure":"2026-12-22T16:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [],
+        "tripCount": 4,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 224,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":112,"date":"2026-12-21","trips":2},{"amount":112,"date":"2026-12-22","trips":2}]
+      }
+    },
+    {
+      "name": "not-left-yet",
+      "about": "Tonight’s train has not left. The one of this minute has.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-28T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-28","departure":"2026-12-28T17:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Thun|Bern|2026-12-28T11:00:00.000Z","from":"Thun","to":"Bern","date":"2026-12-28","departure":"2026-12-28T11:00:00.000Z","fare":20,"halfFare":10}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":20,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 20,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":20,"date":"2026-12-28","trips":1}]
+      }
+    },
+    {
+      "name": "thirty-days",
+      "about": "The last 30 days, today among them: 29 November is in, 28 November is not.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-11-29T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-11-29","departure":"2026-11-29T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-11-28T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-11-28","departure":"2026-11-28T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":56,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 56,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-11-29","trips":1}]
+      }
+    },
+    {
+      "name": "kept-twice",
+      "about": "The same trip twice counts once.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":56,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 56,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "no-id",
+      "about": "Trips without an id are not known to be the same.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":56,"date":"2026-12-21","trips":1},{"amount":56,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "departure-not-known",
+      "about": "A trip that does not say when it left has.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":null,"fare":56,"halfFare":28},
+        {"id":"Bern|Thun|2026-12-22T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-22","departure":"some time","fare":20,"halfFare":10}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":76,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 76,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":56,"date":"2026-12-21","trips":1},{"amount":20,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "usual-way",
+      "about": "There and back is one way, also with other capitals, spaces and the accent written on its own. The names are those of the trip that made it the most.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":" zürich hb|BERN |2026-12-22T06:32:00.000Z","from":" zürich hb","to":"BERN ","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Thun|Thun|2026-12-23T06:32:00.000Z","from":"Thun","to":"Thun","date":"2026-12-23","departure":"2026-12-23T06:32:00.000Z","fare":5,"halfFare":2.5},
+        {"id":"Thun|thun |2026-12-24T06:32:00.000Z","from":"Thun","to":"thun ","date":"2026-12-24","departure":"2026-12-24T06:32:00.000Z","fare":5,"halfFare":2.5}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":122,"counts":[{"count":4,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 4,
+        "dayCount": 4,
+        "missingCount": 0,
+        "monthlySpend": 122,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":" zürich hb","to":"BERN ","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":56,"date":"2026-12-21","trips":1},{"amount":56,"date":"2026-12-22","trips":1},{"amount":5,"date":"2026-12-23","trips":1},{"amount":5,"date":"2026-12-24","trips":1}]
+      }
+    },
+    {
+      "name": "usual-way-the-most-days",
+      "about": "Of two ways the one on more days, and not the one with more trips.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-21T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-21T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Zürich HB|Bern|2026-12-22T16:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-22","departure":"2026-12-22T16:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Thun|2026-12-14T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-14","departure":"2026-12-14T06:32:00.000Z","fare":10,"halfFare":5},
+        {"id":"Bern|Thun|2026-12-15T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-15","departure":"2026-12-15T06:32:00.000Z","fare":10,"halfFare":5},
+        {"id":"Bern|Thun|2026-12-16T06:32:00.000Z","from":"Bern","to":"Thun","date":"2026-12-16","departure":"2026-12-16T06:32:00.000Z","fare":10,"halfFare":5}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":254,"counts":[{"count":5,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 7,
+        "dayCount": 5,
+        "missingCount": 0,
+        "monthlySpend": 254,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":3,"from":"Bern","to":"Thun","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":10,"date":"2026-12-14","trips":1},{"amount":10,"date":"2026-12-15","trips":1},{"amount":10,"date":"2026-12-16","trips":1},{"amount":112,"date":"2026-12-21","trips":2},{"amount":112,"date":"2026-12-22","trips":2}]
+      }
+    },
+    {
+      "name": "last-day-of-the-old-prices",
+      "about": "12 December 2026, a minute to midnight.",
+      "now": "2026-12-12T23:59:00+01:00",
+      "profile": {"age":30,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-02T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-02","departure":"2026-12-02T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":346,"card":190,"counts":[{"count":2,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":400,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":440,"price":440,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2130,"months":6,"price":355,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":3995,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 54,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-02","trips":1}]
+      }
+    },
+    {
+      "name": "first-day-of-the-new-prices",
+      "about": "13 December 2026, midnight in Switzerland.",
+      "now": "2026-12-13T00:00:00+01:00",
+      "profile": {"age":30,"covered":true},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-01T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-01","departure":"2026-12-01T05:12:00.000Z","fare":200,"halfFare":100},
+        {"id":"Genève|St. Moritz|2026-12-02T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-02","departure":"2026-12-02T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"buy-half-fare","cost":357,"card":195,"counts":[{"count":2,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},
+          {"kind":"tickets","cost":400,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 400,
+        "savings": 43,
+        "repeatedRoute": {"dayCount":2,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-02","trips":1}]
+      }
+    },
+    {
+      "name": "clock-goes-forward",
+      "about": "Half past midnight after the clock went forward: it is the 29th in Switzerland and the 28th in UTC.",
+      "now": "2027-03-29T00:30:00+02:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2027-03-28T22:10:00.000Z","from":"Bern","to":"Zürich HB","date":"2027-03-29","departure":"2027-03-28T22:10:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2027-02-28T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2027-02-28","departure":"2027-02-28T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2027-02-27T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2027-02-27","departure":"2027-02-27T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":56,"date":"2027-02-28","trips":1},{"amount":56,"date":"2027-03-29","trips":1}]
+      }
+    },
+    {
+      "name": "out-of-range",
+      "about": "What cannot be is not said: age 12, 13 months, nine friends, a pass for nothing.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":12,"months":13,"groupSize":9,"allUnder25":true,"covered":true,"saver":{"full":0,"half":-3}},
+      "trips": [
+        {"id":"Genève|St. Moritz|2026-12-21T05:12:00.000Z","from":"Genève","to":"St. Moritz","date":"2026-12-21","departure":"2026-12-21T05:12:00.000Z","fare":200,"halfFare":100}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":200,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 1,
+        "dayCount": 1,
+        "missingCount": 0,
+        "monthlySpend": 200,
+        "savings": 0,
+        "repeatedRoute": null,
+        "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
+      }
+    },
+    {
+      "name": "home-after-midnight",
+      "about": "Five evenings out, home at half past midnight: the day pass of the evening still holds, and five of them cost less than a GA for a month.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"hasHalfFare":true,"covered":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-14T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-14","departure":"2026-12-14T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-14T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-15","departure":"2026-12-14T23:30:00.000Z","fare":30,"halfFare":15},
+        {"id":"Bern|Zürich HB|2026-12-16T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-16","departure":"2026-12-16T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-16T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-17","departure":"2026-12-16T23:30:00.000Z","fare":30,"halfFare":15},
+        {"id":"Bern|Zürich HB|2026-12-18T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-18","departure":"2026-12-18T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-18T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-19","departure":"2026-12-18T23:30:00.000Z","fare":30,"halfFare":15},
+        {"id":"Bern|Zürich HB|2026-12-20T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-20T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-21","departure":"2026-12-20T23:30:00.000Z","fare":30,"halfFare":15},
+        {"id":"Bern|Zürich HB|2026-12-22T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-22T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-23","departure":"2026-12-22T23:30:00.000Z","fare":30,"halfFare":15}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":405,"counts":[{"count":5,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/day-pass-for-the-half-fare-travelcard"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 10,
+        "dayCount": 10,
+        "missingCount": 0,
+        "monthlySpend": 525,
+        "savings": 120,
+        "repeatedRoute": {"dayCount":10,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":90,"date":"2026-12-14","trips":1},{"amount":15,"date":"2026-12-15","trips":1},{"amount":90,"date":"2026-12-16","trips":1},{"amount":15,"date":"2026-12-17","trips":1},{"amount":90,"date":"2026-12-18","trips":1},{"amount":15,"date":"2026-12-19","trips":1},{"amount":90,"date":"2026-12-20","trips":1},{"amount":15,"date":"2026-12-21","trips":1},{"amount":90,"date":"2026-12-22","trips":1},{"amount":15,"date":"2026-12-23","trips":1}]
+      }
+    },
+    {
+      "name": "pass-until-five",
+      "about": "A day pass holds until five in the morning: the train at 04:59 is still in it, the one at 05:00 is not.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"hasHalfFare":true,"covered":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-17T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-17","departure":"2026-12-17T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-18T03:59:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-18","departure":"2026-12-18T03:59:00.000Z","fare":40,"halfFare":20},
+        {"id":"Bern|Zürich HB|2026-12-21T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T17:32:00.000Z","fare":180,"halfFare":90},
+        {"id":"Zürich HB|Bern|2026-12-22T04:00:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-22","departure":"2026-12-22T04:00:00.000Z","fare":40,"halfFare":20}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":182,"counts":[{"count":2,"offer":"day-pass"},{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 4,
+        "dayCount": 4,
+        "missingCount": 0,
+        "monthlySpend": 220,
+        "savings": 38,
+        "repeatedRoute": {"dayCount":4,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":90,"date":"2026-12-17","trips":1},{"amount":20,"date":"2026-12-18","trips":1},{"amount":90,"date":"2026-12-21","trips":1},{"amount":20,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "pass-pays-with-the-night",
+      "about": "The evening alone is cheaper with a ticket; with the way home after midnight the day pass is. The next day needs a ticket again.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"hasHalfFare":true,"covered":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-18T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-18","departure":"2026-12-18T17:32:00.000Z","fare":120,"halfFare":60},
+        {"id":"Zürich HB|Bern|2026-12-18T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-19","departure":"2026-12-18T23:30:00.000Z","fare":80,"halfFare":40},
+        {"id":"Bern|Thun|2026-12-19T13:02:00.000Z","from":"Bern","to":"Thun","date":"2026-12-19","departure":"2026-12-19T13:02:00.000Z","fare":20,"halfFare":10}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":91,"counts":[{"count":1,"offer":"day-pass"},{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 3,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 110,
+        "savings": 19,
+        "repeatedRoute": {"dayCount":2,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":60,"date":"2026-12-18","trips":1},{"amount":50,"date":"2026-12-19","trips":2}]
+      }
+    },
+    {
+      "name": "pass-of-the-next-day",
+      "about": "Home after midnight and out again the same day: the pass of the second day covers both, the evening before has its ticket.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30,"hasHalfFare":true,"covered":true},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-18T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-18","departure":"2026-12-18T17:32:00.000Z","fare":60,"halfFare":30},
+        {"id":"Zürich HB|Bern|2026-12-18T23:30:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-19","departure":"2026-12-18T23:30:00.000Z","fare":120,"halfFare":60},
+        {"id":"Bern|Thun|2026-12-19T13:02:00.000Z","from":"Bern","to":"Thun","date":"2026-12-19","departure":"2026-12-19T13:02:00.000Z","fare":140,"halfFare":70}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":111,"counts":[{"count":1,"offer":"tickets"},{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},
+          {"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},
+          {"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}
+        ],
+        "tripCount": 3,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 160,
+        "savings": 49,
+        "repeatedRoute": {"dayCount":2,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":30,"date":"2026-12-18","trips":1},{"amount":130,"date":"2026-12-19","trips":2}]
+      }
+    },
+    {
+      "name": "costs-what-it-saves",
+      "about": "The Half Fare Travelcard saves exactly its price: the tickets come first, they bind to nothing.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "profile": {"age":30},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-21T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-21","departure":"2026-12-21T06:32:00.000Z","fare":195,"halfFare":97.5},
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":195,"halfFare":97.5}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":390,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},
+          {"kind":"buy-half-fare","cost":390,"card":195,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 390,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":195,"date":"2026-12-21","trips":1},{"amount":195,"date":"2026-12-22","trips":1}]
+      }
+    },
+    {
+      "name": "clock-goes-back",
+      "about": "Half past eleven in the evening after the clock went back: it is still the 25th, and 26 September is the first of the 30 days.",
+      "now": "2026-10-25T23:30:00+01:00",
+      "profile": {},
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-10-25T21:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-10-25","departure":"2026-10-25T21:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-09-25T22:10:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-09-26","departure":"2026-09-25T22:10:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-09-25T21:50:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-09-25","departure":"2026-09-25T21:50:00.000Z","fare":56,"halfFare":28}
+      ],
+      "is": {
+        "ranked": [
+          {"kind":"tickets","cost":112,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}
+        ],
+        "tripCount": 2,
+        "dayCount": 2,
+        "missingCount": 0,
+        "monthlySpend": 112,
+        "savings": 0,
+        "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
+        "spending": [{"amount":56,"date":"2026-09-26","trips":1},{"amount":56,"date":"2026-10-25","trips":1}]
+      }
+    }
+  ],
+  "lastPaid": [
+    {
+      "name": "the-latest",
+      "about": "The latest trip on the way counts, however its name is written.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-01T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-01","departure":"2026-12-01T06:32:00.000Z","fare":50,"halfFare":25},
+        {"id":"bern |ZÜRICH HB|2026-12-20T06:32:00.000Z","from":"bern ","to":"ZÜRICH HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Basel SBB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Basel SBB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":40,"halfFare":20}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-12-20","fare":56,"halfFare":28}
+    },
+    {
+      "name": "not-the-way-back",
+      "about": "The way back is another way.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Zürich HB|Bern|2026-12-20T06:32:00.000Z","from":"Zürich HB","to":"Bern","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": null
+    },
+    {
+      "name": "not-tonight",
+      "about": "A trip that has not left yet does not count.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-28T17:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-28","departure":"2026-12-28T17:32:00.000Z","fare":58,"halfFare":29},
+        {"id":"Bern|Zürich HB|2026-12-20T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-12-20","fare":56,"halfFare":28}
+    },
+    {
+      "name": "later-the-same-day",
+      "about": "Of two on one day the later.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-20T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"Bern|Zürich HB|2026-12-20T18:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T18:32:00.000Z","fare":40,"halfFare":20}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-12-20","fare":40,"halfFare":20}
+    },
+    {
+      "name": "without-a-fare",
+      "about": "One without a fare says nothing.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-22T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-22","departure":"2026-12-22T06:32:00.000Z","fare":null,"halfFare":null},
+        {"id":"Bern|Zürich HB|2026-12-20T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":null,"halfFare":28}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-12-20","fare":null,"halfFare":28}
+    },
+    {
+      "name": "long-ago",
+      "about": "Older than 30 days is still the last.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-08-03T05:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-08-03","departure":"2026-08-03T05:32:00.000Z","fare":54,"halfFare":27}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-08-03","fare":54,"halfFare":27}
+    },
+    {
+      "name": "never",
+      "about": "Nobody went there.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-20T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "from": "Bern",
+      "to": "Luzern",
+      "is": null
+    },
+    {
+      "name": "two-at-once",
+      "about": "Of two at the same time the first in the list: the apps put a new trip at the front.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":"Bern|Zürich HB|2026-12-20T06:32:00.000Z","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28},
+        {"id":"another","from":"Bern","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":40,"halfFare":20}
+      ],
+      "from": "Bern",
+      "to": "Zürich HB",
+      "is": {"date":"2026-12-20","fare":56,"halfFare":28}
+    },
+    {
+      "name": "no-name",
+      "about": "A stop without a name is no stop.",
+      "now": "2026-12-28T12:00:00+01:00",
+      "trips": [
+        {"id":" |Zürich HB|2026-12-20T06:32:00.000Z","from":" ","to":"Zürich HB","date":"2026-12-20","departure":"2026-12-20T06:32:00.000Z","fare":56,"halfFare":28}
+      ],
+      "from": "",
+      "to": "Zürich HB",
+      "is": null
+    }
+  ],
+  "shown": [
+    {
+      "name": "full-fare",
+      "about": "Without a travelcard today’s full fare.",
+      "quote": {"fare":74,"halfFare":37},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": "none",
+      "is": {"amount":74,"as":"live","rate":"full"}
+    },
+    {
+      "name": "half-fare",
+      "about": "With the Half Fare Travelcard the reduced one.",
+      "quote": {"fare":74,"halfFare":37},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": "half-fare",
+      "is": {"amount":37,"as":"live","rate":"half-fare"}
+    },
+    {
+      "name": "not-said",
+      "about": "Who has not said which travelcard they have sees both, as sbb.ch shows everybody the reduced fare.",
+      "quote": {"fare":74,"halfFare":37},
+      "last": null,
+      "travelcard": null,
+      "is": {"as":"both","full":74,"half":37}
+    },
+    {
+      "name": "ga",
+      "about": "With a GA “GA”.",
+      "quote": {"fare":74,"halfFare":37},
+      "last": null,
+      "travelcard": "ga",
+      "is": {"as":"ga"}
+    },
+    {
+      "name": "ga-nothing-known",
+      "about": "Where nobody knows a price there is nothing, also with a GA.",
+      "quote": {},
+      "last": null,
+      "travelcard": "ga",
+      "is": null
+    },
+    {
+      "name": "saved",
+      "about": "Without a fare of today what was paid the last time.",
+      "quote": {},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": "half-fare",
+      "is": {"amount":35,"as":"saved","date":"2026-12-20","rate":"half-fare"}
+    },
+    {
+      "name": "saved-not-said",
+      "about": "The same for who has not said: the full fare.",
+      "quote": {},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": null,
+      "is": {"amount":70,"as":"saved","date":"2026-12-20","rate":"full"}
+    },
+    {
+      "name": "own-fare-missing-saved",
+      "about": "Today’s reduced fare is missing: what was paid at it the last time comes before the full fare.",
+      "quote": {"fare":74},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": "half-fare",
+      "is": {"amount":35,"as":"saved","date":"2026-12-20","rate":"half-fare"}
+    },
+    {
+      "name": "own-fare-missing",
+      "about": "The same without a trip before: the full fare, named as such.",
+      "quote": {"fare":74},
+      "last": null,
+      "travelcard": "half-fare",
+      "is": {"amount":74,"as":"live","rate":"full"}
+    },
+    {
+      "name": "nothing",
+      "about": "Nothing is known.",
+      "quote": {},
+      "last": null,
+      "travelcard": "none",
+      "is": null
+    },
+    {
+      "name": "ga-saved",
+      "about": "With a GA “GA”, also where only an earlier price is known.",
+      "quote": {},
+      "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
+      "travelcard": "ga",
+      "is": {"as":"ga"}
+    },
+    {
+      "name": "free",
+      "about": "A journey that costs nothing has a price: CHF 0.",
+      "quote": {"fare":0,"halfFare":0},
+      "last": null,
+      "travelcard": "none",
+      "is": {"as":"live","amount":0,"rate":"full"}
+    }
+  ]
+}

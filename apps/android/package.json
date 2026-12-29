@@ -1,0 +1,10 @@
+{
+  "name": "santiago-android",
+  "private": true,
+  "scripts": {
+    "assets": "node tools/assets.mjs"
+  },
+  "devDependencies": {
+    "acorn": "^8.19.2"
+  }
+}

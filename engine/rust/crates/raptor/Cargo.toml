@@ -9,3 +9,9 @@ anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 parking_lot.workspace = true
+
+[features]
+# Developer counters printed by `raptor-query plan`.
+stats = []
+# The browser's smaller day index on a server too, to test it.
+compact = []

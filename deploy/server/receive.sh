@@ -28,7 +28,7 @@ begin() {
   room || rm -rf incoming
   room ||
     { say "too little room ($(free_gb .) GB here, $(free_gb /) GB on the machine): nothing taken" >&2 && exit 75; }
-  mkdir -p incoming/occupancy
+  mkdir -p incoming/{occupancy,profiles}
   # What is the same as in the running release is neither sent nor stored twice.
   [[ ! -d incoming/release ]] || return 0
   rm -rf incoming/part
@@ -38,9 +38,11 @@ begin() {
 
 # What changes without a release; the engine reads it within ten minutes.
 data() {
-  local f
-  for f in incoming/occupancy/*; do
-    [[ ! -f $f ]] || mv -f "$f" occupancy/
+  local d f
+  for d in occupancy profiles; do
+    for f in incoming/$d/*; do
+      [[ ! -f $f ]] || mv -f "$f" "$d/"
+    done
   done
 }
 
@@ -85,7 +87,7 @@ switch() {
   [[ -x incoming/release/kante && $(head -c 40 incoming/release/COMMIT) == "${new##*-}"* ]] || { say "$new is not complete" >&2 && exit 1; }
   rm -rf "releases/$new"
   mv incoming/release "releases/$new"
-  for d in occupancy state secrets; do rm -rf "releases/$new/data/$d" && ln -s "../../../$d" "releases/$new/data/$d"; done
+  for d in occupancy profiles state secrets; do rm -rf "releases/$new/data/$d" && ln -s "../../../$d" "releases/$new/data/$d"; done
 
   point next "$new"
   if ! ctl start next; then

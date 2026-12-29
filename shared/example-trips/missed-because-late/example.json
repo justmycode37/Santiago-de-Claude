@@ -1,0 +1,189 @@
+{
+  "about": "While the trip is open, the first train gets so late that the second one is missed.",
+  "now": "2027-01-14 08:05",
+  "from": {
+    "name": "Thun",
+    "at": [
+      46.7548515,
+      7.6296073
+    ],
+    "id": "st:Parentch:1:sloid:7100"
+  },
+  "to": {
+    "name": "Neuchâtel",
+    "at": [
+      46.9967279,
+      6.9357037
+    ],
+    "id": "st:Parentch:1:sloid:4221"
+  },
+  "leave": "2027-01-14 08:00",
+  "later": {
+    "now": "2027-01-14 08:10",
+    "live": [
+      {
+        "train": "S1",
+        "from": "Thun",
+        "leaves": "08:12",
+        "late": 11
+      }
+    ]
+  },
+  "open": 1,
+  "shows": {
+    "trips": [
+      {
+        "leaves": "08:21",
+        "arrives": "09:28",
+        "lasts": "1 h 07 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "08:23",
+        "platform": "Platform 4",
+        "late": 11,
+        "flag": "Missed connection"
+      },
+      {
+        "says": "Leave in 22 min",
+        "leaves": "08:32",
+        "arrives": "09:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 81",
+          "walk 4",
+          "S5"
+        ],
+        "boards": "08:34",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "09:10",
+        "arrives": "10:28",
+        "lasts": "1 h 18 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "09:12",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "09:32",
+        "arrives": "10:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 61",
+          "S5"
+        ],
+        "boards": "09:34",
+        "platform": "Platform 2"
+      },
+      {
+        "leaves": "10:10",
+        "arrives": "11:28",
+        "lasts": "1 h 18 min",
+        "changes": "1 change",
+        "chain": [
+          "S1",
+          "IR 66"
+        ],
+        "boards": "10:12",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "10:32",
+        "arrives": "11:56",
+        "lasts": "1 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 81",
+          "walk 4",
+          "S5"
+        ],
+        "boards": "10:34",
+        "platform": "Platform 2"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "08:21",
+      "arrives": "09:28",
+      "lasts": "1 h 07 min",
+      "changes": "1 change",
+      "says": "Not enough time to change at Bern · IR 66 leaves 08:53",
+      "steps": [
+        {
+          "place": "Thun",
+          "time": "08:21"
+        },
+        {
+          "walk": "to Platform 4",
+          "lasts": "1 min",
+          "far": "110 m"
+        },
+        {
+          "ride": "S1",
+          "to": "Fribourg/Freiburg",
+          "board": {
+            "time": "08:23",
+            "late": 11,
+            "stop": "Thun",
+            "platform": "Platform 4"
+          },
+          "stops": "9 stops · 31 min",
+          "leave": {
+            "time": "08:54",
+            "late": 11,
+            "stop": "Bern",
+            "platform": "Platform 3"
+          }
+        },
+        {
+          "change": "to Platform 6",
+          "lasts": "2 min",
+          "far": "120 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
+          "spare": "Missed change — 2 min too late",
+          "notes": [
+            "Shorter than the official 6 min change time here"
+          ]
+        },
+        {
+          "ride": "IR 66",
+          "to": "La Chaux-de-Fonds",
+          "board": {
+            "time": "08:53",
+            "stop": "Bern",
+            "platform": "Platform 6"
+          },
+          "stops": "4 stops · 35 min",
+          "leave": {
+            "time": "09:28",
+            "stop": "Neuchâtel",
+            "platform": "Platform 4"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.1.gap": "12 min",
+      "trips.2.gap": "10 min",
+      "trips.3.gap": "12 min",
+      "trips.4.gap": "10 min",
+      "trips.5.gap": "12 min"
+    }
+  }
+}

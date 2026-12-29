@@ -1,0 +1,9 @@
+[
+{"kind":"clock","xy":[-73.55,-52.49],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"352858086"},
+{"kind":"clock","xy":[69.53,76.55],"mounting":"BA-Dach_BE Kundencenterdach","level":null,"source":"SBB haltestelle-uhr","source_id":"38857982"},
+{"kind":"clock","xy":[98.31,71.93],"mounting":"BA-Dach_BE PD auf Zwi. Perron","level":null,"source":"SBB haltestelle-uhr","source_id":"352858115"},
+{"kind":"clock","xy":[-5.16,-2.34],"mounting":"BA-Dach_BE PD auf Zwi. Perron","level":null,"source":"SBB haltestelle-uhr","source_id":"352858077"},
+{"kind":"clock","xy":[30.46,18.62],"mounting":"BA-Dach_BE PD auf Zwi. Perron","level":null,"source":"SBB haltestelle-uhr","source_id":"352858080"},
+{"kind":"clock","xy":[74.66,89.25],"mounting":"BA-Dach_BE Uberdachung Zugang","level":null,"source":"SBB haltestelle-uhr","source_id":"38857976"},
+{"kind":"ticket_machine","xy":[71.51,78.2],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03308255"}
+]

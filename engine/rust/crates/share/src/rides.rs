@@ -22,7 +22,6 @@ fn plain(line: &str) -> String {
 pub fn line_check(line: &str) -> u32 {
     plain(line).bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)) % CHECKS
 }
-#[cfg(test)]
 pub fn checked(check: u32) -> String {
     format!("{MARK}{check}")
 }

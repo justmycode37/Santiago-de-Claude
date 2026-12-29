@@ -3,9 +3,10 @@
 use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
 use crate::time::{Date, Secs};
+use crate::trip_ids::TripIds;
 use crate::util::Fnv;
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 pub type StopIdx = u32;
 pub type StationIdx = u32;
@@ -235,6 +236,9 @@ pub struct Timetable {
     pub stop_patterns: Vec<(PatternIdx, u16)>,
     pub continuations: Arr<Continuation>,
     pub official_transfers: Vec<OfficialTransfer>,
+    /// The trips' ids in short, where they are not among the `strings` (in a browser).
+    #[serde(skip)]
+    pub ids: Option<Arc<TripIds>>,
 }
 
 #[derive(Clone, Debug)]
@@ -390,7 +394,10 @@ impl Timetable {
             .map(|i| self.official_transfers[i].secs)
     }
     pub fn trip_gtfs_id(&self, t: TripIdx) -> Cow<'_, str> {
-        self.str(self.trips[t as usize].gtfs_id).into()
+        match &self.ids {
+            Some(ids) => ids.id(t).into(),
+            None => self.str(self.trips[t as usize].gtfs_id).into(),
+        }
     }
 }
 

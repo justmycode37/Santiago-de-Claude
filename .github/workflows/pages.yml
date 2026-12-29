@@ -28,8 +28,35 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # The image models the site publishes (apps/web/scripts/models.mts), as downloaded from the repository's release "models" by
+      # an earlier run: a deploy downloads a model only once. After `npm ci`, which empties node_modules/.
+      - name: Models' SHA-256
+        id: models
+        run: echo "key=$(node apps/web/scripts/models.mts --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/hf-models
+          key: hf-models-${{ steps.models.outputs.key }}
+
+      # The engine's program for the browser (engine/client/README.md).
+      - uses: actions/cache@v6
+        id: program
+        with:
+          path: engine/client/program
+          key: engine-program-${{ hashFiles('engine/rust/**/*.rs', 'engine/rust/crates/**/*.json', 'engine/rust/**/Cargo.toml', 'engine/rust/Cargo.lock', 'engine/proto/**', 'engine/client/build.sh') }}
+      - name: Build the engine for the browser
+        if: steps.program.outputs.cache-hit != 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+          engine/client/build.sh
+
+      # The build makes the rules the website shares with the phones (engine/rust/crates/rules)
+      - run: rustup target add wasm32-unknown-unknown
+
+      # apps/web/src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (apps/web/scripts/build.mts)
       - name: Build the site
-        run: node apps/web/scripts/build.mts --release --no-config
+        run: node apps/web/scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
 
       - name: Record the commit this was built from
         run: |
@@ -51,11 +78,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: rustup target add wasm32-unknown-unknown # (the tests ask the shared rules, engine/rust/crates/rules)
       - name: Types
         run: npm run check
       - name: Tests
         run: npm test
 
+  # Build and deploy are separate jobs, as in GitHub's own Pages workflows. In one job, deploy-pages asked for the
+  # artifact under a second after it was uploaded and often found none ("No artifacts named github-pages"); and
+  # re-running that one job uploaded a second one ("Multiple artifacts named github-pages"). Now the deploy job
+  # starts once the upload is done, and "Re-run failed jobs" re-runs only the deploy, with the artifact already there.
   deploy:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -63,6 +95,7 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    # one deploy at a time; a newer push waits for the running one instead of cancelling it half way
     concurrency:
       group: pages
       cancel-in-progress: false

@@ -1,4 +1,5 @@
-//! Real-time feed polling (SIRI-ET + GTFS-RT) and occupancy forecast loading.
+//! Real-time feed polling (SIRI-ET + GTFS-RT), learned hop/dwell profiles, occupancy forecast,
+//! vehicle motion physics, and camera-based vehicle identification.
 
 use crate::moment::now_unix;
 use crate::state::App;
@@ -325,6 +326,144 @@ pub fn start(app: Arc<App>) {
     app.live.write().meta = meta_of(&app.feeds.lock(), None, None, None);
 }
 
+/// A number for what is read now that nothing read before has.
+fn version() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
+}
+
+// ------------------------------------------------------------------ learned hop & dwell profiles
+
+pub mod profiles {
+    use super::version;
+    use super::{mtime, spawn_every};
+    use crate::state::App;
+    use kante_answer::profiles::{Profiles, Table, ALL_DAY, MISSING};
+    use kante_core::StationIdx;
+    use rustc_hash::FxHashMap;
+    use std::io::{BufRead, BufReader};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    const MIN_SAMPLES: u32 = 5;
+
+    fn read(path: &Path, uic: &FxHashMap<u32, StationIdx>) -> std::io::Result<Table> {
+        read_rows(BufReader::new(flate2::read::MultiGzDecoder::new(std::fs::File::open(path)?)), uic)
+    }
+
+    fn read_rows(r: impl BufRead, uic: &FxHashMap<u32, StationIdx>) -> std::io::Result<Table> {
+        let (mut out, mut samples): (Table, FxHashMap<(StationIdx, StationIdx), [u32; ALL_DAY + 1]>) =
+            Default::default();
+        let station = |n: u32| uic.get(&if n >= 100_000_000 { n / 100 } else { n }).copied();
+        for line in r.lines().skip(1) {
+            let line = line?;
+            let f: Vec<&str> = line.split(',').collect();
+            if f.len() < 6 {
+                continue;
+            }
+            let bucket = match (f[2], f[3]) {
+                ("*", "*") => ALL_DAY,
+                ("0", h) => match h.parse::<usize>() {
+                    Ok(h @ 0..=23) => h,
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let (Ok(a), Ok(b), Ok(n), Ok(s)) =
+                (f[0].parse::<u32>(), f[1].parse::<u32>(), f[4].parse::<u32>(), f[5].parse::<f64>())
+            else {
+                continue;
+            };
+            if n < MIN_SAMPLES || !(0.0..7200.0).contains(&s) {
+                continue;
+            }
+            if let (Some(sa), Some(sb)) = (station(a), station(b)) {
+                let counts = samples.entry((sa, sb)).or_insert([0; ALL_DAY + 1]);
+                if n > counts[bucket] {
+                    counts[bucket] = n;
+                    out.entry((sa, sb)).or_insert([MISSING; ALL_DAY + 1])[bucket] = s.round() as u16;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn uic_map(app: &App) -> FxHashMap<u32, StationIdx> {
+        app.tt
+            .stations
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let id = s.gtfs_id.as_str();
+                let n = if let Some(p) = id.rfind("sloid:") {
+                    id[p + 6..]
+                        .split(':')
+                        .next()?
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n < 100_000)
+                        .map(|n| 8_500_000 + n)?
+                } else {
+                    id.trim_start_matches("Parent")
+                        .split(':')
+                        .next()?
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|&n| n >= 1_000_000)?
+                };
+                Some((n, i as StationIdx))
+            })
+            .collect()
+    }
+
+    pub fn start(app: Arc<App>) {
+        let dir = app.data_dir.join("profiles");
+        let (hp, dp, mut uic, mut read_at) = (dir.join("hop.csv.gz"), dir.join("dwell.csv.gz"), None, None);
+        spawn_every("profiles", 600, false, move || {
+            if let (Some(h), Some(d)) = (mtime(&hp), mtime(&dp)) {
+                if read_at.replace((h, d)) != Some((h, d)) {
+                    let uic = uic.get_or_insert_with(|| uic_map(&app));
+                    match (read(&hp, uic), read(&dp, uic)) {
+                        (Ok(hop), Ok(dwell)) => {
+                            eprintln!("profiles: {} hops, {} dwells", hop.len(), dwell.len());
+                            *app.profiles.write() = Profiles { hop, dwell, version: version() };
+                        }
+                        (Err(e), _) | (_, Err(e)) => {
+                            eprintln!("profiles: cannot read {}: {e}", dir.display());
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use kante_answer::profiles::lookup;
+        use kante_core::time;
+
+        #[test]
+        fn hourly_profile_uses_service_day_and_local_hour_then_pair() {
+            let rows = concat!(
+                "a,b,daytype,hour,n,median_s\n8500001,8500002,*,*,30,105\n8500001,8500002,0,1,9,80\n",
+                "8500001,8500002,0,2,4,60\n850000100,850000200,0,1,5,95\n8500001,8500002,0,25,9,61\n8500001,8500002,1,1,55,52\n",
+            ).as_bytes();
+            let uic: FxHashMap<u32, StationIdx> = [(8500001, 1), (8500002, 2)].into_iter().collect();
+            let (table, friday) = (read_rows(rows, &uic).unwrap(), time::parse_date("2026-11-27").unwrap());
+            let early_sat = time::to_unix(friday, 25 * 3600);
+            for (a, b, d, at, want) in [
+                (1, 2, friday, Some(early_sat), Some(80)),
+                (1, 2, friday + 1, Some(early_sat), Some(105)),
+                (1, 2, friday, Some(early_sat + 3600), Some(105)),
+                (1, 2, friday, None, Some(105)),
+                (2, 1, friday, None, None),
+            ] {
+                assert_eq!(lookup(&table, a, b, d, at), want);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ occupancy forecast
 
 pub mod occupancy {
@@ -454,7 +593,7 @@ pub mod occupancy {
                     time::fmt_date(b),
                     t0.elapsed().as_secs_f32()
                 );
-                *app.occupancy.write() = Arc::new(f);
+                *app.occupancy.write() = Arc::new(Forecast { version: super::version(), ..f });
             }
             Err(e) => eprintln!("occupancy: cannot read {}: {e}; keeping the forecast there is", path.display()),
         }
@@ -685,6 +824,7 @@ mod tests {
                 (live, fresh),
                 "{age} s old, replay {replay}"
             );
+            assert_eq!(kante_answer::liveapi::feeds_fresh(&app), fresh);
             let meta = app.live.read().meta.clone();
             assert_eq!((meta.feeds[0].updated_at, meta.updated_at.is_some()), (Some(wire::ts(now - age)), live));
         }

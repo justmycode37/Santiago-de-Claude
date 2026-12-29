@@ -3,18 +3,19 @@
 mod sources;
 pub(crate) use kante_core::flat::Arr;
 use kante_core::{BBox, LatLon, LocalFrame, StationIdx, Timetable};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 pub(crate) use sources::{cats, official, osm};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
+pub use pictures::Pictures;
 pub use sources::cats::{icon, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 pub use sources::official::{Official, PlaceStats};
 pub use sources::osm::RawData;
 
-pub const SEARCH_SCHEMA: &str = "search-v7";
+pub const SEARCH_SCHEMA: &str = "search-v6";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
     Station,
@@ -34,17 +35,103 @@ pub struct Hit {
     pub icon: String,
     #[serde(default)]
     pub category: String,
+    #[serde(default)]
+    pub info: Option<Box<PoiInfo>>,
+    #[serde(default)]
+    pub prominence: Option<u8>,
+    #[serde(default)]
+    pub tag: String,
+}
+macro_rules! poi_info {
+    ($($f:ident),+ $(,)?) => {
+        #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct PoiInfo { $(#[serde(skip_serializing_if = "String::is_empty", default)] pub $f: String,)+ }
+        impl PoiInfo {
+            const FIELDS: usize = 11;
+            fn fields(&self) -> [&str; Self::FIELDS] { [$(&self.$f),+] }
+            fn from_iter(mut it: impl Iterator<Item = String>) -> Self { Self { $($f: it.next().unwrap_or_default()),+ } }
+        }
+    };
+}
+poi_info!(cuisine, diet, opening_hours, website, phone, image, wikidata, brand_wikidata, stars, wheelchair, logo);
+impl PoiInfo {
+    pub fn is_empty(&self) -> bool {
+        self.fields().iter().all(|f| f.is_empty())
+    }
+    pub(crate) fn encode(&self) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        self.fields().map(|f| f.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>()).join("\x1f")
+    }
+    pub(crate) fn decode(s: &str) -> Option<PoiInfo> {
+        Self::decode_with_logos(s, None)
+    }
+    fn decode_with_logos(s: &str, logos: Option<&Pool>) -> Option<PoiInfo> {
+        if s.is_empty() {
+            return None;
+        }
+        let mut info = Self::from_iter(s.split('\x1f').map(str::to_string));
+        if let Some(p) = logos.filter(|_| !info.logo.is_empty()) {
+            if let Some(i) = info.logo.parse::<usize>().ok().filter(|&i| i < p.len()) {
+                info.logo = p.str(i).into();
+            }
+        }
+        Some(info)
+    }
+}
+fn intern_pool(map: &mut FxHashMap<Box<str>, u32>, pool: &mut Pool, s: &str) -> u32 {
+    if let Some(&id) = map.get(s) {
+        return id;
+    }
+    let id = pool.len() as u32;
+    pool.push(s.as_bytes());
+    map.insert(s.into(), id);
+    id
+}
+struct PoiInfoInterner {
+    logo_ids: FxHashMap<Box<str>, u32>,
+    info_ids: FxHashMap<Box<str>, u32>,
+    infos: Pool,
+}
+impl PoiInfoInterner {
+    fn new(logos: &Pool) -> Self {
+        let mut infos = Pool::new();
+        infos.push(b"");
+        let logo_ids = (0..logos.len()).map(|i| (logos.str(i).into(), i as u32)).collect();
+        Self { logo_ids, info_ids: [(Box::from(""), 0)].into_iter().collect(), infos }
+    }
+    fn intern(&mut self, raw: &str, logos: &mut Pool) -> u32 {
+        if raw.is_empty() {
+            return 0;
+        }
+        let mut parts = [""; PoiInfo::FIELDS];
+        for (slot, val) in parts.iter_mut().zip(raw.split('\x1f')) {
+            *slot = val;
+        }
+        let logo_buf = (!parts[10].is_empty()).then(|| intern_pool(&mut self.logo_ids, logos, parts[10]).to_string());
+        if let Some(ref b) = logo_buf {
+            parts[10] = b;
+        }
+        parts
+            .iter()
+            .rposition(|p| !p.is_empty())
+            .map_or(0, |last| intern_pool(&mut self.info_ids, &mut self.infos, &parts[..=last].join("\x1f")))
+    }
 }
 
 macro_rules! consts { ($($k:ident: $t:ty = $v:expr),* $(,)?) => { $(const $k: $t = $v;)* }; }
 pub(crate) use consts;
 macro_rules! push_row { ($($v:expr => $x:expr),* $(,)?) => { $($v.push($x);)* }; }
+pub mod near;
+pub mod shards;
 consts! {
     KIND_STATION: u8 = 0, KIND_POI: u8 = 1, KIND_STREET: u8 = 2, CLS_SHIFT: u32 = 30, CLS_NAME: u32 = 0, CLS_ALT: u32 = 1, CLS_LOC: u32 = 2,
     MINOR: u32 = 1 << 29, ID_MASK: u32 = MINOR - 1, SOLE: u32 = 1 << 31, KEYWORD: u32 = 1 << 30, POST_MASK: u32 = !(SOLE | KEYWORD),
     KEYWORD_MIN_PREFIX: usize = 5, NONE: u32 = u32::MAX, LOC_NONE: u16 = u16::MAX, HOUSE_POS_OUTLIER: i16 = i16::MIN,
     HEAVY_MIN: usize = 6000, HEAVY_TOP: usize = 512, HEAVY_MAX_LEN: usize = 16, MAX_Q: usize = 8,
-    Q_FUZZY: u8 = 1, Q_PREFIX: u8 = 2, Q_ALIAS: u8 = 3, Q_EXACT: u8 = 4,
+    Q_FUZZY: u8 = 1, Q_PREFIX: u8 = 2, Q_ALIAS: u8 = 3, Q_EXACT: u8 = 4, TAG_ONLY: u32 = 1 << 31, NO_TAG: u16 = u16::MAX,
     FULL_NAME: u8 = 1, FULL_TOWN: u8 = 2, TOWN_STOP: u8 = 3, MAIN_STATION: u8 = 4,
     STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"],
 }
@@ -96,6 +183,9 @@ impl Pool {
     #[inline]
     fn str(&self, i: usize) -> &str {
         std::str::from_utf8(self.get(i)).unwrap_or("")
+    }
+    fn heap(&self) -> usize {
+        self.off.len() * 4 + self.bytes.len()
     }
     fn bsearch(&self, mut lo: usize, mut pred: impl FnMut(&[u8]) -> bool) -> usize {
         let mut hi = self.len();
@@ -196,6 +286,49 @@ impl Grid {
         }
         state
     }
+    fn heap(&self) -> usize {
+        (self.off.len() + self.items.len()) * 4
+    }
+}
+#[derive(Default, Serialize, Deserialize)]
+struct More {
+    present: bool,
+    tag_names: Vec<String>,
+    prom: Arr<u8>,
+    tag: Arr<u16>,
+    u_code: Arr<u64>,
+    u_lat: Arr<i32>,
+    u_lon: Arr<i32>,
+    u_strs: Pool,
+    u_cat: Arr<u16>,
+    u_loc: Arr<u16>,
+    u_info: Pool,
+    u_info_id: Arr<u32>,
+    u_prom: Arr<u8>,
+    u_tag: Arr<u16>,
+    t_off: Arr<u32>,
+    t_lat: Arr<i32>,
+    t_lon: Arr<i32>,
+    t_ref: Arr<u32>,
+}
+impl More {
+    fn heap(&self) -> usize {
+        self.tag_names.iter().map(|s| s.len() + 24).sum::<usize>()
+            + self.prom.len()
+            + self.u_prom.len()
+            + (self.tag.len() + self.u_loc.len() + self.u_cat.len() + self.u_tag.len()) * 2
+            + (self.u_lat.len()
+                + self.u_lon.len()
+                + self.u_info_id.len()
+                + self.t_off.len()
+                + self.t_lat.len()
+                + self.t_lon.len()
+                + self.t_ref.len())
+                * 4
+            + self.u_code.len() * 8
+            + self.u_strs.heap()
+            + self.u_info.heap()
+    }
 }
 #[derive(Default, Serialize, Deserialize)]
 pub struct SearchIndex {
@@ -228,6 +361,9 @@ pub struct SearchIndex {
     st_sorted: Arr<u32>,
     poi_code: Arr<u64>,
     poi_doc: Arr<u32>,
+    poi_info: Pool,
+    poi_info_id: Arr<u32>,
+    poi_logos: Pool,
     street_doc: Arr<u32>,
     house_off: Arr<u32>,
     h_dpos: Arr<[i16; 2]>,
@@ -243,12 +379,16 @@ pub struct SearchIndex {
     sp_lon: Arr<i32>,
     sp_street: Arr<u32>,
     dgrid: Grid,
+    #[serde(skip)]
+    more: More,
 }
 pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
-    kante_core::io::save(path, SEARCH_SCHEMA, ix)
+    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more))
 }
 pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
-    kante_core::io::load(path, SEARCH_SCHEMA)
+    let (mut ix, more): (SearchIndex, More) = kante_core::io::load(path, SEARCH_SCHEMA)?;
+    ix.more = more;
+    Ok(ix)
 }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Stats {
@@ -260,6 +400,7 @@ pub struct Stats {
     pub localities: usize,
     pub street_points: usize,
     pub heavy_prefixes: usize,
+    pub heap_bytes: usize,
 }
 pub fn build(tt: &Timetable, pbfs: &[PathBuf], bbox: Option<BBox>) -> anyhow::Result<SearchIndex> {
     build_logged(tt, pbfs, bbox, &mut |_| {})
@@ -270,24 +411,49 @@ pub fn build_logged(
     bbox: Option<BBox>,
     log: &mut dyn FnMut(String),
 ) -> anyhow::Result<SearchIndex> {
-    build_with(tt, pbfs, bbox, &Official::default(), log)
+    build_with(tt, pbfs, bbox, &Official::default(), None, log)
 }
 pub fn build_with(
     tt: &Timetable,
     pbfs: &[PathBuf],
     bbox: Option<BBox>,
     off: &Official,
+    pictures: Option<&Path>,
     log: &mut dyn FnMut(String),
 ) -> anyhow::Result<SearchIndex> {
-    let raw = if pbfs.is_empty() { RawData::default() } else { osm::read_pbf(pbfs, bbox, log)? };
+    let (mut raw, mut complete) =
+        (if pbfs.is_empty() { RawData::default() } else { osm::read_pbf(pbfs, bbox, log)? }, false);
+    if let Some(path) = pictures {
+        match Pictures::read(path) {
+            Ok(pics) => {
+                let ((missing, wanted), (photos, logos)) =
+                    (pictures::missing(&raw, &pics), pictures::apply(&mut raw, &pics));
+                complete = missing == 0;
+                let tail = if complete { "" } else { ": clients look those up on Wikidata" };
+                log(format!(
+                    "pictures: {photos} photos and {logos} logos from Wikidata ({} items in {}; {missing} of the {wanted} items wanted not in it{tail})",
+                    pics.len(), path.display()
+                ));
+            }
+            Err(e) => log(format!("pictures: none from Wikidata: {e:#}")),
+        }
+    }
     let mut ix = build_from_raw_with(tt, raw, off, log);
+    if complete {
+        ix.sources.push("pictures".into());
+    }
     if pbfs.iter().any(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("liechtenstein"))) {
         ix.sources.push("liechtenstein".into());
     }
     Ok(ix)
 }
+fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
+    let mut ix = build::assemble(tt, raw, off, log);
+    attach_tags(&mut ix, raw, log);
+    ix
+}
 pub fn build_from_raw(tt: &Timetable, raw: &RawData) -> SearchIndex {
-    build::assemble(tt, raw, &Official::default(), &mut |_| {})
+    assemble(tt, raw, &Official::default(), &mut |_| {})
 }
 pub fn build_from_raw_with(
     tt: &Timetable,
@@ -302,7 +468,10 @@ pub fn build_from_raw_with(
             st.postcodes, st.localities, st.localities_known, st.names, st.names_known
         ));
     }
-    build::assemble(tt, &raw, off, log)
+    assemble(tt, &raw, off, log)
+}
+pub fn wikidata_wanted(pbfs: &[PathBuf], log: &mut dyn FnMut(String)) -> anyhow::Result<Vec<String>> {
+    Ok(pictures::wanted(&osm::read_pbf(pbfs, None, log)?))
 }
 
 pub(crate) mod text {
@@ -585,6 +754,105 @@ mod country {
         } else {
             Country::Switzerland
         }
+    }
+}
+
+mod pictures {
+    use crate::{cats, PoiInfo, RawData};
+    use rustc_hash::FxHashMap;
+    use std::path::Path;
+    #[derive(Default)]
+    pub struct Pictures {
+        items: FxHashMap<String, (String, String)>,
+    }
+    fn file_name(v: &str) -> String {
+        let v = v.trim();
+        if v.is_empty() || v.len() > 240 || v.contains(char::is_control) {
+            String::new()
+        } else {
+            v.into()
+        }
+    }
+    impl Pictures {
+        pub fn read(path: &Path) -> anyhow::Result<Pictures> {
+            let text = match std::fs::read_to_string(path) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Pictures::default()),
+                Err(e) => return Err(anyhow::anyhow!("{}: {e}", path.display())),
+            };
+            Ok(Pictures {
+                items: text
+                    .lines()
+                    .filter_map(|line| {
+                        let mut f = line.split('\t');
+                        let qid = f.next()?.trim();
+                        cats::is_qid(qid).then(|| {
+                            (qid.into(), (file_name(f.next().unwrap_or("")), file_name(f.next().unwrap_or(""))))
+                        })
+                    })
+                    .collect(),
+            })
+        }
+        pub fn len(&self) -> usize {
+            self.items.len()
+        }
+        pub fn is_empty(&self) -> bool {
+            self.items.is_empty()
+        }
+        pub fn has(&self, qid: &str) -> bool {
+            self.items.contains_key(qid)
+        }
+    }
+    pub fn apply(raw: &mut RawData, pics: &Pictures) -> (usize, usize) {
+        if pics.is_empty() {
+            return (0, 0);
+        }
+        let (mut photos, mut logos) = (0, 0);
+        for p in raw.pois.iter_mut().chain(raw.extra.iter_mut()) {
+            let Some(mut info) = PoiInfo::decode(&raw.text[p.info.off as usize..(p.info.off + p.info.len) as usize])
+            else {
+                continue;
+            };
+            let set = |dst: &mut String, qid: &str, f: fn(&(String, String)) -> &str| {
+                pics.items
+                    .get(qid)
+                    .map(f)
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|v| (*dst = cats::commons_file(v), true).1)
+            };
+            let (ph, lg) = (
+                info.image.is_empty() && set(&mut info.image, &info.wikidata, |x| &x.0),
+                set(&mut info.logo, &info.brand_wikidata, |x| &x.1),
+            );
+            if ph || lg {
+                (photos, logos) = (photos + usize::from(ph), logos + usize::from(lg));
+                p.info = crate::osm::put_verbatim_in(&mut raw.text, &info.encode());
+            }
+        }
+        (photos, logos)
+    }
+    pub fn missing(raw: &RawData, pics: &Pictures) -> (usize, usize) {
+        let w = wanted(raw);
+        (w.iter().filter(|q| !pics.has(q)).count(), w.len())
+    }
+    pub fn wanted(raw: &RawData) -> Vec<String> {
+        let mut out: Vec<String> = raw
+            .pois
+            .iter()
+            .chain(raw.extra.iter())
+            .filter_map(|p| PoiInfo::decode(raw.s(p.info)))
+            .flat_map(|info| {
+                [
+                    (info.image.is_empty() && !info.wikidata.is_empty()).then_some(info.wikidata),
+                    (!info.brand_wikidata.is_empty()).then_some(info.brand_wikidata),
+                ]
+                .into_iter()
+                .flatten()
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 }
 
@@ -1204,8 +1472,14 @@ mod build {
             .collect();
         poi_sorted.par_sort_unstable();
         poi_sorted.dedup_by_key(|p| p.0);
-        (ix.poi_code, ix.poi_doc) =
-            (poi_sorted.iter().map(|p| p.0).collect(), poi_sorted.iter().map(|p| p.1).collect());
+        (ix.poi_code, ix.poi_doc, ix.poi_logos) =
+            (poi_sorted.iter().map(|p| p.0).collect(), poi_sorted.iter().map(|p| p.1).collect(), Pool::new());
+        let mut info_interner = PoiInfoInterner::new(&ix.poi_logos);
+        ix.poi_info_id = poi_sorted
+            .iter()
+            .map(|&(_, di)| info_interner.intern(raw.s(raw.pois[docs[di as usize].2 as usize].info), &mut ix.poi_logos))
+            .collect();
+        ix.poi_info = info_interner.infos;
         let mut poi_rank = vec![NONE; n_docs];
         for (r, p) in poi_sorted.iter().enumerate() {
             poi_rank[p.1 as usize] = r as u32;
@@ -1224,8 +1498,8 @@ mod build {
         for (di, &(stat, kind, src)) in docs.iter().enumerate() {
             fwd_off.push(fwd.len() as u32);
             let start = fwd.len();
-            let (mut alt, mut keywords, mut loc, mut pids, mut extra_loc, mut cat) =
-                ("", "", LOC_NONE, &[][..], "", 0u16);
+            let (mut alt, mut keywords, mut serves, mut loc, mut pids, mut extra_loc, mut cat) =
+                ("", "", "", LOC_NONE, &[][..], "", 0u16);
             let (pos, ext);
             name_buf.clear();
             match kind {
@@ -1244,8 +1518,8 @@ mod build {
                 KIND_POI => {
                     let p = &raw.pois[src as usize];
                     name_buf.push_str(raw.s(p.name));
-                    (alt, loc, pos, ext, extra_loc) =
-                        (raw.s(p.alt), poi_loc[src as usize], p.pos, poi_rank[di], raw.s(p.street));
+                    (alt, loc, pos, ext, extra_loc, serves) =
+                        (raw.s(p.alt), poi_loc[src as usize], p.pos, poi_rank[di], raw.s(p.street), raw.s(p.kw));
                     let label = if is_exhibit(p) { "Exhibit" } else { raw.s(p.label) };
                     keywords = cats::keywords(label);
                     let id = if label.is_empty() {
@@ -1315,7 +1589,9 @@ mod build {
                     push_tok(fwd, t, cls, kw, cap);
                 }
             };
-            for (s, cls, kw, cap) in [(alt, CLS_ALT, false, 20), (keywords, CLS_ALT, true, 36)] {
+            for (s, cls, kw, cap) in
+                [(alt, CLS_ALT, false, 20), (keywords, CLS_ALT, true, 36), (serves, CLS_ALT, true, 36)]
+            {
                 add_str(&mut fwd, s, cls, kw, cap);
             }
             // The order is part of the index: the town, the postcodes, then the municipality and canton.
@@ -1414,7 +1690,136 @@ mod build {
         ix
     }
 }
+fn attach_tags<'r>(ix: &mut SearchIndex, raw: &'r RawData, log: &mut dyn FnMut(String)) {
+    use rayon::prelude::*;
+    let (mut tag_ids, mut names, mut items) =
+        (FxHashMap::<&'r str, u32>::default(), Vec::<&'r str>::new(), Vec::<(u32, i32, i32, u32)>::new());
+    let mut push_tags = |tags_str: &'r str, lat: i32, lon: i32, rref: u32| -> u32 {
+        let mut first = NO_TAG as u32;
+        for (k, t) in tags_str.split(' ').filter(|t| !t.is_empty()).enumerate() {
+            let id = if let Some(&i) = tag_ids.get(t) {
+                i
+            } else if names.len() < NO_TAG as usize - 1 {
+                names.push(t);
+                *tag_ids.entry(t).or_insert(names.len() as u32 - 1)
+            } else {
+                continue;
+            };
+            if k == 0 {
+                first = id;
+            }
+            items.push((id, lat, lon, rref));
+        }
+        first
+    };
+    let by_code: FxHashMap<u64, u32> = raw
+        .pois
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.pos.is_none() && p.name.len > 0)
+        .map(|(i, p)| (p.code, i as u32))
+        .collect();
+    let (n, mut prom, mut own) =
+        (ix.poi_code.len(), vec![0u8; ix.poi_code.len()], vec![NO_TAG as u32; ix.poi_code.len()]);
+    for r in 0..n {
+        let info = ix.poi_info_at(r).unwrap_or_default();
+        if let Some(&pi) = by_code.get(&ix.poi_code[r]) {
+            let (p, d) = (&raw.pois[pi as usize], ix.poi_doc[r] as usize);
+            (prom[r], own[r]) =
+                (cats::prominence(&info, p.n_tags as u32), push_tags(raw.s(p.tags), ix.lat[d], ix.lon[d], r as u32));
+        } else {
+            prom[r] = cats::prominence(&info, 0);
+        }
+    }
+    drop(by_code);
+    let mut extra: Vec<u32> = (0..raw.extra.len() as u32).filter(|&i| !raw.extra[i as usize].pos.is_none()).collect();
+    extra.sort_by_key(|&i| raw.extra[i as usize].code);
+    extra.dedup_by_key(|i| raw.extra[*i as usize].code);
+    let (mut m, mut info_interner) =
+        (More { u_strs: Pool::new(), ..More::default() }, PoiInfoInterner::new(&ix.poi_logos));
+    let mut cat_ids: FxHashMap<String, u16> = ix.cats.iter().enumerate().map(|(i, c)| (c.clone(), i as u16)).collect();
+    let (ix_r, n_houses) = (&*ix, ix.h_dpos.len() as u32);
+    let locs: Vec<u16> = extra
+        .par_iter()
+        .map(|&i| {
+            let p = raw.extra[i as usize].pos;
+            ix_r.fine
+                .for_rings(
+                    p,
+                    6,
+                    (f32::MAX, LOC_NONE),
+                    |best, it| {
+                        if it < n_houses {
+                            let d = p.dist_m(&ix_r.house_pos(it as usize));
+                            if d < best.0 {
+                                *best = (d, ix_r.h_loc[it as usize]);
+                            }
+                        }
+                    },
+                    |b, r| b.1 != LOC_NONE && b.0 < r as f32 * 140.0,
+                )
+                .1
+        })
+        .collect();
+    let mut u_own = Vec::with_capacity(extra.len());
+    for (k, &i) in extra.iter().enumerate() {
+        let (p, u) = (&raw.extra[i as usize], m.u_code.len() as u32);
+        let (label, info) = (raw.s(p.label), raw.s(p.info));
+        let hn_s = if p.hn.len > 0 { format!(" {}", raw.s(p.hn)) } else { String::new() };
+        let cat = *cat_ids.entry(label.to_string()).or_insert_with(|| {
+            ix.cats.push(label.to_string());
+            ix.cats.len() as u16 - 1
+        });
+        push_row!(
+            m.u_code => p.code, m.u_lat => p.pos.lat, m.u_lon => p.pos.lon,
+            m.u_strs => format!("{}\x1f{}\x1f{}{hn_s}", raw.s(p.name), raw.s(p.alt), raw.s(p.street)).as_bytes(),
+            m.u_cat => cat, m.u_loc => locs[k], m.u_info_id => info_interner.intern(info, &mut ix.poi_logos),
+            m.u_prom => cats::prominence(&PoiInfo::decode(info).unwrap_or_default(), p.n_tags as u32),
+            u_own => push_tags(raw.s(p.tags), p.pos.lat, p.pos.lon, TAG_ONLY | u)
+        );
+    }
+    m.u_info = info_interner.infos;
+    let (order, new_id) = sorted_rank(names.len(), |a, b| names[a].cmp(names[b]));
+    let remap = |t: u32| if t == NO_TAG as u32 { NO_TAG } else { new_id[t as usize] as u16 };
+    (m.tag_names, m.prom, m.tag, m.u_tag) = (
+        order.iter().map(|&o| names[o as usize].to_string()).collect(),
+        prom.into(),
+        own.into_iter().map(remap).collect(),
+        u_own.into_iter().map(remap).collect(),
+    );
+    for it in &mut items {
+        it.0 = new_id[it.0 as usize];
+    }
+    items.sort_unstable();
+    let t_off = csr_off(m.tag_names.len(), items.iter().map(|it| it.0 as usize));
+    (m.t_off, m.t_lat, m.t_lon, m.t_ref, m.present) = (
+        t_off.into(),
+        items.iter().map(|it| it.1).collect(),
+        items.iter().map(|it| it.2).collect(),
+        items.iter().map(|it| it.3).collect(),
+        true,
+    );
+    log(format!(
+        "tags: {} tags, {} places by kind, {} of them found by kind only",
+        m.tag_names.len(),
+        m.t_ref.len(),
+        m.u_code.len()
+    ));
+    ix.more = m;
+}
 
+fn word_matches(q: &str, last: bool, word: &str, keyword: bool) -> bool {
+    word == q
+        || (q.len()
+            >= if keyword {
+                KEYWORD_MIN_PREFIX
+            } else if last {
+                1
+            } else {
+                3
+            }
+            && word.starts_with(q))
+}
 type Rng = (u32, u32, u8);
 #[derive(Default)]
 struct Spec {
@@ -1479,6 +1884,9 @@ struct Scratch {
     res: Vec<Res>,
 }
 thread_local! { static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default()); }
+/// The kinds of place that do not give a point its name.
+const NOT_PLACES: [&str; 10] =
+    ["place", "natural", "waterway", "landuse", "highway", "boundary", "information", "power", "barrier", "route"];
 const DOC_CELL: (i32, i32) = (45_000, 65_700);
 #[derive(Clone, Copy)]
 struct Near(LocalFrame);
@@ -1498,7 +1906,20 @@ impl Near {
     }
 }
 fn hit_base(kind: HitKind, id: String, name: String, detail: String, pos: LatLon, score: f32, icon: &str) -> Hit {
-    Hit { kind, id, name, detail, pos, station: None, score, icon: icon.into(), category: String::new() }
+    Hit {
+        kind,
+        id,
+        name,
+        detail,
+        pos,
+        station: None,
+        score,
+        icon: icon.into(),
+        category: String::new(),
+        info: None,
+        prominence: None,
+        tag: String::new(),
+    }
 }
 fn join_detail(label: &str, a: &str, b: &str) -> String {
     match (a.is_empty(), b.is_empty()) {
@@ -1510,6 +1931,51 @@ fn join_detail(label: &str, a: &str, b: &str) -> String {
 }
 impl SearchIndex {
     pub fn stats(&self) -> Stats {
+        let u4 = [
+            &self.ext,
+            &self.vocab_rev,
+            &self.npost_off,
+            &self.npost,
+            &self.lpost_off,
+            &self.lpost,
+            &self.fwd_off,
+            &self.fwd,
+            &self.heavy_off,
+            &self.heavy,
+            &self.st_doc,
+            &self.st_sorted,
+            &self.poi_doc,
+            &self.poi_info_id,
+            &self.street_doc,
+            &self.house_off,
+            &self.h_ov_idx,
+            &self.h_hn,
+            &self.hn_int,
+            &self.sp_street,
+        ];
+        let heap = self.kind.len()
+            + self.stat.len()
+            + (self.cat.len() + self.loc.len() + self.h_loc.len()) * 2
+            + (self.lat.len()
+                + self.lon.len()
+                + self.sp_lat.len()
+                + self.sp_lon.len()
+                + self.h_dpos.len()
+                + u4.iter().map(|v| v.len()).sum::<usize>())
+                * 4
+            + (self.poi_code.len() + self.h_ov_pos.len()) * 8
+            + self.st_ids.iter().map(|s| s.len() + 24).sum::<usize>()
+            + self.strs.heap()
+            + self.locs.heap()
+            + self.vocab.heap()
+            + self.heavy_keys.heap()
+            + self.poi_info.heap()
+            + self.poi_logos.heap()
+            + self.hn_raw.heap()
+            + self.hn_key.heap()
+            + self.fine.heap()
+            + self.dgrid.heap()
+            + self.more.heap();
         Stats {
             stations: self.kind.iter().filter(|&&k| k == KIND_STATION).count(),
             places: self.poi_code.len(),
@@ -1519,6 +1985,7 @@ impl SearchIndex {
             localities: self.locs.len(),
             street_points: self.sp_lat.len(),
             heavy_prefixes: self.heavy_keys.len(),
+            heap_bytes: heap,
         }
     }
     pub fn feed_version(&self) -> &str {
@@ -1535,6 +2002,9 @@ impl SearchIndex {
     }
     pub fn doc_name(&self, i: usize) -> &str {
         self.strs.str(i).split('\x1f').next().unwrap_or("")
+    }
+    pub fn has_tags(&self) -> bool {
+        self.more.present
     }
 
     #[inline]
@@ -1554,6 +2024,182 @@ impl SearchIndex {
         self.house_pos_on(
             h,
             self.doc_pos(self.street_doc[self.house_off.partition_point(|&o| o <= h as u32) - 1] as usize),
+        )
+    }
+    #[inline]
+    fn poi_info_at(&self, rank: usize) -> Option<PoiInfo> {
+        let id = *self.poi_info_id.get(rank)? as usize;
+        (id != 0).then(|| PoiInfo::decode_with_logos(self.poi_info.str(id), Some(&self.poi_logos))).flatten()
+    }
+    fn tag_id(&self, t: &str) -> Option<u16> {
+        self.more.tag_names.binary_search_by(|n| n.as_str().cmp(t)).ok().map(|i| i as u16)
+    }
+    fn tag_name(&self, id: u16) -> &str {
+        self.more.tag_names.get(id as usize).map_or("", String::as_str)
+    }
+    fn doc_has_words(&self, d: usize, q: &text::Toks) -> bool {
+        let f = &self.fwd[self.fwd_off[d] as usize..self.fwd_off[d + 1] as usize];
+        (0..q.len()).all(|i| {
+            f.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).any(|&e| {
+                word_matches(
+                    q.get(i),
+                    i + 1 == q.len(),
+                    self.vocab.str((e & ID_MASK) as usize),
+                    e >> CLS_SHIFT == CLS_ALT && e & MINOR != 0,
+                )
+            })
+        })
+    }
+    fn extra_has_words(&self, u: usize, q: &text::Toks) -> bool {
+        let mut p = self.more.u_strs.str(u).split('\x1f');
+        let mut words = text::tokens(p.next().unwrap_or(""));
+        words.extend(text::tokens(p.next().unwrap_or("")));
+        (0..q.len()).all(|i| words.iter().any(|w| word_matches(q.get(i), i + 1 == q.len(), w, false)))
+    }
+    fn extra_hit(&self, u: usize, score: f32) -> Hit {
+        let m = &self.more;
+        let mut p = m.u_strs.str(u).split('\x1f');
+        let (name, op, addr) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
+        let label = self.cats.get(m.u_cat[u] as usize).map_or("Place", String::as_str);
+        let name = if !name.is_empty() {
+            name.to_string()
+        } else if !op.is_empty() && op.len() <= 40 {
+            format!("{label} ({op})")
+        } else {
+            label.to_string()
+        };
+        let detail = join_detail(label, addr, self.loc_parts(m.u_loc[u]).1);
+        let mut h = hit_base(
+            HitKind::Poi,
+            format!("poi:{}", m.u_code[u]),
+            name,
+            detail,
+            LatLon { lat: m.u_lat[u], lon: m.u_lon[u] },
+            score,
+            cats::icon(label, CLASS_POI),
+        );
+        h.category = label.to_string();
+        h.info = m
+            .u_info_id
+            .get(u)
+            .copied()
+            .filter(|&id| id != 0)
+            .and_then(|id| PoiInfo::decode_with_logos(m.u_info.str(id as usize), Some(&self.poi_logos)))
+            .map(Box::new);
+        (h.prominence, h.tag) = (Some(m.u_prom[u]), self.tag_name(m.u_tag[u]).to_string());
+        h
+    }
+
+    pub fn search_tags(
+        &self,
+        tags: &[&str],
+        q: &str,
+        near: LatLon,
+        within: Option<BBox>,
+        radius_m: f32,
+        limit: usize,
+    ) -> Vec<Hit> {
+        self.search_tags_named(tags, q, near, within, radius_m, limit, 0)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_tags_named(
+        &self,
+        tags: &[&str],
+        q: &str,
+        near: LatLon,
+        within: Option<BBox>,
+        radius_m: f32,
+        limit: usize,
+        named: usize,
+    ) -> Vec<Hit> {
+        let m = &self.more;
+        if !m.present || limit == 0 || near.is_none() {
+            return Vec::new();
+        }
+        let mut ids: Vec<u16> = tags.iter().filter_map(|t| self.tag_id(t.trim())).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let (area, nr, mut cand) =
+            (within.unwrap_or_else(|| BBox::around(near, radius_m)), Near::new(near), Vec::new());
+        for &t in &ids {
+            let (a, b) = (m.t_off[t as usize] as usize, m.t_off[t as usize + 1] as usize);
+            let from = a + m.t_lat[a..b].partition_point(|&l| l < area.min.lat);
+            for k in (from..b)
+                .take_while(|&k| m.t_lat[k] <= area.max.lat)
+                .filter(|&k| (area.min.lon..=area.max.lon).contains(&m.t_lon[k]))
+            {
+                let d = nr.dist(m.t_lat[k], m.t_lon[k]);
+                if within.is_some() || d <= radius_m {
+                    cand.push((d, m.t_ref[k], t));
+                }
+            }
+        }
+        top_k_sort(&mut cand, 20_000, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut words = text::Toks::default();
+        text::tokenize_query(q, &mut words);
+        let (mut seen, mut hits, mut with_name) = (FxHashSet::default(), Vec::with_capacity(limit), 0);
+        for &(d, r, t) in &cand {
+            let unnamed = r & TAG_ONLY != 0 && m.u_strs.get((r & !TAG_ONLY) as usize).first() == Some(&0x1f);
+            if (hits.len() >= limit && unnamed) || !seen.insert(r) {
+                continue;
+            }
+            let mut h = if r & TAG_ONLY != 0 {
+                let u = (r & !TAG_ONLY) as usize;
+                if words.len() > 0 && !self.extra_has_words(u, &words) {
+                    continue;
+                }
+                self.extra_hit(u, d)
+            } else {
+                let doc = self.poi_doc[r as usize] as usize;
+                if words.len() > 0 && !self.doc_has_words(doc, &words) {
+                    continue;
+                }
+                self.doc_hit(doc as u32, d)
+            };
+            h.tag = self.tag_name(t).to_string();
+            let apart = if unnamed { 25.0 } else { 80.0 };
+            if !hits.iter().any(|o: &Hit| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < apart)
+            {
+                hits.push(h);
+                with_name += usize::from(!unnamed);
+                if hits.len() >= limit && with_name >= named {
+                    break;
+                }
+            }
+        }
+        hits
+    }
+    fn place_at(&self, pos: LatLon, max_m: f32) -> Option<(u32, f32)> {
+        if !self.more.present {
+            return None;
+        }
+        let nr = Near::new(pos);
+        self.dgrid.for_rings(
+            pos,
+            1,
+            None::<(u32, f32)>,
+            |best, d| {
+                let di = d as usize;
+                if self.kind[di] != KIND_POI || (self.cat[di] >> 12) as u8 != CLASS_POI {
+                    return;
+                }
+                let dist = nr.dist(self.lat[di], self.lon[di]);
+                if dist > max_m || best.is_some_and(|b| b.1 <= dist) {
+                    return;
+                }
+                let key = self
+                    .more
+                    .tag
+                    .get(self.ext[di] as usize)
+                    .map_or("", |&t| self.tag_name(t))
+                    .split(':')
+                    .next()
+                    .unwrap_or("");
+                if !key.is_empty() && !NOT_PLACES.contains(&key) {
+                    *best = Some((d, dist));
+                }
+            },
+            |_, _| false,
         )
     }
     pub fn search(&self, query: &str, near: Option<LatLon>, limit: usize) -> Vec<Hit> {
@@ -2284,7 +2930,11 @@ impl SearchIndex {
                     score,
                     cats::icon(label, class),
                 );
-                h.category = label.into();
+                (h.category, h.info) = (label.into(), self.poi_info_at(rank).map(Box::new));
+                if self.more.present && rank < self.more.prom.len() {
+                    (h.prominence, h.tag) =
+                        (Some(self.more.prom[rank]), self.tag_name(self.more.tag[rank]).to_string());
+                }
                 h
             }
             _ => hit_base(
@@ -2325,7 +2975,10 @@ impl SearchIndex {
         }
         if let Some(n) = id.strip_prefix("poi:") {
             let code: u64 = n.parse().ok()?;
-            return self.poi_code.binary_search(&code).ok().and_then(|i| self.doc_stat_hit(self.poi_doc[i]));
+            return match self.poi_code.binary_search(&code) {
+                Ok(i) => self.doc_stat_hit(self.poi_doc[i]),
+                Err(_) => self.more.u_code.binary_search(&code).ok().map(|u| self.extra_hit(u, 0.0)),
+            };
         }
         let n: u64 = id.strip_prefix("addr:")?.parse().ok()?;
         if n & 1 == 1 {
@@ -2364,28 +3017,8 @@ impl SearchIndex {
             },
             |_, _| false,
         );
-        let close_poi = self.dgrid.for_rings(
-            pos,
-            1,
-            (25.0f32.min(house.0), NONE),
-            |best, d| {
-                let di = d as usize;
-                if self.kind[di] != KIND_POI || (self.cat[di] >> 12) as u8 != CLASS_POI {
-                    return;
-                }
-                let cat = self.cats.get((self.cat[di] & 0x0FFF) as usize).map(String::as_str).unwrap_or("");
-                if matches!(cat, "Postcode" | "Building") {
-                    return;
-                }
-                let dist = nr.dist(self.lat[di], self.lon[di]);
-                if dist < best.0 {
-                    *best = (dist, d);
-                }
-            },
-            |_, _| false,
-        );
-        if close_poi.1 != NONE {
-            return Some(self.doc_hit(close_poi.1, close_poi.0));
+        if let Some((d, dist)) = self.place_at(pos, house.0.min(30.0)) {
+            return Some(self.doc_hit(d, dist));
         }
         if house.1 != NONE {
             return Some(self.house_hit(house.1, house.0));
@@ -2427,7 +3060,7 @@ mod tests {
         }
     }
     #[test]
-    fn text_and_country() {
+    fn text_country_and_pictures() {
         use text::*;
         for (inp, want) in [
             ("Zürich, Bahnhofstr. 3a", &["zurich", "bahnhofstrasse", "3a"][..]),
@@ -2503,24 +3136,87 @@ mod tests {
             ),
             (None, Some(country::Country::Switzerland), None, None)
         );
+        let dir = std::env::temp_dir().join(format!("kante-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pictures.tsv");
+        let tsv = "qid\tp18\tp154\tfetched\nQ1\tZytglogge Bern.jpg\t\t2026-12-01\nQ2\t\tMigros logo.svg\t2026-12-01\nQ4\t\t\t2026-12-01\nnot an item\nQ05\tx.jpg\t\t2026-12-01\n";
+        std::fs::write(&path, tsv).unwrap();
+        let pics = Pictures::read(&path).unwrap();
+        assert!(pics.len() == 3 && Pictures::read(&dir.join("none.tsv")).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut raw = RawData::default();
+        let (p, fp) = (ll(46.95, 7.44), "https://commons.wikimedia.org/wiki/Special:FilePath/");
+        let add = |raw: &mut RawData, name, label, sc, code, info: PoiInfo| {
+            raw.add_poi(name, "", label, sc, CLASS_POI, "", "", p, code);
+            raw.add_poi_info(&info, "");
+        };
+        add(&mut raw, "Zytglogge", "Attraction", 40, 4, PoiInfo { wikidata: "Q1".into(), ..Default::default() });
+        add(
+            &mut raw,
+            "Migros",
+            "Supermarket",
+            34,
+            8,
+            PoiInfo {
+                brand_wikidata: "Q2".into(),
+                wikidata: "Q1".into(),
+                image: "https://x.ch/a.jpg".into(),
+                ..Default::default()
+            },
+        );
+        assert!(
+            pictures::wanted(&raw) == ["Q1", "Q2"]
+                && pics.has("Q1")
+                && pics.has("Q2")
+                && !pics.has("Q3")
+                && pictures::missing(&raw, &pics) == (0, 2)
+        );
+        add(&mut raw, "Bärengraben", "Attraction", 40, 12, PoiInfo { wikidata: "Q3".into(), ..Default::default() });
+        assert_eq!(pictures::missing(&raw, &pics), (1, 3));
+        add(&mut raw, "Brunnen", "Fountain", 40, 16, PoiInfo { wikidata: "Q4".into(), ..Default::default() });
+        assert_eq!((pictures::missing(&raw, &pics), pictures::apply(&mut raw, &pics)), ((1, 4), (1, 1)));
+        let dec = |i: usize| PoiInfo::decode(raw.s(raw.pois[i].info)).unwrap();
+        let (p0, p1) = (dec(0), dec(1));
+        assert_eq!(
+            (p0.image, p1.image.as_str(), p1.logo),
+            (
+                format!("{fp}Zytglogge_Bern.jpg?width=400"),
+                "https://x.ch/a.jpg",
+                format!("{fp}Migros_logo.svg?width=400")
+            )
+        );
+        assert!(dec(3).image.is_empty());
     }
     #[test]
-    fn compact_house_deltas_and_outliers_roundtrip() {
+    fn compact_house_deltas_outliers_and_interned_poi_info_roundtrip() {
         let ll = LatLon::from_deg;
         let (h1, h2, h99) = (ll(46.9480, 7.4400), ll(46.9481, 7.4401), ll(46.9590, 7.4520));
-        let (p1, p2) = (ll(46.9482, 7.4405), ll(46.9485, 7.4410));
+        let (p1, p2, u1, u2) = (ll(46.9482, 7.4405), ll(46.9485, 7.4410), ll(46.9486, 7.4412), ll(46.9490, 7.4418));
         let mut raw = RawData::default();
         for (n, pos) in [("1", h1), ("2", h2), ("99", h99)] {
             raw.add_addr("Langgasse", n, "3011", "Bern", pos);
         }
+        let info = PoiInfo {
+            website: "https://migros.ch".into(),
+            phone: "+41 58 570 00 00".into(),
+            opening_hours: "Mo-Sa 07:30-20:00".into(),
+            logo: "https://upload.wikimedia.org/migros.svg".into(),
+            ..Default::default()
+        };
         for (i, (name, pos)) in [("Migros A", p1), ("Migros B", p2)].into_iter().enumerate() {
             raw.add_poi(name, "", "Supermarket", 30, CLASS_POI, "3011", "Bern", pos, 100 + 4 * i as u64);
+            raw.add_poi_tags("shop:supermarket", 20);
+            raw.add_poi_info(&info, "");
+        }
+        for (i, pos) in [u1, u2].into_iter().enumerate() {
+            raw.add_tag_only("", "Migros", "Supermarket", "shop:supermarket", "", "", pos, 200 + 4 * i as u64, &info);
         }
         let path = std::env::temp_dir().join(format!("kante-search-compact-{}.bin", std::process::id()));
         save(&path, &build_from_raw(&Timetable::default(), &raw)).unwrap();
         let ix = load(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(!ix.h_ov_idx.is_empty() && ix.h_ov_idx.len() == ix.h_ov_pos.len());
+        assert_eq!((ix.poi_logos.len(), ix.poi_info.len(), ix.more.u_info.len()), (1, 2, 2));
         for (q, want) in [("Langgasse 1", h1), ("Langgasse 99", h99)] {
             let h = &ix.search(q, None, 1)[0];
             assert_eq!(
@@ -2531,7 +3227,13 @@ mod tests {
         }
         for (q, want_pos) in [("Migros A", p1), ("Migros B", p2)] {
             let h = &ix.search(q, None, 1)[0];
-            assert_eq!(h.pos, want_pos, "{q}");
+            assert_eq!((h.pos, h.info.as_deref()), (want_pos, Some(&info)), "{q}");
         }
+        let extra: Vec<_> = ix
+            .search_tags(&["shop:supermarket"], "", u1, None, 200.0, 10)
+            .into_iter()
+            .filter(|h| h.id == "poi:200" || h.id == "poi:204")
+            .collect();
+        assert!(extra.len() == 2 && extra.iter().all(|h| h.info.as_deref() == Some(&info)));
     }
 }

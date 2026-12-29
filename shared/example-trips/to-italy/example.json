@@ -1,0 +1,182 @@
+{
+  "about": "Across the border, more than five hours.",
+  "now": "2027-01-12 07:30",
+  "from": {
+    "name": "Bern",
+    "at": [46.9488311, 7.4391285],
+    "id": "st:Parentch:1:sloid:7000"
+  },
+  "to": {
+    "name": "Milano Centrale",
+    "at": [45.4871367, 9.2048211],
+    "id": "st:Parent8301700"
+  },
+  "leave": "2027-01-12 08:00",
+  "shows": {
+    "trips": [
+      {
+        "leaves": "08:57",
+        "arrives": "14:16",
+        "lasts": "5 h 19 min",
+        "changes": "2 changes",
+        "chain": [
+          "IR 15",
+          "IC 21",
+          "RE 80"
+        ],
+        "boards": "09:00",
+        "platform": "Platform 10"
+      },
+      {
+        "leaves": "08:57",
+        "arrives": "14:16",
+        "lasts": "5 h 19 min",
+        "changes": "3 changes",
+        "chain": [
+          "walk 4",
+          "IC 81",
+          "IR 46",
+          "IC 21",
+          "RE 80"
+        ],
+        "boards": "09:02",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "09:27",
+        "arrives": "14:51",
+        "lasts": "5 h 24 min",
+        "changes": "1 change",
+        "chain": [
+          "IC 1",
+          "EC"
+        ],
+        "boards": "09:31",
+        "platform": "Platform 8"
+      },
+      {
+        "leaves": "09:57",
+        "arrives": "15:16",
+        "lasts": "5 h 19 min",
+        "changes": "2 changes",
+        "chain": [
+          "walk 4",
+          "IC 8",
+          "IC 2",
+          "RE 80"
+        ],
+        "boards": "10:02",
+        "platform": "Platform 4"
+      },
+      {
+        "leaves": "11:27",
+        "arrives": "16:16",
+        "lasts": "4 h 49 min",
+        "changes": "2 changes",
+        "chain": [
+          "IC 1",
+          "EC",
+          "RE 80"
+        ],
+        "boards": "11:31",
+        "platform": "Platform 8"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "08:57",
+      "arrives": "14:16",
+      "lasts": "5 h 19 min",
+      "changes": "2 changes",
+      "platform": "Platform 10",
+      "steps": [
+        {
+          "place": "Bern",
+          "time": "08:57"
+        },
+        {
+          "walk": "to Platform 10",
+          "lasts": "2 min",
+          "far": "140 m"
+        },
+        {
+          "ride": "IR 15",
+          "to": "Luzern",
+          "board": {
+            "time": "09:00",
+            "stop": "Bern",
+            "platform": "Platform 10"
+          },
+          "stops": "3 stops · 1 h 01 min",
+          "leave": {
+            "time": "10:01",
+            "stop": "Luzern",
+            "platform": "Platform 3"
+          },
+          "timetableOnly": true
+        },
+        {
+          "change": "to Platform 7",
+          "lasts": "2 min",
+          "far": "130 m",
+          "way": [
+            "30 steps up",
+            "31 steps down"
+          ],
+          "spare": "15 min to spare"
+        },
+        {
+          "ride": "IC 21",
+          "to": "Lugano",
+          "board": {
+            "time": "10:18",
+            "stop": "Luzern",
+            "platform": "Platform 7"
+          },
+          "stops": "3 stops · 2 h 30 min",
+          "leave": {
+            "time": "12:48",
+            "stop": "Lugano",
+            "platform": "Platform 2"
+          },
+          "timetableOnly": true
+        },
+        {
+          "change": "to Platform 1",
+          "lasts": "2 min",
+          "far": "100 m",
+          "way": [
+            "43 steps up",
+            "43 steps down"
+          ],
+          "spare": "10 min to spare"
+        },
+        {
+          "ride": "RE 80",
+          "to": "Milano Centrale",
+          "board": {
+            "time": "13:00",
+            "stop": "Lugano",
+            "platform": "Platform 1"
+          },
+          "stops": "8 stops · 1 h 16 min",
+          "leave": {
+            "time": "14:16",
+            "stop": "Milano Centrale"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.0.gap": "≥ 12 min",
+      "trips.1.gap": "≥ 4 min",
+      "trips.2.gap": "5 min",
+      "trips.3.gap": "≥ 7 min",
+      "trips.4.gap": "≥ 5 min"
+    }
+  }
+}

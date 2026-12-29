@@ -1,0 +1,22 @@
+[
+{"ref":"1","xy":[-153.75,68.99],"front":"F","back":"F","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 252831230"},
+{"ref":"1","xy":[-110.39,52.47],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 252831231"},
+{"ref":"1","xy":[-67.03,35.99],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 252831232"},
+{"ref":"1","xy":[-23.66,19.49],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 252831234"},
+{"ref":"1","xy":[19.67,3.0],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 252831235"},
+{"ref":"1","xy":[75.08,-18.37],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 252844064"},
+{"ref":"1","xy":[125.19,-35.84],"front":"-","back":"A","mounting":"FS-Mast 45","hanging":true,"ref_from":"sbb","fid":"fid 35474605"},
+{"ref":"2","xy":[-123.26,44.66],"front":"F","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502877"},
+{"ref":"2","xy":[-84.14,28.22],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502896"},
+{"ref":"2","xy":[-26.73,6.12],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502905"},
+{"ref":"2","xy":[13.0,-9.02],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502936"},
+{"ref":"2","xy":[59.45,-26.68],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291503118"},
+{"ref":"2","xy":[110.62,-43.8],"front":"A","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 291503137"},
+{"ref":"2","xy":[162.73,-65.71],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291503129"},
+{"ref":"3","xy":[-123.26,44.66],"front":"F","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502878"},
+{"ref":"3","xy":[-84.14,28.22],"front":"E","back":"F","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502898"},
+{"ref":"3","xy":[-26.73,6.12],"front":"D","back":"E","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502907"},
+{"ref":"3","xy":[12.98,-9.01],"front":"C","back":"D","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291502937"},
+{"ref":"3","xy":[59.43,-26.67],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kombistander","hanging":false,"ref_from":"sbb","fid":"fid 291503119"},
+{"ref":"3","xy":[102.54,-45.53],"front":"B","back":"B","mounting":"BA-Dach_BE PD auf Zwi. Perron","hanging":true,"ref_from":"sbb","fid":"fid 291503144"}
+]

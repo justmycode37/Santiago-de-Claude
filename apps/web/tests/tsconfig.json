@@ -1,8 +1,7 @@
 {
+  // The web app's tests. Node runs them as they are (npm test).
+  // The few that import a module of the page that uses the DOM are checked with tsconfig.page.json.
   "extends": "../scripts/tsconfig.json",
-  "compilerOptions": {
-    "lib": ["es2023", "dom", "dom.iterable"],
-    "types": ["node"]
-  },
-  "include": ["*.mts"]
+  "include": [".", "../src/types/data.d.ts"],
+  "exclude": ["test_models.mts", "test_walkrefine.mts", "test_page_ui.mts", "test_look*.mts", "test_page_formation.mts", "test_station_route.mts"]
 }

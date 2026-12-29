@@ -1,0 +1,112 @@
+{
+  "about": "Trams in town. Opened is the one whose change has no second to spare.",
+  "now": "2027-01-12 09:58",
+  "from": {
+    "name": "Zürich, Paradeplatz",
+    "at": [47.3697323, 8.538918],
+    "id": "st:Parentch:1:sloid:91299"
+  },
+  "to": {
+    "name": "Zürich, Bellevue",
+    "at": [47.3670918, 8.5451163],
+    "id": "st:Parentch:1:sloid:76193"
+  },
+  "leave": "2027-01-12 10:00",
+  "open": 2,
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 2 min",
+        "leaves": "10:00",
+        "arrives": "10:07",
+        "lasts": "7 min",
+        "changes": "Direct",
+        "chain": [
+          "9"
+        ],
+        "boards": "10:02"
+      },
+      {
+        "says": "Leave in 6 min",
+        "leaves": "10:04",
+        "arrives": "10:09",
+        "lasts": "5 min",
+        "changes": "1 change",
+        "chain": [
+          "11",
+          "2"
+        ],
+        "boards": "10:06",
+        "flag": "Tight connection"
+      },
+      {
+        "says": "Leave in 10 min",
+        "leaves": "10:08",
+        "arrives": "10:14",
+        "lasts": "6 min",
+        "changes": "Direct",
+        "chain": [
+          "9"
+        ],
+        "boards": "10:10"
+      }
+    ],
+    "onFoot": {
+      "leaves": "10:00",
+      "arrives": "10:10",
+      "lasts": "10 min",
+      "far": "770 m"
+    },
+    "first": 1,
+    "opened": {
+      "trip": 2,
+      "leaves": "10:04",
+      "arrives": "10:09",
+      "lasts": "5 min",
+      "changes": "1 change",
+      "says": "Leave in 6 min",
+      "steps": [
+        {
+          "place": "Zürich, Paradeplatz",
+          "time": "10:04"
+        },
+        {
+          "walk": "to Zürich, Paradeplatz",
+          "lasts": "1 min",
+          "far": "60 m"
+        },
+        {
+          "ride": "11",
+          "to": "Zürich Tiefenbrunnen, Bahnhof",
+          "board": {
+            "time": "10:06",
+            "stop": "Zürich, Paradeplatz"
+          },
+          "stops": "1 min",
+          "timetableOnly": true
+        },
+        {
+          "change": "to 2",
+          "to": "Zürich, Klusplatz",
+          "at": [
+            "10:07 · Zürich, Kantonalbank · 2 leaves first",
+            "10:08 · Zürich, Bürkliplatz · 2 10:08 · Planned"
+          ],
+          "spare": "0 s to spare",
+          "tail": "11 goes on to Zürich Tiefenbrunnen, Bahnhof"
+        },
+        {
+          "ride": "2",
+          "to": "Zürich, Klusplatz",
+          "stops": "1 min",
+          "leave": {
+            "time": "10:09",
+            "stop": "Zürich, Bellevue",
+            "platform": "Bay C"
+          },
+          "timetableOnly": true
+        }
+      ]
+    }
+  }
+}

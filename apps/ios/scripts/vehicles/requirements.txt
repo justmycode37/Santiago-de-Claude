@@ -1,0 +1,4 @@
+numpy
+skia-python
+astc-encoder-py
+pillow

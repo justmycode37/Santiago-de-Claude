@@ -1,21 +1,13 @@
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
+# Names looked up by the notification service or native libraries.
 -keepnames class app.omniroute.santiago.MainActivity
--keepnames class app.omniroute.santiago.live.FollowService
+-keep class ai.onnxruntime.** { *; }
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
-
-# Keep kotlinx.serialization generated serializers and serializable models.
--keepattributes RuntimeVisibleAnnotations,AnnotationDefault
--keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
--keepclasseswithmembers class kotlinx.serialization.json.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class app.omniroute.santiago.**$$serializer { *; }
--keepclassmembers class app.omniroute.santiago.** {
-    *** Companion;
-}
--keepclasseswithmembers class app.omniroute.santiago.** {
-    kotlinx.serialization.KSerializer serializer(...);
+# The native custom layer host calls these by name (src/main/cpp/map_layer_host.cpp).
+-keepclassmembers class app.omniroute.santiago.rendering.MapLayerBridge {
+    void onInitialize(); void onPrepare(double[]); void onRender(double[]);
+    void onContextLost(); void onDeinitialize();
 }
 
 # Drop verbose/debug log calls in release builds while keeping warnings and errors.

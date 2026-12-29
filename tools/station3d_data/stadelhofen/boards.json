@@ -1,0 +1,17 @@
+[
+{"ref":"1","xy":[-57.47,55.07],"front":"A","back":"A","mounting":"BA-Dach_BE Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35469397"},
+{"ref":"1","xy":[-41.35,32.73],"front":"B","back":"B","mounting":"BA-Dach_BE Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35469406"},
+{"ref":"1","xy":[8.42,-20.69],"front":"B","back":"B","mounting":"BA-Dach_BE Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35469422"},
+{"ref":"1","xy":[26.78,-36.1],"front":"C","back":"C","mounting":"BA-Dach_BE Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35469458"},
+{"ref":"1","xy":[98.14,-81.17],"front":"C","back":"C","mounting":"BA-Dach_BE Hausperron","hanging":true,"ref_from":"sbb","fid":"fid 35469466"},
+{"ref":"2","xy":[-49.72,59.95],"front":"A","back":"A","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469381"},
+{"ref":"2","xy":[-34.13,38.43],"front":"B","back":"B","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35484474"},
+{"ref":"2","xy":[12.81,-12.37],"front":"B","back":"B","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 35469430"},
+{"ref":"2","xy":[34.26,-30.33],"front":"C","back":"C","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469450"},
+{"ref":"2","xy":[102.88,-72.56],"front":"C","back":"C","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469475"},
+{"ref":"3","xy":[-44.33,62.06],"front":"A","back":"A","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469388"},
+{"ref":"3","xy":[-28.18,43.91],"front":"B","back":"B","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469414"},
+{"ref":"3","xy":[18.54,-5.93],"front":"B","back":"B","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35469440"},
+{"ref":"3","xy":[38.91,-22.87],"front":"C","back":"C","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35484484"},
+{"ref":"3","xy":[106.24,-65.35],"front":"C","back":"C","mounting":"IB-Bruecke_Baueinheit","hanging":true,"ref_from":"sbb","fid":"fid 35484492"}
+]

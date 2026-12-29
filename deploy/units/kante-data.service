@@ -9,7 +9,9 @@ OOMScoreAdjust=900
 Type=oneshot
 ExecStart=/bin/bash %h/kante-host/repo/deploy/deploy.sh --refresh-data
 Nice=15
-# Bounded steps: timetable, map, register, search directories, occupancy forecast, and release build.
-# A unit killed in the middle of a release, after the switch, leaves rollback to the next deploy (deploy.sh recover_attempt).
+# Its bounded steps add up to some 4 hours on a bad night (Monday's Wikidata 40 min; the timetable, the map and the
+# countries around 40 min and more; the release it builds, waiting first for a deploy that holds the lock; the
+# terrain model's first release; the profiles; the occupancy forecast 20 min), with room above: a unit killed in
+# the middle of a release, after the switch, leaves the rollback to the next deploy (deploy.sh recover_attempt).
 # deploy.sh copies a changed unit here and reloads systemd (sync_units), which also applies to a run in progress.
-TimeoutStartSec=4h
+TimeoutStartSec=6h

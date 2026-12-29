@@ -1,10 +1,11 @@
 //! Turns classified OSM ways and nodes into a compact [`WalkGraph`] and [`OsmExtract`],
-//! including polygon visibility (`area`) and post-cut platform stitching/pruning (`stitch`).
+//! including polygon visibility (`area`), building footprints (`buildings`), and post-cut platform stitching/pruning (`stitch`).
 use crate::{read::*, tags::*};
 use kante_core::{
-    geo::{planar, BBox, LatLon, LocalFrame},
+    geo::{planar, BBox, CellGrid, LatLon, LocalFrame},
     util::build_csr,
     walk::*,
+    Dsu,
 };
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -12,7 +13,7 @@ use std::ops::Range;
 
 /// Polygon helpers in local planar metres (open rings).
 pub mod area {
-    use kante_core::geo::planar::{dist, in_rings, orient, seg_dist, signed_area};
+    use kante_core::geo::planar::{dist, in_ring, in_rings, orient, seg_dist, signed_area};
     use rustc_hash::FxHashMap;
     pub type P = (f64, f64);
     fn ring_segs(r: &[P]) -> impl Iterator<Item = (P, P)> + '_ {
@@ -30,6 +31,20 @@ pub mod area {
             let t = (i as f64 + 0.5) / k as f64;
             (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t)
         })
+    }
+    /// Distance between two open polygons: 0 when they overlap or touch.
+    pub fn ring_distance(a: &[P], b: &[P]) -> f64 {
+        if a.iter().any(|p| in_ring(*p, b)) || b.iter().any(|p| in_ring(*p, a)) {
+            return 0.0;
+        }
+        let mut d = f64::INFINITY;
+        for ((u, v), (x, y)) in ring_segs(a).flat_map(|s| ring_segs(b).map(move |t| (s, t))) {
+            if proper_cross(u, v, x, y) {
+                return 0.0;
+            }
+            d = d.min(seg_dist(u, x, y)).min(seg_dist(x, u, v));
+        }
+        d
     }
     fn proper_cross(p: P, q: P, u: P, v: P) -> bool {
         const TOL: f64 = 0.02;
@@ -93,6 +108,14 @@ pub mod area {
         }
         rings
     }
+    pub(crate) fn assemble_i64_rings(parts: &[&[i64]]) -> Vec<Vec<i64>> {
+        let mut ids: Vec<i64> = parts.iter().flat_map(|p| p.iter().copied()).collect();
+        crate::sort_dedup(&mut ids);
+        let num: Vec<Vec<u32>> =
+            parts.iter().map(|p| p.iter().map(|r| ids.binary_search(r).unwrap() as u32).collect()).collect();
+        let slices: Vec<&[u32]> = num.iter().map(Vec::as_slice).collect();
+        assemble_rings(&slices).into_iter().map(|r| r.into_iter().map(|i| ids[i as usize]).collect()).collect()
+    }
     /// Reflex vertices of outer rings / convex vertices of holes, sharpest first.
     pub fn corner_vertices(rings: &[Vec<P>], min_deg: f64) -> Vec<(u32, u32, f64)> {
         let mut out = Vec::new();
@@ -122,8 +145,23 @@ pub mod area {
         out.sort_by(|x, y| y.2.partial_cmp(&x.2).unwrap().then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
         out
     }
-    /// Greedy visibility spanner between `cands` inside `rings`.
     pub fn visibility_edges(rings: &[Vec<P>], cands: &[(u32, u32)], outline: bool, stretch: f64) -> Vec<(u32, u32)> {
+        visibility_edges_around(rings, &[], cands, outline, stretch)
+    }
+    pub fn hits_obstacle(p: P, q: P, obstacles: &[Vec<P>]) -> bool {
+        obstacles.iter().any(|r| {
+            ring_segs(r).any(|(u, v)| proper_cross(p, q, u, v))
+                || samples(p, q).any(|s| in_ring(s, r) && !near(s, r, 0.3))
+        })
+    }
+    /// Greedy visibility spanner between `cands` inside `rings`, avoiding `obstacles`.
+    pub fn visibility_edges_around(
+        rings: &[Vec<P>],
+        obstacles: &[Vec<P>],
+        cands: &[(u32, u32)],
+        outline: bool,
+        stretch: f64,
+    ) -> Vec<(u32, u32)> {
         let (c, pts) = (cands.len(), cands.iter().map(|&(r, v)| rings[r as usize][v as usize]).collect::<Vec<_>>());
         let mut d = vec![f64::INFINITY; c * c];
         for i in 0..c {
@@ -176,7 +214,10 @@ pub mod area {
         let mut out = Vec::new();
         for (l, i, j) in pairs {
             let (i, j) = (i as usize, j as usize);
-            if d[i * c + j] <= stretch * l || !segment_inside(pts[i], pts[j], rings) {
+            if d[i * c + j] <= stretch * l
+                || !segment_inside(pts[i], pts[j], rings)
+                || hits_obstacle(pts[i], pts[j], obstacles)
+            {
                 continue;
             }
             out.push((i as u32, j as u32));
@@ -193,6 +234,226 @@ pub mod area {
         }
         out.sort_unstable();
         out
+    }
+}
+
+/// Building outlines and mapped entrances (`kante-link::doors` turns them into `Doors`).
+pub mod buildings {
+    use super::area::assemble_i64_rings;
+    use crate::read::{for_each_block, load_coords};
+    use anyhow::Result;
+    use kante_core::{
+        geo::{in_ring_deg, BBox, LatLon},
+        walk::*,
+    };
+    use rustc_hash::{FxHashMap, FxHashSet};
+    use std::path::Path;
+    #[derive(Clone, Debug)]
+    pub struct EntranceRaw {
+        pub pos: LatLon,
+        pub building: u32,
+        pub kind: DoorKind,
+        pub wheelchair: u8,
+        pub addr: String,
+    }
+    #[derive(Clone, Debug, Default)]
+    pub struct BuildingRaw {
+        pub outer: Vec<LatLon>,
+        pub holes: Vec<Vec<LatLon>>,
+    }
+    #[derive(Clone, Debug, Default)]
+    pub struct BuildingsRaw {
+        pub buildings: Vec<BuildingRaw>,
+        pub entrances: Vec<EntranceRaw>,
+    }
+    impl BuildingsRaw {
+        pub fn len(&self) -> usize {
+            self.buildings.len()
+        }
+        pub fn is_empty(&self) -> bool {
+            self.buildings.is_empty()
+        }
+        #[inline]
+        pub fn ring_of(&self, b: u32) -> &[LatLon] {
+            &self.buildings[b as usize].outer
+        }
+    }
+    fn is_building(v: &str) -> bool {
+        !v.is_empty() && !matches!(v, "no" | "roof" | "construction" | "proposed" | "demolished")
+    }
+    pub fn door_kind(entrance: &str, door: &str, access: &str) -> Option<DoorKind> {
+        if (entrance.is_empty() && door.is_empty()) || entrance == "no" || door == "no" {
+            return None;
+        }
+        let k = match entrance {
+            "main" => DoorKind::Main,
+            "shop" => DoorKind::Shop,
+            "home" => DoorKind::Home,
+            "staircase" => DoorKind::Staircase,
+            "service" => DoorKind::Service,
+            "exit" => DoorKind::Exit,
+            "emergency" => DoorKind::Emergency,
+            "garage" => DoorKind::Garage,
+            "private" => DoorKind::Private,
+            _ => DoorKind::Yes,
+        };
+        Some(if matches!(access, "private" | "no") && k != DoorKind::Main { DoorKind::Private } else { k })
+    }
+    #[derive(Clone, Debug)]
+    pub struct Piece {
+        pub way: i64,
+        pub rel: i64,
+        pub inner: bool,
+        pub refs: Vec<i64>,
+    }
+    pub type EntranceNode = (i64, LatLon, DoorKind, u8, String);
+    pub fn assemble(
+        mut pieces: Vec<Piece>,
+        pos: impl Fn(i64) -> LatLon,
+        mut ents: Vec<EntranceNode>,
+        bbox: Option<&BBox>,
+    ) -> BuildingsRaw {
+        crate::sort_dedup_by(&mut pieces, |p| (p.rel, p.way, p.inner));
+        let (entrance_ids, mut out, mut node_bld): (FxHashSet<i64>, _, FxHashMap<i64, u32>) =
+            (ents.iter().map(|e| e.0).collect(), BuildingsRaw::default(), FxHashMap::default());
+        let ok = |r: &[i64]| r.len() >= 3 && r.iter().all(|&i| !pos(i).is_none());
+        let mut add = |out: &mut BuildingsRaw, outer: Vec<i64>, holes: Vec<Vec<i64>>| {
+            let ring: Vec<LatLon> = outer.iter().map(|&i| pos(i)).collect();
+            if bbox.is_some_and(|b| !ring.iter().any(|p| b.contains(p))) {
+                return;
+            }
+            let b = out.buildings.len() as u32;
+            for &i in outer.iter().chain(holes.iter().flatten()) {
+                if entrance_ids.contains(&i) {
+                    node_bld.entry(i).or_insert(b);
+                }
+            }
+            out.buildings.push(BuildingRaw {
+                outer: ring,
+                holes: holes.iter().map(|h| h.iter().map(|&i| pos(i)).collect()).collect(),
+            });
+        };
+        let mut k = 0;
+        while k < pieces.len() {
+            let (rel, mut end) = (pieces[k].rel, k + 1);
+            while rel != 0 && end < pieces.len() && pieces[end].rel == rel {
+                end += 1;
+            }
+            if rel == 0 {
+                let r = pieces[k].refs[..pieces[k].refs.len() - 1].to_vec();
+                if ok(&r) {
+                    add(&mut out, r, Vec::new());
+                }
+            } else {
+                let rings = |inner| {
+                    assemble_i64_rings(
+                        &pieces[k..end]
+                            .iter()
+                            .filter(|p| p.inner == inner)
+                            .map(|p| p.refs.as_slice())
+                            .collect::<Vec<_>>(),
+                    )
+                    .into_iter()
+                    .filter(|r| ok(r))
+                    .collect::<Vec<_>>()
+                };
+                let (outers, mut inners) = (rings(false), rings(true));
+                for o in outers {
+                    let ring: Vec<LatLon> = o.iter().map(|&i| pos(i)).collect();
+                    let (mine, rest): (Vec<_>, Vec<_>) =
+                        inners.into_iter().partition(|h| in_ring_deg(pos(h[0]), &ring));
+                    inners = rest;
+                    add(&mut out, o, mine);
+                }
+            }
+            k = end;
+        }
+        crate::sort_dedup_by(&mut ents, |e| e.0);
+        for (id, p, kind, wheelchair, addr) in ents {
+            if let Some(&building) = node_bld.get(&id) {
+                out.entrances.push(EntranceRaw { pos: p, building, kind, wheelchair, addr });
+            }
+        }
+        out
+    }
+    pub fn import_buildings<P: AsRef<Path>>(pbfs: &[P], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
+        let rel_chunks = for_each_block(pbfs, |block| {
+            let mut out = Vec::new();
+            for r in block.groups().flat_map(|g| g.relations()) {
+                let (mut mp, mut bld) = (false, false);
+                for (k, v) in r.tags() {
+                    match k {
+                        "type" => mp = v == "multipolygon",
+                        "building" => bld = is_building(v),
+                        _ => {}
+                    }
+                }
+                if mp && bld {
+                    out.extend(
+                        r.members()
+                            .filter(|m| m.member_type == osmpbf::RelMemberType::Way)
+                            .map(|m| (m.member_id, r.id(), m.role().unwrap_or("") == "inner")),
+                    );
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        })?;
+        let mut member_of: FxHashMap<i64, Vec<(i64, bool)>> = FxHashMap::default();
+        for (w, r, inner) in rel_chunks.into_iter().flatten() {
+            member_of.entry(w).or_default().push((r, inner));
+        }
+        let way_chunks = for_each_block(pbfs, |block| {
+            let mut out = Vec::new();
+            for w in block.groups().flat_map(|g| g.ways()) {
+                let (rels, bld) = (member_of.get(&w.id()), w.tags().any(|(k, v)| k == "building" && is_building(v)));
+                if !bld && rels.is_none() {
+                    continue;
+                }
+                let refs: Vec<i64> = w.refs().collect();
+                if refs.len() < 2 {
+                    continue;
+                }
+                if bld && refs.len() >= 4 && refs.first() == refs.last() && rels.is_none_or(|rs| rs.iter().all(|r| r.1))
+                {
+                    out.push(Piece { way: w.id(), rel: 0, inner: false, refs: refs.clone() });
+                }
+                for &(rel, inner) in rels.map(Vec::as_slice).unwrap_or(&[]) {
+                    out.push(Piece { way: w.id(), rel, inner, refs: refs.clone() });
+                }
+            }
+            (!out.is_empty()).then_some(out)
+        })?;
+        let pieces: Vec<Piece> = way_chunks.into_iter().flatten().collect();
+        let mut ids: Vec<i64> = pieces.iter().flat_map(|p| p.refs.iter().copied()).collect();
+        crate::sort_dedup(&mut ids);
+        let (coords, ents) = load_coords(pbfs, &ids, |id, lat, lon, tags, ents| {
+            if ids.binary_search(&id).is_err() {
+                return;
+            }
+            let (mut ent, mut door, mut acc, mut wc, mut street, mut num) = ("", "", "", "", "", "");
+            for (k, v) in tags {
+                match k {
+                    "entrance" => ent = v,
+                    "door" => door = v,
+                    "access" => acc = v,
+                    "wheelchair" => wc = v,
+                    "addr:street" | "addr:place" if street.is_empty() => street = v,
+                    "addr:housenumber" => num = v,
+                    _ => {}
+                }
+            }
+            if let Some(kind) = door_kind(ent, door, acc) {
+                let w = match wc {
+                    "yes" | "designated" => DOOR_WC_YES,
+                    "no" => DOOR_WC_NO,
+                    "limited" => DOOR_WC_LIMITED,
+                    _ => DOOR_WC_UNKNOWN,
+                };
+                let addr = [street, num].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+                ents.push((id, LatLon { lat, lon }, kind, w, addr));
+            }
+        })?;
+        Ok(assemble(pieces, |id| ids.binary_search(&id).map_or(LatLon::NONE, |i| coords[i]), ents, bbox))
     }
 }
 
@@ -445,23 +706,59 @@ mod stitch {
                     0,
                     0,
                 );
+                b.stats.stitch_edges += 1;
             }
         }
         joined
     }
     pub(super) fn prune(b: &mut Builder) {
-        let (comp, clen, _, _) = components_with(b);
+        let ((comp, clen, _, _), mut gone) = (components_with(b), FxHashSet::default());
         for i in 0..b.edges.len() {
             if !b.dead[i] && clen[comp[b.edges[i].a as usize] as usize] < PRUNE_BELOW_M {
-                b.dead[i] = true;
+                (b.dead[i], b.stats.pruned_edges) = (true, b.stats.pruned_edges + 1);
+                gone.insert(comp[b.edges[i].a as usize]);
             }
         }
+        b.stats.pruned_components = gone.len() as u64;
     }
 }
 use area::P;
+#[derive(Clone, Debug, Default)]
+pub struct BuildStats {
+    pub relations_read: u64,
+    pub ways_read: u64,
+    pub nodes_read: u64,
+    pub walk_ways: u64,
+    pub ways_missing_nodes: u64,
+    pub area_polygons: u64,
+    pub area_edges: u64,
+    pub lift_nodes: u64,
+    pub lift_ways: u64,
+    pub lift_edges: u64,
+    pub lifts_unconnected: u64,
+    pub lifts_private: u64,
+    pub lifts_split_per_way: u64,
+    pub multi_level_ways: u64,
+    pub oriented_by_incline: u64,
+    pub oriented_by_neighbours: u64,
+    pub unoriented: u64,
+    pub blocked_nodes: u64,
+    pub closed_loops_split: u64,
+    pub stitched_components: u64,
+    pub stitch_edges: u64,
+    pub pruned_edges: u64,
+    pub pruned_components: u64,
+    pub secs_relations: f32,
+    pub secs_ways: f32,
+    pub secs_nodes: f32,
+    pub secs_build: f32,
+    pub lifts_stacked: u64,
+    pub inside_joins: u64,
+}
 pub struct Built {
     pub graph: WalkGraph,
     pub extract: OsmExtract,
+    pub stats: BuildStats,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct BuildEdge {
@@ -495,6 +792,45 @@ impl Csr {
         &self.adj[self.off[n as usize] as usize..self.off[n as usize + 1] as usize]
     }
 }
+pub struct Obstacles {
+    rings: Vec<Vec<LatLon>>,
+    grid: CellGrid<u32>,
+}
+fn deg_box(bb: &BBox) -> (f64, f64, f64, f64) {
+    (bb.min.lon as f64, bb.min.lat as f64, bb.max.lon as f64, bb.max.lat as f64)
+}
+impl Obstacles {
+    pub fn new(b: &buildings::BuildingsRaw) -> Self {
+        let (rings, mut grid): (Vec<Vec<LatLon>>, _) =
+            ((0..b.len() as u32).map(|i| b.ring_of(i).to_vec()).collect(), CellGrid::new(5000.0));
+        for (i, r) in rings.iter().enumerate() {
+            let (x0, y0, x1, y1) = deg_box(&crate::bbox_of(r));
+            if grid.box_cell_count(x0, y0, x1, y1) <= 400 {
+                grid.insert_box(x0, y0, x1, y1, i as u32);
+            }
+        }
+        Obstacles { rings, grid }
+    }
+    fn within(&self, bb: &BBox, frame: &LocalFrame, area: &[Vec<P>]) -> Vec<Vec<P>> {
+        let (mut ids, (x0, y0, x1, y1)) = (Vec::new(), deg_box(bb));
+        self.grid.for_box(x0, y0, x1, y1, |i| ids.push(i));
+        crate::sort_dedup(&mut ids);
+        let outer = &area[0];
+        ids.into_iter()
+            .filter_map(|i| {
+                let r: Vec<P> = self.rings[i as usize].iter().map(|p| frame.xy(*p)).collect();
+                let hall = outer.iter().filter(|p| planar::in_ring(**p, &r) || area::near(**p, &r, 1.0)).count() * 10
+                    >= outer.len() * 8;
+                (!hall).then_some(r)
+            })
+            .collect()
+    }
+}
+fn open_square(c: &WayClass) -> bool {
+    c.kind != EdgeKind::Platform
+        && c.flags & (EF_INDOOR | EF_TUNNEL | EF_BRIDGE | EF_COVERED) == 0
+        && matches!(c.level.first, LEVEL_NONE | 0)
+}
 struct AreaDef {
     id: i64,
     class: WayClass,
@@ -503,7 +839,7 @@ struct AreaDef {
     way: u32,
     rel: u32,
 }
-fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8]) -> Vec<(u32, u32)> {
+fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8], obstacles: Option<&Obstacles>) -> Vec<(u32, u32)> {
     let rings_idx: Vec<Vec<u32>> = a
         .rings
         .iter()
@@ -570,7 +906,13 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8]) -> Vec<(u32, u32)> {
     if cands.len() < 2 {
         return Vec::new();
     }
-    area::visibility_edges(&rings, &cands, walk, 1.04)
+    let blocked = match obstacles {
+        Some(o) if open_square(&a.class) => {
+            o.within(&crate::bbox_of(rings_idx.iter().flatten().map(|&i| &coords[i as usize])), &frame, &rings)
+        }
+        _ => Vec::new(),
+    };
+    area::visibility_edges_around(&rings, &blocked, &cands, walk, 1.04)
         .into_iter()
         .map(|(i, j)| {
             let (ca, cb) = (cands[i as usize], cands[j as usize]);
@@ -580,6 +922,227 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Joins paths ending inside a platform or square to its outline and adds 20 m rungs across platforms.
+fn join_inside(
+    b: &mut Builder,
+    areas: &[AreaDef],
+    outline: &[Vec<u32>],
+    area_edges: &[Range<u32>],
+    coords: &[LatLon],
+    obstacles: Option<&Obstacles>,
+) -> u64 {
+    const OFF_GROUND: u16 = EF_TUNNEL | EF_BRIDGE;
+    const RUNG_M: f64 = 20.0;
+    let (ground, cell) =
+        (|l: Level2| if l == LEVEL_NONE { 0 } else { l }, |p: LatLon| ((p.lat as i64) / 3000, (p.lon as i64) / 4000));
+    let (mut eligible, mut area_cells) = (Vec::new(), FxHashSet::default());
+    for (ai, a) in areas.iter().enumerate() {
+        if outline[ai].is_empty()
+            || a.class.kind == EdgeKind::Lift
+            || a.rings.iter().map(Vec::len).sum::<usize>() > 6000
+        {
+            continue;
+        }
+        let pts: Vec<Vec<LatLon>> = a
+            .rings
+            .iter()
+            .map(|r| r.iter().map(|&i| coords[i as usize]).filter(|p| !p.is_none()).collect())
+            .filter(|r: &Vec<_>| r.len() >= 3)
+            .collect();
+        if pts.is_empty() {
+            continue;
+        }
+        let bb = crate::bbox_of(pts.iter().flatten());
+        if bb.max.dist_m(&bb.min) <= 1000.0 {
+            let (c0, c1) = (cell(bb.min), cell(bb.max));
+            for cy in c0.0..=c1.0 {
+                for cx in c0.1..=c1.1 {
+                    area_cells.insert((cy, cx));
+                }
+            }
+            eligible.push((ai, pts, bb));
+        }
+    }
+    if area_cells.is_empty() {
+        return 0;
+    }
+    let mut at: FxHashMap<u32, Vec<(Level2, u16)>> = FxHashMap::default();
+    for e in b.edges.iter().filter(|e| e.kind != EdgeKind::Lift && e.flags & EF_AREA == 0) {
+        for (n, lv) in [(e.a, e.level_a), (e.b, e.level_b)] {
+            if area_cells.contains(&cell(b.gpos[n as usize])) {
+                at.entry(n).or_default().push((ground(lv), e.flags & OFF_GROUND));
+            }
+        }
+    }
+    drop(area_cells);
+    let mut grid: FxHashMap<(i64, i64), Vec<u32>> = FxHashMap::default();
+    for &n in at.keys() {
+        grid.entry(cell(b.gpos[n as usize])).or_default().push(n);
+    }
+    for v in grid.values_mut() {
+        v.sort_unstable();
+    }
+    type Cut = (u32, u32, f64, LatLon);
+    #[derive(Clone, Copy)]
+    enum End {
+        Node(u32),
+        Cut(usize),
+    }
+    type Plan = (u32, Vec<Cut>, Vec<(End, End)>);
+    let (edges, geom, gpos) = (&b.edges, &b.geom, &b.gpos);
+    let plans: Vec<Plan> = eligible
+        .into_par_iter()
+        .filter_map(|(ai, pts, bb)| {
+            let (a, frame) = (&areas[ai], LocalFrame::new(pts[0][0]));
+            let rings: Vec<Vec<P>> = pts.iter().map(|r| r.iter().map(|p| frame.xy(*p)).collect()).collect();
+            let blocked = match obstacles {
+                Some(o) if open_square(&a.class) => o.within(&bb, &frame, &rings),
+                _ => Vec::new(),
+            };
+            let clear = |p: P, q: P| area::segment_inside(p, q, &rings) && !area::hits_obstacle(p, q, &blocked);
+            let lines: Vec<(u32, Vec<P>)> = outline[ai]
+                .iter()
+                .map(|&e| {
+                    let ed = &edges[e as usize];
+                    (
+                        e,
+                        geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize]
+                            .iter()
+                            .map(|p| frame.xy(*p))
+                            .collect(),
+                    )
+                })
+                .collect();
+            let foot = |p: P, line: &[P]| {
+                line.windows(2).enumerate().fold((f64::INFINITY, 0u32, 0.0, p), |best, (si, w)| {
+                    let (t, q, d) = planar::project(p, w[0], w[1]);
+                    if d < best.0 {
+                        (d, si as u32, t, q)
+                    } else {
+                        best
+                    }
+                })
+            };
+            let ((mut cuts, mut lines_out), (level, off)) =
+                ((Vec::new(), Vec::new()), (ground(a.class.level.first), a.class.flags & OFF_GROUND));
+            let own: FxHashSet<u32> = outline[ai]
+                .iter()
+                .copied()
+                .chain(area_edges[ai].clone())
+                .flat_map(|e| [edges[e as usize].a, edges[e as usize].b])
+                .collect();
+            let (c0, c1) = (cell(bb.min), cell(bb.max));
+            for cy in c0.0..=c1.0 {
+                for &n in (c0.1..=c1.1).flat_map(|cx| grid.get(&(cy, cx)).map(Vec::as_slice).unwrap_or(&[])) {
+                    if own.contains(&n) || !at[&n].iter().any(|&(l, f)| l == level && f == off) {
+                        continue;
+                    }
+                    let p = frame.xy(gpos[n as usize]);
+                    if !planar::in_rings(p, &rings) && !area::near_any(p, &rings, 0.05) {
+                        continue;
+                    }
+                    let mut feet: Vec<_> = lines
+                        .iter()
+                        .map(|(e, l)| (*e, foot(p, l)))
+                        .filter(|(_, f)| f.0 <= 60.0)
+                        .map(|(e, f)| (f.0, e, f.1, f.2, f.3))
+                        .collect();
+                    feet.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    for (_, e, si, t, q) in feet.into_iter().filter(|&(_, _, _, _, q)| clear(p, q)).take(6) {
+                        cuts.push((e, si, t, frame.ll(q)));
+                        lines_out.push((End::Node(n), End::Cut(cuts.len() - 1)));
+                    }
+                }
+            }
+            if a.class.kind == EdgeKind::Platform {
+                for (li, (e, line)) in lines.iter().enumerate() {
+                    let (mut walked, mut next) = (0.0, RUNG_M / 2.0);
+                    for (si, w) in line.windows(2).enumerate() {
+                        let l = planar::dist(w[0], w[1]);
+                        while next < walked + l && l > 1e-6 {
+                            let t = (next - walked) / l;
+                            let p = (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t);
+                            next += RUNG_M;
+                            let mut here = None;
+                            for (lj, (f, other)) in lines.iter().enumerate() {
+                                if lj == li {
+                                    continue;
+                                }
+                                let (d, sj, tj, q) = foot(p, other);
+                                if d > 1.0 && d <= 40.0 && clear(p, q) {
+                                    let k = *here.get_or_insert_with(|| {
+                                        cuts.push((*e, si as u32, t, frame.ll(p)));
+                                        cuts.len() - 1
+                                    });
+                                    cuts.push((*f, sj, tj, frame.ll(q)));
+                                    lines_out.push((End::Cut(k), End::Cut(cuts.len() - 1)));
+                                }
+                            }
+                        }
+                        walked += l;
+                    }
+                }
+            }
+            (!lines_out.is_empty()).then_some((ai as u32, cuts, lines_out))
+        })
+        .collect();
+    let mut all: Vec<(Cut, usize, usize)> = plans
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, (_, cuts, _))| cuts.iter().enumerate().map(move |(k, &c)| (c, pi, k)))
+        .collect();
+    all.sort_by(|x, y| x.0 .0.cmp(&y.0 .0).then(y.0 .1.cmp(&x.0 .1)).then(y.0 .2.total_cmp(&x.0 .2)));
+    let mut node_of: Vec<Vec<u32>> = plans.iter().map(|p| vec![u32::MAX; p.1.len()]).collect();
+    let mut last: Option<(u32, u32, f64, u32)> = None;
+    for ((e, seg, t, pos), pi, k) in all {
+        if let Some((le, ls, lt, ln)) = last {
+            if le == e && ls == seg && (lt - t).abs() < 1e-4 {
+                node_of[pi][k] = ln;
+                continue;
+            }
+        }
+        let ed = b.edges[e as usize];
+        let n = if seg == 0 && t < 1e-6 {
+            ed.a
+        } else if seg == ed.geom_len as u32 - 2 && t > 1.0 - 1e-6 {
+            ed.b
+        } else if t < 1e-6 {
+            b.split_edge(e, seg - 1, pos)
+        } else {
+            b.split_edge(e, seg, pos)
+        };
+        (node_of[pi][k], last) = (n, Some((e, seg, t, n)));
+    }
+    let mut made = 0;
+    for (pi, (ai, _, lines)) in plans.iter().enumerate() {
+        let (a, name) = (&areas[*ai as usize], b.name(&areas[*ai as usize].name));
+        let flags = (a.class.flags
+            & (EF_INDOOR | EF_TUNNEL | EF_BRIDGE | EF_COVERED | EF_WHEELCHAIR_NO | EF_WHEELCHAIR_YES | EF_ROUGH))
+            | EF_AREA;
+        for &(x, y) in lines {
+            let res = |e: End| match e {
+                End::Node(n) => n,
+                End::Cut(k) => node_of[pi][k],
+            };
+            let (na, nb) = (res(x), res(y));
+            if na != nb && na != u32::MAX && nb != u32::MAX {
+                b.push_straight(
+                    na,
+                    nb,
+                    a.class.kind,
+                    a.class.level.first,
+                    a.class.level.first,
+                    flags,
+                    name,
+                    a.id,
+                    a.class.layer,
+                );
+                made += 1;
+            }
+        }
+    }
+    made
+}
 pub(crate) struct Builder<'a> {
     pub(crate) ways: &'a Ways,
     pub(crate) nodes: &'a Nodes,
@@ -597,9 +1160,10 @@ pub(crate) struct Builder<'a> {
     pub(crate) geom: Vec<LatLon>,
     names: Vec<String>,
     name_ix: FxHashMap<String, u32>,
+    pub(crate) stats: BuildStats,
 }
 impl<'a> Builder<'a> {
-    fn new(ways: &'a Ways, nodes: &'a Nodes) -> Self {
+    fn new(ways: &'a Ways, nodes: &'a Nodes, stats: BuildStats) -> Self {
         Self {
             ways,
             nodes,
@@ -617,6 +1181,7 @@ impl<'a> Builder<'a> {
             geom: Vec::new(),
             names: vec![String::new()],
             name_ix: FxHashMap::default(),
+            stats,
         }
     }
     fn push_node(&mut self, p: LatLon, flags: u8, extra: u8) -> u32 {
@@ -724,6 +1289,7 @@ impl<'a> Builder<'a> {
         }
         if pts[0].0 == pts[n - 1].0 {
             if n >= 4 {
+                self.stats.closed_loops_split += 1;
                 let m = n / 2;
                 self.emit(wi, &pts[..=m], &cum[..=m], total);
                 self.emit(wi, &pts[m..], &cum[m..], total);
@@ -774,17 +1340,20 @@ impl<'a> Builder<'a> {
         cum: &mut Vec<f32>,
     ) -> Range<u32> {
         let (start, refs) = (self.edges.len() as u32, self.ways.refs_of(&self.ways.recs[wi]));
-        let (mut total, mut prev) = (0f32, None::<LatLon>);
+        let (mut total, mut prev, mut missing) = (0f32, None::<LatLon>, false);
         for &r in refs {
             let c = self.nodes.coords[r as usize];
             if c.is_none() {
-                prev = None;
+                (prev, missing) = (None, true);
             } else {
                 if let Some(p) = prev {
                     total += p.dist_m(&c);
                 }
                 prev = Some(c);
             }
+        }
+        if missing {
+            self.stats.ways_missing_nodes += 1;
         }
         let (mut done, mut i) = (0f32, 0);
         while i < refs.len() {
@@ -877,12 +1446,16 @@ impl<'a> Builder<'a> {
                 todo.push(wi);
             }
         }
-        for _ in 0..4 {
+        self.stats.multi_level_ways = todo.len() as u64;
+        for round in 0..4 {
             let mut left = Vec::new();
             for &wi in &todo {
                 let (r, lv, inc) =
                     (way_edges[wi].clone(), self.ways.recs[wi].class.level, self.ways.recs[wi].class.incline);
                 let up = if inc != 0 {
+                    if round == 0 {
+                        self.stats.oriented_by_incline += 1;
+                    }
                     Some(inc > 0)
                 } else {
                     let (na, nb) = (self.edges[r.start as usize].a, self.edges[r.end as usize - 1].b);
@@ -901,7 +1474,7 @@ impl<'a> Builder<'a> {
                             None
                         }
                     };
-                    if up_s != dn_s {
+                    let d = if up_s != dn_s {
                         Some(up_s > dn_s)
                     } else {
                         match (mean(&sa, ua), mean(&sb, ub)) {
@@ -912,7 +1485,11 @@ impl<'a> Builder<'a> {
                             (None, Some(y)) if y <= lv.min as f32 => Some(false),
                             _ => None,
                         }
+                    };
+                    if d.is_some() {
+                        self.stats.oriented_by_neighbours += 1;
                     }
+                    d
                 };
                 if let Some(u) = up {
                     self.assign_levels(
@@ -932,6 +1509,7 @@ impl<'a> Builder<'a> {
                 break;
             }
         }
+        self.stats.unoriented = todo.len() as u64;
         for wi in todo {
             let (r, lv) = (way_edges[wi].clone(), self.ways.recs[wi].class.level);
             let (la, lb) = if lv.first != lv.last { (lv.first, lv.last) } else { (lv.min, lv.max) };
@@ -958,6 +1536,7 @@ impl<'a> Builder<'a> {
         }
         groups.sort_by_key(|g| g.0);
         if node_lift && groups.len() == 1 && groups[0].0 .0 == 1 && (2..=6).contains(&inc.len()) {
+            self.stats.lifts_split_per_way += 1;
             let key = groups[0].0;
             groups = inc.iter().map(|&e| (key, vec![e])).collect();
         }
@@ -984,6 +1563,8 @@ impl<'a> Builder<'a> {
 #[derive(Default)]
 struct LiftDef {
     nodes: Vec<u32>,
+    ring: Vec<P>,
+    centre: P,
     levels: Vec<Level2>,
     flags: u16,
     private: bool,
@@ -1015,17 +1596,35 @@ struct RawBuilt {
     names: Vec<String>,
     dead: Vec<bool>,
     extract: OsmExtract,
+    stats: BuildStats,
 }
-pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) -> Built {
-    finalize_raw(build_raw(rels, ways, nodes, bbox)).expect("walk graph exceeds u32 index limits")
+pub fn build(
+    rels: &Relations,
+    ways: &Ways,
+    nodes: &Nodes,
+    bbox: Option<&BBox>,
+    obstacles: Option<&Obstacles>,
+    stats: BuildStats,
+) -> Built {
+    finalize_raw(
+        build_raw(rels, ways, nodes, bbox, obstacles, stats).expect("carriageway_geom exceeds u32 index limits"),
+    )
+    .expect("walk graph exceeds u32 index limits")
 }
-pub(crate) fn build_owned(rels: Relations, ways: Ways, nodes: Nodes, bbox: Option<&BBox>) -> anyhow::Result<Built> {
-    let raw = build_raw(&rels, &ways, &nodes, bbox);
+pub(crate) fn build_owned(
+    rels: Relations,
+    ways: Ways,
+    nodes: Nodes,
+    bbox: Option<&BBox>,
+    obstacles: Option<&Obstacles>,
+    stats: BuildStats,
+) -> anyhow::Result<Built> {
+    let raw = build_raw(&rels, &ways, &nodes, bbox, obstacles, stats)?;
     drop((rels, ways, nodes));
     finalize_raw(raw)
 }
 fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
-    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract } = raw;
+    let RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, mut extract, stats } = raw;
     let (graph, edge_map) = try_finalize(gpos, gflags, edges, edge_way, geom, names, &dead)?;
     for p in extract.platforms.iter_mut() {
         for e in p.edges.iter_mut() {
@@ -1034,9 +1633,16 @@ fn finalize_raw(raw: RawBuilt) -> anyhow::Result<Built> {
         p.edges.retain(|&e| e != NO_IDX);
         crate::sort_dedup(&mut p.edges);
     }
-    Ok(Built { graph, extract })
+    Ok(Built { graph, extract, stats })
 }
-fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) -> RawBuilt {
+fn build_raw(
+    rels: &Relations,
+    ways: &Ways,
+    nodes: &Nodes,
+    bbox: Option<&BBox>,
+    obstacles: Option<&Obstacles>,
+    mut stats: BuildStats,
+) -> anyhow::Result<RawBuilt> {
     let ((nn, coords, recs), rec_of) =
         ((nodes.coords.len(), &nodes.coords, &ways.recs), |id: i64| ways.recs.binary_search_by_key(&id, |r| r.id).ok());
     let mut keep: Vec<bool> = recs
@@ -1109,14 +1715,16 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
             areas.push(AreaDef { id: r.id, class: r.class, name: r.name.clone(), rings, way: NO_IDX, rel: ri as u32 });
         }
     }
-    let pairs: Vec<Vec<(u32, u32)>> = areas.par_iter().map(|a| area_pairs(a, coords, &cnt)).collect();
+    let pairs: Vec<Vec<(u32, u32)>> = areas.par_iter().map(|a| area_pairs(a, coords, &cnt, obstacles)).collect();
     for &(x, y) in pairs.iter().flatten() {
         (junction[x as usize], junction[y as usize]) = (true, true);
     }
+    stats.area_polygons = areas.len() as u64;
     let (mut b, mut way_edges, mut pts, mut cum) =
-        (Builder::new(ways, nodes), vec![0..0u32; recs.len()], Vec::new(), Vec::new());
+        (Builder::new(ways, nodes, stats), vec![0..0u32; recs.len()], Vec::new(), Vec::new());
     for (i, _) in recs.iter().enumerate().filter(|&(i, w)| keep[i] && w.class.roles & R_WALK != 0) {
         way_edges[i] = b.cut_way(i, &junction, &mut pts, &mut cum);
+        b.stats.walk_ways += !way_edges[i].is_empty() as u64;
     }
     drop((junction, cnt, pts, cum));
     let mut area_edges = Vec::with_capacity(areas.len());
@@ -1142,9 +1750,30 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
             }
         }
         area_edges.push(start..b.edges.len() as u32);
+        b.stats.area_edges += (b.edges.len() as u32 - start) as u64;
     }
     let adj = Csr::from_build(b.gpos.len(), &b.edges);
     b.orient_levels(&adj, &way_edges);
+    drop(adj);
+    let outline: Vec<Vec<u32>> = areas
+        .iter()
+        .map(|a| {
+            if a.way != NO_IDX {
+                way_edges[a.way as usize].clone().collect()
+            } else {
+                let r = &rels.areas[a.rel as usize];
+                r.outers
+                    .iter()
+                    .chain(&r.inners)
+                    .filter_map(|id| rec_of(*id))
+                    .flat_map(|i| way_edges[i].clone())
+                    .collect()
+            }
+        })
+        .collect();
+    b.stats.inside_joins += join_inside(&mut b, &areas, &outline, &area_edges, coords, obstacles);
+    drop(outline);
+    let adj = Csr::from_build(b.gpos.len(), &b.edges);
     for e in b.edges.iter_mut() {
         if e.kind == EdgeKind::Crossing && e.flags & (EF_SIGNALS | EF_MARKED) == 0 {
             if (b.gflags[e.a as usize] | b.gflags[e.b as usize]) & NF_CROSSING_SIGNALS != 0 {
@@ -1166,17 +1795,88 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
                 ns.push(n);
             }
         }
+        b.stats.lift_ways += 1;
         on_lift_way.extend(&ns);
-        if !ns.is_empty() {
-            lifts.push(LiftDef {
-                nodes: ns,
-                levels: if w.lift != NO_IDX { ways.lift_levels[w.lift as usize].clone() } else { Vec::new() },
-                flags: w.class.flags & (EF_WHEELCHAIR_NO | EF_WHEELCHAIR_YES),
-                private: w.class.roles & R_LIFT_PRIVATE != 0,
-                way_id: w.id,
-                node_lift: false,
-            });
+        let ring: Vec<P> = ways
+            .refs_of(w)
+            .iter()
+            .map(|&r| coords[r as usize])
+            .filter(|p| !p.is_none())
+            .map(|p| (p.xy().0 as f64, p.xy().1 as f64))
+            .collect();
+        let k = ring.len().max(1) as f64;
+        let centre = (ring.iter().map(|p| p.0).sum::<f64>() / k, ring.iter().map(|p| p.1).sum::<f64>() / k);
+        lifts.push(LiftDef {
+            nodes: ns,
+            ring,
+            centre,
+            levels: if w.lift != NO_IDX { ways.lift_levels[w.lift as usize].clone() } else { Vec::new() },
+            flags: w.class.flags & (EF_WHEELCHAIR_NO | EF_WHEELCHAIR_YES),
+            private: w.class.roles & R_LIFT_PRIVATE != 0,
+            way_id: w.id,
+            node_lift: false,
+        });
+    }
+    {
+        let one_floor: Vec<usize> = (0..lifts.len())
+            .filter(|&i| !lifts[i].node_lift && lifts[i].levels.len() == 1 && lifts[i].ring.len() >= 3)
+            .collect();
+        let (mut cell, mut pairs) = (CellGrid::new(10.0), Vec::new());
+        for &i in &one_floor {
+            cell.insert(lifts[i].centre.0, lifts[i].centre.1, i);
         }
+        for &i in &one_floor {
+            let (cx, cy) = cell.cell_of(lifts[i].centre.0, lifts[i].centre.1);
+            for dx in -1..=1 {
+                for &j in (-1..=1).flat_map(|dy| cell.cell((cx + dx, cy + dy))) {
+                    let (a, z) = (&lifts[i], &lifts[j]);
+                    if j > i && a.levels != z.levels && a.private == z.private {
+                        let d = area::ring_distance(&a.ring, &z.ring);
+                        if d <= 0.5 {
+                            pairs.push((d, planar::dist(a.centre, z.centre), i, j));
+                        }
+                    }
+                }
+            }
+        }
+        pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)).then(x.2.cmp(&y.2)).then(x.3.cmp(&y.3)));
+        let (mut into, mut floors): (Dsu, Vec<Vec<Level2>>) =
+            (Dsu::new(lifts.len()), lifts.iter().map(|l| l.levels.clone()).collect());
+        for (_, _, i, j) in pairs {
+            let (a, c) = (into.find(i as u32) as usize, into.find(j as u32) as usize);
+            if a == c || floors[a].iter().any(|l| floors[c].contains(l)) {
+                continue;
+            }
+            into.union(a as u32, c as u32);
+            let moved = std::mem::take(&mut floors[a.max(c)]);
+            floors[a.min(c)].extend(moved);
+        }
+        let mut merged = 0;
+        for i in 0..lifts.len() {
+            let r = into.find(i as u32) as usize;
+            if r == i {
+                continue;
+            }
+            let other = std::mem::replace(&mut lifts[i], LiftDef { private: true, ..Default::default() });
+            let keep = &mut lifts[r];
+            for n in other.nodes {
+                if !keep.nodes.contains(&n) {
+                    keep.nodes.push(n);
+                }
+            }
+            for l in other.levels {
+                if !keep.levels.contains(&l) {
+                    keep.levels.push(l);
+                }
+            }
+            keep.flags |= other.flags;
+            if keep.flags & EF_WHEELCHAIR_NO != 0 {
+                keep.flags &= !EF_WHEELCHAIR_YES;
+            }
+            merged += 1;
+        }
+        lifts.retain(|l| !l.nodes.is_empty());
+        b.stats.lifts_stacked += merged;
     }
     let mut lift_node_set = on_lift_way.clone();
     for t in nodes.tags.iter().filter(|t| t.class.nf & NF_ELEVATOR != 0) {
@@ -1184,6 +1884,7 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
         if n == NO_IDX {
             continue;
         }
+        b.stats.lift_nodes += 1;
         if !on_lift_way.contains(&n) {
             lift_node_set.insert(n);
             let flags = if t.class.extra & X_WC_NO != 0 {
@@ -1209,20 +1910,40 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
         }
         let inc: Vec<u32> = adj.incident(n).to_vec();
         if inc.len() >= 2 {
+            b.stats.blocked_nodes += 1;
             for &e in &inc[1..] {
                 let m = b.copy_node(n);
                 b.rewire(e, n, m);
             }
         }
     }
-    let mut port_cache = FxHashMap::<u32, Vec<(u32, Level2, i8)>>::default();
+    let (debug, mut port_cache) =
+        (std::env::var_os("KANTE_OSM_DEBUG").is_some(), FxHashMap::<u32, Vec<(u32, Level2, i8)>>::default());
     for lift in &lifts {
         let mut ports: Vec<(u32, Level2, i8)> = Vec::new();
         for &p in &lift.nodes {
             port_cache.entry(p).or_insert_with(|| b.lift_ports(&adj, p, lift.node_lift));
             ports.extend(&port_cache[&p]);
         }
-        if lift.private || ports.len() < 2 {
+        if lift.private {
+            b.stats.lifts_private += 1;
+            continue;
+        }
+        if debug {
+            let at = lift.nodes.first().map_or(LatLon::NONE, |&n| b.gpos[n as usize]);
+            eprintln!(
+                "lift way {} node_lift {} at {:.6},{:.6} tag levels {:?} nodes {} ports {:?}",
+                lift.way_id,
+                lift.node_lift,
+                at.lat_deg(),
+                at.lon_deg(),
+                lift.levels,
+                lift.nodes.len(),
+                ports.iter().map(|p| p.1).collect::<Vec<_>>()
+            );
+        }
+        if ports.len() < 2 {
+            b.stats.lifts_unconnected += 1;
             continue;
         }
         ports.truncate(16);
@@ -1252,6 +1973,7 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
                 }
             }
         }
+        let mut made = 0;
         for i in 0..ports.len() {
             for j in i + 1..ports.len() {
                 let (mut x, mut y) = (ports[i], ports[j]);
@@ -1262,12 +1984,19 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
                     std::mem::swap(&mut x, &mut y);
                 }
                 b.push_straight(x.0, y.0, EdgeKind::Lift, x.1, y.1, lift.flags | EF_INDOOR, 0, lift.way_id, 0);
+                made += 1;
             }
         }
+        if made == 0 {
+            b.stats.lifts_unconnected += 1;
+        }
+        b.stats.lift_edges += made;
     }
     drop(adj);
     for _ in 0..2 {
-        if stitch::stitch_round(&mut b, ways, &keep) == 0 {
+        let joined = stitch::stitch_round(&mut b, ways, &keep);
+        b.stats.stitched_components += joined;
+        if joined == 0 {
             break;
         }
     }
@@ -1397,9 +2126,50 @@ fn build_raw(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>) 
             }
         }
     }
-    let extract = OsmExtract { platforms: plats };
-    let Builder { gpos, gflags, edges, edge_way, geom, names, dead, .. } = b;
-    RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract }
+    let (mut extract, mut name_ix) = (
+        OsmExtract { platforms: plats, carriageway_names: vec![String::new()], ..Default::default() },
+        FxHashMap::<&str, u32>::default(),
+    );
+    for (i, w) in recs.iter().enumerate() {
+        let roles = w.class.roles & (R_CARR_ROAD | R_CARR_TRAM | R_CARR_RAIL);
+        if !keep[i] || roles == 0 {
+            continue;
+        }
+        let off = extract.carriageway_geom.len();
+        extract.carriageway_geom.extend(ways.refs_of(w).iter().map(|&r| coords[r as usize]).filter(|c| !c.is_none()));
+        let len = extract.carriageway_geom.len() - off;
+        if !(2..=u16::MAX as usize).contains(&len) {
+            extract.carriageway_geom.truncate(off);
+            continue;
+        }
+        let s = ways.names[w.name as usize].as_str();
+        let name = if s.is_empty() {
+            0
+        } else {
+            *name_ix.entry(s).or_insert_with(|| crate::push_idx(&mut extract.carriageway_names, s.to_string()))
+        };
+        let (off_ground, off_u32) = (
+            w.class.roles & R_OFF_GROUND != 0,
+            u32::try_from(off).map_err(|_| anyhow::anyhow!("carriageway_geom exceeds u32::MAX ({off})"))?,
+        );
+        for (bit, kind) in [
+            (R_CARR_ROAD, CarriagewayKind::Road),
+            (R_CARR_TRAM, CarriagewayKind::TramTrack),
+            (R_CARR_RAIL, CarriagewayKind::RailTrack),
+        ] {
+            if roles & bit != 0 {
+                extract.carriageways.push(Carriageway {
+                    kind,
+                    geom_off: off_u32,
+                    geom_len: len as u16,
+                    name,
+                    off_ground,
+                });
+            }
+        }
+    }
+    let Builder { gpos, gflags, edges, edge_way, geom, names, stats, dead, .. } = b;
+    Ok(RawBuilt { gpos, gflags, edges, edge_way, geom, names, dead, extract, stats })
 }
 
 /// Renumbers nodes/edges along a Z-order curve, drops unused nodes, packs 24-byte edges and way IDs.
@@ -1510,140 +2280,12 @@ pub fn try_finalize(
 
 #[cfg(test)]
 mod tests {
-    use super::{area::*, *};
+    use super::{area::*, buildings::*, *};
+    use crate::stats;
     type Kv<'a> = &'a [(&'a str, &'a str)];
     const FOOT: Kv = &[("highway", "footway")];
     const FOOT0: Kv = &[("highway", "footway"), ("level", "0")];
     const PLAT: Kv = &[("railway", "platform"), ("area", "yes")];
-
-    struct TestRoute {
-        dist_m: f32,
-        lifts: usize,
-    }
-
-    fn count_components(g: &WalkGraph) -> usize {
-        let mut dsu = kante_core::Dsu::new(g.nodes.len());
-        for e in g.edges.iter() {
-            dsu.union(e.a, e.b);
-        }
-        let mut roots: Vec<u32> = g.edges.iter().map(|e| dsu.find(e.a)).collect();
-        roots.sort_unstable();
-        roots.dedup();
-        roots.len()
-    }
-
-    fn walk(g: &WalkGraph, from: (f64, f64), to: (f64, f64), step_free: bool) -> Option<TestRoute> {
-        use std::{cmp::Ordering, collections::BinaryHeap};
-        let f = LocalFrame::new(LatLon::from_deg(46.95, 7.44));
-        let ok = |e: &WalkEdge| {
-            !step_free
-                || (!matches!(e.kind, EdgeKind::Steps | EdgeKind::Escalator)
-                    && e.flags & (EF_WHEELCHAIR_NO | EF_ROUGH) == 0)
-        };
-        let snap = |p: LatLon| -> Option<(u32, f32, f32)> {
-            let mut best: Option<(f32, u32, f32)> = None;
-            for (ei, e) in g.edges.iter().enumerate() {
-                if !ok(e) {
-                    continue;
-                }
-                let pts = g.edge_geom(ei as u32);
-                let (mut along, mut total) = (0.0f32, 0.0f32);
-                let mut best_seg = (f32::INFINITY, 0.0f32);
-                for w in pts.windows(2) {
-                    let seg = w[0].dist_m(&w[1]);
-                    let (t, d) = kante_core::geo::project_on_segment(&p, &w[0], &w[1]);
-                    if d < best_seg.0 {
-                        best_seg = (d, along + t * seg);
-                    }
-                    along += seg;
-                    total += seg;
-                }
-                let frac = if total > 0.0 { (best_seg.1 / total).clamp(0.0, 1.0) } else { 0.0 };
-                if best.is_none_or(|b| best_seg.0 < b.0) {
-                    best = Some((best_seg.0, ei as u32, frac));
-                }
-            }
-            best.map(|(d, e, frac)| (e, frac, d))
-        };
-        let ((se, sf, _), (te, tf, _)) = (snap(f.ll(from))?, snap(f.ll(to))?);
-        if se == te {
-            let lifts = usize::from(g.edges[se as usize].kind == EdgeKind::Lift);
-            return Some(TestRoute { dist_m: g.edge_len_m(se) * (tf - sf).abs(), lifts });
-        }
-        #[derive(Clone, Copy)]
-        struct St(f32, u32);
-        impl PartialEq for St {
-            fn eq(&self, o: &Self) -> bool {
-                self.0 == o.0
-            }
-        }
-        impl Eq for St {}
-        impl Ord for St {
-            fn cmp(&self, o: &Self) -> Ordering {
-                o.0.total_cmp(&self.0)
-            }
-        }
-        impl PartialOrd for St {
-            fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
-                Some(self.cmp(o))
-            }
-        }
-        let n = g.nodes.len();
-        let (mut dist, mut prev) = (vec![f32::INFINITY; n], vec![(NO_IDX, NO_IDX); n]);
-        let mut heap = BinaryHeap::new();
-        let (sedge, tedge) = (&g.edges[se as usize], &g.edges[te as usize]);
-        let slen = g.edge_len_m(se);
-        for (node, d) in [(sedge.a, slen * sf), (sedge.b, slen * (1.0 - sf))] {
-            if step_free && g.node_flags[node as usize] & NF_NO_WHEELCHAIR != 0 {
-                continue;
-            }
-            if d < dist[node as usize] {
-                dist[node as usize] = d;
-                heap.push(St(d, node));
-            }
-        }
-        while let Some(St(d, u)) = heap.pop() {
-            if d > dist[u as usize] {
-                continue;
-            }
-            for &ei in g.incident(u) {
-                let e = &g.edges[ei as usize];
-                if !ok(e) {
-                    continue;
-                }
-                let fwd = e.a == u;
-                if (fwd && e.flags & EF_ONEWAY_BA != 0) || (!fwd && e.flags & EF_ONEWAY_AB != 0) {
-                    continue;
-                }
-                let v = e.other(u);
-                if step_free && g.node_flags[v as usize] & NF_NO_WHEELCHAIR != 0 {
-                    continue;
-                }
-                let nd = d + g.edge_len_m(ei);
-                if nd < dist[v as usize] {
-                    dist[v as usize] = nd;
-                    prev[v as usize] = (u, ei);
-                    heap.push(St(nd, v));
-                }
-            }
-        }
-        let tlen = g.edge_len_m(te);
-        let (end, total) =
-            [(tedge.a, dist[tedge.a as usize] + tlen * tf), (tedge.b, dist[tedge.b as usize] + tlen * (1.0 - tf))]
-                .into_iter()
-                .min_by(|a, b| a.1.total_cmp(&b.1))?;
-        if !total.is_finite() {
-            return None;
-        }
-        let (mut edges, mut cur) = (vec![te], end);
-        while prev[cur as usize].0 != NO_IDX {
-            edges.push(prev[cur as usize].1);
-            cur = prev[cur as usize].0;
-        }
-        edges.push(se);
-        let lifts = edges.iter().filter(|&&e| g.edges[e as usize].kind == EdgeKind::Lift).count();
-        Some(TestRoute { dist_m: total, lifts })
-    }
     fn world(nodes_in: &[(i64, f64, f64, Kv)], ways_in: &[(i64, &[i64], Kv)]) -> Built {
         let (f, mut sorted) = (LocalFrame::new(LatLon::from_deg(46.95, 7.44)), nodes_in.iter().collect::<Vec<_>>());
         sorted.sort_by_key(|n| n.0);
@@ -1694,11 +2336,30 @@ mod tests {
                 closed,
             });
         }
-        build(&Relations::default(), &ways, &Nodes { coords, tags, stops, n_nodes: node_ids.len() as u64 }, None)
+        let built = build(
+            &Relations::default(),
+            &ways,
+            &Nodes { coords, tags, stops, n_nodes: node_ids.len() as u64 },
+            None,
+            None,
+            BuildStats::default(),
+        );
+        let problems = stats::check(&built.graph, &built.extract);
+        assert!(problems.is_empty(), "{problems:?}");
+        built
     }
     fn at(g: &WalkGraph, x: f64, y: f64) -> Vec<u32> {
         let p = LocalFrame::new(LatLon::from_deg(46.95, 7.44)).ll((x, y));
         (0..g.nodes.len() as u32).filter(|&n| g.nodes[n as usize].dist_m(&p) < 0.05).collect()
+    }
+    fn walk(g: &WalkGraph, from: (f64, f64), to: (f64, f64), step_free: bool) -> Option<stats::TestRoute> {
+        let f = LocalFrame::new(LatLon::from_deg(46.95, 7.44));
+        stats::route(
+            g,
+            stats::snap(g, f.ll(from), None, step_free, None)?,
+            stats::snap(g, f.ll(to), None, step_free, None)?,
+            step_free,
+        )
     }
     #[test]
     fn area_buildings_and_stitch_geometry() {
@@ -1765,10 +2426,44 @@ mod tests {
         }
         let rings = assemble_rings(&[&[1, 2, 3], &[5, 4, 3], &[5, 6, 1], &[10, 11, 12, 10], &[20, 21]]);
         assert!(rings.len() == 2 && rings.contains(&vec![10, 11, 12]) && rings.contains(&vec![1, 2, 3, 4, 5, 6]));
+        for (e, dr, ac, want) in [
+            ("main", "", "", Some(DoorKind::Main)),
+            ("", "hinged", "", Some(DoorKind::Yes)),
+            ("yes", "", "private", Some(DoorKind::Private)),
+            ("main", "", "private", Some(DoorKind::Main)),
+            ("no", "", "", None),
+            ("", "", "", None),
+        ] {
+            assert_eq!(door_kind(e, dr, ac), want);
+        }
+        let b_at = |id: i64| LatLon {
+            lat: 469_000_000 + (id % 100) as i32 * 1000,
+            lon: 74_000_000 + (id / 100) as i32 * 1000,
+        };
+        let piece = |way, rel, inner, refs: &[i64]| Piece { way, rel, inner, refs: refs.to_vec() };
+        let b1 = assemble(
+            vec![piece(1, 7, false, &[0, 1000, 1010, 10, 0]), piece(2, 7, true, &[404, 604, 606, 406, 404])],
+            b_at,
+            vec![(604, b_at(604), DoorKind::Yes, 0, String::new())],
+            None,
+        );
+        let b2 = assemble(
+            vec![
+                piece(1, 7, false, &[500, 0, 10, 510]),
+                piece(3, 7, false, &[510, 500]),
+                piece(2, 8, false, &[500, 1000, 1010, 510]),
+                piece(3, 8, false, &[510, 500]),
+            ],
+            b_at,
+            vec![(500, b_at(500), DoorKind::Main, 0, String::new())],
+            None,
+        );
         let o = LatLon::from_deg(46.95, 7.44);
         let off = |lon: i32, lat: i32| LatLon { lat: o.lat + lat, lon: o.lon + lon };
         assert!(
-            !stitch::seg_cross(off(0, 0), off(1000, 1300), off(496, 1800), off(1504, 800))
+            (b1.len(), b1.buildings[0].holes.len(), b1.entrances.len()) == (1, 1, 1)
+                && (b2.len(), b2.entrances.len()) == (2, 1)
+                && !stitch::seg_cross(off(0, 0), off(1000, 1300), off(496, 1800), off(1504, 800))
                 && stitch::seg_cross(off(0, 0), off(2000, 2600), off(496, 1800), off(1504, 800))
         );
     }
@@ -1823,6 +2518,7 @@ mod tests {
                 && st.flags & EF_UP_BA != 0
                 && st.flags & EF_UP_AB == 0
                 && st.steps == 40
+                && (b.stats.oriented_by_neighbours, b.stats.unoriented) == (1, 0)
                 && c.level_a == -2
                 && c.level_b == -2
                 && c.flags & EF_INDOOR != 0
@@ -1873,7 +2569,7 @@ mod tests {
         );
         let (g, stile) = (&b.graph, at(&b.graph, 600., 0.));
         assert!(
-            at(g, 200., 0.).len() == 2
+            (at(g, 200., 0.).len(), b.stats.blocked_nodes) == (2, 1)
                 && walk(g, (0., 0.), (400., 0.), false).is_none()
                 && stile.len() == 1
                 && g.node_flags[stile[0] as usize] & NF_NO_WHEELCHAIR != 0
@@ -1882,7 +2578,8 @@ mod tests {
         );
         let (ways, nodes) =
             (Ways::default(), Nodes { coords: Vec::new(), tags: Vec::new(), stops: Vec::new(), n_nodes: 0 });
-        let (mut b, f) = (Builder::new(&ways, &nodes), LocalFrame::new(LatLon::from_deg(46.95, 7.44)));
+        let (mut b, f) =
+            (Builder::new(&ways, &nodes, BuildStats::default()), LocalFrame::new(LatLon::from_deg(46.95, 7.44)));
         let (a, c) = (b.push_node(f.ll((0., 0.)), 0, 0), b.push_node(f.ll((30., 0.)), 0, 0));
         b.push_straight(a, c, EdgeKind::Steps, LEVEL_NONE, LEVEL_NONE, 0, 0, 10, 0);
         b.edges[0].steps = 40;
@@ -1983,9 +2680,124 @@ mod tests {
                     walk(&b2.graph, (-200., 0.), (200., 0.), true).unwrap().lifts
                 ) == (1, 1)
         );
+        let sq = |x: f64, y: f64| vec![(x, y), (x + 2., y), (x + 2., y + 2.), (x, y + 2.)];
+        let dia = |x: f64, y: f64| vec![(x + 1., y), (x + 2., y + 1.), (x + 1., y + 2.), (x, y + 1.)];
+        type LiftOutline<'a> = (i64, &'a [P], &'a str, &'a str);
+        let lift_world = |outlines: &[LiftOutline]| -> (Built, Vec<(Level2, Level2)>) {
+            let (mut ns, mut ws) = (Vec::new(), Vec::new());
+            for (k, (id, pts, lv, acc)) in outlines.iter().enumerate() {
+                let ids: Vec<i64> = (0..pts.len()).map(|i| id * 100 + i as i64).collect();
+                ns.extend(pts.iter().enumerate().map(|(i, p)| (ids[i], p.0, p.1, &[][..])));
+                let mut tags = vec![("highway", "elevator"), ("level", *lv)];
+                if !acc.is_empty() {
+                    tags.push(("access", *acc));
+                }
+                ws.push((*id, ids.iter().copied().chain([ids[0]]).collect::<Vec<_>>(), tags));
+                ns.push((id * 100 + 99, -200., k as f64 * 3., &[]));
+                ws.push((id * 10 + 1, vec![id * 100 + 99, ids[0]], vec![("highway", "footway"), ("level", *lv)]));
+            }
+            let b = world(&ns, &ws.iter().map(|(i, r, t)| (*i, r.as_slice(), t.as_slice())).collect::<Vec<_>>());
+            let mut l: Vec<_> =
+                b.graph.edges.iter().filter(|e| e.kind == EdgeKind::Lift).map(|e| (e.level_a, e.level_b)).collect();
+            l.sort();
+            (b, l)
+        };
+        let (b, l) = lift_world(&[(1, &sq(0., 0.), "0", ""), (2, &sq(0., 0.1), "1", "")]);
+        assert_eq!((b.stats.lifts_stacked, l), (1, vec![(0, 2)]));
+        assert_eq!(lift_world(&[(1, &sq(0., 0.), "0", ""), (2, &sq(2.3, 0.), "1", "")]).1, vec![(0, 2)]);
+        assert!(
+            lift_world(&[(1, &dia(0., 0.), "0", ""), (2, &dia(1.5, 1.5), "1", "")]).1.is_empty()
+                && lift_world(&[(1, &sq(0., 0.), "0", ""), (2, &sq(3., 0.), "1", "")]).1.is_empty()
+                && lift_world(&[(1, &sq(0., 0.), "0", ""), (2, &sq(0., 0.), "1", "private")]).1.is_empty()
+                && lift_world(&[(1, &sq(0., 0.), "0;1", ""), (2, &sq(0., 0.), "2", "")]).1.iter().all(|&x| x == (0, 2))
+        );
+        let (b, l) = lift_world(&[
+            (1, &sq(0., 0.), "0", ""),
+            (2, &sq(0., 0.), "1", ""),
+            (3, &sq(2., 0.), "0", ""),
+            (4, &sq(2., 0.), "2", ""),
+        ]);
+        assert_eq!((b.stats.lifts_stacked, l), (2, vec![(0, 2), (0, 4)]));
+        let b = world(
+            &[
+                (1, -200., 0., &[]),
+                (2, -200., 1., &[]),
+                (3, 202., 2., &[]),
+                (4, 202., 3., &[]),
+                (20, 0., 0., &[]),
+                (21, 2., 0., &[]),
+                (22, 2., 2., &[]),
+                (23, 0., 2., &[]),
+                (30, 2.3, 0., &[]),
+                (31, 4.3, 0., &[]),
+                (32, 4.3, 2., &[]),
+                (33, 2.3, 2., &[]),
+            ],
+            &[
+                (10, &[1, 20], FOOT0),
+                (11, &[2, 23], &[("highway", "footway"), ("level", "1")]),
+                (12, &[3, 32], &[("highway", "footway"), ("level", "3")]),
+                (13, &[4, 31], &[("highway", "footway"), ("level", "2")]),
+                (14, &[20, 21, 22, 23, 20], &[("highway", "elevator"), ("level", "0;1")]),
+                (15, &[30, 31, 32, 33, 30], &[("highway", "elevator"), ("level", "2;3")]),
+            ],
+        );
+        assert!(b.stats.lifts_stacked == 0 && walk(&b.graph, (-200., 0.), (202., 2.), true).is_none());
     }
     #[test]
     fn areas_platforms_stitch_and_prune() {
+        let b = world(
+            &[
+                (1, 0., 0., &[]),
+                (2, 100., 0., &[]),
+                (3, 100., 8., &[]),
+                (4, 0., 8., &[]),
+                (5, -100., 0., &[]),
+                (6, 50., 30., &[]),
+                (7, 50., 7.8, &[]),
+            ],
+            &[(10, &[1, 2, 3, 4, 1], PLAT), (11, &[5, 1], FOOT), (12, &[6, 7], FOOT)],
+        );
+        assert!(at(&b.graph, 50., 7.8).iter().any(|&n| b.graph.incident(n).iter().any(|&e| b.graph.edges[e as usize]
+            .flags
+            & EF_AREA
+            != 0
+            && b.graph.edge_len_m(e) < 0.5)));
+        let b = world(
+            &[
+                (1, 0., 0., &[]),
+                (2, 200., 0., &[]),
+                (3, 200., 10., &[]),
+                (4, 0., 10., &[]),
+                (5, -100., 0., &[]),
+                (6, 100., 5., &[]),
+                (7, 110., 5., &[]),
+                (8, 110., 100., &[]),
+            ],
+            &[
+                (10, &[1, 2, 3, 4, 1], &[("railway", "platform"), ("area", "yes"), ("level", "0")]),
+                (11, &[5, 1], FOOT0),
+                (12, &[6, 7], &[("highway", "steps"), ("level", "-1;0")]),
+                (13, &[7, 8], &[("highway", "footway"), ("level", "-1"), ("tunnel", "yes")]),
+            ],
+        );
+        let g = &b.graph;
+        let joined = |x: f64, y: f64| {
+            at(g, x, y)
+                .iter()
+                .any(|&n| g.incident(n).iter().any(|&e| g.edges[e as usize].flags & EF_AREA != 0 && g.osm_way(e) == 10))
+        };
+        assert!(
+            b.stats.inside_joins > 0
+                && joined(100., 5.)
+                && !joined(110., 5.)
+                && walk(g, (200., 5.), (110., 100.), false).unwrap().dist_m < 230.
+        );
+        let b = world(
+            &[(1, 0., 0., &[]), (2, 300., 0., &[]), (3, 300., 8., &[]), (4, 0., 8., &[]), (5, -100., 0., &[])],
+            &[(10, &[1, 2, 3, 4, 1], PLAT), (11, &[5, 1], FOOT)],
+        );
+        assert!(walk(&b.graph, (150., 0.), (150., 8.), false).unwrap().dist_m < 25.);
         let b = world(
             &[
                 (1, -1500., -2., &[]),
@@ -1997,7 +2809,10 @@ mod tests {
             ],
             &[(100, &[1, 2], &[("highway", "footway"), ("footway", "sidewalk")]), (101, &[10, 11, 12, 13, 10], PLAT)],
         );
-        assert!(count_components(&b.graph) == 1 && walk(&b.graph, (450., 8.), (-1000., -2.), true).is_some());
+        assert!(
+            (b.stats.stitched_components, stats::components(&b.graph).edges.len()) == (1, 1)
+                && walk(&b.graph, (450., 8.), (-1000., -2.), true).is_some()
+        );
         let b = world(
             &[
                 (1, 0., 0., &[]),
@@ -2065,7 +2880,7 @@ mod tests {
             .map(|(i, _)| g.edge_len_m(i as u32))
             .sum();
         assert!(
-            count_components(g) == 1
+            (b.stats.stitched_components, b.stats.stitch_edges, stats::components(g).edges.len()) == (1, 2, 1)
                 && (0..g.edges.len() as u32).filter(|&i| g.osm_way(i) == 0).all(|i| g.edge_len_m(i) < 2.5)
                 && !at(g, 0., 0.).is_empty()
                 && !at(g, 20., 0.).is_empty()
@@ -2092,6 +2907,12 @@ mod tests {
                 (12, &[5, 6], &[("railway", "tram")]),
             ],
         );
-        assert_eq!((b.graph.edges.len(), b.graph.edges[0].kind), (1, EdgeKind::RoadBusy));
+        assert!(
+            (b.graph.edges.len(), b.graph.edges[0].kind, b.stats.pruned_edges, b.stats.pruned_components)
+                == (1, EdgeKind::RoadBusy, 1, 1)
+                && b.extract.carriageways.iter().map(|c| c.kind).collect::<Vec<_>>()
+                    == vec![CarriagewayKind::Road, CarriagewayKind::TramTrack]
+                && b.extract.carriageway_names[b.extract.carriageways[0].name as usize] == "Hauptstrasse"
+        );
     }
 }

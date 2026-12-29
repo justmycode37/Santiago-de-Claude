@@ -1,0 +1,12 @@
+// Capture original ART method signatures on a test emulator. Apply explicitly
+// with -I for a profiling build only. Normal releases still use R8.
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { dsl ->
+                dsl.buildTypes.release.minifyEnabled = false
+                dsl.buildTypes.release.shrinkResources = false
+            }
+        }
+    }
+}

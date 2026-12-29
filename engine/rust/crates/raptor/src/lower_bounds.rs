@@ -154,6 +154,15 @@ impl Graph {
             Walks::get(self, fp);
         }
     }
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let own = |c: &Csr<()>| c.off.len() + c.from.len();
+        4 * (self.st.len()
+            + self.csr.off.len()
+            + self.csr.from.len()
+            + self.csr.w.len()
+            + own(&self.stops)
+            + own(&self.conts))
+    }
 }
 
 #[derive(Clone)]
@@ -305,6 +314,7 @@ struct Work {
     stamp: u32,
     dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256, true>,
     heap: Radix,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
 
 impl Work {
@@ -322,6 +332,9 @@ impl Work {
     fn finish(&mut self) {
         self.dist.trim();
         self.heap.clear();
+        let bytes = self.dist.heap_bytes()
+            + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>();
+        self.kept.set(bytes);
     }
 }
 
@@ -479,6 +492,8 @@ impl<'a> TargetBounds<'a> {
         if self.lb(v, need) < need {
             return false;
         }
+        #[cfg(feature = "stats")]
+        crate::plan::stats::add(19, 1);
         #[cfg(test)]
         PRUNED.fetch_add(1, Ordering::Relaxed);
         true
@@ -504,6 +519,8 @@ impl<'a> TargetBounds<'a> {
         let places = (self.q.via.len().min(MAX_VIA) as Node + 1) * n;
         let w = self.w.as_deref_mut().unwrap();
         let (st, done_st) = (w.stamp, w.stamp + 1);
+        #[cfg(feature = "stats")]
+        let t0 = std::time::Instant::now();
         let r = loop {
             let Some(k) = w.heap.peek() else { break INF };
             let k = k as Secs;
@@ -519,6 +536,8 @@ impl<'a> TargetBounds<'a> {
                 }
                 ex.1 = done_st;
             }
+            #[cfg(feature = "stats")]
+            crate::plan::stats::add(20, 1);
             let mut relax = |u: Node, c: Secs| {
                 let nd = k.saturating_add(c);
                 if nd == INF {
@@ -545,6 +564,8 @@ impl<'a> TargetBounds<'a> {
                 break k;
             }
         };
+        #[cfg(feature = "stats")]
+        crate::plan::stats::add(21, t0.elapsed().as_nanos() as u64);
         r
     }
 }
