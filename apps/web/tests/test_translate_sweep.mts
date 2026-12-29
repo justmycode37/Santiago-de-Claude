@@ -71,7 +71,12 @@ async function run() {
     },
     '../live.ts': {
       KANTE_LIVE: {
-        journeyLike: (l: { name?: string } | null, to?: string) => ({ name: l?.name || '', category: 'B', to }),
+        journeyLike: (l: { name?: string } | null, to?: string) => ({
+          name: l?.name || '',
+          number: l?.name || '',
+          category: 'B',
+          to,
+        }),
         liveText: () => ({ text: '' }),
         liveDep: (c: { dep?: number }) => c.dep ?? null,
         liveInfoOf: () => null,
@@ -85,7 +90,7 @@ async function run() {
     '../geo.ts': { distKm: () => 0.3 },
     '../util.ts': { fmtDist: (m: number) => `${Math.round(m)} m`, platformKey: () => '' },
     'journey-steps.ts': {
-      lineLabel: (j: { name?: string }) => j.name || '',
+      lineLabel: (j: { number?: string }) => j.number || '',
       modeOf: () => 'bus',
       lineVars: (e: unknown) => e,
       fmtTime: () => '12:30',
@@ -212,6 +217,7 @@ async function run() {
   const card = body.querySelector('.follow-card')?.textContent || '';
   const cardSaid = `${DE['Not on its way yet: starts from']} ${FIRST} ${DE['at {1}']?.replace('{1}', '12:30')}`;
   check(card.includes(FIRST) && card.includes(BOARD), `the card says where it starts and where you get on (${card})`);
+  check(body.querySelector('.follow-card .badge')?.textContent === '10', 'the badge shows the bus number');
   check(card.includes(VEHICLE), 'and where it goes');
   check(card.includes(cardSaid), `where it starts, then when, each in its own German words: "${cardSaid}"`);
   const missing = ['de', 'fr', 'it'].flatMap((l) => {
