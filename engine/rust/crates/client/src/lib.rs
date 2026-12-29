@@ -1058,7 +1058,7 @@ mod tests {
                     Do::Room => s.room(true, true),
                     Do::Get { id, kept_only: true, .. } => {
                         looked += 1;
-                        let tell = |s: &mut Session<Once>| {
+                        let mut tell = |s: &mut Session<Once>| {
                             for id in std::mem::take(&mut came) {
                                 s.got(id, 200, Vec::new(), "", 0, 0, 0);
                             }
