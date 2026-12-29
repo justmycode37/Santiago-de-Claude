@@ -1806,8 +1806,11 @@ fn assess_transfers(
         }
         let (Some(off), Some(on)) = (&a.to, &b.from) else { continue };
         let (Some(arr), Some(dep)) = (off.arr, on.dep) else { continue };
-        let measured = stations.and_then(|s| s.assess(a, b, profile, c, memo.map(|m| &m.stations))).is_some();
-        let (level, spare) = (c.level(), c.spare_s.unwrap_or_default());
+        if let Some(s) = stations {
+            s.assess(a, b, profile, c, memo.map(|m| &m.stations));
+        }
+        let level = c.level();
+        let spare = c.station_walk.as_ref().map(|w| w.spare_s).or(c.spare_s).unwrap_or_default();
         let to_name = w.to.as_ref().map_or("", |t| t.name.as_str());
         let room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
         let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
@@ -1830,7 +1833,7 @@ fn assess_transfers(
                 ),
             );
         }
-        if !measured && w.approximate {
+        if c.station_walk.is_none() && w.approximate {
             warn(
                 pb::AlertSeverity::Info,
                 pb::AlertKind::Other,

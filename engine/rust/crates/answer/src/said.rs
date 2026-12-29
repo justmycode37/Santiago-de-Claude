@@ -425,8 +425,9 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
     let mut now = say(&legs, dep, arr, &stays);
     for ((pair, c), previous) in now.rides.windows(2).zip(&mut now.changes).zip(&was.changes) {
         let (i, j) = (pair[0].last_leg as usize, pair[1].first_leg as usize);
-        if j == i + 2 && matches!(&legs[i + 1].kind, Some(Kind::Walk(w)) if w.kind() == pb::WalkKind::Transfer) {
-            pb::StationWalk::refresh(previous, on(i)?, on(j)?, c);
+        let Some(Kind::Walk(w)) = &legs[i + 1].kind else { continue };
+        if j == i + 2 && w.kind() == pb::WalkKind::Transfer {
+            pb::StationWalk::refresh(previous, on(i)?, on(j)?, w.duration_s, c);
         }
     }
     Some(now)

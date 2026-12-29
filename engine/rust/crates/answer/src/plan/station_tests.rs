@@ -66,6 +66,67 @@ fn zurich(stations: &Stations, q: pb::Quay, was: Option<String>, room: u32, publ
 }
 
 #[test]
+fn station_transfer_late_at_a_via_keeps_the_published_allowance() {
+    use kante_ways::{Change, Limits};
+    let (stations, _) = models();
+    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 210, 180);
+    let check = |c: &pb::SaidChange| {
+        let timing = |later: f64| {
+            Change {
+                room_s: 210. - later,
+                later_s: later,
+                stay_s: c.stay_s.into(),
+                walk_s: c.station_walk.as_ref().unwrap().duration_s.into(),
+                said: Some(Limits {
+                    spare_s: c.spare_s.map(f64::from),
+                    tight_over_s: c.tight_over_s.map(f64::from),
+                    missed_over_s: c.missed_over_s.map(f64::from),
+                }),
+                ..Default::default()
+            }
+            .timing()
+        };
+        let t = timing(25.);
+        assert_eq!((t.stands, t.level, t.spare), (true, "tight", -6.));
+        assert!(!timing(31.).stands);
+        assert_eq!(c.spare_s, Some(30));
+        assert_eq!(c.station_walk.as_ref().unwrap().spare_s, 19);
+    };
+    check(&j.said.as_ref().unwrap().changes[0]);
+    check(&said::held(&said::hold(&j), &[]).unwrap().changes[0]);
+    assert!(j.alerts[0].text.contains("19 s to spare"));
+}
+
+#[test]
+fn station_transfer_keeps_the_measurement_after_crossed_forecasts() {
+    let (stations, _) = models();
+    let j = zurich(&stations, track(3000, "41/42", 473788266, 85387638), None, 210, 180);
+    let mut held = said::hold(&j);
+    let Some(Kind::Ride(r)) = &j.legs[0].kind else { panic!() };
+    let mut trip = pb::Trip {
+        trip_id: r.trip_id.clone(),
+        service_date: r.service_date.clone(),
+        calls: vec![r.from.clone().unwrap(), r.to.clone().unwrap()],
+        live: pb::LiveState::Predicted as i32,
+        ..Default::default()
+    };
+    // The app echoes the trip's actual calls. Only the assessment clamps arrival to departure.
+    trip.calls[0].dep = Some(noon(28) + 25);
+    trip.calls[0].live = true;
+    let trips = [trip];
+    held.said = said::held(&held, &trips);
+    let c = &held.said.as_ref().unwrap().changes[0];
+    assert_eq!(c.spare_s, Some(5));
+    assert_eq!(c.station_walk.as_ref().unwrap().spare_s, -6);
+    assert_eq!(c.tight_over_s, Some(65));
+    let Some(pb::held_leg::Kind::Ride(h)) = &mut held.legs[0].kind else { panic!() };
+    h.last_dep = trips[0].calls[0].dep;
+    h.last_arr = trips[0].calls[1].arr;
+    assert_eq!(&said::held(&held, &trips).unwrap().changes[0], c);
+    assert_eq!(&said::held(&held, &[]).unwrap().changes[0], c);
+}
+
+#[test]
 fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
     use prost::Message;
     let (stations, _) = models();
@@ -90,7 +151,8 @@ fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
     trip.calls[1].aimed_arr = Some(at);
     trip.calls[1].arr = Some(at + 30);
     let delayed = refresh(&trip);
-    assert_eq!((delayed.spare_s, delayed.level(), delayed.missed_over_s), (Some(-41), pb::ChangeLevel::Tight, None));
+    assert_eq!((delayed.spare_s, delayed.level(), delayed.missed_over_s), (Some(-30), pb::ChangeLevel::Tight, None));
+    assert_eq!(delayed.station_walk.unwrap().spare_s, -41);
     let mut again = held.clone();
     again.said = said::held(&held, std::slice::from_ref(&trip));
     let Some(pb::held_leg::Kind::Ride(h)) = &mut again.legs[0].kind else { panic!() };
@@ -98,12 +160,13 @@ fn station_transfer_refresh_keeps_the_walk_until_the_boarding_point_moves() {
     assert_eq!(said::held(&again, &[]), again.said);
     trip.calls[1].arr = Some(at + 60);
     let missed = said::held(&again, std::slice::from_ref(&trip)).unwrap().changes.remove(0);
-    assert_eq!((missed.spare_s, missed.level()), (Some(-71), pb::ChangeLevel::Missed));
+    assert_eq!((missed.spare_s, missed.level()), (Some(-60), pb::ChangeLevel::Missed));
+    assert_eq!(missed.station_walk.unwrap().spare_s, -71);
     // An altered sector or position invalidates the measurement even with the same platform label.
     trip.calls[1].quay.as_mut().unwrap().sectors = Some("A".into());
-    assert_eq!(refresh(&trip).spare_s, Some(-60));
+    assert!(refresh(&trip).station_walk.is_none());
     trip.calls[1].quay = Some(track(3000, "41/42", 473788266, 85389638));
-    assert_eq!(refresh(&trip).spare_s, Some(-60));
+    assert!(refresh(&trip).station_walk.is_none());
     trip.calls[1].quay = None;
     assert!(refresh(&trip).station_walk.is_none());
     let Some(Kind::Ride(out)) = &j.legs[2].kind else { panic!() };
@@ -126,6 +189,9 @@ fn station_transfer_drops_an_inconsistent_echo_or_a_replaced_trip() {
     stale.said.as_mut().unwrap().changes[0].station_walk.as_mut().unwrap().duration_s = 1;
     check(&stale);
     let mut stale = held.clone();
+    stale.said.as_mut().unwrap().changes[0].spare_s = Some(-11);
+    check(&stale);
+    let mut stale = held.clone();
     stale.said.as_mut().unwrap().changes[0].station_walk.as_mut().unwrap().station_id = "unknown".into();
     check(&stale);
     let mut stale = held.clone();
@@ -144,7 +210,8 @@ fn station_transfer_uses_the_current_quays_but_keeps_the_published_change() {
     let assess = |q, was, room, published| {
         let j = zurich(&stations, q, was, room, published);
         let c = &j.said.as_ref().unwrap().changes[0];
-        (c.level(), c.spare_s, c.missed_over_s, j.alerts.first().map(|a| a.kind()))
+        let spare = c.station_walk.as_ref().map(|w| w.spare_s).or(c.spare_s);
+        (c.level(), spare, c.missed_over_s, j.alerts.first().map(|a| a.kind()))
     };
     let a = track(3000, "41/42", 473788266, 85387638);
     let mut unknown = a.clone();
