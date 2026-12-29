@@ -67,19 +67,17 @@ export interface LinkTrip {
 }
 const linkEnd = ({ kanteId: id, lngLat: [lon, lat] }: JourneyDest): LinkEnd =>
   id?.startsWith('st:') ? { id } : { lat, lon };
+/** The trip of it as the rules take it. */
+export const linkTrip = (s: SharedJourney) => ({
+  from: linkEnd(s.from),
+  to: linkEnd(s.to),
+  via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
+  rides: s.rides,
+  at: Math.floor(s.at),
+});
 /** What stands after the "#" of its link. Null: it cannot be said in one, or the rules are not loaded. */
 export const linkOf = (s: SharedJourney): string | null =>
-  rulesNow()?.('share', {
-    write: {
-      trip: {
-        from: linkEnd(s.from),
-        to: linkEnd(s.to),
-        via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
-        rides: s.rides,
-        at: Math.floor(s.at),
-      },
-    },
-  }) ?? null;
+  rulesNow()?.('share', { write: { trip: linkTrip(s) } }) ?? null;
 /** A shared trip is nothing but letters and digits, as few other addresses are. */
 export const isLink = (hash: string) => /^#(r=|(?!settings$)[0-9A-Za-z]{6,}$)/.test(hash);
 export const withoutDistance = (sub: string | undefined): string | undefined =>

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.incoming.previewKey
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
@@ -166,7 +167,7 @@ class OpenSharedTripTest {
 
     private fun link(): String = requireNotNull(sentTrip(buildShare(olten, bern, train("a")), train("a")).link)
 
-    private fun fragment() = link().substringAfter('#')
+    private fun key() = requireNotNull(previewKey(link()))
 
     @Before
     fun prepare() {
@@ -180,7 +181,7 @@ class OpenSharedTripTest {
     fun aLinkShowsItsTrainsWithOneQuestionForTheTrip() {
         answer = offer(train("other", dep - 600), train("a")).wanted("a")
         val model = planner()
-        model.openLink(fragment())
+        model.openLink(key())
         model.settle()
         assertEquals(listOf("Plan", "Reverse", "Reverse"), asked.sorted())
         val plan = plans.single()
@@ -204,19 +205,19 @@ class OpenSharedTripTest {
     fun whatIsNoLongerAsItWasIsSaid() {
         val model = planner()
         answer = offer(train("a", dep + 120)).wanted("a", change().setDepNow(dep + 120))
-        model.openLink(fragment())
+        model.openLink(key())
         model.settle()
         assertEquals(listOf("Now leaves Olten at ${swissTime(dep + 120)} instead of ${swissTime(dep)}"), said)
         assertEquals("a", model.active?.id)
         effects.clear()
         answer = offer(train("next", dep + 1800)).wanted(null, change())
-        model.openLink(fragment())
+        model.openLink(key())
         model.settle()
         assertEquals(listOf("The ${swissTime(dep)} from Olten no longer runs."), said)
         assertEquals("next", model.active?.id)
         effects.clear()
         answer = offer(train("a")).wanted("a", change().setDepNow(dep).setLineNow("7"))
-        model.openLink(fragment())
+        model.openLink(key())
         model.settle()
         assertEquals(listOf("The ${swissTime(dep)} from Olten is now line 7"), said)
         assertEquals(3, plans.size)
@@ -282,7 +283,7 @@ class OpenSharedTripTest {
     fun withoutAConnectionTheLinkIsTriedAgain() {
         answer = offer(train("a")).wanted("a")
         val model = planner()
-        val link = fragment()
+        val link = key()
         online = false
         model.openLink(link)
         model.settle()
@@ -302,7 +303,7 @@ class OpenSharedTripTest {
         answer = offer(train("other", dep - 600), train("a")).wanted("a")
         online = false
         val first = planner()
-        first.openLink(fragment())
+        first.openLink(key())
         first.settle()
         val places = first.snapshot()
         val second = planner()
@@ -325,7 +326,7 @@ class OpenSharedTripTest {
         val model = planner()
         val unknown = station(999, "Nowhere")
         val toNowhere = requireNotNull(sentTrip(buildShare(olten, unknown, train("a")), train("a")).link)
-        for (bad in listOf("abc", fragment().dropLast(1), "r=d1~2", toNowhere.substringAfter('#'))) {
+        for (bad in listOf("abc", key() + "!", "r=d1~2", requireNotNull(previewKey(toNowhere)))) {
             effects.clear()
             model.openLink(bad)
             model.settle()
@@ -370,7 +371,7 @@ class OpenSharedTripTest {
         val pin = Place.newBuilder().setName("Up there").setPos(coord(47.01, 7.53)).build()
         val model = planner()
         val sent = requireNotNull(sentTrip(buildShare(pin, bern, train("a")), train("a")).link)
-        model.openLink(sent.substringAfter('#'))
+        model.openLink(requireNotNull(previewKey(sent)))
         model.settle()
         assertEquals("Dropped pin", model.plannedFrom?.name)
     }

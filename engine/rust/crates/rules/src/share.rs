@@ -9,11 +9,13 @@ use serde_json::Value;
 #[serde(rename_all = "kebab-case")]
 pub enum Question {
     Write { trip: Trip },
+    Send { trip: Trip },
     Read { link: String, now: u32 },
 }
 
 pub fn answer(question: Question) -> Value {
     match question {
+        Question::Send { trip } => json(kante_share::send(&trip)),
         Question::Write { trip } => json(write(&trip)),
         Question::Read { link, now } => json(read(&link, now)),
     }

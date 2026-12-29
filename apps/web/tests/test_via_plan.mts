@@ -1,5 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
+import SERVER from '../../../shared/server.json' with { type: 'json' };
 import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -483,6 +484,7 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Pro
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
 interface Sent {
+  to: { id?: string };
   from: { id?: string; lat?: number; lon?: number };
   via: object[];
   rides: string;
@@ -1399,7 +1401,10 @@ group('20-23: links & shared trips');
     },
   });
   await JA.shareJourney();
-  const linkIn = (url: string) => inLink(new URL(url).hash.slice(1))!,
+  check(sent[0].url.startsWith(SERVER.engine + '/j/') && !sent[0].url.includes('j1.'), '22. preview link');
+  const preview = inLink(new URL(sent[0].url).pathname.slice(3))!;
+  check(preview.from.id === 'st:q' && !!preview.to.id, '22. only stations in the preview');
+  const linkIn = (url: string) => inLink(new URL(url).hash.slice(1) || new URL(url).pathname.slice(3))!,
     got = linkIn(sent[0].url),
     leg = (S.journey.conn as { legs: Leg[] }).legs[1].kind.value as { from: { dep: number } };
   check(

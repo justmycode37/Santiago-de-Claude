@@ -1,3 +1,4 @@
+import SERVER from '../../../../shared/server.json' with { type: 'json' };
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
@@ -33,7 +34,7 @@ import {
   chainVias,
   senders,
   namedForAll,
-  linkOf,
+  linkTrip,
   viasOf,
   type JourneyDest,
   type JourneyVia,
@@ -313,10 +314,12 @@ async function copyText(text: string) {
   was?.focus({ preventScroll: true });
   if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
-/** Its link, which says all of it: nothing is kept of it anywhere. Null: `linkOf`. */
+/** Build the link locally. A walk between pins stays entirely in the web app's fragment. */
 export function shareUrl(s: SharedJourney): string | null {
-  const hash = linkOf(s);
-  return hash && Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash }).href;
+  const path = rulesNow()?.<string | null>('share', { send: { trip: linkTrip(s) } });
+  if (!path) return null;
+  if (path.startsWith('/')) return SERVER.engine + path;
+  return Object.assign(new URL(linkPage(location.href, window.APP_CONFIG?.appUrl)), { search: '', hash: path }).href;
 }
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
 export const ticketAmount = (amount: unknown): amount is number =>

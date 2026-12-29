@@ -37,9 +37,11 @@ class ServerAddressTest {
     }
 
     @Test
-    fun aTripsLinkOpensTheAppAndTheServersAddressDoesNot() {
+    fun onlyJourneyPathsOnTheServerOpenTheApp() {
         assertEquals(MainActivity::class.java.name, opens("$SITE#Jsru3aQDnx5"))
         assertEquals("https://localhost/#Jsru3aQDnx5", WebActivity.appLink(Uri.parse("$SITE#Jsru3aQDnx5")))
+        assertEquals(MainActivity::class.java.name, opens("$ENGINE/j/Jsru3aQDnx5"))
+        assertEquals("https://localhost/#Jsru3aQDnx5", WebActivity.appLink(Uri.parse("$ENGINE/j/Jsru3aQDnx5")))
         assertNull(opens("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(WebActivity.appLink(Uri.parse("$ENGINE/s/Ab3dE6fG9h")))
     }
