@@ -204,7 +204,9 @@ struct BoardGoes: View {
                     TripBadge(badge: badge)
                     Text(verbatim: to).font(.system(size: 16 * 0.86 * scale)).lineLimit(1).fixedSize().hidden()
                 }
-                .hidden().overlay(alignment: .leading) { row(isCompact: false) }
+                // (that it fits is asked with the name as small as it may be; it is drawn as large as the room allows)
+                .hidden().frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) { row(isCompact: false) }
                 row(isCompact: true)
             }
         }

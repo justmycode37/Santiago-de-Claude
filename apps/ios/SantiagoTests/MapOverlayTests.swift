@@ -32,6 +32,13 @@ struct MapOverlayTests {
         let room = MapButtons.listRoom(screen: 667, covered: 150, top: 26, shown: 3)
         let end = 26 + 3 * (MapButtons.size + MapButtons.gap) + room + MapButtons.gap
         #expect(abs(end - (667 - 150)) < 0.01)
+        // (more levels than there is room for: the last one seen is cut in its middle, not between two)
+        let line = MapButtons.size + MapButtons.gap
+        for room in stride(from: CGFloat(80), through: 500, by: 7) {
+            let cut = MapButtons.listEnd(room: room)
+            #expect(cut <= room && room - cut < line)
+            #expect(abs(cut.truncatingRemainder(dividingBy: line) - MapButtons.size / 2) < 0.01)
+        }
         #expect(MapButtons.reach(from: 311, to: 359, screen: 375, isRightToLeft: false) == 359)
         #expect(MapButtons.reach(from: 16, to: 64, screen: 375, isRightToLeft: true) == 359)
     }

@@ -287,6 +287,16 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(height("Rapperswil", .xxxLarge), small.height, accuracy: 1)
         let name = size(FittedLine(text: "Rapperswil", size: 16, isTall: true), width: 134 - 5 - small.width, .xxxLarge)
         XCTAssertGreaterThan(name.height, (small.height - 2) * 0.85)
+        // (a short one is as large as it can be, not only as small as it may be)
+        func picture(_ v: some View) -> Data? {
+            ImageRenderer(content: v.frame(width: 134, alignment: .leading).environment(\.dynamicTypeSize, .xxxLarge))
+                .uiImage?.pngData()
+        }
+        let short = try XCTUnwrap(picture(BoardGoes(badge: badge, to: "Zug")))
+        XCTAssertEqual(short, picture(HStack(spacing: 7) {
+            TripBadge(badge: badge)
+            FittedLine(text: "Zug", size: 16, isTall: true).foregroundStyle(EnvironmentValues().tripInk.ink)
+        }))
     }
 
     /// An empty search field asks in one word where the whole question would be cut.

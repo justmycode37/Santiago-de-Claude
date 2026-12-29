@@ -56,8 +56,12 @@ struct LevelFan: View {
             ViewThatFits(in: .vertical) {
                 list(s)
                 // (as wide as the names are, for they are tapped too, with room for the glass's own shadow; above and below it ends where the room does)
-                ScrollView { list(s).padding(.horizontal, Self.edge) }.scrollIndicators(.hidden)
-                    .fixedSize(horizontal: true, vertical: false).padding(.horizontal, -Self.edge)
+                ScrollViewReader { lines in
+                    ScrollView { list(s).padding(.horizontal, Self.edge) }.scrollIndicators(.hidden)
+                        .onAppear { if let l = levels.level ?? levels.here { lines.scrollTo(l, anchor: .center) } }
+                }
+                .fixedSize(horizontal: true, vertical: false).padding(.horizontal, -Self.edge)
+                .frame(maxHeight: room.map(MapButtons.listEnd))
             }
             .frame(maxHeight: room.map { max(RoundGlassButton.size, $0) }, alignment: .top)
         }
