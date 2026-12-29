@@ -153,7 +153,6 @@ import { mapSpace } from './map-space.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
-import { plannedTo } from './trip-reminders.ts';
 
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
 export const lineKey = (l: Line | null | undefined) => `${l?.mode}|${l?.category}|${l?.name}`;
@@ -942,7 +941,7 @@ export function keepShown() {
     entriesNoted();
     refineJourney(journey.req);
     livePoll();
-    globalThis.dispatchEvent?.(new Event('app:live-changed')); // (the screen gone off meanwhile: its stop alarms)
+    globalThis.dispatchEvent?.(new Event('app:live-changed'));
     showToast('Couldn’t replan. Your journey stays as it was.', 5000);
   };
 }
@@ -1113,10 +1112,7 @@ export async function startJourney(
     from: pickedOrigin ? pickedOrigin.label : waitFix ? 'Your location' : '',
   });
   SLOTS.render('journey.started', (fn) => fn(r));
-  if (!restore) {
-    restoreDropped();
-    plannedTo(r.title);
-  }
+  if (!restore) restoreDropped();
   const wasOpen = bodyCls.contains('journey-mode'),
     following = bodyCls.contains('following');
   [sheet.focus, tracking.track] = [null, null];

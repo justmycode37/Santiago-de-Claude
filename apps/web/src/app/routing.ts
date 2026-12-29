@@ -39,7 +39,6 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
-import { cancelReminders } from './trip-reminders.ts';
 
 export interface RoutedWalk {
   levels?: (number | null)[];
@@ -400,7 +399,6 @@ export function endJourney(keepPlan?: boolean) {
   cancelSheetDrag();
   sheetOverSearch(false);
   setFollowing(false);
-  cancelReminders();
   for (const t of [journey.progressTimer, journey.liveTimer]) clearInterval(t!);
   Object.assign(journey, {
     conn: null,

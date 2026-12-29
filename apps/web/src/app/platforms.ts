@@ -4,7 +4,7 @@ import { map } from './map.ts';
 import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { fmtTime, icon, lineLabel } from './journey-steps.ts';
+import { fmtTime, icon } from './journey-steps.ts';
 import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
@@ -49,45 +49,7 @@ export {
 
 type PlatformDotProps = { id: string; i: number; ref: string };
 type PlatformTap = { properties: { id: string; i: number | null } };
-export interface WidgetStop {
-  id: string;
-  station: string;
-  name: string;
-  mode: string;
-  engine: string;
-}
-type WidgetRow = {
-  dep: number;
-  aimed: number;
-  live: boolean;
-  cancelled: boolean;
-  line: string;
-  to: string;
-  plat: string;
-  planned: string;
-};
-type WidgetBridge = {
-  pinBoard?(o: WidgetStop & { rows?: WidgetRow[] }): Promise<{ pinned?: boolean }>;
-  boardSeen?(o: WidgetStop): Promise<unknown>;
-};
 type Child = Node | string | false | null | undefined;
-const widgetBridge = () =>
-  (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: WidgetBridge } } }).Capacitor?.Plugins?.AppBridge;
-const widgetStopOf = (uic: string, st: { name: string; mode: string }): WidgetStop | null =>
-  ((station) =>
-    station && KANTE?.base ? { id: uic, station, name: st.name, mode: st.mode, engine: KANTE.base } : null)(
-    KANTE_BOARD.stationId(uic),
-  );
-const widgetRowOf = (d: BoardDeparture): WidgetRow => ({
-  dep: Math.round(d.time / 1000),
-  aimed: d.aimedDep ?? 0,
-  live: !!d.live,
-  cancelled: !!d.cancelled,
-  line: lineLabel(d.shown),
-  to: d.headsign || d.towards || '',
-  plat: d.label || '',
-  planned: d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label) ? d.plannedLabel : '',
-});
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, ...kids: Child[]) =>
   ((n) => (kids.forEach((k) => k && n.append(k)), n))(mk(tag, cls));
 const mkBtn = (cls: string, onClick: () => void, html?: string | null, ...kids: Child[]) => {
@@ -96,47 +58,10 @@ const mkBtn = (cls: string, onClick: () => void, html?: string | null, ...kids: 
     kids.forEach((k) => k && b.append(k)), b.addEventListener('click', (e) => (e.stopPropagation(), onClick())), b
   );
 };
-const WIDGET_ICON =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/>' +
-  '<rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M17 13.5v7M13.5 17h7"/></svg>';
 const GO_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>';
 const WARN_SVG =
   '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
-export function widgetButton(
-  uic: string,
-  st: { name: string; mode: string },
-  rows?: () => BoardDeparture[],
-): HTMLElement | null {
-  const b = widgetBridge(),
-    byHand =
-      'Long-press your home screen, then Widgets › Santiago: it shows the stop whose departures you opened last.';
-  return !b?.pinBoard
-    ? null
-    : mkBtn(
-        'pf-widget',
-        () => {
-          const s = widgetStopOf(uic, st);
-          if (!s) return showToast('The departures of this stop cannot be put on the home screen.');
-          const shown = (rows?.() ?? [])
-            .filter((d) => d.time >= Date.now() - 30_000)
-            .slice(0, 8)
-            .map(widgetRowOf);
-          b.pinBoard!({ ...s, rows: shown }).then(
-            (r) => !r?.pinned && showToast(byHand, 9000),
-            () => showToast(byHand, 9000),
-          );
-        },
-        WIDGET_ICON,
-        el(
-          'span',
-          'sr-only',
-          'Add the departures of ',
-          Object.assign(mk('span', null, st.name), { translate: false }),
-          ' to your home screen',
-        ),
-      );
-}
 export const nearbyBoards = (hash: string) => hash === '#go=departures',
   boardOf = (hash: string): string | null => /^#go=board&id=(\d{7})$/.exec(hash)?.[1] ?? null;
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = {
@@ -345,7 +270,6 @@ export async function openPlatform(f: PlatformTap) {
         (edge.ref ? `${word} ${edge.ref}` : word) + (edge.level ? ` · Level ${levelShort(edge.level)}` : ''),
       ),
     ),
-    whole && widgetButton(uic, st, () => last),
   );
   const note = mk('p', 'pf-note', 'Loading departures…'),
     list = mk('ul', 'pf-list'),
@@ -534,9 +458,6 @@ export async function openPlatform(f: PlatformTap) {
     recent ? ((drawn = ''), draw(recent), anchor()) : ((note.textContent = 'Loading departures…'), resetList());
     try {
       if ((await fetchFresh()) === null) return;
-      const b = whole ? widgetBridge() : null,
-        s = b?.boardSeen ? widgetStopOf(uic, st) : null;
-      if (s) void b!.boardSeen!(s).catch(() => {});
     } catch (e) {
       if (!alive()) return;
       resetList();

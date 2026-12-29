@@ -16,7 +16,7 @@ import {
   type JourneyVia,
 } from './state.ts';
 import { sayViaLeftOut } from './tracking.ts';
-import { appSettingsAction, showToast } from '../toast.ts';
+import { showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import {
@@ -142,7 +142,6 @@ import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import { wayBack } from './last-way-home.ts';
-import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import {
   AlertSeverity,
@@ -1367,7 +1366,6 @@ function spoken(line: readonly (Node | string | null)[]): Said[] {
   return out.map((p) => (typeof p === 'string' ? p.trim() : p)).filter(Boolean);
 }
 function buildHead(): HTMLDivElement {
-  if (journey.conn) reminders.syncLeave(); // (whichever head is shown: a walking direction open must not leave the reminder behind)
   if (journey.list && journey.options) return listHead();
   if (sheet.focus) return stepNav();
   const head = dv('jhead');
@@ -1423,8 +1421,7 @@ function buildHead(): HTMLDivElement {
   }
   const act = dv('jhead-act'),
     lp = liveParts(now, following),
-    rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!),
-    set = reminders.leaveSet();
+    rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!);
   if (lp?.alight && lp.alightKey && journey.conn)
     buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
   if (now <= end + 120000) {
@@ -1448,60 +1445,32 @@ function buildHead(): HTMLDivElement {
       line,
     );
   }
-  const bell =
-    !following && reminders.offerLeave(now)
-      ? withAct(
-          kBtn(
-            'round-btn bell' + (set ? ' on' : ''),
-            set ? 'Reminder set: cancel it' : 'Remind me when to leave',
-            () =>
-              void reminders.toggleLeave().then((r) => {
-                if (r === 'refused')
-                  showToast(
-                    'Notifications are off for this app: allow them in Android’s settings to be reminded.',
-                    8000,
-                    appSettingsAction(),
-                  );
-                renderHead(true);
-              }),
-            kIcon('bell', 18),
-          ),
-          'bell',
-        )
-      : null;
-  const endEl = (...items: (HTMLElement | null | undefined)[]) =>
-    ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
   else if (TRIP.look && !following && rideCancelled(journey.conn)) act.append(actSpan('late', 'Cancelled'));
   else if (lp?.kind === 'off')
     act.append(
       actSpan('late', lp.parts),
-      ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell),
+      withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'),
     );
   else if (
     lp &&
     !(TRIP.look && !following && !lp.alight && now < start) &&
     (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following)))
-  )
-    act.append(
-      actSpan(lp.alight ? 'alight' : '', lp.parts),
-      ...endEl(
-        lp.rest && lp.restLevel !== 'ok'
-          ? sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest)
-          : null,
-        bell,
-      ),
-    );
-  else {
+  ) {
+    act.append(actSpan(lp.alight ? 'alight' : '', lp.parts));
+    if (lp.rest && lp.restLevel !== 'ok')
+      act.append(sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest));
+  } else {
     const a = firstAction(now, own ? start : null);
     act.append(
       a.text
         ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay))
-        : a.quay || bell
+        : a.quay
           ? sp(null)
           : '',
-      ...endEl(a.quay && kPlat(a.quay, true), bell),
     );
+    const platform = a.quay && kPlat(a.quay, true);
+    if (platform) act.append(platform);
   }
   const stale = following || rideNow ? liveStale(now) : null;
   if (following) {
@@ -1522,12 +1491,6 @@ function buildHead(): HTMLDivElement {
   });
   return head;
 }
-// The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
-const syncNotice = () =>
-  queueMicrotask(() => {
-    const act = isFollowing() && jHead.querySelector('.guidance .jhead-act');
-    if (act) reminders.syncOngoing(act, jHead.querySelector('.jhead-stale')?.textContent);
-  });
 let headKind = '',
   stepSaid = '',
   msgSaid = '',
@@ -1545,7 +1508,7 @@ export function renderHead(force?: boolean) {
   }
   const node = buildHead(),
     key = node.outerHTML;
-  if (!force && key === sheet.headKey) return syncNotice();
+  if (!force && key === sheet.headKey) return;
   if (!sheet.headKey) headKind = stepSaid = msgSaid = '';
   sheet.headKey = key;
   const was =
@@ -1553,7 +1516,6 @@ export function renderHead(force?: boolean) {
       ? document.activeElement
       : null;
   jHead.replaceChildren(node);
-  syncNotice();
   if (was && !was.isConnected) {
     const same = was.dataset.act ? node.querySelector<HTMLButtonElement>(`[data-act="${was.dataset.act}"]`) : null;
     const heading = node.querySelector<HTMLElement>('h1, h2, [role="heading"]');

@@ -1015,16 +1015,6 @@ class FilterImpl {
     );
   }
 }
-type BaroPlugin = {
-  addListener?(
-    name: 'measurement',
-    fn: (d: { pressure?: number | null; hPa?: number }) => void,
-  ): Promise<{ remove?(): unknown }> | { remove?(): unknown };
-  startMeasurementUpdates?(): Promise<unknown> | void;
-  stopMeasurementUpdates?(): unknown;
-};
-type SensorsWindow = Window &
-  typeof globalThis & { Capacitor?: { Plugins?: { Barometer?: BaroPlugin; CapacitorBarometer?: BaroPlugin } } };
 interface SensorsImpl {
   state: IndoorSensorState;
   heading: number | null;
@@ -1059,7 +1049,7 @@ class SensorsImpl {
     [this.s.f, this.s.opts] = [filter, opts];
   }
   async start() {
-    const W: SensorsWindow | null = typeof window !== 'undefined' ? window : null,
+    const W = typeof window !== 'undefined' ? window : null,
       S = this.s;
     if (!W) return this.state;
     const listen = <T extends Event>(t: EventTarget, type: string, fn: (e: T) => void) => {
@@ -1093,21 +1083,7 @@ class SensorsImpl {
       this.state.gps = 'on';
     }
     listen<CustomEvent<IndoorPressureDetail>>(W, 'indoorloc:pressure', (e) => this._pressure(e.detail.hPa, e.detail.t));
-    const baro = W.Capacitor?.Plugins?.Barometer || W.Capacitor?.Plugins?.CapacitorBarometer;
-    if (!baro?.addListener) this.state.pressure = 'unavailable';
-    else
-      try {
-        await baro.startMeasurementUpdates?.();
-        S.off.push(() => baro.stopMeasurementUpdates?.());
-        const handle = S.stopped
-          ? null
-          : await baro.addListener('measurement', (d) => this._pressure(d.pressure ?? d.hPa!));
-        if (handle?.remove) S.off.push(() => handle.remove!());
-        S.stopped ? this.stop() : (this.state.pressure = 'on');
-      } catch {
-        this.state.pressure = 'error';
-      }
-    if (S.stopped) return this.state;
+    this.state.pressure = 'unavailable';
     if (W.document) listen(W.document, 'visibilitychange', () => this._visibility());
     S.off.push(
       (

@@ -121,7 +121,7 @@ const { journeyEl } = installSheetMocks(body, el, {
     },
   },
   '../lazy.ts': { LoadError: Error, load: () => new Promise(nothing), reloadNote: () => '' }, // (this page has no list of the bundle's files)
-  '../toast.ts': { showToast: (t: unknown) => (toasts.push(t), 0), hideToast: nothing, appSettingsAction: () => null },
+  '../toast.ts': { showToast: (t: unknown) => (toasts.push(t), 0), hideToast: nothing },
   '../engine.ts': {
     KANTE: {
       base: '',

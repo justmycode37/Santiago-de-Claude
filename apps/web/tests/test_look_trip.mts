@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lineColorOf } from '../src/line-colors.ts';
-import { needsFrame, resumable } from '../src/resume.ts';
+import { needsFrame } from '../src/resume.ts';
 import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
@@ -602,41 +602,6 @@ await testAsync(
     );
   },
 );
-test('what the Android app opens again: the followed journey, wherever it was opened from and whatever page was on show', () => {
-  const kept = (...ks: string[]) =>
-    resumable(ks.map((k) => ({ k, id: k })))
-      .map((l) => l.k)
-      .join(' ');
-  deepEq(
-    [
-      kept('page', 'plan', 'trip', 'follow'),
-      kept('page', 'explore-idea', 'plan', 'trip', 'follow', 'trip-away', 'page'),
-      kept('plan', 'trip', 'follow', 'trip-away', 'page', 'explore-list', 'settings'),
-    ],
-    ['plan trip follow', 'plan trip follow', 'plan trip follow'],
-  );
-  eq(
-    kept('page', 'plan', 'trip-map', 'trip', 'journey-map', 'follow', 'trip-away'),
-    'plan trip follow',
-    'followed from the map',
-  );
-  deepEq(
-    [
-      kept('home', 'plan', 'trip', 'step', 'journey-sheet'),
-      kept('page', 'settings', 'language'),
-      kept('popup', 'settings'),
-      kept('page'),
-      kept(),
-    ],
-    ['home plan trip', 'settings language', '', '', ''],
-  );
-  eq(
-    /RESUME_KEY\.set/.test(read('apps/web/src/main.ts')) &&
-      /const out = resumable\(/.test(read('apps/web/src/main.ts')),
-    true,
-  );
-});
-
 group('Reloaded, and asked once');
 /** An element that knows its text and what is in it. */
 interface El {

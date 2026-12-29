@@ -25,7 +25,6 @@ import { announce, type Said } from '../announce.ts';
 import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
-import { seeRides } from './trip-reminders.ts';
 import { isOff } from './journey-notes.ts';
 import { skippedStop } from './ride-trouble.ts';
 
@@ -176,7 +175,7 @@ export async function livePoll() {
   if (!todo.length || same(asking)) return;
   const question = held(conn),
     mine = (asking = { id, on: were });
-  [() => seeLive(conn), seeRides].forEach((f) => f());
+  seeLive(conn);
   polling++;
   const answer = await KANTE.refresh([question]).catch(() => null);
   polling--;

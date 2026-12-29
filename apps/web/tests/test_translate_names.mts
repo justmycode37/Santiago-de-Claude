@@ -26,12 +26,10 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { announce, type Said } from '../src/announce.ts';
-import { check, chosen, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
+import { check, chosen, withRules, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
-let leaveSynced = 0,
-  ongoing = ''; // (how often the header had the leave reminder synced)
 export function installSheetMocks(
   body: FEl,
   el: (tag: string, id: string, attrs?: Record<string, string>) => FEl,
@@ -117,18 +115,6 @@ export function installSheetMocks(
     },
     'follow-cam.ts': { followCamOn: () => false },
     'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
-    'trip-reminders.ts': {
-      leaveSet: () => false,
-      offerLeave: () => false,
-      toggleLeave: async () => null,
-      syncLeave: () => {
-        leaveSynced++;
-      },
-      syncOngoing: (act: FEl) => {
-        ongoing = act.textContent;
-      },
-      cancelReminders: nothing,
-    },
     '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
     '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },
     '../live.ts': {
@@ -204,6 +190,8 @@ export const mkWalkLeg = (
   });
 
 if (isEntry(import.meta.url)) {
+  withRules();
+  await (await import('../src/rules.ts')).loadRules();
   const VIA = 'Zqxvia Privatweg 7',
     DEST = 'Yqwziel Geheimgasse 3',
     FROM = 'Xqwstart Heimweg 1';
@@ -295,7 +283,6 @@ if (isEntry(import.meta.url)) {
       showToast: (m: unknown) => {
         toasts.push(typeof m === 'string' ? m : JSON.stringify(m));
       },
-      appSettingsAction: () => null,
     },
     '../engine.ts': {
       KANTE: {
@@ -736,7 +723,7 @@ if (isEntry(import.meta.url)) {
     'without GPS the walk leads to the via before the next boarding',
   );
   none('timetable guidance');
-  check(ongoing.includes(`${tr('Walk to')} ${VIA}`), `the lock screen's line is the page's, translated (${ongoing})`);
+  check(shown('.jhead-act').some((line) => line.includes(`${tr('Walk to')} ${VIA}`)), 'the guidance is translated');
   body.classList.remove('following');
   LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
   await wait();
@@ -760,9 +747,7 @@ if (isEntry(import.meta.url)) {
     `the walk's last direction: "${dirs[1]?.text}" + the name (${dirs[1]?.name})`,
   );
   S.sheet.focus = { step: 0, dir: 1 };
-  leaveSynced = 0;
   SC.renderHead(true);
-  check(leaveSynced === 1, 'the leave reminder still follows the live times');
   await wait();
   check(
     shown('.stepnav-text strong').join().includes(VIA),
