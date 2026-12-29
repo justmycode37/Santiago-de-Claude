@@ -1,4 +1,4 @@
-// Ways to get on a friend's trains from another start (each stop of their rides, latest way there, their rides from then on).
+// The local join rules choose stops and rank ways. The app asks for journeys and combines their legs and live times.
 import { KANTE } from './engine.ts';
 import {
   ask,
@@ -27,6 +27,7 @@ import {
 } from './kante-api.ts';
 import { distM } from './geo.ts';
 import { nowMs } from './now.ts';
+import { loadRules, type Rules } from './rules.ts';
 import { hear, held } from './said.ts';
 
 export interface Meeting {
@@ -46,18 +47,20 @@ export interface Meeting {
   checked: boolean;
 }
 interface Found {
-  api: ApiJourney;
-  dep: number;
-  togetherS: number;
+  j: Journey;
+  checked: boolean;
   meet: StopCall;
   tripId: string;
 }
-const SPARE_S = 60,
-  WALK_M = 1500,
-  MAX_CALLS = 60,
-  MAX_ASKS = 6,
-  MIN_TOGETHER_S = 300,
-  SAME_S = 300,
+interface Stop {
+  ride: number;
+  call: number;
+  own: boolean;
+  walk: boolean;
+  by: number;
+}
+type Row = { solo: number } | ({ way: number } & Pick<Meeting, 'togetherS' | 'extraS' | 'offered'>);
+const MAX_ASKS = 6,
   meetings = new WeakMap<Journey, Meeting>();
 export const meetingOf = (j: Journey | null | undefined): Meeting | null => (j && meetings.get(j)) || null;
 const walkOf = (w: Walk, kind: WalkKind, dep: number): Leg => ({
@@ -135,28 +138,35 @@ function saidOfBoth(way: Way, friend: Journey, i: number, ride: RideLeg, leave: 
   };
 }
 
-/** The latest way from `from` to the call `c` with `SPARE_S` in hand: legs up to its boarding point. */
-async function wayTo(get: Get, from: LngLat, c: StopCall, options: PlanBody['options']): Promise<Way | null> {
-  const quay = c.quay,
-    dep = secs(c),
-    spare = Math.max(SPARE_S, options.transferMarginS);
-  if (!quay?.pos) return null;
-  const here = ll(quay.pos),
+/** Legs up to the chosen boarding point, arriving by the deadline from the join rules. */
+async function wayTo(
+  rules: Rules,
+  get: Get,
+  from: LngLat,
+  c: StopCall,
+  stop: Stop,
+  options: PlanBody['options'],
+): Promise<Way | null> {
+  const quay = c.quay!,
     walkTo = (a: LngLat | null, quayId?: string) =>
       get(() =>
         KANTE.walk({
           from: { pos: a ? coord(a) : undefined, ...(quayId ? { quay: quayId } : {}) },
           to: { pos: quay.pos, quay: quay.id },
           options,
-          time: dep,
+          time: secs(c),
         }),
       );
-  if (distM(from, here) < WALK_M) {
+  if (stop.walk) {
     const w = await walkTo(from);
-    if (w && w.durationS <= options.maxWalkMin * 60)
-      return { legs: [walkOf(w, WalkKind.ACCESS, dep - spare - w.durationS)], walkM: w.distanceM, alerts: [] };
+    if (w) {
+      const { dep } = rules<{ dep?: number }>('join', {
+        access: { by: stop.by, walkS: w.durationS, maxWalkMin: options.maxWalkMin },
+      });
+      if (dep != null) return { legs: [walkOf(w, WalkKind.ACCESS, dep)], walkM: w.distanceM, alerts: [] };
+    }
   }
-  for (let by = dep - spare, tries = 0; tries < 2; tries++) {
+  for (let by = stop.by, tries = 0; tries < 2; tries++) {
     const time = by,
       res = await get(() =>
         ask({
@@ -167,11 +177,17 @@ async function wayTo(get: Get, from: LngLat, c: StopCall, options: PlanBody['opt
           arriveBy: true,
         }),
       );
-    const best = res?.journeys
-      .filter((j) => rideLegs(j).length && !rideLegs(j).some((l) => l.cancelled))
-      .reduce<ApiJourney | null>((a, b) => (a && a.dep - a.transfers * 180 >= b.dep - b.transfers * 180 ? a : b), null);
-    if (!best) return null;
-    const legs = best.legs.slice(),
+    if (!res) return null;
+    const { index } = rules<{ index?: number }>('join', {
+      best: res.journeys.map((j) => ({
+        dep: j.dep,
+        transfers: j.transfers,
+        rides: rideLegs(j).map(({ cancelled }) => ({ cancelled })),
+      })),
+    });
+    if (index == null) return null;
+    const best = res.journeys[index],
+      legs = best.legs,
       end = legs.findLastIndex((l) => !!rideLeg(l)),
       last = rideLeg(legs[end])!,
       arr = last.to!.arr ?? last.to!.dep!;
@@ -180,47 +196,66 @@ async function wayTo(get: Get, from: LngLat, c: StopCall, options: PlanBody['opt
     if (last.to!.quay?.id === quay.id) return { legs: kept, walkM: best.walkM, alerts, said: best.said };
     const w = await walkTo(ll(last.to!.quay!.pos), last.to!.quay!.id);
     if (!w) return null;
-    if (arr + w.durationS + spare <= dep)
+    const change = rules<{ fits: boolean; by: number }>('join', {
+      change: { by: stop.by, arr, walkS: w.durationS },
+    });
+    if (change.fits)
       return {
         legs: [...kept, walkOf(w, WalkKind.TRANSFER, arr)],
         walkM: best.walkM + w.distanceM,
         alerts,
         said: best.said,
       };
-    by = dep - w.durationS - spare;
+    by = change.by;
   }
   return null;
 }
-async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['options']): Promise<Found[]> {
-  const rides = friend.legs.flatMap((l, i) => ((r) => (r ? [{ r, i }] : []))(rideLeg(l))),
-    end = rides.at(-1)!.r.to!,
+async function ways(
+  rules: Rules,
+  get: Get,
+  from: LngLat,
+  friend: Journey,
+  options: PlanBody['options'],
+): Promise<Found[]> {
+  const rides = friend.legs.flatMap((l, i) => {
+      const r = rideLeg(l);
+      return r ? [{ r, i }] : [];
+    }),
+    end = rides.at(-1)?.r.to,
     now = nowMs() / 1000;
-  const calls = (
-    await Promise.all(
-      rides.map(async ({ r, i }) => {
-        const trip = await get(() => KANTE.trip(r.tripId, r.serviceDate));
-        return (trip?.calls || [])
-          .filter(
-            (c) =>
-              c.seq < r.to!.seq &&
-              c.dep != null &&
-              !c.skipped &&
-              c.dep > now &&
-              (!r.stayOnBoard || c.seq >= r.from!.seq),
-          )
-          .map((c) => ({ r, i, c, trip: trip! }));
-      }),
-    )
-  ).flat();
-  const own = (x: { r: RideLeg; c: StopCall }) => (x.c.seq >= x.r.from!.seq ? 0 : 1);
-  const tried = calls.length > MAX_CALLS ? calls.toSorted((a, b) => own(a) - own(b)).slice(0, MAX_CALLS) : calls;
+  if (!end) return [];
+  const trips = await Promise.all(rides.map(({ r }) => get(() => KANTE.trip(r.tripId, r.serviceDate))));
+  const calls = rules<Stop[]>('join', {
+    calls: {
+      now,
+      marginS: options.transferMarginS,
+      rides: rides.map(({ r }, i) => ({
+        from: r.from!.seq,
+        to: r.to!.seq,
+        stay: r.stayOnBoard,
+        calls: (trips[i]?.calls ?? []).map(({ seq, dep, skipped, quay }) => ({
+          seq,
+          dep,
+          skipped,
+          metres: quay?.pos && distM(from, ll(quay.pos)),
+        })),
+      })),
+    },
+  });
+  const theirs = rides.map(({ r }) => r.tripId);
   const found = await Promise.all(
-    tried.map(async ({ r, i, c, trip }): Promise<Found | null> => {
-      const way = await wayTo(get, from, c, options).catch(() => null),
-        first = way && way.legs[0];
+    calls.map(async (stop): Promise<Found | null> => {
+      const { r, i } = rides[stop.ride],
+        trip = trips[stop.ride]!,
+        c = trip.calls[stop.call],
+        way = await wayTo(rules, get, from, c, stop, options).catch(() => null),
+        first = way?.legs[0];
       if (!way || !first) return null;
-      const theirs = new Set(rides.map((x) => x.r.tripId));
-      if (way.legs.some((l) => theirs.has(rideLeg(l)?.tripId || ''))) return null; // on their train already: an earlier stop is that way
+      const dep = rideLeg(first)?.from?.dep ?? walkLeg(first)?.dep ?? 0,
+        meet = stop.own ? c : r.from!,
+        mine = rideLegs(way).map((l) => l.tripId);
+      if (!rules<boolean>('join', { keep: { now, dep, at: secs(meet), until: end.arr ?? end.dep, theirs, mine } }))
+        return null;
       const boarded = rideFrom(r, trip, c.seq),
         ride = { ...boarded, cancelled: boarded.cancelled || trip.cancelled },
         rest = friend.legs.slice(i + 1),
@@ -232,9 +267,6 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
           },
           ...rest,
         ];
-      const dep = rideLeg(first)?.from?.dep ?? walkLeg(first)?.dep ?? 0,
-        meet = c.seq >= r.from!.seq ? c : r.from!;
-      if (dep < now) return null;
       const alerts = [
         ...way.alerts,
         ...friend.alerts
@@ -253,26 +285,10 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
         transfers: legs.filter((l) => rideLeg(l) && !rideLeg(l)!.stayOnBoard).length - 1,
         walkM: way.walkM + rest.reduce((m, l) => m + (walkLeg(l)?.distanceM || 0), 0),
       };
-      return { api, dep, togetherS: (end.arr ?? end.dep!) - secs(meet), meet, tripId: r.tripId };
+      return { j: journeyOf(api), checked: false, meet, tripId: r.tripId };
     }),
   );
-  return found.filter((f): f is Found => !!f && f.togetherS >= MIN_TOGETHER_S);
-}
-// Leaving up to SAME_S earlier is no loss when it gains time together.
-const better = (a: Found, b: Found) =>
-  a.togetherS > b.togetherS
-    ? a.dep >= b.dep - SAME_S
-    : a.togetherS === b.togetherS &&
-      (a.dep - b.dep || b.api.transfers - a.api.transfers || b.api.walkM - a.api.walkM) > 0;
-/** The ways worth it, last departure first. Offered: the latest, then each that gains at least as much time together as it costs. */
-export function rankWays<T extends Found>(all: T[]): { way: T; offered: boolean }[] {
-  const kept = all.filter((a) => !all.some((b) => b !== a && better(b, a))).sort((a, b) => b.dep - a.dep);
-  let last: T | null = null;
-  return kept.map((way) => {
-    const offered: boolean = !last || way.togetherS - last.togetherS >= last.dep - way.dep;
-    if (offered) last = way;
-    return { way, offered };
-  });
+  return found.filter((f): f is Found => !!f);
 }
 /** It can be made, as the engine says; where it says nothing, too. */
 const runs = ({ said }: Pick<ApiJourney, 'said'>) =>
@@ -285,76 +301,74 @@ export async function joinPlans(
   dest: { lngLat: LngLat; kanteId?: string },
   friend: Journey,
 ): Promise<JourneyOptions | null> {
-  const body = request(from, dest)!,
+  const rules = await loadRules(),
+    body = request(from, dest)!,
     options = KanteJourney.options();
   Object.assign(body, { time: friend.arr, arriveBy: true });
   const { get, lost } = asker(),
-    [all, alone] = await Promise.all([ways(get, from, friend, options), get(() => ask(body))]);
-  if (!all.length && !alone && lost()) throw lost();
+    [found, alone] = await Promise.all([ways(rules, get, from, friend, options), get(() => ask(body))]);
+  if (!found.length && !alone && lost()) throw lost();
   const now = nowMs() / 1000,
-    last = (js: ApiJourney[]) => js.reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null),
-    alones = (alone?.journeys || []).filter((j) => rideLegs(j).length && j.dep >= now),
-    // (one that runs before one that does not)
-    soloRuns = last(alones.filter((j) => j.said && runs(j))),
-    solo = soloRuns ?? last(alones);
-  const found = all.map((way) => ({ way, j: journeyOf(way.api) })),
-    asks: (typeof found)[] = [],
-    checked = new Set<Journey>();
-  // (one question may be of 100 legs)
-  for (const one of found) {
-    const legs = (asks.at(-1) ?? []).reduce((n, x) => n + x.j.legs.length, one.j.legs.length);
-    if (!asks.length || legs > 100) asks.push([one]);
-    else asks.at(-1)!.push(one);
-  }
+    solos = alone?.journeys ?? [],
+    batches = rules<number[][]>('join', { batches: found.map(({ j }) => j.legs.length) });
   await Promise.all(
-    asks.map(async (some) => {
+    batches.map(async (indices) => {
+      const some = indices.map((i) => found[i]);
       const answer = await get(() => KANTE.refresh(some.map(({ j }) => held(j))));
-      some.forEach(({ j }, n) => {
+      some.forEach((way, n) => {
+        const { j } = way;
         for (const s of j.parts)
           if (s.type === 'ride') s.live.forEach((_, k) => KanteJourney.take(s, k, answer, nowMs()));
         hear(j, answer?.said[n]);
-        if (answer?.realtime && answer.said[n]?.leave) checked.add(j);
+        way.checked = !!(answer?.realtime && answer.said[n]?.leave);
       });
     }),
   );
   // As they run now: only then is it known which are worth it.
-  const running = found
-    .filter(({ j }) => runs(j))
-    .map(({ way, j }) => {
-      const together = j.parts.filter((s) => s.type === 'ride'),
-        ride = together.find((s) => s.legs.some((l) => l.tripId === way.tripId))!,
-        k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === way.tripId)].get(way.meet.seq),
-        meet = k == null ? way.meet : ride.stops[k],
-        end = together.at(-1)!.to;
-      return { ...way, j, meet, dep: j.said?.leave ?? way.dep, togetherS: (end.arr ?? end.dep!) - secs(meet) };
+  const times = found.map((way) => {
+    const { j, meet, tripId, checked } = way,
+      together = j.parts.filter((s) => s.type === 'ride'),
+      ride = together.find((s) => s.legs.some((l) => l.tripId === tripId))!,
+      k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === tripId)].get(meet.seq),
+      end = together.at(-1)!.to;
+    if (k != null) way.meet = ride.stops[k];
+    return {
+      dep: j.said?.leave ?? j.dep,
+      at: secs(way.meet),
+      until: end.arr ?? end.dep,
+      transfers: j.transfers,
+      walkM: j.walkM,
+      checked,
+      runs: runs(j),
+    };
+  });
+  const rows = rules<Row[]>('join', {
+    rank: {
+      now,
+      ways: times,
+      alone: solos.map((j) => ({ dep: j.dep, ride: !!rideLegs(j).length, checked: !!j.said, runs: runs(j) })),
+    },
+  });
+  const list = rows.map((row) => {
+    if ('solo' in row) return journeyOf(solos[row.solo]);
+    const { way, togetherS, extraS, offered } = row,
+      { j, tripId, meet, checked } = found[way],
+      at = secs(meet) * 1000;
+    meetings.set(j, {
+      stop: meet.quay?.stationName || '',
+      at,
+      until: at + togetherS * 1000,
+      tripId,
+      seq: meet.seq,
+      mine: { t0: j.t0, t1: j.t1 },
+      theirs: { t0: friend.t0 },
+      togetherS,
+      extraS,
+      offered,
+      checked,
     });
-  const list: Journey[] = [];
-  const add = (sure: boolean) =>
-    rankWays(running.filter((x) => checked.has(x.j) === sure)).forEach(({ way, offered }) => {
-      const { j, meet, togetherS } = way,
-        at = secs(meet) * 1000;
-      meetings.set(j, {
-        stop: meet.quay?.stationName || '',
-        at,
-        until: at + togetherS * 1000,
-        tripId: way.tripId,
-        seq: meet.seq,
-        mine: { t0: j.t0, t1: j.t1 },
-        theirs: { t0: friend.t0 },
-        togetherS,
-        extraS: solo ? Math.max(0, solo.dep - way.dep) : 0,
-        offered,
-        checked: sure,
-      });
-      list.push(j);
-    });
-  // What nobody could check neither pushes out what runs nor comes before it.
-  for (const sure of [true, false]) {
-    add(sure);
-    // Going alone is only worth showing when every way together costs time.
-    if (solo && sure === !!soloRuns && (!list.length || meetings.get(list[0])!.extraS >= 300))
-      list.push(journeyOf(solo));
-  }
+    return j;
+  });
   if (!list.length) return KanteJourney.plans(from, dest);
   return { list, walk: null, best: list[0], earlier: false, later: false, request: { body } };
 }
