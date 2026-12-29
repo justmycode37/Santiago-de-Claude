@@ -16,9 +16,11 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.community.CommunityEngine
+import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.storage.NativeStorage
+import app.omniroute.santiago.tracking.Follow
 import java.time.LocalDate
 import kante.v1.Place
 import kante.v1.PlaceKind
@@ -52,6 +54,7 @@ class MainActivityLinkContractTest {
     @get:Rule val ui = createEmptyComposeRule()
     private var host: ActivityController<MainActivity>? = null
     private val collectedEffects = mutableListOf<Effect>()
+    private var previousFollowClient: KanteClient? = null
 
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
@@ -64,6 +67,7 @@ class MainActivityLinkContractTest {
 
     @Before
     fun setUp() {
+        previousFollowClient = Follow.client
         collectedEffects.clear()
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
         assertTrue(app.getSharedPreferences("santiago.follow", 0).edit().clear().commit())
@@ -78,14 +82,19 @@ class MainActivityLinkContractTest {
 
     @After
     fun tearDown() {
-        host?.let { controller ->
-            if (controller.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                controller.pause().stop().destroy()
-            } else {
-                controller.destroy()
+        try {
+            host?.let { controller ->
+                if (controller.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    controller.pause().stop().destroy()
+                } else {
+                    controller.destroy()
+                }
             }
+        } finally {
+            host = null
+            Follow.client = previousFollowClient
+            previousFollowClient = null
         }
-        host = null
     }
 
     private fun link(hash: String): Intent =

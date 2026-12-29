@@ -5,6 +5,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_baseline_guards.mts
 
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import vm from 'node:vm';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -13,16 +14,17 @@ import { WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { CoverKind, DoorKind, WalkKind, WalkStepKind, coord, pathOf, type Walk } from '../src/kante-api.ts';
 import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
-import { ONBOARDING_KEY } from '../src/onboarding-key.ts';
 import { PRICING_HISTORY, keepTripsWhen } from '../src/pricing-history.ts';
-import { ONBOARDING, THEME, USED_BEFORE } from '../src/storage-names.ts';
-import { defineKey, resetKeys, textKey, useBackend } from '../src/store.ts';
+import { resetKeys, textKey, useBackend } from '../src/store.ts';
 import {
+  APP_URL,
   ROOT,
   SRC_URL,
   WEB,
+  anyProxy,
   assert,
   deepEq,
+  defer,
   east,
   eq,
   fakeEl,
@@ -33,18 +35,114 @@ import {
   near,
   nothing,
   settle,
+  stubExports,
   test,
   testAsync,
   withGlobals,
+  withMocks,
 } from './test-util.mts';
 
 const readRepo = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const stub = (names: string[], extra?: Record<string, unknown>) => stubExports(names, extra, anyProxy());
 
-// Load Android's exact constant extractor without forcing tsc to type-check .mjs.
-const webSourceUrl = new URL('../../../apps/android/tools/web-source.mjs', import.meta.url).href;
-const { webValue } = (await import(webSourceUrl)) as {
-  webValue: (root: string, file: string, name: string) => unknown;
-};
+/**
+ * Extracts a top-level `const` / `export const` initializer from a TS source file after stripping
+ * TypeScript types, with zero external parser dependencies, and evaluates it (with any named
+ * same-file `const` prerequisites) in an isolated `vm` context.
+ */
+function extractSourceConst(rel: string, name: string, deps: readonly string[] = []): unknown {
+  const code = stripTypeScriptTypes(readRepo(rel));
+
+  const readDecl = (ident: string): string => {
+    const re = new RegExp(`(?:^|\\n)(?:export\\s+)?const\\s+${ident}\\b\\s*=`, 'g');
+    const m = re.exec(code);
+    if (!m) throw new Error(`${rel} declares top-level const ${ident}`);
+    let i = m.index + m[0].length;
+    let depth = 0;
+    let regexAllowed = true;
+    const isRegexPrev = (ch: string) => '=(,[{:;!?&|^~+-*%<>'.includes(ch);
+
+    while (i < code.length) {
+      const ch = code[i];
+      const next = code[i + 1];
+      if (ch === '/' && next === '/') {
+        i += 2;
+        while (i < code.length && code[i] !== '\n') i++;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        i += 2;
+        while (i < code.length && !(code[i] === '*' && code[i + 1] === '/')) i++;
+        i += 2;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        const quote = ch;
+        i++;
+        while (i < code.length && code[i] !== quote) {
+          if (code[i] === '\\') i++;
+          i++;
+        }
+        i++;
+        regexAllowed = false;
+        continue;
+      }
+      if (ch === '`') {
+        i++;
+        while (i < code.length && code[i] !== '`') {
+          if (code[i] === '\\') i++;
+          i++;
+        }
+        i++;
+        regexAllowed = false;
+        continue;
+      }
+      if (ch === '/' && regexAllowed) {
+        i++;
+        let inClass = false;
+        while (i < code.length && (inClass || code[i] !== '/')) {
+          if (code[i] === '\\') i++;
+          else if (code[i] === '[') inClass = true;
+          else if (code[i] === ']') inClass = false;
+          i++;
+        }
+        i++;
+        while (i < code.length && /[a-z]/i.test(code[i])) i++;
+        regexAllowed = false;
+        continue;
+      }
+      if (ch === '(' || ch === '[' || ch === '{') {
+        depth++;
+        regexAllowed = true;
+        i++;
+        continue;
+      }
+      if (ch === ')' || ch === ']' || ch === '}') {
+        depth--;
+        regexAllowed = false;
+        i++;
+        continue;
+      }
+      if (depth === 0 && (ch === ';' || ch === ',')) break;
+      if (!/\s/.test(ch)) {
+        if (/[A-Za-z0-9_$]/.test(ch)) {
+          const start = i;
+          while (i < code.length && /[A-Za-z0-9_$]/.test(code[i])) i++;
+          const word = code.slice(start, i);
+          regexAllowed = /^(return|case|throw|in|of|typeof|void|delete|new|else)$/.test(word);
+          continue;
+        }
+        regexAllowed = isRegexPrev(ch);
+      }
+      i++;
+    }
+    assert(depth === 0 && i < code.length, `${rel} const ${ident} has balanced initializer`);
+    return `const ${ident} = ${code.slice(m.index + m[0].length, i).trim()};`;
+  };
+
+  const script = `${[...deps, name].map(readDecl).join('\n')}\n${name}`;
+  return vm.runInNewContext(script, {}, { filename: rel, timeout: 10_000 });
+}
 
 // ============================================================================
 // 1. Cross-app source contracts
@@ -115,10 +213,10 @@ test('line-color-data.ts exports LINE_COLOR_DATA and matches iOS JSON slice cont
 });
 
 await testAsync(
-  'places.ts, translate.ts, map-layers.ts & events/index.ts satisfy Android/iOS source parsers',
+  'places.ts, translate.ts, map-layers.ts & events/index.ts satisfy Android/iOS source contracts',
   async () => {
-    // places.ts: CATEGORIES (both Android webValue and runtime module export)
-    const categories = webValue(ROOT, 'apps/web/src/places.ts', 'CATEGORIES') as {
+    // places.ts: CATEGORIES (top-level source constant and runtime module export)
+    const categories = extractSourceConst('apps/web/src/places.ts', 'CATEGORIES', ['TOWN_RE']) as {
       label: string;
       words: string[];
       tags: string[];
@@ -135,7 +233,7 @@ await testAsync(
     );
     assert(
       categories.some((c) => c.names && typeof c.names.source === 'string'),
-      'Town halls category retains names RegExp (via webValue)',
+      'Town halls category retains names RegExp (via top-level source const)',
     );
     const placesMod = (await loadMod('places.ts', SRC_URL)) as { CATEGORIES: typeof categories };
     assert(
@@ -145,28 +243,28 @@ await testAsync(
     eq(
       placesMod.CATEGORIES.map((c) => c.label),
       categories.map((c) => c.label),
-      'exported CATEGORIES matches webValue',
+      'exported CATEGORIES matches source constant',
     );
 
-    // translate.ts: LANGS (Android webValue)
-    const langs = webValue(ROOT, 'apps/web/src/translate.ts', 'LANGS') as Record<string, string>;
+    // translate.ts: top-level LANGS constant
+    const langs = extractSourceConst('apps/web/src/translate.ts', 'LANGS') as Record<string, string>;
     assert(Object.keys(langs).length > 100, `LANGS has >100 entries (got ${Object.keys(langs).length})`);
     eq([langs.en, langs.de, langs.fr, langs.it], ['English', 'German', 'French', 'Italian'], 'core Swiss/EN LANGS');
 
-    // map-layers.ts: GLYPHS, GROUPS, SEARCH_ALIASES, COLORS, LABELS (Android webValue + iOS check-strings regex)
-    const glyphs = webValue(ROOT, 'apps/web/src/map-layers.ts', 'GLYPHS') as Record<string, string>;
-    const groups = webValue(ROOT, 'apps/web/src/map-layers.ts', 'GROUPS') as {
+    // map-layers.ts: top-level GLYPHS, GROUPS, SEARCH_ALIASES, COLORS, LABELS + iOS check-strings regex
+    const glyphs = extractSourceConst('apps/web/src/map-layers.ts', 'GLYPHS') as Record<string, string>;
+    const groups = extractSourceConst('apps/web/src/map-layers.ts', 'GROUPS') as {
       key: string;
       label: string;
       color: string;
       glyph: string;
     }[];
-    const aliases = webValue(ROOT, 'apps/web/src/map-layers.ts', 'SEARCH_ALIASES') as Record<string, string>;
-    const colors = webValue(ROOT, 'apps/web/src/map-layers.ts', 'COLORS') as Record<
+    const aliases = extractSourceConst('apps/web/src/map-layers.ts', 'SEARCH_ALIASES') as Record<string, string>;
+    const colors = extractSourceConst('apps/web/src/map-layers.ts', 'COLORS') as Record<
       string,
       { fill: string; ink: string; css: string }
     >;
-    const labels = webValue(ROOT, 'apps/web/src/map-layers.ts', 'LABELS') as Record<string, string>;
+    const labels = extractSourceConst('apps/web/src/map-layers.ts', 'LABELS') as Record<string, string>;
     eq(glyphs, MAP_LAYERS.GLYPHS, 'GLYPHS matches MAP_LAYERS.GLYPHS');
     eq(groups, MAP_LAYERS.GROUPS, 'GROUPS matches MAP_LAYERS.GROUPS');
     eq(aliases, MAP_LAYERS.SEARCH_ALIASES, 'SEARCH_ALIASES matches MAP_LAYERS.SEARCH_ALIASES');
@@ -184,9 +282,11 @@ await testAsync(
     );
     assert(kinds.length >= 100, `check-strings.mjs extracts >=100 place kinds (got ${kinds.length})`);
 
-    // extensions/events/index.ts: listings (Android webValue + iOS build-events-json.mjs slice)
-    const listingsAndroid = webValue(ROOT, 'apps/web/src/extensions/events/index.ts', 'listings') as EventListing[];
-    assert(Array.isArray(listingsAndroid) && listingsAndroid.length >= 3, 'events listings via webValue non-empty');
+    // extensions/events/index.ts: top-level listings constant + iOS build-events-json.mjs slice
+    const listingsConst = extractSourceConst('apps/web/src/extensions/events/index.ts', 'listings', [
+      'ev',
+    ]) as EventListing[];
+    assert(Array.isArray(listingsConst) && listingsConst.length >= 3, 'events listings source const non-empty');
 
     const eventsSrc = readRepo('apps/web/src/extensions/events/index.ts');
     const start = eventsSrc.indexOf('const listings: EventListing[] = [');
@@ -225,7 +325,7 @@ await testAsync(
       ...(through ? { through } : {}),
     });
     const listingsIos = vm.runInNewContext(eventsSrc.slice(open, end + 2), { ev }) as EventListing[];
-    eq(listingsIos, listingsAndroid, 'iOS slice and Android webValue extract identical listings');
+    eq(listingsIos, listingsConst, 'iOS slice and top-level listings const extract identical events');
     assert(
       listingsIos.every((e) => e.id && e.title && e.coordinates.length === 2 && e.city && e.venue && e.url),
       'every event listing has required fields',
@@ -238,66 +338,406 @@ await testAsync(
 // ============================================================================
 group('Storage & migration contracts');
 
-await testAsync('store.ts resetKeys() resets theme and timeMode while preserving unrelated keys', async () => {
-  const storage = memStorage();
-  useBackend(storage);
-  try {
-    // Load real theme.ts so THEME_KEY ('theme', { resets: true }) registers itself in store.ts.
-    const { THEME_KEY } = (await withGlobals(
-      {
-        document: {
-          documentElement: { dataset: {} as Record<string, string> },
-          querySelector: () => fakeEl(),
-        },
-      },
-      () => loadMod('theme.ts', SRC_URL),
-    )) as { THEME_KEY: ReturnType<typeof textKey> };
-
-    // Verify trip-ends.ts still declares timeMode as a resettable key and register an equivalent handle.
-    const tripEndsSrc = readRepo('apps/web/src/app/trip-ends.ts');
-    assert(
-      /defineKey[^(]*\(\s*['"]timeMode['"]\s*,\s*\{[\s\S]*?\bresets\s*:\s*true\b/.test(tripEndsSrc),
-      'trip-ends.ts registers timeMode with resets: true',
-    );
-    const timeModeKey = defineKey<'dep' | 'arr'>('timeMode', {
-      parse: (r) => (r === 'arr' ? 'arr' : 'dep'),
-      serialize: (m) => (m === 'arr' ? 'arr' : null),
-      default: () => 'dep',
-      resets: true,
-    });
-    const unrelatedKey = textKey('guard-unrelated');
-
-    storage.setItem(THEME, 'dark');
-    storage.setItem('timeMode', 'arr');
-    storage.setItem('app-settings', '{"wheelchair":true}');
-    storage.setItem(ONBOARDING, 'done');
-    storage.setItem('guard-unrelated', 'keep-me');
-
-    const events: string[] = [];
-    const stops = [
-      THEME_KEY.onChange((elsewhere) => events.push(`theme:${elsewhere}`)),
-      timeModeKey.onChange((elsewhere) => events.push(`timeMode:${elsewhere}`)),
-      unrelatedKey.onChange((elsewhere) => events.push(`unrelated:${elsewhere}`)),
-    ];
+await testAsync(
+  'trip-ends.ts rememberMode() and store.ts resetKeys() manage timeMode & theme while preserving unrelated keys',
+  async () => {
+    const storage = memStorage();
+    useBackend(storage);
     try {
-      resetKeys();
-    } finally {
-      stops.forEach((s) => s());
-    }
+      // Load real theme.ts so real THEME_KEY ('theme', { resets: true }) registers itself in store.ts.
+      const { THEME_KEY } = (await withGlobals(
+        {
+          document: {
+            documentElement: { dataset: {} as Record<string, string> },
+            querySelector: () => fakeEl(),
+          },
+        },
+        () => loadMod('theme.ts', SRC_URL),
+      )) as { THEME_KEY: ReturnType<typeof textKey> };
 
-    eq(storage.getItem(THEME), null, 'theme cleared by resetKeys()');
-    eq(storage.getItem('timeMode'), null, 'timeMode cleared by resetKeys()');
-    eq(THEME_KEY.get(), null, 'THEME_KEY returns default null');
-    eq(timeModeKey.get(), 'dep', 'timeMode returns default dep');
-    eq(storage.getItem('app-settings'), '{"wheelchair":true}', 'app-settings preserved');
-    eq(storage.getItem(ONBOARDING), 'done', 'onboarding preserved');
-    eq(storage.getItem('guard-unrelated'), 'keep-me', 'unrelated key preserved');
-    assert(events.includes('theme:false') && events.includes('timeMode:false'), 'reset keys notified locally');
-    assert(!events.some((e) => e.startsWith('unrelated:')), 'unrelated key not notified');
-  } finally {
-    useBackend(undefined);
-  }
-});
+      // Load real app/trip-ends.ts with REAL store.ts so real MODE_KEY ('timeMode', { resets: true }) registers itself.
+      const any = anyProxy();
+      const { rememberMode } = (await withGlobals({ document: any, window: any, HTMLElement: class {} }, async () => {
+        let mod!: { rememberMode(mode: 'dep' | 'arr'): void };
+        await withMocks(
+          [
+            ['map.ts', stub(['map'])],
+            ['overlays.ts', stub(['setMenu'])],
+            ['location.ts', stub(['fixTime', 'hereLately', 'onceHere', 'userLngLat'])],
+            [
+              'search.ts',
+              stub([
+                'FIELDS',
+                'clears',
+                'destMarker',
+                'form',
+                'inputs',
+                'isPlaceResult',
+                'list',
+                'searchPage',
+                'startMarker',
+                'toks',
+                'viaMarkers',
+                'wrap',
+              ]),
+            ],
+            ['layout-top.ts', stub(['layoutTop', 'topUiBottom'])],
+            ['search-places.ts', stub(['search', 'searchKept', 'typeAhead', 'typeAheadOff'])],
+            [
+              'search-pins.ts',
+              stub(['areaChip', 'clearPlacePins', 'filled', 'loadPlaceSheet', 'pins', 'render', 'showPlacesOnMap']),
+            ],
+            ['pins.ts', stub(['armPin', 'pinMenu'])],
+            ['platforms.ts', stub(['closeBoard'])],
+            ['categories.ts', stub(['categoryForText', 'enterCategory'])],
+            ['map-places.ts', stub(['loadPlaces'])],
+            ['sheet.ts', stub(['h', 'nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
+            ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])],
+            ['pill.ts', stub(['replanVia', 'startJourney'])],
+            ['routing.ts', stub(['endJourney'])],
+            ['follow-cam.ts', stub(['stopFollowCam'])],
+            ['search-history-ui.ts', stub(['pickTypedHistory', 'rememberChoice', 'rememberTrip'])],
+            ['saved-places-ui.ts', stub(['endSetting', 'saveChoice', 'settingRole'])],
+            ['state.ts', stub(['journey', 'keptOrigin', 'placeView', 'planOrigin', 'searchState'])],
+            ['via-host.ts', stub(['viaHost'])],
+            ['layers.ts', { LAYERS: { kind: () => any } }, SRC_URL],
+            ['journey-nav.ts', stub(['followLayer', 'planLayer', 'viaDropped'])],
+            ['toast.ts', stub(['showToast']), SRC_URL],
+            ['engine.ts', stub(['KANTE']), SRC_URL],
+            ['journey-actions.ts', stub(['planChanged'])],
+            ['tracking.ts', stub(['viaDone'])],
+            ['journey-notes.ts', stub(['kDur'])],
+            ['journey-steps.ts', stub(['dayLabel', 'icon'])],
+            ['settings.ts', stub(['SETTINGS']), SRC_URL],
+          ],
+          async () => {
+            mod = (await import(new URL('trip-ends.ts?guard=timeMode', APP_URL).href)) as typeof mod;
+          },
+        );
+        return mod;
+      })) as { rememberMode(mode: 'dep' | 'arr'): void };
+
+      // Real rememberMode('arr') persists 'arr'; rememberMode('dep') removes the key.
+      rememberMode('arr');
+      eq(storage.getItem('timeMode'), 'arr', 'rememberMode("arr") writes timeMode="arr"');
+      rememberMode('dep');
+      eq(storage.getItem('timeMode'), null, 'rememberMode("dep") removes timeMode');
+
+      // Re-set timeMode and theme along with unrelated keys, then verify resetKeys() clears only resettable keys.
+      const unrelatedKey = textKey('guard-unrelated');
+      rememberMode('arr');
+      THEME_KEY.set('dark');
+      storage.setItem('app-settings', '{"wheelchair":true}');
+      storage.setItem('onboarding', 'done');
+      storage.setItem('guard-unrelated', 'keep-me');
+
+      const events: string[] = [];
+      const stops = [
+        THEME_KEY.onChange((elsewhere) => events.push(`theme:${elsewhere}`)),
+        unrelatedKey.onChange((elsewhere) => events.push(`unrelated:${elsewhere}`)),
+      ];
+      try {
+        resetKeys();
+      } finally {
+        stops.forEach((s) => s());
+      }
+
+      eq(storage.getItem('theme'), null, 'theme cleared by resetKeys()');
+      eq(storage.getItem('timeMode'), null, 'timeMode cleared by resetKeys()');
+      eq(THEME_KEY.get(), null, 'THEME_KEY returns default null');
+      eq(storage.getItem('app-settings'), '{"wheelchair":true}', 'app-settings preserved');
+      eq(storage.getItem('onboarding'), 'done', 'onboarding preserved');
+      eq(storage.getItem('guard-unrelated'), 'keep-me', 'unrelated key preserved');
+      assert(events.includes('theme:false'), 'reset theme key notified locally');
+      assert(!events.some((e) => e.startsWith('unrelated:')), 'unrelated key not notified');
+    } finally {
+      useBackend(undefined);
+    }
+  },
+);
+
+await testAsync(
+  'journey-actions.ts journey-copy round-trip, clean() validation/caps, expiry & copyGone() via real store.ts',
+  async () => {
+    const storage = memStorage();
+    useBackend(storage);
+    const winListeners = new Map<string, (() => void)[]>();
+    const docListeners = new Map<string, (() => void)[]>();
+    const emit = (map: Map<string, (() => void)[]>, type: string) => (map.get(type) ?? []).forEach((fn) => fn());
+    const journeyState: {
+      dest: { title: string } | null;
+      conn: object | null;
+      steps: unknown[];
+    } = { dest: null, conn: null, steps: [] };
+    let tripEndMs = Date.now() + 3600_000;
+
+    type CopyRide = {
+      dep: string;
+      line: string;
+      from: string;
+      fromAt: string;
+      arr: string;
+      to: string;
+      toAt: string;
+    };
+    type JourneyCopy = { to: string; at: number; end: number; rides: CopyRide[] };
+    type JourneyActionsMod = {
+      start(): void;
+      reopening(to: string): void;
+      copyFor(to: string): JourneyCopy | null;
+      copyGone(): void;
+      copyLoaded(): void;
+    };
+
+    try {
+      await withGlobals(
+        {
+          addEventListener: (type: string, fn: () => void) => {
+            const list = winListeners.get(type) ?? [];
+            list.push(fn);
+            winListeners.set(type, list);
+          },
+          document: {
+            visibilityState: 'visible',
+            addEventListener: (type: string, fn: () => void) => {
+              const list = docListeners.get(type) ?? [];
+              list.push(fn);
+              docListeners.set(type, list);
+            },
+          },
+        },
+        () =>
+          withMocks(
+            [
+              ['map.ts', stub(['map'])],
+              ['toast.ts', stub(['showToast']), SRC_URL],
+              ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError'])],
+              ['trip-ends.ts', stub(['setFollowing'])],
+              ['journey-map.ts', stub(['jBody', 'jFoot', 'jHandle', 'jHead', 'journeyEl', 'refreshRouteHighlight'])],
+              [
+                'journey-steps.ts',
+                {
+                  dayLabel: () => 'Today',
+                  fmtTime: (ms: number) => new Date(ms).toISOString().slice(11, 16),
+                  journeyEnd: () => tripEndMs,
+                  journeyStart: () => tripEndMs - 3600_000,
+                  lineLabel: (l: { name: string }) => l.name,
+                  planMs: () => null,
+                  stopName: (c: { name: string }) => c.name,
+                  stopUic: (c: { uic?: string }) => c.uic ?? '',
+                  isOnboard: () => false,
+                  isRide: () => false,
+                  viaStep: () => null,
+                },
+              ],
+              ['tracking.ts', stub(['journeyProgress'])],
+              ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])],
+              ['vehicle-follow.ts', stub(['stopFollowing'])],
+              [
+                'live-vehicles.ts',
+                {
+                  cap: (s: string) => s.charAt(0).toUpperCase() + s.slice(1),
+                  platformOf: (c: { plat?: string }) => c.plat ?? '–',
+                  platformWord: () => 'Platform',
+                },
+              ],
+              ['line-colors.ts', { categoryMode: (cat: string) => (cat === 'B' ? 'bus' : 'train') }, SRC_URL],
+              ['sheet.ts', stub(['h', 'kIcon', 'setDetent', 'sheetDetent'])],
+              ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
+              ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])],
+              ['state.ts', { journey: journeyState, searchState: {}, sheet: {}, tracking: {} }],
+              ['engine.ts', stub(['KANTE']), SRC_URL],
+              ['engine-journey.ts', stub(['KanteJourney', 'ridesOf']), SRC_URL],
+              ['journey-nav.ts', stub(['followOpened', 'stepLayer'])],
+            ],
+            async () => {
+              // Import real journey-actions.ts with REAL store.ts (jsonKey) and REAL now.ts.
+              const JC = (await import(new URL('journey-actions.ts?guard=copy', APP_URL).href)) as JourneyActionsMod;
+              JC.start();
+
+              const base = Date.now();
+              tripEndMs = base + 3600_000;
+              journeyState.dest = { title: 'Zürich HB' };
+              journeyState.conn = {};
+              journeyState.steps = [
+                {
+                  type: 'ride',
+                  t0: Date.UTC(2026, 10, 23, 8, 2),
+                  t1: Date.UTC(2026, 10, 23, 8, 58),
+                  s: {
+                    line: { name: 'IC 1', category: 'IC' },
+                    from: { name: 'Bern', plat: '4' },
+                    to: { name: 'Zürich HB', plat: '31' },
+                  },
+                },
+                {
+                  type: 'ride',
+                  t0: Date.UTC(2026, 10, 23, 9, 5),
+                  t1: Date.UTC(2026, 10, 23, 9, 15),
+                  s: {
+                    line: { name: '12', category: 'B' },
+                    from: { name: 'Zürich, Bahnhofquai', plat: '–' },
+                    to: { name: 'Zürich, Paradeplatz', plat: '–' },
+                  },
+                },
+              ];
+
+              // 1. Valid round-trip via pagehide -> reopening(to) -> copyFor(to).
+              emit(winListeners, 'pagehide');
+              const rawSaved = storage.getItem('journey-copy');
+              assert(rawSaved !== null, 'pagehide persists journey-copy via real store.ts');
+              eq(JC.copyFor('Zürich HB'), null, 'copyFor returns null before reopening(to)');
+
+              JC.reopening('Zürich HB');
+              const roundTrip = JC.copyFor('Zürich HB');
+              assert(roundTrip !== null, 'copyFor returns saved copy after reopening(to)');
+              eq(roundTrip!.to, 'Zürich HB', 'round-trip preserves destination');
+              deepEq(
+                roundTrip!.rides,
+                [
+                  {
+                    dep: '08:02',
+                    line: 'IC 1',
+                    from: 'Bern',
+                    fromAt: 'Platform 4',
+                    arr: '08:58',
+                    to: 'Zürich HB',
+                    toAt: 'Platform 31',
+                  },
+                  {
+                    dep: '09:05',
+                    line: 'Bus 12',
+                    from: 'Zürich, Bahnhofquai',
+                    fromAt: '',
+                    arr: '09:15',
+                    to: 'Zürich, Paradeplatz',
+                    toAt: '',
+                  },
+                ],
+                'round-trip rides match formatted rail and numbered bus rides',
+              );
+
+              // 2. Destination and reopened mismatch checks.
+              eq(JC.copyFor('Bern'), null, 'copyFor returns null when destination mismatches');
+              JC.reopening('Bern');
+              eq(JC.copyFor('Zürich HB'), null, 'copyFor returns null when reopened !== to');
+              eq(JC.copyFor('Bern'), null, 'copyFor returns null when stored c.to !== to');
+              JC.reopening('Zürich HB');
+
+              // 3. clean(): caps rides at 12.
+              const mkRide = (i: number): CopyRide => ({
+                dep: '08:00',
+                line: `S${i}`,
+                from: `From ${i}`,
+                fromAt: `Platform ${i}`,
+                arr: '08:10',
+                to: `To ${i}`,
+                toAt: '',
+              });
+              const now = Date.now();
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({
+                  to: 'Zürich HB',
+                  at: now,
+                  end: now + 3600_000,
+                  rides: Array.from({ length: 15 }, (_, i) => mkRide(i)),
+                }),
+              );
+              const capped = JC.copyFor('Zürich HB');
+              assert(capped !== null, 'capped copy loads');
+              eq(capped!.rides.length, 12, 'clean() caps rides at 12');
+              eq(capped!.rides[11].line, 'S11', 'clean() keeps the first 12 rides in order');
+
+              // 4. clean(): drops rides with fields >200 chars, missing fields, non-string fields, or non-objects; keeps 200-char field.
+              const ok200: CopyRide = { ...mkRide(0), from: 'a'.repeat(200) };
+              const tooLong: CopyRide = { ...mkRide(1), from: 'b'.repeat(201) };
+              const { toAt: _dropped, ...missingField } = mkRide(2);
+              const badType = { ...mkRide(3), line: 42 };
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({
+                  to: 'Zürich HB',
+                  at: now,
+                  end: now + 3600_000,
+                  rides: [ok200, tooLong, missingField, badType, null, 'not-an-object'],
+                }),
+              );
+              const cleaned = JC.copyFor('Zürich HB');
+              assert(cleaned !== null, 'cleaned copy keeps valid ride');
+              deepEq(cleaned!.rides, [ok200], 'clean() keeps 200-char ride and drops >200-char/missing/invalid rides');
+
+              // All rides invalid -> clean() returns null.
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({ to: 'Zürich HB', at: now, end: now + 3600_000, rides: [tooLong, missingField] }),
+              );
+              eq(JC.copyFor('Zürich HB'), null, 'clean() returns null when all rides are dropped');
+
+              // Corrupt JSON & malformed top-level shapes rejected safely.
+              storage.setItem('journey-copy', '{broken-json');
+              eq(JC.copyFor('Zürich HB'), null, 'corrupt JSON returns null without throwing');
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({ to: 'Zürich HB', at: 'bad', end: now, rides: [mkRide(0)] }),
+              );
+              eq(JC.copyFor('Zürich HB'), null, 'non-numeric at rejected');
+              storage.setItem('journey-copy', JSON.stringify({ to: 'Zürich HB', at: now, end: now, rides: 'nope' }));
+              eq(JC.copyFor('Zürich HB'), null, 'non-array rides rejected');
+
+              // 5. Expiry checks: at > 12h old or end > 30m in the past return null; just inside bounds succeeds.
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({
+                  to: 'Zürich HB',
+                  at: now - 11 * 3600e3,
+                  end: now - 29 * 60e3,
+                  rides: [mkRide(0)],
+                }),
+              );
+              assert(JC.copyFor('Zürich HB') !== null, 'copy within 12h at and 30m end bounds is still valid');
+
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({
+                  to: 'Zürich HB',
+                  at: now - (12 * 3600e3 + 60_000),
+                  end: now + 60_000,
+                  rides: [mkRide(0)],
+                }),
+              );
+              eq(JC.copyFor('Zürich HB'), null, 'copy with at > 12h old returns null');
+
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({
+                  to: 'Zürich HB',
+                  at: now - 60_000,
+                  end: now - (30 * 60e3 + 60_000),
+                  rides: [mkRide(0)],
+                }),
+              );
+              eq(JC.copyFor('Zürich HB'), null, 'copy with end > 30m in the past returns null');
+
+              // 6. copyGone() clears stored key and reopening state.
+              storage.setItem(
+                'journey-copy',
+                JSON.stringify({ to: 'Zürich HB', at: now, end: now + 60_000, rides: [mkRide(0)] }),
+              );
+              assert(JC.copyFor('Zürich HB') !== null, 'valid copy present before copyGone()');
+              JC.copyGone();
+              eq(storage.getItem('journey-copy'), null, 'copyGone() removes journey-copy key from storage');
+              eq(JC.copyFor('Zürich HB'), null, 'copyFor returns null immediately after copyGone()');
+              JC.reopening('Zürich HB');
+              eq(JC.copyFor('Zürich HB'), null, 'copyFor still returns null after re-calling reopening()');
+            },
+          ),
+      );
+    } finally {
+      useBackend(undefined);
+    }
+  },
+);
 
 test('pricing-history.ts migrates legacy JSON-tuple id timestamps and backfills departure', () => {
   const storage = memStorage();
@@ -369,92 +809,150 @@ test('pricing-history.ts migrates legacy JSON-tuple id timestamps and backfills 
 });
 
 await testAsync(
-  'extensions/host.ts existingDevice() migration when onboarding is done and app-extensions is absent',
+  'extensions/runtime.ts EXTENSIONS.start() enables all catalog add-ons when onboarding="done" and leaves them off on fresh devices',
   async () => {
-    const runtimeSrc = readRepo('apps/web/src/extensions/runtime.ts');
-    assert(
-      /existingDevice:\s*\(\)\s*=>\s*ONBOARDING_KEY\.get\(\)\s*===\s*'done'/.test(runtimeSrc),
-      'runtime.ts wires existingDevice to ONBOARDING_KEY === "done"',
-    );
+    const activated: string[] = [];
+    const fakeDoc = {
+      baseURI: 'https://guard.test/',
+      head: {
+        append: (el: { onload?: () => void }) => {
+          queueMicrotask(() => el.onload?.());
+        },
+      },
+      createElement: (tag: string) =>
+        tag === 'canvas'
+          ? { getContext: (kind: string) => (kind === 'webgl2' ? {} : null) }
+          : { dataset: {} as Record<string, string>, remove: nothing },
+    };
+    const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: async () => ({}) } },
+    });
 
-    const { createHost, EXTENSIONS_KEY } = (await loadMod('extensions/host.ts', SRC_URL)) as {
-      createHost: (deps: Record<string, unknown>) => {
+    type RuntimeMod = {
+      EXTENSIONS: {
         start(): Promise<void>;
+        list(): { manifest: { id: string }; installed: boolean; enabled: boolean; status: string }[];
         isOn(id: string): boolean;
         get(id: string): { installed: boolean; enabled: boolean; status: string } | null;
       };
-      EXTENSIONS_KEY: { get(): { v: 1; on: Record<string, boolean> } | null };
     };
 
-    const makeHost = (activated: string[]) =>
-      createHost({
-        catalog: ['alpha', 'beta'].map((id) => ({
-          id,
-          name: id,
-          summary: id,
-          description: id,
-          version: '1.0.0',
-          icon: { path: '', color: '' },
-          load: async () => ({
-            activate: () => {
-              activated.push(id);
-            },
-          }),
-        })),
-        existingDevice: () => ONBOARDING_KEY.get() === 'done',
-        kante: {},
-        device: { webgl: () => true, camera: () => true, secureContext: () => true },
-        downloadAssets: async () => {},
-        attachAssets: async () => nothing,
-        layers: { kind: () => ({}), drop: nothing, readAddress: () => nothing },
-      });
-
     try {
-      // Existing device (onboarding === 'done', app-extensions absent) enables all catalog add-ons.
-      const sExisting = memStorage({ [ONBOARDING]: 'done' });
-      useBackend(sExisting);
-      const actExisting: string[] = [];
-      const hExisting = makeHost(actExisting);
-      await hExisting.start();
-      deepEq(
-        EXTENSIONS_KEY.get(),
-        { v: 1, on: { alpha: true, beta: true } },
-        'existing device migrates all add-ons on',
+      await withGlobals({ document: fakeDoc, window: { isSecureContext: true } }, () =>
+        withMocks(
+          [
+            [
+              'lazy.ts',
+              {
+                LoadError: class LoadError extends Error {
+                  failure = 'offline';
+                },
+                load: async (_base: string, part: () => Promise<unknown>) => {
+                  const id = /['"]\.\/([^/'"]+)\/index\.ts['"]/.exec(String(part))?.[1] ?? 'unknown';
+                  return {
+                    activate: () => {
+                      activated.push(id);
+                    },
+                  };
+                },
+              },
+              SRC_URL,
+            ],
+            ['engine.ts', { KANTE: {} }, SRC_URL],
+            ['toast.ts', { showToast: nothing }, SRC_URL],
+            [
+              'layers.ts',
+              {
+                LAYERS: {
+                  kind: () => anyProxy(),
+                  drop: nothing,
+                  readAddress: () => nothing,
+                  openAddress: nothing,
+                  onUnclaimed: nothing,
+                  settle: () => '',
+                  of: () => ({ close: nothing }),
+                },
+              },
+              SRC_URL,
+            ],
+            ['extensions/start-time.ts', { askedFor: () => false, startWhen: nothing }, SRC_URL],
+          ],
+          async () => {
+            // 1. Existing device (onboarding === 'done', app-extensions absent) enables all real catalog add-ons.
+            const sExisting = memStorage({ onboarding: 'done' });
+            useBackend(sExisting);
+            activated.length = 0;
+            const { EXTENSIONS: extExisting } = (await import(
+              new URL('extensions/runtime.ts?guard=existing', SRC_URL).href
+            )) as RuntimeMod;
+            await extExisting.start();
+            const catalogIds = extExisting.list().map((info) => info.manifest.id);
+            assert(catalogIds.length >= 8, `expected full runtime catalog (>=8 add-ons, got ${catalogIds.length})`);
+            const expectedAllOn = Object.fromEntries(catalogIds.map((id) => [id, true]));
+            deepEq(
+              JSON.parse(sExisting.getItem('app-extensions') || 'null'),
+              { v: 1, on: expectedAllOn },
+              'existing device migrates all catalog add-ons on in app-extensions',
+            );
+            deepEq([...activated].sort(), [...catalogIds].sort(), 'all real catalog add-ons activated');
+            assert(
+              catalogIds.every((id) => extExisting.isOn(id)),
+              'every catalog add-on reports isOn === true',
+            );
+
+            // 2. Fresh device (onboarding absent, app-extensions absent) leaves all catalog add-ons off/available.
+            const sFresh = memStorage();
+            useBackend(sFresh);
+            activated.length = 0;
+            const { EXTENSIONS: extFresh } = (await import(
+              new URL('extensions/runtime.ts?guard=fresh', SRC_URL).href
+            )) as RuntimeMod;
+            await extFresh.start();
+            deepEq(
+              JSON.parse(sFresh.getItem('app-extensions') || 'null'),
+              { v: 1, on: {} },
+              'fresh device persists empty add-on map',
+            );
+            deepEq(activated, [], 'fresh device activates no add-ons');
+            assert(
+              extFresh.list().every((info) => !info.installed && !info.enabled && info.status === 'available'),
+              'fresh device leaves all catalog add-ons available and off',
+            );
+
+            // 3. Existing device with app-extensions already stored preserves user choices without re-migrating.
+            const sKept = memStorage({
+              onboarding: 'done',
+              'app-extensions': JSON.stringify({ v: 1, on: { places: false } }),
+            });
+            useBackend(sKept);
+            activated.length = 0;
+            const { EXTENSIONS: extKept } = (await import(
+              new URL('extensions/runtime.ts?guard=kept', SRC_URL).href
+            )) as RuntimeMod;
+            await extKept.start();
+            deepEq(
+              JSON.parse(sKept.getItem('app-extensions') || 'null'),
+              { v: 1, on: { places: false } },
+              'stored app-extensions preserved verbatim',
+            );
+            deepEq(activated, [], 'disabled add-on is not activated');
+            eq(extKept.get('places')?.status, 'off', 'disabled add-on stays off');
+            eq(extKept.get('events')?.status, 'available', 'uninstalled add-on stays available');
+          },
+        ),
       );
-      deepEq(actExisting.sort(), ['alpha', 'beta'], 'all catalog add-ons activated');
-      assert(hExisting.isOn('alpha') && hExisting.isOn('beta'), 'both add-ons report on');
-
-      // Fresh device (onboarding absent, app-extensions absent) keeps add-ons available but uninstalled.
-      const sFresh = memStorage();
-      useBackend(sFresh);
-      const actFresh: string[] = [];
-      const hFresh = makeHost(actFresh);
-      await hFresh.start();
-      deepEq(EXTENSIONS_KEY.get(), { v: 1, on: {} }, 'fresh device persists empty add-on map');
-      deepEq(actFresh, [], 'fresh device activates no add-ons');
-      eq(hFresh.get('alpha')?.status, 'available', 'fresh device add-ons remain available');
-
-      // Existing device with app-extensions already stored preserves user choices without re-migrating.
-      const sKept = memStorage({
-        [ONBOARDING]: 'done',
-        'app-extensions': JSON.stringify({ v: 1, on: { alpha: false } }),
-      });
-      useBackend(sKept);
-      const actKept: string[] = [];
-      const hKept = makeHost(actKept);
-      await hKept.start();
-      deepEq(EXTENSIONS_KEY.get(), { v: 1, on: { alpha: false } }, 'stored app-extensions preserved verbatim');
-      deepEq(actKept, [], 'disabled add-on is not activated');
-      eq(hKept.get('alpha')?.status, 'off', 'disabled add-on stays off');
-      eq(hKept.get('beta')?.status, 'available', 'uninstalled add-on stays available');
     } finally {
       useBackend(undefined);
+      if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+      else Reflect.deleteProperty(globalThis, 'navigator');
     }
   },
 );
 
 await testAsync(
-  'inline/first-visit.ts sets onboarding="done" for USED_BEFORE keys and data-onboarding="first" for ?intro=1',
+  'inline/first-visit.ts sets onboarding="done" for all historical USED_BEFORE keys and data-onboarding="first" for ?intro=1',
   async () => {
     let seq = 0;
     const runFirstVisit = async (search: string, init: Record<string, string> = {}) => {
@@ -471,38 +969,39 @@ await testAsync(
       return { storage, dataset };
     };
 
-    assert(USED_BEFORE.length >= 5, 'USED_BEFORE lists legacy device keys');
-    for (const key of USED_BEFORE) {
+    // Independent literal list of legacy keys so removing any key from production USED_BEFORE fails this guard.
+    const HISTORICAL_KEYS = ['app-settings', 'app-language', 'lastLocation', 'theme', 'event-preferences'] as const;
+    for (const key of HISTORICAL_KEYS) {
       const { storage, dataset } = await runFirstVisit('', { [key]: '1' });
-      eq(storage.getItem(ONBOARDING), 'done', `USED_BEFORE key "${key}" sets onboarding=done`);
-      eq(dataset.onboarding, undefined, `USED_BEFORE key "${key}" does not set data-onboarding`);
+      eq(storage.getItem('onboarding'), 'done', `historical key "${key}" sets onboarding=done`);
+      eq(dataset.onboarding, undefined, `historical key "${key}" does not set data-onboarding`);
     }
 
     // Fresh visit without query or prior keys leaves both unset.
     {
       const { storage, dataset } = await runFirstVisit('');
-      eq(storage.getItem(ONBOARDING), null, 'fresh visit does not set onboarding');
+      eq(storage.getItem('onboarding'), null, 'fresh visit does not set onboarding');
       eq(dataset.onboarding, undefined, 'fresh visit does not set data-onboarding');
     }
 
-    // ?intro=1 activates onboarding attribute without writing onboarding=done even if USED_BEFORE exists.
+    // ?intro=1 activates onboarding attribute without writing onboarding=done even if a historical key exists.
     {
-      const { storage, dataset } = await runFirstVisit('?intro=1', { [THEME]: 'dark' });
+      const { storage, dataset } = await runFirstVisit('?intro=1', { theme: 'dark' });
       eq(dataset.onboarding, 'first', '?intro=1 sets data-onboarding="first"');
-      eq(storage.getItem(ONBOARDING), null, '?intro=1 does not mark onboarding=done');
+      eq(storage.getItem('onboarding'), null, '?intro=1 does not mark onboarding=done');
     }
 
     // ?intro=0 marks onboarding=done without showing tour even on empty storage.
     {
       const { storage, dataset } = await runFirstVisit('?intro=0');
-      eq(storage.getItem(ONBOARDING), 'done', '?intro=0 sets onboarding=done');
+      eq(storage.getItem('onboarding'), 'done', '?intro=0 sets onboarding=done');
       eq(dataset.onboarding, undefined, '?intro=0 does not set data-onboarding');
     }
 
-    // Existing onboarding value is preserved even when a USED_BEFORE key exists.
+    // Existing onboarding value is preserved even when a historical key exists.
     {
-      const { storage } = await runFirstVisit('', { [ONBOARDING]: 'seen', [THEME]: 'light' });
-      eq(storage.getItem(ONBOARDING), 'seen', 'existing onboarding value is not overwritten');
+      const { storage } = await runFirstVisit('', { onboarding: 'seen', theme: 'light' });
+      eq(storage.getItem('onboarding'), 'seen', 'existing onboarding value is not overwritten');
     }
 
     // Blocked localStorage is handled without throwing.
@@ -527,7 +1026,7 @@ await testAsync(
 // ============================================================================
 // 3. Service Worker (apps/web/src/sw/sw.ts) untested paths
 // ============================================================================
-group('Service Worker (sw.ts) routing, storable checks & Range bypass');
+group('Service Worker (sw.ts) routing, storable checks, Range bypass, SWR & cache trims');
 
 {
   const ORIGIN = 'https://guard.test';
@@ -535,11 +1034,17 @@ group('Service Worker (sw.ts) routing, storable checks & Range bypass');
 
   class MemoryCache {
     entries = new Map<string, { body: ArrayBuffer; init: ResponseInit }>();
+    failNextPut: Error | null = null;
     async match(key: string | Request) {
       const e = this.entries.get(typeof key === 'string' ? key : key.url);
       return e ? new Response(e.body.slice(0), e.init) : undefined;
     }
     async put(key: string | Request, res: Response) {
+      if (this.failNextPut) {
+        const err = this.failNextPut;
+        this.failNextPut = null;
+        throw err;
+      }
       const body = await res.arrayBuffer();
       this.entries.set(typeof key === 'string' ? key : key.url, {
         body,
@@ -793,6 +1298,190 @@ group('Service Worker (sw.ts) routing, storable checks & Range bypass');
       }
       eq(dispatchFetch({ url: `${ORIGIN}/good-ABCDEFGH.js`, method: 'POST' }).res, null, 'POST request bypasses SW');
       eq(fetched.length, 0, 'bypassed requests invoke no SW fetch');
+    });
+
+    await testAsync(
+      'stale-while-revalidate serves cached response immediately and refreshes stale entries in background',
+      async () => {
+        const vectorCache = await cachesStub.open('santiago-map-vector-v1');
+        const staticCache = await cachesStub.open('santiago-map-static-v1');
+
+        // Fresh VECTOR tile (< 7d old) serves cache without background network fetch.
+        const freshUrl = 'https://vectortiles1.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5751.pbf';
+        const freshKey = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5751.pbf';
+        await vectorCache.put(
+          freshKey,
+          new Response('fresh-vector-cached', {
+            headers: { 'content-type': 'application/octet-stream', 'x-stored-at': String(Date.now()) },
+          }),
+        );
+        fetched.length = 0;
+        answer = () => Promise.reject(new Error('should not revalidate fresh VECTOR entry'));
+        const freshHit = dispatchFetch({ url: freshUrl });
+        assert(freshHit.res !== null, 'SW handles fresh VECTOR tile');
+        eq(await (await freshHit.res!).text(), 'fresh-vector-cached', 'fresh VECTOR served from cache');
+        await freshHit.settled();
+        eq(fetched.length, 0, 'fresh VECTOR makes no background fetch');
+
+        // Stale VECTOR tile (> 7d old) serves cached body immediately while network is still pending, then updates cache.
+        const staleUrl = 'https://vectortiles2.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5752.pbf';
+        const staleKey = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5752.pbf';
+        await vectorCache.put(
+          staleKey,
+          new Response('stale-vector-body', {
+            headers: {
+              'content-type': 'application/octet-stream',
+              'x-stored-at': String(Date.now() - 8 * 864e5),
+            },
+          }),
+        );
+        const netVec = defer<Response>();
+        fetched.length = 0;
+        answer = () => netVec.p;
+        const staleHit = dispatchFetch({ url: staleUrl });
+        assert(staleHit.res !== null, 'SW handles stale VECTOR tile');
+        eq(
+          await (await staleHit.res!).text(),
+          'stale-vector-body',
+          'stale VECTOR returns cached body immediately before network resolves',
+        );
+        netVec.res(
+          makeRes('fresh-vector-body', { url: staleUrl, type: 'cors', contentType: 'application/octet-stream' }),
+        );
+        await staleHit.settled();
+        eq(fetched, [staleUrl], 'stale VECTOR triggers background revalidation fetch');
+        const updatedVec = await vectorCache.match(staleKey);
+        assert(!!updatedVec, 'updated VECTOR entry present in cache');
+        eq(await updatedVec!.text(), 'fresh-vector-body', 'VECTOR cache updated with fresh network response');
+        assert(
+          Date.now() - Number(updatedVec!.headers.get('x-stored-at')) < 60_000,
+          'VECTOR x-stored-at refreshed after revalidation',
+        );
+
+        // STATIC entry (maxAgeMs = 0) serves cached immediately and refreshes in background even when just stored.
+        const staticUrl = 'https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json';
+        await staticCache.put(
+          staticUrl,
+          new Response('{"v":1}', {
+            headers: { 'content-type': 'application/json', 'x-stored-at': String(Date.now() - 10) },
+          }),
+        );
+        const netStatic = defer<Response>();
+        fetched.length = 0;
+        answer = () => netStatic.p;
+        const staticHit = dispatchFetch({ url: staticUrl });
+        assert(staticHit.res !== null, 'SW handles STATIC entry');
+        eq(await (await staticHit.res!).text(), '{"v":1}', 'STATIC serves cached response immediately');
+        netStatic.res(makeRes('{"v":2}', { url: staticUrl, type: 'cors', contentType: 'application/json' }));
+        await staticHit.settled();
+        eq(fetched, [staticUrl], 'STATIC (maxAgeMs=0) triggers background revalidation');
+        eq(await (await staticCache.match(staticUrl))?.text(), '{"v":2}', 'STATIC cache updated with fresh response');
+      },
+    );
+
+    await testAsync(
+      'QuotaExceededError half-trims code cache while protecting every safePageFiles() entry',
+      async () => {
+        const pageCache = await cachesStub.open('santiago-map-page-v1');
+        const codeCache = await cachesStub.open('santiago-map-code-v1');
+        pageCache.entries.clear();
+        codeCache.entries.clear();
+
+        const safeMain = `${ORIGIN}/main-AAAAAAAA.js`;
+        const safeBoot = `${ORIGIN}/boot-BBBBBBBB.js`;
+        const safeLook = `${ORIGIN}/look-shell-0123456789.css`;
+        const keptHtml =
+          '<!doctype html><html><head>' +
+          '<script type="module" src="main-AAAAAAAA.js"></script>' +
+          '<script type="application/json" id="boot-files">["boot-BBBBBBBB.js"]</script>' +
+          '<script type="application/json" id="look-files">["look-shell-0123456789.css"]</script>' +
+          '</head></html>';
+        await pageCache.put(SCOPE, new Response(keptHtml, { headers: { 'content-type': 'text/html' } }));
+
+        // Seed the 3 safe page files FIRST so insertion-order trim would evict them first if unprotected.
+        await codeCache.put(safeMain, new Response('//main', { headers: { 'content-type': 'text/javascript' } }));
+        await codeCache.put(safeBoot, new Response('//boot', { headers: { 'content-type': 'text/javascript' } }));
+        await codeCache.put(safeLook, new Response('/*look*/', { headers: { 'content-type': 'text/css' } }));
+
+        const extras = Array.from({ length: 10 }, (_, i) => `${ORIGIN}/extra${i}-ABCDEFGH.js`);
+        for (const u of extras) {
+          await codeCache.put(u, new Response(`//${u}`, { headers: { 'content-type': 'text/javascript' } }));
+        }
+        eq(codeCache.entries.size, 13, 'seeded 3 safePageFiles + 10 non-page entries');
+
+        const overflowUrl = `${ORIGIN}/overflow-ABCDEFGH.js`;
+        codeCache.failNextPut = new DOMException('full', 'QuotaExceededError');
+        answer = (url) =>
+          Promise.resolve(makeRes('//overflow', { url, type: 'basic', contentType: 'text/javascript' }));
+
+        const hit = dispatchFetch({ url: overflowUrl });
+        assert(hit.res !== null, 'SW handles overflowing code request');
+        eq(
+          await (await hit.res!).text(),
+          '//overflow',
+          'page still receives network response when put throws quota error',
+        );
+        await hit.settled();
+
+        // Half-trim target = Math.floor(13 / 2) = 6 non-page entries kept, 4 oldest non-page evicted, all 3 safe kept.
+        eq(codeCache.entries.size, 9, 'QuotaExceededError trims 4 oldest non-page entries and keeps 6 + 3 safe');
+        for (const safeUrl of [safeMain, safeBoot, safeLook]) {
+          assert(!!(await codeCache.match(safeUrl)), `safePageFiles entry preserved: ${safeUrl}`);
+        }
+        for (const evicted of extras.slice(0, 4)) {
+          eq(await codeCache.match(evicted), undefined, `oldest non-page entry evicted: ${evicted}`);
+        }
+        for (const retained of extras.slice(4)) {
+          assert(!!(await codeCache.match(retained)), `newer non-page entry retained: ${retained}`);
+        }
+        eq(await codeCache.match(overflowUrl), undefined, 'failed quota write is not cached');
+      },
+    );
+
+    await testAsync('periodic TRIM_EVERY trim evicts big-data cache down to s.max (10)', async () => {
+      const bigData = await cachesStub.open('santiago-map-big-data-v1');
+      bigData.entries.clear();
+
+      const seeds = Array.from({ length: 14 }, (_, i) => `${ORIGIN}/seed${String(i).padStart(2, '0')}-0123456789.bin`);
+      for (const u of seeds) {
+        await bigData.put(u, new Response(`seed:${u}`, { headers: { 'content-type': 'application/octet-stream' } }));
+      }
+      eq(bigData.entries.size, 14, 'seeded 14 entries (> max 10) in big-data cache');
+
+      answer = (url) =>
+        Promise.resolve(makeRes(`bin:${url}`, { url, type: 'basic', contentType: 'application/octet-stream' }));
+
+      // sinceTrim starts primed at TRIM_EVERY - 1 (24), so the very first put hits TRIM_EVERY (25) and trims to 10.
+      const triggerUrl = `${ORIGIN}/trigger-0123456789.bin`;
+      const firstHit = dispatchFetch({ url: triggerUrl });
+      assert(firstHit.res !== null, 'SW handles big-data fetch');
+      await firstHit.settled();
+      eq(bigData.entries.size, 10, 'first put hits primed TRIM_EVERY and trims big-data to max 10');
+      for (const evicted of seeds.slice(0, 5)) {
+        eq(await bigData.match(evicted), undefined, `oldest seeded entry evicted: ${evicted}`);
+      }
+      for (const kept of [...seeds.slice(5), triggerUrl]) {
+        assert(!!(await bigData.match(kept)), `newest 10 entry kept: ${kept}`);
+      }
+
+      // After reset to 0, 24 subsequent puts do not trim, and the 25th put (TRIM_EVERY = 25) trims back to 10.
+      const cadence = Array.from(
+        { length: 25 },
+        (_, i) => `${ORIGIN}/cadence${String(i + 1).padStart(2, '0')}-0123456789.bin`,
+      );
+      for (const u of cadence.slice(0, 24)) {
+        const h = dispatchFetch({ url: u });
+        await h.settled();
+      }
+      eq(bigData.entries.size, 34, '24 puts after trim do not trigger early trim');
+
+      const trim25 = dispatchFetch({ url: cadence[24] });
+      await trim25.settled();
+      eq(bigData.entries.size, 10, '25th put hits TRIM_EVERY and trims big-data back down to max 10');
+      eq(await bigData.match(cadence[14]), undefined, 'entry outside newest 10 evicted on 25th put');
+      for (const kept of cadence.slice(15)) {
+        assert(!!(await bigData.match(kept)), `newest 10 cadence entry kept: ${kept}`);
+      }
     });
   });
 }

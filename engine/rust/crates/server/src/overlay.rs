@@ -170,10 +170,17 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> Self {
             static SEQ: AtomicU64 = AtomicU64::new(0);
-            let n = SEQ.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("kante-overlay-{name}-{}-{n}", std::process::id()));
-            std::fs::create_dir_all(&path).unwrap();
-            Self(path)
+            let base = std::env::temp_dir();
+            let pid = std::process::id();
+            loop {
+                let n = SEQ.fetch_add(1, Ordering::Relaxed);
+                let path = base.join(format!("kante-overlay-{name}-{pid}-{n}"));
+                match std::fs::create_dir(&path) {
+                    Ok(()) => return Self(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => panic!("failed to create temp dir {}: {e}", path.display()),
+                }
+            }
         }
     }
     impl Drop for TempDir {
@@ -215,7 +222,7 @@ mod tests {
         let dir = TempDir::new("full");
         let release_json = br#"{"format":2,"release":"00000000000000ab"}"#;
         let asset_dir = dir.0.join("00000000000000ab");
-        std::fs::create_dir_all(&asset_dir).unwrap();
+        std::fs::create_dir(&asset_dir).unwrap();
         std::fs::write(dir.0.join("release.json"), release_json).unwrap();
         std::fs::write(asset_dir.join("base.bin"), b"packed-binary-payload").unwrap();
 
@@ -225,7 +232,7 @@ mod tests {
         // /live/now: 200 gzip + ETag + no-cache, then 304 on matching If-None-Match.
         let (status, headers, body) = send(&router, "/live/now", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some(PACKED));
+        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some("application/gzip"));
         assert_eq!(header_str(&headers, header::CACHE_CONTROL), Some("no-cache"));
         let etag = header_str(&headers, header::ETAG).expect("ETag on /live/now").to_string();
         assert!(etag.starts_with('"') && etag.ends_with('"'));
@@ -237,7 +244,7 @@ mod tests {
         assert!(body_304.is_empty());
         assert_eq!(header_str(&headers_304, header::ETAG), Some(etag.as_str()));
         assert_eq!(header_str(&headers_304, header::CACHE_CONTROL), Some("no-cache"));
-        assert_eq!(header_str(&headers_304, header::CONTENT_TYPE), Some(PACKED));
+        assert_eq!(header_str(&headers_304, header::CONTENT_TYPE), Some("application/gzip"));
 
         // Bumping live state invalidates the previous ETag.
         app.bump_live();
@@ -258,7 +265,7 @@ mod tests {
         }
         let (status, headers, body) = send(&router, "/live/profiles", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some(PACKED));
+        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some("application/gzip"));
         assert_eq!(header_str(&headers, header::CACHE_CONTROL), Some("no-cache"));
         assert_eq!(header_str(&headers, header::ETAG), Some("\"2a\""));
         let decoded_profiles: Profiles = file::read_one(&body, 0).unwrap();
@@ -283,7 +290,7 @@ mod tests {
         }
         let (status, headers, body) = send(&router, "/live/occupancy/20000", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some(PACKED));
+        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some("application/gzip"));
         assert_eq!(header_str(&headers, header::CACHE_CONTROL), Some("no-cache"));
         assert_eq!(header_str(&headers, header::ETAG), Some("\"7-20000\""));
         let decoded_day: Forecast = file::read_one(&body, 0).unwrap();
@@ -297,13 +304,13 @@ mod tests {
         let (status, headers, body) = send(&router, "/client/release.json", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(header_str(&headers, header::CACHE_CONTROL), Some("no-cache"));
-        assert_ne!(header_str(&headers, header::CONTENT_TYPE), Some(PACKED));
+        assert_ne!(header_str(&headers, header::CONTENT_TYPE), Some("application/gzip"));
         assert_eq!(body.as_ref(), release_json);
 
         // /client/* binary asset: application/gzip + immutable cache header.
         let (status, headers, body) = send(&router, "/client/00000000000000ab/base.bin", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some(PACKED));
+        assert_eq!(header_str(&headers, header::CONTENT_TYPE), Some("application/gzip"));
         assert_eq!(header_str(&headers, header::CACHE_CONTROL), Some("public, max-age=31536000, immutable"));
         assert_eq!(body.as_ref(), b"packed-binary-payload");
 

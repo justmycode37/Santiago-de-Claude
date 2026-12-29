@@ -102,6 +102,106 @@ mod tests {
         out
     }
 
+    fn gunzip(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        GzDecoder::new(data).read_to_end(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn golden_kante_b1_plain_payload_wire_format() {
+        const RELEASE: u64 = 0x0102_0304_0506_0708;
+        // Independent wire-format specification:
+        // - 8-byte ASCII magic "KANTE-B1"
+        // - 8-byte little-endian u64 release
+        // - bincode DefaultOptions (varint) encoding of (42u32, "Bern", vec![-1i32, 0, 300])
+        #[rustfmt::skip]
+        const EXPECTED_RAW: &[u8] = &[
+            b'K', b'A', b'N', b'T', b'E', b'-', b'B', b'1',
+            0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+            0x2a,                         // 42u32
+            0x04, b'B', b'e', b'r', b'n', // "Bern" (len=4 + UTF-8)
+            0x03,                         // Vec len=3
+            0x01,                         // -1i32 (zigzag 1)
+            0x00,                         //  0i32 (zigzag 0)
+            0xfb, 0x58, 0x02,             // 300i32 (zigzag 600 = 0x0258, u16 tag 0xfb + LE)
+        ];
+        // Precomputed independent RFC 1952 gzip stream of EXPECTED_RAW (not produced by file::write_one).
+        #[rustfmt::skip]
+        const GOLDEN_GZ: &[u8] = &[
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0xf3, 0x76, 0xf4, 0x0b,
+            0x71, 0xd5, 0x75, 0x32, 0xe4, 0x60, 0x67, 0x63, 0x65, 0x61, 0x66, 0x62, 0xd4, 0x62,
+            0x71, 0x4a, 0x2d, 0xca, 0x63, 0x66, 0x64, 0xf8, 0x1d, 0xc1, 0x04, 0x00, 0xe8, 0xe0,
+            0x8d, 0xd9, 0x1c, 0x00, 0x00, 0x00,
+        ];
+
+        assert_eq!(gunzip(GOLDEN_GZ), EXPECTED_RAW);
+
+        let expected = (42u32, "Bern".to_string(), vec![-1i32, 0, 300]);
+        let decoded_one: (u32, String, Vec<i32>) = read_one(GOLDEN_GZ, RELEASE).unwrap();
+        assert_eq!(decoded_one, expected);
+        let decoded_any: (u32, String, Vec<i32>) = read_one(GOLDEN_GZ, 0).unwrap();
+        assert_eq!(decoded_any, expected);
+        let (own, decoded_stream): (u64, (u32, String, Vec<i32>)) = read(GOLDEN_GZ, RELEASE, |r| get(r)).unwrap();
+        assert_eq!((own, &decoded_stream), (RELEASE, &expected));
+
+        let written = write_one(RELEASE, &expected).unwrap();
+        assert!(written.starts_with(&[0x1f, 0x8b]), "write_one must emit a gzip stream");
+        let unpacked = gunzip(&written);
+        assert_eq!(&unpacked[..8], b"KANTE-B1");
+        assert_eq!(&unpacked[8..16], &[0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01]);
+        assert_eq!(unpacked, EXPECTED_RAW);
+    }
+
+    #[test]
+    fn golden_kante_b1_delta_steps_wire_format() {
+        const RELEASE: u64 = 0x0a0b_0c0d_0e0f_1011;
+        const VALUES: [i32; 5] = [10, 10, 5, 305, -5];
+        // Independent wire-format specification for put_steps([10, 10, 5, 305, -5]):
+        // - 8-byte ASCII magic "KANTE-B1"
+        // - 8-byte little-endian u64 release
+        // - varint column length (5), then zigzag-varint deltas from running previous value (init 0)
+        #[rustfmt::skip]
+        const EXPECTED_RAW: &[u8] = &[
+            b'K', b'A', b'N', b'T', b'E', b'-', b'B', b'1',
+            0x11, 0x10, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a,
+            0x05,             // len = 5
+            0x14,             // +10  (zigzag 20)
+            0x00,             //   0  (zigzag 0)
+            0x09,             //  -5  (zigzag 9)
+            0xfb, 0x58, 0x02, // +300 (zigzag 600 = 0x0258)
+            0xfb, 0x6b, 0x02, // -310 (zigzag 619 = 0x026b)
+        ];
+        // Precomputed independent RFC 1952 gzip stream of EXPECTED_RAW (not produced by file::write).
+        #[rustfmt::skip]
+        const GOLDEN_GZ: &[u8] = &[
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0xf3, 0x76, 0xf4, 0x0b,
+            0x71, 0xd5, 0x75, 0x32, 0x14, 0x14, 0xe0, 0xe7, 0xe3, 0xe5, 0xe1, 0xe6, 0x62, 0x15,
+            0x61, 0xe0, 0xfc, 0x1d, 0xc1, 0xf4, 0x3b, 0x9b, 0x09, 0x00, 0x67, 0x92, 0x5a, 0xb4,
+            0x1a, 0x00, 0x00, 0x00,
+        ];
+
+        assert_eq!(gunzip(GOLDEN_GZ), EXPECTED_RAW);
+
+        let (own, by_steps) = read(GOLDEN_GZ, RELEASE, |r| {
+            let mut dst = vec![0i32; VALUES.len()];
+            get_steps(r, VALUES.len(), |i, v| dst[i] = v)?;
+            Ok(dst)
+        })
+        .unwrap();
+        assert_eq!((own, by_steps), (RELEASE, VALUES.to_vec()));
+
+        let (own, by_vec) = read(GOLDEN_GZ, RELEASE, |r| get_vec(r, |v| v)).unwrap();
+        assert_eq!((own, by_vec), (RELEASE, VALUES.to_vec()));
+
+        let written = write(RELEASE, |w| put_steps(w, VALUES.into_iter())).unwrap();
+        assert!(written.starts_with(&[0x1f, 0x8b]), "write must emit a gzip stream");
+        let unpacked = gunzip(&written);
+        assert_eq!(&unpacked[..8], b"KANTE-B1");
+        assert_eq!(&unpacked[8..16], &[0x11, 0x10, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a]);
+        assert_eq!(unpacked, EXPECTED_RAW);
+    }
+
     #[test]
     fn write_and_read_one_round_trip_and_wildcard_release() {
         let payload = (42u32, "Bern".to_string(), vec![-1i32, 0, 7]);

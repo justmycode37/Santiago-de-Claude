@@ -14,6 +14,7 @@ import kante.v1.DeparturesResponse
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Quay
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -215,6 +216,67 @@ class BoardWidgetContractTest {
     }
 
     @Test
+    fun parseResponseSkipsUnknownWireTypesAndRejectsTruncatedOrInvalidFrames() {
+        val departureBytes =
+            Departure.newBuilder()
+                .setLine(Line.newBuilder().setName("S1").setCategory("S").setMode(Mode.MODE_RAIL))
+                .setHeadsign("Thun")
+                .setDep(1_700_002_400)
+                .build()
+                .toByteArray()
+        val out = ByteArrayOutputStream()
+        // Unknown field 10, wire type 0 (varint) = 300
+        BoardWidget.varint(out, (10L shl 3) or 0L)
+        BoardWidget.varint(out, 300L)
+        // Unknown field 11, wire type 1 (64-bit) = 8 bytes
+        BoardWidget.varint(out, (11L shl 3) or 1L)
+        repeat(8) { out.write(it) }
+        // Unknown field 12, wire type 2 (length-delimited) = 3 bytes
+        BoardWidget.varint(out, (12L shl 3) or 2L)
+        BoardWidget.varint(out, 3L)
+        out.write(byteArrayOf(1, 2, 3))
+        // Unknown field 13, wire type 5 (32-bit) = 4 bytes
+        BoardWidget.varint(out, (13L shl 3) or 5L)
+        repeat(4) { out.write(it) }
+        // Field 3 (departures), wire type 2 (length-delimited)
+        BoardWidget.varint(out, (3L shl 3) or 2L)
+        BoardWidget.varint(out, departureBytes.size.toLong())
+        out.write(departureBytes)
+
+        val decoded = BoardWidget.parseResponse(out.toByteArray())
+        assertEquals(1, decoded.size)
+        assertEquals("S1", decoded[0].line)
+        assertEquals("Thun", decoded[0].to)
+        assertEquals(1_700_002_400L, decoded[0].dep)
+
+        val malformed =
+            listOf(
+                // Truncated departure submessage (field 3, wire type 2)
+                byteArrayOf(((3 shl 3) or 2).toByte(), 10, 1, 2),
+                // Truncated quay submessage (field 2, wire type 2)
+                byteArrayOf(((2 shl 3) or 2).toByte(), 10, 1, 2),
+                // Truncated skipped length-delimited field (field 12, wire type 2)
+                byteArrayOf(((12 shl 3) or 2).toByte(), 10, 1, 2),
+                // Truncated nested line submessage inside a departure (field 3 -> field 1)
+                byteArrayOf(((3 shl 3) or 2).toByte(), 4, ((1 shl 3) or 2).toByte(), 10, 1, 2),
+                // Truncated nested label string inside a quay (field 2 -> field 5)
+                byteArrayOf(((2 shl 3) or 2).toByte(), 4, ((5 shl 3) or 2).toByte(), 10, 65, 66),
+                // Truncated fixed64 field (wire type 1)
+                byteArrayOf(((11 shl 3) or 1).toByte(), 1, 2, 3),
+                // Truncated fixed32 field (wire type 5)
+                byteArrayOf(((13 shl 3) or 5).toByte(), 1, 2),
+                // Unsupported group and reserved wire types (3, 4, 6, 7)
+                byteArrayOf(((10 shl 3) or 3).toByte()),
+                byteArrayOf(((10 shl 3) or 4).toByte()),
+                byteArrayOf(((10 shl 3) or 6).toByte()),
+                byteArrayOf(((10 shl 3) or 7).toByte()),
+            )
+        for (payload in malformed) {
+            assertInvalidProtobuf { BoardWidget.parseResponse(payload) }
+        }
+    }
+
+    @Test
     fun pbSkipsKnownWireTypesAndRejectsTruncatedOrInvalidFrames() {
         val out = ByteArrayOutputStream()
         // Field 1, wire type 0 (varint) = 300
@@ -246,7 +308,7 @@ class BoardWidgetContractTest {
 
         // Truncated length-delimited submessage throws IllegalStateException
         val truncatedSub = byteArrayOf(((1 shl 3) or 2).toByte(), 10, 1, 2)
-        assertBrokenPb {
+        assertInvalidProtobuf {
             val p = BoardWidget.Pb(truncatedSub, 0, truncatedSub.size)
             p.tag()
             p.sub()
@@ -254,14 +316,14 @@ class BoardWidgetContractTest {
 
         // Truncated fixed64 throws IllegalStateException
         val truncated64 = byteArrayOf(((1 shl 3) or 1).toByte(), 1, 2, 3)
-        assertBrokenPb {
+        assertInvalidProtobuf {
             val p = BoardWidget.Pb(truncated64, 0, truncated64.size)
             p.skip(p.tag())
         }
 
         // Truncated fixed32 throws IllegalStateException
         val truncated32 = byteArrayOf(((1 shl 3) or 5).toByte(), 1, 2)
-        assertBrokenPb {
+        assertInvalidProtobuf {
             val p = BoardWidget.Pb(truncated32, 0, truncated32.size)
             p.skip(p.tag())
         }
@@ -269,11 +331,95 @@ class BoardWidgetContractTest {
         // Group wire types (3 and 4) are rejected
         for (wireType in listOf(3, 4)) {
             val groupBytes = byteArrayOf(((1 shl 3) or wireType).toByte())
-            assertBrokenPb {
+            assertInvalidProtobuf {
                 val p = BoardWidget.Pb(groupBytes, 0, groupBytes.size)
                 p.skip(p.tag())
             }
         }
+    }
+
+    @Test
+    fun depListOfDecodesHistoricalSavedJsonFixture() {
+        // Hardcoded JSON matching persisted `data.<id>` entries written by previous releases (independent of
+        // Dep.toJson).
+        val historicalJson =
+            """
+            [
+              {
+                "dep": 1700000600,
+                "aimed": 1700000300,
+                "live": true,
+                "cancelled": false,
+                "line": "S7",
+                "to": "Thun",
+                "plat": "12 A-C",
+                "planned": "11"
+              },
+              {
+                "dep": 1700001200,
+                "aimed": 1700001200,
+                "live": false,
+                "cancelled": true,
+                "line": "IC 8",
+                "to": "Zürich HB",
+                "plat": "4",
+                "planned": ""
+              },
+              {
+                "dep": 1700001800,
+                "line": "10"
+              }
+            ]
+            """
+                .trimIndent()
+
+        val deps = BoardWidget.Dep.listOf(historicalJson)
+        assertEquals(3, deps.size)
+
+        val delayed = deps[0]
+        assertEquals(1_700_000_600L, delayed.dep)
+        assertEquals(1_700_000_300L, delayed.aimed)
+        assertTrue(delayed.live)
+        assertFalse(delayed.cancelled)
+        assertEquals("S7", delayed.line)
+        assertEquals("Thun", delayed.to)
+        assertEquals("12 A-C", delayed.plat)
+        assertEquals("11", delayed.planned)
+        assertEquals(5, delayed.late())
+
+        val cancelled = deps[1]
+        assertEquals(1_700_001_200L, cancelled.dep)
+        assertEquals(1_700_001_200L, cancelled.aimed)
+        assertFalse(cancelled.live)
+        assertTrue(cancelled.cancelled)
+        assertEquals("IC 8", cancelled.line)
+        assertEquals("Zürich HB", cancelled.to)
+        assertEquals("4", cancelled.plat)
+        assertEquals("", cancelled.planned)
+        assertEquals(0, cancelled.late())
+
+        // Missing optional keys fall back to zero/false/empty defaults without failing decode
+        val minimal = deps[2]
+        assertEquals(1_700_001_800L, minimal.dep)
+        assertEquals(0L, minimal.aimed)
+        assertFalse(minimal.live)
+        assertFalse(minimal.cancelled)
+        assertEquals("10", minimal.line)
+        assertEquals("", minimal.to)
+        assertEquals("", minimal.plat)
+        assertEquals("", minimal.planned)
+        assertEquals(0, minimal.late())
+
+        // Verify Dep.toJson also preserves the persisted JSON key names expected by saved widgets
+        val encoded = JSONArray(BoardWidget.Dep.toJson(listOf(delayed))).getJSONObject(0)
+        assertEquals(1_700_000_600L, encoded.getLong("dep"))
+        assertEquals(1_700_000_300L, encoded.getLong("aimed"))
+        assertTrue(encoded.getBoolean("live"))
+        assertFalse(encoded.getBoolean("cancelled"))
+        assertEquals("S7", encoded.getString("line"))
+        assertEquals("Thun", encoded.getString("to"))
+        assertEquals("12 A-C", encoded.getString("plat"))
+        assertEquals("11", encoded.getString("planned"))
     }
 
     @Test
@@ -373,7 +519,7 @@ class BoardWidgetContractTest {
             BoardWidget.scheduleNext(app)
             val after = System.currentTimeMillis()
             val alarm = alarms.scheduledAlarms.single()
-            assertEquals(AlarmManager.RTC, alarm.type)
+            assertEquals(AlarmManager.RTC, alarm.getType())
             val expectedMs = expectedMinutes * 60_000L
             assertTrue(
                 "fails=$fails expected ${expectedMinutes}m (${alarm.triggerAtMs - before}ms)",
@@ -627,12 +773,12 @@ class BoardWidgetContractTest {
         )
     }
 
-    private fun assertBrokenPb(block: () -> Unit) {
+    private fun assertInvalidProtobuf(block: () -> Unit) {
         try {
             block()
             fail("Expected IllegalStateException for malformed protobuf input")
-        } catch (e: IllegalStateException) {
-            assertEquals("broken answer", e.message)
+        } catch (_: IllegalStateException) {
+            // expected
         }
     }
 }

@@ -108,9 +108,14 @@ mod tests {
 
     #[test]
     fn dispatch_accepts_all_fourteen_modules_with_is_envelope() {
-        let cases: [(&str, Value); 14] = [
-            ("explore", json!({ "explore": { "season": 1 } })),
-            ("fares", json!({ "fares": { "shown": { "quote": { "fare": 74 }, "last": null, "card": "ga" } } })),
+        type Case = (&'static str, Value, fn(&Value));
+        let cases: [Case; 14] = [
+            ("explore", json!({ "explore": { "season": 1 } }), |is| {
+                assert_eq!(*is, json!({ "winter": true, "snow": 1000 }))
+            }),
+            ("fares", json!({ "fares": { "shown": { "quote": { "fare": 74 }, "last": null, "card": "ga" } } }), |is| {
+                assert_eq!(*is, json!({ "as": "ga" }))
+            }),
             (
                 "guidance",
                 json!({
@@ -119,9 +124,30 @@ mod tests {
                         "step": 0,
                         "version": 0,
                         "now": 1000,
-                        "event": { "reply": { "id": 99, "result": "drop" } }
+                        "event": {
+                            "fix": {
+                                "at": 1000,
+                                "p": [7.0, 47.0],
+                                "fresh": true,
+                                "acc": 10,
+                                "d": 80,
+                                "km": 0.2,
+                                "tol": 45,
+                                "under": false,
+                                "off": false,
+                                "endM": 80
+                            }
+                        }
                     }
                 }),
+                |is| {
+                    assert_eq!(is["hold"], json!(true));
+                    assert_eq!(is["asking"], json!(false));
+                    assert_eq!(is["id"], json!(0));
+                    assert!(is["fromKm"].is_null());
+                    assert_eq!(is["take"], json!(false));
+                    assert!(is["state"].as_str().is_some_and(|s| !s.is_empty()));
+                },
             ),
             (
                 "hike",
@@ -135,25 +161,126 @@ mod tests {
                         "now": 1000
                     }
                 }),
+                |is| {
+                    assert_eq!(is["off"], json!(false));
+                    assert_eq!(
+                        is["progress"],
+                        json!({
+                            "fraction": 0.0,
+                            "reverse": false,
+                            "arrived": false,
+                            "left": 1.0,
+                            "gone": 0.0,
+                            "climb": null
+                        })
+                    );
+                    assert!(is["state"].is_object());
+                },
             ),
-            ("join", json!({ "join": { "change": { "by": 1000, "arr": 800, "walkS": 120 } } })),
-            ("now", json!({ "now": { "hours": { "hour": 19 } } })),
-            ("ranking", json!({ "ranking": { "text": "bern" } })),
-            ("ride", json!({ "ride": { "ask": "detect", "fixes": [], "now": 1000 } })),
-            ("share", json!({ "share": { "read": { "link": "not-a-link", "now": 1000 } } })),
+            ("join", json!({ "join": { "change": { "by": 1000, "arr": 800, "walkS": 120 } } }), |is| {
+                assert_eq!(*is, json!({ "fits": true, "by": 880 }))
+            }),
+            ("now", json!({ "now": { "hours": { "hour": 19 } } }), |is| {
+                assert_eq!(*is, json!({ "evening": 0, "end": "04:00", "arriveBy": "05:00" }))
+            }),
+            (
+                "ranking",
+                json!({
+                    "ranking": {
+                        "text": "bern",
+                        "exact_station": true,
+                        "hits": [
+                            { "title": "Bern Zoo" },
+                            { "title": "Bern", "kind": "station" }
+                        ],
+                        "saved": [
+                            { "title": "Bernstrasse" }
+                        ]
+                    }
+                }),
+                |is| assert_eq!(*is, json!({ "hits": [1, 0], "saved": [0], "recent": [] })),
+            ),
+            ("ride", json!({ "ride": { "ask": "detect", "fixes": [], "now": 1000 } }), |is| {
+                assert_eq!(
+                    *is,
+                    json!({
+                        "indices": [],
+                        "heading": null,
+                        "motion": null,
+                        "local": { "kind": "still" },
+                        "decision": { "kind": "still" },
+                        "seen": null,
+                        "sure": false
+                    })
+                );
+            }),
+            ("share", json!({ "share": { "read": { "link": "Jsru3aQDnx5", "now": 1_798_400_000 } } }), |is| {
+                assert_eq!(
+                    *is,
+                    json!({
+                        "from": { "id": "st:Parentch:1:sloid:3000" },
+                        "to": { "id": "st:Parentch:1:sloid:218" },
+                        "via": [],
+                        "rides": "st:Parentch:1:sloid:3000|1798461900|st:Parentch:1:sloid:218|~58",
+                        "at": 1_798_461_840,
+                        "arrive_by": false
+                    })
+                );
+            }),
             (
                 "sides",
                 json!({
                     "sides": {
-                        "method": "Other",
+                        "method": "Plan",
                         "ready": true,
                         "awayForMs": null,
                         "event": "start"
                     }
                 }),
+                |is| {
+                    assert_eq!(
+                        *is,
+                        json!({
+                            "state": { "server": "Running", "local": "Delayed", "late": false },
+                            "server": true,
+                            "withinMs": null,
+                            "timetable": false,
+                            "afterMs": 343,
+                            "online": null,
+                            "finish": null,
+                            "alone": false
+                        })
+                    );
+                },
             ),
-            ("sight", json!({ "sight": { "camera": 9901, "ask": "forget" } })),
-            ("ski-day", json!({ "ski-day": { "usual": { "hour": 8 } } })),
+            (
+                "sight",
+                json!({
+                    "sight": {
+                        "camera": 9901,
+                        "ask": "departures",
+                        "with": {
+                            "departures": [{ "line": "9", "destination": "Wabern" }],
+                            "wanted": 0
+                        }
+                    }
+                }),
+                |is| {
+                    assert_eq!(
+                        *is,
+                        json!({
+                            "displays": ["9|wabern"],
+                            "tracks": [],
+                            "gyro": { "on": false, "better": 0, "worse": 0 },
+                            "visibleUntil": null
+                        })
+                    );
+                    assert_eq!(ask(json!({ "sight": { "camera": 9901, "ask": "forget" } })), json!({ "is": null }));
+                },
+            ),
+            ("ski-day", json!({ "ski-day": { "usual": { "hour": 8 } } }), |is| {
+                assert_eq!(*is, json!({ "days": 1, "hour": 9 }))
+            }),
             (
                 "slope",
                 json!({
@@ -161,28 +288,21 @@ mod tests {
                         "at": { "origin": [7.44, 46.95], "p": [7.44, 46.95], "acc": 5.0, "age": 1000.0, "metres": 2.0 }
                     }
                 }),
+                |is| assert_eq!(*is, json!(true)),
             ),
-            ("ways", json!({ "ways": { "ask": { "id": 0, "what": "closed" } } })),
+            ("ways", json!({ "ways": { "ask": { "id": 0, "what": "closed" } } }), |is| {
+                assert_eq!(*is, json!({ "expired": true }))
+            }),
         ];
 
-        for (name, question) in cases {
+        for (name, question, check) in cases {
             let reply = ask(question);
             let obj = reply.as_object().unwrap_or_else(|| panic!("{name}: expected JSON object, got {reply}"));
             assert_eq!(obj.len(), 1, "{name}: expected single-key envelope, got {reply}");
-            assert!(obj.contains_key("is"), "{name}: expected 'is' key, got {reply}");
+            let is = obj.get("is").unwrap_or_else(|| panic!("{name}: expected 'is' key, got {reply}"));
             assert!(!obj.contains_key("wrong"), "{name}: unexpected 'wrong' key in {reply}");
+            check(is);
         }
-
-        // Spot-check concrete values on kebab-case and representative modules.
-        assert_eq!(ask(json!({ "ski-day": { "usual": { "hour": 8 } } })), json!({ "is": { "days": 1, "hour": 9 } }));
-        assert_eq!(
-            ask(json!({ "join": { "change": { "by": 1000, "arr": 800, "walkS": 120 } } })),
-            json!({ "is": { "fits": true, "by": 880 } })
-        );
-        assert_eq!(
-            ask(json!({ "ways": { "ask": { "id": 0, "what": "closed" } } })),
-            json!({ "is": { "expired": true } })
-        );
     }
 
     #[test]
