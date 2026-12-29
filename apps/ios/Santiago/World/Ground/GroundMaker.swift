@@ -54,7 +54,14 @@ final class GroundMaker {
     /// The pages the last look was for.
     private var looked = 0
     private var missing: [TileQueue.Job: Float] = [:]
-    private var free: [any MTLBuffer] = [], leaving: [(buffer: any MTLBuffer, frame: Int)] = []
+    private var free: [any MTLBuffer] = []
+    /// Of the free ones, how many were given back to the system: each is made again when it is needed.
+    private(set) var given = 0
+    private var gpu: WorldGPU?
+    private var hasFree: Bool { !free.isEmpty || given > 0 }
+    /// How many lie ready, for tests.
+    var idle: Int { free.count }
+    private var leaving: [(buffer: any MTLBuffer, frame: Int)] = []
     private var ready: [(key: TileKey, buffer: any MTLBuffer, rank: Float)] = []
     private var making: [TileKey: Task<Void, Never>] = [:]
     private var packTasks: [UInt64: Task<Void, Never>] = [:]
@@ -180,9 +187,28 @@ final class GroundMaker {
     }()
 
     func build(_ gpu: WorldGPU) -> Bool {
-        free = (0 ..< 10)
-            .compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
+        self.gpu = gpu
+        given = 0
+        free = (0 ..< 10).compactMap { _ in Self.buffer(gpu) }
         return free.count == 10
+    }
+
+    private static func buffer(_ gpu: WorldGPU) -> (any MTLBuffer)? {
+        gpu.device.makeBuffer(length: rawPageBytes, options: .storageModeShared)
+    }
+
+    /// One of the free ones. nil: there is none, or no memory for it just now
+    private func takeFree() -> (any MTLBuffer)? {
+        if let b = free.popLast() { return b }
+        guard given > 0, let gpu, let b = Self.buffer(gpu) else { return nil }
+        given -= 1
+        return b
+    }
+
+    /// The memory is short: the free ones, 1 MB each, go back to the system until pages are made again. Those in use stay.
+    func giveBack() {
+        given += free.count
+        free = []
     }
 
     /// - Parameter keeping: the tiles stay: light and dark are drawn from the same ones, and who looks at the photos for a moment comes back.
@@ -272,10 +298,10 @@ final class GroundMaker {
                 let onDisk = pageShelf.isOnDisk(w.key)
                 if onDisk == true {
                     hasOnDisk = true
-                    if startCached, !free.isEmpty, making.count < maxWorkers, making[w.key] == nil,
-                       !ready.contains(where: { $0.key == w.key })
+                    if startCached, making.count < maxWorkers, making[w.key] == nil,
+                       !ready.contains(where: { $0.key == w.key }), let buffer = takeFree()
                     {
-                        makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
+                        makeFromCache(w.key, w.rank, buffer, pageShelf, feed)
                     }
                     continue
                 }
@@ -410,20 +436,22 @@ final class GroundMaker {
         if let pending = pendingScan, pending.hash != now { pendingScan = nil }
 
         let maxWorkers = 4
-        if !free.isEmpty, making.count < maxWorkers {
+        if hasFree, making.count < maxWorkers {
             for w in wishes {
-                if free.isEmpty || making.count >= maxWorkers { break }
+                if !hasFree || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
                 let pageShelf = shelf(kind, w.key)
                 if let pageShelf, !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false {
-                    makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
+                    guard let buffer = takeFree() else { break }
+                    makeFromCache(w.key, w.rank, buffer, pageShelf, feed)
                     continue
                 }
                 if (0 ..< self.count(kind, w.key))
                     .allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) })
                 {
+                    guard let buffer = takeFree() else { break }
                     let worker = pickWorker(for: w.key)
-                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
+                    make(kind, w.key, w.rank, buffer, feed, worker: worker, pageShelf: pageShelf)
                 }
             }
         }

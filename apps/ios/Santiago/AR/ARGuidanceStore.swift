@@ -1009,15 +1009,29 @@ final class ARGuidanceStore {
 /// The models are let go two minutes after the camera has closed: opened again within that time, it finds them ready.
 enum EyesRest {
     private static var task: Task<Void, Never>?
+    static var isWaiting: Bool { task != nil }
 
     static func soon() {
         task?.cancel()
         task = Task {
             try? await Task.sleep(for: .seconds(120))
             guard !Task.isCancelled else { return }
-            await VehicleDetector.shared.release()
-            await PhotoReader.shared.release()
+            task = nil
+            await release()
         }
+    }
+
+    private static func release() async {
+        await VehicleDetector.shared.release()
+        await PhotoReader.shared.release()
+    }
+
+    /// The memory is short: closed as the camera is, it does not wait for the two minutes. - Returns: whether they waited
+    @discardableResult static func memoryIsShort() -> Bool {
+        guard task != nil else { return false }
+        cancel()
+        Task { await release() }
+        return true
     }
 
     static func cancel() {
