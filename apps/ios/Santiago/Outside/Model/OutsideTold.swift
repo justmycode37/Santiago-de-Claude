@@ -9,11 +9,18 @@ nonisolated extension OutsideJourney {
         self.init(followed: t)
         id = s.id
         asOf = s.heard ?? asOf
+        newest = [s.heard, newest].compactMap(\.self).max()
     }
 
     /// The one that is followed, to the minute, so that it is not news with every second. nil: on foot all the way.
-    /// - Parameter aboard: the rides they were seen on
-    init?(followed t: JourneyTimeline, aboard: Set<Int> = []) {
+    /// - Parameters:
+    ///   - aboard: the rides they were seen on
+    ///   - now: rides that are over by then do not count for its age
+    init?(
+        followed t: JourneyTimeline,
+        aboard: Set<Int> = [],
+        now: Double = AppClock.now.timeIntervalSince1970
+    ) {
         func minute(_ s: Double) -> Double {
             (s / 60).rounded(.down) * 60
         }
@@ -49,9 +56,15 @@ nonisolated extension OutsideJourney {
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }
-        // (when it was heard last: in steps, for the same reason)
-        let heard = t.rides.flatMap(\.live).filter { $0.trip != nil }.map(\.at.timeIntervalSince1970).max()
-            .map { ($0 / Self.heardStepS).rounded(.down) * Self.heardStepS }
+        // (in steps, for the same reason; the timetable alone is not heard: `JourneyTimeline.write`)
+        func heard(_ live: RideLive) -> Double? {
+            guard live.trip != nil, live.at > .distantPast else { return nil }
+            return (live.at.timeIntervalSince1970 / Self.heardStepS).rounded(.down) * Self.heardStepS
+        }
+        // It is as old as the oldest news of a ride still to come, and unknown while there is none of one of them.
+        let newest = t.rides.flatMap(\.live).compactMap(heard).max()
+        let ahead: [Double?] = zip(t.rides, rides).filter { $1.arr > now }.flatMap { $0.0.live.map(heard) }
+        let asOf = ahead.isEmpty ? newest : ahead.contains(nil) ? nil : ahead.compactMap(\.self).min()
         self.init(
             id: Self.followed,
             rides: rides,
@@ -59,7 +72,8 @@ nonisolated extension OutsideJourney {
             after: max(0, minute(t.end) - last.arr),
             destination: JourneyEnd.shown(t.destination),
             day: SwissTime.day(Date(timeIntervalSince1970: t.start)),
-            asOf: heard
+            asOf: asOf,
+            newest: newest
         )
     }
 }
