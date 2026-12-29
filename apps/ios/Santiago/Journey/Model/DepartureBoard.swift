@@ -201,20 +201,68 @@ nonisolated struct BoardTurn: Equatable {
     }
 }
 
+/// What live data last said is cancelled, by trip, day and stop: the timetable alone knows nothing of that, and would have it run again.
+nonisolated struct KnownCancellations: Sendable {
+    /// Each with the time it was to leave.
+    private var known: [String: UInt32] = [:]
+    /// There has been live data since the app was opened.
+    private var isHeard = false
+    /// Kept so long after it was to leave, in seconds.
+    static let afterS = 60.0
+
+    /// Marks in an answer what is known to be cancelled. One with live data takes back what runs after all.
+    mutating func mark(_ r: inout Kante_V1_DeparturesResponse, now: Date) {
+        let t = now.timeIntervalSince1970
+        known = known.filter { Double($0.value) + Self.afterS >= t }
+        if r.realtime { isHeard = true }
+        mark(&r.departures, isLive: r.realtime)
+        for i in r.topUps.indices { mark(&r.topUps[i].departures, isLive: r.realtime) }
+    }
+    private mutating func mark(_ list: inout [Kante_V1_Departure], isLive: Bool) {
+        for i in list.indices where !list[i].tripID.isEmpty {
+            let id = Self.id(list[i])
+            if list[i].cancelled { known[id] = list[i].dep }
+            else if isLive { known[id] = nil }
+            else if known[id] != nil { list[i].cancelled = true }
+        }
+    }
+    /// What was kept from the last time the app was open, unless live data has said since how it is.
+    mutating func learn(_ r: Kante_V1_DeparturesResponse) {
+        guard !isHeard else { return }
+        for d in r.departures where d.cancelled && !d.tripID.isEmpty { known[Self.id(d)] = d.dep }
+    }
+    private static func id(_ d: Kante_V1_Departure) -> String {
+        "\(d.tripID)|\(d.serviceDate)|\(d.seq)"
+    }
+}
+
 /// Loads a stop's board and keeps it a minute (apps/web/src/engine-departures.ts). The call is handed in, so the tests answer it.
 actor DepartureBoardLoader {
-    private let ask: @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
+    typealias Ask = @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
+    private let ask: Ask
     private let now: @Sendable () -> Date
     /// The id the engine knows a station by; nil: it has no such station.
     private var stationOf: [String: String?] = [:]
     private var stops: [String: (at: Date, data: Kante_V1_DeparturesResponse)] = [:]
     private var boards: [String: (at: Date, board: [BoardDeparture])] = [:]
+    private var cancelled = KnownCancellations()
 
     init(
         now: @escaping @Sendable () -> Date = { AppClock.now },
         ask: @escaping @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
     ) {
         (self.now, self.ask) = (now, ask)
+    }
+
+    /// An answer that was asked for elsewhere, with what is known to be cancelled.
+    func marked(_ answer: Kante_V1_DeparturesResponse) -> Kante_V1_DeparturesResponse {
+        var r = answer
+        cancelled.mark(&r, now: now())
+        return r
+    }
+    /// The boards that were kept from the last time the app was open.
+    func learn(_ kept: [Kante_V1_DeparturesResponse]) {
+        kept.forEach { cancelled.learn($0) }
     }
 
     /// What is known of the board from the last minute, without the departures that have left; nil when nothing is.
@@ -256,8 +304,10 @@ actor DepartureBoardLoader {
     }
 
     /// The board of a station ("st:Parentch:1:sloid:7000"), empty where the engine does not know it. `edges`: boarding
-    /// points of `stop`, for which at least a few departures are asked for.
-    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = []) async throws -> [BoardDeparture] {
+    /// points of `stop`, for which at least a few departures are asked for. `other`: asks another way than usual.
+    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = [],
+              by other: Ask? = nil) async throws -> [BoardDeparture]
+    {
         if case .some(.none) = stationOf[station] { return [] }
         var data: Kante_V1_DeparturesResponse?
         for id in (stationOf[station] ?? nil).map({ [$0] }) ?? [
@@ -269,12 +319,13 @@ actor DepartureBoardLoader {
             r.limit = DepartureBoard.limit
             if !edges.isEmpty { r.topUp = UInt32(DepartureBoard.few) }
             do {
-                data = try await ask(r)
+                data = try await (other ?? ask)(r)
                 stationOf[station] = .some(id)
                 break
             } catch { if !Self.isNoStation(error) { throw error } }
         }
         guard var data else { stationOf[station] = .some(nil); return [] }
+        cancelled.mark(&data, now: now())
         if stops.count >= 50 { stops = [:]; boards = [:] }
         stops[station] = (now(), data)
         if !edges.isEmpty, let stop,

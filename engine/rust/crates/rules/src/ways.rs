@@ -59,7 +59,12 @@ pub fn answer(q: Question) -> Result<Value, String> {
                 station
             };
             Ok(match what.as_str() {
-                "route" => match station.route(&from, &to, &prefs) {
+                // A walk is a route with its line on the floors; who compares many needs only the route.
+                "route" | "walk" => match if what == "walk" {
+                    station.walk(&from, &to, &prefs)
+                } else {
+                    station.route(&from, &to, &prefs)
+                } {
                     Ok(r) => json!({"route":r}),
                     Err(reason) => json!({"fail":reason}),
                 },

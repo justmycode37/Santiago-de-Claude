@@ -261,6 +261,12 @@ struct LocalEngineTests {
                 )
             }
         }.value
+        // (the lines are loaded all or not at all)
+        w.write("\(own)/shapes/0.bin")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -9000 * 86400)],
+            ofItemAtPath: w.file("\(own)/shapes/0.bin").path
+        )
         // (the oldest is used now)
         w.change { $0.wants = ["ground/4000"] }
         _ = await e.ask("Plan", Data(), alone: false)
@@ -268,6 +274,7 @@ struct LocalEngineTests {
         await Self.until { !w.has("\(own)/ground/3499.bin") }
         #expect(try FileManager.default.contentsOfDirectory(atPath: w.file("\(own)/ground").path).count == 3500)
         #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
+        #expect(w.has("\(own)/shapes/0.bin"))
     }
 
     @Test(arguments: [true, false]) func whoHasNoServerDoesNotWaitForThePageToBeDrawn(opens: Bool) async {
@@ -403,6 +410,27 @@ struct LocalEngineTests {
         #expect(try await c.cachedTrip(request, liveOnly: true).tripID == "near")
         #expect(w.now.asked == ["CachedGetTrip", "CachedGetTrip", "CachedGetTrip"])
         #expect(w.now.loaded.isEmpty)
+    }
+
+    /// The stops beside the phone: with live data from here; by the timetable alone it is no answer, and a stop it does not know stays unknown.
+    @Test func departuresNearbyComeFromHere() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        let data = try Kante_V1_DeparturesResponse.with { $0.realtime = true; $0.station.name = "Teststadt" }
+            .serializedData()
+        w.change { $0.replies["CachedDepartures"] = .done(data, isLive: true) }
+        #expect(try await c.nearbyDepartures(.with { $0.station = "st:1" }).station.name == "Teststadt")
+        // without live data they are the timetable's
+        let planned = try Kante_V1_DeparturesResponse.with { $0.station.name = "Teststadt" }.serializedData()
+        w.change { $0.replies["CachedDepartures"] = .done(planned, isLive: false) }
+        let byTimetable = try await c.nearbyDepartures(.with { $0.station = "st:1" })
+        #expect(byTimetable.station.name == "Teststadt" && !byTimetable.realtime)
+        #expect(w.now.loaded.isEmpty)
+        w.change { $0.replies["CachedDepartures"] = .refused(KanteError.notFound, "unknown station") }
+        let refusal = await #expect(throws: KanteError.self) {
+            try await c.nearbyDepartures(.with { $0.station = "st:2" })
+        }
+        #expect(refusal?.code == KanteError.notFound)
+        #expect(w.now.asked == ["CachedDepartures", "CachedDepartures", "CachedDepartures"])
     }
 
     @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {

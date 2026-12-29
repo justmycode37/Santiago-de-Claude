@@ -160,11 +160,13 @@ nonisolated final class KanteClient: @unchecked Sendable {
         if r.stationsOnly && (linked || !r.choose.hasWanted) {
             answer = try await unary("Plan", r, timeout: Self.planPause(r))
         } else {
-            answer = try await cached("CachedPlan", r, within: Self.planPause(r))
+            answer = try await cached("CachedPlan", r, within: Self.cachedPlanS)
         }
         EngineLevels.put(&answer)
         return answer
     }
+    /// The engine on this device says by itself when it has waited long enough for the ways without stairs (after 55 s).
+    static let cachedPlanS = 60.0
     /// How long a plan may take to begin to answer: twice as long through several vias.
     static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval {
         r.via.count > 1 ? 30 : 15
@@ -181,6 +183,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
                 "Departures",
                 r
             )) { EngineLevels.put(&$0) }
+    }
+    /// The departures of the stops beside the phone: from the engine on this device, with the same delays and platforms as the server's
+    /// (`live/now` holds all of them), and without live data by the timetable (`realtime` says which). Nobody else is asked, whatever comes of it.
+    func nearbyDepartures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse {
+        EngineLevels.put(right: try await cached("CachedDepartures", r, waits: false)) { EngineLevels.put(&$0) }
     }
     func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         EngineLevels.put(right: try await unary(
@@ -293,13 +300,14 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
 
     /// Session-only methods have no network transport, even on builds without a local engine.
+    /// - Parameter seconds: longer than the session itself takes to say why there is no answer (8 s; a plan 55 s)
     @concurrent private func cached<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
-        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8
+        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 10, waits: Bool = true
     ) async throws -> Res {
-        guard let sides else { throw KanteError(reason: .private) }
+        guard let sides else { throw KanteError(reason: .private, stand: .unfit) }
         let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         return try await sides
-            .cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
+            .cached(method, payload, liveOnly: liveOnly, within: seconds, waits: waits) { try Res(serializedBytes: $0) }
     }
 
     // MARK: - gRPC-Web
@@ -532,12 +540,16 @@ nonisolated extension Kante_V1_PlanRequest {
 /// Why a call to the engine failed. What is said of it is up to who asked: `message` is for the log, not for a reader.
 nonisolated struct KanteError: Error, Sendable {
     /// A private request needs data missing on this device. Retrying online would expose its places.
-    enum Reason: Sendable { case off, down, refused, `private` }
+    /// `notYet`: the engine on this device is not open yet; the same question may have an answer later.
+    enum Reason: Sendable { case off, down, refused, `private`, notYet }
     var reason: Reason
-    var canRetry: Bool { reason != .off && reason != .private }
+    /// (what one try missed on this device may be there the next time, but not where the engine cannot open)
+    var canRetry: Bool { reason != .off && stand?.mayCome != false }
     /// The gRPC status code, when the engine answered with one.
     var code: Int?
     var message: String?
+    /// Why the engine on this device did not answer, where it is not open.
+    var stand: EngineStand?
 
     /// The day asked for is outside the timetable the engine has.
     var isOutsideTimetable: Bool { reason == .refused && code == Self.outOfRange }

@@ -309,28 +309,6 @@
         }
       }
     },
-    "Change here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Umsteigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changer"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambiare"
-          }
-        }
-      }
-    },
     "Connections could not be loaded": {
       "localizations": {
         "de": {
@@ -584,13 +562,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descendre maintenant"
+            "value": "Descendez maintenant"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scendere ora"
+            "value": "Scendi ora"
           }
         }
       }
@@ -1629,6 +1607,28 @@
         }
       }
     },
+    "This journey no longer works": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung klappt nicht mehr"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus possible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più possibile"
+          }
+        }
+      }
+    },
     "This place is not in Switzerland.": {
       "localizations": {
         "de": {
@@ -1647,6 +1647,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo luogo non è in Svizzera."
+          }
+        }
+      }
+    },
+    "This walk was not checked for stairs": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Fussweg wurde nicht auf Treppen geprüft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet à pied n’a pas été vérifié pour les escaliers"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per questo percorso a piedi non è stato verificato se ci sono scale"
           }
         }
       }
@@ -1735,6 +1758,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tram"
+          }
+        }
+      }
+    },
+    "Transfer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare"
           }
         }
       }
@@ -1933,6 +1978,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "per %1$@"
+          }
+        }
+      }
+    },
+    "walk estimated": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fussweg geschätzt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "marche estimée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "percorso a piedi stimato"
           }
         }
       }

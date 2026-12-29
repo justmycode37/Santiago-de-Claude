@@ -200,8 +200,7 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
         if let kept, kept.fails == 0, let at = kept.at, abs(now.timeIntervalSince(at)) < 30 { return kept }
         let engine = store.state.engine
         #if os(watchOS)
-            var answer = await WatchFaceLine
-                .open { send in await OutsideBoard.load(stop, engine: engine, send: send) }
+            var answer = await OutsideBoard.load(stop, engine: engine)
             // (a server that takes too long is no missing connection, `BoardStore`)
             if case .failure(let e as URLError) = answer, !WatchAsks.isOffline(e) {
                 answer = .failure(OutsideBoardError.noAnswer("timed out"))

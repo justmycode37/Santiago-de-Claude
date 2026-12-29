@@ -101,7 +101,7 @@ come up beside it. A tap on the Live Activity opens the watch app (`WKSupportsLi
 - **What the app tells them** (`WatchFaceTeller`): the ways to the saved places as `WaysStore` has them, after each answer, and drawn again only where they would say something
   else; the starred stops with their place from the list of stops. The iPhone's letter tells the rest (`WatchInbox`). What is gone there is gone here too: once the history is
   cleared also each stop that was only looked at on the watch.
-- **One picture** asks over one connection and waits 25 s for all of it together (`WatchFaceLine`). watchOS promises no time: if it stops the extension before that, the picture of
+- **One picture** asks over one connection and waits 25 s for all of it together (`OutsideLine`, as the iPhone's widgets). watchOS promises no time: if it stops the extension before that, the picture of
   before stays.
 
 ## Build and test

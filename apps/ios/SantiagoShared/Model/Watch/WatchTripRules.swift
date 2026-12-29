@@ -122,10 +122,10 @@ nonisolated enum WatchTripRules {
     /// The ride that does not run, known before it should have left: nobody is on it, also once its time is past.
     static func lost(_ j: OutsideJourney, was: Int? = nil, at t: Double) -> Int? {
         if case .ride(_, let i)? = j.off(t) { return i }
-        return was.flatMap { j.rides.indices.contains($0) && j.rides[$0].trouble != nil ? $0 : nil }
+        return was.flatMap { j.rides.indices.contains($0) && j.rides[$0].off != nil ? $0 : nil }
     }
-    /// What keeps the trip from being made, and a moment at which the journey itself says so. (A widget says it only until the ride has left, `OutsideJourney.off`: it
-    /// does not know what was known before. Whoever is told on the way must not hear "Get off" of a train that never came.)
+    /// What keeps the trip from being made, and a moment at which the journey itself says so. (By the times alone it says so until that ride should have arrived,
+    /// `OutsideJourney.off`; what was known by then is not over after that.)
     /// - Parameter step: they were seen to be as far as this
     static func trouble(_ j: OutsideJourney, lost: Int?, step: Int = 0,
                         now: Double) -> (ride: Int, off: OutsideJourney.Off, at: Double)?
@@ -137,12 +137,12 @@ nonisolated enum WatchTripRules {
             }
         }
         for (i, r) in j.rides.enumerated() {
-            guard let why = r.trouble else { continue }
+            guard let why = r.off else { continue }
             let off = OutsideJourney.Off.ride(why, i)
             guard matters(off) else { continue }
-            let limit = why == .to ? r.arr : r.dep + OutsideJourney.grace
-            if limit > now { return (i, off, now) }
-            if lost == i { return (i, off, limit - 1) }
+            if why.counts(until: r.arr, now: now) { return (i, off, now) }
+            // (`lost` names the first: they may be past that one, and this one does not run either)
+            if let lost, lost <= i { return (i, off, r.arr - 1) }
         }
         for i in j.rides.indices.dropFirst() where j.isMissed(i) {
             let off = OutsideJourney.Off.missed(i)
@@ -615,7 +615,10 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     }
     /// It with what was heard of it; nil: nothing new.
     private static func heard(_ h: OutsideHeard, of old: OutsideJourney) -> OutsideJourney? {
-        var j = old.with(h)
+        // (what it says nothing of is as old as it was. Its own answers follow each other, and each is heard to the second: none has to wait for the iPhone's step.)
+        var h = h
+        if h.isPart != true, !old.isWhole(h.rides, now: h.at ?? 0) { (h.isPart, h.since) = (true, old.asOf) }
+        var j = old.with(h, stepS: 0)
         // (its last ride should be over, and the engine has nothing of it: whether they are there nobody knows)
         if let last = old.rides.last, last.ask != nil, last.arr <= h.at ?? 0, !WatchTripRules.isHeard(old),
            h.rides.last.map({ $0 == nil }) == true { j.asOf = old.asOf }

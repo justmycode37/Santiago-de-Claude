@@ -362,6 +362,8 @@ nonisolated struct WatchTripAttackTests {
             default:
                 break
             }
+            // (the timetable alone takes no trouble away)
+            r.isLive = rng.chance(0.8) ? true : nil
             live.rides[i] = r
         }
     }
@@ -1774,7 +1776,9 @@ nonisolated struct WatchTripAttackTests {
         off.rides[0].trouble = .cancelled
         t.took(OutsideHeard(rides: off.rides, at: base + 5 * 60, tried: base + 5 * 60))
         _ = t.sync(texts, now: base + 5 * 60)
-        t.took(OutsideHeard(rides: j.rides, at: base + 9.5 * 60, tried: base + 9.5 * 60))
+        var runs = j
+        runs.rides[0].isLive = true
+        t.took(OutsideHeard(rides: runs.rides, at: base + 9.5 * 60, tried: base + 9.5 * 60))
         let orders = t.sync(texts, now: base + 9.5 * 60)
         let hasLeave = orders
             .contains {

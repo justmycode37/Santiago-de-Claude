@@ -23,6 +23,24 @@ final class JourneyStore {
     }
     /// It failed for want of an answer: "Try again" may help, and it is tried again once the network is back.
     private(set) var canRetry = false
+    /// It failed because the engine on this device could not answer: why. Once that is open, it is planned by itself.
+    private(set) var failedFor: EngineStand?
+    /// The trip under way can only be planned on this device, which cannot yet: why it takes so long.
+    var waitsFor: EngineStand? {
+        // (where stairs are to be avoided, the ways without them have to be here too)
+        let avoids = app.settings.settings.planOptions.stairs != .ok
+        let stand = app.engine.stand == .ready && avoids ? app.engine.ways : app.engine.stand
+        guard phase == .loading, link == nil, let stand, stand.isComing || stand == .waysHeldBack,
+              let from = app.origin,
+              let to = app.to,
+              !(from.isPublicStation && to.isPublicStation && (via?.all ?? []).allSatisfy(\.place.isPublicStation))
+        else { return nil }
+        return stand
+    }
+    /// The engine on this device has opened, or has the ways without stairs by now.
+    func engineOpened() {
+        if isFailed, failedFor != nil { plan(keepSelection: false, back: nil, isAutomatic: true) }
+    }
     /// A shared journey's link whose places are not known yet. Nothing else is planned meanwhile, unless the traveller chooses a trip.
     private var link: URL?
     var isReadingLink: Bool { link != nil }
@@ -676,8 +694,8 @@ final class JourneyStore {
     /// The last plan got no answer, and what was on show before is again.
     private(set) var wentBack = false
 
-    private func fail(_ text: String, canRetry: Bool = false) {
-        (phase, self.canRetry) = (.failed(text), canRetry)
+    private func fail(_ text: String, canRetry: Bool = false, for stand: EngineStand? = nil) {
+        (phase, self.canRetry, failedFor) = (.failed(text), canRetry, stand)
         if let h = felt(.failure) { Haptics.play(h) }
         tellOutcome(text)
     }
@@ -911,7 +929,8 @@ final class JourneyStore {
             let text = if let refusal { refusal } else { await failure(error) }
             if started == generation { fail(
                 text,
-                canRetry: !isOutside && refusal == nil && (error as? KanteError)?.canRetry != false
+                canRetry: !isOutside && refusal == nil && (error as? KanteError)?.canRetry != false,
+                for: (error as? KanteError)?.stand
             ) }
         }
     }
@@ -979,7 +998,10 @@ final class JourneyStore {
         switch (error as? KanteError)?.reason {
         case .down: isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
         case .off: JourneyTrip.Message.unavailable
-        case .private: JourneyTrip.Message.privateData
+        // (left for another app meanwhile: nothing is wrong, and it goes on)
+        case .private,
+             .notYet: (error as? KanteError)?.stand.map { $0.text ?? EngineStand.opening.text ?? "" } ?? JourneyTrip
+            .Message.privateData
         case .refused, nil: JourneyTrip.Message.wrong
         }
     }
@@ -1180,10 +1202,23 @@ final class JourneyStore {
         plan(keepSelection: true, back: back, isAutomatic: true)
     }
 
+    /// The ways that were not known are looked for again on this device, as the journey is opened and now and then: another trip may have brought them.
+    private func askGuesses(_ t: JourneyTimeline) {
+        let s = now().timeIntervalSince1970
+        guard t.steps.contains(where: \.isGuess), app.engine.stand == .ready,
+              guessesAt.map({ $0.id != t.journey.id || abs(s - $0.at) > Self.guessesS }) ?? true else { return }
+        guessesAt = (t.journey.id, s)
+        walks?.askGuesses(t)
+        rerouteBeside(t.journey.id)
+    }
+    @ObservationIgnored private var guessesAt: (id: String, at: Double)?
+    private static let guessesS = 300.0
+
     /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).
     func poll() async {
         askWithMap()
         guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return }
+        askGuesses(t)
         guard let q = t.question(now: now().timeIntervalSince1970) else { return }
         asking = true
         let refresh = t.journey.allowsPublicRefresh ? engine.publicRefresh : engine.cachedRefresh
@@ -1266,8 +1301,8 @@ final class JourneyStore {
         let others = timelines.filter {
             $0.key != followedNow && a.hasRides(of: $0.value) && a.canUse($0.value)
         }.map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
-        let refresh = a.allowsPublicRefresh ? engine.publicRefresh : engine.cachedRefresh
-        let answer = try? await refresh([q.journey] + others.map(\.q.journey)), at = now()
+        // (nobody looks at it: it is worked out here, however it was planned)
+        let answer = try? await engine.cachedRefresh([q.journey] + others.map(\.q.journey)), at = now()
         guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.allowsPublicRefresh == a.allowsPublicRefresh,
               awaited?.timeline.journey.held == a.timeline.journey.held,
               awaited?.hasRides(of: a.timeline) == true else { return }

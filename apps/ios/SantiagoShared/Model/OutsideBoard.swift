@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// A departure as the widgets show it, read from the engine's answer without its 11,000 generated lines (`PbReader`). It is the same as
 /// the app's own board makes of it (`DepartureBoard.board`): OutsideBoardTests compares the two.
@@ -193,43 +192,17 @@ nonisolated enum OutsideBoardError: Error, Equatable {
     case noAnswer(String)
 }
 
-/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here.
-nonisolated enum OutsideBoard {
-    static let limit: UInt32 = 200
-    static let timeoutS = 10.0
-    static let maxBytes = 1_000_000
+/// The one line for all asks of a picture, so that only the first has to connect. Not kept longer: an extension is put to sleep in between, and a line
+/// from before that may be dead. Nothing of it is kept on disk, and no cookie follows.
+nonisolated struct OutsideLine: Sendable {
+    private let session: URLSession
+    private let ends: ContinuousClock.Instant
 
-    /// A stop's departures; the id that it has as part of a station first, then the one it has by itself.
-    static func load(
-        _ stop: OutsideStop,
-        engine: String,
-        send: (URLRequest) async throws -> (Data, URLResponse) = send
-    ) async -> Result<[OutsideDeparture], Error> {
-        for station in stop.stations {
-            guard let request = request(station: station, engine: engine)
-            else { return .failure(OutsideBoardError.noAnswer("no address")) }
-            do {
-                let (data, response) = try await send(request)
-                return .success(try read(data, response))
-            } catch OutsideBoardError.unknownStop { continue } catch { return .failure(error) }
-        }
-        return .failure(OutsideBoardError.unknownStop)
+    init(timeoutS: Double = OutsideBoard.timeoutS) {
+        session = Self.session(timeoutS: timeoutS)
+        ends = ContinuousClock.now + .seconds(timeoutS)
     }
 
-    typealias Send = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    /// What carries the asks in place of `send`'s own way: an app that asks again and again has a line that it keeps, set as it starts (the watch's `WatchLine`).
-    static let line = Mutex<Send?>(nil)
-
-    /// A new session for each ask, unless there is a `line`: right for a widget, which asks once and is gone.
-    static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        if let line = line.withLock({ $0 }) { return try await line(request) }
-        let session = session(timeoutS: timeoutS)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        return (try await whole(bytes, expected: response.expectedContentLength), response)
-    }
-
-    /// Nothing of it is kept on disk, and no cookie follows.
     static func session(timeoutS: Double) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (
@@ -240,6 +213,73 @@ nonisolated enum OutsideBoard {
         )
         config.timeoutIntervalForResource = timeoutS
         return URLSession(configuration: config)
+    }
+
+    /// Each ask, its body too, has what the ones before it have left of the time; with nothing left it fails at once.
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let left = ContinuousClock.now.duration(to: ends) / .seconds(1)
+        guard left > 0.5 else { throw URLError(.timedOut) }
+        var request = request
+        request.timeoutInterval = min(request.timeoutInterval, left)
+        let ask = request, session = self.session
+        // (a request's own timeout begins anew with every byte)
+        return try await Self.until(ends) {
+            let (bytes, response) = try await session.bytes(for: ask)
+            return (try await OutsideBoard.whole(bytes, expected: response.expectedContentLength), response)
+        }
+    }
+
+    /// What comes of it by then; after that it is given up.
+    static func until<T: Sendable>(
+        _ end: ContinuousClock.Instant,
+        _ work: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(until: end, clock: .continuous)
+                throw URLError(.timedOut)
+            }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
+    }
+
+    func close() {
+        session.invalidateAndCancel()
+    }
+}
+
+/// Engine/Departures as the widgets ask it: one gRPC-Web call, its protobuf written and read here.
+nonisolated enum OutsideBoard {
+    static let limit: UInt32 = 200
+    /// For all asks of one picture together: a first connection may take 10 to 15 s, and iOS gives a widget about half a minute.
+    static let timeoutS = 25.0
+    static let maxBytes = 1_000_000
+
+    /// The same over a line of its own.
+    static func load(_ stop: OutsideStop, engine: String) async -> Result<[OutsideDeparture], Error> {
+        let line = OutsideLine()
+        defer { line.close() }
+        return await load(stop, engine: engine, send: line.send)
+    }
+
+    /// A stop's departures; the id that it has as part of a station first, then the one it has by itself.
+    static func load(
+        _ stop: OutsideStop,
+        engine: String,
+        send: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> Result<[OutsideDeparture], Error> {
+        for station in stop.stations {
+            guard let request = request(station: station, engine: engine)
+            else { return .failure(OutsideBoardError.noAnswer("no address")) }
+            do {
+                let (data, response) = try await send(request)
+                return .success(try read(data, response))
+            } catch OutsideBoardError.unknownStop { continue } catch { return .failure(error) }
+        }
+        return .failure(OutsideBoardError.unknownStop)
     }
 
     /// The whole body, unless it is larger than any answer of the engine's: that is given up before it fills the widget's small memory.

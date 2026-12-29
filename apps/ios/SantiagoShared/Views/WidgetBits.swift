@@ -19,6 +19,21 @@ extension View {
     }
 }
 
+extension View {
+    /// A name that is hidden while the iPhone is locked: VoiceOver says what the widget shows.
+    func hiddenName(_ isPrivate: Bool = true) -> some View {
+        modifier(HiddenName(isPrivate: isPrivate))
+    }
+}
+
+private struct HiddenName: ViewModifier {
+    let isPrivate: Bool
+    @Environment(\.redactionReasons) private var reasons
+    func body(content: Content) -> some View {
+        content.privacySensitive(isPrivate).accessibilityHidden(isPrivate && reasons.contains(.privacy))
+    }
+}
+
 private struct WidgetInk: ViewModifier {
     let at: Date, error: Double
     @Environment(\.widgetRenderingMode) private var mode

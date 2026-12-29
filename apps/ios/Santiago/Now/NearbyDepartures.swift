@@ -32,6 +32,8 @@ nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
             symbol: "tram.fill"
         )
     }
+    /// Its departures, opened from where it is listed as near: asked for as the list itself is.
+    @MainActor var board: SheetRoute { .departures(place.asNearest()) }
 }
 
 /// Knows where the stops are (Map/ brings the timetable's stops with their edges).
@@ -77,6 +79,10 @@ final class NearbyDepartures {
         departures: [BoardDeparture],
         raw: Kante_V1_DeparturesResponse?
     )
+    /// Tells who asks for them of the boards of the last time.
+    @ObservationIgnored private let learn: @Sendable ([Kante_V1_DeparturesResponse]) async -> Void
+    /// Those, until somebody asks.
+    @ObservationIgnored private var restoredBoards: [Kante_V1_DeparturesResponse] = []
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let secs: () -> Double
     @ObservationIgnored private let defaults: UserDefaults
@@ -132,13 +138,19 @@ final class NearbyDepartures {
         deletions = NearbyKept.deletions(of: defaults)
         if let ask {
             self.ask = { (try await ask($0), nil) }
+            learn = { _ in }
         } else {
-            // (as a stop's own board: one the engine does not know has no departures, and is not asked for again)
-            let boards = boards ?? DeparturesModel.shared
+            // (as a stop's own board: one the engine does not know has no departures, and is not asked for again; kept with those of the
+            // stops that are opened, so that one of these is there at once then)
+            var other: DepartureBoardLoader.Ask?
+            // (only the engine on this device is asked: these stops say where one is)
+            if boards == nil { other = { r in try await KanteClient.shared.nearbyDepartures(r) } }
+            let asks = other, loader = boards ?? DeparturesModel.shared
             self.ask = { stop in
-                let station = stop.place.kanteID ?? stop.id, departures = try await boards.load(station)
-                return (departures, await boards.answer(station))
+                let station = stop.place.kanteID ?? stop.id, departures = try await loader.load(station, by: asks)
+                return (departures, await loader.answer(station))
             }
+            learn = { await loader.learn($0) }
         }
     }
 
@@ -153,7 +165,13 @@ final class NearbyDepartures {
         var restored: [Stop] = []
         for entry in snap.entries {
             guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
-            let board = NearbyBoard(departures: DepartureBoard.board(response), at: savedDate, isKept: true)
+            restoredBoards.append(response)
+            let board = NearbyBoard(
+                departures: DepartureBoard.board(response),
+                at: savedDate,
+                isKept: true,
+                isTimetable: !response.realtime
+            )
             if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at),
                !services.isEmpty
             {
@@ -185,7 +203,7 @@ final class NearbyDepartures {
 
     /// What was kept is deleted, or of another place: it goes from the page, too.
     func dropKept() {
-        if deletions != timesDeleted { (deletions, unkept) = (timesDeleted, nil) }
+        if deletions != timesDeleted { (deletions, unkept, restoredBoards) = (timesDeleted, nil, []) }
         let hadKept = isShowingKept || kept.values.contains(where: \.isKept)
         guard hadKept else { return }
         kept = kept.filter { !$0.value.isKept }
@@ -247,7 +265,8 @@ final class NearbyDepartures {
         var after = backAfter
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
-            after = Self.every
+            // (live data may come at any moment: it is looked for sooner, all on this device)
+            after = stops.contains { kept[$0.id]?.isTimetable == true } ? Self.every / 2 : Self.every
             await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook
                 .pauseS(finder.place))
             await askMissing()
@@ -356,6 +375,11 @@ final class NearbyDepartures {
                         _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?)
     {
         var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
+        if !restoredBoards.isEmpty {
+            let boards = restoredBoards
+            restoredBoards = []
+            await learn(boards)
+        }
         await withTaskGroup(of: NowAnswer<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)>
             .self)
         { group in
@@ -372,12 +396,19 @@ final class NearbyDepartures {
                       let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let answer):
-                    let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
+                    let new = NearbyBoard(
+                        departures: answer.departures,
+                        at: now(),
+                        isTimetable: answer.raw.map { !$0.realtime && !$0.departures.isEmpty } ?? false
+                    ), old = kept[id]
                     kept[id] = new
                     if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
                     // (one that was shown with its age is live again)
                     if old
-                        .map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ??
+                        .map({ !$0.looksLike(new, now: new.at) || $0.isTimetable != new.isTimetable || $0.isOld(
+                            new.at,
+                            every: Self.every
+                        ) }) ??
                         true { changes += 1 }
                     if stops[i].retry.isFailing { stops[i].retry = NowRetry() }
                 case .failure(let error): stops[i].retry.miss(error, at: secs())
@@ -496,7 +527,7 @@ struct NearbyDeparturesView: View {
         ) }
         // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train. The connection
         // lost or back: at once, so that the note is right and the departures are live again)
-        .task(id: [isOnShow, app.journeys.isOnline]) {
+        .task(id: [isOnShow ? 1 : 0, app.journeys.isOnline ? 1 : 0, app.engine.opened]) {
             if isOnShow { await model.run(finder, app.location, directory: { app.stops }) }
         }
     }
@@ -558,6 +589,8 @@ private struct NearbyStopSection: View {
                 now: now
             ) {
             case .loading: NearbySkeleton(rows: 2)
+            // (the page says above that the timetable is on its way)
+            case .unavailable where isOnline && app.engine.stand.isComing: NearbySkeleton(rows: 2)
             case .unavailable:
                 if isOnline {
                     FlowRows(spacing: 14) {
@@ -578,6 +611,7 @@ private struct NearbyStopSection: View {
                         else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
+                if asOf == nil, board?.isTimetable == true { note(Text("By the timetable, no live data")) }
                 if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
             }
         }
@@ -585,7 +619,7 @@ private struct NearbyStopSection: View {
     }
 
     private func openBoard() {
-        app.open(.departures(entry.stop.place))
+        app.open(entry.stop.board)
     }
 
     private func note(_ text: Text) -> some View {

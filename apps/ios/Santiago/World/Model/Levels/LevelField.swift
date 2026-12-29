@@ -12,6 +12,8 @@ nonisolated struct LevelField: Sendable {
 
     /// How many metres on either side of the edge the picture tells apart.
     static let reach: Float = 6
+    /// Metres before a level's rim over which there is less and less of what goes away there, the vehicles.
+    static let soft: Float = 2.5
 
     init(low: SIMD2<Double>, high: SIMD2<Double>, cell: Double) {
         (self.low, self.cell) = (low, cell)

@@ -7,7 +7,7 @@ import Observation
     private(set) var boards: [String: KeptBoard] = [:]
     @ObservationIgnored private let asks = OneAtATime<String>()
     private let store: OutsideStore
-    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = WatchAsks.send
     init(store: OutsideStore) {
         self.store = store
     }

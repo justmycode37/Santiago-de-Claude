@@ -333,7 +333,7 @@ final class GroundPicture {
         e.setFragmentBuffer(gpu.ring.buffer, offset: offset, index: 1)
     }
 
-    /// The pages stay as they are (their memory is fixed); what is only on its way goes.
+    /// The pages stay as they are (their memory is fixed); what is only on its way goes, with the memory it came through.
     func shrink() {
         for c in coming { pages.leave(c.key) }
         coming.removeAll(keepingCapacity: true)
@@ -342,6 +342,7 @@ final class GroundPicture {
         lastCopied = 0
         lastCopyPrepMs = 0
         maker.clear()
+        maker.giveBack()
     }
 
     /// Seconds the pages took to make, in the background.

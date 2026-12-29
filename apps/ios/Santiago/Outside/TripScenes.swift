@@ -101,7 +101,7 @@
 
         static var all: [TripSample] {
             let walk = String(localized: "Walk"), on = String(localized: "Get on"), off = String(localized: "Get off"),
-                change = String(localized: "Change here"), platform = String(localized: "Platform"), foot = "figure.walk"
+                change = String(localized: "Transfer"), platform = String(localized: "Platform"), foot = "figure.walk"
             func pl(_ s: String) -> String {
                 String(localized: "Platform \(s)")
             }

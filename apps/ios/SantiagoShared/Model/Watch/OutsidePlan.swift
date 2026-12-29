@@ -40,7 +40,7 @@ nonisolated enum OutsidePlan {
         time: Double? = nil,
         engine: String,
         now: () -> Double = { Date().timeIntervalSince1970 + OutsideStore.shared.clockError },
-        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+        send: (URLRequest) async throws -> (Data, URLResponse) = WatchAsks.send
     ) async throws -> Answer {
         let message = request(from: from, to: to, options: options, lessOutside: lessOutside, time: time)
         guard let request = OutsideBoard.request("Plan", message, engine: engine)
@@ -401,6 +401,7 @@ nonisolated private extension OutsidePlan {
                 planned: platform.isEmpty ? nil : said?.planned.map { OutsidePlan.number(of: $0) ?? $0 },
                 kind: line.mode == .boat ? .pier : line.mode == .train || line.mode == .cable ? .platform : .bay,
                 trouble: said?.trouble,
+                skipsBoth: said?.skipsFrom == true && said?.skipsTo == true ? true : nil,
                 ask: ask(r)
             )
         }

@@ -28,7 +28,7 @@ struct MapShape: Identifiable, Equatable {
     /// The part of a `.line` that is drawn, in shares of its length on the map (0…1): one line in two looks, the way behind
     /// you and the way ahead, is two shapes that differ in this.
     var trim: ClosedRange<Double>?
-    /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map the line is hollow there.
+    /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map the line is paler there.
     var tunnels: [ClosedRange<Double>] = []
     /// What a `.line` goes on: in the world in 3D the bridges for that carry it. `.lines` on a rope are lifts: from near the world has their ropes instead.
     var on = WorldWay.path
@@ -42,6 +42,10 @@ struct MapShape: Identifiable, Equatable {
     var flows = false, passed: MapPassed?
     /// Where they are, as a share, for a map that cannot (`FlatLines.isBroken`): there it is drawn in two strengths.
     var behind = 0.0
+    /// It is the edge under another line, which has none under the ground.
+    var isEdge = false
+    /// Of a `.line` that is fainter on a stretch of its way: which piece this is, and how much stronger its neighbours are.
+    var piece: LinePiece?
     /// These lifts are closed: in the world in 3D their ropes are paler.
     var isClosed = false
     /// At which zooms it is there; it comes and goes while the map is moved.
@@ -66,7 +70,7 @@ struct MapShape: Identifiable, Equatable {
 
     func sameLook(as b: MapShape) -> Bool {
         stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b
-            .cap && zooms == b.zooms
+            .cap && zooms == b.zooms && isEdge == b.isEdge && piece == b.piece
     }
 
     /// Neither is above the other for its band and order.

@@ -73,11 +73,11 @@ nonisolated enum StationSay {
         if r.same { return String(localized: "You are already there.") }
         if layout { return String(localized: "Your walk through \(station)") }
         if let s = r.toStop, s.mode == "train", !s.ref.isEmpty {
-            if let sectors = r.toSectors,
-               !sectors
-                   .isEmpty
-            {
-                return String(localized: "The way to platform \(s.ref), sector \(sectors.joined(separator: "–"))")
+            if let sectors = r.toSectors, !sectors.isEmpty {
+                let range = sectors.count > 1 ? "\(sectors[0])–\(sectors[sectors.count - 1])" : sectors[0]
+                return sectors.count > 1
+                    ? String(localized: "The way to platform \(s.ref), sectors \(range)")
+                    : String(localized: "The way to platform \(s.ref), sector \(range)")
             }
             return String(localized: "The way to platform \(s.ref)")
         }

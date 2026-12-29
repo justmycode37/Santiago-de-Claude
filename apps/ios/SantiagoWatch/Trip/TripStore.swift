@@ -243,7 +243,7 @@ import WidgetKit
         isAsking = true
         asked.isHasty = false
         do {
-            let rides = try await OutsideTrip.load(j, engine: engine)
+            let rides = try await OutsideTrip.load(j, engine: engine, send: WatchAsks.send)
             guard askRound == round else { return }
             // (the clock it was sent by may have been put right by the answer)
             let at = sent + (store.clockError - errorBefore)

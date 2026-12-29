@@ -128,7 +128,7 @@ struct NextTripTimeline: TimelineProvider {
         Task {
             #if os(watchOS)
                 let store = OutsideStore.shared, asked = self.now
-                let heard = await WatchFaceLine.open { send in await OutsideTrip.ask(store, now: asked, send: send) }
+                let heard = await OutsideTrip.ask(store, now: asked)
                 // (saved, removed or ended in the app while it asked, which may have taken long: what is there now)
                 let then = self.now, trips = store.faceTrips(now: then), texts = store.faceTexts,
                     dates = trips.dates(from: then)

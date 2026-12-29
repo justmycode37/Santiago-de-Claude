@@ -10,13 +10,17 @@ import Testing
 /// The levels of a station on the map: which there are, what is left out for them, what they weigh (docs/world-levels.md).
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct LevelTests {
     nonisolated static func model(_ key: String) throws -> (Station3D.Model, Station3D.Solid) {
-        (
-            try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/\(key).js")),
-            try StationScriptPayload.decode(
-                Station3D.Solid.self,
-                from: RepoFiles.data("data/stations3d/\(key).solid.js")
-            )
+        var model = try StationScriptPayload.decode(
+            Station3D.Model.self,
+            from: RepoFiles.data("data/stations3d/\(key).js")
         )
+        let solid = try StationScriptPayload.decode(
+            Station3D.Solid.self,
+            from: RepoFiles.data("data/stations3d/\(key).solid.js")
+        )
+        // (as the loader gives it)
+        model.floor = .init(solid)
+        return (model, solid)
     }
     nonisolated static let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
     nonisolated static var stations: StationFile? {

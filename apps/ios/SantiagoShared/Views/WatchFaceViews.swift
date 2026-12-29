@@ -459,7 +459,7 @@
                 HStack(spacing: 5) {
                     if let badge = n.badge { TripBadge(badge: badge, isCompact: true) }
                     if let detail = n.detail {
-                        Text(verbatim: line(n, detail))
+                        Text(verbatim: LineOrder.line(detail, isRightToLeft: shown.isRightToLeft))
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(ink.quiet)

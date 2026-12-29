@@ -494,15 +494,18 @@ struct WatchTripTests {
         // Long after it should have left nobody is on it.
         #expect(now(t, 30)?.tone == .trouble && now(t, 60)?.tone == .trouble)
         #expect(now(t, 60)?.title == bad.title)
+        // The timetable alone takes nothing back.
+        t.took(heard(journey(), 6))
+        #expect(t.sync(texts, now: at(6)) == [] && now(t, 30)?.tone == .trouble)
         // It runs after all: the notice goes, and the others come back.
-        t.took(heard(journey(), 7))
+        t.took(heard(journey({ _ in }, { $0.isLive = true }), 7))
         let back = t.sync(texts, now: at(7))
         #expect(back.contains(.cancel("trip.trouble")) && back
             .contains { if case .book(let n) = $0 { n.id == "trip.leave" } else { false } })
         #expect(now(t, 60)?.place == "Zürich HB")
-        // Cancelled further on, once it has taken them along: they are on it.
+        // Cancelled once it should have left: nobody is told to get off it, as on the iPhone.
         t.took(heard(journey({ _ in }, { $0.trouble = .cancelled }), 50))
-        #expect(now(t, 60)?.place == "Zürich HB")
+        #expect(now(t, 60)?.tone == .trouble && now(t, 100)?.tone == .trouble)
     }
 
     @Test func aStopLeftOut() {

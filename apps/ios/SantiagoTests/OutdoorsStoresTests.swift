@@ -1226,6 +1226,17 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(try aside().count, 2, "set aside once")
     }
 
+    /// They are read with the first question or a moment after the start, whichever comes first, and once.
+    func testHikesAreReadAfterTheStart() async throws {
+        await hikes().importFile(try gpx("Tour.gpx", Self.track))
+        let file = folder.appendingPathComponent("hikes.json"), asked = hikes(), waits = hikes()
+        XCTAssertEqual(asked.mine.count, 1)
+        try await Task.sleep(for: .seconds(4))
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(asked.mine.count, 1)
+        XCTAssertEqual(waits.mine.count, 1, "nobody asked before the file went")
+    }
+
     func testSignedRoutes() async throws {
         let s = hikes { url in
             if url.path

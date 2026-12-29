@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import Synchronization
 
 // When the watch's pages ask the engine again, and what they still say of the last answer (docs/watch.md). As the iPhone's Now page has it (docs/now.md): often
 // while somebody looks at the page, and not at all while nobody does.
@@ -54,6 +55,19 @@ nonisolated enum WatchAsks {
     /// They are at this place already: nobody looks for a way there.
     static func isThere(_ here: WatchSpot?, _ spot: WatchSpot) -> Bool {
         here.map { metres($0, spot) <= thereM } ?? false
+    }
+
+    // MARK: The line
+
+    typealias Send = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    /// The app's one line to the engine, which it keeps (`WatchLine`), set as it starts.
+    static let line = Mutex<Send?>(nil)
+    /// Over the app's line; without one over a line of its own.
+    static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        if let line = line.withLock({ $0 }) { return try await line(request) }
+        let own = OutsideLine()
+        defer { own.close() }
+        return try await own.send(request)
     }
 
     // MARK: What is said of an ask
@@ -343,16 +357,16 @@ nonisolated extension OutsideJourney {
     ///   a train that runs, or have left the way.
     func goesOn(_ now: Double, isBroken: Bool = false) -> GoesOn? {
         func isLost(_ i: Int) -> Bool {
-            rides[i].trouble == .cancelled || rides[i].trouble == .from || isMissed(i)
+            rides[i].off?.takesNobody == true || isMissed(i)
         }
-        if isBroken, rides.indices.allSatisfy({ rides[$0].trouble == nil && !isMissed($0) }) { return nil }
+        if isBroken, rides.indices.allSatisfy({ rides[$0].off == nil && !isMissed($0) }) { return nil }
         let i = rides.indices.first { rides[$0].arr > now || isLost($0) } ?? rides.endIndex
         // (at a stop that a train leaves out nobody has got off, and nobody goes on from there)
-        guard !rides[..<i].contains(where: { $0.trouble == .to }) else { return nil }
+        guard !rides[..<i].contains(where: { $0.off == .to }) else { return nil }
         guard i < rides.endIndex else { return rides.last.map { GoesOn(stop: $0.to) } }
         let r = rides[i]
         if r.dep <= now, !isLost(i) {
-            return r.trouble == .to ? nil : GoesOn(stop: r.to, at: r.arr, isAboard: true)
+            return r.off == .to ? nil : GoesOn(stop: r.to, at: r.arr, isAboard: true)
         }
         // (at a change they are there; before the first ride they walk there, now or already)
         let there = i > 0 || before == 0 ? now : now < leave ? now + before : r.dep

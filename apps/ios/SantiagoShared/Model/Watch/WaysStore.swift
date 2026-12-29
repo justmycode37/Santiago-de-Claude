@@ -13,7 +13,7 @@ import Observation
     @ObservationIgnored private var round = 0
     private let store: OutsideStore
     private let own: UserDefaults
-    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = WatchAsks.send
     /// After each answer, and when something may no longer be kept: the complication has the same (`WatchFaceTeller`).
     @ObservationIgnored var changed: () -> Void = {}
     private static let key = "ways.kept.v1"

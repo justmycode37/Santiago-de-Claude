@@ -628,9 +628,10 @@ import Testing
             #expect(store.age(j, w, failed: "", now: t - 86_400) == nil)
             store.send = { try await line.send($0) }
             let journey = j, engine = how.engine, page = Task { await store.keep(journey, engine: engine) }
-            try await until { (store.heard["a"]?.at ?? 0) >= t }
+            try await until { (store.heard["a"]?.tried ?? 0) >= t }
             page.cancel()
-            #expect(line.asks == 1 && store.heard["a"]?.fails == 0)
+            // (the engine knows nothing of it: what was heard before stays, and is as old as it was)
+            #expect(line.asks == 1 && store.heard["a"]?.fails == 0 && store.heard["a"]?.at == t - 600)
         }
     }
 
@@ -646,7 +647,7 @@ import Testing
             }
             @MainActor func ask(_ j: OutsideJourney) async throws {
                 let page = Task { await store.keep(j, engine: engine) }
-                try await until { (store.heard[j.id]?.at ?? 0) >= t }
+                try await until { (store.heard[j.id]?.tried ?? 0) >= t }
                 page.cancel()
             }
             // The complication knew it before it should have left, and remembered it after the page had looked.

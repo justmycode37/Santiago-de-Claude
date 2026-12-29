@@ -1,19 +1,19 @@
 import Foundation
 
 /// The app's one line to the engine, kept while it runs: opening it is what takes long, so what is asked next goes over the one that is open. A widget asks once
-/// and is gone, and opens its own (`OutsideBoard.send`).
+/// and is gone, and opens its own (`OutsideLine`).
 nonisolated enum WatchLine {
     /// The server takes 10 to 15 s to greet a new connection (#736), and the line is a new one again whenever the watch was asleep: whoever gives up before
     /// that has no answer all day.
     static let timeoutS = 30.0
-    private static let session = OutsideBoard.session(timeoutS: timeoutS)
+    private static let session = OutsideLine.session(timeoutS: timeoutS)
 
-    /// From now on all that is asked with `OutsideBoard.send` goes over it, and each answer says what time it is: nobody else on the watch looks.
+    /// From now on all that is asked with `WatchAsks.send` goes over it, and each answer says what time it is: nobody else on the watch looks.
     /// - Parameters:
     ///   - store: it keeps how far the watch's clock is off
     ///   - moved: that was found to be something else than before
     static func open(_ store: OutsideStore, moved: @escaping @Sendable () -> Void) {
-        OutsideBoard.line.withLock { line in
+        WatchAsks.line.withLock { line in
             line = { request in try await send(request, store, moved) }
         }
     }

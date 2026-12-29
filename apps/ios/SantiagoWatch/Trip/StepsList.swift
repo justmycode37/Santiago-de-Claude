@@ -105,7 +105,7 @@ private struct StepRow: View {
 
     private func ride(_ r: OutsideJourney.Ride) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            stop(r.from, r.dep, r.late, isOff: r.trouble == .cancelled || r.trouble == .from)
+            stop(r.from, r.dep, r.late, isOff: r.off?.takesNobody == true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 7) {
                     TripBadge(badge: r.badge(words)); toward(r).fixedSize(); Spacer(minLength: 0); sign(r)
@@ -115,7 +115,7 @@ private struct StepRow: View {
                     toward(r).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            stop(r.to, r.arr, r.lateArr, isOff: r.trouble == .cancelled || r.trouble == .to)
+            stop(r.to, r.arr, r.lateArr, isOff: r.trouble == .cancelled || r.off == .to || r.skipsBoth == true)
         }
     }
 

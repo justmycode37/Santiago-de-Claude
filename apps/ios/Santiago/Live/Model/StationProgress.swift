@@ -31,9 +31,13 @@ nonisolated struct StationProgress: Sendable {
         var isStations = true
         /// On the street beside the way GPS and the engine know better: the walk goes on out there, or is not the station's own.
         var leavesStreet = false
+        /// The level they have said they are on.
+        var told: Told?
         /// Seconds.
         var now: Double
     }
+    /// They say where they are, for the `n`th time.
+    struct Told: Sendable, Equatable { var level: Double, n: Int }
     /// A place on the graph.
     struct Match: Sendable {
         var point: Station3D.XYL, edge: Int, share: Double
@@ -61,12 +65,18 @@ nonisolated struct StationProgress: Sendable {
         static let off = 1.2, offByFix = 3.0, offAtFirst = 4.0
         /// The filter is off by some metres itself: for each one more than `sharp` (m) so much longer (s), to `offAtMost` (s).
         static let sharp = 6.0, unsure = 0.4, offAtMost = 5.0
+        /// And where a way was worked out anew within the last `often` (s) already, each time so much longer, to `calm` (s): what changes to and fro is no help. Of a sure place only from more than `usual` on.
+        static let often = 120.0, again = 5.0, calm = 30.0, usual = 3
+        /// Unsure by more than `lost` (m) they may be so many times further from the stairs that the height says they are on, to `lostAtMost` (m).
+        static let lost = 10.0, lostBy = 3.0, lostAtMost = 60.0
         /// Metres back that are none, and as fast as they are taken along the way at most (m/s).
         static let still = 3.0, speed = 4.0
         /// So near its end (m) a way is not worked out again; and who has been there may walk about so far from it (m), where that is no platform.
         static let end = 12.0, about = 100.0
         /// Over the tracks to the next platform nobody comes without stairs: they are taken to be on theirs up to so many metres (m) beside it. Were they never on it, the filter says so for so long (s).
         static let beside = 25.0, wrongly = 20.0
+        /// Where the filter is this sure (m) of a platform it is that one; two edges so near to each other (m) are one island's.
+        static let surely = 8.0, island = 12.0
         /// So much of the height to the next level is gone when one is on it; and so much of it to be on the last one again, for who turns round on the stairs.
         static let share = 0.4, back = 0.7
         /// What the air pressure may drift by itself, m/s; faster than this (m/s) no stairs and no lift go.
@@ -79,6 +89,8 @@ nonisolated struct StationProgress: Sendable {
         static let rides = 1.5, escalator = 0.8
         /// So far (m) from every floor's height they are between two of them; stairs and lifts have to begin this near (m) to where they were.
         static let between = 0.7, reach = 14.0
+        /// A ramp that rises by less than this for each metre is walked like a floor.
+        static let gentle = 0.15
         /// A lift or an escalator that is as near (m) can be what takes up who stands: their place is worst after a while of standing.
         static let around = 25.0
         /// So far (m) from every floor there is no doubt which stairs they are on: the filter is told, so often (s).
@@ -101,6 +113,8 @@ nonisolated struct StationProgress: Sendable {
         var isTheirs = false
         /// The platform it ends at (that has more than one number); empty: it ends somewhere else.
         var goal: Set<String> = [], level = 0.0
+        /// The graph's line under one that is laid on the floors, with how far along that each point is.
+        var under: (points: [Station3D.XYL], cum: [Double], z: [Double]) = ([], [], [])
         init(_ r: R.Route, _ m: Station3D.Model, isTheirs: Bool = false) {
             (route, self.isTheirs) = (r, isTheirs)
             cum = r.points.indices.reduce(into: []) { c, i in c.append(i == 0 ? 0 : c[i - 1] + hypot(
@@ -108,6 +122,7 @@ nonisolated struct StationProgress: Sendable {
                 r.points[i].y - r.points[i - 1].y
             )) }
             z = r.points.map { m.z($0.level) }
+            under = (r.graph.map(\.point), r.graph.map { [cum] in cum[$0.index] }, r.graph.map { m.z($0.point.level) })
             // (it may end at the head of the stairs: what begins there is the platform)
             guard let e = r.edges.last(where: { $0 >= 0 }), let end = r.points.last,
                   case let g = R.prepare(m) else { return }
@@ -128,9 +143,19 @@ nonisolated struct StationProgress: Sendable {
         }
         /// How far along it something is, and how far beside it; of two such places the one nearer to `s`. nil: not within `near` and `high`.
         func place(_ x: Double, _ y: Double, _ h: Double, near: Double, high: Double, by s: Double) -> Double? {
+            [
+                Self.place(x, y, h, on: route.points, cum, z, isTheirs, near: near, high: high, by: s),
+                // (the line is laid beside the graph, and the guesses go along that)
+                Self.place(x, y, h, on: under.points, under.cum, under.z, isTheirs, near: near, high: high, by: s)
+            ].compactMap(\.self).min { $0.cost < $1.cost }?.at
+        }
+        private static func place(
+            _ x: Double, _ y: Double, _ h: Double, on points: [Station3D.XYL], _ cum: [Double], _ z: [Double],
+            _ isTheirs: Bool, near: Double, high: Double, by s: Double
+        ) -> (cost: Double, at: Double)? {
             var best: (cost: Double, at: Double)?
             for i in 1 ..< max(1, cum.count) {
-                let a = route.points[i - 1], b = route.points[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
+                let a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
                 let t = l2 > 1e-6 ? min(1, max(0, ((x - a.x) * dx + (y - a.y) * dy) / l2)) : z[i] == z[i - 1] ? 0 : min(
                     1,
                     max(0, (h - z[i - 1]) / (z[i] - z[i - 1]))
@@ -140,10 +165,15 @@ nonisolated struct StationProgress: Sendable {
                 let at = cum[i - 1] + t * (cum[i] - cum[i - 1]), cost = d + v + 0.1 * abs(at - s)
                 if best.map({ cost < $0.cost }) ?? true { best = (cost, at) }
             }
-            return best?.at
+            return best
         }
         /// Where the height says they are, some metres around `s`: on stairs nothing tells it better.
         func place(high h: Double, by s: Double) -> Double {
+            // (on a gentle ramp a height that is a hand's breadth off would be many metres)
+            if let i = (1 ..< max(1, cum.count))
+                .first(where: { cum[$0 - 1] <= s && cum[$0] >= s && cum[$0] > cum[$0 - 1] }),
+               case let run = cum[i] - cum[i - 1], case let up = z[i] - z[i - 1], up != 0, abs(up) < T.gentle * run,
+               abs(z[i - 1] + (s - cum[i - 1]) / run * up - h) < T.between { return s }
             var best = (cost: Double.infinity, at: s)
             for i in 1 ..< max(1, cum.count) where cum[i] >= s - 14 && cum[i - 1] <= s + 14 {
                 let n = max(1, Int((cum[i] - cum[i - 1]) / 0.5))
@@ -213,6 +243,8 @@ nonisolated struct StationProgress: Sendable {
     private(set) var along = 0.0
     private var furthest = 0.0, joined: Double?
     private var target: Station3DPoint?, settings: R.Prefs?
+    /// When a way was worked out anew.
+    private var changed: [Double] = []
     private var isOn = false, offSince: Double?, lookedAt: Double?, seenAt: Double?
     /// Metres above the model's street of a height of 0, the last height, and the level that is about to be theirs.
     private var zero: Double?, heard: (height: Double, at: Double)?, rest: (
@@ -229,8 +261,18 @@ nonisolated struct StationProgress: Sendable {
     private var left: Double?
     /// They are on the platform the walk goes to: what they do there is waiting and boarding.
     private(set) var isThere = false
+    /// Surely not on the platform the walk goes to: on another level, or the sensors, sure of the place, have them on another one that is no edge of the same island.
+    private(set) var isElsewhere = false
+    /// They are on another level than the way's end.
+    private var isOffLevel: Bool {
+        guard let line, let last else { return false }
+        return abs(last.point.level - line.level) > 0.6
+    }
     /// The steps they had made when they last came further along.
     private var stepsThen: Int?
+    private var told: Told?
+    /// The level they have said, until the journey has them there too: without the air pressure nothing else says it.
+    private var holds: Double?
     private var steps: Int?, steppedAt: Double?, heldAt: (height: Double?, at: Double)?
     private var heights: [(at: Double, height: Double, steps: Int)] = []
 
@@ -252,7 +294,7 @@ nonisolated struct StationProgress: Sendable {
         let lifts = last.flatMap { l in g.nodes[g.EA[l.edge]].level == g.nodes[g.EB[l.edge]].level ? Self.lifts(
             g,
             m,
-            near: l.point
+            near: l.point, within: Self.reach(a, T.around)
         ) : nil }
         // (a door, a train in the tunnel. The barometer speaks once a second, and is asked more often)
         let at = r.heightAt ?? a.now
@@ -335,12 +377,12 @@ nonisolated struct StationProgress: Sendable {
     }
     /// How far the next lift is, and the next escalator, and the heights of the floors that those within `Tuning.around` go to.
     private static func lifts(_ g: R.Prepared, _ m: Station3D.Model,
-                              near p: Station3D.XYL) -> (lift: Double, escalator: Double, z: [Double])
+                              near p: Station3D.XYL, within: Double) -> (lift: Double, escalator: Double, z: [Double])
     {
         var out = (lift: Double.infinity, escalator: Double.infinity, z: [Double]())
         for e in g.lifts {
             let u = g.nodes[g.EA[e]], v = g.nodes[g.EB[e]], d = R.segDist(p.x, p.y, u.xy, v.xy)
-            guard d < T.around, min(u.level, v.level) - 0.3 < p.level,
+            guard d < within, min(u.level, v.level) - 0.3 < p.level,
                   max(u.level, v.level) + 0.3 > p.level else { continue }
             if m.graph.edges[e].kind == "elevator" { out.lift = min(out.lift, d) } else { out.escalator = min(
                 out.escalator,
@@ -374,8 +416,8 @@ nonisolated struct StationProgress: Sendable {
             let c = hypot(at.x - cloud.x, at.y - cloud.y)
             let isOwn = isOn && line?.place(at.x, at.y, z, near: 0.7, high: 0.5, by: along) != nil
             // (and nobody is on stairs who is far from them by all the filter's guesses)
-            guard min(c, d) < (isOwn ? T.around : T.reach),
-                  c < T.around + (a.reading?.estimate.sigma ?? 0) else { continue }
+            guard min(c, d) < Self.reach(a, isOwn ? T.around : T.reach),
+                  c < Self.reach(a, T.around + (a.reading?.estimate.sigma ?? 0)) else { continue }
             var cost = 0.5 * d + 0.7 * c
             if last.edge == i { cost -= 3 }
             // (the way's own, the more so the less the filter knows)
@@ -401,7 +443,10 @@ nonisolated struct StationProgress: Sendable {
             // (no air pressure: what the filter makes of the steps, once it is sure of it)
             if let e = a.reading?.estimate,
                a.reading?.hasPressure == true { if e.levelProb > 0.8, isWalking(a) { floor = e.level } }
-            else if !hasHeard { floor = m.levels.floor(of: a.level) }
+            else if !hasHeard {
+                let journeys = m.levels.floor(of: a.level)
+                if holds == nil || holds == journeys { (holds, floor) = (nil, journeys) }
+            }
             return
         }
         let ids = m.levels.map(\.id).sorted()
@@ -453,7 +498,7 @@ nonisolated struct StationProgress: Sendable {
         let closed = g.closed(on: a.prefs.day ?? R.today()).mask, r = a.reading?.counts == true ? a.reading : nil
         // (a fix alone knows no level, and below ground nothing at all)
         guard r != nil || a.fix.accuracy >= 0 && a.fix.accuracy <= T
-            .fixAcc && (z == nil ? m.levels.floor(of: a.level) : floor!) >= 0
+            .fixAcc && (z == nil ? holds ?? m.levels.floor(of: a.level) : floor!) >= 0
         else {
             guard z != nil else { return nil }
             rise(m, g, closed, last?.point.xy ?? m.toLocal(a.fix.coordinate), T.reach, z, a)
@@ -468,7 +513,7 @@ nonisolated struct StationProgress: Sendable {
             g,
             closed,
             last.map { hypot($0.point.x - xy.x, $0.point.y - xy.y) < 15 ? $0.point.xy : xy } ?? xy,
-            r.map { min(20, $0.estimate.sigma) } ?? a.fix.accuracy,
+            r.map { Self.reach(a, min(20, $0.estimate.sigma)) } ?? a.fix.accuracy,
             z,
             a
         )
@@ -621,13 +666,66 @@ nonisolated struct StationProgress: Sendable {
 
     /// One look. nil: nobody can tell, and all stays as it is.
     mutating func look(_ a: Look, in m: Station3D.Model) -> News? {
+        let news = looks(a, in: m)
+        isElsewhere = isOnAnother(a, R.prepare(m))
+        return news
+    }
+    private func isOnAnother(_ a: Look, _ g: R.Prepared) -> Bool {
+        if isOffLevel { return true }
+        guard !isThere, let line, !line.goal.isEmpty, let last, let r = a.reading, r.counts,
+              r.estimate.sigma <= T.surely, let refs = g.platKeys[last.edge], line.goal.isDisjoint(with: refs)
+        else { return false }
+        let flat = g.flat[g.EA[last.edge]], p = last.point
+        return !(0 ..< g.E).contains { e in
+            line.isGoal(e, g) && g.flat[g.EA[e]] == flat &&
+                R.segDist(p.x, p.y, g.nodes[g.EA[e]].xy, g.nodes[g.EB[e]].xy) < T.island
+        }
+    }
+    /// They say which level they are on, and know it: the height is that level's from here on, and the way goes on at once from the place on it that is nearest to where they were.
+    private mutating func tells(_ t: Told, _ m: Station3D.Model, _ g: R.Prepared, _ a: Look) -> News? {
+        let p = last?.point.xy ?? line?.match(along, nil, g)?.point.xy ?? m.toLocal(a.fix.coordinate)
+        (told, floor, holds, last, rest, coming, other, left) = (t, t.level, t.level, nil, nil, nil, nil, nil)
+        zero = a.reading?.height.map { m.z(t.level) - $0 }
+        (heights, heldAt, elsewhere, offSince, changed) = ([], nil, nil, nil, [])
+        (isOn, isThere, lookedAt) = (false, false, a.now)
+        guard let hit = nearest(p, on: t.level, m, g, a) else { return nil }
+        (last, seenAt) = (hit, a.now)
+        if let line, let at = line.place(
+            hit.point.x, hit.point.y, m.z(t.level), near: T.near, high: T.high, by: along
+        ) {
+            (along, furthest, joined, isOn) = (at, max(furthest, at), joined ?? at, true)
+            stepsThen = a.reading?.steps
+            isThere = line.isGoal(hit.edge, g)
+            return .on(at)
+        }
+        // (out in the street GPS and the engine know better)
+        if a.leavesStreet, abs(t.level) <= 0.6, g.outdoor[hit.edge], g.platKeys[hit.edge] == nil { return nil }
+        let news = anew(hit, m, g, a)
+        isThere = line?.isGoal(hit.edge, g) ?? false
+        return news
+    }
+    private func nearest(_ p: Station3D.XY, on level: Double, _ m: Station3D.Model, _ g: R.Prepared,
+                         _ a: Look) -> Match?
+    {
+        let closed = g.closed(on: a.prefs.day ?? R.today()).mask
+        var best: (d: Double, match: Match)?
+        for i in 0 ..< g.E where g.ok[i] && !closed[i] && g.comp[g.EA[i]] == g.main {
+            let u = g.nodes[g.EA[i]], v = g.nodes[g.EB[i]], dx = v.x - u.x, dy = v.y - u.y
+            guard u.level == v.level, m.levels.floor(of: u.level) == level else { continue }
+            let t = min(1, max(0, ((p.x - u.x) * dx + (p.y - u.y) * dy) / max(0.001, dx * dx + dy * dy))),
+                at = Station3D.XYL(u.x + t * dx, u.y + t * dy, u.level), d = hypot(at.x - p.x, at.y - p.y)
+            if d <= T.about, best.map({ d < $0.d }) ?? true { best = (d, Match(point: at, edge: i, share: t)) }
+        }
+        return best?.match
+    }
+    private mutating func looks(_ a: Look, in m: Station3D.Model) -> News? {
         let g = R.prepare(m)
         stairs = nil
         if !a.isStations, line != nil { leaveWay() }
         if target != a.to || settings != a.prefs {
             // (another platform by now, or other wishes: the way that is shown is no more)
             let isFirst = target == nil
-            (target, settings, offSince, isOn) = (a.to, a.prefs, nil, false)
+            (target, settings, offSince, isOn, isThere) = (a.to, a.prefs, nil, false, false)
             line = isFirst && a.isShown ? R.route(
                 m,
                 from: a.from.endpoint(in: m),
@@ -638,6 +736,10 @@ nonisolated struct StationProgress: Sendable {
         }
         if floor == nil { floor = m.levels.floor(of: a.level) }
         if a.reading?.steps != steps { steppedAt = a.now }
+        if let t = a.told, t != told {
+            steps = a.reading?.steps
+            return tells(t, m, g, a)
+        }
         // (at every look: how fast it changes tells what it is)
         let z = height(m, a)
         // (they stand)
@@ -695,12 +797,9 @@ nonisolated struct StationProgress: Sendable {
                     end.x - hit.point.x,
                     end.y - hit.point.y
                 ) < T.end { return .on(along) }
-                if !isOnOtherStairs(hit, m, g, a) {
+                if changedLately(a.now) > T.usual || !isOnOtherStairs(hit, m, g, a) {
                     offSince = offSince ?? a.now
-                    if a.now - offSince! < (joined == nil ? T.offAtFirst : a.reading?.counts != true ? T.offByFix : min(
-                        T.offAtMost,
-                        T.off + T.unsure * max(0, a.reading!.estimate.sigma - T.sharp)
-                    )) { return joined == nil ? nil : .on(along) }
+                    if a.now - offSince! < patience(a) { return joined == nil ? nil : .on(along) }
                 }
             }
             return anew(hit, m, g, a)
@@ -722,15 +821,10 @@ nonisolated struct StationProgress: Sendable {
             )
             (new.dists, new.edges, new.length, new.seconds) = ([0, 1], [hit.edge], 1, 1)
         }
-        // (behind them: the way as far as they were on it, there and back, and from it to where they are)
+        // (behind them: the way as far as they are on it, and from it to where they are; not where they went to and fro)
         var past: [Station3D.XYL] = []
         if let line, let joined {
-            past = furthest - along > 2 * T.still ? line.points(joined, furthest, g) + line.points(furthest, along, g)
-                .dropFirst() : line.points(
-                    joined,
-                    along,
-                    g
-                )
+            past = line.points(joined, along, g)
             if let left = line.match(along, nil, g) { past += Self.path(m, left, hit, a.prefs.day).dropFirst() }
         }
         let way = Way(
@@ -741,6 +835,7 @@ nonisolated struct StationProgress: Sendable {
             ),
             joined: joined
         )
+        changed = changed.filter { a.now - $0 < T.often } + [a.now]
         (line, along, furthest, joined, offSince, isOn, stepsThen) = (
             Line(new, m, isTheirs: true),
             0,
@@ -754,6 +849,24 @@ nonisolated struct StationProgress: Sendable {
     }
 
     /// Half a flight up or down where the way does not go: there is nothing to wait for.
+    private func changedLately(_ now: Double) -> Int {
+        changed.count { now - $0 < T.often }
+    }
+    /// So long they have to be beside the way (s) before another one is worked out.
+    private func patience(_ a: Look) -> Double {
+        guard joined != nil else { return T.offAtFirst }
+        // (some are somebody who goes their own way, however sure the filter is: more of them are to and fro)
+        let some = changedLately(a.now), many = min(T.calm, T.again * Double(max(0, some - T.usual)))
+        guard let r = a.reading, r.counts else { return T.offByFix + many }
+        let off = min(T.offAtMost, T.off + T.unsure * max(0, r.estimate.sigma - T.sharp))
+        guard r.estimate.sigma > T.lost else { return off + many }
+        return min(T.calm, off + T.again * Double(some))
+    }
+    /// How far off stairs may be from where they are taken to be, `least` (m) where the filter is sure.
+    private static func reach(_ a: Look, _ least: Double) -> Double {
+        guard let r = a.reading, r.counts, r.estimate.sigma > T.lost else { return least }
+        return max(least, min(T.lostAtMost, T.lostBy * r.estimate.sigma))
+    }
     private func isOnOtherStairs(_ hit: Match, _ m: Station3D.Model, _ g: R.Prepared, _ a: Look) -> Bool {
         let p = g.nodes[g.EA[hit.edge]], q = g.nodes[g.EB[hit.edge]], z = m.z(hit.point.level)
         return a.reading?.height != nil && p.level != q.level && min(abs(z - m.z(p.level)), abs(z - m.z(q.level))) > 0.8
@@ -775,20 +888,80 @@ nonisolated extension StationProgress {
     }
 }
 
+/// The walk the station has put them on, when, and to which boarding place that went.
+nonisolated struct StationMatch: Sendable, Equatable {
+    var step: Int, at: Double, goal: String?
+    /// On the platform it goes to; surely on another one, or on another level than that.
+    var isThere = false, isElsewhere = false
+    /// The level they are on, as the walk has it.
+    var level: Double?
+    /// How far along its way they were when they had last gone on, and when that was.
+    var walked: (metres: Double, at: Double)
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.step == b.step && a.at == b.at && a.goal == b.goal && a.isThere == b.isThere && a.isElsewhere == b
+            .isElsewhere && a.level == b.level && a.walked == b.walked
+    }
+}
+
 nonisolated extension TripFollower {
     /// So long what the station said of them holds (s): a fix beside it, tens of metres off below ground, takes them nowhere meanwhile.
     static let stationHoldS = 3.0
+    /// Metres that are a walk and no wavering, and how long they still count as walking (s).
+    private static let goesM = 2.0, goesS = 30.0
+    /// The station sees them walk: they are in no vehicle, whatever has left by now, and need no fix.
+    func walksInside(_ i: Int, now: Double) -> Bool {
+        isStationMatched(i, now: now) && now - stationMatch!.walked.at < Self.goesS
+    }
+    /// They are further on walk `i` than where it begins, or the station says where they are on it.
+    func hasWalkedOn(_ i: Int, now: Double) -> Bool {
+        isStationMatched(i, now: now) || track.map { $0.i > i || $0.i == i && $0.kmIn > 0.01 } == true
+    }
+    /// The last fix, for the station to go by; nil: it says that they ride. One from before they got off, or an old one, says nothing of that:
+    /// below ground the next may not come for minutes.
+    func stationFix(now: Double) -> LiveFix? {
+        guard var fix = taken, let position else { return nil }
+        fix.coordinate = position
+        if let gotOff, fix.time / 1000 < gotOff.off.t {
+            (fix.coordinate, fix.accuracy, fix.speed) = (
+                shownPosition(now: now) ?? position,
+                max(fix.accuracy, 50),
+                nil
+            )
+        } else if fixAge(now: now) > T.watchMs { fix.speed = nil }
+        return fix.speed ?? 0 < Self.ridesMps ? fix : nil
+    }
+    /// Nobody walks as fast (m/s).
+    private static let ridesMps = 4.0
     func isStationMatched(_ i: Int,
                           now: Double) -> Bool
     {
-        stationMatch.map { $0.step == i && now - $0.at < Self.stationHoldS } ?? false
+        // (on the way to another platform by now what was said of the one before is over)
+        stationMatch.map { $0.step == i && now - $0.at < Self.stationHoldS && $0.goal == boardingKey(i + 1) } ?? false
     }
 
     /// They are so far along the station's way of walk `i` (metres of the way inside).
-    mutating func stationAlong(_ metres: Double, step i: Int, now: Double, isThere: Bool = false) {
+    /// `isThere`: on the platform it goes to; `isElsewhere`: surely on another one, or on another level; `level`: the one they are on, as the walk has it.
+    mutating func stationAlong(
+        _ metres: Double,
+        step i: Int,
+        now: Double,
+        isThere: Bool = false,
+        isElsewhere: Bool = false,
+        level: Double? = nil
+    ) {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil else { return }
-        stationMatch = (i, now, isThere)
-        stand(i, atKm: walkedKm(i) + trip.steps[i].stationFromKm + metres / 1000, now: now)
+        let was = stationMatch.flatMap { $0.step == i ? $0.walked : nil }
+        stationMatch = .init(
+            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level,
+            walked: was.flatMap { abs($0.metres - metres) < Self.goesM ? $0 : nil } ?? (metres, now)
+        )
+        stand(
+            i,
+            atKm: isThere && isAtBoarding(i) ? layout.lens[i] : walkedKm(i) + trip.steps[i]
+                .stationFromKm + metres / 1000,
+            now: now
+        )
         if let r = trip.steps[i]
             .reroute { trip.steps[i].reroute!.eta = now + max(0, layout.lens[i] - track!.kmIn) * 1000 * r.sPerM }
         trip.applyLiveTimes(at: track!.snap.place, now: now)
@@ -802,7 +975,9 @@ nonisolated extension TripFollower {
 
     /// The station's way on from where they are, in the place of the one they left. False: it is none for this walk.
     @discardableResult
-    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false) -> Bool {
+    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false,
+                             isElsewhere: Bool = false, level: Double? = nil) -> Bool
+    {
         guard let t = track, t.i == i, !t.arrived, t.missed == nil, trip.steps[i].isFoot,
               let old = trip.steps[i].walks.last ?? trip.bareWalk(i) else { return false }
         let inside = StationWay(inside: way.walk, after: trip.steps[i].stationExit)
@@ -826,6 +1001,7 @@ nonisolated extension TripFollower {
         if let past = way
             .past { goneOn(i, to: past.coordinates.first, level: past.levels.first); walked[i]!.append(past) }
         goneOn(i, to: first, level: way.walk.levels.first)
+        walked[i] = walked[i].map { WalkedPiece.withoutLoops($0) }
         let exit = trip.steps[i].stationExit
         trip.rewalked(i, walk, speed: options.paceMps)
         trip.steps[i].walks = [walk]
@@ -837,7 +1013,10 @@ nonisolated extension TripFollower {
         )
         relaid()
         reroute.reset()
-        stationMatch = (i, now, isThere)
+        stationMatch = .init(
+            step: i, at: now, goal: boardingKey(i + 1), isThere: isThere, isElsewhere: isElsewhere, level: level,
+            walked: (0, now)
+        )
         stand(i, atKm: walkedKm(i), now: now)
         rerouteTimes(i, onKm: 0, now: now)
         trip.steps[i].reroute?.eta = now + parts.walkS

@@ -399,7 +399,7 @@ struct WatchFacesTests {
             == "Tue 8 · S3 is cancelled")
         #expect(WatchFaceLabels.tripInline(now: off.now, says: "", isRightToLeft: false)
             == ["Tue 8 · S3 is cancelled", "Tue 8 · S3"])
-        #expect(WatchFaceLabels.tripSpoken(off.now, w, isOld: false).hasPrefix("Tue 8 Dec, S3 is cancelled"))
+        #expect(WatchFaceLabels.tripSpoken(off.now, w, isOld: false).hasPrefix("S3 is cancelled, Tue 8 Dec "))
         // On the day itself there is none.
         #expect(trips.said(trips.all[0], WatchTexts(), now: at(0)).now.day == nil)
     }
@@ -525,16 +525,6 @@ struct WatchFacesTests {
         #expect(isSilent(place) && place.contains("S15") && place.hasSuffix("As of 14:05"))
         #expect(WatchFaceLabels.placeLocked(title: "Home", way: way, words: w, age: nil).hasPrefix("Home, "))
         #expect(WatchFaceLabels.placeLocked(title: nil, way: nil, words: w, age: nil) == w.plans)
-    }
-
-    // MARK: - Asking
-
-    @Test func allAsksOfAPictureShareOneTime() throws {
-        let request = try #require(OutsideTrip.request("st:1", engine: "https://engine.example"))
-        #expect(WatchFaceLine.limited(request, after: 0)?.timeoutInterval == 25)
-        #expect(WatchFaceLine.limited(request, after: 15)?.timeoutInterval == 10)
-        #expect(WatchFaceLine.limited(request, after: 24.5) == nil)
-        #expect(OutsideBoard.timeoutS == 10, "the iPhone's widgets wait as long as they did")
     }
 
     // MARK: - The ways to the saved places

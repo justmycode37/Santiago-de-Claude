@@ -139,6 +139,7 @@ nonisolated extension TripFollower {
             coordinates: [left, line[0]],
             guess: true
         )) }
+        behind = WalkedPiece.withoutLoops(behind)
         let kmIn = behind.reduce(near.km) { $0 + $1.lengthKm }
         reply = WalkReroute.Reply(id: ask.id, result: "way", at: fixAt, acc: rawAccuracy, d: near.d, km: kmIn)
         guard reroute.decide(["reply": reply], step: i, version: version, now: now)?.take == true else { return false }
@@ -170,7 +171,12 @@ nonisolated extension TripFollower {
             let len = p.lengthKm
             if len <= left { out.append(p) } else {
                 let cum = LiveGeo.cumKm(p.coordinates), at = LiveGeo.pointAt(p.coordinates, cum, km: left)
-                out.append(WalkedPiece(coordinates: p.coordinates[..<LiveGeo.segAt(cum, left)] + [at], guess: p.guess))
+                let n = LiveGeo.segAt(cum, left)
+                out.append(WalkedPiece(
+                    coordinates: p.coordinates[..<n] + [at],
+                    levels: p.levels.count == p.coordinates.count ? p.levels[..<n] + [p.levels[max(0, n - 1)]] : [],
+                    guess: p.guess
+                ))
             }
             left -= len
         }

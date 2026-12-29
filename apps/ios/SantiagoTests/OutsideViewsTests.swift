@@ -69,10 +69,44 @@ struct OutsideViewsTests {
             .asOf == "As of \(OutsideClock.hm(now))")
         #expect(home(14).way == nil && home(14).title == "Home", "it has left: the place alone")
         #expect(home(0).spoken(words).contains("\(words.leaveAt) \(OutsideClock.hm(now.addingTimeInterval(13 * 60)))"))
+        let locked = home(0).spoken(words, isLocked: true)
+        #expect(locked.hasPrefix("Home, \(words.leaveAt)") && !locked.contains("Stettbach"))
+        let star = PlaceShown.list(state, chosen: ["m1"], limit: 1)[0]
+        #expect(star.spoken(words, isLocked: true).isEmpty && star.spoken(words) == "Climbing")
         #expect(
             PlaceShown.list(.none, chosen: [], limit: 1, ways: ways, now: t)[0].way == nil,
             "Home is not set any more"
         )
+    }
+
+    /// The age comes first, and what is only estimated has its sign where there is one line.
+    @Test func aWayThatIsNotSureSaysSo() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), t = now.timeIntervalSince1970, words = state.words
+        let read = OutsideClock.hm(now), age = "As of \(read)"
+        func home(_ m: Double, walks: Bool = false, guess: Bool? = true) -> PlaceShown {
+            var way = PlaceShown.sample(words, now: now).compactMap(\.way)[0]
+            way.guess = guess
+            if walks { way.ride = nil }
+            let ways = [OutsidePlace.home: OutsideWays(ways: [way], asked: t)]
+            return PlaceShown.list(state, chosen: [], limit: 1, ways: ways, now: t + m * 60)[0]
+        }
+        let leaves = OutsideClock.hm(now.addingTimeInterval(13 * 60))
+        #expect(home(0).foot(words) == "walk estimated · Stettbach" && home(0).isFootPrivate)
+        #expect(home(6).foot(words) == "\(age) · walk estimated" && !home(6).isFootPrivate)
+        #expect(home(6).foot(words, isShort: true) == age && home(6).asOfTime == read)
+        #expect(home(0, guess: nil).foot(words) == "Stettbach")
+        #expect(home(0).line == "Home ≈ \(leaves), S15" && home(6).line == "Home ≈ \(leaves) · \(age)")
+        #expect(home(0, guess: nil).line == "Home \(leaves), S15")
+        // on foot all the way
+        #expect(home(0, walks: true).foot(words, isShort: true) == "walk estimated")
+        #expect(home(0, walks: true, guess: nil).foot(words) == nil && home(0, walks: true).line == "Home")
+        for p in [home(6), home(6, walks: true)] {
+            for isLocked in [false, true] {
+                let text = p.spoken(words, isLocked: isLocked)
+                #expect(text.contains("walk estimated") && text.hasSuffix(age), "\(text)")
+            }
+            #expect(!p.spoken(words, isLocked: true).contains("Stettbach"))
+        }
     }
 
     /// The large minutes, and the first row below them, are of the first that runs; the cancelled one stands struck out among the others.
@@ -106,7 +140,10 @@ struct OutsideViewsTests {
             words: .own,
             now: now.addingTimeInterval(901)
         )
-        #expect(old.isOld && old.asOf == "As of \(OutsideClock.hm(now))")
+        let read = OutsideClock.hm(now), leaves = d(40).time
+        #expect(old.isOld && old.asOf == "As of \(read)" && old.asOfTime == read)
+        #expect(shown.line == "S15 \(d(9).time) Rapperswil" && old.line == "S15 \(leaves) · As of \(read)")
+        #expect(old.spoken(d(40)).hasSuffix("As of \(read)") && shown.spoken(d(9)) == d(9).spoken(.own))
     }
 
     /// iOS cuts a Live Activity at 160 points, on the narrow iPhones and with large text too.

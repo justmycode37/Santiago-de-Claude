@@ -23,6 +23,8 @@ export interface BoardDeparture extends Departure {
   late: number;
   edges: number[];
   label: string;
+  /** By the timetable alone: there was no live data. */
+  isPlanOnly?: true;
 }
 const LIMIT = 200,
   FEW = 6,
@@ -109,6 +111,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
         late,
         edges: where.get(d.quayId) || [],
         label: labels.get(d.quayId) || '',
+        ...(data.realtime ? {} : { isPlanOnly: true as const }),
       };
     });
 }

@@ -144,7 +144,7 @@ struct LineBadges: View {
     private func row(_ rides: [OutsideJourney.Ride], spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             ForEach(Array(rides.enumerated()), id: \.offset) { _, r in
-                TripBadge(badge: r.badge(words), isCompact: true).opacity(r.trouble == nil ? 1 : 0.5)
+                TripBadge(badge: r.badge(words), isCompact: true).opacity(r.off == nil ? 1 : 0.5)
             }
         }
         .fixedSize()

@@ -272,14 +272,13 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
     func said(_ j: OutsideJourney, _ t: WatchTexts, now: Double) -> (now: TripNow, stop: OutsideJourney.Stop) {
         let lost = lost[j.id]
         // (of a saved one nobody knows whether they are on it: no "Get off now")
-        var n = if j.isFollowed {
+        let n = if j.isFollowed {
             WatchTripRules.said(j, lost: lost, step: step, isGetOff: isGetOff, t, now: now)
         } else if WatchTripRules.trouble(j, lost: lost, now: now) != nil {
             WatchTripRules.said(j, lost: lost, t, now: now)
         } else {
             j.said(t.words, isRightToLeft: t.isRightToLeft, now: now)
         }
-        if n.tone == .trouble { n.day = Self.day(of: j, now: now, t.words) }
         return (n, Self.stop(n, in: j, now: now))
     }
 
@@ -298,16 +297,6 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
         }
         let ride = n.clock == .leave ? j.rides.first : j.rides.first(where: { abs($0.dep - until) < 1 })
         return ride.map { stop($0.from, $0, isThen: false) } ?? j.stop(now: now)
-    }
-
-    /// "Tomorrow", "Thu 31 Dec"; nil on the day itself, and once they have set out. (What is said of a trip that does not work names none.)
-    private static func day(of j: OutsideJourney, now: Double, _ w: OutsideWords) -> String? {
-        guard now < j.leave else { return nil }
-        switch SwissMidnight.days(j.leave, from: now) {
-        case ...0: return nil
-        case 1: return w.tomorrow
-        default: return j.day.isEmpty ? nil : j.day
-        }
     }
 
     /// From this age on (s) the times are grey and say as of when they are. watchOS lets a complication ask every quarter of an hour: younger ones are as new as they can be, and one that
@@ -351,33 +340,6 @@ nonisolated extension OutsideStore {
             keep(h, of: j.id)
         }
         return out
-    }
-}
-
-// MARK: - Asking
-
-/// A complication's line to the engine: one connection for all that a picture needs, and one time for all of it together. The server can take 10 to 15 s to greet a new
-/// connection (#736), so it waits longer than the iPhone's widgets. watchOS gives an extension no promise of how long it may run, and one that is stopped draws nothing: so it
-/// gives up in time to say what was known.
-nonisolated enum WatchFaceLine {
-    static let timeoutS = 25.0
-
-    static func open<T: Sendable>(_ ask: (OutsideBoard.Send) async -> T) async -> T {
-        let session = OutsideBoard.session(timeoutS: timeoutS), start = PhoneClock.steady
-        defer { session.invalidateAndCancel() }
-        return await ask { request in
-            guard let request = limited(request, after: PhoneClock.steady - start) else { throw URLError(.timedOut) }
-            let (bytes, response) = try await session.bytes(for: request)
-            return (try await OutsideBoard.whole(bytes, expected: response.expectedContentLength), response)
-        }
-    }
-
-    /// It with the time that is left after so many seconds; nil: there is none.
-    static func limited(_ request: URLRequest, after s: Double) -> URLRequest? {
-        guard timeoutS - s >= 1 else { return nil }
-        var request = request
-        request.timeoutInterval = timeoutS - s
-        return request
     }
 }
 
@@ -633,11 +595,9 @@ nonisolated enum WatchFaceLabels {
         if n.tone == .trouble {
             // (that a line is cancelled names no stop; the others do)
             let isNameless = n.badge.map { n.title == OutsideWords.fill(w.isOff, $0.label) } ?? false
-            guard isLocked else { return words([n.day, n.title, n.detail, age], ", ") }
-            return words(
-                [n.day, isNameless ? n.title : line, n.detail?.components(separatedBy: " · ").first, age],
-                ", "
-            )
+            // (its time begins with the day, where that is another one)
+            guard isLocked else { return words([n.title, n.detail, age], ", ") }
+            return words([isNameless ? n.title : line, n.detail?.components(separatedBy: " · ").first, age], ", ")
         }
         let when = n.clock == .leave ? words([n.day, w.leaveAt, n.untilText]) : words([
             n.day,

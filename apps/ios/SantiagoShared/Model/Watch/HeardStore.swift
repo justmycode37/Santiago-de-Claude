@@ -9,7 +9,7 @@ import Observation
     private var offline: Set<String> = []
     @ObservationIgnored private let asks = OneAtATime<String>()
     private let store: OutsideStore
-    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+    @ObservationIgnored var send: (URLRequest) async throws -> (Data, URLResponse) = WatchAsks.send
     init(store: OutsideStore) {
         self.store = store
     }
@@ -67,8 +67,13 @@ import Observation
         case .success(let rides):
             // (what the complication remembers of a ride that does not run stays with it: `WatchFaceTrips`)
             h.lost = store.heard[j.id]?.lost ?? h.lost
-            let was = j.lost(before: h, now: sent)
-            (h.rides, h.at, h.fails) = (rides, sent, 0)
+            let was = j.lost(before: h, now: sent), known = latest(j)
+            // (as the complication takes it, `OutsideTrip.ask`)
+            if let all = known.filled(rides) {
+                let isWhole = known.isWhole(rides, now: sent)
+                (h.rides, h.at, h.isPart, h.since) = (all, sent, isWhole ? nil : true, isWhole ? nil : known.asOf)
+            }
+            h.fails = 0
             h.lost = WatchTripRules.lost(j.with(h), was: was, at: sent).flatMap { j.rides[$0].ask }
             store.keep(h, of: j.id)
         case .failure(let e):

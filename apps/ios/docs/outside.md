@@ -58,10 +58,19 @@ what is filled becomes an outline and a changed platform gets a sign (`TripInk.i
 **Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). The widget
 asks for their live times itself (`OutsideTrip`, by trip and day, without who asks or where they are): every quarter of an hour from an hour before and on the way, before that
 once or twice. Where it knows nothing newer than half an hour it says as of when. What is over is never shown.
+A ride that is cancelled or leaves out their stop is said until it should have arrived, whenever that was heard, as on the Live Activity and on the Now page
+(`Trouble.counts`): never "Get off" for a train that does not run or did not take them along. One that left out where they get on counts no more once the app has seen
+them aboard (`Ride.isAboard`); then only the one where they get off does (`Ride.off`). A journey without its first ride stays off to its end, unless they were
+seen on one of its rides. It runs again only when an answer with live data says so (`Ride.isNews`), not when the engine no longer knows it or has the timetable alone; its times
+are then as old as before (`OutsideHeard.isPart`): the age moves on only with an answer about every ride still ahead.
+
+**The line.** All asks of one picture share one connection and 25 seconds (`OutsideLine`), as the server can take 10 to 15 s to greet a new one. That is one end
+for all of it, the bodies too (`OutsideLine.until`): a request's own timeout only counts the time in which nothing comes.
 
 **When to leave.** The widget does not know where you are or where your places are, so it cannot ask. It shows the Now page's last answer for Home and Work, with its
 age, until its connections have left or three hours have passed; then the place alone. That answer goes with the search history, and when Home or Work moves.
-`OutsideWaysSource` is the only place that says where the answers come from.
+`OutsideWaysSource` is the only place that says where the answers come from. A way that is five minutes old says as of when, in every size, and that comes first.
+A walk that is only estimated, or was not checked for stairs, says so, or has a "≈" before its time where there is one line (`PlaceShown.foot`, `.line`).
 
 **Departures.** The widget asks the engine itself (`OutsideBoard`, a small reader of its messages; the app's client is too large for an
 extension). One answer holds many departures, from which the timeline is made. It asks again after 20 to 30 minutes, later at night and

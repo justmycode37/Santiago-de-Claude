@@ -26,7 +26,7 @@ settings:
     DEVELOPMENT_TEAM: UJD4RJ822T
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "17"
+    CURRENT_PROJECT_VERSION: "18"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     STRING_CATALOG_GENERATE_SYMBOLS: "NO"
     COREML_CODEGEN_LANGUAGE: None # (the models are opened by name, off the main actor)
@@ -109,7 +109,7 @@ targets:
         excludes: [SantiagoShare.entitlements]
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/Watch/**] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/TripShown.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift, Model/Watch/**] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift

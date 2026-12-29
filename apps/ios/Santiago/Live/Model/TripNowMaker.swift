@@ -4,10 +4,10 @@ import Foundation
 
 nonisolated extension Guidance {
     /// The step's sign, on the card over the map and on the Live Activity.
-    func symbol(isSoonOff: Bool) -> String {
+    func symbol() -> String {
         switch action {
         case .walk: "figure.walk"
-        case .alight where isSoonOff: "figure.walk.departure"
+        case .alight where isGetOff: "figure.walk.departure"
         case .wait, .ride, .alight: line?.mode.symbol ?? "tram"
         case .arrived, .ended: "flag.checkered"
         case .offRoute: "arrow.triangle.turn.up.right.diamond"
@@ -28,7 +28,7 @@ nonisolated extension TripNow {
             end: Date(timeIntervalSince1970: f.trip.end),
             arrival: ""
         )
-        symbol = g.symbol(isSoonOff: tone == .getOff)
+        symbol = g.symbol()
         (asOf, asOfText) = (Date(timeIntervalSince1970: now), String(localized: "As of \(Guidance.clock(now))"))
         trip(f)
         switch g.action {
@@ -73,14 +73,15 @@ nonisolated extension TripNow {
             isFar = g.place == r.from.stopName
         badge = Badge(r.line)
         // Before the trip what counts is when to set out, not when the train leaves.
-        let isBefore = now < trip.start && trip.steps.first?.kind == .walk
+        // (seen where it is boarded, they have set out already)
+        let isBefore = now < trip.start && trip.steps.first?.kind == .walk && !(g.kind == .gps && g.action == .wait)
         let isWalk = g.action == .walk || isBefore,
             metres = g.metres ?? (isBefore ? f.layout.lens.first.map { $0 * 1000 } : nil)
         verb = !isWalk ? String(localized: "Get on") : step
-            .kind == .change ? String(localized: "Change here") : String(localized: "Walk")
+            .kind == .change ? String(localized: "Transfer") : String(localized: "Walk")
         if isBefore { symbol = "figure.walk" }
         let distance = isWalk ? metres.flatMap { $0 >= 10 ? JourneyTimeline.distance(Self.rounded($0)) : nil } : nil
-        let sectors = q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
+        let sectors = q.sectors.isEmpty ? nil : QuayText.sectorText(q.sectors)
         if isFar || isBefore || q.label.isEmpty { (place, sign, how) = (r.from.stopName, nil, distance) } else {
             (place, sign) = (q.word, q.label)
             // (how far it is they see, how deep it is they do not)
@@ -116,8 +117,14 @@ nonisolated extension TripNow {
         if let t = g.arrivesAt {
             count(to: t, .arrival, late: g.late)
         }
-        // (from the moment of the buzz and the notification, `Guidance.soonS`)
-        if tone == .getOff { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
+        // (each from the second its notification comes: `Guidance.soonS`, `GetOffNow`)
+        let isSoon = g.isSoonOff(now: now), stop = g.place ?? ""
+        if tone == .getOff {
+            (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil)
+            title = String(localized: "Get off now: \(stop)")
+        } else if isSoon {
+            (verb, how, title) = (String(localized: "Next stop"), nil, String(localized: "Next stop: \(stop)"))
+        }
         badge = g.line.map { Badge($0) }
         detail = g.nextStop.map { String(localized: "Next stop \($0)") } ?? g.towardText
         guard let i = g.step, f.trip.steps.indices.contains(i + 1) else { return }
@@ -126,7 +133,7 @@ nonisolated extension TripNow {
             let r = f.trip.rides[n], q = QuayInfo(r, arrival: false)
             (badge, isThen) = (Badge(r.line), true)
             // "Platform 11 → 41/42" once they get up, before that where to is enough
-            let from = tone == .getOff && !own.label.isEmpty && own.label != q.label && own.kind == q
+            let from = (isSoon || tone == .getOff) && !own.label.isEmpty && own.label != q.label && own.kind == q
                 .kind ? "\(own.label) → " : ""
             detail = Self.join([
                 q.label.isEmpty ? r.headsign : Guidance.sign(q.kind, from + q.label),
@@ -166,7 +173,7 @@ nonisolated extension TripNow {
             detail = Self.toward(TrainSplit(legs: r.legs)?.destination ?? r.headsign)
             how = Self.join([
                 st.isFoot ? Self.level(r) : nil,
-                st.isFoot || q.sectors.isEmpty ? nil : String(localized: "sectors \(q.sectors)")
+                st.isFoot || q.sectors.isEmpty ? nil : QuayText.sectorText(q.sectors)
             ])
         }
         switch st.kind {
@@ -179,7 +186,7 @@ nonisolated extension TripNow {
                 .flatMap { s in n.map { Guidance.sign(QuayInfo(trip.rides[$0], arrival: false).kind, s) } } ?? place ??
                 (st.toName.isEmpty ? trip.destination : st.toName)
             title = String(localized: "Walk to \(to)")
-            verb = st.kind == .change ? String(localized: "Change here") : String(localized: "Walk")
+            verb = st.kind == .change ? String(localized: "Transfer") : String(localized: "Walk")
             if place == nil { (place, untilText, clock) = (to, st.isFinal ? Guidance.clock(trip.end) : nil, .arrival) }
             let km = f.layout.lens[i]
             how = Self.join([how, km > 0 ? JourneyTimeline.distance(Self.rounded(km * 1000)) : nil])
@@ -241,7 +248,7 @@ nonisolated extension TripNow {
         if g.kind == .trouble { return .trouble }
         switch g.action {
         case .walk: return .walk
-        case .alight where g.isSoonOff(now: now): return .getOff
+        case .alight where g.isGetOff: return .getOff
         case .arrived, .ended: return .arrived
         default: return .ride
         }
