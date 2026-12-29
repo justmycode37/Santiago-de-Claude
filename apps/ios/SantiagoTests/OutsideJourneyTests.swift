@@ -412,7 +412,20 @@ struct OutsideJourneyTests {
         let j = try #require(OutsideJourney(s))
         #expect(j.leave == noon && j.arrive == at(80))
         #expect([j.id, j.destination, j.day] + j.rides.map(\.label) == ["A1-B2", "Uster", "Tue 8 Dec", "IC 8", "S15"])
-        #expect(j.rides.allSatisfy { $0.ask == nil })
+        for (i, ride) in j.rides.enumerated() {
+            let key = try #require(ride.ask)
+            #expect(key == legs[i + 1].ride.key)
+            let body = try #require(OutsideTrip.request(key, engine: OwnServer.address)?.httpBody)
+            let request = try Kante_V1_TripRequest(serializedBytes: body.dropFirst(5))
+            let expected = Kante_V1_TripRequest.with { $0.id = key }
+            #expect(request == expected)
+        }
+        var invalid = legs
+        invalid[1].ride.to.quay.stationID = "home"
+        s.plan = KeptJourney(JourneyTimeline(Journey(Fx.journey("private", invalid)), destination: "Home"))
+        let other = try #require(OutsideJourney(s))
+        #expect(other.rides[0].ask == nil && other.rides[1].ask != nil)
+        #expect(other.with(OutsideHeard(rides: [j.rides[0], nil], at: noon, tried: noon)) == other)
         #expect(OutsideJourney(saved("on foot", "")) == nil)
     }
 

@@ -10,6 +10,9 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     var t: Int
     /// Only on this device. The shared journey remains the identity across timetable changes.
     var plan: KeptJourney?
+    /// Unix seconds. Renewing a timetable counts for scheduling, but supplies no live times.
+    var checked: Double?
+    var heard: Double?
 
     var timeline: JourneyTimeline? { plan?.timeline(to: j.to.title) }
 
@@ -121,6 +124,8 @@ nonisolated struct SavedJourneyLog: Sendable {
         guard let i = items.firstIndex(where: { Self.same($0.j, j) }) else { return }
         (items[i].j, items[i].dep, items[i].arr) = (d.journey, d.dep, d.arr)
         items[i].plan = d.plan
+        items[i].checked = nil
+        items[i].heard = nil
     }
 
     /// Brings a removed one back as it was ("Undo"); false when it is over, saved again meanwhile, or there is no room.

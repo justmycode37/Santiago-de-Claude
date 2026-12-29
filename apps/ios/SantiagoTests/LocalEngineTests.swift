@@ -391,6 +391,19 @@ struct LocalEngineTests {
         #expect(w.now.loaded.isEmpty)
     }
 
+    @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        let held = Journey(Fx.direct("saved", dep: 10)).asked()
+        w.change { $0.replies["CachedRefresh"] = .refused(KanteError.notFound, "reissued") }
+        let refusal = await #expect(throws: KanteError.self) { try await c.refresh([held], localOnly: true) }
+        #expect(refusal?.code == KanteError.notFound)
+        let data = try Kante_V1_RefreshResponse.with { $0.realtime = true; $0.said = [held.said] }.serializedData()
+        w.change { $0.replies["CachedRefresh"] = .done(data, isLive: false) }
+        await #expect(throws: KanteError.self) { try await c.refresh([held], localOnly: true) }
+        #expect(w.now.asked == ["CachedRefresh", "CachedRefresh"])
+        #expect(w.now.loaded.isEmpty)
+    }
+
     @Test func aPlanStartsLocallyWhenTheServerHasNotAnswered() async throws {
         let w = World(), sides = EngineSides(await w.opened()), server = Server()
         server.ms.withLock { $0 = 60000 }

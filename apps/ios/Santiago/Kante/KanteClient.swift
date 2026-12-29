@@ -201,10 +201,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
         EngineLevels.put(right: try await live("GetTrip", r)) { EngineLevels.put(&$0) }
     }
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
-    func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
+    func refresh(_ journeys: [Kante_V1_HeldJourney], localOnly: Bool = false) async throws -> Kante_V1_RefreshResponse {
         let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
         var answer: Kante_V1_RefreshResponse
-        if !journeys.isEmpty, journeys.allSatisfy(\.canRefreshOnline) {
+        if !localOnly, !journeys.isEmpty, journeys.allSatisfy(\.canRefreshOnline) {
             answer = try await live("Refresh", r)
         } else {
             answer = try await cached("CachedRefresh", r, liveOnly: true)

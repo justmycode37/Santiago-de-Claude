@@ -70,6 +70,13 @@ final class SavedJourneyStore {
         save()
     }
 
+    /// A reply belongs only to the copy that asked for it.
+    func update(_ saved: SavedJourney, with new: SavedJourney) {
+        guard let i = log.items.firstIndex(of: saved) else { return }
+        log.items[i] = new
+        save()
+    }
+
     private func save() {
         save(log)
     }

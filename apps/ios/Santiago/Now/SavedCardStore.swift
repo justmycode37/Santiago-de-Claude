@@ -8,9 +8,8 @@ final class SavedCardStore {
     var showsAll = false
 
     @Observable private final class Record {
-        let saved: SavedJourney
+        var saved: SavedJourney
         var timeline: JourneyTimeline?
-        var asked: Double?
         var retry = NowRetry()
         @ObservationIgnored var tried: Double?
         @ObservationIgnored var turn = 0
@@ -26,19 +25,21 @@ final class SavedCardStore {
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let options: () -> Kante_V1_PlanOptions
     @ObservationIgnored private let list: (Date) -> [SavedJourney]
+    @ObservationIgnored private let keep: (SavedJourney, SavedJourney) -> Void
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let secs: () -> Double
 
     init(
         list: @escaping (Date) -> [SavedJourney],
+        keep: @escaping (SavedJourney, SavedJourney) -> Void,
         engine: JourneyEngine,
         options: @escaping () -> Kante_V1_PlanOptions = { .init() },
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = { AppClock.now },
         secs: @escaping () -> Double = NowRetry.clock
     ) {
-        (self.list, self.engine, self.options) = (list, engine, options)
+        (self.list, self.keep, self.engine, self.options) = (list, keep, engine, options)
         (self.defaults, self.now, self.secs) = (defaults, now, secs)
         pins = .read(defaults)
     }
@@ -78,7 +79,7 @@ final class SavedCardStore {
 
     /// As of when its live times are, where that has to be said.
     func note(_ c: SavedCard, now: Double, isOnline: Bool) -> NowShown.Note? {
-        guard let r = records[c.saved.id], r.saved == c.saved, let at = r.asked,
+        guard let r = records[c.saved.id], r.saved == c.saved, r.timeline != nil, let at = c.saved.heard,
               c.says.isOld(asked: at, now: now) else { return nil }
         return .init(why: !isOnline ? .noInternet : r.retry.isSaid() ? .failed : .old, asked: at)
     }
@@ -86,6 +87,11 @@ final class SavedCardStore {
     // MARK: Asking
 
     var waiting: [NowRetry] { records.values.map(\.retry).filter(\.isFailing) }
+
+    private nonisolated struct Update: Sendable {
+        let timeline: JourneyTimeline
+        let live: Bool
+    }
 
     func refresh(all: Bool = false) async {
         #if DEBUG
@@ -96,16 +102,16 @@ final class SavedCardStore {
         let current = turn
         let saved = list(at)
         records = records.filter { saved.contains($0.value.saved) }
-        await withTaskGroup(of: NowAnswer<JourneyTimeline?>.self) { group in
+        await withTaskGroup(of: NowAnswer<Update?>.self) { group in
             for c in placed(now: t).all where c.says.stage != .there {
                 let s = c.saved, r = record(s)
                 guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
-                      all || r.retry.isDue(secs()) || c.says.isDue(asked: r.asked, tried: r.tried, now: t)
+                      all || r.retry.isDue(secs()) || c.says.isDue(asked: s.checked, tried: r.tried, now: t)
                 else { continue }
                 (r.tried, r.turn) = (t, current)
                 group.addTask { [engine] in
                     do {
-                        let updated = try await Self.update(timeline, s.j, engine, options, at)
+                        let updated = try await Self.update(timeline, s, engine, options, at)
                         return NowAnswer(id: s.id, result: .success(updated))
                     } catch { return NowAnswer(id: s.id, result: .failure(error)) }
                 }
@@ -115,10 +121,17 @@ final class SavedCardStore {
                 guard list(now()).contains(r.saved) else { records[a.id] = nil; continue }
                 if Task.isCancelled { r.tried = nil; continue }
                 switch a.result {
-                case .success(let timeline):
-                    r.timeline = timeline
-                    r.asked = timeline == nil ? nil : t
+                case .success(let update):
                     r.retry = NowRetry()
+                    guard let update else { r.timeline = nil; continue }
+                    guard let plan = KeptJourney(update.timeline, at: at, withLive: true) else { continue }
+                    var new = r.saved
+                    new.plan = plan
+                    new.checked = t
+                    new.heard = update.live ? t : nil
+                    keep(r.saved, new)
+                    r.saved = new
+                    r.timeline = update.timeline
                 case .failure(let error): r.retry.miss(error, at: secs())
                 }
             }
@@ -126,16 +139,22 @@ final class SavedCardStore {
     }
 
     private nonisolated static func update(
-        _ timeline: JourneyTimeline, _ saved: SharedJourney, _ engine: JourneyEngine,
+        _ timeline: JourneyTimeline, _ bookmark: SavedJourney, _ engine: JourneyEngine,
         _ options: Kante_V1_PlanOptions, _ at: Date
-    ) async throws -> JourneyTimeline? {
+    ) async throws -> Update? {
         let q = timeline.wholeQuestion
         do {
-            let answer = try await engine.refresh([q.journey])
+            let answer = try await engine.cachedRefresh([q.journey])
+            guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0 else {
+                throw KanteError(reason: .down)
+            }
             var updated = timeline
             updated.take(answer, to: q, at: at)
-            return updated
+            return Update(timeline: updated, live: true)
         } catch let e as KanteError where e.code == KanteError.notFound {
+            // If even the renewed version was refused, do not keep planning it again.
+            guard bookmark.checked == nil || bookmark.heard != nil else { return nil }
+            let saved = bookmark.j
             // The timetable may have renumbered a train. With the position this can only go to CachedPlan.
             try Task.checkCancellation()
             var request = JourneyPlanning.request(
@@ -145,8 +164,9 @@ final class SavedCardStore {
             request.from = saved.from.ref
             request.choose = JourneyPlanning.choose(lessOutside: false, wanted: saved.rides)
             guard let answer = try? await engine.plan(request),
-                  let match = JourneyPlanning.chosen(answer, request: request)?.shared else { return nil }
-            return JourneyTimeline(match, destination: saved.to.title, via: saved.via)
+                  let match = JourneyPlanning.chosen(answer, request: request)?.shared,
+                  !match.rides.isEmpty, match.api.said.leave > 0 else { return nil }
+            return Update(timeline: JourneyTimeline(match, destination: saved.to.title, via: saved.via), live: false)
         }
     }
 

@@ -32,10 +32,11 @@ final class NowStoreTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            }, refresh: { q in
+            }, refresh: { _ in throw KanteError(reason: .private) },
+            reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
                 return .with { $0.realtime = true; $0.said = q.map(\.said) }
-            }, reverse: { _ in throw KanteError(reason: .down) })
+            })
         }
     }
     private nonisolated struct Down: Error {}
@@ -154,6 +155,9 @@ final class NowStoreTests: XCTestCase {
         let shown = s.journeys.placed(now: Double(t))
         XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
         XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))
+        XCTAssertEqual(SavedJourneyLog.read(defaults).items.first?.heard, Double(t))
+        await s.journeys.refresh()
+        XCTAssertEqual(answers.trips.count, 1, "writing the answer should not trigger another refresh")
         kept.remove(shown.above[0].saved.id, now: answers.now)
         s.update()
         XCTAssertTrue(s.journeys.placed(now: Double(t)).all.isEmpty)

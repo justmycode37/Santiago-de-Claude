@@ -1845,7 +1845,8 @@ extension JourneyEngine {
             trip: { try await kante.trip($0) },
             refresh: { try await kante.refresh($0) },
             reverse: { try await kante.reverse($0) },
-            newsOfTrip: { try await kante.liveTrip($0) }
+            newsOfTrip: { try await kante.liveTrip($0) },
+            cachedRefresh: { try await kante.refresh($0, localOnly: true) }
         )
     }
 }

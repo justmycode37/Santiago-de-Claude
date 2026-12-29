@@ -46,6 +46,11 @@ nonisolated struct JourneyEngine: Sendable {
     /// `trip` for a ride whose times are known already: it fails where only the timetable is there. nil: as `trip`.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
 
+    /// A saved card stays on the device, including when the timetable no longer knows the ride.
+    var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse = { _ in
+        throw KanteError(reason: .private)
+    }
+
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         try await (newsOfTrip ?? trip)(r)
     }
