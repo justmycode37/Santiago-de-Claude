@@ -114,6 +114,15 @@ inputs() {
       sw_vers -buildVersion &&
       xcodebuild -version &&
       xcrun --sdk iphonesimulator --show-sdk-build-version &&
+      xcrun simctl list -j | python3 -c '
+import json, sys
+info = json.load(sys.stdin)
+builds = {r["identifier"]: r["buildversion"] for r in info["runtimes"] if r["isAvailable"]}
+phones = sorted((d["name"], d["udid"], runtime, builds[runtime])
+                for runtime, devices in info["devices"].items() for d in devices
+                if d["isAvailable"] and d["name"] in ("Santiago A", "Santiago B"))
+if [p[0] for p in phones] != ["Santiago A", "Santiago B"]: sys.exit(1)
+print(phones)' &&
       (cd "$code/engine/rust" && rustc -Vv) &&
       node --version &&
       shasum <"$logic/Package.resolved" &&
@@ -264,6 +273,9 @@ case "${1:-}" in
     ;;
   --work)
     unset SANTIAGO_COVERED
+    # Use the same per-user Swift build and lock directories even over SSH.
+    TMPDIR=$(getconf DARWIN_USER_TEMP_DIR) || exit 1
+    export TMPDIR
     # Both the simulator library and the rules used by Swift tests survive the next clean checkout.
     export CARGO_TARGET_DIR="$home/engine.noindex"
     # Leave memory for the logic tests and simulators on the 8 GB runner.

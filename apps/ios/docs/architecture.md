@@ -130,7 +130,7 @@ including when the full run is under way. The worker picks up script updates bet
 | Damaged files, with the memory watched | – | yes |
 
 The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
-build. It checks the Git tree, runner, tool versions, resolved packages, build products and list of tests against a clean branch
+build. It checks the Git tree, runner, tools, simulator runtimes, resolved packages, build products and list of tests against a clean branch
 pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
 `main` runs memory checks, suites with skipped cases and the remaining screens, including the other methods of a partially
 tested suite. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
