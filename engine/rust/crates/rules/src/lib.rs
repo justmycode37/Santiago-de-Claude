@@ -10,6 +10,7 @@ mod now;
 mod sides;
 mod sight;
 mod ski_day;
+mod slope;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -24,6 +25,7 @@ enum Question {
     Sides(sides::Question),
     Sight(sight::Question),
     SkiDay(ski_day::Question),
+    Slope(slope::Question),
 }
 
 pub fn answer(question: &str) -> String {
@@ -35,6 +37,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
+        Ok(Question::Slope(q)) => Ok(q.answer()),
         Err(e) => Err(e.to_string()),
     };
     match said {
