@@ -45,6 +45,8 @@ nonisolated enum TrackTuning {
     static let missedWatched = 240.0
     /// …and where a good fix has them on the way to it, further from the stop than any tram or bus reaches (s): they sit in none that stands there.
     static let missedAway = 120.0
+    /// One that has left without them leaves so much later now (s): it may not have gone after all.
+    static let putOffS = 60.0
     /// A fix as good (m) and as new (ms) as this shows that they have not left with a vehicle, and how fast one goes on foot (m/s); faster than that they ride.
     static let watchAcc = 30.0, watchMs = 10000.0, onFoot = 0.5 ... 2.3, rides = 3.5
     static let atStopKm = 0.05
@@ -124,6 +126,8 @@ nonisolated struct TripFollower: Sendable {
     private(set) var isOffUnseen = false
     /// The step of the ride that left without them, as the last fix that could tell had it.
     private var leftWithout: Int?
+    /// When that was to leave, as it was gone.
+    private var leftAt: Double?
     /// …and the one that was said to be missed, which may be no more than likely: the notices stay for that.
     private var saidMissed: Int?
     /// The vehicle's own tracker has them in the vehicle of one of the rides.
@@ -548,7 +552,8 @@ nonisolated struct TripFollower: Sendable {
             if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
             // (away from their way as well a ride that they were to get on can leave without them)
             if fixAge(now: now) <= 20000, rawAcc <= T.offAcc, let r = goneWithout(from: lastOn?.i ?? 0, now: now) {
-                (leftWithout, saidMissed, track!.missed) = (r, r, r)
+                (saidMissed, track!.missed) = (r, r)
+                hasGone(r)
             }
             return
         }
@@ -584,7 +589,8 @@ nonisolated struct TripFollower: Sendable {
         // (once the fixes are old nobody can tell any more: it is still gone)
         if track!.arrived || fixAge(now: now) <= 20000 && rawAcc <= T.offAcc {
             saidMissed = track!.missed
-            leftWithout = saidMissed.flatMap { isSurelyGone($0, now: now) ? $0 : nil }
+            if let r = saidMissed,
+               isSurelyGone(r, now: now) { hasGone(r) } else if !isStillGone(saidMissed) { hasGone(nil) }
         }
         if rawAcc <= T.offAcc { if track!.missed != nil { strayed = seen } else if fresh { strayed = nil } }
     }
@@ -723,6 +729,19 @@ nonisolated struct TripFollower: Sendable {
     private func isSurelyGone(_ i: Int, now: Double) -> Bool {
         isGone(trip.steps[i].ride!, now: now) || now >= (trip.steps[i].t0 ?? .infinity) + T.missedTimetable
     }
+    private mutating func hasGone(_ i: Int?) {
+        (leftWithout, leftAt) = (i, i.flatMap { trip.steps[$0].t0 })
+    }
+    /// It was gone, and it still leaves when it did: that the news of it are old by now does not bring it back.
+    private func isStillGone(_ i: Int?) -> Bool {
+        guard let i, leftWithout == i, let was = leftAt, let t0 = trip.steps[i].t0 else { return false }
+        return t0 <= was + T.putOffS
+    }
+    /// It has most likely gone, by the forecast alone, and they were seen a moment ago where they are not in it: they may still get into it, but nobody is to get off it now.
+    func isBehind(_ i: Int, now: Double) -> Bool {
+        saidMissed == i && !hasLeftWithout(i) && carriedOn != i && fixAge(now: now) <= T.freshMs &&
+            (taken?.accuracy ?? .infinity) <= T.poorAcc
+    }
     /// The one that has surely left without them, while no position says anything.
     func keptMissed(now: Double) -> Int? {
         leftWithout.flatMap { i in
@@ -739,7 +758,8 @@ nonisolated struct TripFollower: Sendable {
         func step(_ key: String?) -> Int? {
             key.flatMap { k in trip.rides.firstIndex { $0.legs[0].vehicle == k } }.flatMap { self.step(ofRide: $0) }
         }
-        (leftWithout, leftEarly) = (step(o.gone), step(o.early))
+        leftEarly = step(o.early)
+        hasGone(step(o.gone))
         saidMissed = leftWithout
         riding = Set(trip.rides.indices.filter { o.riding.contains(trip.rides[$0].legs[0].vehicle) })
     }
@@ -770,7 +790,7 @@ nonisolated struct TripFollower: Sendable {
                   r,
                   kmIn: t.kmIn
               )) else { return nil }
-        if isGone(n, now: now) { return r }
+        if isGone(n, now: now) || isStillGone(r) { return r }
         // (what has been said stays said while they stand or walk: one late fix does not bring it back)
         if saidMissed == r, hasForecast(n, now: now), now >= t0 + T.missedAway,
            (taken?.speed ?? 0) < T.rides { return r }
