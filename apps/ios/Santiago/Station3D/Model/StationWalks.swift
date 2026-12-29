@@ -76,7 +76,7 @@ nonisolated final class StationWalks: Sendable {
             from: from.endpoint(in: model),
             to: to.endpoint(in: model),
             prefs: prefs
-        ), r.points.count >= 2, !r.same else { return nil }
+        ), !r.blocked, r.points.count >= 2, !r.same else { return nil }
         return walk(in: model, route: r)
     }
 

@@ -1,9 +1,10 @@
 // Indoor router, rail layout loader, journey walk clipper, and place-word splitter for 3D stations (DOM-free at load).
+import { rulesNow } from './rules.ts';
 import { fmtDist } from './util.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { clamp, stationFrame, type Frame } from './geo.ts';
-import { cumLength, inRing, lineDist, segAt, segT } from './geom2d.ts';
+import { cumLength, inRing, lineDist, segAt } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
@@ -98,6 +99,7 @@ export interface StationRouteResult {
   closed?: StationRouteClosure[];
   incomplete?: true;
   throughClosed?: true;
+  blocked?: true;
   fromAssumed?: StationRouteAssumed;
   toAssumed?: StationRouteAssumed;
   notice?: string;
@@ -154,30 +156,6 @@ export interface StationRouteCandidateInfo {
 }
 export type StationRouteCandidate = StationRouteGraphPlace & StationRouteCandidateInfo;
 export type StationRouteClosedValue = StationClosure | boolean | null;
-export interface StationRouteTime {
-  walkKmh: number;
-  stairsUpVert: number;
-  stairsDownVert: number;
-  stairsRun: number;
-  escalatorSpeed: number;
-  escalatorBoard: number;
-  escalatorSlope: number;
-  liftWait: number;
-  liftPerEdge: number;
-  liftSpeed: number;
-  levelChange: number;
-  stairsUpEffort: number;
-  stairsDownEffort: number;
-  climbEffort: number;
-  turnFrom: number;
-  turnMax: number;
-  outdoorSwitch: number;
-  fewerStairsFactor: number;
-  fewerStairsEntry: number;
-  steepIncline: number;
-  violation: { stairs: number; escalator: number; wheelchair: number; steep: number };
-  snapNear: number;
-}
 type WalkDir = { coords: LngLat[]; text: string; connector?: string };
 export interface StationJourneyWalk {
   walks: {
@@ -191,54 +169,10 @@ export interface StationJourneyWalk {
   boarding: boolean;
 }
 const DEG = 180 / Math.PI,
-  AT_MAX_M = 9,
-  WALK = 0,
-  STAIRS = 1,
-  ESC = 2,
-  RAMP = 3,
-  LIFT = 4,
-  NONE = 5;
-const V_STAIRS = 1,
+  V_STAIRS = 1,
   V_ESC = 2,
   V_WCF = 4,
-  V_STEEP = 8,
-  KIND_NAMES = ['walk', 'stairs', 'escalator', 'ramp', 'elevator', 'none'] as const;
-const KIND_CODES: Record<string, number> = {
-  walk: WALK,
-  footway: WALK,
-  corridor: WALK,
-  path: WALK,
-  stairs: STAIRS,
-  steps: STAIRS,
-  escalator: ESC,
-  ramp: RAMP,
-  elevator: LIFT,
-  lift: LIFT,
-};
-const TIME: StationRouteTime = {
-  walkKmh: 4.7,
-  stairsUpVert: 0.34,
-  stairsDownVert: 0.45,
-  stairsRun: 1.7,
-  escalatorSpeed: 0.6,
-  escalatorBoard: 2,
-  escalatorSlope: 1.73,
-  liftWait: 30,
-  liftPerEdge: 2,
-  liftSpeed: 1,
-  levelChange: 5,
-  stairsUpEffort: 2,
-  stairsDownEffort: 0.8,
-  climbEffort: 0.5,
-  turnFrom: 40,
-  turnMax: 3,
-  outdoorSwitch: 2,
-  fewerStairsFactor: 3,
-  fewerStairsEntry: 90,
-  steepIncline: 0.08,
-  violation: { stairs: 10000, escalator: 8000, wheelchair: 5000, steep: 3000 },
-  snapNear: 25,
-};
+  V_STEEP = 8;
 const CONN_NOUN = { stairs: 'the stairs', escalator: 'the escalator', ramp: 'the ramp', elevator: 'the lift' };
 const TURN_WORDS = {
   left: 'Turn left',
@@ -255,11 +189,6 @@ const GENERIC =
   /^(the )?(underpass|subway|overpass|platforms?|platform level|terrace level|concourse level|mezzanine level|gallery level|shopping level|upper deck|lower deck|concourse|hall|station hall|main hall|ticket hall|passage|passageway|tunnel|footbridge|bridge|mezzanine|gallery|basement|lower level|upper level|lower floor|upper floor|ground floor|first floor|shopping level|shops|mall|shopping centre|car park|parking|bus station|tram stop|forecourt|square|station square|terrace|deck|roof|east wing|west wing|main underpass|east underpass|west underpass|north underpass|south underpass)$/;
 const GENERIC_TAIL =
   /^[A-ZÄÖÜ][\w-]*\s+(deck|terrace|hall|underpass|overpass|passage|concourse|gallery|footbridge|mezzanine)$/;
-type ClosureSrc = { kind?: StationRouteClosure['kind']; name?: string; ref?: string } & (
-  | { what: 'stop'; obj: StationStop }
-  | { what: 'edge' | 'connector' | 'area' | 'entrance'; obj: { closed?: StationRouteClosedValue } }
-);
-type EdgeClosure = ClosureSrc & { edges: number[] };
 type PrepArea = { a: StationArea; level: number; box: [number, number, number, number]; prio: number };
 type End = StationRouteGraphPlace & Omit<StationRouteCandidateInfo, 'dist'> & { dist?: number };
 type Place = {
@@ -274,31 +203,10 @@ interface Prepared {
   model: StationModel;
   nodes: XYL[];
   edges: StationEdge[];
-  N: number;
-  E: number;
-  EA: Int32Array;
-  EB: Int32Array;
-  kind: Uint8Array;
-  run: Uint8Array;
-  L: Float64Array;
-  dz: Float64Array;
-  hd: Float64Array;
-  vmask: Uint8Array;
-  tmask: Uint8Array;
-  incl: Float64Array;
-  outs: number[][];
-  ins: number[][];
-  comp: Int32Array;
-  main: number;
   areas: PrepArea[];
-  zf: (level: number) => number;
-  platKeys: (string[] | null)[];
-  closeSrc: EdgeClosure[];
-  closedCache: Map<string, { day: string; mask: Uint8Array; by: Map<number, EdgeClosure[]>; any: boolean }>;
-  stopNodeCache?: Map<StationStop, number[]>;
   stationNames?: Set<string>;
   platNodes?: Map<string, string[]>;
-  costs?: Map<string, { cost: Float64Array; time: Float64Array }>;
+  graph: { id: number; stopNodes: number[][] };
 }
 const pushMap = <K, V>(m: Map<K, V[]>, k: K, v: V) => (m.get(k) || m.set(k, []).get(k)!).push(v);
 const bestOf = <T>(xs: T[], sc: (x: T) => number): T | null =>
@@ -357,16 +265,6 @@ const stripPrefix = (p: string | number | null | undefined) =>
   );
 const platformKey = (p: string | number | null | undefined) =>
   ((s) => /^\d+/.exec(s)?.[0] || s.replace(/[^0-9A-Z]/g, ''))(stripPrefix(p));
-const refSectors = (ref: string | number | null | undefined): { range?: [string, string]; list?: string[] } | null => {
-  const m =
-    /^(\d+)\s*(?:SEKTOREN|SEKTOR|SECTORS|SECTOR|SECT\.?)?\s*([A-Z](?:\s*[-–—]\s*[A-Z])?|[A-Z](?:\s*[,/]?\s*[A-Z])*)$/.exec(
-      stripPrefix(ref),
-    );
-  if (!m) return null;
-  const t = m[2].replace(/\s+/g, ''),
-    r = /^([A-Z])[-–—]([A-Z])$/.exec(t);
-  return r ? { range: [r[1], r[2]] } : { list: t.replace(/[,/]/g, '').split('') };
-};
 const activeOn = (c: StationRouteClosedValue | undefined, day: string) =>
   c === true ||
   (!!c &&
@@ -418,74 +316,20 @@ const nounFor = (stop: { mode?: StationMode } | null | undefined) =>
       : 'Bay';
 const prepCache = new WeakMap<StationModel, Prepared>();
 function prepare(model: StationModel): Prepared {
-  if (prepCache.has(model)) return prepCache.get(model)!;
-  const g = model.graph || { nodes: [], edges: [] },
-    nodes = g.nodes || [],
-    edges = g.edges || [],
-    N = nodes.length,
-    E = edges.length,
-    zf = zFn(model);
-  const nz = Float64Array.from(nodes, (n) => zf(n[2] || 0)),
-    EA = new Int32Array(E),
-    EB = new Int32Array(E),
-    kind = new Uint8Array(E),
-    L = new Float64Array(E);
-  const dz = new Float64Array(E),
-    hd = new Float64Array(E),
-    vmask = new Uint8Array(E),
-    incl = new Float64Array(E),
-    nodeMask = new Uint8Array(N);
-  const outs = Array.from({ length: N }, (): number[] => []),
-    ins = Array.from({ length: N }, (): number[] => []),
-    parent = Int32Array.from({ length: N }, (_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  for (let e = 0; e < E; e++) {
-    const ed = edges[e],
-      a = ed.a,
-      b = ed.b;
-    if (!(a >= 0 && a < N && b >= 0 && b < N) || a === b) continue;
-    const k = KIND_CODES[ed.kind] ?? WALK,
-      geo = h2(nodes[a], nodes[b]),
-      rise = nz[b] - nz[a],
-      hasInc = isFinite(ed.incline!) && ed.incline !== 0;
-    const len = k === LIFT ? 0 : isFinite(ed.len) && ed.len >= 0 ? ed.len : geo;
-    const s =
-      Math.abs(rise) > 0.05 && (k === RAMP || k === WALK)
-        ? Math.sign(rise) * (hasInc ? Math.abs(ed.incline!) : len > 0.5 ? Math.abs(rise) / len : 1)
-        : hasInc
-          ? +ed.incline!
-          : NaN;
-    const vm =
-      (k === STAIRS ? V_STAIRS : 0) |
-      (k === ESC ? V_ESC : 0) |
-      (ed.wheelchair === false ? V_WCF : 0) |
-      ((k === RAMP || k === WALK) && isFinite(s) && Math.abs(s) > TIME.steepIncline + 1e-9 ? V_STEEP : 0);
-    // (one by one: destructuring is slow until the loop is compiled, and a page prepares only a station or two)
-    EA[e] = a;
-    EB[e] = b;
-    kind[e] = k;
-    L[e] = len;
-    dz[e] = rise;
-    incl[e] = s;
-    vmask[e] = vm;
-    hd[e] = geo > 0.3 ? Math.atan2(nodes[b][1] - nodes[a][1], nodes[b][0] - nodes[a][0]) : NaN;
-    outs[a].push(2 * e) && ins[b].push(2 * e);
-    if (!ed.oneway) outs[b].push(2 * e + 1) && ins[a].push(2 * e + 1);
-    if (k === STAIRS || k === ESC) nodeMask[a] |= nodeMask[b] |= vm;
-    parent[find(a)] = find(b);
-  }
-  const tmask = new Uint8Array(vmask),
-    run = new Uint8Array(E),
-    comp = Int32Array.from({ length: N }, (_, i) => find(i)),
-    size = new Map<number, number>();
-  for (let e = 0; e < E; e++) {
-    if (EA[e] !== EB[e] && kind[e] === WALK && L[e] < 8)
-      tmask[e] |= nodeMask[EA[e]] & nodeMask[EB[e]] & (V_STAIRS | V_ESC);
-    run[e] = kind[e] === WALK && tmask[e] & V_STAIRS ? STAIRS : kind[e];
-  }
-  for (const c of comp) size.set(c, (size.get(c) || 0) + 1);
-  const st0 = (model.stops || []).find((s) => nodeOk(N, s.node)),
-    main = st0 ? comp[st0.node] : [...size].reduce((b, x) => (x[1] > b[1] ? x : b), [-1, -1])[0];
+  const cached = prepCache.get(model);
+  if (cached) return cached;
+  const { graph, levels, stops, sectors, areas: polygons, entrances, connectors } = model;
+  const handle = rulesNow()!<Prepared['graph']>('ways', {
+    load: {
+      graph,
+      levels,
+      stops,
+      sectors,
+      entrances,
+      areas: polygons?.filter((a) => a.closed || a.kind === 'platform'),
+      connectors: connectors?.filter((c) => c.closed),
+    },
+  });
   const prioOf: Record<string, number> = { platform: 0, floor: 1, plaza: 2 };
   const areas = (model.areas || [])
     .filter((a) => a.ring?.length >= 3 && a.kind !== 'room')
@@ -502,134 +346,9 @@ function prepare(model: StationModel): Prepared {
         ],
       }),
     );
-  const platforms = areas.filter((A) => A.a.kind === 'platform'),
-    edgesOf = (test: (e: number) => boolean) => edges.flatMap((_, e) => (EA[e] !== EB[e] && test(e) ? [e] : []));
-  const areaRefs = new Map(platforms.map((A) => [A.a, platformRefs(A.a)]));
-  const platKeys = edges.map((_, e) => {
-    if (EA[e] === EB[e]) return null;
-    const pa = nodes[EA[e]],
-      pb = nodes[EB[e]],
-      lv = ((pa[2] || 0) + (pb[2] || 0)) / 2,
-      lr = Math.round(lv);
-    const A =
-      Math.abs(lv - lr) <= 0.3
-        ? platforms.find((X) => X.level === lr && inArea(X, (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2))?.a
-        : undefined;
-    return A ? areaRefs.get(A)! : null;
-  });
-  const connEdges = (c: { kind: StationRouteConnectorKind; xy?: XY; levels?: number[]; line?: XYL[] }) => {
-    if (c.kind === 'elevator' && c.xy) {
-      const at = (n: number) =>
-        h2(nodes[n], c.xy!) < 2.5 &&
-        (!Array.isArray(c.levels) || c.levels.some((l) => Math.abs(l - nodes[n][2]) < 0.3));
-      return edgesOf((e) => kind[e] === LIFT && at(EA[e]) && at(EB[e]));
-    }
-    if (!Array.isArray(c.line) || c.line.length < 2) return [];
-    const k = KIND_CODES[c.kind] ?? -1,
-      lvs = c.line.map((p) => (p.length > 2 ? +p[2] : 0)),
-      lo = Math.min(...lvs) - 0.15,
-      hi = Math.max(...lvs) + 0.15;
-    return edgesOf(
-      (e) =>
-        kind[e] === k &&
-        [EA[e], EB[e]].every(
-          (n) => nodes[n][2] >= lo && nodes[n][2] <= hi && lineDist(nodes[n][0], nodes[n][1], c.line!) < 1.5,
-        ),
-    );
-  };
-  const closeSrc: EdgeClosure[] = [
-    ...edges.flatMap((ed, e) =>
-      ed?.closed
-        ? [
-            {
-              what: 'edge' as const,
-              obj: ed,
-              kind: KIND_NAMES[kind[e]] as StationEdgeKind,
-              name: ed.name || '',
-              edges: [e],
-            },
-          ]
-        : [],
-    ),
-    ...(
-      (model.connectors || []) as {
-        kind: StationRouteConnectorKind;
-        xy?: XY;
-        levels?: number[];
-        line?: XYL[];
-        name?: string;
-        closed?: StationRouteClosedValue;
-      }[]
-    )
-      .filter((c) => c?.closed)
-      .map((c) => ({ what: 'connector' as const, obj: c, kind: c.kind, name: c.name || '', edges: connEdges(c) })),
-    ...(model.areas || [])
-      .filter((a) => a?.closed && a.ring?.length >= 3)
-      .map((a) => ({
-        what: 'area' as const,
-        obj: a,
-        kind: a.kind,
-        name: a.name || '',
-        ref: (a.refs || []).join('/'),
-        edges: edgesOf((e) =>
-          [EA[e], EB[e]].some(
-            (n) => Math.abs(nodes[n][2] - (+a.level || 0)) <= 0.3 && inRingHoles(a, nodes[n][0], nodes[n][1]),
-          ),
-        ),
-      })),
-    ...(model.entrances || [])
-      .filter((en) => en?.closed && nodeOk(N, en.node))
-      .map((en) => ({
-        what: 'entrance' as const,
-        obj: en,
-        name: en.name || '',
-        edges: edgesOf((e) => (EA[e] === en.node || EB[e] === en.node) && !edges[e].outdoor),
-      })),
-  ];
-  const P: Prepared = {
-    model,
-    nodes,
-    edges,
-    N,
-    E,
-    EA,
-    EB,
-    kind,
-    run,
-    L,
-    dz,
-    hd,
-    vmask,
-    tmask,
-    incl,
-    outs,
-    ins,
-    comp,
-    main,
-    areas,
-    zf,
-    platKeys,
-    closeSrc,
-    closedCache: new Map(),
-  };
-  return prepCache.set(model, P).get(model)!;
-}
-function closedFor(P: Prepared, date: StationRouteDate | null | undefined) {
-  const day = dateKey(date),
-    hit = P.closedCache.get(day);
-  if (hit) return hit;
-  const mask = new Uint8Array(P.E),
-    by = new Map<number, EdgeClosure[]>();
-  let any = false;
-  for (const s of P.closeSrc)
-    if (activeOn(s.obj.closed, day))
-      for (const e of s.edges) {
-        mask[e] = 1;
-        any = true;
-        pushMap(by, e, s);
-      }
-  if (P.closedCache.size > 16) P.closedCache.clear();
-  return P.closedCache.set(day, { day, mask, by, any }).get(day)!;
+  const prepared = { model, nodes: graph.nodes, edges: graph.edges, areas, graph: handle };
+  prepCache.set(model, prepared);
+  return prepared;
 }
 function closureSentence(o: StationRouteClosure) {
   if (o.note) return /[.!?]$/.test(o.note.trim()) ? o.note.trim() : o.note.trim() + '.';
@@ -652,562 +371,83 @@ function closureSentence(o: StationRouteClosure) {
   return `${what} ${o.kind === 'stairs' && (o.what === 'connector' || o.what === 'edge') ? 'are' : 'is'} closed${until}.`;
 }
 // ---------- Endpoints ----------
-function snapToGraph(
-  P: Prepared,
-  x: number,
-  y: number,
-  level: number | null | undefined,
-  opt: { closed?: Uint8Array | null; filter?: (e: number) => unknown } = {},
-) {
-  const hasLevel = level != null && isFinite(level),
-    { closed, filter } = opt;
-  type Hit = { edge: number; s: number; point: XYL; dist: number; score: number };
-  const slots: (Hit | null)[] = [null, null, null, null];
-  for (let e = 0; e < P.E; e++) {
-    if (P.EA[e] === P.EB[e] || P.kind[e] === LIFT || (closed && closed[e]) || (filter && !filter(e))) continue;
-    const pa = P.nodes[P.EA[e]],
-      pb = P.nodes[P.EB[e]],
-      t = segT(x, y, pa[0], pa[1], pb[0], pb[1]),
-      point = lerp3(pa, pb, t),
-      lv = point[2];
-    const dist = Math.hypot(x - point[0], y - point[1]),
-      out = !!P.edges[e].outdoor,
-      isW = P.kind[e] === WALK,
-      isSt = isW && out && Math.abs(lv) <= 0.6 && !P.platKeys[e];
-    const score =
-      dist +
-      (P.comp[P.EA[e]] !== P.main ? 50 : 0) +
-      (hasLevel
-        ? (Math.abs(lv - level) > 0.26 ? 30 * Math.abs(lv - level) : 0) + (isW ? 0 : 3)
-        : (isSt
-            ? 0
-            : out && isW
-              ? P.platKeys[e]
-                ? 6
-                : 15 + 10 * Math.abs(lv)
-              : Math.abs(lv) < 0.26 && isW
-                ? P.platKeys[e]
-                  ? 6
-                  : 3
-                : 25 + 10 * Math.abs(lv)) + (isW ? 0 : 8));
-    const c: Hit = { edge: e, s: t, point, dist, score };
-    if (!slots[0] || score < slots[0].score) slots[0] = c;
-    for (const [k, ok] of [
-      [1, isSt],
-      [2, out && isW],
-      [3, isW],
-    ] as const)
-      if (ok && (!slots[k] || dist < slots[k]!.dist)) slots[k] = c;
-  }
-  return !slots[0] || filter || slots[0].dist <= TIME.snapNear
-    ? slots[0]
-    : slots[1] || slots[2] || slots[3] || slots[0];
-}
 const sectorsOf = (model: StationModel, key: string) =>
   (model.sectors || [])
     .filter((s) => s && platformKey(s.ref) === key && (s.xy || Number.isInteger(s.node)))
     .sort((a, b) => (String(a.name) < String(b.name) ? -1 : String(a.name) > String(b.name) ? 1 : 0));
-function sectorAim(
-  P: Prepared,
-  key: string,
-  spec: { range?: [string, string]; list?: string[] } | null,
-  level: number | null | undefined,
-  closed: Uint8Array | null,
-): End | null {
-  const all = sectorsOf(P.model, key);
-  if (!all.length || !spec) return null;
-  const [a, b] = spec.range ? (spec.range[0] <= spec.range[1] ? spec.range : [spec.range[1], spec.range[0]]) : ['', ''];
-  const chosen = all.filter((s) =>
-    ((u) => (spec.range ? u >= a && u <= b : spec.list!.includes(u)))(String(s.name).toUpperCase()),
-  );
-  if (!chosen.length) return null;
-  const names = chosen.map((s) => String(s.name)),
-    first = chosen[0],
-    last = chosen.at(-1)!;
-  if (chosen.length === 1 && nodeOk(P.N, first.node))
-    return { node: first.node, point: pt3(P.nodes[first.node]), sectors: names };
-  const p0 = first.xy || P.nodes[first.node!],
-    p1 = last.xy || P.nodes[last.node!],
-    lv = level ?? 0;
-  for (const ok of [(e: number) => !!P.platKeys[e]?.includes(key), (e: number) => P.kind[e] === WALK]) {
-    const c = snapToGraph(P, (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, lv, {
-      closed,
-      filter: (e) => ok(e) && Math.abs(P.nodes[P.EA[e]][2] - lv) < 0.3,
-    });
-    if (c && c.dist <= 25) return { edge: c.edge, s: c.s, point: c.point, sectors: names };
-  }
-  return null;
+
+type Segment = {
+  kind: StationEdgeKind;
+  edge: number;
+  len: number;
+  hlen: number;
+  time: number;
+  dz: number;
+  l0: number;
+  l1: number;
+  outdoor: boolean;
+  warn: boolean;
+};
+type Match = Omit<End, 'stop' | 'entrance'> & { stop?: number; entrance?: number };
+type Walk = {
+  pts: XYL[];
+  nodes: number[];
+  segs: Segment[];
+  used: number;
+  srcCand: Match;
+  dstCand: Match;
+  length: number;
+  seconds: number;
+  closures: StationRouteClosure[];
+  relaxed: StationRouteRelaxed[];
+  incomplete: boolean;
+  through: boolean;
+  blocked: boolean;
+};
+type Reply = {
+  expired?: boolean;
+  route?: Walk;
+  fail?: StationRouteWhy;
+  ends?: Match[];
+  times?: StationRouteSectorTimes;
+};
+function ask(model: StationModel, what: string, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): Reply {
+  const rules = rulesNow();
+  if (!rules || !model?.graph) return { fail: 'unknown-position' };
+  const endpoint = (e: RouteEnd) => {
+    if (!e?.ll) return e;
+    const xy = toLocal(model, e.ll);
+    const stop = e.stop && e.spot ? { ...e.stop, at: e.stop.at ?? xy } : e.stop;
+    return { stop, xy: e.xy ?? xy, level: e.level };
+  };
+  const query = { what, from: endpoint(from), to: endpoint(to), prefs: { ...prefs, day: dateKey(prefs?.date) } };
+  const run = () => rules<Reply>('ways', { ask: { ...query, id: prepare(model).graph.id } });
+  const reply = run();
+  if (!reply.expired) return reply;
+  prepCache.delete(model);
+  return run();
 }
-function stopNodes(P: Prepared, s: StationStop): number[] {
-  const cache = (P.stopNodeCache ||= new Map()),
-    ok = (n: number) => nodeOk(P.N, n);
-  if (cache.has(s)) return cache.get(s)!;
-  if (Array.isArray(s.nodes) && s.nodes.some(ok)) return cache.set(s, [...new Set(s.nodes.filter(ok))]).get(s)!;
-  const key = platformKey(s.ref),
-    lvl = s.level != null && isFinite(s.level) ? +s.level : ok(s.node) ? P.nodes[s.node][2] : null;
-  const plats =
-    key && lvl != null
-      ? P.areas.filter(
-          (A) => A.a.kind === 'platform' && Math.abs(A.level - lvl) < 0.3 && platformRefs(A.a).includes(key),
-        )
-      : [];
-  const ns = plats.length
-    ? P.nodes.flatMap((p, n) =>
-        Math.abs(p[2] - lvl!) <= 0.3 &&
-        P.comp[n] === P.comp[ok(s.node) ? s.node : n] &&
-        plats.some((A) => inArea(A, p[0], p[1]))
-          ? [n]
-          : [],
-      )
-    : [];
-  if (ok(s.node) && !ns.includes(s.node)) ns.unshift(s.node);
-  return cache.set(s, ns).get(s)!;
+const candidate = (m: StationModel, hit: Match) =>
+  ({
+    ...hit,
+    stop: hit.stop == null ? undefined : m.stops[hit.stop],
+    entrance: hit.entrance == null ? undefined : m.entrances[hit.entrance],
+  }) as StationRouteCandidate;
+function resolve(model: StationModel, from: RouteEnd, date?: StationRouteDate | null) {
+  return (ask(model, 'resolve', from, null, { date }).ends ?? []).map((c) => candidate(model, c));
 }
-function resolve(model: StationModel, ep: RouteEnd, date?: StationRouteDate | null): StationRouteCandidate[] {
-  if (!ep) return [];
-  const P = prepare(model),
-    closed = closedFor(P, date).mask,
-    stops = model.stops || [],
-    day = dateKey(date);
-  type Extra = Pick<StationRouteCandidateInfo, 'stop' | 'closedStop' | 'onPlatform' | 'entrance' | 'closedEntrance'>;
-  const fromNode = (n: number, extra: Extra): StationRouteCandidate => ({
-    node: n,
-    point: pt3(P.nodes[n]),
-    dist: 0,
-    ...extra,
-  });
-  const fromXY = (xy: StationRouteXY, level: number | null, extra: Extra, d = true): StationRouteCandidate[] =>
-    ((s) => (s ? [{ edge: s.edge, s: s.s, point: s.point, dist: d ? s.dist : 0, ...extra }] : []))(
-      snapToGraph(P, xy[0], xy[1], level, { closed }),
-    );
-  const openFirst = (list: StationRouteCandidate[], test: (c: StationRouteCandidate) => unknown) =>
-    ((o) => (o.length ? o : list))(list.filter((c) => !test(c)));
-  const stopCands = (s: StationStop, seen?: Set<number>) => {
-    const extra: Extra = { stop: s, closedStop: activeOn(s.closed, day) },
-      ns = stopNodes(P, s);
-    return ns.length
-      ? ns
-          .filter((n) => !seen || (!seen.has(n) && !!seen.add(n)))
-          .map((n) => fromNode(n, { ...extra, onPlatform: ns.length > 1 }))
-      : s.xy
-        ? fromXY(s.xy, s.level, extra, false)
-        : [];
-  };
-  if (ep.stop) {
-    const uic = ep.stop.uic != null ? String(ep.stop.uic) : null,
-      key = platformKey(ep.stop.ref);
-    const byUic = uic ? stops.filter((s) => String(s.uic) === uic) : stops,
-      pool = uic && !byUic.length && key ? stops : byUic;
-    let c = pool.filter((s) => !key || platformKey(s.ref) === key);
-    if (!c.length && key && !/^\d+$/.test(key))
-      c = pool.filter((s) =>
-        ((k) => !!k && !/^\d+$/.test(k) && (k.startsWith(key) || key.startsWith(k)))(platformKey(s.ref)),
-      );
-    const seen = new Set<number>();
-    let out = openFirst(
-      c.flatMap((s) => stopCands(s, seen)),
-      (x) => x.closedStop,
-    );
-    const at = ep.stop.at ?? (ep.spot && ep.ll ? toLocal(model, ep.ll) : null),
-      lv = out[0]?.stop?.level ?? out[0]?.point[2];
-    const secSpec = ep.stop.sector ? refSectors(`${key || '0'} ${ep.stop.sector}`) : refSectors(ep.stop.ref);
-    const aim = out.length && secSpec && /^\d+$/.test(key) ? sectorAim(P, key, secSpec, lv, closed) : null;
-    if (out.length && at && key) {
-      const hit = snapToGraph(P, at[0], at[1], lv, {
-        closed,
-        filter: (e) => !!P.platKeys[e]?.includes(key) && Math.abs(P.nodes[P.EA[e]][2] - lv!) < 0.3,
-      });
-      if (hit && hit.dist <= AT_MAX_M)
-        return [
-          {
-            edge: hit.edge,
-            s: hit.s,
-            point: hit.point,
-            stop: out[0].stop,
-            closedStop: out[0].closedStop,
-            dist: 0,
-            at: true,
-            ...(ep.stop.sector
-              ? { sectors: [String(ep.stop.sector).toUpperCase()] }
-              : aim?.sectors
-                ? { sectors: aim.sectors }
-                : {}),
-          },
-        ];
-    }
-    if (aim) out = [{ ...aim, stop: out[0].stop, closedStop: out[0].closedStop, dist: 0 }];
-    if (out.length || !(ep.xy || ep.ll)) return out;
-  }
-  if (ep.node != null) return nodeOk(P.N, ep.node) ? [fromNode(ep.node, {})] : [];
-  if (ep.entrance != null) {
-    const ents = model.entrances || [],
-      want = String(ep.entrance).trim().toLowerCase();
-    const exact = ents.filter(
-      (e) =>
-        String(e.name || '')
-          .trim()
-          .toLowerCase() === want,
-    );
-    const c =
-      exact.length || !want
-        ? exact
-        : ents.filter((e) =>
-            String(e.name || '')
-              .toLowerCase()
-              .includes(want),
-          );
-    return openFirst(
-      c.flatMap((en) => {
-        const extra: Extra = { entrance: en, closedEntrance: activeOn(en.closed, day) };
-        return nodeOk(P.N, en.node) ? [fromNode(en.node, extra)] : en.xy ? fromXY(en.xy, en.level, extra, false) : [];
-      }),
-      (x) => x.closedEntrance,
-    );
-  }
-  if (ep.xy || ep.ll) {
-    const xy = ep.xy || toLocal(model, ep.ll!),
-      at = bestOf(
-        stops.filter((s) => !s.ref && s.at && h2(s.at, xy) <= 3),
-        (s) => h2(s.at!, xy),
-      );
-    return at ? stopCands(at) : fromXY(xy, ep.level != null && isFinite(ep.level) ? +ep.level : null, {});
-  }
-  return [];
-}
-// ---------- Edge-based Dijkstra ----------
-function settings(prefs: StationRoutePrefs | null | undefined) {
-  const p = prefs || {},
-    wheel = !!p.wheelchair,
-    stepFree = wheel || !!p.stepFree,
-    fewer = stepFree || !!p.fewerStairs,
-    noEsc = stepFree || !!p.noEscalators;
-  const kmh = isFinite(p.walkKmh!) && p.walkKmh! > 0 ? +p.walkKmh! : TIME.walkKmh;
-  return {
-    wheel,
-    stepFree,
-    fewer,
-    noEsc,
-    v: kmh / 3.6,
-    scale: kmh / TIME.walkKmh,
-    date: dateKey(p.date),
-    active: (stepFree ? V_STAIRS : 0) | (noEsc ? V_ESC : 0) | (wheel ? V_WCF | V_STEEP : 0),
-  };
-}
-type SearchSettings = ReturnType<typeof settings>;
-function arcCosts(P: Prepared, S: SearchSettings) {
-  const key = `${S.v}|${S.scale}|${S.fewer}`,
-    costs = (P.costs ||= new Map());
-  if (costs.has(key)) return costs.get(key)!;
-  const B = 2 * P.E,
-    cost = new Float64Array(B),
-    time = new Float64Array(B);
-  for (let e = 0; e < P.E; e++)
-    if (P.EA[e] !== P.EB[e]) {
-      const k = P.kind[e],
-        L = P.L[e],
-        h = Math.abs(P.dz[e]);
-      for (const d of [0, 1]) {
-        const dz = d ? -P.dz[e] : P.dz[e],
-          g = isFinite(P.incl[e]) ? (d ? -P.incl[e] : P.incl[e]) : 0;
-        const t =
-          k === WALK || k === RAMP
-            ? L / (S.v * clamp(Math.exp(-3.5 * Math.abs(g + 0.05)) / Math.exp(-3.5 * 0.05), 0.3, 1.15))
-            : k === STAIRS
-              ? h < 0.05
-                ? L / S.v
-                : h / ((dz >= 0 ? TIME.stairsUpVert : TIME.stairsDownVert) * S.scale) +
-                  Math.max(0, L - h * TIME.stairsRun) / S.v
-              : k === ESC
-                ? Math.hypot(Math.max(L, h * TIME.escalatorSlope), h) / TIME.escalatorSpeed
-                : k === LIFT
-                  ? TIME.liftPerEdge + h / TIME.liftSpeed
-                  : 0;
-        const ex =
-          (k === WALK || k === RAMP) && g > 0.02
-            ? TIME.climbEffort * g * L
-            : k === STAIRS
-              ? h * (dz >= 0 ? TIME.stairsUpEffort : TIME.stairsDownEffort) +
-                (S.fewer ? (TIME.fewerStairsFactor - 1) * t : 0)
-              : 0;
-        [time[2 * e + d], cost[2 * e + d]] = [t, t + ex];
-      }
-    }
-  if (costs.size > 8) costs.clear();
-  return costs.set(key, { cost, time }).get(key)!;
-}
-type Arcs = number[] & { cost?: number };
-function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, src: End[], dst: End[]) {
-  const B = 2 * P.E,
-    SN = P.N,
-    TN = P.N + 1,
-    { cost: bCost, time: bTime } = arcCosts(P, S);
-  const vArcs: {
-    f: number;
-    t: number;
-    e: number;
-    s0: number;
-    s1: number;
-    cs: number;
-    cd: number;
-    fwd: boolean;
-    cost: number;
-    time: number;
-    head: number;
-  }[] = [];
-  const extraOut = new Map<number, number[]>(),
-    extraIn = new Map<number, number[]>(),
-    sOut: number[] = [],
-    tIn: number[] = [];
-  const addV = (f: number, t: number, e: number, s0: number, s1: number, cs: number, cd: number) => {
-    if (e >= 0 && closed && closed[e]) return;
-    const fwd = s1 >= s0,
-      fr = Math.abs(s1 - s0);
-    const id =
-      B +
-      vArcs.push({
-        f,
-        t,
-        e,
-        s0,
-        s1,
-        cs,
-        cd,
-        fwd,
-        cost: e < 0 ? 0 : fr * bCost[2 * e + (fwd ? 0 : 1)],
-        time: e < 0 ? 0 : fr * bTime[2 * e + (fwd ? 0 : 1)],
-        head: e < 0 || P.L[e] * fr < 0.3 ? NaN : fwd ? P.hd[e] : P.hd[e] + Math.PI,
-      }) -
-      1;
-    if (f === SN) sOut.push(id);
-    else pushMap(extraOut, f, id);
-    if (t === TN) tIn.push(id);
-    else pushMap(extraIn, t, id);
-  };
-  const addEnd = (c: End, ci: number, isSrc: boolean) => {
-    const [cs, cd] = isSrc ? [ci, -1] : [-1, ci];
-    if (c.node != null) return addV(isSrc ? SN : c.node, isSrc ? c.node : TN, -1, 0, 0, cs, cd);
-    addV(isSrc ? SN : P.EA[c.edge], isSrc ? P.EB[c.edge] : TN, c.edge, isSrc ? c.s : 0, isSrc ? 1 : c.s, cs, cd);
-    if (!P.edges[c.edge].oneway)
-      addV(isSrc ? SN : P.EB[c.edge], isSrc ? P.EA[c.edge] : TN, c.edge, isSrc ? c.s : 1, isSrc ? 0 : c.s, cs, cd);
-  };
-  src.forEach((c, i) => addEnd(c, i, true));
-  dst.forEach((c, i) => addEnd(c, i, false));
-  src.forEach((a, ai) =>
-    dst.forEach((b, bi) => {
-      if (a.edge != null && a.edge === b.edge && (b.s >= a.s || !P.edges[a.edge].oneway))
-        addV(SN, TN, a.edge, a.s, b.s, ai, bi);
-    }),
-  );
-  const W = TIME.violation,
-    eOf = (a: number) => (a < 0 ? -1 : a < B ? a >> 1 : vArcs[a - B].e),
-    fwdOf = (a: number) => (a < B ? (a & 1) === 0 : vArcs[a - B].fwd);
-  const nodeOf = (a: number, to: boolean) =>
-    a < B ? ((a & 1) === (to ? 1 : 0) ? P.EA[a >> 1] : P.EB[a >> 1]) : to ? vArcs[a - B].t : vArcs[a - B].f;
-  const costOf = (a: number) => (a < B ? bCost[a] : vArcs[a - B].cost);
-  const hOf = (a: number, e: number) =>
-    a < B ? (P.L[e] < 0.3 ? NaN : (a & 1) === 0 ? P.hd[e] : P.hd[e] + Math.PI) : vArcs[a - B].head;
-  const trans = (i: number, o: number, real?: boolean) => {
-    const ei = eOf(i),
-      eo = eOf(o);
-    if (eo < 0) return 0;
-    const ki = ei < 0 ? NONE : P.kind[ei],
-      ko = P.kind[eo],
-      ri = ei < 0 ? NONE : P.run[ei],
-      ro = P.run[eo],
-      entered = ro !== ri && ro !== WALK;
-    const t = entered ? (ro === ESC ? TIME.escalatorBoard : ro === LIFT ? TIME.liftWait : 0) : 0;
-    if (real) return t;
-    let c =
-      t +
-      (entered
-        ? (Math.abs(P.dz[eo]) > 0.5 || ko === LIFT || ro !== ko ? TIME.levelChange : 0) +
-          (ro === STAIRS && S.fewer ? TIME.fewerStairsEntry : 0)
-        : 0);
-    const nm = P.tmask[eo] & ~(ei < 0 ? 0 : P.tmask[ei]) & S.active;
-    if (nm)
-      c +=
-        (nm & V_STAIRS ? W.stairs : 0) +
-        (nm & V_ESC ? W.escalator : 0) +
-        (nm & V_WCF ? W.wheelchair : 0) +
-        (nm & V_STEEP ? W.steep : 0);
-    if (ei >= 0 && ki !== LIFT && ko !== LIFT) {
-      const h1 = hOf(i, ei),
-        h2 = hOf(o, eo),
-        a = h1 === h1 && h2 === h2 ? Math.abs(angleDiff(h1, h2)) * DEG : 0;
-      if (a > TIME.turnFrom) c += (TIME.turnMax * (a - TIME.turnFrom)) / (180 - TIME.turnFrom);
-      if (ki === WALK && ko === WALK && !!P.edges[ei].outdoor !== !!P.edges[eo].outdoor) c += TIME.outdoorSwitch;
-    }
-    return c;
-  };
-  return {
-    P,
-    S,
-    closed,
-    src,
-    dst,
-    B,
-    SN,
-    TN,
-    nA: B + vArcs.length,
-    vArcs,
-    sOut,
-    tIn,
-    bCost,
-    bTime,
-    extraOut,
-    extraIn,
-    eOf,
-    fwdOf,
-    nodeOf,
-    costOf,
-    trans,
-    through: false as boolean,
-    wantedPoint: undefined as XYL | undefined,
-    wanted: undefined as End | undefined,
-  };
-}
-type Query = ReturnType<typeof makeQuery>;
-function dijkstra(Q: Query, rev: boolean) {
-  const { P, closed, extraOut, extraIn, eOf, fwdOf, nodeOf, costOf } = Q;
-  const dist = new Float64Array(Q.nA).fill(Infinity),
-    link = new Int32Array(Q.nA).fill(-1),
-    hk: number[] = [],
-    hv: number[] = [];
-  const push = (key: number, val: number) => {
-    let i = hk.push(key) - 1;
-    hv.push(val);
-    for (let p = (i - 1) >> 1; i > 0 && hk[p] > key; i = p, p = (i - 1) >> 1) {
-      hk[i] = hk[p];
-      hv[i] = hv[p];
-    }
-    hk[i] = key;
-    hv[i] = val;
-  };
-  for (const a of rev ? Q.tIn : Q.sOut) {
-    const d = (rev ? 0 : Q.trans(-1, a)) + costOf(a);
-    if (d < dist[a]) push((dist[a] = d), a);
-  }
-  while (hk.length) {
-    const a = hv[0],
-      d = hk[0],
-      lk = hk.pop()!,
-      lv = hv.pop()!,
-      n = hk.length;
-    if (n) {
-      let i = 0;
-      for (let c = 1; c < n; i = c, c = 2 * i + 1) {
-        if (c + 1 < n && hk[c + 1] < hk[c]) c++;
-        if (hk[c] >= lk) break;
-        hk[i] = hk[c];
-        hv[i] = hv[c];
-      }
-      hk[i] = lk;
-      hv[i] = lv;
-    }
-    if (d > dist[a]) continue;
-    const v = nodeOf(a, !rev);
-    if (v === (rev ? Q.SN : Q.TN)) {
-      if (rev) continue;
-      return { dist, link, goal: a };
-    }
-    const ea = eOf(a),
-      fa = fwdOf(a);
-    for (const list of [v < P.N ? (rev ? P.ins[v] : P.outs[v]) : null, (rev ? extraIn : extraOut).get(v)])
-      if (list)
-        for (const b of list) {
-          const eb = eOf(b);
-          if ((closed && eb >= 0 && closed[eb]) || (eb >= 0 && eb === ea && fwdOf(b) !== fa)) continue;
-          const nd = d + (rev ? Q.trans(b, a) : Q.trans(a, b)) + costOf(b);
-          if (nd < dist[b]) {
-            link[b] = a;
-            push((dist[b] = nd), b);
-          }
-        }
-  }
-  return { dist, link, goal: -1 };
-}
-function traceArcs(link: Int32Array, start: number, cost: number, reverse = false): Arcs {
-  const arcs: Arcs = [];
-  for (let a = start; a >= 0; a = link[a]) arcs.push(a);
-  if (reverse) arcs.reverse();
-  arcs.cost = cost;
-  return arcs;
-}
-const forward = (Q: Query): Arcs | null =>
-  (({ dist, link, goal }) => (goal < 0 ? null : traceArcs(link, goal, dist[goal], true)))(dijkstra(Q, false));
-function reconstruct(Q: Query, arcs: Arcs) {
-  const { P, S, B, SN, TN, vArcs, bTime, src, dst, nodeOf, eOf } = Q;
-  const endPt = (id: number, to: boolean): XYL => {
-    if (id < B) return pt3(P.nodes[nodeOf(id, to)]);
-    const v = vArcs[id - B],
-      n = to ? v.t : v.f;
-    return v.e < 0
-      ? pt3(n === TN ? dst[v.cd].point : n === SN ? src[v.cs].point : P.nodes[n])
-      : lerp3(P.nodes[P.EA[v.e]], P.nodes[P.EB[v.e]], to ? v.s1 : v.s0);
-  };
-  type Seg = {
-    kind: StationEdgeKind;
-    edge: number;
-    len: number;
-    hlen: number;
-    time: number;
-    dz: number;
-    l0: number;
-    l1: number;
-    outdoor: boolean;
-    warn: boolean;
-  };
-  const pts: XYL[] = [],
-    segs: Seg[] = [],
-    nodesOut: number[] = [];
-  let used = 0,
-    pendingTime = 0;
-  arcs.forEach((a, i) => {
-    const p0 = endPt(a, false),
-      p1 = endPt(a, true),
-      to = nodeOf(a, true),
-      fromN = nodeOf(a, false);
-    if (!pts.length) pts.push(p0);
-    if (!nodesOut.length && fromN < P.N) nodesOut.push(fromN);
-    if (to < P.N && nodesOut.at(-1) !== to) nodesOut.push(to);
-    const e = eOf(a),
-      k = e < 0 ? NONE : P.kind[e],
-      m = e < 0 ? 0 : P.vmask[e] & S.active;
-    const t = Q.trans(i ? arcs[i - 1] : -1, a, true) + (a < B ? bTime[a] : vArcs[a - B].time);
-    used |= m;
-    const prev = pts.at(-1)!;
-    if (Math.abs(prev[0] - p1[0]) < 1e-6 && Math.abs(prev[1] - p1[1]) < 1e-6 && Math.abs(prev[2] - p1[2]) < 1e-6)
-      return void (pendingTime += t);
-    const hl = h2(p0, p1),
-      dzs = P.zf(p1[2]) - P.zf(p0[2]),
-      flat = e >= 0 ? P.L[e] * (a < B ? 1 : Math.abs(vArcs[a - B].s1 - vArcs[a - B].s0)) : hl;
-    segs.push({
-      kind: KIND_NAMES[k === NONE ? WALK : k] as StationEdgeKind,
-      edge: e,
-      hlen: hl,
-      time: t + pendingTime,
-      dz: dzs,
-      l0: p0[2],
-      l1: p1[2],
-      len: k === LIFT ? 0 : k === WALK && Math.abs(dzs) < 0.05 ? flat : Math.hypot(flat, dzs),
-      outdoor: e >= 0 && !!P.edges[e].outdoor,
-      warn: !!m,
-    });
-    pendingTime = 0;
-    pts.push(p1);
-  });
-  if (pendingTime && segs.length) segs.at(-1)!.time += pendingTime;
-  const first = arcs[0],
-    last = arcs.at(-1)!;
-  return {
-    pts,
-    segs,
-    nodes: nodesOut,
-    used,
-    cost: arcs.cost,
-    srcCand: first >= B ? src[vArcs[first - B].cs] : src[0],
-    dstCand: last >= B ? dst[vArcs[last - B].cd] : dst[0],
-  };
+function sectorTimes(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null) {
+  const times = ask(model, 'sectors', from, to, prefs).times;
+  if (!times) return null;
+  // The Rules door sorts JSON fields. Keep the web API's serialized order for station snapshots.
+  times.sectors = times.sectors.map(({ name, seconds, length, via, warn }) => ({
+    name,
+    seconds,
+    length,
+    via,
+    ...(warn && { warn }),
+  }));
+  return times;
 }
 // ---------- Words, places & steps ----------
 function articled(name: string) {
@@ -1302,7 +542,7 @@ function platformAtNode(P: Prepared, pt: XYL) {
     for (const s of P.model.stops || []) {
       const k = platformKey(s.ref);
       if (/^\d+$/.test(k))
-        for (const n of stopNodes(P, s)) {
+        for (const n of P.graph.stopNodes[P.model.stops.indexOf(s)]) {
           const p = P.nodes[n],
             key = `${rd(p[0])},${rd(p[1])},${rd(p[2])}`;
           if (!P.platNodes.get(key)?.includes(k)) pushMap(P.platNodes, key, k);
@@ -1317,7 +557,7 @@ const sectorText = (n: string[]) => `${n.length === 1 ? 'sector' : 'sectors'} ${
 function buildSteps(
   P: Prepared,
   pts: XYL[],
-  segs: ReturnType<typeof reconstruct>['segs'],
+  segs: Segment[],
   ctx: {
     toStop?: StationStop | null;
     fromStop?: StationStop | null;
@@ -1559,13 +799,7 @@ const sectorDists = (P: Prepared, key: string, pt: XYL, only?: string) => ({
     (x) => x.d,
   ),
 });
-function assumed(
-  P: Prepared,
-  stop: StationStop,
-  pt: XYL,
-  segs: ReturnType<typeof reconstruct>['segs'],
-  atStart: boolean,
-): StationRouteAssumed {
+function assumed(P: Prepared, stop: StationStop, pt: XYL, segs: Segment[], atStart: boolean): StationRouteAssumed {
   const { bestSpan, bestMark } = sectorDists(P, platformKey(stop.ref), pt),
     sector = (bestSpan && bestSpan.d <= 30 ? bestSpan : bestMark)?.name;
   let conn: StationRouteConnectorKind | null = null,
@@ -1590,101 +824,18 @@ function assumed(
   return { xy: [rd(pt[0]), rd(pt[1])], ...(sector ? { sector } : {}), text };
 }
 // ---------- Route, warm, why & sectorTimes ----------
-function plan(model: StationModel, from: RouteEnd, to: RouteEnd, prefs: StationRoutePrefs | null | undefined) {
-  if (!model?.graph) return { fail: 'unknown-position' as StationRouteWhy };
-  const P = prepare(model),
-    S = settings(prefs),
-    C = closedFor(P, S.date),
-    src = resolve(model, from, S.date),
-    dst = resolve(model, to, S.date);
-  const unknown = (ep: RouteEnd): StationRouteWhy =>
-    ep?.stop
-      ? 'unknown-stop'
-      : ep?.entrance != null
-        ? 'unknown-entrance'
-        : ep?.node != null
-          ? 'unknown-node'
-          : 'unknown-position';
-  if (!src.length) return { fail: unknown(from) };
-  if (!dst.length) return { fail: unknown(to) };
-  const closures: StationRouteClosure[] = [],
-    seenObj = new Set(),
-    seenKey = new Set();
-  const addClosure = (s: ClosureSrc) => {
-    if (seenObj.has(s.obj) || !seenObj.add(s.obj)) return;
-    const c = s.obj.closed,
-      st = s.what === 'stop' ? s.obj : null,
-      obj = c && typeof c === 'object' ? c : null;
-    const o: StationRouteClosure = {
-      what: s.what,
-      ...(s.kind ? { kind: s.kind } : {}),
-      ...(s.name ? { name: s.name } : {}),
-      ...(s.ref ? { ref: s.ref } : {}),
-      ...(st
-        ? { ref: st.ref || '', ...(st.uic ? { uic: String(st.uic) } : {}), ...(st.mode ? { mode: st.mode } : {}) }
-        : {}),
-      ...(obj?.note ? { note: obj.note } : {}),
-      ...(obj?.from ? { from: obj.from } : {}),
-      ...(obj?.until ? { until: obj.until } : {}),
-    };
-    const key = o.note
-      ? `${o.what === 'stop' || o.what === 'entrance' ? o.what + o.ref + o.name : 'way'}|${o.note}`
-      : `${o.what}|${o.kind}|${o.name}|${o.ref}|${o.until}`;
-    if (!seenKey.has(key) && seenKey.add(key)) closures.push(o);
-  };
-  for (const c of [src[0], dst[0]]) {
-    if (c.closedStop) addClosure({ what: 'stop', obj: c.stop!, name: c.stop!.name || '' });
-    if (c.closedEntrance) addClosure({ what: 'entrance', obj: c.entrance!, name: c.entrance!.name || '' });
-  }
-  let Q = makeQuery(P, S, C.any ? C.mask : null, src, dst),
-    arcs = forward(Q),
-    incomplete = false;
-  if (C.any) {
-    const Q0 = makeQuery(P, S, null, src, dst),
-      arcs0 = forward(Q0);
-    if (!arcs0) return { fail: 'not-connected' as StationRouteWhy };
-    const blocking = arcs0.flatMap((a) => ((e) => (e >= 0 && C.mask[e] ? C.by.get(e) || [] : []))(Q0.eOf(a)));
-    if (!arcs) {
-      incomplete = true;
-      const seen = new Uint8Array(P.N + 2),
-        stack: number[] = [],
-        target = dst[0].point;
-      const visit = (v: number) => {
-        if (v < P.N && !seen[v] && (seen[v] = 1)) stack.push(v);
-      };
-      for (const a of Q.sOut) visit(Q.nodeOf(a, true));
-      while (stack.length)
-        for (const b of P.outs[stack.pop()!]) if (!C.mask[b >> 1]) visit(b & 1 ? P.EA[b >> 1] : P.EB[b >> 1]);
-      let best = -1,
-        bd = Infinity;
-      for (let v = 0; v < P.N; v++)
-        if (seen[v]) {
-          const d = h2(P.nodes[v], target) + 15 * Math.abs(P.nodes[v][2] - target[2]);
-          if (d < bd) [bd, best] = [d, v];
-        }
-      if (best < 0 || src.some((c) => c.node === best)) [Q, arcs, incomplete, Q0.through] = [Q0, arcs0, false, true];
-      else {
-        Q = makeQuery(P, S, C.mask, src, [{ node: best, point: pt3(P.nodes[best]), dist: 0 }]);
-        arcs = forward(Q);
-        if (!arcs) return { fail: 'closed' as StationRouteWhy };
-        [Q.wantedPoint, Q.wanted] = [target, dst[0]];
-      }
-    }
-    blocking.forEach(addClosure);
-  } else if (!arcs) return { fail: 'not-connected' as StationRouteWhy };
-  return { fail: undefined, P, S, Q, r: reconstruct(Q, arcs), closures, incomplete, through: Q.through };
-}
 function route(
   model: StationModel,
   from: RouteEnd,
   to: RouteEnd,
   prefs?: StationRoutePrefs | null,
 ): StationRouteResult | null {
-  const pl = plan(model, from, to, prefs);
-  if (pl.fail) return null;
-  const { P, S, Q, r, closures, incomplete } = pl,
-    dc = incomplete ? Q.wanted! : r.dstCand,
-    sc = r.srcCand;
+  const r = ask(model, 'route', from, to, prefs).route;
+  if (!r) return null;
+  const P = prepare(model),
+    { closures, incomplete } = r,
+    dc = candidate(model, r.dstCand),
+    sc = candidate(model, r.srcCand);
   const toStop = stopOf(model, dc),
     fromStop = stopOf(model, sc),
     still = r.segs.length === 0,
@@ -1740,19 +891,18 @@ function route(
         label,
         toSectors: !incomplete && dc?.sectors,
       });
-  let length = 0,
-    seconds = 0;
-  const dists = [0, ...segs.map((s) => ((seconds += s.time), rd((length += s.len)))), ...(still ? [0] : [])];
+  let length = 0;
+  const dists = [0, ...segs.map((s) => rd((length += s.len))), ...(still ? [0] : [])];
   const out: StationRouteResult = {
     points: pts.map((p) => [rd(p[0]), rd(p[1]), rd(p[2])]),
     nodes: r.nodes,
-    length: Math.round(length),
-    seconds: Math.round(seconds),
+    length: r.length,
+    seconds: r.seconds,
     steps,
     dists,
     edges: still ? [-1] : segs.map((s) => s.edge),
     fromDist: rd(sc?.dist || 0),
-    toDist: rd(incomplete ? h2(pts.at(-1)!, Q.wantedPoint!) : dc?.dist || 0),
+    toDist: rd(incomplete ? h2(pts.at(-1)!, dc.point) : dc?.dist || 0),
     ...(same ? { same: true as const } : {}),
     ...(fromStop && sc.stop ? { fromStop } : {}),
     ...(toStop && dc.stop ? { toStop } : {}),
@@ -1761,7 +911,8 @@ function route(
     ...(sc?.at ? { fromAt: true } : {}),
     ...(dc?.at && !incomplete ? { toAt: true } : {}),
     ...(incomplete ? { incomplete: true as const } : {}),
-    ...(pl.through ? { throughClosed: true as const } : {}),
+    ...(r.through ? { throughClosed: true as const } : {}),
+    ...(r.blocked ? { blocked: true as const } : {}),
   };
   if (!same && sc?.onPlatform) {
     const fa = (out.fromAssumed = assumed(P, sc.stop!, pts[0], segs, true));
@@ -1775,11 +926,7 @@ function route(
   }
   if (!same && !incomplete && dc?.onPlatform) out.toAssumed = assumed(P, dc.stop!, pts.at(-1)!, segs, false);
   const sentences: string[] = [];
-  const relaxed: StationRouteRelaxed[] = [
-    ...(r.used & (V_WCF | V_STEEP) || (S.wheel && r.used & (V_STAIRS | V_ESC)) ? ['wheelchair' as const] : []),
-    ...(S.stepFree && r.used & (V_STAIRS | V_ESC) ? ['stepFree' as const] : []),
-    ...(S.noEsc && r.used & V_ESC ? ['noEscalators' as const] : []),
-  ];
+  const relaxed = r.relaxed;
   if (relaxed.length) {
     out.relaxed = relaxed;
     const what = [
@@ -1788,15 +935,26 @@ function route(
       ...(r.used & V_WCF ? ['a part marked not suitable for wheelchairs'] : []),
       ...(r.used & V_STEEP ? ['a steep slope'] : []),
     ];
-    const lead = S.wheel
+    const lead = prefs?.wheelchair
       ? 'No wheelchair-accessible way here'
-      : S.stepFree
+      : prefs?.stepFree
         ? 'No step-free way here'
         : 'No way here without escalators';
     sentences.push(`${lead}: this route has ${what.join(' and ')}.`);
   }
   if (closures.length) {
-    out.closed = closures;
+    // As with sector times, retain the field order of the web route.
+    out.closed = closures.map(({ what, kind, name, ref, uic, mode, note, from, until }) => ({
+      what,
+      ...(kind && { kind }),
+      ...(name && { name }),
+      ...(ref != null && { ref }),
+      ...(uic && { uic }),
+      ...(mode && { mode }),
+      ...(note && { note }),
+      ...(from && { from }),
+      ...(until && { until }),
+    }));
     const said = closures.filter(
       (c) =>
         !(
@@ -1807,72 +965,10 @@ function route(
     );
     sentences.push(...[...new Set(said.map(closureSentence))].slice(0, 2));
     if (incomplete) sentences.push('This route goes as close as it can.');
-    if (pl.through) sentences.push('The way out goes through the closed part.');
+    if (r.through) sentences.push('The way out goes through the closed part.');
   }
   if (sentences.length) out.notice = sentences.join(' ');
   return out;
-}
-function sectorTimes(
-  model: StationModel,
-  from: RouteEnd,
-  to: RouteEnd,
-  prefs?: StationRoutePrefs | null,
-): StationRouteSectorTimes | null {
-  if (!model?.graph || !from?.stop) return null;
-  const P = prepare(model),
-    S = settings(prefs),
-    C = closedFor(P, S.date),
-    key = platformKey(from.stop.ref);
-  const plat = resolve(model, { stop: { uic: from.stop.uic, ref: key } }, S.date),
-    secs = sectorsOf(model, key);
-  if (!plat.length || !secs.length) return null;
-  const level = plat[0].stop!.level ?? plat[0].point[2],
-    mask = C.any ? C.mask : null;
-  const aimed = secs.flatMap((s) =>
-    ((aim) => (aim ? [{ aim, name: String(s.name) }] : []))(
-      sectorAim(P, key, { list: [String(s.name).toUpperCase()] }, level, mask),
-    ),
-  );
-  const dst = aimed.length ? resolve(model, to, S.date) : [];
-  if (!dst.length) return null;
-  const Q = makeQuery(
-      P,
-      S,
-      mask,
-      aimed.map((x) => x.aim),
-      dst,
-    ),
-    { dist: g, link: nxt } = dijkstra(Q, true);
-  const out: (StationRouteSectorTime & { _cost?: number })[] = [];
-  aimed.forEach(({ name }, ci) => {
-    let best = -1,
-      bv = Infinity;
-    for (const a of Q.sOut)
-      if (Q.vArcs[a - Q.B].cs === ci && g[a] < Infinity) {
-        const v = Q.trans(-1, a) + g[a];
-        if (v < bv) [bv, best] = [v, a];
-      }
-    if (best < 0) return;
-    const r = reconstruct(Q, traceArcs(nxt, best, bv)),
-      conn = r.segs.find((s) => s.kind !== 'walk');
-    out.push({
-      name,
-      seconds: Math.round(r.segs.reduce((t, s) => t + s.time, 0)),
-      length: Math.round(r.segs.reduce((t, s) => t + s.len, 0)),
-      via: conn ? (conn.kind as StationRouteConnectorKind) : null,
-      ...(r.used ? { warn: true as const } : {}),
-      _cost: bv,
-    });
-  });
-  if (!out.length) return null;
-  const best = out.reduce((b, e) =>
-      e._cost! < b._cost! - 1e-6 || (Math.abs(e._cost! - b._cost!) <= 1e-6 && e.seconds < b.seconds) ? e : b,
-    ),
-    secsList = out.map((e) => e.seconds);
-  out.forEach((e) => {
-    delete e._cost;
-  });
-  return { best: best.name, sectors: out, spreadSeconds: Math.max(...secsList) - Math.min(...secsList) };
 }
 // ---------- Snap & pointAt ----------
 const dists = (r: StationRoutePath) => (r.dists?.length === r.points.length ? r.dists : cumLength(r.points));
@@ -2010,16 +1106,13 @@ export const StationRoute = {
   resolve,
   platformKey,
   levelName,
-  TIME,
-  warm(model: StationModel, prefs?: StationRoutePrefs | null) {
-    if (!model?.graph) return;
-    const P = prepare(model),
-      S = settings(prefs);
-    arcCosts(P, S);
-    closedFor(P, S.date);
+  warm(model: StationModel, _prefs?: StationRoutePrefs | null) {
+    if (model?.graph && rulesNow()) prepare(model);
   },
-  why: (model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): StationRouteWhy | null =>
-    ((pl) => pl.fail || (pl.incomplete || pl.through ? 'closed' : null))(plan(model, from, to, prefs)),
+  why(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): StationRouteWhy | null {
+    const { fail, route } = ask(model, 'route', from, to, prefs);
+    return fail ?? (route?.incomplete || route?.through ? 'closed' : null);
+  },
 };
 // ---------- Rail layout loader ----------
 type LayoutPack = {

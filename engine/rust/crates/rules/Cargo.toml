@@ -7,6 +7,8 @@ version.workspace = true
 [dependencies]
 kante-fares.workspace = true
 kante-sight.workspace = true
+kante-ways.workspace = true
 serde.workspace = true
 # (what the camera read is handed on as it stands)
 serde_json = { workspace = true, features = ["raw_value"] }
+unicode-normalization = { version = "0.1", default-features = false }

@@ -81,7 +81,8 @@ import {
   type Aboard,
 } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
-import { livePoll, platSig, rideOn } from './live-engine.ts';
+import { loadRules, rulesNow } from '../rules.ts';
+import { livePoll, rideOn } from './live-engine.ts';
 import {
   MODE_NAME,
   h,
@@ -880,8 +881,15 @@ export function renderJourney(conn: Journey, destTitle: string) {
   if (!journey.shared && !(theirs && ridesOf(theirs) === ridesOf(conn))) journey.sharedBySender = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
+  if (!rulesNow())
+    void loadRules().then(
+      () => {
+        if (journey.conn === conn) renderSheet();
+      },
+      () => {},
+    );
   rowTimesInto(conn, journey.steps);
-  Object.assign(journey, { platKey: platSig(), step: 0, overview: true });
+  Object.assign(journey, { step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   drawJourney();
 }
@@ -904,7 +912,7 @@ function drawJourney() {
 }
 /** The journey on show as it is now; what it returns puts it back, once planning it again (`replan()`) got no answer. */
 export function keepShown() {
-  const { conn, steps, options, shared, sharedBySender, origin, from, query, platKey, join, list } = journey,
+  const { conn, steps, options, shared, sharedBySender, origin, from, query, join, list } = journey,
     { track } = tracking;
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
@@ -918,7 +926,6 @@ export function keepShown() {
       origin,
       from,
       query,
-      platKey,
       join,
       list,
       overview: journey.overview || !bodyCls.contains('following'),

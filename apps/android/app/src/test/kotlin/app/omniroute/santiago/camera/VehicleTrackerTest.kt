@@ -238,9 +238,12 @@ class VehicleTrackerTest {
         assertEquals(Verdict.YOURS, tracker.frame(100, b))
         assertEquals(Verdict.YOURS, tracker.frame(500, b))
         assertNull(tracker.frame(1_000, b, wrong))
-        assertEquals(Verdict.OTHER, tracker.frame(1_500, b, wrong))
-        assertEquals(Verdict.OTHER, tracker.frame(1_900, b, null))
-        assertNull(tracker.frame(3_900, b, null))
+        // The second contradiction discards the old identity. The new label needs its own pictures.
+        assertNull(tracker.frame(1_500, b, wrong))
+        assertEquals(Verdict.DISPLAY, tracker.frame(1_900, b, wrong))
+        assertEquals(Verdict.OTHER, tracker.frame(2_300, b, wrong))
+        assertEquals(Verdict.OTHER, tracker.frame(2_700, b, null))
+        assertNull(tracker.frame(4_700, b, null))
     }
 
     @Test

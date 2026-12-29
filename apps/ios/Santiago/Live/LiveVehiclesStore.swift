@@ -97,6 +97,7 @@ final class LiveVehiclesStore {
         self.app = app
         self.kante = kante ?? app.kante
         own = OwnVehicle(map: app.map, clock: clock, layout: layout)
+        own.goes = { [weak location = app.location] in location?.want($0 ? [.vehicle] : [], for: "own") }
         app.location.listen("own") { [own] in own.take($0) }
     }
 
@@ -137,7 +138,7 @@ final class LiveVehiclesStore {
             .map { "trips:" + $0.sorted().joined(separator: ",") } ??
             (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
         // The one somebody is in may be far ahead by the engine's times, or behind, and not in their view: while they go somewhere the ones around that are asked for, too. (It is the map's view that is made larger: where the phone is it does not tell.)
-        let isGoing = mode == "map" && own.tracker.isGoing
+        let isGoing = mode == "map" && own.isGoing
         if mode == self.mode, let box,
            box
                .contains(isGoing ? view.grown(by: Self.roomM.least) : view)

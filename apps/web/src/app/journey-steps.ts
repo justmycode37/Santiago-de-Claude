@@ -1,10 +1,10 @@
 import {
   AIMED,
   hasForecast,
-  isAsPlanned,
+  measuredChange,
   kDur,
   kDurExact,
-  spareLevel,
+  type ChangeSpare,
   spareSaid,
   type StopTime,
 } from './journey-notes.ts';
@@ -745,7 +745,7 @@ export const changeRoomS = (
   dep == null || arr == null
     ? null
     : Math.max(0, (dep - arr) / 1000 - viaStayAt(st) - (SETTINGS.prefs?.().extraChangeMin || 0) * 60);
-function spareFrom(s: number, est: boolean, asPlanned = false, level = spareLevel(s, asPlanned)) {
+function spareFrom(s: number, est: boolean, asPlanned: boolean, level: ChangeSpare['level']) {
   const extra = SETTINGS.prefs?.().extraChangeMin || 0,
     short = extra > 0 && s < extra * 60;
   const text =
@@ -780,7 +780,8 @@ export function spareOf(st: JourneyChangeStep) {
     return spareFrom(said.s, !!st.walkEst, said.level !== 'missed', said.level);
   // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
   const seen = !!st.reroute || (!byTimes && (!!st.got || end! > st.t1!));
-  return spareFrom(s, !!st.walkEst, !seen && isAsPlanned(st.next, wait + stayS, later));
+  const timing = measuredChange(wait, byTimes ? walkS : wait - s, seen, st.next, later, stayS);
+  return spareFrom(timing.spare, !!st.walkEst, timing.stands, timing.level);
 }
 export const viaOnward = (
   steps: readonly JourneyStep[],
@@ -810,7 +811,8 @@ export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
       : st.reroute
         ? st.reroute.eta + Math.max(0, free(ref) - nowMs())
         : free(ref) + footS(st) * 1000;
-  return spareFrom((dep - at) / 1000 - stayAtStop(r!, 0), !!st.walkEst);
+  const timing = measuredChange((dep - at) / 1000 - stayAtStop(r!, 0), 0, true);
+  return spareFrom(timing.spare, !!st.walkEst, timing.stands, timing.level);
 }
 export const stepCoords = (st: JourneyStep) => [
   ...(st.lines || []).flat(),

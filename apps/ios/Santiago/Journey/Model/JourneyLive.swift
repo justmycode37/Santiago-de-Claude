@@ -153,7 +153,19 @@ nonisolated extension JourneyTimeline {
         func hasMoved(_ now: Kante_V1_Quay,
                       _ was: Kante_V1_Quay?) -> Bool
         {
-            now.label != was?.label || now.pos != was?.pos
+            guard let was else { return true }
+            struct Endpoint: Encodable {
+                var id: String, stationId: String, sloid: String, label: String, sectors: String
+                var level: Float?, pos: [Double]?
+                init(_ q: Kante_V1_Quay) {
+                    id = q.id; stationId = q.stationID; sloid = q.sloid; label = q.label; sectors = q.sectors
+                    level = q.hasLevel ? q.level : nil
+                    pos = q.hasPos && q
+                        .precision == .edge ? [Double(q.pos.latE7) / 1e7, Double(q.pos.lonE7) / 1e7] : nil
+                }
+            }
+            let pair = ["was": Endpoint(was), "now": Endpoint(now)]
+            return Rules.ask("ways", ["moved": pair]) ?? (now != was)
         }
         return steps[i].prevRide.map { hasMoved(rides[$0].to.quay, rides[$0].legs.last?.to.quay) } == true
             || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true

@@ -5,6 +5,10 @@ import XCTest
 
 /// The journey as steps, its live times, changes, platforms and via (apps/web/src/app/journey-steps.ts, live-engine.ts).
 final class JourneyStepsTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
     private func north(_ metres: Double) -> CLLocationCoordinate2D {
         .init(
@@ -52,6 +56,16 @@ final class JourneyStepsTests: XCTestCase {
             t.cancelled = cancelled
             t.liveInfo.state = .predicted
         }
+    }
+
+    func testStationWalkUsesTheLimitForAChangeAtAPlace() {
+        var said = Kante_V1_SaidChange()
+        said.spareS = 10
+        said.tightOverS = 100
+        said.missedOverS = 100
+        let result = Spare.measured(room: 100, walk: 100, seen: false, said: said)
+        XCTAssertEqual(result.level, .ok)
+        XCTAssertEqual(result.spare, 0)
     }
 
     func testStepsOfAJourneyWithAChange() {

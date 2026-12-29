@@ -771,7 +771,7 @@ object Follow {
             if (f != null) {
                 fix = f
                 tracker.update(model, f, now) { s, fresh, t, tol ->
-                    rerouter.noteFix(model, tracker.track, tracker.arrivedForGood, s, f, fresh, tol, now)
+                    rerouter.noteFix(model, tracker.track, tracker.arrivedForGood, s, f, fresh, tol, now, raw.acc)
                 }
                 rerouter.takeAsk()?.let(::reroute)
                 // a rerouted walk: when you get to its end, from here at the engine's pace
@@ -1125,19 +1125,22 @@ object Follow {
             val req = snapshot.walk(a, timetableNow())
             walkJob?.cancel()
             walkJob = scope.launch {
-                try {
-                    val w = kante().planWalk(req)
-                    if (closed || routing !== snapshot) return@launch
-                    val r = rerouter.answered(a, w, model, tracker.track, fix, timetableNow())
-                    if (r != null) applyReroute(a.step, w, r)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: KanteException) {
-                    if (!closed && routing === snapshot) rerouter.failed(a, e.refused, timetableNow())
-                } catch (e: Exception) {
-                    if (!closed && routing === snapshot) rerouter.failed(a, false, timetableNow())
-                }
-                if (!closed && routing === snapshot) recompute()
+                var refused = false
+                val w =
+                    try {
+                        kante().planWalk(req)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: KanteException) {
+                        refused = e.refused
+                        null
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (closed || routing !== snapshot) return@launch
+                val r = rerouter.answered(a, w, model, tracker.track, fix, timetableNow(), refused)
+                if (w != null && r != null) applyReroute(a.step, w, r)
+                recompute()
             }
         }
 

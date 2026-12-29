@@ -383,8 +383,9 @@ impl Timetable {
         DayIndex { date, pat_off, trips }
     }
     pub fn continuations_from(&self, t: TripIdx) -> &[Continuation] {
-        &self.continuations
-            [self.continuations.partition_point(|c| c.from < t)..self.continuations.partition_point(|c| c.from <= t)]
+        // Usually just one continuation. A split train can have several.
+        let tail = &self.continuations[self.continuations.partition_point(|c| c.from < t)..];
+        &tail[..tail.iter().take_while(|c| c.from == t).count()]
     }
     pub fn official_transfer(&self, from: StopIdx, to: StopIdx) -> Option<u16> {
         self.official_transfers

@@ -25,6 +25,11 @@
                 app.settings.settings.language = code
             },
             "settings-privacy": { app, _ in app.openSettings(at: .privacy) },
+            // ride-recording; ride-recording:on: one runs, and the map is there with its chip
+            "ride-recording": { app, how in
+                guard how != "on" else { return RideRecorder.shared.start() }
+                app.openSettings(at: .rideRecording)
+            },
             // settings-credits, settings-credits:YOLOX
             "settings-credits": { app, name in app.openSettings(at: name.isEmpty ? .credits : .acknowledgement(name)) },
             "settings-transport": { app, _ in app.openSettings(at: .transport) },

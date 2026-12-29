@@ -59,6 +59,14 @@ final class MapModel {
 
     /// nil until the map has been drawn for the first time.
     private(set) var viewport: MapViewport?
+    /// Only a pan that has moved the settled centre may supply bounds for online place requests.
+    @ObservationIgnored private var panning = false
+    private(set) var wasPanned = false
+
+    private func resetPan() {
+        panning = false
+        wasPanned = false
+    }
     /// A frame of it, with its style, has been drawn since the app was started. `MapHost` says so.
     var hasDrawn = false
     /// Which stops the layers leave on the map (`MapSurface.setStops`).
@@ -285,7 +293,7 @@ final class MapModel {
     var follow: MapFollow = .none {
         didSet {
             guard follow != oldValue else { return }
-            if follow != .none { viewChosen = true; moves += 1; endFollowing() }
+            if follow != .none { resetPan(); viewChosen = true; moves += 1; endFollowing() }
             host?.followChanged()
         }
     }
@@ -316,6 +324,7 @@ final class MapModel {
     /// `setCamera(…, by: self)`. It loses the camera, and `onLost` is called, once anything else moves the map: a gesture in
     /// `losesTo`, the buttons on the map, another follower, a search that shows its places.
     func takeCamera(_ owner: AnyObject, losesTo: Set<MapGesture> = [.pan], onLost: @escaping () -> Void) {
+        resetPan()
         if self.owner?.object.object !== owner { endFollowing() }
         self.owner = (Weak(object: owner), losesTo, onLost)
         if follow != .none { follow = .none }
@@ -640,6 +649,7 @@ final class MapModel {
 
     /// Now, or as soon as the map has a size.
     private func run(_ move: @escaping (MapHost) -> Void) {
+        resetPan()
         if let host, host.isReady { move(host) } else { pending.append(move) }
     }
 
@@ -666,6 +676,7 @@ final class MapModel {
         guard let host else { return }
         let moves = pending
         pending = []
+        if !moves.isEmpty { resetPan() }
         for m in moves { m(host) }
     }
 
@@ -681,6 +692,11 @@ final class MapModel {
     #endif
 
     func settled(_ v: MapViewport) {
+        if let previous = viewport?.center {
+            let changed = previous.latitude != v.center.latitude || previous.longitude != v.center.longitude
+            if panning || changed { wasPanned = panning && changed && follow == .none && owner == nil }
+        }
+        panning = false
         viewport = v
     }
     func stopsAsked(_ s: MapStops) {
@@ -693,6 +709,8 @@ final class MapModel {
     }
 
     func gesture(_ g: MapGesture) {
+        resetPan()
+        if g == .pan { panning = true }
         viewChosen = true
         moves += 1
         if owner?.losesTo.contains(g) == true { endFollowing() }

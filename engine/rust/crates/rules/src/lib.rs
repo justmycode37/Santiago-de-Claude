@@ -5,12 +5,15 @@ use serde_json::{json, Value};
 
 mod explore;
 mod fares;
+mod guidance;
 mod hike;
 mod now;
+mod ranking;
 mod sides;
 mod sight;
 mod ski_day;
 mod slope;
+mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -20,24 +23,30 @@ mod web;
 enum Question {
     Explore(explore::Question),
     Fares(fares::Question),
+    Guidance(guidance::Question),
     Hike(hike::Question),
     Now(now::Question),
+    Ranking(ranking::Question),
     Sides(sides::Question),
     Sight(sight::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
+    Ways(ways::Question),
 }
 
 pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
         Ok(Question::Explore(q)) => Ok(json(q.choose())),
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
+        Ok(Question::Guidance(q)) => Ok(json(q.next())),
         Ok(Question::Hike(q)) => Ok(q.answer()),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
+        Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::Sides(q)) => Ok(json(q.next())),
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
+        Ok(Question::Ways(q)) => ways::answer(q),
         Err(e) => Err(e.to_string()),
     };
     match said {

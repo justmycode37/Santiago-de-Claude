@@ -1,5 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
+import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
@@ -39,7 +40,10 @@ import {
   loadMod,
   nothing,
   sayer,
+  withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485],

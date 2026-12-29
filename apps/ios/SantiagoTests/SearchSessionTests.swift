@@ -20,12 +20,16 @@ final class SearchSessionTests: XCTestCase {
         return SearchSession(field: field, env: .init(
             places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) },
+            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start, byHand: true) },
             isOnline: { self.online }
         ))
     }
     func search(_ s: SearchSession, _ q: String) async {
         s.type(q); await s.searchNow { false }
+    }
+
+    override func setUpWithError() throws {
+        try RulesDoor.open()
     }
 
     override func setUp() {
@@ -170,7 +174,7 @@ final class SearchSessionTests: XCTestCase {
         let s = SearchSession(env: .init(
             places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: here, center: here, view: area) }
+            context: { [here] in SearchContext(gps: here, center: here, view: area, byHand: true) }
         ))
         var isBack = false
         s.type("kramgasse")
@@ -182,6 +186,7 @@ final class SearchSessionTests: XCTestCase {
         await gate.open()
         await eventually { isBack }
         XCTAssertEqual(s.results.first?.kanteID, "poi:4")
+        XCTAssertEqual(tiles.loads, 0, "GPS must not select tiles to download")
     }
 
     func testNothingFound() async {
@@ -205,6 +210,18 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertEqual(s.results.count, 2)
     }
 
+    func testPickedStartUsesAlreadyLoadedTilesOnly() async {
+        start = LatLon(lat: 46.949, lon: 7.45)
+        engine.answers { _ in [] }
+        tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
+        tiles.add("Kramgassbrunnen", 0, here)
+        let s = session()
+        await search(s, "kramgassb")
+        XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
+        _ = await s.searchArea("kramgassb")
+        XCTAssertEqual(tiles.loads, 0)
+    }
+
     func testOnlyThePlacesOfTheMap() async {
         (online, engine.isDown) = (false, true)
         web.answers = []
@@ -213,6 +230,7 @@ final class SearchSessionTests: XCTestCase {
         let s = session()
         await search(s, "kramgassb")
         XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
+        XCTAssertGreaterThan(tiles.loads, 0, "an independent public view can request tiles")
         XCTAssertTrue(s.isPartial)
         XCTAssertEqual(s.partialNote, "No connection: stops and addresses show once you’re online.")
         online = true
@@ -260,6 +278,7 @@ final class SearchSessionTests: XCTestCase {
     func testSwisstopoIsAskedOnlyWhenTheEngineDoesNotAnswer() async {
         let s = session()
         await search(s, "kramgasse")
+        XCTAssertTrue(engine.asked.allSatisfy { !$0.hasNear && !$0.hasWithin })
         XCTAssertFalse(web.has("geo.admin"))
         engine.isDown = true
         await search(s, "kramgasse 1")

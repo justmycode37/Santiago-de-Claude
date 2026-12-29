@@ -818,8 +818,10 @@ version = "0.1.0"
 dependencies = [
  "kante-fares",
  "kante-sight",
+ "kante-ways",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -910,6 +912,14 @@ dependencies = [
  "kante-core",
  "rayon",
  "rustc-hash",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kante-ways"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
 ]

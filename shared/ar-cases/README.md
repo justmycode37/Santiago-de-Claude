@@ -7,7 +7,7 @@ Text with its place in the picture, and what follows from it. No pictures are ke
 | `signs.json` | 162 photos of stop signs ([where from](../../tools/scan-ocr-bench/README.md)): what the website's reader read (`lines`: text, how sure, x, y, width, height as shares of the picture), and what the shared matching makes of it (`recognised`, `stop`, `edge`, `why`) | the shared matching, all three apps |
 | `sign-rules.json` | Written cases, one for each rule about signs | the shared matching |
 | `displays.json` | Written cases, one for each rule about a vehicle's display | the shared matching |
-| `vehicle-replays.json` | Vehicles followed over several pictures, and what the website's tracker answered at each step | the iPhone |
+| `vehicle-replays.json` | Vehicles followed over several pictures, and the labels, banners and OCR targets recorded before the move to Rust | Rust tracks and evidence, iPhone labels and banners |
 
 What the matching answered in `signs.json` is **not the truth**: it misses signs. The apps' tests check that they give the same. What really stands on each photo is in
 `tools/scan-ocr-bench/manifest.json`, and the shared matching is checked against that. The trams filmed in Bern are in `tools/display-bench/`.

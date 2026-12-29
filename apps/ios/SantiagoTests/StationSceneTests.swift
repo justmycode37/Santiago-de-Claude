@@ -5,6 +5,10 @@ import simd
 
 /// The 3D scene while a station is being built again: what is tapped meanwhile counts, and nothing asked for is lost.
 final class StationSceneTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias XY = Station3D.XY
     /// Holds the builds back until it is opened.
     nonisolated private final class Gate: @unchecked Sendable {

@@ -2,6 +2,7 @@
 import {
   KIND,
   inputs,
+  inField,
   isPlaceResult,
   list,
   type SearchIcon,
@@ -14,14 +15,15 @@ import { fillButton, fillSubtitle, onTap, render } from './search-pins.ts';
 import { choose, chooseTrip, openPlaceResult, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
-import { notSaved } from '../saved-places.ts';
+import { loadRules, rulesNow } from '../rules.ts';
+import { suggestions } from '../search-rank.ts';
+import { SAVED_PLACES, notSaved } from '../saved-places.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import {
   clear,
   frequent,
   isOn,
   list as historyList,
-  matching,
   recent,
   record,
   remove,
@@ -33,7 +35,6 @@ import {
 import { mk } from '../dom.ts';
 const RECENT = 4,
   FREQUENT = 3,
-  TYPED = 2,
   words = (s: string) => mk('span', null, s);
 const app = <T extends HTMLElement>(el: T, ...kids: (Node | string)[]) => (el.append(...kids), el);
 const setA = <T extends Element>(el: T, k: string, v: string) => (el.setAttribute(k, v), el);
@@ -122,7 +123,7 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e), typed = false)
     () => open(e, field),
     () => (remove(e.id), render()),
     'Remove from history',
-    typed && e.k === 'p' ? fillButton(e.p.title, e.p.kind, e.p.sub) : null,
+    typed && e.k === 'p' ? fillButton(e.p.title, e.p.kind) : null,
   );
 }
 export function listRow(
@@ -189,27 +190,41 @@ export function renderHistory(field: TripField): boolean {
 function typedEntries(field: TripField) {
   const text = inputs[field].value.trim(),
     named = field === 'to' ? categoryForText(text) : null;
-  if (!text) return [];
-  const inResults = (p: HistoryPlace) =>
-    searchState.results.some((r) =>
-      samePlace(p, { title: r.title, ll: r.lngLat, kanteId: r.kanteId, origin: r.origin }),
+  if (!text) return { saved: [], recent: [] };
+  const allowed = filterFor(field);
+  const filter = (e: HistoryEntry) =>
+    allowed(e) && !(e.k === 'c' && e.key === named?.key) && !(e.k === 'j' && searchState.tripStart);
+  const saved = settingRole() ? [] : SAVED_PLACES.list();
+  const recent = isOn() ? historyList().filter(filter) : [];
+  if (!saved.length && !recent.length) return { saved: [], recent: [] };
+  // A single letter shows personal suggestions before the full search starts.
+  if (text.length === 1 && !rulesNow()) {
+    const id = searchState.reqId;
+    void loadRules().then(
+      () => {
+        if (
+          id === searchState.reqId &&
+          field === searchState.field &&
+          inputs[field].value.trim() === text &&
+          inField(field) &&
+          list.classList.contains('open')
+        )
+          render();
+      },
+      () => {},
     );
-  return matching(text, Infinity, filterFor(field))
-    .filter(
-      (e) =>
-        !(e.k === 'p' && inResults(e.p)) &&
-        !(e.k === 'c' && named && e.key === named.key) &&
-        !(e.k === 'j' && searchState.tripStart),
-    )
-    .slice(0, TYPED);
+  }
+  return suggestions(text, searchState.results, saved, recent);
 }
 let typedTop: { open: () => void; field: TripField; li: HTMLElement } | null = null;
 export function renderTypedHistory(): boolean {
   const field = searchState.field;
   typedTop = null;
   if (field === 'via') return false;
-  for (const s of typedSavedRows(field)) (typedTop ||= { open: s.open, field, li: s.li }), list.appendChild(s.li);
-  for (const e of typedEntries(field))
+  const rows = typedEntries(field);
+  for (const s of typedSavedRows(field, rows.saved))
+    (typedTop ||= { open: s.open, field, li: s.li }), list.appendChild(s.li);
+  for (const e of rows.recent)
     ((li) => ((typedTop ||= { open: () => open(e, field), field, li }), list.appendChild(li)))(
       row(e, field, CLOCK_ICON, true),
     );

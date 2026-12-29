@@ -6,6 +6,10 @@ import Testing
 
 /// A level has one number, whether the journey planner says it or a station's model (docs/world-levels.md).
 struct LevelNumberTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private struct Planner: Decodable { var stations: [String: [String: [String: [String]]]] }
     private typealias Quay = Kante_V1_Quay
     private static let bridge = Kante_V1_Coord(EngineLevels.bridge)

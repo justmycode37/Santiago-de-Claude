@@ -11,6 +11,8 @@ import org.junit.Test
 
 /** The boarding texts, the walk offer, the train's floor opened up, and names kept inside the view. */
 class StationBoardingPolishTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val F
         get() = StationRouterTest.F
 

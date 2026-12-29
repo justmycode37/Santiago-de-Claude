@@ -1,4 +1,5 @@
 import { map } from './map.ts';
+import { publicMap } from './search-map.ts';
 import { reloadAction, showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
@@ -113,13 +114,15 @@ function loadTile(key: string): Promise<boolean> {
   );
 }
 export async function loadBox(box: Box): Promise<string[]> {
-  if (!(await loadIndex())) return [];
+  const mayLoad = publicMap();
+  if (mayLoad && !(await loadIndex())) return [];
   const cx = (box[0] + box[2]) / 2,
     cy = (box[1] + box[3]) / 2,
     away = (t: MapPlaceTile) => Math.hypot(Math.max(t[1] - cx, 0, cx - t[3]), Math.max(t[2] - cy, 0, cy - t[4]));
   const keys = TILES.filter((t) => t[1] < box[2] && t[3] > box[0] && t[2] < box[3] && t[4] > box[1])
     .sort((a, b) => away(a) - away(b))
     .map((t) => t[0]);
+  if (!mayLoad || !publicMap()) return keys.filter((key) => tileRows.has(key));
   return Promise.all(keys.map(loadTile)).then(() => keys);
 }
 export const ensurePlacesNear = (ll: LngLat, km: number): Promise<boolean> =>

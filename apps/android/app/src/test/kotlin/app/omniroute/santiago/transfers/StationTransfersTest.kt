@@ -29,6 +29,8 @@ import org.junit.Test
 
 /** Real StationRouter on the station used in the web and native router tests. */
 class StationTransfersTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
     private val plain = PlanOptions.getDefaultInstance()
     private val stepFree = PlanOptions.newBuilder().setStairs(Stairs.STAIRS_NEVER).setTransferMarginS(60).build()
@@ -94,6 +96,29 @@ class StationTransfersTest {
                 departure(b, gap),
             )
             .changesSaid(stands)
+
+    @Test
+    fun onlySurveyedEdgesPinTheWalkAlongThePlatform() = runBlocking {
+        val atEnd = quay("3").toBuilder().setPos(point(15))
+        suspend fun start() =
+            decodePath(stations.refine(change(a = atEnd.build()), plain).getLegs(1).walk.geometry).first()
+        assertEquals(point(7), start())
+        atEnd.setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
+        assertEquals(point(15), start())
+        atEnd.setPos(point(7))
+        assertEquals(point(7), start())
+    }
+
+    @Test
+    fun aStayAtTheStationLeavesLessTimeForTheWalk() = runBlocking {
+        val original = change(gap = 300)
+        val limits = SaidChange.newBuilder().setStayS(260).setSpareS(28).setTightOverS(-80).setMissedOverS(40)
+        val input = original.toBuilder().setSaid(original.said.toBuilder().setChanges(0, limits)).build()
+        val refined = stations.refine(input, plain)
+        assertEquals(-10, refined.getLegs(1).walk.slackS)
+        assertTrue(refined.missed)
+        assertEquals(AlertKind.ALERT_KIND_MISSED_CONNECTION, refined.alertsList.single().kind)
+    }
 
     @Test
     fun changeUsesMeasuredPathAndKeptTimetable() = runBlocking {

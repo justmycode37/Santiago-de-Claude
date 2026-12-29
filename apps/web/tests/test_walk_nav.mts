@@ -336,6 +336,8 @@ Object.assign(globalThis, {
 });
 fakePkg('maplibre-gl', { Marker });
 
+withRules();
+await (await loadMod('../rules.ts')).loadRules();
 const J = (await loadMod('../engine-journey.ts')).KanteJourney,
   G = await loadMod('../geo.ts');
 const JS = await loadMod('journey-steps.ts'),
@@ -1058,6 +1060,14 @@ await testAsync(
     assert(!asked.length && sh1.every((f) => !f.off) && noOff(sh1), '1 noise');
 
     await show();
+    step0().walks[0].levels = [-1, -1, 0, 0];
+    for (let k = 0; k < 10; k++) await fix(k * 6, 0, NOW + k * 5);
+    for (let k = 0; k < 50; k++) await fix(60, k * 1.3, NOW + 50 + k, 20);
+    assert(!asked.length, 'a poor fix in the underpass cannot start a walk on the street');
+    for (let k = 0; k < 8; k++) await fix(60, 65, NOW + 100 + k, 10);
+    assert(asked.length === 1, 'accurate fixes can confirm another exit');
+
+    await show();
     course = 3;
     const w2 = await walkOff(NOW, 50);
     course = null;
@@ -1122,6 +1132,22 @@ await testAsync(
       asked.length === 2 && asked[1].at - asked[0].at >= 30000 && asked[1].at - asked[0].at <= 32000,
       '4 retry 30s',
     );
+
+    const lost = await pendWalk(),
+      { t: lostAt } = await walkOff(NOW, 50);
+    gpsAt(at(60, 50), lostAt + 1, 500);
+    TR.trackJourney();
+    assert(!S.tracking.track && asked.length === 1, 'GPS lost during the request');
+    lost.rej(new Error('down'));
+    await imm();
+    walkAnswer = async (req) => engineWalk(req);
+    await fix(60, 40, lostAt + 2);
+    await fix(60, 50, lostAt + 3);
+    await fix(60, 52, lostAt + 5);
+    assert(asked.length === 1, 'losing GPS does not erase a failed request');
+    await fix(60, 54, lostAt + 30);
+    await fix(60, 56, lostAt + 32);
+    assert(asked.length === 2, 'retried once GPS and the engine have had time to recover');
 
     await show();
     const w5 = await walkOff(NOW, 50);

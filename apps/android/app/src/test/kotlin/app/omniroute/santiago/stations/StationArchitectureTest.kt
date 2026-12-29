@@ -27,6 +27,7 @@ import org.junit.Test
  * [StationGeometry] and [StationRenderer] shader/frame contracts.
  */
 class StationArchitectureTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
     // MARK: Model & Solid parsing
 
