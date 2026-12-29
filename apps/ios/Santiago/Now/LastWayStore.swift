@@ -281,7 +281,7 @@ private struct LastWayRoot: ViewModifier {
         content
             .environment(store)
             .task(id: isOn) { if isOn { await store.run() } }
-            .onChange(of: app.engine.opened) { if isOn { store.engineOpened() } }
+            .onChange(of: app.engine.news) { if isOn { store.engineOpened() } }
             .task(id: needsPlace) { if needsPlace { await app.location.keepFixGood(for: "last-way-home") } }
     }
 }

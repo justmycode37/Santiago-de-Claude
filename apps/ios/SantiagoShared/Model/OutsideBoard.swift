@@ -196,14 +196,35 @@ nonisolated struct OutsideLine: Sendable {
         ends = ContinuousClock.now + .seconds(timeoutS)
     }
 
-    /// Each ask has what the ones before it have left of the time; with nothing left it fails at once.
+    /// Each ask, its body too, has what the ones before it have left of the time; with nothing left it fails at once.
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let left = ContinuousClock.now.duration(to: ends) / .seconds(1)
         guard left > 0.5 else { throw URLError(.timedOut) }
         var request = request
         request.timeoutInterval = min(request.timeoutInterval, left)
-        let (bytes, response) = try await session.bytes(for: request)
-        return (try await OutsideBoard.whole(bytes, expected: response.expectedContentLength), response)
+        let ask = request, session = self.session
+        // (a request's own timeout begins anew with every byte)
+        return try await Self.until(ends) {
+            let (bytes, response) = try await session.bytes(for: ask)
+            return (try await OutsideBoard.whole(bytes, expected: response.expectedContentLength), response)
+        }
+    }
+
+    /// What comes of it by then; after that it is given up.
+    static func until<T: Sendable>(
+        _ end: ContinuousClock.Instant,
+        _ work: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            defer { group.cancelAll() }
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(until: end, clock: .continuous)
+                throw URLError(.timedOut)
+            }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
     }
 
     func close() {

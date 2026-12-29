@@ -1366,6 +1366,28 @@
         }
       }
     },
+    "This journey no longer works": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung klappt nicht mehr"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus possible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più possibile"
+          }
+        }
+      }
+    },
     "This place is not in Switzerland.": {
       "localizations": {
         "de": {

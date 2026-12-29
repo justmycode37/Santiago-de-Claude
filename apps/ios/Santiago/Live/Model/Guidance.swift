@@ -361,8 +361,10 @@ nonisolated extension TripFollower {
     private func waits(_ t: TrackState, left: Double, now: Double) -> Bool {
         if isAtBoarding(t.i) { return true }
         // (who waits already is some steps further off before they are to walk again)
-        let near = trip.steps[t.i].nextRide.map { $0 == waitsFor } == true ? 50.0 : 30.0
-        guard left < near, !(isStationMatched(t.i, now: now) && stationMatch?.isElsewhere == true) else { return false }
+        let n = trip.steps[t.i].nextRide, place = n.flatMap { step(ofRide: $0) }.flatMap(boardingKey)
+        let near = place != nil && place == waitsFor ? 50.0 : 30.0
+        guard left < near, n == nil || boarding.other != n,
+              !(isStationMatched(t.i, now: now) && stationMatch?.isElsewhere == true) else { return false }
         return trip.steps[t.i].changesLevel(from: t.kmIn - walkedKm(t.i)) != true
     }
     /// The ride they stand waiting for, by this place on their way.
@@ -453,7 +455,8 @@ nonisolated extension TripFollower {
             if s > -30, s <= Self.hurryLeadS {
                 g.hurry = LiveText.runOrWait(leftS: s, walkS: max(0, walkS(i, left: left) - gone))
             }
-            if g.hurry?.level == .ok { g.hurry = nil }
+            // (nor is who stands on the platform by all that a good fix says)
+            if g.hurry?.level == .ok || boarding.fits == n { g.hurry = nil }
         }
         return g
     }

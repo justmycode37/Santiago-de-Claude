@@ -51,7 +51,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let rides = 4.0, otherS = 15.0, looksS = 5.0, frame = 0.25
+    private static let otherS = 15.0, looksS = 5.0, frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -327,7 +327,7 @@ struct TripReplay {
         if step != walkingAt { (walkingAt, inside, progress, began) = (step, nil, StationProgress(), false) }
         guard let i = step, let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i),
               let model = models[ends.key], !tracker.isUnderWay(at: t), let at = f.activeTrack(now: t), at.i == i,
-              var fix = f.taken, let position = f.position, fix.speed ?? 0 < Self.rides else { return }
+              let fix = f.stationFix(now: t) else { return }
         let st = f.trip.steps[i], inM = (at.kmIn - f.walkedKm(i) - st.stationFromKm) * 1000
         guard let parts = st.parts, st.walks.count <= 1, inM > -Self.nearEnd,
               st.isStations || ends.to.ref != nil else { return }
@@ -340,10 +340,9 @@ struct TripReplay {
             to = .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
             guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { inside = nil; return }
         }
-        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(position))
-        let reading = await motion?(began ? nil : (floor, model.toLocal(position)), t)
+        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(fix.coordinate))
+        let reading = await motion?(began ? nil : (floor, model.toLocal(fix.coordinate)), t)
         began = true
-        fix.coordinate = position
         let news = progress.look(
             .init(fix: fix, reading: reading, level: floor, from: ends.from, to: to,
                   prefs: .init(walkKmh: 4.7, day: st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),

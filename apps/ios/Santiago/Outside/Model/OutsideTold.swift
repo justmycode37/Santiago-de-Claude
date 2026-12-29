@@ -43,6 +43,7 @@ nonisolated extension OutsideJourney {
                 planned: q.label.isEmpty ? nil : q.planned,
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
                 trouble: r.trouble(aboard: aboard.contains(n)),
+                skipsBoth: r.skippedStop(aboard: false) == .from && r.skippedStop(aboard: true) == .to ? true : nil,
                 isAboard: aboard.contains(n) ? true : nil,
                 ask: key(r)
             )

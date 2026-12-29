@@ -10,9 +10,9 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
             /// It takes nobody along from there: it has not "left" when its time has passed.
             var takesNobody: Bool { self != .to }
             /// The one rule for the widgets and the cards of the Now page, as on the Live Activity: what is off is off until the ride should have arrived,
-            /// whenever that was heard. Where they get on matters no more once they were seen aboard.
-            func counts(until arr: Double, isAboard: Bool = false, now: Double) -> Bool {
-                !(self == .from && isAboard) && arr > now
+            /// whenever that was heard. (Where they get on matters no more once they were seen aboard: `Ride.off`.)
+            func counts(until arr: Double, now: Double) -> Bool {
+                arr > now
             }
         }
 
@@ -31,10 +31,23 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var planned: String?
         var kind = OutsideDeparture.Kind.platform
         var trouble: Trouble?
+        /// With `trouble` `.from`: the stop where they get off is left out, too.
+        var skipsBoth: Bool?
+        /// It was heard with live data. nil: by the timetable alone, or not known.
+        var isLive: Bool?
         /// The app has seen them on it, as it follows the trip. (nil: no, or written by an earlier version.)
         var isAboard: Bool?
         /// What to ask the engine for: how the ride is named (docs/shared-trips.md). nil: it cannot be asked for.
         var ask: String?
+
+        /// What is wrong with it for them, as `JourneyRide.trouble(aboard:)`: seen aboard, only where they get off still counts.
+        var off: Trouble? {
+            trouble == .from && isAboard == true ? skipsBoth == true ? .to : nil : trouble
+        }
+        /// Whether this answer can stand in place of what was known: the timetable alone takes no trouble away.
+        func isNews(after known: Ride) -> Bool {
+            isLive == true || trouble != nil || known.trouble == nil
+        }
     }
 
     /// The saved journey's, or `followed`.
@@ -74,13 +87,13 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     /// Under this many seconds late a ride can still be reached.
     static let grace = 30.0
     enum Off: Hashable, Sendable { case ride(Ride.Trouble, Int), missed(Int) }
-    /// (nobody is told to get off a train that does not run, or that did not take them along: `Trouble.counts`)
+    /// (nobody is told to get off a train that does not run, or that did not take them along: `Trouble.counts`. Without its first ride the whole of it
+    /// cannot be made, also later on, as on the Now page, unless they were seen on one of them.)
     func off(_ now: Double) -> Off? {
+        let isUnderWay = rides.contains { $0.isAboard == true }
         for (i, r) in rides.enumerated() {
-            if let why = r.trouble, why.counts(until: r.arr, isAboard: r.isAboard == true, now: now) { return .ride(
-                why,
-                i
-            ) }
+            guard let why = r.off else { continue }
+            if why.counts(until: r.arr, now: now) || (i == 0 && why.takesNobody && !isUnderWay) { return .ride(why, i) }
         }
         return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }
             .map { .missed($0) }
@@ -416,15 +429,21 @@ nonisolated extension OutsideJourney {
     static let heardStepS = 600.0
 
     /// What was heard now, for `OutsideHeard`: a ride the engine no longer knows stays as it was known, so that one that was cancelled does not run again
-    /// for want of an answer. nil: it knows none of them, and what was heard before stays.
+    /// for want of an answer; so does one that was off, where there is only the timetable for it (`Ride.isNews`). nil: nothing is said of any of them, and what
+    /// was heard before stays.
     func filled(_ new: [Ride?]) -> [Ride?]? {
-        guard new.count == rides.count, new.contains(where: { $0 != nil }) else { return nil }
+        let new = news(new)
+        guard new.contains(where: { $0 != nil }) else { return nil }
         return zip(new, rides).map { $0 ?? ($1.ask == nil ? nil : $1) }
+    }
+    private func news(_ new: [Ride?]) -> [Ride?] {
+        guard new.count == rides.count else { return [] }
+        return zip(new, rides).map { r, known in r.flatMap { $0.isNews(after: known) ? $0 : nil } }
     }
 
     /// Whether an answer says something of every ride still ahead that can be asked for: only then its times are as of now.
     func isWhole(_ new: [Ride?], now: Double) -> Bool {
-        new.count == rides.count && zip(new, rides).allSatisfy { $0 != nil || $1.ask == nil || $1.arr <= now }
+        new.count == rides.count && zip(news(new), rides).allSatisfy { $0 != nil || $1.ask == nil || $1.arr <= now }
     }
 
     /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
@@ -437,10 +456,14 @@ nonisolated extension OutsideJourney {
         for (i, r) in heard.rides.enumerated() {
             guard var r else { continue }
             guard let ask = r.ask, ask == rides[i].ask else { return self }
+            // (what the app knew stays, and is as old as it was)
+            guard r.isNews(after: rides[i]) else { j.asOf = asOf; continue }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
             r.isAboard = rides[i].isAboard // (only the app knows)
             // (the app may have heard of it later than its step says)
-            if isFollowed, let why = rides[i].trouble, at < (asOf ?? 0) + Self.heardStepS { r.trouble = why }
+            if isFollowed, let why = rides[i].trouble, at < (asOf ?? 0) + Self.heardStepS {
+                (r.trouble, r.skipsBoth) = (why, rides[i].skipsBoth)
+            }
             j.rides[i] = r
         }
         return j

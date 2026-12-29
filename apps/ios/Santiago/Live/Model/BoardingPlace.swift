@@ -13,11 +13,15 @@ nonisolated struct BoardingPlace: Sendable {
             left: Double, climbs: Bool, matched: Bool, onPlatform: Bool,
             elsewhere: Bool, fix: Fix?
     }
-    private struct Answer: Decodable { var state: String, there: Bool }
+    private struct Answer: Decodable { var state: String, there: Bool, fits: Bool, other: Bool }
 
     private var state: String?, key: String?
     /// The ride at whose place they are.
     private(set) var ride: Int?
+    /// The ride at whose place they stand by good fixes, though it is not sure yet that they are there: the station may still have them on the last stairs. Nobody is told to hurry then.
+    private(set) var fits: Int?
+    /// The ride whose place it is not: they stand at another stop of the same name.
+    private(set) var other: Int?
 
     /// - Parameter before: the fixes until now. Where the place is a new one (they have just pressed Start, or found another way) they may stand there for long.
     mutating func look(_ q: Question, ride n: Int, before: [Fix]) {
@@ -38,10 +42,10 @@ nonisolated struct BoardingPlace: Sendable {
         var q = q
         q.state = state
         guard let a = Rules.ask("boarding", q, as: Answer.self) else { reset(); return }
-        (state, ride) = (a.state, a.there ? n : nil)
+        (state, ride, fits, other) = (a.state, a.there ? n : nil, a.fits ? n : nil, a.other ? n : nil)
     }
     mutating func reset() {
-        (state, ride, key) = (nil, nil, nil)
+        (state, ride, fits, other, key) = (nil, nil, nil, nil, nil)
     }
 }
 
