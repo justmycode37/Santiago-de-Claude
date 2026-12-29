@@ -140,7 +140,6 @@ fun HikingSheet(
     onRoutes: (List<MapTrail>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: (String?) -> Unit,
     modifier: Modifier = Modifier,
     language: String = "en",
     initialHikeId: String? = null,
@@ -159,7 +158,6 @@ fun HikingSheet(
         onRoutes = onRoutes,
         onDirections = onDirections,
         onClose = onClose,
-        onWeb = onWeb,
         repository = repository,
         store = store,
         language = language,
@@ -179,7 +177,6 @@ internal fun HikingSheetContent(
     onRoutes: (List<MapTrail>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: (String?) -> Unit,
     repository: HikingRepository,
     store: HikeStore,
     language: String = "en",
@@ -200,7 +197,6 @@ internal fun HikingSheetContent(
     val currentOnRoutes by rememberUpdatedState(onRoutes)
     val currentOnDirections by rememberUpdatedState(onDirections)
     val currentOnClose by rememberUpdatedState(onClose)
-    val currentOnWeb by rememberUpdatedState(onWeb)
     val apiLang = remember(language) { sanitizeLang(language) }
 
     var savedHikes by remember { mutableStateOf<List<Hike>>(emptyList()) }
@@ -611,7 +607,6 @@ internal fun HikingSheetContent(
                         emitScrubCoord(null)
                         currentOnClose()
                     },
-                    onWeb = { currentOnWeb(cardHike.id) },
                     onDirectionsStart = {
                         // The trail and its pins stay on the map while the journey to the start is planned
                         // (docs/hiking.md).
@@ -704,7 +699,6 @@ internal fun HikingSheetContent(
                 },
                 onRetryRoutes = { refreshNonce++ },
                 onOpenHike = { id -> openRouteById(id) },
-                onWeb = { currentOnWeb(null) },
                 onClose = {
                     publishTrail(null)
                     currentOnClose()
@@ -783,7 +777,6 @@ private fun HikesListView(
     onImportClick: () -> Unit,
     onRetryRoutes: () -> Unit,
     onOpenHike: (String) -> Unit,
-    onWeb: () -> Unit,
     onClose: () -> Unit,
 ) {
     val palette = rememberHikingPalette()
@@ -825,13 +818,6 @@ private fun HikesListView(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            HikingCircleButton(
-                glyphPath = HikingGlyphs.ExternalLink,
-                contentDescriptionText = tr("Open web view"),
-                onClick = onWeb,
-                iconSize = 17.dp,
-                stroke = 2.2f,
-            )
             HikingCircleButton(
                 glyphPath = HikingGlyphs.Close,
                 contentDescriptionText = tr("Close"),
@@ -1044,7 +1030,6 @@ private fun HikeDetailView(
     onDismissNotice: () -> Unit,
     onBack: () -> Unit,
     onClose: () -> Unit,
-    onWeb: () -> Unit,
     onDirectionsStart: () -> Unit,
     onDirectionsEnd: () -> Unit,
     onReverse: () -> Unit,
@@ -1065,7 +1050,7 @@ private fun HikeDetailView(
     val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Web .ps-head.hk-head: Back (.ps-btn), title, Web (.ps-btn), Close (.ps-btn)
+        // Web .ps-head.hk-head: Back (.ps-btn), title, Close (.ps-btn)
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1104,13 +1089,6 @@ private fun HikeDetailView(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            HikingCircleButton(
-                glyphPath = HikingGlyphs.ExternalLink,
-                contentDescriptionText = tr("Open web view"),
-                onClick = onWeb,
-                iconSize = 17.dp,
-                stroke = 2.2f,
-            )
             HikingCircleButton(
                 glyphPath = HikingGlyphs.Close,
                 contentDescriptionText = tr("Close"),

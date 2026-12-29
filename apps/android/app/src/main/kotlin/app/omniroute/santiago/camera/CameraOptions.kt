@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,7 +45,6 @@ internal fun CameraUnavailable(
     retry: () -> Unit,
     pick: (() -> Unit)?,
     settings: () -> Unit,
-    onWeb: () -> Unit,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
 ) {
@@ -69,18 +67,15 @@ internal fun CameraUnavailable(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
-            Text(
-                tr(
-                    when (problem) {
-                        null -> "Point the camera at a stop sign or vehicle display. Pictures stay on your phone."
-                        FrameFault.CAMERA -> "Close any other app using the camera and try again."
-                        FrameFault.PHOTO -> "Choose another photo or return to the camera."
-                        FrameFault.MODELS,
-                        FrameFault.MEMORY -> "Try again or open Scan in the web version."
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            val guidance =
+                when (problem) {
+                    null -> "Point the camera at a stop sign or vehicle display. Pictures stay on your phone."
+                    FrameFault.CAMERA -> "Close any other app using the camera and try again."
+                    FrameFault.PHOTO -> "Choose another photo or return to the camera."
+                    FrameFault.MODELS,
+                    FrameFault.MEMORY -> null
+                }
+            if (guidance != null) Text(tr(guidance), style = MaterialTheme.typography.bodyMedium)
             Button(retry, Modifier.fillMaxWidth()) {
                 Text(tr(if (problem == null) "Allow camera access" else "Try again"))
             }
@@ -89,7 +84,6 @@ internal fun CameraUnavailable(
                 TextButton(pick, Modifier.fillMaxWidth()) {
                     Text(tr("Use a photo instead"))
                 }
-            TextButton(onWeb, Modifier.fillMaxWidth()) { Text(tr("Open web version")) }
             // Without a gallery there is no photo fallback, so the way out must be on the card itself.
             if (onClose != null) TextButton(onClose, Modifier.fillMaxWidth()) { Text(tr("Close")) }
         }
@@ -112,7 +106,6 @@ internal fun CameraOptions(
     diagnostic: Boolean,
     onDiagnostic: (Boolean) -> Unit,
     onSave: () -> Unit,
-    onWeb: () -> Unit,
     pick: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
@@ -145,15 +138,12 @@ internal fun CameraOptions(
                     Text(tr("Save last 10 s"))
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            if (pick != null)
+            if (pick != null) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 TextButton(pick) {
                     Icon(Icons.Outlined.PhotoLibrary, null)
                     Text(tr("Use a photo instead"), Modifier.padding(start = 10.dp))
                 }
-            TextButton(onWeb) {
-                Icon(Icons.Outlined.OpenInBrowser, null)
-                Text(tr("Open web version"), Modifier.padding(start = 10.dp))
             }
             Button(onClose, Modifier.fillMaxWidth().padding(vertical = 12.dp)) { Text(tr("Done")) }
         }

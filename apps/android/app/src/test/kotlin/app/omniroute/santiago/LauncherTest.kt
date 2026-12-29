@@ -134,7 +134,12 @@ class LauncherTest {
         assertEquals("dark", model.settings.theme)
         assertNull(model.panel)
         ui.onNodeWithText("Search places").assertIsDisplayed()
-        ui.onNodeWithText("Classic map").assertIsDisplayed()
+        ui.onNodeWithText(NO_MAP_RUNTIME).assertIsDisplayed()
+        // With no location permission and no stops in the lake, the action leaves the list open.
+        ui.runOnIdle { model.center = coord(46.445, 6.57) }
+        ui.onNodeWithText("Departures").assertIsDisplayed().performClick()
+        await { model.panel == Panel.Nearby && !model.findingBoard }
+        ui.runOnIdle { model.back() }
         ui.onNodeWithText("Search places").performClick()
         ui.onNodeWithText("Saved").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(Panel.Saved, model.panel) }

@@ -327,7 +327,7 @@ fun SantiagoMap(
             AndroidView<View>(
                 modifier = Modifier.fillMaxSize().then(glass?.modifier ?: Modifier),
                 // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
-                // must leave search, saved items, timetables and the classic map reachable.
+                // must leave search, saved items and timetables reachable.
                 factory = { context ->
                     fun unavailable(failure: Throwable): View {
                         Log.w("SantiagoMap", "Native map unavailable: ${failure.javaClass.simpleName}")

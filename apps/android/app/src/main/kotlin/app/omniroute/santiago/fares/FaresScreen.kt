@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,7 +90,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.omniroute.santiago.ui.ActionIcon
 import app.omniroute.santiago.ui.SantiagoColors
 import app.omniroute.santiago.ui.SantiagoMotion
 import app.omniroute.santiago.ui.SantiagoPageHeader
@@ -287,7 +285,6 @@ fun FaresScreen(
     enabled: Boolean,
     onEnable: (Boolean) -> Unit,
     onBack: () -> Unit,
-    onWeb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
@@ -349,13 +346,7 @@ fun FaresScreen(
                 title = tr("Fare suggestions"),
                 onBack = onBack,
                 backLabel = "Close fare suggestions",
-            ) {
-                ActionIcon(
-                    icon = Icons.Rounded.Language,
-                    label = "Open in web view",
-                    action = onWeb,
-                )
-            }
+            )
 
             LazyColumn(
                 state = listState,

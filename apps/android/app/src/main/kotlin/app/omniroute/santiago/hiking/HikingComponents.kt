@@ -111,7 +111,6 @@ internal object HikingGlyphs {
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
     const val Edit = "M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"
     const val Flag = "M5 21V4M5 4.5h12l-2.5 4L17 12.5H5"
-    const val ExternalLink = "M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"
     const val Refresh = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val Alert = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 8v4.5M12 16h.01"
 
@@ -127,7 +126,6 @@ internal object HikingGlyphs {
             Trash,
             Edit,
             Flag,
-            ExternalLink,
             Refresh,
             Alert,
         )
