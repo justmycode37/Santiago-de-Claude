@@ -277,7 +277,6 @@
             let host = app.map.hostView(), wasAsleep = app.map.isAsleep, stalls = Stalls(), began = CACurrentMediaTime()
             app.page = .map
             WorldStages.reach("map opened")
-            WorldStages.timers(after: "map opened")
             if moves {
                 let up = 300 / (512 * pow(2, c.zoom)) * 360
                 app.map.setCamera(

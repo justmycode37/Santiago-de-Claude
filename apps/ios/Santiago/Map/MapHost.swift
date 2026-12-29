@@ -1216,8 +1216,6 @@ final class MapHost: NSObject {
 
     /// (asked from MapLibre's threads)
     private nonisolated let pictures = OSAllocatedUnfairLock(initialState: PictureWatch())
-    /// How fast the network brings its tiles, and when the last one came.
-    nonisolated let flatPace = OSAllocatedUnfairLock(initialState: FlatPace())
 
     private var ground: MapStyle
     /// The style's own layers are there: ours can go between them.
@@ -1267,18 +1265,6 @@ final class MapHost: NSObject {
 
     let warmUp = MapWarmUp()
     private var warmed = false
-    /// Its pictures load further tiles, as many again as the map itself: on a new installation the houses nearby come first, or some seconds.
-    private func warm() {
-        Task { [weak self] in
-            for _ in 0 ..< 20 {
-                guard let self, !isClosed else { return }
-                if isWhole { break }
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-            guard let self, !isClosed else { return }
-            await warmUp.run(ground, round: frame.center)
-        }
-    }
     /// All that belongs to the picture where the map is has been drawn once. (The tests, which have no window, say so themselves.)
     var isDrawn = false
 
@@ -2783,11 +2769,7 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        if !warmed {
-            warmed = true
-            WorldStages.reach("flat map's tiles: \(flatPace.withLock { $0.middle } ?? -1) s each")
-            warm()
-        }
+        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }
     func mapView(_ mapView: MLNMapView,
                  didFailToLoadImage imageName: String) -> UIImage?
@@ -2813,20 +2795,8 @@ extension MapHost: MLNMapViewDelegate {
         #if DEBUG
             TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
-        let now = CACurrentMediaTime()
-        let which = FlatPace.Tile(source: sourceID, x: x, y: y, z: z)
-        switch operation {
-        case .requestedFromNetwork: flatPace.withLock { $0.asked(which, at: now) }
-        case .loadFromNetwork, .loadFromCache: flatPace.withLock { $0.came(
-                which,
-                at: now,
-                fromNetwork: operation == .loadFromNetwork
-            ) }
-        case .error, .cancelled: flatPace.withLock { $0.gone(which) }
-        default: break
-        }
         guard sourceID == MapStyle.pictures else { return }
-        let tile = PictureWatch.Tile(x: x, y: y, z: z)
+        let tile = PictureWatch.Tile(x: x, y: y, z: z), now = CACurrentMediaTime()
         let isToLook = pictures.withLock { w in
             switch operation {
             case .loadFromCache, .loadFromNetwork:

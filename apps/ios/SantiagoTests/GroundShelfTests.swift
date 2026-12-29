@@ -202,8 +202,7 @@ import Testing
                 lost,
                 up: Int(lost.level) - 14
             )
-        let hangs = try #require(s.wanted
-            .first { $0.level >= 14 && !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }),
+        let hangs = try #require(s.wanted.first { !Self.isUnder(lost, $0) && !Self.isUnder($0, tile) }),
             isOpen = OSAllocatedUnfairLock(initialState: false)
         let folder = try s.folder(s.wanted.filter { !Self.isIn($0, theWayOf: lost) && $0 != hangs } + [stead])
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -262,7 +261,7 @@ import Testing
                 rank: 1
             ) }
         maker.styleHashes = await GroundMaker.resolvedStyleHashes()
-        #expect(maker.build(gpu, astc: GroundASTC.isSupported(gpu.device)))
+        #expect(maker.build(gpu))
         let camera = MapCamera(
             middle: Self.bern,
             zoom: 16,

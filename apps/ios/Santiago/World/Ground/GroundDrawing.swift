@@ -6,8 +6,6 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
-    /// Raised whenever 3D ground page drawing logic changes without editing `ground-*.json` (3: cableways, 4: bridge-shape road caps, 5: ASTC/loading merge, 6: water without gaps between its areas) so rendered page caches invalidate cleanly.
-    nonisolated static let drawVersion = 6
     /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile
@@ -428,34 +426,6 @@ actor GroundDrawing {
                 )
             }
 
-            // Pin shared polygon vertices, T-junctions, and tile-edge vertices on bent area layers (`water`, `landcover`)
-            // so corner rounding softens real shorelines without tearing concave gaps where adjacent polygons meet.
-            var pinned: Set<SIMD2<Int32>> = []
-            if l.isArea, bend > 0.7 {
-                var visible: [Int32] = []
-                for n in takes {
-                    let k = n < 0 ? ~n : n, f = layer.features[Int(k)]
-                    let lowX = Double(f.low.x) * scale - cornerX, lowY = Double(f.low.y) * scale - cornerY
-                    let highX = Double(f.high.x) * scale - cornerX, highY = Double(f.high.y) * scale - cornerY
-                    if highX > -room, highY > -room, lowX < fullD + room, lowY < fullD + room { visible.append(k) }
-                }
-                if !visible.isEmpty { pinned = Self.pinnedAreaVertices(layer: layer, features: visible) }
-            }
-            // Batch consecutive same-color `water` polygons into a single fill pass so CoreGraphics never anti-aliases
-            // background hairlines along shared water seams (which also preserves `alpha = 0xff` in `GroundDrawing.water`).
-            let batchWater = l.isArea && l.from == "water"
-            var waterBatch: CGMutablePath? = nil
-            var waterBatchColor: SIMD4<Float>? = nil
-            func flushWaterBatch() {
-                guard let path = waterBatch, let color = waterBatchColor else { return }
-                c.beginPath()
-                c.addPath(path)
-                if lastFillColor != color { c.setFillColor(colour(color)); lastFillColor = color }
-                c.fillPath()
-                waterBatch = nil
-                waterBatchColor = nil
-            }
-
             layer.tags.withUnsafeBufferPointer { tagsBuf in
                 layer.values.withUnsafeBufferPointer { valsBuf in
                     let tagsP = tagsBuf.baseAddress, tagsCount = tagsBuf.count, valsCount = valsBuf.count
@@ -533,39 +503,6 @@ actor GroundDrawing {
                             let short = Self.shortened(from, lines, ends, by: width / 2 / scale)
                             (from, lines) = (short.points, short.lines[...])
                         }
-                        if batchWater {
-                            if waterBatchColor !=
-                                v { flushWaterBatch(); waterBatch = CGMutablePath(); waterBatchColor = v }
-                            let target = waterBatch!
-                            for points in lines {
-                                guard !points.isEmpty else { continue }
-                                if bend > 0.7 {
-                                    Self.bent(
-                                        points,
-                                        from,
-                                        bend,
-                                        tight: tight,
-                                        isRing: f.kind == .area,
-                                        target,
-                                        pinned: pinned,
-                                        at
-                                    )
-                                    if f.kind == .area { target.closeSubpath() }
-                                } else {
-                                    target.move(to: at(from[points.lowerBound]))
-                                    var last = from[points.lowerBound]
-                                    for j in points.dropFirst() {
-                                        let p = from[j], d = p &- last
-                                        if j < points.upperBound - 1,
-                                           Double(max(d.x.magnitude, d.y.magnitude)) * scale < 0.35 { continue }
-                                        target.addLine(to: at(p))
-                                        last = p
-                                    }
-                                    if f.kind == .area { target.closeSubpath() }
-                                }
-                            }
-                            continue
-                        }
                         // (at a front a way ends as that does: not with a round end on the land behind it)
                         let walls = isWay && !l.isArea && l.cap == "round" ? read.walls[n] : nil, was = (
                             lineStateSet,
@@ -593,7 +530,6 @@ actor GroundDrawing {
                                 tight: tight,
                                 isRing: f.kind == .area,
                                 soft,
-                                pinned: pinned,
                                 at
                             ); if f.kind == .area { soft.closeSubpath() }; continue }
                             c.move(to: at(from[points.lowerBound]))
@@ -627,7 +563,6 @@ actor GroundDrawing {
                         if walls !=
                             nil { c.restoreGState(); (lineStateSet, lastStrokeColor, lastLineWidth, lastDash) = was }
                     }
-                    flushWaterBatch()
                 }
             }
         }
@@ -900,88 +835,7 @@ actor GroundDrawing {
         }
     }
 
-    /// Area vertices that must remain sharp when rounding polygon corners: vertices shared by two or more polygons,
-    /// tile-border vertices (`<= 0` or `>= extent`), and T-junction vertices lying within 2 MVT units of another polygon's edge.
-    nonisolated static func pinnedAreaVertices(layer: VectorTile.Layer, features: [Int32]) -> Set<SIMD2<Int32>> {
-        let extent = Int32(layer.extent), tol: Int64 = 2, tolSq = Double(tol * tol)
-        var owner: [SIMD2<Int32>: Int32] = [:], pinned: Set<SIMD2<Int32>> = []
-        owner.reserveCapacity(features.count * 16)
-        for k in features {
-            let f = layer.features[Int(k)]
-            for r in layer.lines[f.lines] {
-                for j in r {
-                    let p = layer.points[j]
-                    if p.x <= 0 || p.x >= extent || p.y <= 0 || p.y >= extent {
-                        pinned.insert(p)
-                    } else if let prev = owner[p] {
-                        if prev != k { pinned.insert(p) }
-                    } else {
-                        owner[p] = k
-                    }
-                }
-            }
-        }
-        guard features.count > 1 else { return pinned }
-        // T-junction pass over bounding-box overlapping polygon pairs (using Int64/Double math to stay overflow-safe).
-        func touchesSegment(_ p: SIMD2<Int32>, _ a: SIMD2<Int32>, _ b: SIMD2<Int32>) -> Bool {
-            let px = Int64(p.x), py = Int64(p.y)
-            let minX = Int64(min(a.x, b.x)) - tol, maxX = Int64(max(a.x, b.x)) + tol
-            guard px >= minX, px <= maxX else { return false }
-            let minY = Int64(min(a.y, b.y)) - tol, maxY = Int64(max(a.y, b.y)) + tol
-            guard py >= minY, py <= maxY else { return false }
-            let ab = SIMD2<Double>(Double(b.x) - Double(a.x), Double(b.y) - Double(a.y))
-            let lenSq = simd_length_squared(ab)
-            let ap = SIMD2<Double>(Double(p.x) - Double(a.x), Double(p.y) - Double(a.y))
-            if lenSq < 1e-6 { return simd_length_squared(ap) <= tolSq }
-            let t = max(0, min(1, simd_dot(ap, ab) / lenSq))
-            let d = ap - ab * t
-            return simd_length_squared(d) <= tolSq
-        }
-        func touchedSegment(_ p: SIMD2<Int32>, _ other: VectorTile.Feature,
-                            _ work: inout Int) -> (SIMD2<Int32>, SIMD2<Int32>)?
-        {
-            for r in layer.lines[other.lines] where r.count >= 2 {
-                var prev = layer.points[r.upperBound - 1]
-                for j in r {
-                    work += 1
-                    if work > 40_000 { return nil }
-                    let cur = layer.points[j]
-                    if cur != prev, touchesSegment(p, prev, cur) { return (prev, cur) }
-                    prev = cur
-                }
-            }
-            return nil
-        }
-        var work = 0
-        outer: for i in 0 ..< features.count {
-            let ki = features[i], fi = layer.features[Int(ki)]
-            for m in 0 ..< features.count where m != i {
-                let km = features[m], fm = layer.features[Int(km)]
-                guard Int64(fi.low.x) - tol <= Int64(fm.high.x), Int64(fi.high.x) + tol >= Int64(fm.low.x),
-                      Int64(fi.low.y) - tol <= Int64(fm.high.y),
-                      Int64(fi.high.y) + tol >= Int64(fm.low.y) else { continue }
-                for r in layer.lines[fi.lines] {
-                    for j in r {
-                        let p = layer.points[j]
-                        guard !pinned.contains(p),
-                              Int64(p.x) >= Int64(fm.low.x) - tol, Int64(p.x) <= Int64(fm.high.x) + tol,
-                              Int64(p.y) >= Int64(fm.low.y) - tol,
-                              Int64(p.y) <= Int64(fm.high.y) + tol else { continue }
-                        if let seg = touchedSegment(p, fm, &work) {
-                            pinned.insert(p)
-                            pinned.insert(seg.0)
-                            pinned.insert(seg.1)
-                        }
-                        if work > 40_000 { break outer }
-                    }
-                }
-            }
-        }
-        return pinned
-    }
-
     /// A line or a ring whose corners are bends, of at most `bend` pixels before and after each; where it turns by more than some 75° of `tight`: that is a corner, and only its tip goes.
-    /// Vertices in `pinned` stay sharp so adjacent area polygons never pull apart at shared seams or tile borders.
     nonisolated static func bent(
         _ range: Range<Int>,
         _ all: [SIMD2<Int32>],
@@ -989,7 +843,6 @@ actor GroundDrawing {
         tight: Double,
         isRing: Bool,
         _ c: CGMutablePath,
-        pinned: Set<SIMD2<Int32>> = [],
         _ at: (SIMD2<Int32>) -> CGPoint
     ) {
         guard range.count > (isRing ? 2 : 1) else { return }
@@ -1002,11 +855,6 @@ actor GroundDrawing {
         c.move(to: CGPoint(x: start.x, y: start.y))
         for j in (isRing ? 0 : 1) ..< (isRing ? n : n - 1) {
             let b = j + 1 < n ? point(range.lowerBound + j + 1) : first
-            if !pinned.isEmpty, pinned.contains(all[range.lowerBound + j]) {
-                c.addLine(to: CGPoint(x: p.x, y: p.y))
-                (a, p) = (p, b)
-                continue
-            }
             let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
             if lu < 0.3 || lv <
                 0.3
@@ -1025,13 +873,11 @@ actor GroundDrawing {
         if !isRing { c.addLine(to: CGPoint(x: p.x, y: p.y)) }
     }
 
-    /// The fourth byte of each pixel says "water": those that have its colour, or are a step beside it, as along the seam of two areas that are filled together.
+    /// The fourth byte of each pixel says "water": those that have its colour.
     private static func water(_ to: UnsafeMutableRawPointer, _ colour: SIMD4<Float>) {
         let n = GroundPages.full * GroundPages.full, px = to.bindMemory(to: UInt32.self, capacity: n)
         let c = SIMD3<UInt32>(SIMD3<Float>(colour.x, colour.y, colour.z) * 255 + 0.5), want = c.x << 16 | c.y << 8 | c.z
-        // (red, green and blue at once: each is one less to two more, or a higher bit is set)
-        for i in 0 ..<
-            n { let v = px[i] & 0xffffff; px[i] = (v &+ 0x010101 &- want) & 0xfffcfcfc == 0 ? v | 0xff000000 : v }
+        for i in 0 ..< n { let v = px[i] & 0xffffff; px[i] = v == want ? v | 0xff000000 : v }
     }
 
     @concurrent nonisolated static func photos(
@@ -1054,8 +900,11 @@ actor GroundDrawing {
         c.setBlendMode(.copy)
         func draw(_ p: (blob: TileBlob, x: Int, y: Int)) {
             let data = p.blob.read(0, as: UInt8.self) { Data($0) }
-            guard let s = PhotoSource.imageSource(data),
-                  let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
+            guard let s = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(
+                s,
+                0,
+                nil
+            ) else { return }
             c.draw(image, in: CGRect(x: m + p.x * side, y: n - m - (p.y + 1) * side, width: side, height: side))
         }
         for p in parts where (0 ... 1).contains(p.x) && (0 ... 1).contains(p.y) { draw(p) }

@@ -37,46 +37,6 @@ import Testing
         #expect(land.isThere && feed.counts.failed > 0 && feed.counts.network > 0)
     }
 
-    /// All that is asked for has come: the map rests, also after a turn and after another page was in front of it. (The houses wait for finer land while some is on its way: whether that is so may not change by itself.)
-    @Test func withHousesOnItTheMapRests() async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
-        // (valleys in the coarse land, 900 m deep and an eighth of its tile wide: a big tile beside the picture reaches into it from below, none of the small ones in it does, and so the levels between are left out for good)
-        let coarse = LandTests.tile(64, low: 400, high: 1500) { x, _ in 1434 - 900 * pow(sin(8 * .pi * x), 2) },
-            fine = LandTests.tile(
-                2,
-                low: 1400,
-                high: 1500
-            ) { _, _ in 1434 }
-        // (Luzern, Zürich)
-        for (lat, lon, bearing) in [(47.051514, 8.310127, 270.0), (47.377490, 8.542071, 180)] {
-            let folder = Self.folder(), feed = TileFeed(folder: folder, fetch: { url in
-                guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
-                return ((url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 9 ? coarse : fine, 200)
-            })
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let land = LandPart(pictures: 24 << 20), houses = BuildingPart(sets: .built),
-                made = await WorldPicture(feed: feed) { $0.add(land); $0.add(houses) }, p = try #require(made)
-            var leavesOut = false
-            for (what, turn) in [("at first", 0.0), ("after a turn", 90), ("after another page", 90)] {
-                if what == "after another page" { p.renderer.sleep(); try await Task.sleep(for: .milliseconds(100)) }
-                let c = p.camera(lat, lon, 20, 45, bearing + turn), began = ContinuousClock.now
-                var wants = true, frames = 0, quiet = began
-                p.renderer.wantsFrame = { wants = true }
-                while quiet.duration(to: .now) < .seconds(0.6), began.duration(to: .now) < .seconds(20) {
-                    if wants { wants = false; frames += 1; await p.draw(c); quiet = .now }
-                    else { try await Task.sleep(for: .milliseconds(4)) }
-                }
-                #expect(quiet.duration(to: .now) >= .seconds(0.6), "\(lat), \(what): \(frames) frames, and no end")
-                #expect(land.isThere && !land.isComing, "\(lat), \(what)")
-                // (frames one right after the other: most of them do not ask, and their list names what is left out)
-                for _ in 0 ..< 12 { await p.draw(c); leavesOut = leavesOut || !land.lastWishes.isEmpty }
-                #expect(!land.isComing, "\(lat), \(what): what is left out for good is waited for")
-            }
-            #expect(leavesOut, "\(lat): the test shows nothing, no tile is left out")
-            feed.rest()
-        }
-    }
-
     /// Another page comes in front of the map while its houses are still on their way: back at the same place they are asked for again.
     @Test func housesOnTheirWayAreAskedForAgain() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }

@@ -21,9 +21,8 @@ nonisolated struct GroundPages: Sendable {
     /// Seconds a page takes to show.
     static let fade = 0.25
 
-    /// Bytes of a page with its smaller pictures (BGRA8 fallback, and ASTC 4×4 GPU-compressed: 4.0× smaller).
+    /// Bytes of a page with its smaller pictures.
     static let bytes = full * full * 4 * 85 / 64
-    static let astcBytes = 370_528
 
     struct Page: Sendable {
         var key: TileKey
@@ -35,8 +34,6 @@ nonisolated struct GroundPages: Sendable {
         var look = 0, made = 0
         /// The last frame it was seen in the place of one that is missing, whether it came where finer ones were seen, and whether it is an uncounted coarse cover.
         var held = 0, isUnder = false, isCover = false
-        /// True when drawn with `base` only on a still bare page while `relief` is still downloading (awaiting upgrade).
-        var isInterim = false
     }
     struct Wish: Sendable { var key: TileKey, rank: Float }
 
@@ -55,10 +52,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var wishes: [Wish] = []
     /// Pages the picture is made of, and those of them where nothing is seen yet, or only something far too coarse.
     private(set) var wanted = 0, bare = 0
-    /// How many of them are not there yet (including interim `base`-only pages awaiting `relief`), and how many of those already have an interim `base` picture.
-    private(set) var lacking = 0, interim = 0
-    /// Bare page keys in the latest `choose` (no loaded ancestor within 3 levels).
-    private var bareKeys: Set<TileKey> = []
+    /// How many of them are not there yet.
+    private(set) var lacking = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.
     private(set) var strain = 1.0
     /// The last one that was too little for this view, and how many pages were wanted just above it.
@@ -152,10 +147,9 @@ nonisolated struct GroundPages: Sendable {
         heights: (TileKey) -> (Double, Double)
     ) {
         wishes.removeAll(keepingCapacity: true)
-        (wanted, bare, interim, moving) = (0, 0, 0, false)
+        (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
         empty.removeAll(keepingCapacity: true)
-        bareKeys.removeAll(keepingCapacity: true)
         if !covers.isEmpty { covers.removeAll(keepingCapacity: true) }
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
@@ -200,16 +194,11 @@ nonisolated struct GroundPages: Sendable {
                     count,
                     frame.time
                 ) { empty.append((k, rank)) }
-                // (another look or an interim `base`-only page awaiting `relief`: there is something to be seen, so the nearest first)
-                if layers[i]!.look != look(of: k) {
-                    wishes.append(Wish(key: k, rank: rank))
-                } else if layers[i]!.isInterim {
-                    interim += 1
-                    wishes.append(Wish(key: k, rank: rank))
-                }
+                // (another look: there is something to be seen, so the nearest first)
+                if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: rank)) }
             } else {
                 let bareHere = !hold(k, count, frame.time)
-                if bareHere { empty.append((k, rank)); bareKeys.insert(k) }
+                if bareHere { empty.append((k, rank)) }
                 wishes.append(Wish(key: k, rank: rank * (isRoot ? 0.05 : bareHere ? 0.5 : 1)))
             }
         }
@@ -240,8 +229,6 @@ nonisolated struct GroundPages: Sendable {
                .contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true })
         {
             wishes.removeAll { w in
-                // A page that already owns its layer (e.g. an interim `base`-only page upgrading with `relief`, or a look switch) updates in place without needing a free layer.
-                if home[w.key] != nil { return false }
                 let canTake = layers.contains { $0.map { p in
                     p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || Self.isSoloCover(
                         p,
@@ -433,7 +420,7 @@ nonisolated struct GroundPages: Sendable {
     /// A layer for a page whose picture is copied in this frame: its own if it shows another look, a free one, or that of the page that was of no use for
     /// longest. nil: all of them are on the screen. Always before `fill`: then the frame's table does not name the page that had it any more.
     mutating func take(_ k: TileKey, count: Int) -> Int? {
-        if let i = home[k] { return (layers[i]!.look == look(of: k) && !layers[i]!.isInterim) ? nil : i }
+        if let i = home[k] { return layers[i]!.look == look(of: k) ? nil : i }
         var best: Int?, least = (0, 0)
         let isCover = covers.contains(k), isStead = coming.contains(k)
         for i in layers.indices {
@@ -474,13 +461,11 @@ nonisolated struct GroundPages: Sendable {
     }
 
     /// Its picture is in the layer from the frame of this time on; one that was there in another look, or arrived while nothing of the world is seen, does not fade in.
-    mutating func made(_ k: TileKey, at time: Double, count: Int = 0, immediate: Bool = false,
-                       isInterim: Bool = false)
-    {
+    mutating func made(_ k: TileKey, at time: Double, count: Int = 0, immediate: Bool = false) {
         guard let i = home[k] else { return }
         // (nor does one that comes where finer ones are seen: they go, and nothing is above it)
         layers[i]!.born = layers[i]!.born ?? (immediate || layers[i]!.isUnder ? time - Self.fade : time)
-        (layers[i]!.look, layers[i]!.made, layers[i]!.isInterim) = (look(of: k), count, isInterim)
+        (layers[i]!.look, layers[i]!.made) = (look(of: k), count)
         version += 1
     }
 
@@ -498,12 +483,6 @@ nonisolated struct GroundPages: Sendable {
     func has(_ k: TileKey) -> Bool {
         home[k] != nil
     }
-    /// Whether `k` currently has no loaded ancestor within 3 levels (bare).
-    func isBarePage(_ k: TileKey) -> Bool {
-        bareKeys.contains(k)
-    }
-    /// Pages still missing any picture (excluding interim `base`-only pages already painted on screen).
-    var lackingWithoutInterim: Int { max(0, lacking - interim) }
     /// Whether `k` is currently wished as an uncounted coarse cover.
     func isCoverWish(_ k: TileKey) -> Bool {
         covers.contains(k)

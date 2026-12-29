@@ -144,164 +144,6 @@ import Testing
         )
     }
 
-    /// The seconds after which the world's own ground is asked for, looked at ten times in each.
-    /// - Parameter tiles: when the network brings the flat map's tiles
-    private static func turn(
-        _ turns: inout WorldTurns,
-        from: Double = 100,
-        picture: Double = .infinity,
-        tiles: [Double] = (0 ... 600).map { Double($0) / 10 },
-        houses: Double = .infinity,
-        isShown: (Double) -> Bool = { _ in false },
-        quick: Double = .infinity
-    ) -> Double? {
-        for k in 0 ... 600 {
-            let t = Double(k) / 10, last: Double = tiles.last { $0 <= t } ?? -.infinity
-            let waits = turns.groundWaits(
-                from + t,
-                hasPicture: t >= picture,
-                cameAt: from + last,
-                isShown: isShown(t),
-                hasHouses: t >= houses,
-                isQuick: t >= quick
-            )
-            if waits == nil { return t }
-        }
-        return nil
-    }
-
-    /// First the flat map, then the houses nearby, then the world's own ground; and none of them waits for ever.
-    @Test func theOwnGroundWaitsForTheFlatMapAndTheHouses() throws {
-        var t = WorldTurns()
-        #expect(Self.turn(&t, picture: 1.5, houses: 4) == 4)
-        #expect(Self.turn(&t, from: 200) == 0, "once it had its turn it keeps it, wherever the map goes")
-        t.begin()
-        #expect(Self.turn(&t, picture: 2, houses: 1) == 2, "the houses were there first")
-        t.begin()
-        #expect(try abs(#require(Self.turn(&t)) - WorldTurns.most) < 0.2, "the flat map is never whole")
-        t.begin()
-        #expect(try abs(#require(Self.turn(&t, picture: 3)) - 3 - WorldTurns.most) < 0.2, "the houses never come")
-        t.begin()
-        #expect(Self.turn(&t, isShown: { $0 >= 1 }) == 1, "seen without the flat map's picture")
-        // (the map goes elsewhere: that picture is no longer under it)
-        t.begin()
-        #expect(t.groundWaits(100, hasPicture: true, cameAt: 100, isShown: false, hasHouses: false) != nil)
-        #expect(t.groundWaits(101, hasPicture: true, cameAt: 100, isShown: true, hasHouses: false) != nil)
-        #expect(t.groundWaits(102, hasPicture: false, cameAt: 100, isShown: true, hasHouses: false) == nil)
-    }
-
-    /// Where the network is quick nobody has to wait for anybody: the own ground came 0.6 s later than without any order.
-    @Test func onAQuickNetworkTheOwnGroundDoesNotWait() {
-        var t = WorldTurns()
-        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0) == 0, "known from before")
-        t.begin()
-        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0.3) == 0.3)
-        t.begin()
-        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0.8) == 0.8, "while the houses come")
-        #expect(
-            t.groundWaits(300, hasPicture: false, cameAt: 300, isShown: false, hasHouses: false, isQuick: false) == nil,
-            "once it had its turn it keeps it"
-        )
-    }
-
-    /// Eight tiles of the flat map, all asked for at once, as they came in Bern on 27 December 2026 on a quick line, and with 20 and 4 Mbit/s.
-    private static let quickLine = [0.08, 0.09, 0.1, 0.11, 0.18, 0.2, 0.22, 0.24], mbit20 = [
-        0.24,
-        0.28,
-        0.36,
-        0.4,
-        0.43,
-        0.47,
-        0.5,
-        0.51
-    ], mbit4 = [0.47, 0.8, 1.1, 1.3, 1.54, 1.7, 1.8, 1.89]
-    private static func ask(_ pace: inout FlatPace, _ n: Int, from: Int = 0, at now: Double) {
-        for i in from ..< from + n { pace.asked(
-            .init(source: "base", x: i, y: 0, z: 14),
-            at: now
-        ) }
-    }
-    /// When it is first known that the network is quick, looked at a hundred times a second.
-    private static func known(_ pace: inout FlatPace, _ tiles: [Double], from: Int = 0,
-                              at start: Double = 100) -> Double?
-    {
-        ask(&pace, tiles.count, from: from, at: start)
-        var next = 0
-        for k in 0 ... 600 {
-            let s = Double(k) / 100
-            while next < tiles.count, tiles[next] <= s { pace.came(
-                .init(source: "base", x: from + next, y: 0, z: 14),
-                at: start + tiles[next],
-                fromNetwork: true
-            ); next += 1 }
-            if pace.isQuick(start + s) { return s }
-        }
-        return nil
-    }
-
-    @Test func aNetworkIsQuickByWhatItsTilesTake() throws {
-        var p = FlatPace()
-        #expect(!p.isQuick(100), "nothing is known yet")
-        #expect(
-            try abs(#require(Self.known(&p, Self.quickLine)) - 0.24) < 0.015,
-            "not before all are there: the first are the small ones"
-        )
-        #expect(abs(p.cameAt - 100.24) < 1e-9)
-        #expect(p.isQuick(160), "remembered: the map may be tilted a minute later")
-        #expect(Self.known(&p, Self.mbit20, from: 10, at: 200) == nil, "it got slower")
-        for tiles in [Self.mbit20, Self.mbit4, Array(Self.quickLine.prefix(3))] {
-            var p = FlatPace()
-            #expect(Self.known(&p, tiles) == nil, "\(tiles)")
-        }
-    }
-
-    /// What the map gives up without a word, and what it has from its cache, does not keep it from being known.
-    @Test func whatNeverComesDoesNotHideAQuickNetwork() {
-        var p = FlatPace()
-        Self.ask(&p, 1, from: 50, at: 100)
-        #expect(Self.known(&p, Self.quickLine) == FlatPace.given, "given up")
-        let kept = FlatPace.Tile(source: "relief", x: 1, y: 1, z: 13), other = FlatPace.Tile(
-            source: "relief",
-            x: 2,
-            y: 1,
-            z: 13
-        )
-        p.asked(kept, at: 200)
-        #expect(!p.isQuick(200.1))
-        p.came(kept, at: 200.1, fromNetwork: false)
-        p.asked(kept, at: 200.2)
-        #expect(p.isQuick(200.3), "from the cache: that request goes out in an hour")
-        p.asked(other, at: 201)
-        p.gone(other)
-        #expect(p.isQuick(201.1), "cancelled")
-    }
-
-    /// Without the flat map's picture the world comes with its own ground: where the network brings nothing, or hardly anything, that is asked for nearly at once.
-    @Test func theOwnGroundDoesNotWaitForAFlatMapThatStalls() throws {
-        func waits(_ tiles: [Double]) throws -> Double {
-            var t = WorldTurns()
-            return try #require(Self.turn(&t, tiles: tiles))
-        }
-        #expect(try abs(waits([]) - WorldTurns.quiet) < 0.2, "nothing comes")
-        #expect(try abs(waits([-3]) - WorldTurns.quiet) < 0.2, "the last one came long before")
-        #expect(try abs(waits([0.4, 0.8, 1.2]) - 1.2 - WorldTurns.quiet) < 0.2, "one of them hangs")
-        #expect(try abs(waits([1, 4]) - 1 - WorldTurns.quiet) < 0.2, "one every three seconds")
-        #expect(try abs(waits([1, 2, 3, 4, 5, 6, 7]) - WorldTurns.most) < 0.2, "slow, but they come")
-        // A network that answers nothing, and says so at once: the world comes when it would without any order.
-        var t = WorldTurns(), e = WorldEntry()
-        let comes = (0 ... 600).lazy.map { Double($0) / 10 }.first { s in
-            let isHolding = t.groundWaits(
-                100 + s,
-                hasPicture: false,
-                cameAt: -.infinity,
-                isShown: false,
-                hasHouses: false
-            ) != nil
-            return e.isTime(100 + s, Self.view(), isReady: false, isBare: true, isLoading: isHolding)
-        }
-        #expect(try abs(#require(comes) - 5) < 0.2)
-    }
-
     /// Who moves the flat map on meanwhile gets the world with the pictures of where they are then.
     @Test func theWorldWaitsForTheViewAsItIsNow() throws {
         let bare: (Double) -> Bool = { _ in true }
@@ -1250,7 +1092,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
         let ctx = WorldContext(gpu: gpu, feed: feed)
         let picture = GroundPicture(memory: 64 << 20)
-        try await picture.build(gpu)
+        try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
@@ -1306,6 +1148,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let store = LandStore()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
@@ -1313,16 +1156,15 @@ import Testing
         let styleHashes = await GroundMaker.resolvedStyleHashes()
 
         func makeReadyPicture(isSeen: Bool, copyBudget: Double = 1.0) async throws -> (GroundPicture, WorldContext) {
-            let subFeed = TileFeed(folder: folder.appending(path: UUID().uuidString), fetch: { _ in (minimalPbf, 200) })
-            let ctx = WorldContext(gpu: gpu, feed: subFeed)
+            let ctx = WorldContext(gpu: gpu, feed: feed)
             ctx.isSeen = isSeen
             let picture = GroundPicture(memory: 64 << 20)
-            try await picture.build(gpu)
+            try picture.build(gpu)
             picture.configure(styleHashes: styleHashes)
             picture.copyPrepBudget = copyBudget
             let frame = WorldFrame(cam, anchor: anchor, shift: 540, rise: 1, scale: 3, time: 1.0)
             for _ in 0 ..< 250 where picture.took.count < GroundPicture.maxBatch {
-                subFeed.deliver()
+                feed.deliver()
                 let cmd = try #require(queue.makeCommandBuffer())
                 gpu.ring.begin(cmd)
                 _ = picture.prepare(frame, ctx, store, isBusy: false)
@@ -1424,7 +1266,7 @@ import Testing
         lowCtx.look = .dark
         let tookBefore = lowPic.took.count
         for _ in 0 ..< 250 where lowPic.took.count < tookBefore + GroundPicture.maxBatch {
-            lowCtx.feed.deliver()
+            feed.deliver()
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = lowPic.prepare(
@@ -1446,7 +1288,7 @@ import Testing
             lowPic.lastCopied == GroundPicture.minBatch,
             "hidden pre-show batch must respect already-lowered batchLimit (got \(lowPic.lastCopied))"
         )
-        for ctx in [hiddenCtx, zeroCtx, seenCtx, lowCtx] { ctx.feed.rest() }
+        feed.rest()
     }
 
     /// When `world.isSeen` flips from `false` to `true` between `GroundPicture.prepare` and `before` (as in `WorldRenderer.draw` on the first visible frame), `before` must check the live `world.isSeen`: pages must fade in rather than popping opaque, and the copy must steer `batchLimit`.
@@ -1469,7 +1311,7 @@ import Testing
         let ctx = WorldContext(gpu: gpu, feed: feed)
         ctx.isSeen = false
         let picture = GroundPicture(memory: 64 << 20)
-        try await picture.build(gpu)
+        try picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 1.0
 

@@ -34,31 +34,7 @@ enum WorldStages {
                     "\(Date().timeIntervalSince1970 - began, format: .fixed(precision: 3), privacy: .public) main thread: \(Int(took * 1000)) ms \(what, privacy: .public)"
                 )
         }
-        /// How late a timer of 50 ms is on Swift's own threads in the next 5 s, at most: they are shared by the decodes, the ground's pages and all meshes, and while each of them has one
-        /// of those, whoever waits comes late. (As urgent as the decodes: others have threads of their own.)
-        static func timers(after stage: String) {
-            guard reached.insert("timers after \(stage)").inserted else { return }
-            Task.detached(priority: .userInitiated) { [log, began] in
-                let clock = ContinuousClock(), start = clock.now
-                var latest = Duration.zero, at = Duration.zero, late = 0, count = 0
-                while clock.now - start < .seconds(5) {
-                    let due = clock.now + .milliseconds(50)
-                    try? await Task.sleep(until: due, tolerance: .zero, clock: clock)
-                    let by = clock.now - due
-                    if by > latest { (latest, at) = (by, due - start) }
-                    if by > .milliseconds(16) { late += 1 }
-                    count += 1
-                }
-                let seconds = Date().timeIntervalSince1970 - began, ms: Double = latest / .milliseconds(1),
-                    when: Double = at / .seconds(1), often = "\(late) of \(count)"
-                log
-                    .notice(
-                        "\(seconds, format: .fixed(precision: 3), privacy: .public) timers after \(stage, privacy: .public): latest \(Int(ms)) ms at \(when, format: .fixed(precision: 3), privacy: .public) s, \(often, privacy: .public) more than 16 ms"
-                    )
-            }
-        }
     #else
-        @inline(__always) static func timers(after: @autoclosure () -> String) {}
         @inline(__always) static func took(_ what: @autoclosure () -> String,
                                            since: @autoclosure () -> CFTimeInterval) {}
         @inline(__always) static func reach(

@@ -16,7 +16,7 @@ pack can only be slower, never wrong.
 # Check which libraries are missing, corrupt, or stale in the pack (needs no Metal toolchain):
 apps/ios/scripts/shaders/check.sh
 
-# Rebuild the pack on one of GitHub's Intel Macs, which are sooner to be had than the others (commits the updated pack to the dispatched branch, never main, and uploads an artifact):
+# Rebuild the pack on GitHub Actions (commits the updated pack to the dispatched branch, never main, and uploads an artifact):
 gh workflow run iOS --ref native-ios-dev -f only=shaders
 
 # Commits pushed by GITHUB_TOKEN do not trigger CI checks automatically; run checks explicitly if needed:

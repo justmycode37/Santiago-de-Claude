@@ -135,7 +135,7 @@ struct SourcesTests {
     @Test func aTextIsLookedUpOnce() throws {
         try #require(Self.app.count > 100)
         for s in Self.app {
-            for (i, line) in s.lines.enumerated() where line.contains("LocalizedStringKey") {
+            for (i, line) in s.lines.enumerated() {
                 #expect(
                     line
                         .firstMatch(

@@ -9,7 +9,7 @@ import Synchronization
 /// Letters of swisstopo's typefaces from the service the flat map has them from: `level` is the typeface (`NameStyle.fonts`), `x` which 256.
 nonisolated struct GlyphSource: TileSource {
     let name = "glyphs", version = 2, networkHost = "vectortiles.geo.admin.ch"
-    let limit = 20_000_000, maxBytes = 1_000_000
+    let limit = 20_000_000
     /// (letters a typeface does not have come as an empty file: any other answer says "not now", and a name waits for them)
     let empty: Set<Int> = []
     func url(_ k: TileKey) -> URL? {
@@ -43,7 +43,6 @@ final class NamePart: WorldPart {
     private weak var world: WorldContext?
     private var tiles: Int?, letters: Int?
     private var blobs = NameStock(), glyphs = NameStock(), wantedGlyphs: Set<TileKey> = []
-    private var warmingGlyphs = false
     private var wanted: Set<TileKey> = []
     /// Tiles the names are from: the wished ones, and coarser ones in place of those that are not there yet.
     private var used: Set<TileKey> = []
@@ -62,9 +61,9 @@ final class NamePart: WorldPart {
     /// Seconds names wait at most for a frame in which no tile arrives.
     private static let waits = 0.1
 
-    /// Land (`0.85×`) and houses (`1.0×`) come before names (`1.25×`) at equal distance so the 3D scene stands before labels arrive.
+    /// The land goes first, without it there is no world to write on; a name is worth more than the ground further away.
     nonisolated static func rank(_ away: Double) -> Float {
-        max(150, TileQueue.rank(away: away) * 1.25)
+        max(100, TileQueue.rank(away: away) * 0.7)
     }
 
     #if DEBUG
@@ -136,13 +135,6 @@ final class NamePart: WorldPart {
                 if let l = c.load { loads.add(l) }
             }
             if let z = confirmed { (fade, confirmed) = (fade.with(z, at: frame.zoom, frame.time), nil) }
-            // Stop speculative glyph warm-up immediately if Low Data Mode turns on while requests are in flight.
-            if warmingGlyphs, world.lean || world.feed.isConstrained, let letters {
-                warmingGlyphs = false
-                let wishes = wantedGlyphs.filter { !glyphs.knows($0) }
-                    .map { TileQueue.Wish(key: $0, rank: Self.rank(0)) }
-                world.feed.want(letters, wishes)
-            }
             ask(frame, world)
             hasNames = stand(frame, world)
             return coming != nil || isOnItsWay || fade.isMoving(frame.time) || frame
@@ -218,21 +210,13 @@ final class NamePart: WorldPart {
 
     private func ask(_ frame: WorldFrame, _ world: WorldContext) {
         guard !isBusy, coming == nil, let maker else { return }
-        load(world.feed)
-        // Wait for bundled z6/z9 (cold, ~5 ms) or cached fine terrain (warm, ~20 ms) before the very first label query
-        // so `WorldNames.tiles(frame)` never projects with `frame.shift == 0` or coarse alpine `shift` and requests off-frustum `base` tiles.
-        if world.ground != nil, drawn == nil,
-           world.height(at: frame.middle) == nil || world.feed.isWarmLandLoading,
-           world.ground?.isAtWork == true || world.feed.isBusy
-        {
-            return
-        }
         let now = seen(frame, world)
         guard let wait = turn.wait(now, frame.time) else { return }
         // (at the end of a move once more, though no frame is due then)
-        guard wait <= 0 || world.feed.isLocalLandJustSettled else { world.soon(wait); return }
+        guard wait <= 0 else { world.soon(wait); return }
         turn.ask(now, frame.time)
         isBusy = true
+        load(world.feed)
         // (what it holds is let go where it is answered, not on the main thread)
         blobs.ask()
         glyphs.ask()
@@ -280,29 +264,16 @@ final class NamePart: WorldPart {
         blobs.there[key]
     }
 
-    /// Core ASCII/Latin-1 (`0-255`) glyph ranges for swisstopo's three regularly used map fonts (Condensed Medium, Condensed Regular, Italic),
-    /// pre-warmed at low priority behind ground `base` tiles on first start and retained on disk (`GlyphSource.limit = 20 MB`, never bundled in repo).
-    static let coreGlyphs: [TileKey] = [1, 2, 3].map { TileKey($0, 0, 0) }
-    private static let coreGlyphRank: Float = TileQueue.urgentGroundRank + 1500
-
     private func load(_ feed: TileFeed) {
         guard tiles == nil else { return }
         tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in NameCost.time { self?.blobs.came(
             key,
             blob
         ); self?.version += 1 } }
-        let l = feed
+        letters = feed
             .add(GlyphSource()) { [weak self] key, blob in
                 NameCost.time { self?.glyphs.came(key, blob); self?.version += 1 }
             }
-        letters = l
-        if !(feed.isConstrained || world?.lean == true) {
-            let warm = Self.coreGlyphs.filter { !glyphs.knows($0) }
-            if !warm.isEmpty {
-                warmingGlyphs = true
-                feed.want(l, warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) })
-            }
-        }
     }
 
     private func want(_ a: NameMaker.Answer, _ feed: TileFeed) {
@@ -320,14 +291,9 @@ final class NamePart: WorldPart {
         if blobs.there.count > 120 { blobs.keep(a.used) }
         // (some may have come during the answer)
         let missing = a.missing.filter { !glyphs.knows($0) }
-        let warm = (feed.isConstrained || world?.lean == true) ? [] : Self.coreGlyphs
-            .filter { !glyphs.knows($0) && !missing.contains($0) }
-        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty || !warm.isEmpty || warmingGlyphs {
+        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
             wantedGlyphs = missing
-            warmingGlyphs = !warm.isEmpty
-            let wishes = missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) }
-                + warm.map { TileQueue.Wish(key: $0, rank: Self.coreGlyphRank) }
-            feed.want(letters, wishes)
+            feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) })
         }
     }
 
@@ -368,7 +334,7 @@ final class NamePart: WorldPart {
     func shrink() {
         // (what was still to come is asked for again, by a map at rest too)
         turn.again()
-        (told, isResting, warmingGlyphs) = (-.infinity, true, false)
+        (told, isResting) = (-.infinity, true)
         // Names that are seen stay, and so do the tiles they are from: without those the next answer would be that there are none.
         if world?.isSeen == true {
             blobs.keep(used)

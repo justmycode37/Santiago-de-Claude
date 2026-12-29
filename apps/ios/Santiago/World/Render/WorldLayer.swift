@@ -162,8 +162,6 @@ final class SightLayer: MLNCustomStyleLayer {
             DispatchQueue.main.async { self?.asksForFrame() }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
-        r.flatCameAt = { [weak host] in host?.flatPace.withLock { $0.cameAt } ?? -.infinity }
-        r.isFlatQuick = { [weak host] in host?.flatPace.withLock { $0.isQuick(CACurrentMediaTime()) } ?? false }
         // (only the world the map has: one that was before it would hide what nobody shows again)
         r
             .covering = { [weak self, weak host] all in
@@ -294,18 +292,20 @@ final class SightLayer: MLNCustomStyleLayer {
     private(set) var asks = 0
 
     private func heard(_ offline: Bool, _ path: WorldDoor.Path) {
-        let isBack = isOffline && !offline
-        (renderer.context.lean, network, isOffline) = (path.isConstrained, path, offline)
+        (renderer.context.lean, network) = (path.isConstrained, path)
         mayFetch()
-        if isBack { renderer.context.feed.again() }
+        if isOffline, !offline { renderer.context.feed.again() }
+        isOffline = offline
     }
 
     /// (what failed at the closed door is asked for at once)
     private func mayFetch() {
         guard let model = host?.model else { return }
-        let isNew = door.open(WorldDoor.isOpen(isAway: model.isAway, path: network, isUsed: model.usesMap))
-        renderer.isAlone = isOffline || !door.isOpen
-        if isNew { renderer.context.feed.again() }
+        if door
+            .open(WorldDoor.isOpen(isAway: model.isAway, path: network, isUsed: model.usesMap))
+        {
+            renderer.context.feed.again()
+        }
     }
 
     private func strain() {

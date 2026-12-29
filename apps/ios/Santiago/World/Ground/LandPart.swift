@@ -40,8 +40,6 @@ final class LandPart: WorldPart, WorldGround {
     var path: [(x: Double, y: Double, sea: Double)] { get { tree.path } set { tree.path = newValue } }
 
     private weak var gpu: WorldGPU?
-    private var encoding: Task<Void, Never>?
-    deinit { encoding?.cancel() }
 
     /// - Parameter pictures: bytes for the ground's pictures: 64 MB on phones with 6 GB or more (they say a little less), 48 on others
     init(pictures: Int = ProcessInfo.processInfo.physicalMemory > 5_300_000_000 ? 64 << 20 : 48 << 20) {
@@ -109,23 +107,18 @@ final class LandPart: WorldPart, WorldGround {
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         async let indexWarm: ()? = WorldIndex.app?.warm()
-        async let groundWarm: () = GroundOverview.warm()
         async let landWarm: () = LandOverview.warm()
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
-        try picture.begin(gpu)
-        // (not waited for: `GroundPicture.getEncoder`)
-        encoding = Task { [picture] in await picture.getEncoder(gpu) }
         let library = try await gpu.library(GroundShader.source + LandShader.source)
         async let program = gpu.pipeline(library, "landVertex", "landFragment"), cut = gpu.pipeline(
             library,
             "landVertex",
             "landCut"
         )
-        async let touched: () = picture.touch(gpu)
+        try picture.build(gpu)
         (pipeline, self.cut) = try await (program, cut)
-        await touched
-        _ = await (indexWarm, groundWarm, landWarm)
+        _ = await (indexWarm, landWarm)
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
     }
@@ -210,12 +203,8 @@ final class LandPart: WorldPart, WorldGround {
                 landAsked = true
             }
         }
-        // Track whether warm on-disk fine terrain (`level > 9`) is still loading so non-land network requests wait ~20 ms
-        // until real fine terrain heights settle (preventing transient coarse-height borderline network fetches on warm starts).
-        feed.updateLocalLandState(storeBusy: store.isBusy, frame: gpu.ring.frame)
-        // Never defer ground work on Frame 1, while page heights are still resolving (`knownLandVersion == nil`), or two consecutive frames.
-        let groundBusy = landAsked && !groundDeferred && !isFirstAsk && picture.knownLandVersion != nil && !feed
-            .isLocalLandJustSettled
+        // Never defer ground work on Frame 1 (opens shelf before NamePart) or Frame 2 (first real post-z6 page ask) or two consecutive frames.
+        let groundBusy = landAsked && !groundDeferred && !isFirstAsk
         groundDeferred = groundBusy || isFirstAsk
         let paints = picture.prepare(frame, world, store, isBusy: groundBusy)
         feed.isGroundBare = picture.isBare && world.sight.counts <= 0

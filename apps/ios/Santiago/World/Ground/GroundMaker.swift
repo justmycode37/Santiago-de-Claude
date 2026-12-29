@@ -54,26 +54,9 @@ final class GroundMaker {
     /// The pages the last look was for.
     private var looked = 0
     private var missing: [TileQueue.Job: Float] = [:]
-    nonisolated struct SendableBuffer: @unchecked Sendable {
-        let buffer: any MTLBuffer
-        func copyBytes(_ count: Int) -> Data {
-            Data(bytes: buffer.contents(), count: count)
-        }
-    }
     private var free: [any MTLBuffer] = [], leaving: [(buffer: any MTLBuffer, frame: Int)] = []
-    /// Shared `370 KB` ASTC 4×4 staging buffers (4.0× smaller than BGRA8) for fast warm cache unpacks and GPU encode output.
-    private var astcFree: [any MTLBuffer] = [], astcLeaving: [(buffer: any MTLBuffer, frame: Int)] = []
-    private let returnedASTC = OSAllocatedUnfairLock<[SendableBuffer]>(initialState: [])
-    /// Where a page is encoded that is not kept on the disk: only the graphics chip reads it, in the same frame, so one is enough for all of them.
-    private var astcPassing: (any MTLBuffer)?
-    private(set) var useASTC = false
-    private struct ReadyItem {
-        var key: TileKey, buffer: any MTLBuffer, rank: Float
-        var isPrecompressed: Bool, isInterim: Bool, cacheShelf: TileShelf?, turn: Int
-    }
-    private var ready: [ReadyItem] = []
-    private var making: [TileKey: (task: Task<Void, Never>, isCache: Bool)] = [:]
-    private var makingCacheCount = 0, makingDrawCount = 0
+    private var ready: [(key: TileKey, buffer: any MTLBuffer, rank: Float)] = []
+    private var making: [TileKey: Task<Void, Never>] = [:]
     private var packTasks: [UInt64: Task<Void, Never>] = [:]
     private var nextPackID: UInt64 = 0
     /// Grows when all becomes something else: what is still on its way then is of no use.
@@ -113,10 +96,8 @@ final class GroundMaker {
     /// Of the two styles, and of the tunnels' file: what is painted follows from that, too.
     nonisolated struct StyleHashes: Equatable, Sendable { let light: UInt64, dark: UInt64; var tunnels: UInt64 = 0 }
 
-    private nonisolated static let pageCacheFormatBGRA = 7
-    private nonisolated static let pageCacheFormatASTC = 8
+    private nonisolated static let pageCacheFormat = 6
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
-    private var pageCacheFormat: Int { useASTC ? Self.pageCacheFormatASTC : Self.pageCacheFormatBGRA }
     private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(
         folder: URL?,
         hashes: StyleHashes
@@ -152,10 +133,9 @@ final class GroundMaker {
         return hashes
     }
 
-    /// Deterministic FNV-1a cache version combining format, drawing version, look, precomputed style hash, precomputed bridge fingerprint, and app build.
+    /// Deterministic FNV-1a cache version combining format, look, precomputed style hash, precomputed bridge fingerprint, and app build.
     nonisolated static func cacheVersion(
-        format: Int = pageCacheFormatBGRA,
-        drawVersion: Int = GroundDrawing.drawVersion,
+        format: Int = pageCacheFormat,
         look: Int,
         styleHash: UInt64,
         bridgeFingerprint: UInt64,
@@ -166,7 +146,6 @@ final class GroundMaker {
             h ^= v; h &*= 0x0000_0100_0000_01b3
         }
         mix(UInt64(bitPattern: Int64(format)))
-        mix(UInt64(bitPattern: Int64(drawVersion)))
         mix(UInt64(bitPattern: Int64(look)))
         mix(styleHash)
         mix(bridgeFingerprint)
@@ -178,8 +157,7 @@ final class GroundMaker {
 
     /// Convenience overload hashing style buffers directly (for tests).
     nonisolated static func cacheVersion(
-        format: Int = pageCacheFormatBGRA,
-        drawVersion: Int = GroundDrawing.drawVersion,
+        format: Int = pageCacheFormat,
         look: Int,
         styleData: [Data],
         bridgeFingerprint: UInt64,
@@ -189,7 +167,6 @@ final class GroundMaker {
         for d in styleData { h ^= hashData(d); h &*= 0x0000_0100_0000_01b3 }
         return cacheVersion(
             format: format,
-            drawVersion: drawVersion,
             look: look,
             styleHash: h,
             bridgeFingerprint: bridgeFingerprint,
@@ -202,76 +179,18 @@ final class GroundMaker {
         return "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
     }()
 
-    func build(_ gpu: WorldGPU, astc: Bool = false) -> Bool {
-        useASTC = astc
-        if astc {
-            // 18 ASTC buffers (370 KB each = 6.7 MB) for fast warm bursts + 8 BGRA8 buffers (8.8 MB) so 4 draw workers never stall behind 6-page hidden batches.
-            free = (0 ..< 8).compactMap { _ in gpu.device.makeBuffer(
-                length: Self.rawPageBytes,
-                options: .storageModeShared
-            ) }
-            astcFree = (0 ..< 18).compactMap { _ in gpu.device.makeBuffer(
-                length: GroundASTC.pageBytes,
-                options: .storageModeShared
-            ) }
-            astcPassing = gpu.device.makeBuffer(length: GroundASTC.pageBytes, options: .storageModePrivate)
-            return free.count == 8 && astcFree.count == 18 && astcPassing != nil
-        }
+    func build(_ gpu: WorldGPU) -> Bool {
         free = (0 ..< 10)
             .compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
-        (astcFree, astcPassing) = ([], nil)
         return free.count == 10
-    }
-
-    private func drainReturnedASTC() {
-        let back = returnedASTC.withLock { list -> [SendableBuffer] in
-            guard !list.isEmpty else { return [] }
-            let out = list
-            list.removeAll(keepingCapacity: true)
-            return out
-        }
-        for item in back { astcFree.append(item.buffer) }
-    }
-
-    /// Returns an ASTC staging buffer from a GPU completion handler safely across threads.
-    nonisolated func recycleASTCBuffer(_ wrapped: SendableBuffer) {
-        returnedASTC.withLock { $0.append(wrapped) }
-    }
-
-    /// Where a page is encoded to. No more memory is ever taken for it: when all buffers are out, as while many pages come and the chip is behind, the page is shown and not kept on the disk.
-    /// - Returns: `isKept`: it is the caller's until `recycleASTCBuffer(_:)`, and can be read once the chip is done; otherwise its content lasts until the next page is encoded
-    func takeASTCBuffer(toKeep: Bool) -> (buffer: any MTLBuffer, isKept: Bool)? {
-        drainReturnedASTC()
-        if toKeep, let own = astcFree.popLast() { return (own, true) }
-        return astcPassing.map { ($0, false) }
-    }
-    /// How many buffers wait for a page (for the tests).
-    var idleASTCBuffers: Int { drainReturnedASTC(); return astcFree.count }
-
-    /// Persists a GPU-encoded 4-mip ASTC page to its LZ4 disk shelf on a background utility task.
-    func saveCompressedPage(_ data: Data, into shelf: TileShelf, key: TileKey, turn expectedTurn: Int) {
-        nextPackID &+= 1
-        let id = nextPackID
-        let task = Task.detached(priority: .utility) { [weak self] in
-            guard !Task.isCancelled else { return }
-            let saved = Self.packPage(data, into: shelf, key: key)
-            await MainActor.run { [weak self] in
-                self?.packTasks[id] = nil
-                if saved, self?.turn == expectedTurn { self?.cacheMissed.remove(key) }
-            }
-        }
-        packTasks[id] = task
     }
 
     /// - Parameter keeping: the tiles stay: light and dark are drawn from the same ones, and who looks at the photos for a moment comes back.
     func clear(keeping: Bool = false) {
-        for item in ready {
-            if item.isPrecompressed { astcFree.append(item.buffer) } else { free.append(item.buffer) }
-        }
+        free += ready.map(\.buffer)
         ready = []
-        making.values.forEach { $0.task.cancel() }
+        making.values.forEach { $0.cancel() }
         making = [:]
-        (makingCacheCount, makingDrawCount) = (0, 0)
         workerLoad = [0, 0, 0, 0]
         cacheMissed = []
         pendingScan = nil
@@ -285,12 +204,6 @@ final class GroundMaker {
         seen = -1
         (wanted, missing) = ([], [:])
         told = 0
-    }
-
-    /// The pages will be of another format (`build`): those that were made, and where they are kept, are of no use.
-    func startsOver() {
-        clear(keeping: true)
-        (pageShelves, leaving, astcLeaving) = ([:], [], [])
     }
 
     private func pageShelf(for kind: Kind, usesDecks: Bool) -> TileShelf? {
@@ -316,7 +229,6 @@ final class GroundMaker {
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) ^ hashes.tunnels : 0
         let version = Self.cacheVersion(
-            format: pageCacheFormat,
             look: look,
             styleHash: styleHash,
             bridgeFingerprint: bridges,
@@ -331,15 +243,6 @@ final class GroundMaker {
         return shelf
     }
 
-    private var maxCacheWorkers: Int { useASTC ? 12 : 8 }
-    private var hasCacheBuffer: Bool { useASTC ? !astcFree.isEmpty : !free.isEmpty }
-    private func popCacheBuffer() -> any MTLBuffer {
-        useASTC ? astcFree.removeLast() : free.removeLast()
-    }
-    private func returnCacheBuffer(_ buffer: any MTLBuffer, precompressed: Bool) {
-        if precompressed { astcFree.append(buffer) } else { free.append(buffer) }
-    }
-
     /// Shared page-shelf scan and vector-wish dispatch used by both `prepare` and `flushPendingScan` so rules never drift apart.
     /// - Returns: whether any page shelf is still completing its initial background directory scan
     private func scanAndAsk(
@@ -351,7 +254,7 @@ final class GroundMaker {
         feed: TileFeed,
         startCached: Bool
     ) -> Bool {
-        drainReturnedASTC()
+        let maxWorkers = 4
         missing.removeAll(keepingCapacity: true)
         // Hoist the at-most-two page shelves and scanning state outside the 48-wish loop so Frame 1 avoids repeated lock acquisitions.
         let hasSplitShelves = kind.look != kind.coarse
@@ -369,10 +272,10 @@ final class GroundMaker {
                 let onDisk = pageShelf.isOnDisk(w.key)
                 if onDisk == true {
                     hasOnDisk = true
-                    if startCached, hasCacheBuffer, makingCacheCount < maxCacheWorkers, making[w.key] == nil,
+                    if startCached, !free.isEmpty, making.count < maxWorkers, making[w.key] == nil,
                        !ready.contains(where: { $0.key == w.key })
                     {
-                        makeFromCache(w.key, w.rank, popCacheBuffer(), pageShelf, feed)
+                        makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     }
                     continue
                 }
@@ -380,12 +283,9 @@ final class GroundMaker {
             }
             for i in 0 ..< self.count(kind, w.key) {
                 let j = need(kind, w.key, i)
-                // Rank `relief` behind `base` on `vectortiles.geo.admin.ch` (>= urgentGroundRank) so `base` paints bare ground first without holding back `3d.geo.admin.ch` once `base` finishes.
-                let r: Float = (kind != .photo && i == 1) ? max(w.rank + 60, TileQueue.urgentGroundRank + w.rank) : w
-                    .rank
                 if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(
                     missing[j] ?? .infinity,
-                    r
+                    w.rank
                 ) }
             }
         }
@@ -472,15 +372,9 @@ final class GroundMaker {
         )
     }
 
-    func prepare(
-        _ kind: Kind,
-        _ wishes: [GroundPages.Wish],
-        _ frame: WorldFrame,
-        _ world: WorldContext,
-        isBusy: Bool,
-        forceDue: Bool = false,
-        interimAllowed: (TileKey) -> Bool = { _ in false }
-    ) -> Bool {
+    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext,
+                 isBusy: Bool) -> Bool
+    {
         let feed = world.feed, count = world.gpu.ring.frame
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if sources.isEmpty {
@@ -504,71 +398,37 @@ final class GroundMaker {
             for s in sources { feed.want(s, []) }
         }
         // (the graphics chip is done with these)
-        drainReturnedASTC()
         for i in leaving.indices.reversed()
             where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
-        for i in astcLeaving.indices.reversed()
-            where astcLeaving[i].frame <= world.gpu.ring.finished { astcFree.append(astcLeaving.remove(at: i).buffer) }
 
         // (what nobody wants any more is given up)
-        for (k, entry) in making where !wishes.contains(where: { $0.key == k }) { entry.task.cancel() }
+        for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
         var hash = Hasher()
         for w in wishes.prefix(48) { hash.combine(w.key) }
         let now = hash.finalize(), isNew = seen != version || looked != now
         // If the camera moved since a deferred shelf scan started, drop the stale pending scan so it never dispatches an old view's tiles.
         if let pending = pendingScan, pending.hash != now { pendingScan = nil }
 
-        let maxDrawWorkers = 4
-        if (hasCacheBuffer && makingCacheCount < maxCacheWorkers) ||
-            (!free.isEmpty && makingDrawCount < maxDrawWorkers)
-        {
+        let maxWorkers = 4
+        if !free.isEmpty, making.count < maxWorkers {
             for w in wishes {
-                let canCache = hasCacheBuffer && makingCacheCount < maxCacheWorkers
-                let canDraw = !free.isEmpty && makingDrawCount < maxDrawWorkers
-                if !canCache && !canDraw { break }
+                if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
                 let pageShelf = shelf(kind, w.key)
                 if let pageShelf, !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false {
-                    if canCache { makeFromCache(w.key, w.rank, popCacheBuffer(), pageShelf, feed) }
+                    makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
                 }
-                if canDraw {
-                    let tileCount = self.count(kind, w.key)
-                    let haveAll = (0 ..< tileCount)
-                        .allSatisfy { let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) }
-                    if haveAll {
-                        let worker = pickWorker(for: w.key)
-                        make(
-                            kind,
-                            w.key,
-                            w.rank,
-                            free.removeLast(),
-                            feed,
-                            worker: worker,
-                            pageShelf: pageShelf,
-                            isInterim: false
-                        )
-                    } else if kind != .photo, tileCount == 2, interimAllowed(w.key) {
-                        let baseJob = need(kind, w.key, 0)
-                        if tiles[baseJob] != nil || nothing.contains(baseJob) {
-                            let worker = pickWorker(for: w.key)
-                            make(
-                                kind,
-                                w.key,
-                                w.rank,
-                                free.removeLast(),
-                                feed,
-                                worker: worker,
-                                pageShelf: nil,
-                                isInterim: true
-                            )
-                        }
-                    }
+                if (0 ..< self.count(kind, w.key))
+                    .allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) })
+                {
+                    let worker = pickWorker(for: w.key)
+                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
                 }
             }
         }
 
-        let due = forceDue || seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
+        let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
         var scanning = false
         if due, !isBusy {
             scanning = scanAndAsk(
@@ -591,7 +451,7 @@ final class GroundMaker {
         if (due && isBusy) || scanning { return true }
         if isNew, !due { world.soon(0.09) }
         // (a buffer that comes back when its frame is done may be what the next page waits for)
-        return (!leaving.isEmpty || !astcLeaving.isEmpty) && !wishes.isEmpty
+        return !leaving.isEmpty && !wishes.isEmpty
     }
 
     private func pickWorker(for key: TileKey) -> Int {
@@ -601,7 +461,7 @@ final class GroundMaker {
         return workerLoad.indices.min { workerLoad[$0] < workerLoad[$1] } ?? preferred
     }
 
-    /// Collects all ready pages that are still wished into `out` (highest priority first) and returns stale buffers to their pool in a single pass.
+    /// Collects all ready pages that are still wished into `out` (highest priority first) and returns stale buffers to `free` in a single pass.
     func collectReady(_ wishes: [GroundPages.Wish], into out: inout [TileKey]) {
         out.removeAll(keepingCapacity: true)
         guard !ready.isEmpty else { return }
@@ -614,15 +474,10 @@ final class GroundMaker {
                 kept += 1
                 out.append(item.key)
             } else {
-                returnCacheBuffer(item.buffer, precompressed: item.isPrecompressed)
+                free.append(item.buffer)
             }
         }
         if kept < ready.count { ready.removeLast(ready.count - kept) }
-    }
-
-    /// Whether a currently ready page holds pre-encoded 4-mip ASTC bytes ready for a single direct blit.
-    func isReadyPrecompressed(_ key: TileKey) -> Bool {
-        ready.first(where: { $0.key == key })?.isPrecompressed ?? false
     }
 
     /// The next page that is ready and still wanted, highest priority first (used by unit tests).
@@ -632,33 +487,12 @@ final class GroundMaker {
         guard let first = keys.first, let item = ready.first(where: { $0.key == first }) else { return nil }
         return (item.key, item.buffer)
     }
-
-    struct ReadyTake {
-        let buffer: any MTLBuffer
-        let isPrecompressed: Bool
-        let isInterim: Bool
-        let cacheShelf: TileShelf?
-        let turn: Int
-    }
-
-    /// Claims a ready page's staging buffer and metadata for GPU upload in `frame`.
-    func takeReadyInfo(_ key: TileKey, frame: Int) -> ReadyTake? {
-        guard let i = ready.firstIndex(where: { $0.key == key }) else { return nil }
-        let item = ready.remove(at: i)
-        if item.isPrecompressed { astcLeaving.append((item.buffer, frame)) }
-        else { leaving.append((item.buffer, frame)) }
-        return ReadyTake(
-            buffer: item.buffer,
-            isPrecompressed: item.isPrecompressed,
-            isInterim: item.isInterim,
-            cacheShelf: item.cacheShelf,
-            turn: item.turn
-        )
-    }
-
     /// Claims a ready page's staging buffer for GPU copy in `frame`; returns nil if it is no longer ready.
     func takeReady(_ key: TileKey, frame: Int) -> (any MTLBuffer)? {
-        takeReadyInfo(key, frame: frame)?.buffer
+        guard let i = ready.firstIndex(where: { $0.key == key }) else { return nil }
+        let buffer = ready.remove(at: i).buffer
+        leaving.append((buffer, frame))
+        return buffer
     }
 
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
@@ -670,31 +504,18 @@ final class GroundMaker {
         _ shelf: TileShelf,
         _ feed: TileFeed
     ) {
-        let to = Memory(to: buffer.contents()), turn = turn, restCount = feed.restCount, isASTC = useASTC
-        let expectedBytes = isASTC ? GroundASTC.pageBytes : Self.rawPageBytes
-        makingCacheCount += 1
-        let task = Task {
-            let (ok, seconds) = await Self.unpackPage(shelf, key, to, expectedBytes: expectedBytes)
+        let to = Memory(to: buffer.contents()), turn = turn, restCount = feed.restCount
+        making[key] = Task {
+            let (ok, seconds) = await Self.unpackPage(shelf, key, to)
             let isWhole = !Task.isCancelled
-            if turn == self.turn {
-                making[key] = nil
-                makingCacheCount = max(0, makingCacheCount - 1)
-            }
+            if turn == self.turn { making[key] = nil }
             if turn == self.turn, isWhole, ok {
                 if took.count < 1000 { took.append(seconds) }
-                ready.append(ReadyItem(
-                    key: key,
-                    buffer: buffer,
-                    rank: rank,
-                    isPrecompressed: isASTC,
-                    isInterim: false,
-                    cacheShelf: nil,
-                    turn: turn
-                ))
+                ready.append((key, buffer, rank))
                 if feed.restCount == restCount { feed.arrived() }
                 return
             }
-            returnCacheBuffer(buffer, precompressed: isASTC)
+            free.append(buffer)
             if turn == self.turn, isWhole, !ok {
                 cacheMissed.insert(key)
                 version += 1
@@ -702,7 +523,6 @@ final class GroundMaker {
             // Wake a frame when a staging buffer returns unless the feed has since rested.
             if feed.restCount == restCount { feed.arrived() }
         }
-        making[key] = (task, true)
     }
 
     private func make(
@@ -712,13 +532,10 @@ final class GroundMaker {
         _ buffer: any MTLBuffer,
         _ feed: TileFeed,
         worker: Int,
-        pageShelf: TileShelf?,
-        isInterim: Bool
+        pageShelf: TileShelf?
     ) {
-        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawings[worker], bridges = decks,
-            isASTC = useASTC
+        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawings[worker], bridges = decks
         workerLoad[worker] += 1
-        makingDrawCount += 1
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
             for y in -1 ... 2 { for x in -1 ... 2 {
@@ -729,16 +546,14 @@ final class GroundMaker {
                     key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y)
                 )] { photos.append((t.blob, x, y)) }
             } }
-        } else { needed = (0 ..< count(kind, key)).map { i in
-            (isInterim && i == 1) ? nil : tiles[need(kind, key, i)]?.blob
-        } }
-        let cacheShelf = (!isInterim && pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
-        let needsRopes = kind != .photo && key.level > GroundPages.cableways
-        let cachedRopes = needsRopes ? CablewayRopes.shared.index : nil
-        let task = Task {
+        } else { needed = (0 ..< count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
+        let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
+        making[key] = Task {
             // (which cableways hang in the air is read once, in a few hundredths of a second)
-            var ropes = cachedRopes
-            if needsRopes, ropes == nil { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
+            var ropes: CablewayIndex?
+            if kind != .photo,
+               key.level > GroundPages
+                   .cableways { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
             let (seconds, rawCopy) = await Self.renderPage(
                 kind,
                 key,
@@ -748,34 +563,34 @@ final class GroundMaker {
                 photos: photos,
                 needed: needed,
                 to: to,
-                shouldCopy: !isASTC && cacheShelf != nil
+                shouldCopy: cacheShelf != nil
             )
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }
             if turn == self.turn {
                 making[key] = nil
-                makingDrawCount = max(0, makingDrawCount - 1)
                 workerLoad[worker] = max(0, workerLoad[worker] - 1)
             }
             if turn == self.turn, isWhole {
-                ready.append(ReadyItem(
-                    key: key,
-                    buffer: buffer,
-                    rank: rank,
-                    isPrecompressed: false,
-                    isInterim: isInterim,
-                    cacheShelf: isASTC ? cacheShelf : nil,
-                    turn: turn
-                ))
+                ready.append((key, buffer, rank))
                 if let rawCopy, let cacheShelf {
-                    saveCompressedPage(rawCopy, into: cacheShelf, key: key, turn: turn)
+                    nextPackID &+= 1
+                    let id = nextPackID
+                    let task = Task.detached(priority: .utility) { [weak self] in
+                        guard !Task.isCancelled else { return }
+                        let saved = Self.packPage(rawCopy, into: cacheShelf, key: key)
+                        await MainActor.run { [weak self] in
+                            self?.packTasks[id] = nil
+                            if saved, self?.turn == turn { self?.cacheMissed.remove(key) }
+                        }
+                    }
+                    packTasks[id] = task
                 }
             } else {
                 free.append(buffer)
             }
             feed.arrived()
         }
-        making[key] = (task, false)
     }
 
     @concurrent private nonisolated static func renderPage(
@@ -801,12 +616,9 @@ final class GroundMaker {
         return (seconds, copy)
     }
 
-    @concurrent private nonisolated static func unpackPage(
-        _ shelf: TileShelf,
-        _ key: TileKey,
-        _ memory: Memory,
-        expectedBytes: Int
-    ) async -> (Bool, Double) {
+    @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey,
+                                                           _ memory: Memory) async -> (Bool, Double)
+    {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let kept = shelf.read(key)
         guard case let .tile(blob) = kept else {
@@ -817,13 +629,13 @@ final class GroundMaker {
             guard let base = src.baseAddress, !src.isEmpty else { return false }
             let n = compression_decode_buffer(
                 memory.to.assumingMemoryBound(to: UInt8.self),
-                expectedBytes,
+                Self.rawPageBytes,
                 base,
                 src.count,
                 nil,
                 COMPRESSION_LZ4
             )
-            return n == expectedBytes
+            return n == Self.rawPageBytes
         }
         if !ok { shelf.remove(key) }
         return (ok, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9)
@@ -860,7 +672,7 @@ final class GroundMaker {
 /// swisstopo's aerial pictures, 256 pixels wide, kept as they come: packed they are a tenth of the size.
 nonisolated struct PhotoSource: TileSource {
     let name = "photo", version = 1, networkHost = "wmts.geo.admin.ch"
-    let limit = 200_000_000, maxBytes = 2_000_000
+    let limit = 200_000_000
     var countsTowardUpload: Bool { false }
     var isGround: Bool { true }
     /// (400: outside Switzerland)
@@ -876,22 +688,18 @@ nonisolated struct PhotoSource: TileSource {
         )
     }
     /// Pixels a side: unpacked it is as large as its head says, however small the file.
-    static let sides = 1 ... 2048
-
-    /// Opens a JPEG header and checks that its pixel dimensions lie within `sides` before any pixel decode.
-    static func imageSource(_ data: Data) -> CGImageSource? {
-        guard data.starts(with: [0xff, 0xd8]),
-              let picture = CGImageSourceCreateWithData(data as CFData, nil),
-              let head = CGImageSourceCopyPropertiesAtIndex(picture, 0, nil) as? [CFString: Any],
-              let width = head[kCGImagePropertyPixelWidth] as? Int,
-              let height = head[kCGImagePropertyPixelHeight] as? Int,
-              sides.contains(width), sides.contains(height) else { return nil }
-        return picture
-    }
-
+    private static let sides = 1 ... 2048
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
         // (only the head is read here)
-        guard Self.imageSource(data) != nil else { throw TileBlob.Failure.damaged }
+        guard data.starts(with: [0xff, 0xd8]), let picture = CGImageSourceCreateWithData(data as CFData, nil),
+              let head = CGImageSourceCopyPropertiesAtIndex(
+                  picture,
+                  0,
+                  nil
+              ) as? [CFString: Any],
+              let width = head[kCGImagePropertyPixelWidth] as? Int,
+              let height = head[kCGImagePropertyPixelHeight] as? Int, Self.sides.contains(width),
+              Self.sides.contains(height) else { throw TileBlob.Failure.damaged }
         var w = TileBlob.Writer()
         w.add([UInt8](data))
         return try w.blob()
@@ -901,23 +709,14 @@ nonisolated struct PhotoSource: TileSource {
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
-    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget. Max real `.pbf` ~616 KB -> 4 MB cap.
-    let limit = 40_000_000, maxBytes = 4_000_000
+    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget.
+    let limit = 40_000_000
     let isGround: Bool
     var countsTowardUpload: Bool { false }
     /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).
     var isCompressedOnWire: Bool { true }
-    /// Bundled coarse `z6..z8` overview is served locally whenever absent from disk (never written into `TileShelf` so a newer disk tile always wins).
-    var cachesInside: Bool { false }
-    let overview: GroundOverview?
-    init(name: String, isGround: Bool = false, overview: GroundOverview? = GroundOverview.app) {
-        (self.name, self.isGround, self.overview) = (name, isGround, (isGround && name == "base") ? overview : nil)
-    }
-    func hasInside(_ key: TileKey) -> Bool {
-        isGround && name == "base" && overview?.contains(key) == true
-    }
-    func inside(_ key: TileKey) -> Data? {
-        (isGround && name == "base") ? overview?.tile(key) : nil
+    init(name: String, isGround: Bool = false) {
+        (self.name, self.isGround) = (name, isGround)
     }
     private static let names: Set<String> = [
         "landcover",
