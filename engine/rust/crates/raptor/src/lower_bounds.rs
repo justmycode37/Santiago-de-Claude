@@ -53,13 +53,12 @@ impl Csr<Secs> {
     }
 }
 
-/// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
+/// `conts`: (a pattern, one whose trips run on as its), in order.
 pub(crate) struct Graph {
     id: u64,
     st: Vec<Node>,
     csr: Csr<Secs>,
-    stops: Csr<()>,
-    conts: Csr<()>,
+    conts: Vec<(PatternIdx, PatternIdx)>,
 }
 
 impl Graph {
@@ -84,7 +83,7 @@ impl Graph {
                     .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
             })
             .collect();
-        let mut conts: Vec<(Node, Node, ())> = Vec::new();
+        let mut conts = Vec::new();
         for c in &tt.continuations {
             let (pa, pb) = (
                 &tt.patterns[tt.trips[c.from as usize].pattern as usize],
@@ -93,7 +92,7 @@ impl Graph {
             if pa.n_stops == 0 || pb.n_stops < 2 {
                 continue;
             }
-            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern, ()));
+            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern));
             let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
             let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
             if u != v {
@@ -104,15 +103,13 @@ impl Graph {
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
         conts.sort_unstable();
         conts.dedup();
-        let mut stops: Vec<(Node, Node, ())> = st.iter().enumerate().map(|(s, &v)| (v, s as Node, ())).collect();
-        stops.sort_unstable();
-        Graph {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            st,
-            csr: Csr::build(tt.stations.len(), &edges),
-            stops: Csr::build(tt.stations.len(), &stops),
-            conts: Csr::build(tt.patterns.len(), &conts),
-        }
+        conts.shrink_to_fit();
+        Graph { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, csr: Csr::build(tt.stations.len(), &edges), conts }
+    }
+
+    /// The patterns with a trip that runs on as one of `p`'s.
+    fn runs_on(&self, p: PatternIdx) -> impl Iterator<Item = PatternIdx> + '_ {
+        self.conts[self.conts.partition_point(|c| c.0 < p)..].iter().take_while(move |c| c.0 == p).map(|c| c.1)
     }
 
     fn nodes(&self) -> usize {
@@ -134,7 +131,7 @@ impl Graph {
                 if allowed(p) {
                     return true;
                 }
-                self.conts.for_each(p, |a, ()| incoming.push(a));
+                incoming.extend(self.runs_on(p));
             }
         }
         let mut seen = rustc_hash::FxHashSet::default();
@@ -143,7 +140,7 @@ impl Graph {
                 return true;
             }
             if seen.insert(p) {
-                self.conts.for_each(p, |a, ()| incoming.push(a));
+                incoming.extend(self.runs_on(p));
             }
         }
         false
@@ -155,13 +152,7 @@ impl Graph {
         }
     }
     pub(crate) fn heap_bytes(&self) -> usize {
-        let own = |c: &Csr<()>| c.off.len() + c.from.len();
-        4 * (self.st.len()
-            + self.csr.off.len()
-            + self.csr.from.len()
-            + self.csr.w.len()
-            + own(&self.stops)
-            + own(&self.conts))
+        4 * (self.st.len() + self.csr.off.len() + self.csr.from.len() + self.csr.w.len() + 2 * self.conts.len())
     }
 }
 
@@ -670,7 +661,9 @@ impl RideBounds {
                     if own[v as usize][0] as usize != m {
                         continue;
                     }
-                    g.stops.for_each(v, |s, ()| trips.extend_from_slice(tt.stop_patterns(s)));
+                    for &s in &tt.stations[v as usize].stops {
+                        trips.extend_from_slice(tt.stop_patterns(s));
+                    }
                     while let Some((p, pos)) = trips.pop() {
                         let from = done[p as usize];
                         if pos > from {
@@ -681,7 +674,7 @@ impl RideBounds {
                         }
                         // Also from its first stop: a trip running on as this one passes it.
                         if from == 0 {
-                            g.conts.for_each(p, |a, ()| trips.push((a, tt.patterns[a as usize].n_stops)));
+                            trips.extend(g.runs_on(p).map(|a| (a, tt.patterns[a as usize].n_stops)));
                         }
                     }
                 }
