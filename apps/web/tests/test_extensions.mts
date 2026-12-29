@@ -18,6 +18,7 @@ import type {
 } from '../src/extensions/mtb/route.ts';
 import * as SKI from '../src/extensions/ski/route.ts';
 import type { AreaMaps, PisteMap, RadarLift, RadarResort } from '../src/extensions/ski/route.ts';
+import { loadRules } from '../src/rules.ts';
 import * as DAY from '../src/extensions/ski/day.ts';
 import * as SC from '../src/extensions/sport-core.ts';
 import type {
@@ -50,6 +51,7 @@ import {
   tick,
   withGlobals,
   withMocks,
+  withRules,
 } from './test-util.mts';
 
 const relNear = (x: number, want: number, share = 0.03) => Math.abs(x / want - 1) <= share,
@@ -1819,15 +1821,30 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
   );
 });
 
-test('Ski day: which valley station, and which journey there', () => {
+async function skiRules() {
+  withRules();
+  await loadRules();
+}
+function shutAt(area: SkiArea, lift: number, open: (boolean | null)[]) {
+  const v = { lift, name: '', ll: area.lifts[lift].c[0], km: 1 };
+  return DAY.comparison(area, [{ v, trips: [], walk: 60 }], 0, 300, 60, false).compare(open)[0].shut;
+}
+
+await testAsync('Ski day: which valley station, and which journey there', async () => {
+  await skiRules();
+  const at = (time: string) => fromSwiss('2026-12-31', time);
+  eq(DAY.usualDay(at('07:59')), ['2026-12-31', '09:00']);
+  eq(DAY.usualDay(at('08:00')), ['2027-01-01', '09:00']);
+  eq(
+    DAY.openToday({ open: [false, true, false, true], at: ['08:29', '08:30', '16:30', '16:31'].map(at) }, at('16:30')),
+    [null, true, false, null],
+  );
   const real = (id: string) => JSON.parse(fs.readFileSync(`data/ski/${id}.json`, 'utf8')) as SkiArea,
     names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
   const adel = names('adelboden-lenk', 99),
     foot = (id: string, re: RegExp) => real(id).lifts.find((l) => re.test(l.n || ''))!.c[0];
   assert(
-    adel[0] === 'Oey-Bergläger' &&
-      !adel.some((n) => /Tschenten/.test(n)) &&
-      names('adelboden-lenk').length <= DAY.MAX_PLANS,
+    adel[0] === 'Oey-Bergläger' && !adel.some((n) => /Tschenten/.test(n)) && names('adelboden-lenk').length <= 5,
     `Adelboden: ${adel}`,
   );
   // (a village's walk between two lifts, and a side that reaches 39% of the area, are not cut off)
@@ -1842,19 +1859,25 @@ test('Ski day: which valley station, and which journey there', () => {
   }));
   assert(SC.distM(v4[0].ll, chable) < 300, `4 Vallées: ${v4.map((v) => v.name)}`);
   // (no stop near any lift, as in Braunwald, up a funicular: all are compared)
-  assert(
-    DAY.valleys(real('braunwald'), () => ({ m: DAY.STOP_M + 1, train: false })).length > 0,
-    'an area with no stop near',
-  );
+  assert(DAY.valleys(real('braunwald'), () => ({ m: Infinity, train: false })).length > 0, 'an area with no stop near');
 
-  const T = (n: string, km: number, dep: number, arr: number, changes = 0) => ({
-    v: { lift: 0, name: n, ll: [8, 46] as ExtLL, km, lifts: [] },
-    trip: { dep: dep * 60_000, arr: arr * 60_000, changes },
-  });
-  const order = (l: ReturnType<typeof T>[], soonest?: boolean) =>
-    DAY.rankTrips(l, soonest)
-      .map((x) => x.v.name)
+  const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon');
+  const isolated = DAY.valleys(v4a, (p) => ({ m: SC.distM(p, chable) < 100 ? 800 : Infinity, train: false }));
+  eq(
+    isolated.map((v) => v.lift),
+    [v4[0].lift],
+    'an out-of-range stop is different from an unknown stop',
+  );
+  const T = (n: string, km: number, dep: number, arr: number, transfers = 0) => ({ n, km, dep, arr, transfers });
+  const order = (l: ReturnType<typeof T>[], soonest = false) => {
+    const offers = l.map(({ n, km, dep, arr, transfers }, i) => ({
+      v: { ...v4[i], name: n, km },
+      trips: [{ dep: dep * 60, arr: arr * 60, transfers }],
+    }));
+    return DAY.comparison(v4a, offers, 0, 10000, 600, soonest)
+      .choices.map((x) => x.v.name)
       .join();
+  };
   eq(
     [
       order([T('far', 80, 0, 90), T('near', 80, 60, 90)]),
@@ -1867,8 +1890,28 @@ test('Ski day: which valley station, and which journey there', () => {
     ['near,far', 'big,small', 'small,big', 'one,two', 'soon,late', ''],
   );
   const j = (dep: number, arr: number) => ({ dep, arr, transfers: 1 }),
-    pick = (...a: Parameters<typeof DAY.pickTrip>) =>
-      ((x) => x && [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j])(DAY.pickTrip(...a));
+    pick = (trips: ReturnType<typeof j>[], walk: number | null, from: number, by: number, soonest = false) => {
+      const [x] = DAY.comparison(v4a, [{ v: v4[0], trips, walk: walk ?? undefined }], from, by, 600, soonest).choices;
+      return x ? [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j] : null;
+    };
+  const privateTrip = {
+    ...j(150, 260),
+    toJSON() {
+      throw Error('whole journey copied');
+    },
+  };
+  const choices = DAY.comparison(
+    v4a,
+    [
+      { v: v4[0], trips: [j(100, 200), privateTrip] },
+      { v: v4[1], trips: [], walk: 701 },
+    ],
+    0,
+    900,
+    700,
+    false,
+  ).choices;
+  assert(choices.length === 1 && choices[0].j === privateTrip, 'keep the exact journey, send only its times and count');
   eq(
     [
       pick([j(100, 200), j(150, 260), j(250, 310)], null, 0, 300),
@@ -1881,11 +1924,10 @@ test('Ski day: which valley station, and which journey there', () => {
     [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false], null],
   );
   // (closed only when no gondola there is open: Le Châble has two)
-  const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'),
-    other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'),
+  const other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'),
     says = (o: boolean | null) => v4a.lifts.map((_, i) => (i === v4[0].lift ? false : i === other ? o : null));
   eq(
-    [true, false, null].map((o) => DAY.shutAt(v4a, v4[0], says(o))),
+    [true, false, null].map((o) => shutAt(v4a, v4[0].lift, says(o))),
     [false, true, true],
   );
   // (a lift named as out of service is no station, nor is the short unnamed chair lift beside it, which leads to the runs only by it)
@@ -1911,13 +1953,12 @@ test('Ski day: which valley station, and which journey there', () => {
     );
   // (from Verbier, its own gondola too, and still five at most)
   const verbier = [7.2283, 46.0966] as ExtLL,
-    from = (start?: ExtLL) =>
-      DAY.valleys(v4a, (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }), DAY.MAX_PLANS, start),
-    near = (v: { ll: ExtLL }) => SC.distM(v.ll, verbier) <= DAY.NEAR_M;
+    from = (start?: ExtLL) => DAY.valleys(v4a, (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }), undefined, start),
+    near = (v: { ll: ExtLL }) => SC.distM(v.ll, verbier) <= 1500;
   assert(
     !from().some(near) &&
       /Médran/.test(from(verbier).find(near)?.name ?? '') &&
-      from(verbier).length === DAY.MAX_PLANS &&
+      from(verbier).length === 5 &&
       from(verbier)[0].name === v4[0].name &&
       from([6.1423, 46.2102])
         .map((v) => v.lift)
@@ -1929,7 +1970,8 @@ test('Ski day: which valley station, and which journey there', () => {
   );
 });
 
-test('Ski day: the search finds an area by its name, however typed, and by its villages', () => {
+await testAsync('Ski day: the search finds an area by its name, however typed, and by its villages', async () => {
+  await skiRules();
   const areas = JSON.parse(fs.readFileSync('data/ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
   const P = new Function('window', `${fs.readFileSync('data/stops/platforms.js', 'utf8')};return window.PLATFORM_DATA`)(
     {},
@@ -2188,7 +2230,8 @@ await testAsync('a ski route from where you are waits for a new position in plac
   );
 });
 
-test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
+await testAsync('Ski busyness: lift matching, resorts, waits, freshness & TTL', async () => {
+  await skiRules();
   const theirs: RadarLift[] = [
     { name: 'P1 • Zermatt - Furi (Matterhorn-Express)', type: 'gondola', status: 'open' },
     { name: 'O1 • Zermatt - Furi (Pendelbahn)', type: 'cable_car', status: 'open' },
@@ -2313,7 +2356,7 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
         'Matterhorn Express 4',
         'Zermatt - Furi',
       ].map((n) => m[nth(n)]),
-      DAY.shutAt(real, { lift: old, name: '', ll: real.lifts[old].c[0], km: 1, lifts: [] }, open),
+      shutAt(real, old, open),
     ],
     [[0, -1, -1, -1, 1], false],
     'Zermatt - Furi',

@@ -38,7 +38,8 @@ impl Lift {
         .any(|s| name.contains(s))
     }
     fn distance(&self, p: [f64; 2]) -> f64 {
-        ((p[0] - self.at[0]) * self.at[1].to_radians().cos()).hypot(p[1] - self.at[1]) * 111_195.
+        let lat = (p[1] + self.at[1]) / 2.;
+        ((p[0] - self.at[0]) * lat.to_radians().cos()).hypot(p[1] - self.at[1]) * 111_195.
     }
 }
 
@@ -54,7 +55,8 @@ pub(super) struct Trip {
     dep: i64,
     arr: i64,
     changes: u32,
-    ride: i64,
+    // Only the return journey needs the time of first boarding.
+    ride: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -94,7 +96,8 @@ pub(super) enum Question {
     Valleys {
         lifts: Vec<Lift>,
         reach: Vec<Reach>,
-        start: [f64; 2],
+        start: Option<[f64; 2]>,
+        max: Option<usize>,
     },
     Reports {
         open: Vec<Option<bool>>,
@@ -117,7 +120,7 @@ pub(super) enum Question {
     },
 }
 
-fn valleys(lifts: &[Lift], mut reach: Vec<Reach>, start: [f64; 2]) -> Vec<Reach> {
+fn valleys(lifts: &[Lift], mut reach: Vec<Reach>, start: Option<[f64; 2]>, max: usize) -> Vec<Reach> {
     reach.retain(|r| r.lift < lifts.len() && r.km > 0.);
     let most = reach.iter().map(|r| r.km).fold(0., f64::max);
     reach.retain(|r| r.km >= most / 4.);
@@ -137,12 +140,12 @@ fn valleys(lifts: &[Lift], mut reach: Vec<Reach>, start: [f64; 2]) -> Vec<Reach>
             out.push(r);
         }
     }
-    if let Some(i) = out.iter().position(|r| lifts[r.lift].distance(start) <= 1500.) {
-        if i >= 5 {
-            out[4] = out[i];
+    if let Some(i) = start.and_then(|p| out.iter().position(|r| lifts[r.lift].distance(p) <= 1500.)) {
+        if i >= max && max > 0 {
+            out[max - 1] = out[i];
         }
     }
-    out.truncate(5);
+    out.truncate(max);
     out
 }
 
@@ -196,7 +199,8 @@ impl Question {
                     if !q.is_empty() && (plain(&name).contains(&q) || aliases.contains(&q)) {
                         named.push(id);
                     } else if stops.iter().any(|(_, [x, y])| {
-                        (west - 0.01..=east + 0.01).contains(x) && (south - 0.01..=north + 0.01).contains(y)
+                        let margin = 0.01 / y.to_radians().cos();
+                        (west - margin..=east + margin).contains(x) && (south - 0.01..=north + 0.01).contains(y)
                     }) {
                         nearby.push(id);
                     }
@@ -221,7 +225,7 @@ impl Question {
                 }
                 json!({"feet":feet,"retired":retired})
             }
-            Self::Valleys { lifts, reach, start } => json!(valleys(&lifts, reach, start)),
+            Self::Valleys { lifts, reach, start, max } => json!(valleys(&lifts, reach, start, max.unwrap_or(5))),
             Self::Reports { open, minutes } => json!(open
                 .into_iter()
                 .zip(minutes)
@@ -256,10 +260,12 @@ impl Question {
                 let last = trips
                     .iter()
                     .enumerate()
-                    .filter(|(_, t)| t.dep > after && (from..until).contains(&t.ride) && duration(t) <= limit)
+                    .filter(|(_, t)| {
+                        t.dep > after && t.ride.is_some_and(|r| (from..until).contains(&r)) && duration(t) <= limit
+                    })
                     .min_by_key(|(_, t)| (!t.dep, t.changes))
                     .map(|(i, _)| i);
-                json!({"index":last,"earlier":last.is_none() && trips.iter().all(|t| t.ride>=from)})
+                json!({"index":last,"earlier":last.is_none() && trips.iter().all(|t| t.ride.is_none_or(|r|r>=from))})
             }
         }
     }
@@ -291,6 +297,56 @@ mod tests {
         assert_eq!(v.as_array().unwrap().len(), 5);
         assert_eq!(v[0]["lift"], 1);
         assert_eq!(v[4]["lift"], 8);
+    }
+
+    #[test]
+    fn no_origin_yet_and_a_known_distant_stop_are_distinct_from_missing_data() {
+        let mut lifts = vec![lift(0), lift(1), lift(2)];
+        lifts[0]["stop"] = json!(null);
+        lifts[1]["stop"] = json!(800);
+        lifts[2]["stop"] = json!(801);
+        assert_eq!(ask(json!({"feet":{"lifts":lifts}}))["feet"], json!([0, 1]));
+        let reach = json!([{"lift":0,"km":20.0,"down":0.0},{"lift":1,"km":5.0,"down":1.5}]);
+        let select = |max| ask(json!({"valleys":{"lifts":lifts,"reach":reach,"max":max}}));
+        assert_eq!(select(2), reach);
+        assert_eq!(select(1), json!([reach[0]]));
+        assert_eq!(select(0), json!([]));
+    }
+
+    #[test]
+    fn nearby_gondola_can_replace_a_closed_one_but_a_chair_cannot() {
+        let mut q = json!({"compare":{"lifts":[lift(0),lift(0)],"open":[false,true],
+            "offers":[{"lift":0,"km":15,"trips":[{"dep":100,"arr":200,"changes":0}]}],
+            "from":0,"by":300,"longest":60,"soonest":false}});
+        assert_eq!(ask(q.clone())[0]["shut"], false);
+        q["compare"]["lifts"][1]["kind"] = json!("chair_lift");
+        assert_eq!(ask(q)[0]["shut"], true);
+    }
+
+    #[test]
+    fn walk_over_the_limit_is_a_last_resort() {
+        let mut q = json!({"compare":{"lifts":[lift(0),lift(1)],"open":[],
+            "offers":[{"lift":0,"km":15,"trips":[],"walk":301}],
+            "from":0,"by":500,"longest":300,"soonest":false}});
+        assert_eq!(ask(q.clone())[0]["far"], true);
+        q["compare"]["offers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"lift":1,"km":1,"trips":[trip(100,200)],"walk":300}));
+        let ranked = ask(q);
+        assert_eq!(ranked.as_array().unwrap().len(), 1);
+        assert_eq!(ranked[0]["lift"], 1);
+        assert_eq!(ranked[0]["dep"], 200);
+    }
+
+    #[test]
+    fn opening_hours_and_the_usual_morning() {
+        assert_eq!(
+            ask(json!({"reports":{"open":[true,false,true,false],"minutes":[509,510,990,991]}})),
+            json!([null, false, true, null])
+        );
+        assert_eq!(ask(json!({"usual":{"hour":7}})), json!({"days":0,"hour":9}));
+        assert_eq!(ask(json!({"usual":{"hour":8}})), json!({"days":1,"hour":9}));
     }
 
     #[test]
