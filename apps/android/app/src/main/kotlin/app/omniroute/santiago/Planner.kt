@@ -14,8 +14,10 @@ import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.indoor.RecentStationSigns
+import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.journeys.JourneyData
 import app.omniroute.santiago.journeys.Part
+import app.omniroute.santiago.journeys.closeJoinPreview
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.parts
@@ -284,6 +286,7 @@ constructor(
         private set
 
     private var liveReader: PlanLive? = null
+    internal var joinPreview by mutableStateOf<JoinPreview?>(null)
     var active by mutableStateOf<Journey?>(null)
     var trip by mutableStateOf<Trip?>(null)
     var loading by mutableStateOf(false)
@@ -773,6 +776,10 @@ constructor(
             return true
         }
         val old = panel ?: return false
+        if (old == Panel.Details && joinPreview != null && stack.getOrNull(stack.lastIndex - 1) != Panel.FollowRide) {
+            closeJoinPreview()
+            return true
+        }
         if (old == Panel.Intro) settings.completeIntro()
         stack.removeAt(stack.lastIndex)
         if (old.overMap) {
@@ -876,6 +883,7 @@ constructor(
     }
 
     fun clearResult() {
+        joinPreview = null
         if (plannedTo != null) {
             recentSigns.clear()
             clearSigns?.cancel()
@@ -2023,7 +2031,7 @@ constructor(
     }
 
     fun focusLeg(index: Int, step: Int? = null) {
-        val leg = active?.legsList?.getOrNull(index) ?: return
+        val leg = (joinPreview?.shown(Follow.state.value) ?: active)?.legsList?.getOrNull(index) ?: return
         highlightedLeg = index
         val point =
             if (leg.hasRide()) leg.ride.from.quay.pos
