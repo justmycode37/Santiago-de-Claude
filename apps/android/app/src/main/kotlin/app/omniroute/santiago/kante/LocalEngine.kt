@@ -2,7 +2,9 @@ package app.omniroute.santiago.kante
 
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
@@ -10,6 +12,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -40,36 +43,104 @@ internal class EngineFile(
  * files that are kept for the time without it. docs/engine.md says what is kept where and for how long.
  */
 internal class LocalEngine(private val parts: Parts) {
-    sealed interface Answer {
-        /** [isLive]: with the server's live data, not by the timetable alone. */
-        class Done(val data: ByteArray, val isLive: Boolean) : Answer
+    sealed interface Answer : AutoCloseable {
+        override fun close() {}
+
+        /**
+         * [buffer]: direct native memory from JNI (or a heap buffer in tests). Callers must [close] (e.g. with [use])
+         * after parsing so native memory is released without copying into the Java heap. [isLive]: with the server's
+         * live data, not by the timetable alone.
+         */
+        class Done(
+            val buffer: ByteBuffer,
+            val isLive: Boolean,
+            private val onClose: (() -> Unit)? = null,
+        ) : Answer {
+            constructor(data: ByteArray, isLive: Boolean) : this(ByteBuffer.wrap(data), isLive)
+
+            private val closed = AtomicBoolean(false)
+
+            /** Copies the remaining bytes; prefer parsing [buffer] directly inside [use]. */
+            val data: ByteArray
+                get() {
+                    val view = buffer.duplicate()
+                    return ByteArray(view.remaining()).also(view::get)
+                }
+
+            override fun close() {
+                if (closed.compareAndSet(false, true)) onClose?.invoke()
+            }
+        }
 
         data class Refused(val code: Int, val said: String) : Answer
 
         /** Something is missing that cannot be had now: a file, or live data (unless `alone`). */
         data object None : Answer
 
+        /** Timetable or footpaths are still on their way (KANTE_NOT_NOW code 1): wait and ask again. */
+        data object NotReady : Answer
+
         /** Only the server can answer this. */
         data object Servers : Answer
     }
 
+    /** Why the local engine could not open for now, when known from the session. */
+    enum class ClosedReason {
+        None,
+        NoStorage,
+        UpdateNeeded,
+        LowMemory,
+    }
+
     /** What it is made of; the tests bring their own. */
-    class Parts(
-        /** Where its files are kept: of this server alone. */
-        val folder: File,
+    class Parts
+    private constructor(
+        private val folderProvider: () -> File,
         /** With the folder, what was noted at another start and the time; null where the app has no library. */
         val session: (File, ByteArray?, Long) -> EngineSession?,
         /** Asks the server for a file: its path, the longest pause in it (ms), the version there is. */
         val get: suspend (path: String, pauseMs: Int, etag: String?) -> EngineFile,
-        val clockMs: () -> Long = EngineClock::elapsedMs,
+        val clockMs: () -> Long,
         /** There is memory for it now. */
-        val hasRoom: () -> Boolean = { true },
+        val hasRoom: () -> Boolean,
         /** There is storage for what it unpacks. (Without, it would keep all of that in memory.) */
-        val hasStorage: () -> Boolean = { true },
+        val hasStorage: () -> Boolean,
         /** Why it is not open, or did not answer. */
-        val log: (String) -> Unit = {},
-        val worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
-    )
+        val log: (String) -> Unit,
+        val worker: CoroutineDispatcher,
+    ) {
+        constructor(
+            folder: File,
+            session: (File, ByteArray?, Long) -> EngineSession?,
+            get: suspend (path: String, pauseMs: Int, etag: String?) -> EngineFile,
+            clockMs: () -> Long = EngineClock::elapsedMs,
+            hasRoom: () -> Boolean = { true },
+            hasStorage: () -> Boolean = { true },
+            log: (String) -> Unit = {},
+            worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
+        ) : this({ folder }, session, get, clockMs, hasRoom, hasStorage, log, worker)
+
+        constructor(
+            folderProvider: () -> File,
+            session: (File, ByteArray?, Long) -> EngineSession?,
+            get: suspend (path: String, pauseMs: Int, etag: String?) -> EngineFile,
+            hasRoom: () -> Boolean = { true },
+            hasStorage: () -> Boolean = { true },
+            log: (String) -> Unit = {},
+        ) : this(
+            folderProvider,
+            session,
+            get,
+            EngineClock::elapsedMs,
+            hasRoom,
+            hasStorage,
+            log,
+            Dispatchers.IO.limitedParallelism(1, "engine"),
+        )
+
+        /** Where its files are kept: of this server alone. Evaluated lazily off the UI thread. */
+        val folder: File by lazy(folderProvider)
+    }
 
     enum class State {
         Closed,
@@ -91,6 +162,7 @@ internal class LocalEngine(private val parts: Parts) {
     private val news = AtomicInteger()
     private val now = MutableStateFlow(State.Closed)
     private val openings = MutableStateFlow(0)
+    private val reason = MutableStateFlow(ClosedReason.None)
 
     // (these on the worker's thread)
     private var session: EngineSession? = null
@@ -99,6 +171,9 @@ internal class LocalEngine(private val parts: Parts) {
     private val coming = HashMap<String, Deferred<EngineFile>>()
 
     val state: StateFlow<State> = now.asStateFlow()
+
+    /** Why the local engine stayed closed, if a terminal reason such as low storage or format mismatch occurred. */
+    val closedReason: StateFlow<ClosedReason> = reason.asStateFlow()
 
     /** Questions can be asked. */
     val isReady
@@ -109,9 +184,17 @@ internal class LocalEngine(private val parts: Parts) {
 
     /** The app is in front: it is got ready. In the background it is given up, with its memory. */
     fun isInFront(on: Boolean) {
-        tell(starts = on) { front(on, it) }
+        tell(starts = on) {
+            if (on && reason.value != ClosedReason.UpdateNeeded) reason.value = ClosedReason.None
+            front(on, it)
+        }
         soon?.isSaid?.complete(Unit)
         soon = null
+    }
+
+    /** Ends the initial cold-start pause early (for example right after the first UI frame commits). */
+    fun wakeSoon() {
+        soon?.isNeeded?.complete(Unit)
     }
 
     /** Before `isInFront`: so long goes by, unless somebody asks who has no server. */
@@ -127,7 +210,10 @@ internal class LocalEngine(private val parts: Parts) {
     fun memoryIsShort() = tell { memoryIsShort(it) }
 
     /** It should be open but is not, for want of a connection perhaps. [atOnce]: the phone has one again. */
-    fun again(atOnce: Boolean = false) = tell { again(atOnce, it) }
+    fun again(atOnce: Boolean = false) = tell {
+        if (atOnce && reason.value != ClosedReason.UpdateNeeded) reason.value = ClosedReason.None
+        again(atOnce, it)
+    }
 
     /**
      * Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it.
@@ -139,6 +225,7 @@ internal class LocalEngine(private val parts: Parts) {
      * [alone]: the server does not answer, so by the timetable alone where there is no live data. Who does not wait any
      * more leaves at once: a call of the library cannot be broken off.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun ask(method: String, request: ByteArray, alone: Boolean): Answer {
         if (alone)
             soon?.run {
@@ -151,8 +238,10 @@ internal class LocalEngine(private val parts: Parts) {
         tell { ask(id, method, request, alone, it) }
         try {
             return answer.await()
-        } finally {
+        } catch (t: Throwable) {
             if (waiting.remove(id) != null) tell { cancel(id, it) }
+            else if (answer.isCompleted && !answer.isCancelled) answer.getCompleted().close()
+            throw t
         }
     }
 
@@ -194,9 +283,20 @@ internal class LocalEngine(private val parts: Parts) {
                 is EngineTask.Get -> get(task)
                 is EngineTask.Drop -> place(task.path)?.delete()
                 is EngineTask.Note -> keep(noted, task.what)
-                EngineTask.Room -> session.room(parts.hasRoom(), parts.hasStorage())
-                is EngineTask.Said -> waiting.remove(task.id)?.complete(task.answer)
+                EngineTask.Room -> {
+                    val hasRoom = parts.hasRoom()
+                    val hasStorage = parts.hasStorage()
+                    if (hasRoom && hasStorage && reason.value != ClosedReason.UpdateNeeded) {
+                        reason.value = ClosedReason.None
+                    }
+                    session.room(hasRoom, hasStorage)
+                }
+                is EngineTask.Said -> {
+                    val waiter = waiting.remove(task.id)
+                    if (waiter == null || !waiter.complete(task.answer)) task.answer.close()
+                }
                 is EngineTask.Is -> {
+                    if (task.state == State.Open) reason.value = ClosedReason.None
                     // (what wakes it is what it is to get ready for)
                     if (task.state == State.Open && now.value != State.Asleep) openings.value++
                     now.value = task.state
@@ -206,7 +306,10 @@ internal class LocalEngine(private val parts: Parts) {
                     val there = parts.folder.listFiles()?.toList().orEmpty()
                     own.launch(Dispatchers.IO) { tidy(task.release, there) }
                 }
-                is EngineTask.Log -> parts.log(task.what)
+                is EngineTask.Log -> {
+                    parseClosedReason(task.what)?.let { reason.value = it }
+                    parts.log(task.what)
+                }
                 EngineTask.Ended -> {
                     session.free()
                     this.session = null
@@ -263,7 +366,7 @@ internal class LocalEngine(private val parts: Parts) {
     }
 
     /** Which release it had last. */
-    private val noted = File(parts.folder, "release.json")
+    private val noted by lazy { File(parts.folder, "release.json") }
 
     /** Where a file of a release is kept; null for the others. */
     private fun place(path: String): File? =
@@ -315,8 +418,10 @@ internal class LocalEngine(private val parts: Parts) {
         val files = File(parts.folder, release).walk().filter(File::isFile).toList()
         // (what the app left half written when it ended)
         files.filter { it.extension == "new" && it.lastModified() < old }.forEach { it.delete() }
-        // (the lines are few, and are loaded all or not at all)
-        val pieces = files.filter { it.extension == "bin" && it.name != "base.bin" && it.parentFile?.name != "shapes" }
+        // (the footpaths and line shapes are loaded once per release and kept until the next release)
+        val pieces = files.filter {
+            it.extension == "bin" && it.name != "base.bin" && it.parentFile?.name !in setOf("shapes", "footpaths")
+        }
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
         pieces
@@ -326,9 +431,24 @@ internal class LocalEngine(private val parts: Parts) {
             .forEach { it.first.delete() }
     }
 
-    private companion object {
+    internal companion object {
         const val DAY_MS = 86_400_000L
         const val FILES_MOST = 4000
         const val FILES_SPARE = 500
+
+        private val FORMAT_LOG = Regex("""^Not open: the server has files of format (\d+)""")
+
+        fun parseClosedReason(log: String): ClosedReason? =
+            when {
+                log.startsWith("Not open: too little storage") -> ClosedReason.NoStorage
+                log.startsWith("Not open: too little memory") -> ClosedReason.LowMemory
+                else ->
+                    FORMAT_LOG.find(log)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.toIntOrNull()
+                        ?.takeIf { it > 0 }
+                        ?.let { ClosedReason.UpdateNeeded }
+            }
     }
 }

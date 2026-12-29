@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
                 Santiago(model, dark)
             }
         }
+        window.decorView.post { EngineInFront.existing()?.firstFrameDrawn() }
     }
 
     private fun activeStyleKey(): StyleKey {
@@ -310,7 +311,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         Follow.setAppVisible(false)
         if (!isChangingConfigurations) {
-            EngineInFront.of(this)?.stopped()
+            EngineInFront.existing()?.stopped()
             val styleKey = if (model.ready) activeStyleKey() else null
             MemoryTrim.onUiHidden(styleKey)
             backgroundTrimJob?.cancel()
@@ -327,8 +328,7 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
-        // (that it is not on the screen any more says nothing about the memory)
-        if (level != TRIM_MEMORY_UI_HIDDEN) EngineInFront.of(this)?.short()
+        EngineInFront.existing()?.onTrimMemory(level)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -12,6 +12,7 @@ import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
+import app.omniroute.santiago.kante.parseBuffer
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
 import java.io.IOException
@@ -144,17 +145,42 @@ internal class NowAnswer(
     }
 }
 
+internal sealed interface NowLoad {
+    data class Ready(val answer: NowAnswer) : NowLoad
+
+    data object NotReady : NowLoad
+
+    data class Unavailable(val reason: LocalEngine.ClosedReason = LocalEngine.ClosedReason.None) : NowLoad
+}
+
 /** Both the automatic home card and explicit time picker may contain private places on every page. */
-internal suspend fun NowQuery.loadCached(local: LocalEngine?, now: Int): NowAnswer? {
-    if (local == null || !local.isReady) return null
-    return withContext(Dispatchers.Default) { load(now, local::ask) }
+internal suspend fun NowQuery.loadCached(local: LocalEngine?, now: Int): NowAnswer? =
+    (loadCachedOutcome(local, now) as? NowLoad.Ready)?.answer
+
+internal suspend fun NowQuery.loadCachedOutcome(local: LocalEngine?, now: Int): NowLoad {
+    if (local == null) return NowLoad.Unavailable()
+    if (!local.isReady) {
+        val reason = local.closedReason.value
+        return if (reason == LocalEngine.ClosedReason.None) NowLoad.NotReady else NowLoad.Unavailable(reason)
+    }
+    return withContext(Dispatchers.Default) {
+        when (val outcome = loadOutcome(now, local::ask)) {
+            is NowLoad.Unavailable -> NowLoad.Unavailable(local.closedReason.value)
+            else -> outcome
+        }
+    }
 }
 
 /** Request one page at a time. Each further choice includes the earlier pages, like the planner. */
 internal suspend fun NowQuery.load(
     now: Int,
     ask: suspend (method: String, request: ByteArray, alone: Boolean) -> LocalEngine.Answer,
-): NowAnswer? {
+): NowAnswer? = (loadOutcome(now, ask) as? NowLoad.Ready)?.answer
+
+internal suspend fun NowQuery.loadOutcome(
+    now: Int,
+    ask: suspend (method: String, request: ByteArray, alone: Boolean) -> LocalEngine.Answer,
+): NowLoad {
     val base = request()
     var prior: PlanResponse? = null
     var live = true
@@ -165,14 +191,15 @@ internal suspend fun NowQuery.load(
         // Even a normal local Plan can download map pieces specific to a private address.
         val result = withTimeoutOrNull(8_000) { ask("CachedPlan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {
-            return NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page)
+            return NowLoad.Ready(NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page))
         }
-        if (result !is LocalEngine.Answer.Done) return null
+        if (result is LocalEngine.Answer.NotReady) return NowLoad.NotReady
+        if (result !is LocalEngine.Answer.Done) return NowLoad.Unavailable()
         val response =
             try {
-                PlanResponse.parseFrom(result.data).held()
+                result.use { PlanResponse.parser().parseBuffer(it.buffer).held() }
             } catch (_: IOException) {
-                return null
+                return NowLoad.Unavailable()
             }
         live = live && result.isLive
         val merged = prior?.let { mergeJourneyPage(it, response, earlier = true) } ?: response
@@ -183,7 +210,7 @@ internal suspend fun NowQuery.load(
                 prior?.earlier == merged.earlier ||
                 answer.read(now)?.earlier != true
         )
-            return answer
+            return NowLoad.Ready(answer)
         prior = merged
         page++
     }

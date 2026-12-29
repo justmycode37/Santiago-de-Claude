@@ -147,6 +147,9 @@ Remove this journey? || Diese Verbindung entfernen? || Supprimer ce trajet ? || 
 Save a journey to find it here until two hours after arrival. || Speichere eine Verbindung, um sie hier bis zwei Stunden nach der Ankunft zu finden. || Enregistrez un trajet pour le retrouver ici jusqu’à deux heures après l’arrivée. || Salva un viaggio per ritrovarlo qui fino a due ore dopo l’arrivo.
 Add the departures widget from your home screen. || Das Abfahrts-Widget über den Startbildschirm hinzufügen. || Ajoutez le widget des départs depuis votre écran d’accueil. || Aggiungi il widget delle partenze dalla schermata Home.
 Finding connections… || Verbindungen werden gesucht… || Recherche des correspondances… || Ricerca dei collegamenti…
+Loading the timetable… || Fahrplan wird geladen… || Chargement de l’horaire… || Caricamento dell’orario…
+Walk estimated || Fussweg geschätzt || Trajet à pied estimé || Percorso a piedi stimato
+Not checked for stairs || Nicht auf Treppen geprüft || Non vérifié pour les escaliers || Non verificato per le scale
 No connections found || Keine Verbindungen gefunden || Aucune correspondance trouvée || Nessun collegamento trovato
 That connection is no longer available. || Diese Verbindung ist nicht mehr verfügbar. || Cette correspondance n’est plus disponible. || Questo collegamento non è più disponibile.
 Removed from history || Aus dem Verlauf entfernt || Supprimé de l’historique || Rimosso dalla cronologia
@@ -155,6 +158,8 @@ Undo || Rückgängig || Annuler || Annulla
 Choose a date within the current timetable. || Ein Datum innerhalb des aktuellen Fahrplans wählen. || Choisissez une date dans l’horaire actuel. || Scegli una data compresa nell’orario attuale.
 Choose a starting point or enable location in Android settings. || Einen Startpunkt wählen oder den Standort in den Android-Einstellungen aktivieren. || Choisissez un point de départ ou activez la localisation dans les réglages Android. || Scegli un punto di partenza o attiva la posizione nelle impostazioni di Android.
 Could not reach the journey planner. Check your connection. || Der Verbindungsplaner ist nicht erreichbar. Verbindung prüfen. || Le planificateur de trajets est inaccessible. Vérifiez votre connexion. || Impossibile raggiungere il pianificatore di viaggi. Verifica la connessione.
+Not enough storage space for the timetable. Free up some space and try again. || Nicht genug Speicherplatz für den Fahrplan. Machen Sie etwas Platz frei und versuchen Sie es erneut. || Pas assez d’espace de stockage pour l’horaire. Libérez un peu d’espace et réessayez. || Spazio di archiviazione insufficiente per l’orario. Libera un po’ di spazio e riprova.
+Update the app to load the timetable. || Aktualisieren Sie die App, um den Fahrplan zu laden. || Mettez à jour l’application pour charger l’horaire. || Aggiorna l’app per caricare l’orario.
 Could not save this journey. You can keep up to {1} at a time. || Diese Verbindung konnte nicht gespeichert werden. Es sind höchstens {1} gleichzeitig möglich. || Ce trajet n’a pas pu être enregistré. Vous pouvez en garder {1} au maximum. || Impossibile salvare questo viaggio. Puoi conservarne al massimo {1} alla volta.
 Could not save this place. || Dieser Ort konnte nicht gespeichert werden. || Ce lieu n’a pas pu être enregistré. || Impossibile salvare questo luogo.
 You can save up to {1} places. || Du kannst höchstens {1} Orte speichern. || Vous pouvez enregistrer jusqu’à {1} lieux. || Puoi salvare fino a {1} luoghi.

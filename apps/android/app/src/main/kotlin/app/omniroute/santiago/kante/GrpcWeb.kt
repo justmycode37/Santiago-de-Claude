@@ -19,6 +19,8 @@ class KanteException(
     message: String,
     cause: Throwable? = null,
     streaming: Boolean = false,
+    val notReady: Boolean = false,
+    internal val closedReason: LocalEngine.ClosedReason = LocalEngine.ClosedReason.None,
 ) : IOException(message, cause) {
     // If the engine runs out of stream slots, polling Vehicles is still available.
     val refused: Boolean = code == 3 || code == 5 || code == 9 || code == 11 || (streaming && code == 8)

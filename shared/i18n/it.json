@@ -3679,5 +3679,10 @@
 "The list could not be loaded. Check the connection and try again.": "Impossibile caricare l’elenco. Controlla la connessione e riprova.",
 "The page could not be loaded. Check the connection and try again.": "Impossibile caricare la pagina. Controlla la connessione e riprova.",
 "Tap a platform on the map to see its station in 3D": "Tocca un binario sulla mappa per vedere la stazione in 3D",
-"Tap a vehicle on the map to follow it": "Tocca un veicolo sulla mappa per seguirlo"
+"Tap a vehicle on the map to follow it": "Tocca un veicolo sulla mappa per seguirlo",
+"Not enough storage space for the timetable. Free up some space and try again.": "Spazio di archiviazione insufficiente per l’orario. Libera un po’ di spazio e riprova.",
+"Update the app to load the timetable.": "Aggiorna l’app per caricare l’orario.",
+"Loading the timetable…": "Caricamento dell’orario…",
+"Walk estimated": "Percorso a piedi stimato",
+"Not checked for stairs": "Non verificato per le scale"
 }

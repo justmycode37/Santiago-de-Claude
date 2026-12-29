@@ -7,7 +7,7 @@ looks for them again every 30 minutes at most.
 
 | | |
 |---|---|
-| `tools/build-engine.sh` | Builds the library, for `arm64-v8a` and `x86_64` (`engine/<abi>/`, not in git) |
+| `tools/build-engine.sh` | Builds the library, for `arm64-v8a`, `armeabi-v7a` and `x86_64` (`engine/<abi>/`, not in git) |
 | `app/src/main/cpp/kante_engine_jni.cpp` | The way in, over the interface that the iPhone app uses too (`apps/ios/KanteEngine/include/kante_engine.h`) |
 | `kante/EngineLibrary.kt` | The library in Kotlin |
 | `kante/LocalEngine.kt` | Does what the engine's session says: asks the server for files, keeps them, hands on the answers |
@@ -23,13 +23,13 @@ memory, the time in front, and the race with the server.
 ## Building it
 
 ```bash
-apps/android/tools/build-engine.sh             # both; or name one: arm64-v8a (phones), x86_64 (the simulated phone)
+apps/android/tools/build-engine.sh             # all three; or name one: arm64-v8a, armeabi-v7a, x86_64
 ```
 
-About a minute for each. Do it again after a change to `engine/rust`. A release requires both libraries by default.
+About a minute for each. Do it again after a change to `engine/rust`. A release requires all three libraries by default.
 For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle. A missing library stops the release.
 
-Debug builds warn for each missing ABI and still run. This includes `armeabi-v7a` and `x86`, which are debug-only.
+Debug builds warn for each missing ABI and still run. This includes `x86`, which is debug-only.
 Without the library the server plans trips, prices are unavailable and the camera cannot identify stops or departures.
 
 ## Who answers
@@ -41,16 +41,21 @@ the [local session](../../../engine/client/README.md#who-answers) reopens only f
 
 ## Memory, data, battery
 
-- On phones that say they have 3.5 GB or more (sold with 4 GB), and only when 450 MB are free beyond the point where Android begins to end apps. Below
-  5.3 GB a question that needs much of the map goes to the server (150,000 ways, else 300,000).
-- Open while the app is in front: 3 s after the start, or at once when somebody asks and there is no server; closed 5 s after it left the screen.
+- Runs on every supported phone (Android 8.0+, including 2 GB, low-RAM and 32-bit `armeabi-v7a` devices), opening whenever 150 MB are free beyond the
+  point where Android begins to end apps. On low-RAM devices or phones below 3.5 GB it uses 1 worker thread and a 75,000-way cap; below 5.3 GB 150,000
+  ways; at 5.3 GB and above the engine default (300,000 ways).
+- Open while the app is in front: starts right after the first frame (at most 250 ms after `onStart`), or at once when somebody asks without a server;
+  closed 5 s after leaving the screen (or immediately on background `onTrimMemory`).
 - 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again (in under a second) with the
-  next question, or when a trip is being chosen. Since Android 14 nobody tells an app on the screen that memory is short, so it looks itself every
-  10 s: under 150 MB it gives back what it can, and closes if that was not enough.
+  next question, or when a trip is being chosen. On `TRIM_MEMORY_RUNNING_LOW` (and every 10 s while open if free memory drops below 80 MB above Android's
+  threshold) it gives back what it can; on `TRIM_MEMORY_RUNNING_CRITICAL` it closes immediately.
 - When the app ended twice within a week with the engine open on the screen, and not because somebody ended it (Android says why, from version 11 on), it
   stays off for the rest of the week, or until the next build.
-- The timetable is loaded once for each release (14 MB) and unpacked beside it (100 MB, read where it lies, so it takes no memory of the app); a new trip
-  takes 3 to 4 MB of map. With less than 300 MB of storage free it is not loaded, and the server answers. All of it is in `cache/Kante/<server>/`, which Android may empty. With Data Saver on a mobile network nothing is loaded.
+- The timetable is loaded once for each release (14 MB) and unpacked beside it (~100 MB, read where it lies, so it takes no memory of the app), followed by
+  the footpath files and line shapes in the same order as on the iPhone; a new trip takes 3 to 4 MB of map. With less than 200 MB of storage free it is not
+  loaded. All of it is in `cache/Kante/<server>/`, which Android may empty. With Data Saver on a metered network nothing is loaded; switching to an
+  unmetered network or turning Data Saver off wakes it automatically.
+- Large answers cross JNI as a direct `ByteBuffer` parsed off the UI thread and freed right after parsing, avoiding intermediate copies on the Java heap.
 
 ## Checking it
 

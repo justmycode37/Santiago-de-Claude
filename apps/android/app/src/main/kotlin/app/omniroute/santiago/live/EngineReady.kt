@@ -1,11 +1,19 @@
 package app.omniroute.santiago.live
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.Planner
+import app.omniroute.santiago.kante.EngineFiles
 import app.omniroute.santiago.kante.EngineSides
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.asRef
@@ -14,7 +22,10 @@ import app.omniroute.santiago.system.Fix
 import kante.v1.Coord
 import kante.v1.PlaceRef
 import kante.v1.PlanRequest
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -29,7 +40,7 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
 
     /** Which opening of the engine was seen last (the screen may be turned, or left for a moment). */
     private var seen = 0
-    private var isOffline = false
+    private var wasBlocked = false
 
     suspend fun run(activity: ComponentActivity) =
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -66,11 +77,65 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
     private fun options() = model.settings.prefs.options()
 
     private suspend fun wakeWhenOnline(context: Context) {
-        networkAvailability(context).collect { online ->
-            if (online && isOffline) sides.wake()
-            isOffline = !online
+        unrestrictedNetwork(context).collect { allowed ->
+            if (allowed && wasBlocked) sides.wake()
+            wasBlocked = !allowed
         }
     }
+
+    /** True when the device has a default network and Data Saver is not restricting metered downloads. */
+    private fun unrestrictedNetwork(context: Context): Flow<Boolean> = callbackFlow {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        fun allowed(online: Boolean) = online && !EngineFiles.savesData(context)
+        val listener =
+            object : ConnectivityManager.NetworkCallback() {
+                private var current: Network? = null
+
+                override fun onAvailable(network: Network) {
+                    current = network
+                    trySend(allowed(true))
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    current = network
+                    trySend(allowed(true))
+                }
+
+                override fun onLost(network: Network) {
+                    if (current != null && current != network) return
+                    current = null
+                    trySend(false)
+                }
+            }
+        val registered = manager != null && runCatching { manager.registerDefaultNetworkCallback(listener) }.isSuccess
+        val saverFilter = IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED)
+        val saverReceiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    val online = runCatching { manager?.activeNetwork != null }.getOrDefault(false)
+                    trySend(allowed(online))
+                }
+            }
+        val receiverRegistered = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                saverReceiver,
+                saverFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+            .isSuccess
+        if (registered && manager != null) {
+            runCatching { trySend(allowed(manager.activeNetwork != null)) }.onFailure { trySend(true) }
+        } else {
+            trySend(allowed(true))
+        }
+        awaitClose {
+            if (registered && manager != null) runCatching { manager.unregisterNetworkCallback(listener) }
+            if (receiverRegistered) runCatching { context.unregisterReceiver(saverReceiver) }
+        }
+    }
+        .distinctUntilChanged()
 
     /** (on a ride the surroundings are others every minute; while it sleeps it does not get ready for them) */
     private fun isNear(here: Fix) {

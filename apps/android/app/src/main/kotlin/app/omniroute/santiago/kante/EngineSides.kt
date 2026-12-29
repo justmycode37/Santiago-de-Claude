@@ -1,7 +1,9 @@
 package app.omniroute.santiago.kante
 
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -9,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
@@ -49,14 +52,14 @@ internal class EngineSides(
         request: ByteArray,
         vias: Int = 0,
         isLiveOnly: Boolean = false,
-        read: (ByteArray) -> T,
+        read: (ByteBuffer) -> T,
         there: suspend () -> T,
     ): Answered<T> {
         val question = JSONObject().put("method", method).put("vias", vias).put("liveOnly", isLiveOnly)
-        fun next(event: String): JSONObject? {
+        suspend fun next(event: String): JSONObject? {
             question.put("event", event).put("ready", local.isReady)
             question.put("awayForMs", downAt?.let { clockMs() - it })
-            return Rules.ask("sides", question) as? JSONObject
+            return withContext(Dispatchers.Default) { Rules.ask("sides", question) as? JSONObject }
         }
 
         val first = next("start")
@@ -145,18 +148,22 @@ internal class EngineSides(
         request: ByteArray,
         timetable: Boolean,
         withinMs: Long,
-        read: (ByteArray) -> T,
+        read: (ByteBuffer) -> T,
     ): Event<T> =
         when (val said = withTimeoutOrNull(withinMs) { local.ask(method, request, timetable) }) {
             null,
-            LocalEngine.Answer.None -> Event("miss")
+            LocalEngine.Answer.None,
+            LocalEngine.Answer.NotReady -> Event("miss")
             LocalEngine.Answer.Servers -> Event("unavailable")
             is LocalEngine.Answer.Refused -> Event("refused", error = KanteException(said.code, said.said))
             is LocalEngine.Answer.Done ->
                 try {
-                    Event(if (said.isLive) "live" else "timetable", Answered(read(said.data), !said.isLive))
+                    val value = withContext(Dispatchers.Default) { read(said.buffer) }
+                    Event(if (said.isLive) "live" else "timetable", Answered(value, !said.isLive))
                 } catch (_: IOException) {
                     Event("unavailable")
+                } finally {
+                    said.close()
                 }
         }
 

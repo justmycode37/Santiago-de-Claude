@@ -56,6 +56,11 @@ class EngineAnswersTest {
 
     private fun text(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
 
+    private fun text(buffer: java.nio.ByteBuffer): String {
+        val view = buffer.duplicate()
+        return text(ByteArray(view.remaining()).also(view::get))
+    }
+
     private fun live(url: String) =
         http.newCall(Request.Builder().url("$url/live/now").head().build()).execute().use { it.header("ETag") }
 
@@ -112,9 +117,10 @@ class EngineAnswersTest {
                 val isSteady = before == live(url)
                 val said =
                     when (here) {
-                        is LocalEngine.Answer.Done -> text(here.data)
+                        is LocalEngine.Answer.Done -> here.use { text(it.buffer) }
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
+                        LocalEngine.Answer.NotReady -> "not_ready"
                         LocalEngine.Answer.Servers -> "servers"
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")
@@ -126,7 +132,7 @@ class EngineAnswersTest {
                 for ((method, hex) in trips) {
                     val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
                     try {
-                        sides.answer(method, request, read = ::text) {
+                        sides.answer(method, request, read = { text(it) }) {
                             if (what == "alone") throw KanteException(14, "away")
                             runInterruptible(Dispatchers.IO) { server(url, method, request) }
                         }
@@ -144,7 +150,7 @@ class EngineAnswersTest {
             to.write("asleep ${ownKb()}\n")
             val (method, hex) = questions.first().split(' ')
             val woken = System.nanoTime()
-            engine.ask(method, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), alone = false)
+            engine.ask(method, hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), alone = false).close()
             to.write("awake again after ${(System.nanoTime() - woken) / 1_000_000}ms ${ownKb()}\n")
             engine.isInFront(false)
             delay(500)
