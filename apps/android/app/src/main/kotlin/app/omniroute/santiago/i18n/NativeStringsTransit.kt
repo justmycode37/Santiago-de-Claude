@@ -56,7 +56,7 @@ No bikes || Keine Velos || Vélos non admis || Biciclette non ammesse
 Occupancy || Auslastung || Occupation || Occupazione
 Runs about every {1}; times are approximate || Verkehrt etwa alle {1}; die Zeiten sind ungefähr || Circule environ toutes les {1} ; les horaires sont approximatifs || Circola circa ogni {1}; gli orari sono approssimativi
 Change at the same platform || Am selben Gleis umsteigen || Correspondance sur la même voie || Cambio allo stesso binario
-Change to || Umsteigen auf || Correspondance à || Cambio per
+Change to || Umsteigen: || Correspondance vers || Cambio:
 tight || knapp || juste || stretto
 there {1} || dort {1} || arrivée {1} || arrivo {1}
 then || dann || puis || poi
@@ -130,7 +130,7 @@ Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {
 Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
 Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
-Platform changed || Abfahrtsort geändert || Changement de voie ou de quai || Binario o corsia cambiati
+Platform changed || Abfahrtsort geändert || Changement de voie, quai ou embarcadère || Cambio di binario, corsia o imbarcadero
 Recenter || Zentrieren || Recentrer || Ricentra
 Reroute || Neu routen || Recalculer || Ricalcola
 Rerouting… || Route wird neu berechnet… || Recalcul en cours… || Ricalcolo in corso…
@@ -306,7 +306,7 @@ This platform is not in the station's model: the train is not drawn. || Dieses G
 Departure reminders || Abfahrtserinnerungen || Rappels de départ || Promemoria di partenza
 Time to leave || Zeit zum Losgehen || Il est temps de partir || È ora di partire
 Your ride leaves soon || Ihre Fahrt beginnt bald || Votre trajet commence bientôt || La corsa parte tra poco
-Walk to {1} || Fussweg nach {1} || Marcher jusqu’à {1} || A piedi fino a {1}
+Walk to {1} || Fussweg zu {1} || Aller vers {1} || A piedi fino a {1}
 Leave now for {1} at {2} from {3} || Jetzt aufbrechen: {1} um {2} ab {3} || Partez maintenant : {1} à {2} depuis {3} || Parti ora: {1} alle {2} da {3}
 {1} at {2} from {3} || {1} um {2} ab {3} || {1} à {2} depuis {3} || {1} alle {2} da {3}
 Update route || Route aktualisieren || Actualiser l’itinéraire || Aggiorna percorso
