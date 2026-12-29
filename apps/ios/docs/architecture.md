@@ -135,8 +135,8 @@ including when the full run is under way. The worker picks up script updates bet
 The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
 build. It checks the Git tree, runner, tools, simulator runtimes, resolved packages, build products and list of tests against a clean branch
 pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
-`main` runs memory checks, suites with skipped cases and the remaining screens, including the other methods of a partially
-tested suite. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
+`main` runs memory checks, app suites with skipped cases and each screen test that did not already pass. A skipped Lock Screen
+test leaves the Home Screen result intact. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
 its merge can use the build directory. The runner drops the saved builds when fewer than 6 GB are free.
 
 Files marked `LOGIC_TEST, and in the simulator` exercise different code on the two platforms. A new test belongs to the logic

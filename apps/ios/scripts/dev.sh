@@ -168,7 +168,7 @@ if len(sys.argv) > 4:
 if ran < int(sys.argv[2]) or not all(map(all, names)) or sys.argv[3] != ("65" if d["failedTests"] else "0"):
     sys.exit("INCOMPLETE: %d of %s tests ran, xcodebuild ended with %s" % (ran, sys.argv[2], sys.argv[3]))
 if len(sys.argv) > 4 and not d["failedTests"]:
-    # A green group can contain skips. Keep each affected suite for main.
+    # A screen test starts the app anew. Keep its pass even if another screen skipped.
     passed, other = set(), set()
     for t in tests:
         name = t["nodeIdentifier"].removesuffix("()")
@@ -177,7 +177,12 @@ if len(sys.argv) > 4 and not d["failedTests"]:
     with open(base + ".covered", "w") as out:
         passed -= other
         for line in open(base + ".tests"):
-            if line.strip().split("/", 1)[1] in passed: out.write(line)
+            name = line.strip().split("/", 1)[1]
+            if name in passed:
+                out.write(line)
+            elif line.startswith("-only-testing:SantiagoUITests/") and "/" not in name:
+                for method in sorted(passed):
+                    if method.startswith(name + "/"): print("-only-testing:SantiagoUITests/" + method, file=out)
 sys.exit(d["failedTests"] > 0)' "$1.json" "$2" "${ended:-1}" ${3+"$3"} 2>&1
 }
 
