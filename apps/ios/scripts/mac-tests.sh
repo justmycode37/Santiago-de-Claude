@@ -139,15 +139,17 @@ record_quick() {
   for part in "$dd"/parts/[0-9]*.tests; do
     grep -aq '^Passed: ' "${part%.tests}.result" || return 1
   done
-  # Keep two recent builds across intervening jobs. APFS clones share unchanged blocks.
-  ls -td "$home"/logs/*/Products 2>/dev/null | tail -n +2 | while read -r old; do rm -rf "$old"; done
-  cp -cRp "$dd/Build/Products" "$logs/" || return 1
-  touch "$logs/Products"
-  key=$(inputs "$logs") || return
   cat "$dd"/parts/[0-9]*.covered >"$logs/selected" &&
     grep -q '^-only-testing:SantiagoTests/' "$logs/selected" &&
-    grep -q '^-only-testing:SantiagoUITests/' "$logs/selected" &&
-    { echo "$key" && shasum -a 256 <"$logs/selected"; } >"$logs/verified"
+    grep -q '^-only-testing:SantiagoUITests/' "$logs/selected" || return 1
+  # APFS clones share unchanged blocks. Only replace a good build after verifying its successor.
+  if cp -cRp "$dd/Build/Products" "$logs/" && touch "$logs/Products" && key=$(inputs "$logs") &&
+    { echo "$key" && shasum -a 256 <"$logs/selected"; } >"$logs/verified"; then
+    ls -td "$home"/logs/*/Products | tail -n +3 | while read -r old; do rm -rf "$old"; done
+  else
+    rm -rf "${logs:?}/Products"
+    return 1
+  fi
 }
 
 verified_quick() {
