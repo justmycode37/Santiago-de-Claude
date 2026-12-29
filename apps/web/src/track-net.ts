@@ -484,11 +484,7 @@ export class TrackNet {
 
   static lays(mode: Mode | undefined): boolean {
     return (
-      mode === Mode.RAIL ||
-      mode === Mode.TRAM ||
-      mode === Mode.METRO ||
-      mode === Mode.RACK ||
-      mode === Mode.FUNICULAR
+      mode === Mode.RAIL || mode === Mode.TRAM || mode === Mode.METRO || mode === Mode.RACK || mode === Mode.FUNICULAR
     );
   }
 
@@ -654,15 +650,7 @@ export class TrackNet {
     return left === right ? 1 : left ? 2 : 3;
   }
 
-  private route(
-    a: RailPlace,
-    off: V2,
-    b: RailPlace,
-    into: V2,
-    way: LocalWay,
-    most: number,
-    plane: Plane,
-  ): V2[] | null {
+  private route(a: RailPlace, off: V2, b: RailPlace, into: V2, way: LocalWay, most: number, plane: Plane): V2[] | null {
     const spot = (p: RailPlace, s: V2[], isBack: boolean): { at: V2; next: number } => {
       const k = isBack ? s.length - 1 - p.point : p.point + 1;
       const q = isBack ? s[k] : s[k - 1];
@@ -780,8 +768,7 @@ export class TrackNet {
         const nextLine = next.key >> 1;
         const nextBack = (next.key & 1) !== 0;
         const far =
-          Math.min(1, way.away(mid) / 8) * 0.5 +
-          ((this.tracks.kindOf(nextLine) & RAIL_KIND.TRAM) !== 0 ? 0.5 : 0);
+          Math.min(1, way.away(mid) / 8) * 0.5 + ((this.tracks.kindOf(nextLine) & RAIL_KIND.TRAM) !== 0 ? 0.5 : 0);
         put(next.key, {
           cost: x.cost + l * (1 + far + (this.isRight(nextLine, nextBack) ? WRONG : 0)) + next.cost + 2,
           metres: x.metres + l,
@@ -889,7 +876,7 @@ export class TrackNet {
         const cost =
           (Math.min(isUnder ? 0.25 : ASIDE, d * d * (isUnder ? 0.25 : 1)) +
             (1 - Math.abs(along)) * 10 +
-            ((kind & RAIL_KIND.TRAM) !== 0 === isTram ? 0 : 0.1)) *
+            (((kind & RAIL_KIND.TRAM) !== 0) === isTram ? 0 : 0.1)) *
           scale;
         const lvl = isUnder ? 1 : (kind & RAIL_KIND.BRIDGE) !== 0 ? 2 : 0;
 
@@ -1257,7 +1244,9 @@ export class TrackNet {
       return this.tracks
         .places(plane.back(way.at(d)), 3)
         .filter(
-          (p) => (this.tracks.kindOf(p.line) & RAIL_KIND.FUNICULAR) === 0 && Math.abs(p.towardX * to[0] + p.towardY * to[1]) > 0.97,
+          (p) =>
+            (this.tracks.kindOf(p.line) & RAIL_KIND.FUNICULAR) === 0 &&
+            Math.abs(p.towardX * to[0] + p.towardY * to[1]) > 0.97,
         );
     };
     const step = 40;
@@ -1531,7 +1520,8 @@ export class TrackNet {
         const v = p.pts[k + 1];
         q.push(u);
         const seg = p.cum[k + 1] > p.length - soft ? Math.floor(Math.hypot(v[0] - u[0], v[1] - u[1]) / 10) : 0;
-        for (let i = 1; i < Math.max(1, seg); i++) q.push([u[0] + ((v[0] - u[0]) * i) / seg, u[1] + ((v[1] - u[1]) * i) / seg]);
+        for (let i = 1; i < Math.max(1, seg); i++)
+          q.push([u[0] + ((v[0] - u[0]) * i) / seg, u[1] + ((v[1] - u[1]) * i) / seg]);
       }
       q.push(lastPt);
       const c = new LocalWay(q).cum;
@@ -1613,11 +1603,19 @@ export class TrackNet {
       if (!w || w.pts.length < 2) return null;
       if (w.start > 0) return matched.path(w.text, w.pts, v.mode, this, null);
       if (!after) return matched.again(w.text, w.pts, v.mode, this);
-      return matched.path(w.text, w.pts, v.mode, this, after.end >= 1 ? after.line.pts[after.line.pts.length - 1] : null);
+      return matched.path(
+        w.text,
+        w.pts,
+        v.mode,
+        this,
+        after.end >= 1 ? after.line.pts[after.line.pts.length - 1] : null,
+      );
     };
 
     let behindLine = matchWay(v.behind, null);
-    let nowLine = v.standing ? null : matchWay(v.way, behindLine && v.behind ? { line: behindLine, end: v.behind.end } : null);
+    let nowLine = v.standing
+      ? null
+      : matchWay(v.way, behindLine && v.behind ? { line: behindLine, end: v.behind.end } : null);
     const prevForOnward = v.standing
       ? behindLine && v.behind
         ? { line: behindLine, end: v.behind.end }
@@ -1649,7 +1647,16 @@ export class TrackNet {
       }
       const needBeyond = v.mode !== Mode.FUNICULAR;
       const wrap = (l: LiveLine | null): LaidWayOutput | null =>
-        l ? { pts: l.pts, cum: l.cum, tunnel: l.tunnel ?? null, sideFrom: null, sideTo: null, beyond: needBeyond ? reaching(l) : null } : null;
+        l
+          ? {
+              pts: l.pts,
+              cum: l.cum,
+              tunnel: l.tunnel ?? null,
+              sideFrom: null,
+              sideTo: null,
+              beyond: needBeyond ? reaching(l) : null,
+            }
+          : null;
       return { behind: wrap(behindLine), way: wrap(nowLine), onward: wrap(nextLine), point: pt };
     }
 
@@ -1658,10 +1665,7 @@ export class TrackNet {
       before: number;
       after: number;
     }
-    const read = (
-      w: { start: number; end: number } | null | undefined,
-      line: LiveLine | null,
-    ): Read | null => {
+    const read = (w: { start: number; end: number } | null | undefined, line: LiveLine | null): Read | null => {
       if (!w || !line || !(w.end > w.start)) return null;
       const whole = (line.cum[line.cum.length - 1] * 1000) / (w.end - w.start);
       return { line, before: w.start * whole, after: (1 - w.end) * whole };

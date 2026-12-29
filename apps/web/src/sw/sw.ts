@@ -34,7 +34,7 @@ const STORES: Store[] = (
     ['code', 300, Infinity],
     ['libs', 24, Infinity],
     ['data', 2000, Infinity],
-    ['big-data', 20, Infinity],
+    ['big-data', 10, Infinity],
     ['thumbs', 300, Infinity],
     ['page', 1, 0],
   ] as const

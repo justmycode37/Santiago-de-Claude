@@ -92,7 +92,6 @@ type LiveVehicleProps = {
 };
 declare const __LINES_WORKER__: string | undefined;
 declare const __RAILS_DIR__: string | undefined;
-declare const __PLATFORM_TRACKS__: string | undefined;
 const VEH_MIN_ZOOM = 14,
   BODY_MIN_ZOOM = 15,
   VEH_DIM_MS = 45000,
@@ -260,18 +259,16 @@ function applyRail(v: LiveVehicle, out: RailApplied): LiveVehicle {
   };
 }
 const railTilesWanted = () =>
-  !!worker &&
-  typeof __RAILS_DIR__ === 'string' &&
-  !!vehBox &&
-  map.getPitch() > TILTED &&
-  map.getZoom() >= BRIDGE_ZOOM;
+  !!worker && typeof __RAILS_DIR__ === 'string' && !!vehBox && map.getPitch() > TILTED && map.getZoom() >= BRIDGE_ZOOM;
 function railTilesForView() {
   if (!railTilesWanted()) return;
   const now = performance.now(),
     [w, s, e, n] = boundsBox(),
     padded: KanteBbox = [w - 0.02, s - 0.015, e + 0.02, n + 0.015];
   const want = tilesInBox(padded, RAIL_TILE_Z).map((t) => t.replace('/', '-')),
-    [cx, cy] = tileKey(map.getCenter().toArray() as LngLat, RAIL_TILE_Z).split('/').map(Number);
+    [cx, cy] = tileKey(map.getCenter().toArray() as LngLat, RAIL_TILE_Z)
+      .split('/')
+      .map(Number);
   const dist = (t: string) => {
     const [x, y] = t.split('-').map(Number);
     return (x - cx) ** 2 + (y - cy) ** 2;
@@ -295,8 +292,7 @@ function railTilesForView() {
   for (const t of ask) railTileState.set(t, -1);
   worker!.postMessage({
     type: 'railTiles',
-    dirUrl: new URL(__RAILS_DIR__!, document.baseURI).href,
-    platformsUrl: typeof __PLATFORM_TRACKS__ === 'string' ? new URL(__PLATFORM_TRACKS__, document.baseURI).href : '',
+    dirUrl: new URL(`${__RAILS_DIR__!}/`, document.baseURI).href,
     tiles: ask,
     keep,
     gen: ++railTileGen,
@@ -331,7 +327,7 @@ function layRailNow() {
     });
   }
   if (!need || !asks.length) return;
-  worker.postMessage({ type: 'layRail', gen: ++railLayGen, tNow: vehNow(), vehicles: asks } satisfies LinesAsk);
+  worker.postMessage({ type: 'layRail', gen: ++railLayGen, vehicles: asks } satisfies LinesAsk);
 }
 if (worker)
   Object.assign(worker, {
@@ -1448,7 +1444,10 @@ export function start() {
   for (const [ev, fn] of [
     [
       'moveend',
-      () => [vehUpdate, linesForView, railTilesForView, layRailNow, () => vehList.length && badgesLater()].forEach((f) => f()),
+      () =>
+        [vehUpdate, linesForView, railTilesForView, layRailNow, () => vehList.length && badgesLater()].forEach((f) =>
+          f(),
+        ),
     ],
     [
       'pitch',

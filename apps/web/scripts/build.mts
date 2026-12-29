@@ -183,11 +183,6 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
-  [
-    'platform-tracks.bin',
-    '__PLATFORM_TRACKS__',
-    ['apps/ios/Santiago/Resources/Data/Map/platform-tracks.bin'],
-  ],
   ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
   [
     'station-layout-index.js',
@@ -221,6 +216,8 @@ const dirFiles = (rel: string, re: RegExp) =>
         .sort()
         .map((f) => `${rel}/${f}`)
     : [];
+/** What the iPhone's app carries of the ground, made from surveys by apps/ios/scripts; the website has it in small tiles. */
+const IOS_MAP = 'apps/ios/Santiago/Resources/Data/Map';
 function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
   const out = new Map<string, string | Uint8Array>();
   const raw = decodeRailData(new Uint8Array(readBin(files[0])));
@@ -228,6 +225,7 @@ function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
   const parts = partitionRailLines(raw, RAIL_TILE_Z);
   const keys = [...parts.keys()].sort();
   out.set('index.json', JSON.stringify({ z: RAIL_TILE_Z, tiles: keys }));
+  out.set('platforms.bin', new Uint8Array(readBin(files[1])));
   for (const key of keys) {
     const payload = encodeRailTileRaw(raw, parts.get(key)!);
     const deflated = zlib.deflateRawSync(payload, { level: 6 });
@@ -263,7 +261,7 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     () => dirFiles('shared/i18n', /^[a-z]{2}\.json$/),
     (files) => new Map(files.map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))])),
   ],
-  ['rails', '__RAILS_DIR__', () => ['apps/ios/Santiago/Resources/Data/Map/rails.bin'], railTileFiles],
+  ['rails', '__RAILS_DIR__', () => ['rails.bin', 'platform-tracks.bin'].map((f) => `${IOS_MAP}/${f}`), railTileFiles],
 ];
 const output = (release: boolean) =>
   ({ target: 'esnext', charset: 'utf8', logLevel: 'silent', minify: release }) as const;

@@ -176,12 +176,7 @@ test('trains through Bern stay on the surveyed tracks through switches onto thei
       checkLed(out.way, hop.way, hop.to, true);
       checkLed(out.onward, hop.onward?.way ?? null, to, false);
 
-      const checkMeet = (
-        a: typeof out.way,
-        aRaw: typeof hop.way,
-        b: typeof out.way,
-        bRaw: typeof hop.way,
-      ) => {
+      const checkMeet = (a: typeof out.way, aRaw: typeof hop.way, b: typeof out.way, bRaw: typeof hop.way) => {
         if (!a || !b || !aRaw || !bRaw || aRaw.end < 1 || bRaw.start > 0) return;
         meetCount++;
         const d = distM(a.pts[a.pts.length - 1], b.pts[0]);

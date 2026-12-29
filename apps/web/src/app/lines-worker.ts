@@ -44,8 +44,8 @@ export type LinesAsk =
   | { type: 'keep'; tiles: string[] }
   | { type: 'tiles'; url: string; tiles: string[]; gen: number }
   | { type: 'lay'; kind: 'road' | 'rail'; path: string; gen: number }
-  | { type: 'railTiles'; dirUrl: string; platformsUrl: string; tiles: string[]; keep: string[]; gen: number }
-  | { type: 'layRail'; gen: number; tNow: number; vehicles: RailVehicleAsk[] };
+  | { type: 'railTiles'; dirUrl: string; tiles: string[]; keep: string[]; gen: number }
+  | { type: 'layRail'; gen: number; vehicles: RailVehicleAsk[] };
 export type LinesAnswer =
   | { type: 'tiles'; done: string[]; failed: string[]; gen: number }
   | {
@@ -124,11 +124,11 @@ scope.onmessage = ({ data: m }) => {
     return;
   }
   if (m.type === 'railTiles') {
-    void takeRailTiles(m.dirUrl, m.platformsUrl, m.tiles, m.keep, m.gen);
+    void takeRailTiles(m.dirUrl, m.tiles, m.keep, m.gen);
     return;
   }
   if (m.type === 'layRail') {
-    layRailVehicles(m.vehicles, m.tNow, m.gen);
+    layRailVehicles(m.vehicles, m.gen);
     return;
   }
   const raw = decodePath(m.path, HOP_PRECISION),
@@ -143,18 +143,18 @@ scope.onmessage = ({ data: m }) => {
   );
 };
 
-function ensureRailMeta(dirUrl: string, platformsUrl: string) {
+function ensureRailMeta(dirUrl: string) {
   if (!railIndex && !railIndexP) {
     railIndexP = fetch(`${dirUrl}index.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<string[]>) : null))
-      .then((list) => (list ? (railIndex = new Set(list)) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ tiles: string[] }>) : null))
+      .then((index) => (index ? (railIndex = new Set(index.tiles)) : null))
       .catch(() => null)
       .finally(() => {
         railIndexP = null;
       });
   }
-  if (!railPlatforms && !railPlatformsP && platformsUrl) {
-    railPlatformsP = fetch(platformsUrl)
+  if (!railPlatforms && !railPlatformsP) {
+    railPlatformsP = fetch(`${dirUrl}platforms.bin`)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((buf) => (buf ? (railPlatforms = PlatformTracks.decode(new Uint8Array(buf))) : null))
       .catch(() => null)
@@ -165,7 +165,7 @@ function ensureRailMeta(dirUrl: string, platformsUrl: string) {
   return Promise.all([railIndexP, railPlatformsP]);
 }
 
-async function takeRailTiles(dirUrl: string, platformsUrl: string, tiles: string[], keep: string[], gen: number) {
+async function takeRailTiles(dirUrl: string, tiles: string[], keep: string[], gen: number) {
   railKeep = new Set(keep);
   let changed = false;
   for (const k of railRawTiles.keys()) {
@@ -175,7 +175,7 @@ async function takeRailTiles(dirUrl: string, platformsUrl: string, tiles: string
     }
   }
   const hadPlatforms = railPlatforms !== null;
-  await ensureRailMeta(dirUrl, platformsUrl);
+  await ensureRailMeta(dirUrl);
   if (!hadPlatforms && railPlatforms !== null) changed = true;
 
   const done: string[] = [];
@@ -213,12 +213,13 @@ async function takeRailTiles(dirUrl: string, platformsUrl: string, tiles: string
   scope.postMessage({ type: 'railTiles', done, failed, gen, ready: railNet !== null });
 }
 
-function layRailVehicles(vehicles: RailVehicleAsk[], tNow: number, gen: number) {
+function layRailVehicles(vehicles: RailVehicleAsk[], gen: number) {
   if (!railNet || !vehicles.length) {
     scope.postMessage({ type: 'laidRail', gen, results: [] });
     return;
   }
-  const toWay = (w: RailWayAsk | null) => (w ? { text: w.text, pts: decodeWay(w.text), start: w.start, end: w.end } : null);
+  const toWay = (w: RailWayAsk | null) =>
+    w ? { text: w.text, pts: decodeWay(w.text), start: w.start, end: w.end } : null;
   const inputs: VehicleTrackInput[] = vehicles.map((v) => ({
     tripKey: v.key,
     mode: v.mode,
@@ -233,7 +234,7 @@ function layRailVehicles(vehicles: RailVehicleAsk[], tNow: number, gen: number) 
     way: toWay(v.way),
     onward: v.onward ? { dep: v.onward.dep, way: toWay(v.onward.way) } : null,
   }));
-  const sides = railBerths.assign(inputs, tNow, railNet);
+  const sides = railBerths.assign(inputs, railPlatforms);
   const transfer: Transferable[] = [];
   const results: RailVehicleAnswer[] = [];
   for (let i = 0; i < inputs.length; i++) {

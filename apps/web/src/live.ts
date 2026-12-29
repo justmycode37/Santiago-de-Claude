@@ -398,8 +398,7 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
   for (const x of [h, next, behind]) if (x) x.drawn = true;
   let c = km - (backM + stopInset(v, f, lenM)) / 1000;
   if (!rail && !prevLine && !useBehind) c = half + ease(c - half, half);
-  if (!rail && !onward && !v.goesOn)
-    c = Math.max(half, total - half) - ease(Math.max(half, total - half) - c, half);
+  if (!rail && !onward && !v.goesOn) c = Math.max(half, total - half) - ease(Math.max(half, total - half) - c, half);
   if (isTrain && (onWay?.laid?.beyond || bw?.laid?.beyond || nw?.laid?.beyond)) {
     const beyondMissing = (
       own: number | null | undefined,
@@ -562,10 +561,7 @@ const keepWay = <V extends KanteVehicleHop>(v: V, was: V, keepAdj = false, k = k
           was,
           v: {
             ...v,
-            way:
-              v.way && was.way
-                ? { ...v.way, path: was.way.path, span: was.way.span, laid: was.way.laid }
-                : was.way,
+            way: v.way && was.way ? { ...v.way, path: was.way.path, span: was.way.span, laid: was.way.laid } : was.way,
             ...(keepAdj
               ? {
                   behind: was.behind,
@@ -598,7 +594,9 @@ const sameHop = (a: KanteVehicleHop, b: KanteVehicleHop) =>
     (a.line?.mode === Mode.RAIL && isStation(a.from, b.from) && isStation(a.to, b.to)));
 const followsHop = (b: KanteVehicleHop, a: KanteVehicleHop) =>
   sameCoord(a.to, b.from) ||
-  (a.line?.mode === Mode.RAIL && (a.nextSeq ?? 0) + (standingAt(b) ? 0 : 1) === (b.nextSeq ?? 0) && isStation(a.to, b.from));
+  (a.line?.mode === Mode.RAIL &&
+    (a.nextSeq ?? 0) + (standingAt(b) ? 0 : 1) === (b.nextSeq ?? 0) &&
+    isStation(a.to, b.from));
 function nextVehicle<V extends KanteVehicleHop>(
   s: KanteShownVehicle<V> | null | undefined,
   answer: V,
@@ -650,22 +648,23 @@ function nextVehicle<V extends KanteVehicleHop>(
         if (a && b && Math.abs(a / b - 1) > 1e-6) {
           const k = a / b,
             cands = [s.f, clamp01(s.f * k), clamp01(1 - (1 - s.f) * k)];
-          from = cands.reduce((best, c) => (distM(pointAtShare(v, c), s.ll) < distM(pointAtShare(v, best), s.ll) ? c : best));
+          from = cands.reduce((best, c) =>
+            distM(pointAtShare(v, c), s.ll) < distM(pointAtShare(v, best), s.ll) ? c : best,
+          );
         }
       }
     } else if (standingAt(v) && !standingAt(s.rec) && s.f >= 1 && s.rec.nextSeq === v.nextSeq) {
       // arrived at stop
-    } else if (
-      !standingAt(s.rec) &&
-      s.f < 1 &&
-      (standingAt(v) ? s.rec.nextSeq === v.nextSeq : followsHop(v, s.rec))
-    )
+    } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : followsHop(v, s.rec)))
       [rec, goal] = [s.rec, 1];
     else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && followsHop(v, s.rec))
       [from, goal, goalRate] = [0, share(v, tNow), rate(v)];
     else if (standingAt(v) && !standingAt(s.rec) && followsHop(s.rec, v)) [rec, goal] = [s.rec, s.f];
     else jumped = true;
-    if (progress(rec, jumped ? (standingAt(rec) ? 0 : share(rec, tNow)) : goal) < progress(s.rec, sameHop(s.rec, rec) ? from : s.f) - 1e-9)
+    if (
+      progress(rec, jumped ? (standingAt(rec) ? 0 : share(rec, tNow)) : goal) <
+      progress(s.rec, sameHop(s.rec, rec) ? from : s.f) - 1e-9
+    )
       [rec, from, goal, goalRate, jumped] = [s.rec, s.f, s.f, 0, false];
   }
   const start = from;
@@ -679,7 +678,9 @@ function nextVehicle<V extends KanteVehicleHop>(
     else {
       const cap = Math.min(Math.max(2 * r, 2 * pace(rec) * len, 1), isRail ? Math.max(r, RAIL_FASTEST) : Infinity);
       const want = Math.min(
-        err >= 0 ? Math.min(cap, Math.max(r + err / GLIDE_S, Math.sqrt(2 * SHOWN_BRAKE * err))) : Math.max(0, r + err / GLIDE_S),
+        err >= 0
+          ? Math.min(cap, Math.max(r + err / GLIDE_S, Math.sqrt(2 * SHOWN_BRAKE * err)))
+          : Math.max(0, r + err / GLIDE_S),
         Math.sqrt(2 * SHOWN_BRAKE * Math.max(0, len - at)),
       );
       speed = Math.max(0, speed + clamp(want - speed, -SHOWN_ACCEL * dt, SHOWN_ACCEL * dt));

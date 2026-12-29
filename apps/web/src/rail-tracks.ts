@@ -43,7 +43,7 @@ function u32le(b: Uint8Array, off: number): number {
 }
 
 function i32le(b: Uint8Array, off: number): number {
-  return (b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)) | 0;
+  return b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24) | 0;
 }
 
 function decodeColumns(raw: Uint8Array, hasIds: boolean): RailRawData | null {
