@@ -143,8 +143,8 @@ enum LineShader {
         float join = max(mix(l.ends.z, 1.0, smoothstep(0.0, \(goes), in.along - l.ends.x)), mix(l.ends.w, 1.0, smoothstep(0.0, \(goes), l.ends.y - in.along)));
         // (what is faint already does not vanish behind a house; nor is it ever stronger there)
         // (one that is faint already stays as it is; what lies behind the traveller is paler in there, too)
-        if (shares.x <= 0) ink *= mix(1.0, min(1.0, \(under) / max(l.colour.a, 0.05)), in.deep);
-        else ink *= min(1.0, mix(shares.x, shares.y, in.deep) / sqrt(max(own, 0.05)));
+        float low = min(1.0, (shares.x > 0 ? shares.y : \(under)) / max(l.colour.a * sqrt(ahead), 0.05));
+        ink *= mix(shares.x > 0 ? min(1.0, shares.x / sqrt(max(own, 0.05))) : 1.0, low, in.deep);
         // (pale as on paper: the rails under it do not show through as a second line; behind a house one sees the house)
         float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a * (shares.x > 0 ? 1.0 : 1 - in.deep), a = min(1.0, l.colour.a * join) * rim * mix(ink, 1.0, paper);
         return float4(mix(l.colour.rgb, mix(l.paper.rgb, l.colour.rgb, ink), paper) * a, a);

@@ -91,7 +91,6 @@ import Testing
         let s = try await LevelWordsTests.scene(c.station), fleet = try #require(VehicleRosterTests.fleet),
             shown = s.floor(of: c.shown), sight = LevelSight(scene: s, floor: shown),
             way = try #require(Way(s, track: s.floor(of: c.track), pit: shown))
-        print("LEVELS \(c.station) \(s.levels.map(\.id)) \(shown)")
         for name in ["rabe511-6", "dpz"] {
             let make = try #require(fleet.make(name)), long = make.length, n = make.parts.count
             var last: [Float]?, was: (isHere: Bool, whole: Float)?, most: Float = 0, least: Float = 1

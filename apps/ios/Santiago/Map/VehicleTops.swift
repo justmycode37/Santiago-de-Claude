@@ -131,7 +131,7 @@ final class VehicleTops {
             // (unpacked here: else the main thread would do it while it draws, each time anew)
             g.draw(p, in: CGRect(x: 0, y: 0, width: p.width, height: p.height))
             guard let top = g.makeImage() else { continue }
-            out[n] = Seen(top: top)
+            out[n] = Seen(top: top, walls: nil)
             guard walls else { continue }
             if pages[c.page] == nil { pages[c.page] = page(m, c.page) }
             guard let page = pages[c.page], let side = wall(page, c.faces.side, c, Self.sideLight) else { continue }
