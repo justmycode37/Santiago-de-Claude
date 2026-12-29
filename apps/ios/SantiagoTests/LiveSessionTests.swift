@@ -1976,13 +1976,15 @@ final class LiveSessionTests: XCTestCase {
             ) }]
         }
         func ride(from a: Int, to b: Int) {
+            // CLLocation uses the phone's clock. LiveFix adds the simulated clock offset.
+            let phoneStart = now - AppClock.shared.offset
             for s in stride(from: a, through: b, by: 4) {
                 app.location.onFix?(CLLocation(
                     coordinate: Town.at((Double(s) + 100) / 1800 * 20_000, 0),
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: Date(timeIntervalSince1970: now + Double(s))
+                    timestamp: Date(timeIntervalSince1970: phoneStart + Double(s))
                 ))
             }
         }
