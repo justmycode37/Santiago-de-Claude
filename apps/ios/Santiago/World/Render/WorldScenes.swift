@@ -240,11 +240,14 @@
         ]
 
         private static func level(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
-            let words = at.split(separator: ",").dropFirst(5).map(String.init)
+            var words = at.split(separator: ",").dropFirst(5).map(String.init)
+            // (`…,baden,-1,live`: with the vehicles)
+            let isLive = words.last == "live"
+            if isLive { words.removeLast() }
             guard let key = words.first else { return }
             // (looked at straight from above: as the flat map has it)
             if camera(at).pitch == 0 { app.settings.settings.map3d = false }
-            await show(app, at, style)
+            await show(app, at, style, isLive: isLive)
             // (by the button's own way: what it does is seen, and the signs of the level are there)
             let levels = app.map.levels, began = CACurrentMediaTime()
             while levels.scene?.key != key,
