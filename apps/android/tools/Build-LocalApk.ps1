@@ -2,11 +2,10 @@
 .SYNOPSIS
   Build, verify and deliver a locally signed release APK (installs over earlier local builds).
 .DESCRIPTION
-  1. node apps/web/scripts/build.mts --release            (web app, repo root)
-  2. node apps/android/tools/assets.mjs               (Android assets)
-  3. gradlew :app:testDebugUnitTest :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=<short sha>
-  4. aapt badging + apksigner verify + SHA-256 of the result, optional upgrade check against -ReferenceApk
-  5. copy to apps\android\build\deliveries\Santiago-<versionName>[-<Label>][-dirty].apk (+ .sha256, .json)
+  1. node apps/android/tools/assets.mjs (offline data)
+  2. gradlew :app:testDebugUnitTest :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=<short sha>
+  3. aapt badging + apksigner verify + SHA-256 of the result, optional upgrade check against -ReferenceApk
+  4. copy to apps\android\build\deliveries\Santiago-<versionName>[-<Label>][-dirty].apk (+ .sha256, .json)
 
   Never runs a clean, never overwrites a delivered APK: an identical file is reused, a different one with
   the same name gets a -2, -3 ... suffix. apps\android\build is git-ignored. Stops at the first failing step
@@ -25,7 +24,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]{1,40}$')][string]$Label,
     [string]$OutputDir,
     [switch]$SkipTests,
-    [switch]$SkipWebAssets,
+    [Alias('SkipWebAssets')][switch]$SkipAssets,
     [string[]]$GradleArgs = @(),
     [string]$ExpectedPackage = 'app.omniroute.santiago',
     [string]$SdkRoot,
@@ -98,23 +97,32 @@ function Publish-Delivery {
 
 $script:clock = [System.Diagnostics.Stopwatch]::StartNew()
 $script:stepNo = 0
-$script:stepTotal = $(if ($SkipWebAssets) { 3 } else { 5 })
+$script:stepTotal = $(if ($SkipAssets) { 3 } else { 4 })
 $savedEnv = @{}
 try {
     $repo = $script:RepoRoot
     $androidDir = $script:AndroidDir
     $gradlew = Join-Path $androidDir 'gradlew.bat'
-    foreach ($need in @((Join-Path $repo 'apps\web\scripts\build.mts'), (Join-Path $androidDir 'tools\assets.mjs'), $gradlew)) {
+    foreach ($need in @((Join-Path $androidDir 'tools\assets.mjs'), $gradlew)) {
         if (-not (Test-Path -LiteralPath $need)) { throw "Not a Santiago checkout, missing: $need" }
     }
-    foreach ($nm in @((Join-Path $repo 'node_modules'), (Join-Path $androidDir 'node_modules'))) {
-        if (-not (Test-Path -LiteralPath $nm)) { throw "Missing $nm - run 'npm ci' there first." }
+    if ($SkipAssets) {
+        $assets = Join-Path $androidDir 'app\build\santiagoAssets'
+        foreach ($file in @('public-files.json', 'public\platforms-native.bin')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $assets $file) -PathType Leaf)) {
+                throw "Missing $file in $assets. Run without -SkipAssets first."
+            }
+        }
+    }
+    else {
+        foreach ($dir in @($repo, $androidDir)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir 'node_modules'))) { throw "Run 'npm ci' in $dir first." }
+        }
     }
     if (-not $OutputDir) { $OutputDir = Join-Path $androidDir 'build\deliveries' }
     if (-not [System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-Location).ProviderPath $OutputDir }
 
     $git = Find-Exe 'git.exe'
-    $node = Find-Exe 'node.exe'
     $sdk = Find-AndroidSdk -Requested $SdkRoot
     $bt = Get-BuildTools -SdkRoot $sdk -Version $BuildToolsVersion
     $java = Find-JavaHome -Requested $JavaHome
@@ -135,15 +143,11 @@ try {
         Write-Host ("reference {0}: versionCode {1}, signer {2}" -f $ref.Name, $ref.VersionCode, $ref.SignerSha256[0].Substring(0, 16))
     }
 
-    if ($SkipWebAssets) {
-        if (-not (Test-Path -LiteralPath (Join-Path $androidDir 'app\build\santiagoAssets\public\index.html'))) {
-            throw '-SkipWebAssets needs existing assets in apps\android\app\build\santiagoAssets; run without it first.'
-        }
-        Write-Host 'Skipping web build and asset packaging (-SkipWebAssets).'
+    if ($SkipAssets) {
+        Write-Host 'Reusing Android assets (-SkipAssets).'
     }
     else {
-        Write-Step 'Web app: node apps/web/scripts/build.mts --release'
-        Invoke-Native -FilePath $node -Arguments @('apps/web/scripts/build.mts', '--release') -WorkingDirectory $repo
+        $node = Find-Exe 'node.exe'
         Write-Step 'Android assets: node apps/android/tools/assets.mjs'
         Invoke-Native -FilePath $node -Arguments @('apps/android/tools/assets.mjs') -WorkingDirectory $repo
     }
