@@ -144,8 +144,12 @@ struct TrackingScreen: View {
 
     private var now: some View {
         VStack(alignment: .leading, spacing: TripList.gap) {
-            TripNowHead().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
-            LevelHere()
+            // (measured as one: the sheet's lowest height has room for both)
+            VStack(alignment: .leading, spacing: TripList.gap) {
+                TripNowHead()
+                LevelHere()
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
             if hasHintAtHead,
                hasPlaceHint
             {
@@ -472,7 +476,7 @@ private struct LevelHere: View {
             Button {
                 Haptics.play(.select)
                 tracking.stands(on: floor.id)
-            } label: { Text("I'm on level \(floor.tag)") }
+            } label: { Text("I’m on level \(floor.tag)") }
                 .buttonStyle(.chip(on: false, haptic: nil))
         }
     }

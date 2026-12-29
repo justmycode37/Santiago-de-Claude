@@ -66,11 +66,15 @@
                 }
             },
             // so far on the way from platform 11 to 41/42 of Zürich HB, down over its levels: "tracking-levels:0.45"
-            // (and after a comma the level they look at by hand: "tracking-levels:0.45,-1")
+            // (and after a comma the level they look at by hand: "tracking-levels:0.45,-3")
             "tracking-levels": { app, how in
                 let x = how.split(separator: ",").compactMap { Double($0) }
                 if x.count > 1 {
-                    Task { try? await Task.sleep(for: .seconds(9)); app.map.levels.choose(x[1]) }
+                    // (a debug build takes half a minute over the levels of Zürich; and where they are is known a little later)
+                    Task {
+                        while app.map.levels.here == nil { try? await Task.sleep(for: .seconds(1)) }
+                        app.map.levels.choose(x[1])
+                    }
                 }
                 await follow(app, "levels") { t in
                     t.steps.firstIndex { $0.kind == .change }.map { ($0, x.first ?? 0.45) }
