@@ -44,6 +44,10 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **Near the end** (12 m) nothing is worked out again, and on the platform the way ends at nothing at all: who is there waits, walks up and down and gets on somewhere else. They are taken to stay on it until they take
   stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
+- **Below ground a fix comes through the roof.** The walk stays on the station's way there whatever GPS says, also without any for a quarter of an hour: no "off the route", no way through the street above
+  (`TripFollower.isBelow`). They are out with two fixes of 12 m or better by the part of the way in the street, or three anywhere (`comesOut`).
+- **What is said** there is the next change of floor in the way's own words ("Take the escalator up to level −2"). Metres are left out while nobody has seen how far along it they are; the strip then says the change of floor in their place.
+- **They know better**: who looks at another level by hand is offered "I’m on level −1" (`TrackingScreen`, `TrackingStore.stands(on:)`); the way goes on from there.
 - Widgets and the kept trip hear of a new way at most every 10 s.
 
 Whoever walks past stairs is seen to have done so only some ten metres later, in the wide halls of Zürich up to 20 s: no better is their place known, and a way that is late is better than one that changes for nothing. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
@@ -58,6 +62,13 @@ Whoever gets off a long train further along the platform than its line ends is o
 asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
 without stairs, and 50 m of it are left at most) they are at it already, and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
+
+### Being there
+
+Who stands on the platform or at the stop of their next ride is told to wait, not to walk or to hurry; the line ends, and no other way is asked for. One answer says so for all of it, also before the
+planned start: `TripFollower.isAtBoarding`, by the rule `boarding` in Rust (`engine/rust/crates/rules/src/boarding.rs`).
+They are there by standing for some seconds near it: a train's platform goes on for 200 m to both sides, a stop for some tens of metres, and from where the walk to it ends to where the ride begins (the two ends of a tram's platform can be 100 m apart). They are not while another platform is nearer, with the station's model
+seeing them on another level, or still on the platform their train brought them to. One fix that hops does not have them leave: that takes 8 s more than 60 m off, or two fixes more than 100 m off.
 
 ## On the screen
 

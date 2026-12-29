@@ -403,20 +403,39 @@ nonisolated extension TripFollower {
                 now: now * 1000
             ) { cue = String(localized: "Continue straight") }
         }
+        // (inside a station: what they look for next is the stairs, the escalator or the lift, and where that goes)
+        let below = stationCue(t, now: now)
+        if let below { cue = below.text }
+        let isGuess = below?.isGuess == true
         guard !st.isFinal, let n = st.nextRide else {
             var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
-            (g.place, g.metres, g.cue) = (st.toName, left, cue)
+            (g.place, g.metres, g.cue) = (st.toName, isGuess ? nil : left, cue)
             return g
         }
         var g = boarding(n, step: i, left: left, now: now)
         if left >= 30 {
             g.cue = cue
+            if isGuess { g.metres = nil }
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// The next change of floor on a station's way, in the way's own words; `isGuess`: nobody has seen for a while how far along it they are, so no metres are said.
+    private func stationCue(_ t: TrackState, now: Double) -> (text: String, isGuess: Bool)? {
+        let st = trip.steps[t.i]
+        guard st.isStations, st.lines.count == 1, let way = st.parts, let line = st.lines.first else { return nil }
+        let cum = LiveGeo.cumKm(line), km = t.kmIn - walkedKm(t.i)
+        for d in way.directions where d.connector != nil {
+            guard let end = d.coordinates.last, let k = LiveGeo.project(end, onto: line, cum)?.km, k > km + 0.002,
+                  let from = d.from, let to = d.to, from != to else { continue }
+            // (a part of the way that leads over the street has the engine's words, which are English)
+            return (WalkWords.local(d.text), from < 0 && !isStationMatched(t.i, now: now))
+        }
+        return nil
     }
 
     /// Seconds for the metres of walk `i` that are left. (Through a station the stairs, escalators and lifts have their time.)

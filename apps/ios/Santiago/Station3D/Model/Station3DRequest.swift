@@ -118,7 +118,8 @@ nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
             model,
             from: from.endpoint(in: model),
             to: to.anywhere.endpoint(in: model),
-            prefs: prefs
+            prefs: prefs,
+            isDrawn: false
         )?.points.last?.xy
     }
 }

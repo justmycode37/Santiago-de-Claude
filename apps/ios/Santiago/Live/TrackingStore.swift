@@ -538,6 +538,11 @@ final class TrackingStore {
     /// Tells everybody what has come of the last fix, second or answer.
     private func update(isNews: Bool = false, isOften: Bool = false) {
         guard follower != nil, let journeyID else { return }
+        if follower!.otherEdges.isEmpty {
+            follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
+                ($0.offset, edges($0.element.from))
+            })
+        }
         let now = now, isCorrected = correct(now), isNews = isCorrected || isNews, isOften = isOften && !isCorrected
         if let off = live.own.gotOff, let step = follower?.step(leaving: off.id, at: off.seq) { follower?.gotOff(
             step,
@@ -883,10 +888,11 @@ final class TrackingStore {
         let step = f.track
             .flatMap { !isHidden && !$0.arrived && $0.missed == nil && f.trip.steps[$0.i].isFoot ? $0.i : nil }
         guard step != walkingAt else { return }
-        (walkingAt, stationPlace) = (step, nil)
+        (walkingAt, stationPlace, told) = (step, nil, nil)
         tasks.cancel("indoor")
-        guard let i = step,
-              let key = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i)?.key else { return }
+        let key = step.flatMap { JourneyStations(f.trip, destination: f.destination).ends(ofWalk: $0)?.key }
+        set(\.stationKey, key)
+        guard let i = step, let key else { return }
         run("indoor") { [weak self] isMine in
             var progress = StationProgress(), model: Station3D.Model?
             while isMine() {
@@ -946,6 +952,7 @@ final class TrackingStore {
                 isShown: st.isStations && st.reroute == nil,
                 isStations: st.isStations,
                 leavesStreet: !st.isStations || st.stationExit != nil,
+                told: told,
                 now: now
             ),
             in: model
@@ -965,12 +972,14 @@ final class TrackingStore {
         ) }
         switch news {
         case .on(let m):
-            guard next.length - m > Self.nearEnd else { break }
+            // (on the platform it goes to they are there, however near its end)
+            guard next.length - m > Self.nearEnd || next.isThere else { break }
             let was = follower!.track!.kmIn
-            follower!.stationAlong(m, step: i, now: now, isThere: next.isThere)
+            follower!.stationAlong(m, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
             if abs(follower!.track!.kmIn - was) > 0.0005 { update() }
         case .way(let way):
-            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere) else { return nil }
+            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere, isOffLevel: next.isOffLevel)
+            else { return nil }
             watch?.took(i, in: follower!.trip)
             // (who walks against the way has a new one every few steps: that is felt once)
             if now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }
@@ -993,6 +1002,15 @@ final class TrackingStore {
         if let p = stationPlace,
            now - p.at >= TripFollower.stationHoldS { stationPlace = nil }
     }
+    /// The station they walk through, if its ways are known.
+    private(set) var stationKey: String?
+    private(set) var told: StationProgress.Told?
+    /// They say which level they are on: the way goes on from there.
+    func stands(on level: Double) {
+        told = .init(level: level, n: (told?.n ?? 0) + 1)
+        Task { await IndoorNavigator.shared.session?.here(level: level) }
+    }
+
     /// When they last went another way than the one shown.
     @ObservationIgnored private var ownWayAt: Double?
     /// The walk that is looked at so.

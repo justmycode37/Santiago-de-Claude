@@ -35,6 +35,16 @@ final class LiveStripTests: XCTestCase {
             ["Walk to Platform 7", "120 m · in 4 min"]
         )
         XCTAssertEqual(
+            words(.gps, .walk) { ($0.place, $0.leaves, $0.late, $0.cue) = (
+                "Platform 7",
+                "in 4 min",
+                3,
+                "Take the escalator up to level 0"
+            ) },
+            ["Walk to Platform 7", "in 4 min · \(SwissTime.delay(3)) · Take the escalator up to level 0"],
+            "nobody knows how far it still is; the times are not what is cut off"
+        )
+        XCTAssertEqual(
             words(.gps, .wait) { ($0.place, $0.leaves, $0.moved) = (
                 "Platform 5",
                 "in 2 min",

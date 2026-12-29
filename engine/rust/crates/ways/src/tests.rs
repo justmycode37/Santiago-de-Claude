@@ -205,3 +205,149 @@ fn zurich_whole_platform_and_quay_are_different() {
     assert_eq!(accessible.seconds, 252);
     assert!(accessible.relaxed.is_empty());
 }
+
+// ----- The line somebody walks (shape.rs) -----
+
+fn drawn(key: &str) -> (Value, Station) {
+    let read = |name: String| -> Value {
+        let path = format!("{}/../../../../data/stations3d/{name}.js", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).unwrap();
+        serde_json::from_str(text.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap()
+    };
+    let (mut model, solid) = (read(key.into()), read(format!("{key}.solid")));
+    model["floor"] = floor_of(&solid);
+    let station = Station::new(&model).unwrap();
+    (model, station)
+}
+/// Metres to the nearest edge of the floors at `p`; negative outside of them.
+fn room(model: &Value, p: Point) -> f64 {
+    let mut edge = f64::INFINITY;
+    let mut inside = false;
+    for s in list(&model["floor"]["slabs"]).iter().filter(|s| number(&s["level"]) == p[2]) {
+        let rings = list(&s["rings"]);
+        let area = Area::new(&json!({"level":p[2],"ring":rings[0],"holes":rings[1..]}));
+        inside |= area.contains(p);
+        for r in &area.rings {
+            for w in r.windows(2) {
+                edge = edge.min(distance(p, along(w[0], w[1], project(w[0], w[1], p))));
+            }
+        }
+    }
+    if inside {
+        edge
+    } else {
+        -edge
+    }
+}
+fn metres(pts: &[Point]) -> f64 {
+    pts.windows(2).map(|w| distance(w[0], w[1])).sum()
+}
+
+#[test]
+fn a_walk_keeps_clear_of_an_opening_and_goes_straight_into_the_stairs() {
+    // A hall of 40 by 20 m with an opening in it: the graph goes along its corners.
+    let model = json!({
+        "levels":[{"id":0,"z":0},{"id":1,"z":4}],
+        "graph":{"nodes":[[2,10,0],[14.5,13.5,0],[25.5,13.5,0],[36,10,0],[44,10,1]],"edges":[
+            {"a":0,"b":1},{"a":1,"b":2},{"a":2,"b":3},{"a":3,"b":4,"kind":"stairs"}]},
+        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[40,0],[40,20],[0,20],[0,0]],
+            [[15,7],[25,7],[25,13],[15,13],[15,7]]]}]}
+    });
+    let walk = Station::new(&model).unwrap().walk(&node(0), &node(4), &Prefs::default()).unwrap();
+    let shape = walk.shape.as_ref().unwrap();
+    assert_eq!(shape.pts.len(), shape.segs.len() + 1);
+    let past: Vec<_> = shape.pts.iter().filter(|p| p[0] > 14. && p[0] < 26.).collect();
+    assert!(past.iter().all(|p| room(&model, **p) > 1.1), "{past:?}");
+    // Past it in one wide bend, not from corner to corner.
+    let side = |w: &[Point]| (w[1][0] - w[0][0]) * (w[2][1] - w[1][1]) - (w[1][1] - w[0][1]) * (w[2][0] - w[1][0]);
+    let at: Vec<_> = shape.pts.iter().filter(|p| p[0] > 15. && p[0] < 25.).copied().collect();
+    assert!(at.windows(3).all(|w| side(w) <= 0.05), "{at:?}");
+    // In line with the flight, which begins in the middle of its mouth.
+    let k = shape.pts.iter().position(|p| *p == [36., 10., 0.]).unwrap();
+    assert!((shape.pts[k - 1][1] - 10.).abs() < 0.3, "{:?}", shape.pts);
+    assert!(metres(&shape.pts) < 1.12 * metres(&walk.pts));
+    // No sharp corner.
+    let turn = |w: &[Point]| {
+        let h = |a: Point, b: Point| (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+        let d = (h(w[1], w[2]) - h(w[0], w[1])).rem_euclid(360.);
+        d.min(360. - d)
+    };
+    assert!(shape.pts[..=k].windows(3).all(|w| turn(w) < 35.), "{:?}", shape.pts);
+    // Who does not give the floors has the graph's line, as before.
+    let mut bare = model.clone();
+    bare.as_object_mut().unwrap().remove("floor");
+    let plain = Station::new(&bare).unwrap().walk(&node(0), &node(4), &Prefs::default()).unwrap();
+    assert!(plain.shape.is_none());
+    assert_eq!((plain.pts, plain.seconds, plain.length), (walk.pts, walk.seconds, walk.length));
+}
+
+#[test]
+fn a_thin_wall_is_gone_round_and_a_door_is_gone_through() {
+    let model = |wall: Value| {
+        json!({
+            "levels":[{"id":0,"z":0}],
+            "graph":{"nodes":[[3,3,0],[10,9,0],[17,3,0]],"edges":[{"a":0,"b":1},{"a":1,"b":2}]},
+            "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}],"walls":[{"level":0,"line":wall}]}
+        })
+    };
+    let crossing = |wall: Value| {
+        let shape = Station::new(&model(wall)).unwrap().walk(&node(0), &node(2), &Prefs::default()).unwrap().shape;
+        let pts = shape.unwrap().pts;
+        let w = pts.windows(2).find(|w| w[0][0] <= 10. && w[1][0] > 10.).unwrap();
+        w[0][1] + (10. - w[0][0]) / (w[1][0] - w[0][0]) * (w[1][1] - w[0][1])
+    };
+    assert!(crossing(json!([[10, 0], [10, 7]])) > 7.4);
+    // The graph knows of a door the wall does not show.
+    let y = crossing(json!([[10, 0], [10, 12]]));
+    assert!((y - 9.).abs() < 0.8, "{y}");
+}
+
+#[test]
+fn walked_ways_stay_on_the_floors_of_the_main_stations() {
+    let (mut near, mut was, mut all, mut old) = (0, 0, 0, 0);
+    for (key, pairs) in [
+        ("zurich", vec![("41/42", "14"), ("43/44", "3"), ("31", "7"), ("21", "41/42")]),
+        ("bern", vec![("3", "8"), ("1", "12")]),
+        ("lausanne", vec![("1", "7")]),
+        ("olten", vec![("2", "8")]),
+        ("winterthur", vec![("1", "8")]),
+        ("basel", vec![("4", "12")]),
+    ] {
+        let (model, g) = drawn(key);
+        for (a, b) in pairs {
+            let stop = |r: &str| json!({"stop":{"ref":r}});
+            let p = Prefs { day: "2026-12-28".into(), ..Default::default() };
+            let r = g.walk(&stop(a), &stop(b), &p).unwrap();
+            let shape = r.shape.as_ref().unwrap();
+            assert_eq!((shape.pts[0], *shape.pts.last().unwrap()), (r.pts[0], *r.pts.last().unwrap()));
+            // Every edge of the way keeps a piece, in its order: steps and levels hang on them.
+            assert!(shape.segs.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
+            assert_eq!((shape.segs[0], *shape.segs.last().unwrap()), (0, r.segs.len() - 1));
+            let beside = |p: Point| {
+                r.pts
+                    .windows(2)
+                    .map(|w| distance(p, along(w[0], w[1], project(w[0], w[1], p))))
+                    .fold(f64::MAX, f64::min)
+            };
+            for (pts, isnew) in [(&r.pts, false), (&shape.pts, true)] {
+                for w in pts.windows(2).filter(|w| w[0][2] == w[1][2] && w[0][2] == w[0][2].round()) {
+                    let n = (distance(w[0], w[1]) / 0.5).ceil().max(1.) as usize;
+                    for k in 0..n {
+                        let p = along(w[0], w[1], k as f64 / n as f64);
+                        let free = room(&model, p);
+                        if isnew {
+                            assert!(free > -0.02 || beside(p) < 0.7, "{key} {a} {b}: {p:?} is {free} off the floor");
+                            (near, all) = (near + usize::from(free < 1.), all + 1);
+                        } else {
+                            (was, old) = (was + usize::from(free < 1.), old + 1);
+                        }
+                    }
+                }
+            }
+            assert!(metres(&shape.pts) < 1.08 * metres(&r.pts) + 4., "{key} {a} {b}");
+        }
+    }
+    // Half of what was right beside an edge is not any more; the rest are doors and the mouths of stairs.
+    let (now, before) = (near as f64 / all as f64, was as f64 / old as f64);
+    assert!(now < before / 2., "{before:.2} -> {now:.2}");
+}

@@ -5,8 +5,11 @@ nonisolated extension StationRouter {
 
     /// The quickest walk from one endpoint to the other; nil when an endpoint cannot be found, or the two are not
     /// connected even ignoring closures.
-    static func route(_ model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs()) -> Route? {
-        guard let pl = plan(model, from, to, prefs) else { return nil }
+    /// - Parameter isDrawn: with the line one walks on the floors (`crates/ways/src/shape.rs`); who only compares ways needs none.
+    static func route(_ model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs(),
+                      isDrawn: Bool = true) -> Route?
+    {
+        guard let pl = plan(model, from, to, prefs, isDrawn: isDrawn) else { return nil }
         let P = prepare(model), r = pl.r
         var pts = r.pts
         let segs = r.segs
@@ -133,6 +136,7 @@ nonisolated extension StationRouter {
         out.throughClosed = pl.through
         out.blocked = pl.r.blocked
         if !sentences.isEmpty { out.notice = sentences.joined(separator: " ") }
+        if !still, let shape = r.shape { out.lay(shape, segs) }
         return out
     }
 
@@ -142,8 +146,11 @@ nonisolated extension StationRouter {
         var through: Bool { r.through }
     }
 
-    static func plan(_ model: Station3D.Model, _ from: Endpoint, _ to: Endpoint, _ prefs: Prefs) -> Plan? {
-        ask(prepare(model), "route", from, to, prefs: prefs)?.route.map { Plan(r: $0) }
+    static func plan(_ model: Station3D.Model, _ from: Endpoint, _ to: Endpoint, _ prefs: Prefs,
+                     isDrawn: Bool = false) -> Plan?
+    {
+        ask(prepare(model), isDrawn && model.floor != nil ? "walk" : "route", from, to, prefs: prefs)?.route
+            .map { Plan(r: $0) }
     }
 
     static func endLabel(_ model: Station3D.Model, _ c: End?) -> String? {
@@ -223,5 +230,34 @@ nonisolated extension StationRouter {
                             prefs: Prefs = Prefs()) -> SectorTimes?
     {
         ask(prepare(model), "sectors", from, to, prefs: prefs)?.times
+    }
+}
+
+nonisolated private extension StationRouter.Route {
+    /// The line as it is walked in the place of the graph's. Steps, metres and edges keep their parts of it.
+    mutating func lay(_ shape: StationRouter.Shape, _ segs: [StationRouter.Seg]) {
+        guard shape.pts.count == shape.segs.count + 1, shape.pts.count > 1,
+              shape.segs.allSatisfy(segs.indices.contains) else { return }
+        // (where each segment begins on it, and how long it is there)
+        var starts = Array(repeating: shape.pts.count - 1, count: segs.count + 1)
+        var lengths = Array(repeating: 0.0, count: segs.count)
+        for (k, s) in shape.segs.enumerated() {
+            starts[s] = min(starts[s], k)
+            lengths[s] += hypot(shape.pts[k + 1].x - shape.pts[k].x, shape.pts[k + 1].y - shape.pts[k].y)
+        }
+        for s in segs.indices.reversed() { starts[s] = min(starts[s], starts[s + 1]) }
+        var along = [0.0], sum = 0.0
+        for (k, s) in shape.segs.enumerated() {
+            let own = hypot(shape.pts[k + 1].x - shape.pts[k].x, shape.pts[k + 1].y - shape.pts[k].y)
+            let isLast = k + 1 == shape.segs.count || shape.segs[k + 1] != s
+            sum += lengths[s] > 0 ? segs[s].len * own / lengths[s] : isLast ? segs[s].len : 0
+            along.append((sum * 100).rounded() / 100)
+        }
+        graph = points.count == starts.count ? zip(points, starts).map { ($0, $1) } : []
+        (points, dists, edges, isLaid) = (shape.pts, along, shape.segs.map { segs[$0].edge }, true)
+        for i in steps.indices {
+            steps[i].from = starts[min(steps[i].from, segs.count)]
+            steps[i].to = starts[min(steps[i].to, segs.count)]
+        }
     }
 }

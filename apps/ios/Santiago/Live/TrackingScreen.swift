@@ -144,7 +144,12 @@ struct TrackingScreen: View {
 
     private var now: some View {
         VStack(alignment: .leading, spacing: TripList.gap) {
-            TripNowHead().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
+            // (measured as one: the sheet's lowest height has room for both)
+            VStack(alignment: .leading, spacing: TripList.gap) {
+                TripNowHead()
+                LevelHere()
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
             if hasHintAtHead,
                hasPlaceHint
             {
@@ -454,5 +459,25 @@ private struct TripButtons: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More")
+    }
+}
+
+/// They look at another level of the station than the one the app has them on: one tap says that they are there.
+private struct LevelHere: View {
+    @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+
+    var body: some View {
+        let levels = app.map.levels
+        if tracking.stationKey != nil, levels.station?.key == tracking.stationKey, levels.isByHand,
+           let floor = levels.station?.floor(levels.level), floor.id != tracking.stationLevel ?? levels.here,
+           floor.id != tracking.told?.level
+        {
+            Button {
+                Haptics.play(.select)
+                tracking.stands(on: floor.id)
+            } label: { Text("I’m on level \(floor.tag)") }
+                .buttonStyle(.chip(on: false, haptic: nil))
+        }
     }
 }

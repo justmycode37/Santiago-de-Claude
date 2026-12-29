@@ -20315,7 +20315,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gehen Sie nach hinten im Bus"
+            "value": "Richtung Busheck gehen"
           }
         },
         "fr": {
@@ -20337,7 +20337,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gehen Sie nach vorne im Bus"
+            "value": "Richtung Busfront gehen"
           }
         },
         "fr": {
@@ -21427,6 +21427,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Capanna"
+          }
+        }
+      }
+    },
+    "I’m on level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ich bin auf Ebene %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je suis au niveau %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sono al livello %1$@"
           }
         }
       }
