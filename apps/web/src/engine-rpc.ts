@@ -129,7 +129,7 @@ export const engineRpc = (
   };
 };
 
-// These session methods refuse missing data without fetching geographic files.
+// The session answers these on the device alone. It fetches the files it lacks, the server does not plan.
 const cachedMethod = new Map([
   ['Plan', 'CachedPlan'],
   ['PlanWalk', 'CachedWalk'],
