@@ -1,8 +1,9 @@
 # While you travel: following a journey, vehicles, reminders, the Live Activity
 
-The web app is the spec (`apps/web/src/app/tracking.ts`, `live-line.ts`, `ride-detect.ts`, `ride-trouble.ts`, `walk-reroute.ts`, `follow-cam.ts`,
-`trip-reminders.ts`, `onboard.ts`; [docs/journeys.md](../../../docs/journeys.md), [docs/walking-routes.md](../../../docs/walking-routes.md)): its rules, words and
-thresholds, named alike in the Swift tuning enums.
+For tracking and guidance, the Swift tuning enums follow the web app's names and thresholds
+(`apps/web/src/app/tracking.ts`, `live-line.ts`, `ride-detect.ts`, `ride-trouble.ts`, `walk-reroute.ts`, `follow-cam.ts`).
+See [journeys](../../../docs/journeys.md) and [walking routes](../../../docs/walking-routes.md).
+The iPhone schedules its own [reminders](#reminders-what-is-promised).
 
 | Where | What |
 | --- | --- |
@@ -130,11 +131,11 @@ In the background the app gets time only through location updates, so whatever h
   the app is in front, and then the only one to say it, VoiceOver too; a tap opens the journey with "Next at 04:08", also after the app was ended and though the planner has it no
   more, `reopen(_:orShow:)`). The time to leave is then taken back, and booked again should the ride run after all; when that is too late for it, "Your journey works after all" says so
   until the train has left. It is kept over a restart with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
-  There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
+  There is one departure reminder at a time. Following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
   none of its own. "5 more minutes" is known until it comes again, and the live times leave it.
   Beside a reminder set for another trip meanwhile it comes on its own (`TripReminders.snoozed`), and goes when its own trip starts or is dropped.
-  Unlike on the web, closing the trip's page or planning another trip does not take it back: it ends when it has come, with its bell, with another one, or
-  when its trip starts. Until then **Now** has a line for it below the cards (`LeaveReminders`): where to and when to leave; a tap opens the trip, the ✕ takes it back.
+  Closing the trip's page or planning another trip leaves the reminder in place. It ends when it fires, the traveller cancels or replaces it, or
+  its trip starts. Until then **Now** shows where to go and when to leave below the cards (`LeaveReminders`). A tap opens the trip, the ✕ cancels the reminder.
   With the app out of sight it stays at the time last known.
 - **The last way home**: half an hour before it is time to leave, where "Remind me" was tapped on its line on Now ([now.md](now.md), "The last way home"). A tap plans it.
 - **Get off at the next stop**: 90 seconds before the arrival (`Guidance.soonS`), and **never while the vehicle has still to leave the stop before theirs** (`beforeLastDeparture`): on a short hop it comes as the vehicle leaves that stop.

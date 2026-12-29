@@ -1,9 +1,8 @@
 package app.omniroute.santiago.tracking
 
 /**
- * The app's settings that tracking reads (the web's "Trip on the lock screen", "Vibrate before your stop" and "Adjust
- * to how I walk"). The app hands them over with Follow.preferences() whenever they change; Follow keeps them across
- * process death (the service may be restarted by the system with no activity to tell it).
+ * The app passes tracking settings to Follow.preferences() whenever they change. Follow keeps them across
+ * process death so the system can restart the service without the activity.
  */
 data class FollowPrefs(
     /**
@@ -64,8 +63,7 @@ internal object FollowPolicy {
 }
 
 /**
- * A notification the app can schedule itself for the time (AlarmManager, as the web's Remind plugin does) when no
- * service follows the trip: "Next: Gamma", two minutes before a ride reaches its last stop.
+ * FollowAlarm schedules this get-off alert with AlarmManager so it can fire even when the service is asleep.
  */
 data class TimedAlert(
     val id: Int,
@@ -84,9 +82,8 @@ internal object TimetableAlerts {
     const val STOP_LEAD_MS = 120_000L
 
     /**
-     * Before each ride still ahead reaches your stop (not the rides behind you, nor once you have arrived, nor one that
-     * is cancelled): its alert at 2 min before, by the live times as last heard. Port of scheduleStops() in
-     * apps/web/src/app/trip-reminders.ts. `fromLeg`: the leg you are on.
+     * Future get-off alerts from the current leg (`fromLeg`) onward. Each is due two minutes before the
+     * latest known arrival, or at boarding if the ride is shorter.
      */
     fun stopAlerts(
         m: TripModel,
