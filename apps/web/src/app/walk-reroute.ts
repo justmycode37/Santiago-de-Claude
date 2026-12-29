@@ -7,6 +7,7 @@ import {
   liveMs,
   spareOf,
   splitLine,
+  wayKnown,
   type JourneyChangeStep,
   type JourneyWalkStep,
   type WalkedPiece,
@@ -236,11 +237,7 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   if (!past) st.got = there(st, onIt ? leftM : Infinity, at);
   const walkS = Math.round(doneM / pace + remS),
     min = Math.round(KanteJourney.walkSecs({ distanceM: doneM + remM, durationS: walkS }) / 60);
-  Object.assign(
-    st,
-    { walkS, walkEst: !walks.every((w) => w?.walkS != null) },
-    st.type === 'change' ? { walkMin: min } : { min },
-  );
+  Object.assign(st, { walkS, ...wayKnown(st, walks) }, st.type === 'change' ? { walkMin: min } : { min });
   applyLiveTimes(journey.steps);
   lastEta = etaKey(st);
 }

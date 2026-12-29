@@ -144,7 +144,10 @@
         {
           "change": "to Platform 3",
           "lasts": "2 min",
-          "spare": "8 min to spare"
+          "spare": "About 8 min to spare — the walk is estimated",
+          "notes": [
+            "Platform changed. Check the station signs for the new walking route."
+          ]
         },
         {
           "ride": "IR 66",
@@ -172,21 +175,19 @@
       "shows": [
         "Platform changed. Check the station signs for the new walking route."
       ],
-      "known": "android-no-new-way"
+      "known": "android-new-way-in-row"
     },
     {
-      "app": "android",
+      "app": "ios",
       "at": "opened.steps.3.spare",
-      "shows": "About 8 min to spare — the walk is estimated",
-      "known": "android-no-new-way"
+      "shows": "8 min to spare",
+      "known": "ios-no-new-way"
     },
     {
-      "app": "android",
+      "app": "ios",
       "at": "opened.steps.3.notes",
-      "shows": [
-        "Platform changed. Check the station signs for the new walking route."
-      ],
-      "known": "android-no-new-way"
+      "shows": null,
+      "known": "ios-no-new-way"
     }
   ],
   "own": {
