@@ -134,7 +134,7 @@ impl App {
     }
 
     /// One trip that goes on as another: one stays seated.
-    fn goes_on(&self, a: &Known, b: &Known) -> bool {
+    pub fn goes_on(&self, a: &Known, b: &Known) -> bool {
         b.from == 0
             && a.to as usize + 1 == self.trip_stops(a.trip).len()
             && self.tt.trip_active(b.trip, b.date)

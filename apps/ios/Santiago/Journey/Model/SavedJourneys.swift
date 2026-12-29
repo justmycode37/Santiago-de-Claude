@@ -8,6 +8,13 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     var arr: Int
     /// When it was saved, Unix milliseconds.
     var t: Int
+    /// Only on this device. The shared journey remains the identity across timetable changes.
+    var plan: KeptJourney?
+    /// Unix seconds. Renewing a timetable counts for scheduling, but supplies no live times.
+    var checked: Double?
+    var heard: Double?
+
+    var timeline: JourneyTimeline? { plan?.timeline(to: j.to.title) }
 
     var isValid: Bool {
         !j.rides.isEmpty && j.description != nil && !id.isEmpty && id.count <= 40 && dep > 0 && arr >= dep && t > 0
@@ -91,9 +98,10 @@ nonisolated struct SavedJourneyLog: Sendable {
     }
 
     @discardableResult
-    mutating func add(_ j: SharedJourney, dep: Int, arr: Int, now: Date) -> Bool {
-        let e = SavedJourney(id: UUID().uuidString, j: j, dep: dep, arr: arr, t: Int(now.timeIntervalSince1970 * 1000)),
-            kept = list(now: now)
+    mutating func add(_ j: SharedJourney, dep: Int, arr: Int, now: Date, plan: KeptJourney? = nil) -> Bool {
+        let e = SavedJourney(id: UUID().uuidString, j: j, dep: dep, arr: arr,
+                             t: Int(now.timeIntervalSince1970 * 1000), plan: plan)
+        let kept = list(now: now)
         guard j.validated() != nil, e.isValid, !Self.isOver(arr: arr, now: now), kept.count < Self.max,
               !kept.contains(where: { Self.same(
                   $0.j,
@@ -117,6 +125,9 @@ nonisolated struct SavedJourneyLog: Sendable {
     mutating func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
         guard let i = items.firstIndex(where: { Self.same($0.j, j) }) else { return }
         (items[i].j, items[i].dep, items[i].arr) = (d.journey, d.dep, d.arr)
+        items[i].plan = d.plan
+        items[i].checked = nil
+        items[i].heard = nil
     }
 
     /// Brings a removed one back as it was ("Undo"); false when it is over, saved again meanwhile, or there is no room.

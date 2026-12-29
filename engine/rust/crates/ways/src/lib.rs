@@ -349,6 +349,11 @@ impl Station {
         Ok(station)
     }
 
+    /// A release must not ship a graph that local routing could only read in part.
+    pub fn has_complete_edges(&self) -> bool {
+        !self.edges.is_empty() && self.edges.iter().all(Option::is_some)
+    }
+
     fn match_closures(&mut self, model: &Value) {
         for what in ["connector", "area", "entrance"] {
             for v in list(&model[format!("{what}s")]).iter().filter(|v| v["closed"].is_object() || v["closed"] == true)

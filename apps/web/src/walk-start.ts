@@ -1,5 +1,6 @@
 import { angDiff } from './compass.ts';
-import { bearingDeg, cumKm, distM, offset, pointAtKm, projectOnSeg, type LngLat } from './geo.ts';
+import { bearingDeg, cumKm, distM, pointAtKm, type LngLat } from './geo.ts';
+import { rulesNow } from './rules.ts';
 import type { Fix } from './gps-filter.ts';
 import { ll, Mode, QuayPrecision, type StopCall, type Trip } from './kante-api.ts';
 import type { PlatformEdge } from './platform-pack.ts';
@@ -143,43 +144,43 @@ export function continuingStraight(path: Footpath, metres: number, fixes: Fix[],
   }
   return false;
 }
+interface HillPath extends Footpath {
+  facts?: { stairsUp: number; stairsDown: number; lifts: number; escalators: number; approximate: boolean };
+  covered?: unknown[];
+  floors?: unknown[];
+}
+type Hill = 'up' | 'down';
 export function hillStart(
-  path: Footpath,
+  path: HillPath,
   height: (p: LngLat) => number,
   streets: () => StreetSegment[],
 ): HillCue | null {
-  const point = startOf(path, 65);
-  if (!point) return null;
-  const origin = point(0),
-    course = bearingDeg(origin, point(30)),
-    rad = (course * Math.PI) / 180,
-    east = Math.sin(rad),
-    north = Math.cos(rad);
-  const along = (m: number) => (m < 0 ? offset(origin, m * east, m * north) : point(m));
-  for (let m = 0; m < 30; m += 5)
-    if (distM(point(m), point(m + 10)) < 8 || degDiff(bearingDeg(point(m), point(m + 10)), course) > 30) return null;
-  const sign = Math.sign(height(point(30)) - height(origin));
-  if (!sign) return null;
-  for (let m = -15; m <= 15; m += 5)
-    for (const side of [0, -3, 3]) {
-      const at = (d: number) => height(offset(along(m + d), side * north, -side * east)),
-        h = at(0);
-      if (!(sign * (at(30) - h) >= 2.4 && sign * (at(17) - h) >= 0.68 && sign * (at(50) - h) >= 1.5)) return null;
-    }
-  const checks = Array.from({ length: 11 }, (_, i) => along(i * 5 - 15)),
-    covered = new Set<number>();
-  for (const { a, b, separated } of streets()) {
-    const d = projectOnSeg(origin, a, b).d;
-    if (d > 73) continue;
-    const angle = degDiff(course, bearingDeg(a, b)),
-      aligned = Math.min(angle, 180 - angle) <= 30;
-    if (d <= 20 && (separated || !aligned)) return null;
-    if (aligned || separated)
-      for (const [i, p] of checks.entries())
-        if (projectOnSeg(p, a, b).d <= 7) {
-          if (separated) return null;
-          covered.add(i);
-        }
-  }
-  return covered.size === checks.length ? (sign > 0 ? 'Walk uphill' : 'Walk downhill') : null;
+  const ask = rulesNow(),
+    { coords, levels, approxTo, approxFrom, facts } = path;
+  if (!ask || !facts) return null;
+  const plan = ask<{ points: LngLat[]; checks: LngLat[]; bounds: [LngLat, LngLat] } | null>('slope', {
+    sample: {
+      coords,
+      levels,
+      approxTo,
+      approxFrom,
+      ...facts,
+      mapped: !!path.net && !path.noPath && !path.approx && !facts.approximate,
+      covered: !!path.covered?.length,
+      floors: !!path.floors?.length,
+    },
+  });
+  if (!plan) return null;
+  const rise = ask<Hill | null>('slope', { rise: plan.points.map((p) => height(p)) });
+  if (!rise) return null;
+  const [[w, s], [e, n]] = plan.bounds,
+    nearby = streets().filter(
+      ({ a, b }) =>
+        Math.min(a[0], b[0]) <= e &&
+        Math.max(a[0], b[0]) >= w &&
+        Math.min(a[1], b[1]) <= n &&
+        Math.max(a[1], b[1]) >= s,
+    ),
+    cue = ask<Hill | null>('slope', { cue: { rise, checks: plan.checks, streets: nearby } });
+  return cue === 'up' ? 'Walk uphill' : cue === 'down' ? 'Walk downhill' : null;
 }

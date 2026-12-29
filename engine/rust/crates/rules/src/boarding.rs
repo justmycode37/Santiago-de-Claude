@@ -20,6 +20,9 @@ pub(super) struct Question {
     /// The other platforms of the stop.
     #[serde(default)]
     others: Vec<Point>,
+    /// The platform a train has just brought them to, from its end back along the line.
+    #[serde(default)]
+    came: Vec<Point>,
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
     left: f64,
     climbs: bool,
@@ -83,6 +86,8 @@ const FAR_ALONG: f64 = 15_000.;
 /// They have left it once so many metres away, by fixes over so long (ms).
 const AWAY: f64 = 60.;
 const LEAVES: f64 = 8000.;
+/// So far off two fixes are enough.
+const FAR_OFF: f64 = 100.;
 /// So near its end (m) a walk is over.
 const END: f64 = 30.;
 
@@ -104,21 +109,31 @@ struct On {
 
 impl Axis {
     fn new(q: &Question) -> Option<Self> {
-        let o = *q.axis.first()?;
-        let mut pts: Vec<_> = q.axis.iter().map(|&p| metres(o, p)).collect();
+        Self::through(*q.axis.first()?, &q.axis, q.rail)
+    }
+
+    /// In metres from `o`.
+    fn through(o: Point, line: &[Point], rail: bool) -> Option<Self> {
+        let mut pts: Vec<_> = line.iter().map(|&p| metres(o, p)).collect();
         pts.dedup_by(|a, b| (a.0 - b.0).hypot(a.1 - b.1) < 0.5);
         // (the line's first metres may lead over a switch: its course is taken over a hundred)
-        let to = pts.iter().copied().find(|p| p.0.hypot(p.1) >= 100.).or(pts.last().copied())?;
+        let first = *pts.first()?;
+        let off = |p: (f64, f64)| (p.0 - first.0, p.1 - first.1);
+        let to = pts.iter().map(|&p| off(p)).find(|p| p.0.hypot(p.1) >= 100.).or(pts.last().map(|&p| off(p)))?;
         let l = to.0.hypot(to.1);
         if l > 1. {
-            let back = if q.rail { BEHIND } else { BESIDE };
-            pts.insert(0, (-to.0 / l * back, -to.1 / l * back));
+            let back = if rail { BEHIND } else { BESIDE };
+            pts.insert(0, (first.0 - to.0 / l * back, first.1 - to.1 / l * back));
         }
         Some(Self(pts))
     }
 
     fn on(&self, (x, y): (f64, f64)) -> On {
-        let start = if self.0.len() > 1 { -self.0[0].0.hypot(self.0[0].1) } else { 0. };
+        // (behind the place: one piece, up to the first point)
+        let start = match self.0[..] {
+            [(ax, ay), (bx, by), ..] => -(bx - ax).hypot(by - ay),
+            _ => 0.,
+        };
         let mut best = On { d: x.hypot(y), side: 0., along: 0. };
         if self.0.len() > 1 {
             best.d = f64::INFINITY;
@@ -186,10 +201,12 @@ impl State {
             let (at, acc) = middle(some);
             let on = axis.on(at);
             let reach = if q.rail && on.along.abs() > CORE { acc.clamp(12., 20.) } else { (acc + 15.).clamp(25., 40.) };
-            on.d <= reach && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, on, acc)
+            // (still where the train let them out: with a walk ahead that is another platform)
+            let came = q.left > END && Axis::through(q.axis[0], &q.came, true).is_some_and(|a| a.on(at).d < on.d);
+            on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, on, acc)
         };
         // (the walk is over, by two fixes)
-        if q.left <= END && self.since(1000.).is_some_and(near) {
+        if q.left <= END && self.since(1000.).is_some_and(|some| some.iter().all(|f| near(&[*f]))) {
             return true;
         }
         let Some(some) = self.stood(MEASURED, BY_FIXES) else { return false };
@@ -201,8 +218,13 @@ impl State {
     }
 
     fn leaves(&self, axis: &Axis) -> bool {
-        self.since(LEAVES)
-            .is_some_and(|some| some.len() > 2 && some.iter().all(|f| axis.on((f.x, f.y)).d > AWAY.max(f.acc + 15.)))
+        let off = |f: &Seen| axis.on((f.x, f.y)).d;
+        if let [.., a, b] = &self.fixes[..] {
+            if [a, b].iter().all(|f| off(f) > FAR_OFF + f.acc) {
+                return true;
+            }
+        }
+        self.since(LEAVES).is_some_and(|some| some.len() > 2 && some.iter().all(|f| off(f) > AWAY.max(f.acc + 15.)))
     }
 }
 
@@ -312,6 +334,26 @@ mod tests {
             let s = Phone::new(json!({"rail": false, "left": 40.})).stands(x, y, 9., 12., None, 60);
             assert!(s.is_some_and(|s| s <= 45), "{x} {y}: {s:?}");
         }
+    }
+
+    #[test]
+    fn who_still_stands_where_their_train_let_them_out_is_not() {
+        // Its platform crosses above the next one; there are 150 m to walk and nothing says that a stair is among them.
+        let came = json!([at(-20., -10.), at(80., 90.), at(130., 140.)]);
+        let q = |left: f64| json!({"came": came, "left": left});
+        assert_eq!(Phone::new(q(150.)).stands(-6., 3., 3., 14., Some(0.1), 60), None);
+        assert_eq!(Phone::new(q(150.)).stands(-41., -30., 3., 14., Some(0.1), 60), None, "past the end of its line");
+        assert!(Phone::new(q(12.)).stands(-6., 3., 3., 14., Some(0.1), 60).is_some(), "the walk is over");
+        assert!(Phone::new(q(150.)).stands(90., 3., 3., 14., Some(0.1), 60).is_some(), "they are on the other one");
+    }
+
+    #[test]
+    fn two_fixes_far_off_are_enough_to_leave() {
+        let mut p = Phone::new(json!({}));
+        assert!(p.stands(0., 3., 3., 12., Some(0.1), 30).is_some());
+        assert!(p.fix(0., 300., 12., None), "one may be wrong");
+        p.t += 5000.;
+        assert!(!p.fix(5., 300., 12., None));
     }
 
     #[test]

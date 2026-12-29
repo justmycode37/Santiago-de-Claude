@@ -88,6 +88,7 @@ nonisolated enum KanteSearch {
             var seen = Set<String>()
             let words = modes.filter { seen.insert($0).inserted }
             r.kind = .station
+            r.isPublicStation = p.id.hasPrefix("st:")
             r.subtitle = [words.isEmpty ? "Stop" : words.joined(separator: ", "), distText].filter { !$0.isEmpty }
                 .joined(separator: " · ")
         case .address:

@@ -11,7 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.rounded.ConfirmationNumber
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
@@ -185,6 +185,8 @@ fun JourneyDetails(
     onExpand: (() -> Unit)? = null,
     transferMarginS: Int = 0,
     fare: (@Composable () -> Unit)? = null,
+    onJoin: (() -> Unit)? = null,
+    sharedJourney: Boolean = false,
 ) {
     val kj = kjColors()
     val reducedMotion = reduceJourneyMotion()
@@ -847,6 +849,17 @@ fun JourneyDetails(
                                 onAllJourneys = onBack,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
+                        }
+                    }
+                    if (sharedJourney && onJoin != null && !ended && !following && !ridesEmpty) {
+                        KjPillButton(
+                            onClick = onJoin,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            containerColor = kj.brand,
+                            contentColor = kj.onBrand,
+                        ) {
+                            Icon(Icons.Rounded.People, null, Modifier.size(18.dp))
+                            Text(tr("Join this trip"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (alerts.top.isNotEmpty()) {
@@ -1538,9 +1551,9 @@ internal fun JourneyMoreSheet(
     onShare: (() -> Unit)? = null,
     onTickets: (() -> Unit)? = null,
     onFares: (() -> Unit)? = null,
+    onJoin: (() -> Unit)? = null,
     onOptions: () -> Unit,
     onTime: () -> Unit,
-    onClassic: () -> Unit,
 ) {
     val kj = kjColors()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1568,9 +1581,9 @@ internal fun JourneyMoreSheet(
             onShare = onShare,
             onTickets = onTickets,
             onFares = onFares,
+            onJoin = onJoin,
             onOptions = onOptions,
             onTime = onTime,
-            onClassic = onClassic,
         )
     }
 }
@@ -1593,9 +1606,9 @@ internal fun JourneyMoreSheetContent(
     onShare: (() -> Unit)? = null,
     onTickets: (() -> Unit)? = null,
     onFares: (() -> Unit)? = null,
+    onJoin: (() -> Unit)? = null,
     onOptions: () -> Unit,
     onTime: () -> Unit,
-    onClassic: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val kj = kjColors()
@@ -1608,8 +1621,16 @@ internal fun JourneyMoreSheetContent(
             swissTime(journey.shownArr) +
             " · " +
             shownDuration(journey.dep, journey.shownArr)
+    val join = onJoin?.takeIf {
+        !following && cannotStart != JourneyCannotStartReason.ENDED && parts.any { it is Part.Ride }
+    }
     val hasTripActions =
-        (!following && onReplan != null) || onReminder != null || onSave != null || onShare != null || onTickets != null
+        (!following && onReplan != null) ||
+            join != null ||
+            onReminder != null ||
+            onSave != null ||
+            onShare != null ||
+            onTickets != null
 
     Column(
         modifier =
@@ -1709,6 +1730,17 @@ internal fun JourneyMoreSheetContent(
                             },
                         )
                     }
+                    if (join != null) {
+                        dividerIfNeeded()
+                        JourneySheetActionRow(
+                            icon = Icons.Rounded.People,
+                            title = tr("Join this trip"),
+                            onClick = {
+                                onDismiss()
+                                join()
+                            },
+                        )
+                    }
                     if (onReminder != null) {
                         dividerIfNeeded()
                         JourneySheetActionRow(
@@ -1802,15 +1834,6 @@ internal fun JourneyMoreSheetContent(
                     onClick = {
                         onDismiss()
                         onTime()
-                    },
-                )
-                HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 1.dp, color = kj.line)
-                JourneySheetActionRow(
-                    icon = Icons.Rounded.Layers,
-                    title = tr("Classic map"),
-                    onClick = {
-                        onDismiss()
-                        onClassic()
                     },
                 )
             }

@@ -802,9 +802,6 @@ function open() {
       const note = $('#obGeoNote'),
         geo = window.EARLY_GEO;
       note.hidden = true;
-      if ((window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.())
-        note.textContent =
-          'Next, Android asks to let the app use your location, to show where you are and start journeys there.';
       if (geo && !geo.started && window.isSecureContext && navigator.geolocation) {
         if (navigator.permissions?.query)
           navigator.permissions.query({ name: 'geolocation' }).then(

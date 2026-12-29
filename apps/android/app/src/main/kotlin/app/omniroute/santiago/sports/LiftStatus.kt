@@ -233,7 +233,11 @@ internal fun estimateWait(kind: String, at: ZonedDateTime): Int {
 }
 
 /** Whether each of an area's lifts is open, by its index (null: LiftRadar does not have it), and as of when. */
-class LiftStatus(val open: List<Boolean?>, val updated: String)
+class LiftStatus(
+    val open: List<Boolean?>,
+    val updated: String,
+    val reports: List<String?> = List(open.size) { updated },
+)
 
 /** Each lift's wait for the router, seconds: closed ones left out (infinity), the others the estimate. */
 internal fun liftWaits(area: Area, status: LiftStatus?, at: ZonedDateTime = ZonedDateTime.now(ZURICH)): DoubleArray =
@@ -346,7 +350,8 @@ internal class LiftRadar(private val fetcher: JsonFetcher, private val clock: ()
                 }
         }
         val oldest = details.map { it.first }.minByOrNull { parseInstant(it) ?: 0L }!!
-        return LiftStatus(open, oldest).also { kept[info.id] = Kept(until, it) }
+        val times = details.flatMap { (updated, lifts) -> List(lifts.size) { updated } }
+        return LiftStatus(open, oldest, matched.map { times.getOrNull(it) }).also { kept[info.id] = Kept(until, it) }
     }
 
     private suspend fun resorts(now: Long): List<RadarResort>? {

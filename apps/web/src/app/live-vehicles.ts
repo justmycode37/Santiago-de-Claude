@@ -3,6 +3,7 @@ import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
 import { map } from './map.ts';
+import { publicMap } from './search-map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './overlays.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike } from './journey-steps.ts';
@@ -93,7 +94,7 @@ const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, La
 const headsigns = new Map<string, { img: HTMLCanvasElement; w: number; h: number }>(),
   vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
-  models = new Map<string, StationModel | null>();
+  askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
   vehBox: KanteBbox | null = null,
   vehStreamAbort: AbortController | null = null,
@@ -255,7 +256,7 @@ async function loadTileHere(t: string) {
   }
 }
 function linesForView() {
-  if (!vehBox || map.getZoom() < (map.getPitch() > TILTED ? BRIDGE_ZOOM : BODY_MIN_ZOOM)) return;
+  if (!vehBox || !publicMap() || map.getZoom() < (map.getPitch() > TILTED ? BRIDGE_ZOOM : BODY_MIN_ZOOM)) return;
   const now = performance.now(),
     { ask, keep } = lineTiles(
       tilesInBox(KANTE_LIVE.padBbox(boundsBox(), 0.1), 14),
@@ -342,7 +343,16 @@ export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
   const { trips, line, one } = activeFilter(),
     shown = boundsBox();
-  const mode = trips ? [...trips].sort().join(',') : line ? `line:${line.key}` : one ? `trip:${focusKey}` : 'map';
+  const publicView = !trips && !line && !focusKey && publicMap();
+  const mode = trips
+    ? [...trips].sort().join(',')
+    : line
+      ? `line:${line.key}`
+      : one
+        ? `trip:${focusKey}`
+        : publicView
+          ? 'map'
+          : 'local';
   const view: KanteBbox = trips
     ? journeyView(shown)
     : line && KANTE_LIVE.bboxContains(line.box, shown)
@@ -355,20 +365,22 @@ export function vehUpdate() {
   [vehMode, vehBox] = [mode, KANTE_LIVE.padBbox(view, trips || line || one ? 0.3 : 0.35)];
   if (!KANTE_LIVE.bboxOk(vehBox)) return void (vehBox = null);
   linesForView();
-  void (CLOCK.simulated() ? vehPoll : vehStream)(KANTE_LIVE.bboxOf(vehBox), vehReq);
+  const bbox = KANTE_LIVE.bboxOf(vehBox);
+  if (!publicView || CLOCK.simulated()) vehPoll(bbox, vehReq, publicView);
+  else void vehStream(bbox, vehReq);
   paintLoop();
 }
 const vehFetchOne = oneAtATime(
-  async (bbox: BBox, id: number) => {
+  async ({ bbox, publicView }: { bbox: BBox; publicView: boolean }, id: number) => {
     const gen = vehPollGen,
-      data = await KANTE!.vehicles(bbox).catch(() => null);
+      data = await KANTE!.vehicles(bbox, undefined, publicView).catch(() => null);
     if (data && id === vehReq && gen === vehPollGen) vehSet(data);
   },
   (id) => id === vehReq && vehPollTimer != null && !document.hidden,
 );
-function vehPoll(bbox: BBox, id: number) {
+function vehPoll(bbox: BBox, id: number, publicView: boolean) {
   if (vehPollTimer != null || id !== vehReq) return;
-  const tick = () => !document.hidden && void vehFetchOne(bbox, id);
+  const tick = () => !document.hidden && void vehFetchOne({ bbox, publicView }, id);
   tick();
   vehPollTimer = setInterval(tick, 15000);
 }
@@ -380,7 +392,7 @@ async function vehStream(bbox: BBox, id: number) {
     const watch = () => clearTimeout(stall) ?? (stall = setTimeout(() => ctl.abort((stalled = true)), 40000));
     watch();
     try {
-      for await (const data of KANTE!.streamVehicles(bbox, ctl.signal)) {
+      for await (const data of KANTE!.streamVehicles(bbox, ctl.signal, true)) {
         if (id !== vehReq) return;
         watch();
         clearInterval(vehPollTimer);
@@ -392,7 +404,7 @@ async function vehStream(bbox: BBox, id: number) {
       clearTimeout(stall);
     }
     if (id !== vehReq || (ctl.signal.aborted && !stalled)) return;
-    vehPoll(bbox, id);
+    vehPoll(bbox, id, true);
     if (CLOCK.simulated()) return;
     await new Promise((done) => setTimeout(done, Math.min(60000, 2000 * 2 ** Math.min(fails++, 5))));
   }
@@ -1260,8 +1272,12 @@ function stationAt(uic: string) {
   const key = Station3D.has(uic),
     router = stationRouter();
   if (!key || !router) return null;
-  if (!models.has(key)) models.set(key, null) && Station3D.loadData(key).then((m) => models.set(key, m));
-  return models.get(key) ? { m: models.get(key)!, router } : null;
+  const m = window.STATION3D?.[key];
+  if (!m && !askedModels.has(key) && publicMap()) {
+    askedModels.add(key);
+    void Station3D.loadData(key);
+  }
+  return m ? { m, router } : null;
 }
 function tramEdge(s: KanteShownVehicle, key: string) {
   tramStops ??= PLATFORMS.size

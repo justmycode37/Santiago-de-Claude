@@ -5,7 +5,6 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
@@ -15,12 +14,9 @@ import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
-import app.omniroute.santiago.storage.WebStorage
-import app.omniroute.santiago.storage.sharedKeys
+import app.omniroute.santiago.sharing.viaOf
 import kante.v1.AlertKind
 import kante.v1.Place
-import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -89,6 +85,36 @@ class DepartureReminderTest {
     }
 
     @Test
+    fun openingTheSameTrainFromAnotherStartCannotMoveTheTimeToLeave() {
+        val first = Effect.Reminder(a, plan())
+        app.toggleReminder(first)
+        val original = requireNotNull(app.keptDeparture())
+        val station = a.copy(from = a.from.toBuilder().setId("st:1").build())
+        val otherWalk = a.copy(from = a.from.toBuilder().setPos(coord(46.51, 6.62)).build())
+        val direct = trip("direct", ride("train", start + 240, start + 480))
+        for ((trip, journey) in listOf(station to direct, station to plan(90), otherWalk to plan(90), a to direct)) {
+            assertFalse(first.matches(trip, journey))
+            assertFalse(app.isReminderSet(trip, journey))
+            assertFalse(app.syncDeparture(trip, journey))
+        }
+        assertEquals(original, app.keptDeparture())
+        assertEquals(original.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
+        assertTrue(first.matches(a, plan(90)))
+        assertTrue(app.isReminderSet(a, plan(90)))
+    }
+
+    @Test
+    fun explicitlyChoosingTheBoardingInsteadOfTheWalkReplacesTheBell() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        val direct = trip("direct", ride("train", start + 240, start + 480))
+        assertTrue(app.toggleReminder(Effect.Reminder(a, direct)).startsWith("Reminder set for "))
+        assertTrue(app.isReminderSet(a, direct))
+        assertFalse(app.isReminderSet(a, plan()))
+        assertFalse(app.syncDeparture(a, plan()))
+        assertEquals((board - 60) * 1000L, alarms.scheduledAlarms.single().triggerAtMs)
+    }
+
+    @Test
     fun notificationDescribesWalkingTheFirstStopOrTheRide() {
         val firstWalk = departureFor(a, plan())
         assertEquals("Time to leave", firstWalk.heading)
@@ -107,7 +133,7 @@ class DepartureReminderTest {
     fun oneMinuteBeforeFirstWalkChangesWithDelaysAndCanBeCancelled() {
         val first = Effect.Reminder(a, plan())
         assertTrue(app.toggleReminder(first).startsWith("Reminder set for "))
-        assertTrue(app.isReminderSet(a))
+        assertTrue(app.isReminderSet(a, first.journey))
         val old = app.keptDeparture()!!
         val alarm = alarms.scheduledAlarms.single()
         assertEquals((T + start - 60) * 1000L, alarm.triggerAtMs)
@@ -220,111 +246,20 @@ class DepartureReminderTest {
         )
     }
 
-    private fun classicBell(fire: Long) {
-        val intent = RemindPlugin.alarmIntent(app, 1)
-        val pi =
-            requireNotNull(
-                PendingIntent.getBroadcast(
-                    app,
-                    1,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-        app.getSystemService(AlarmManager::class.java)!!.set(AlarmManager.RTC_WAKEUP, fire, pi)
-        DepartureBridge.classicEdited(app, 1, replacing = true)
-    }
-
-    private fun classicJson(fire: Long) =
-        JSONObject()
-            .put(
-                "leave",
-                JSONObject().put("trip", "Bern|st:1@$board@IC1|From").put("fireAt", fire).put("at", fire + 60_000),
-            )
-            .put("stops", org.json.JSONArray().put(103).put(105))
-            .toString()
-
     @Test
-    fun enteringClassicPreservesStopAlarmsAndACancelInEitherViewTakesTheBellBack() = runBlocking {
-        val storage = WebStorage(app)
-        val keys: Map<String, String?> = sharedKeys.associateWith { null }
-        val root = JSONObject().put("stops", org.json.JSONArray().put(102)).put("laterKey", 9)
-        app.toggleReminder(Effect.Reminder(a, plan()))
-        val bell = requireNotNull(app.keptDeparture())
-        var snapshot = keys + (DepartureBridge.KEY to root.toString())
-        assertTrue(
-            storage.reconcile(snapshot, true) {
-                snapshot = snapshot + it
-                true
-            },
-        )
-        val published = JSONObject(snapshot.getValue(DepartureBridge.KEY)!!)
-        val leave = published.getJSONObject("leave")
-        assertEquals("Bern|st:1@$board@IC1|From", leave.getString("trip"))
-        assertEquals(bell.fireMs, leave.getLong("fireAt"))
-        assertEquals(bell.leaveMs, leave.getLong("at"))
-        assertEquals(102, published.getJSONArray("stops").getInt(0))
-        assertEquals(9, published.getInt("laterKey"))
-        assertFalse(published.toString().contains("Lausanne"))
-        assertEquals(1, alarms.scheduledAlarms.size)
-        DepartureBridge.classicEdited(app, 102, replacing = false)
-        assertTrue(app.isReminderSet(a, plan()))
-        DepartureBridge.classicEdited(app, 1, replacing = false)
-        assertFalse(app.isReminderSet(a, plan()))
+    fun denyingAReplacementKeepsTheOriginalBellAndItCanStillBeCancelled() {
+        val original = Effect.Reminder(a, plan())
+        app.toggleReminder(original)
+        val saved = requireNotNull(app.keptDeparture())
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertEquals("Allow notifications to receive a reminder", app.toggleReminder(Effect.Reminder(b, plan(120))))
+        assertEquals(saved, app.keptDeparture())
+        assertEquals(saved.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
+        assertTrue(app.isReminderSet(a, original.journey))
+        assertFalse(app.isReminderSet(b, plan(120)))
+        assertEquals("Reminder cancelled", app.toggleReminder(original))
         assertTrue(alarms.scheduledAlarms.isEmpty())
-    }
-
-    @Test
-    fun anOldClassicCancelCannotAffectANewNativeBell() {
-        app.toggleReminder(Effect.Reminder(a, plan()))
-        DepartureBridge.exported(app)
-        app.toggleReminder(Effect.Reminder(b, plan(120)))
-        DepartureBridge.classicEdited(app, 1, replacing = false)
-        assertTrue(app.isReminderSet(b))
-        assertTrue(app.forgetDeparture())
-        val root = requireNotNull(DepartureBridge.patch(app, classicJson(0))[DepartureBridge.KEY])
-        assertTrue(JSONObject(root).isNull("leave"))
-        assertEquals(2, JSONObject(root).getJSONArray("stops").length())
-    }
-
-    @Test
-    fun aPendingClassicBellIsVisibleAndCanBeCancelledOnReturnWithoutArmingDuplicates() = runBlocking {
-        val storage = WebStorage(app)
-        val fire = departureFor(a, plan()).fireMs
-        val snapshot: Map<String, String?> =
-            sharedKeys.associateWith { null as String? } + (DepartureBridge.KEY to classicJson(fire))
-        assertTrue(storage.reconcile(snapshot, false) { error("read only") })
-        assertFalse(app.isReminderSet(a, plan()))
-        app.toggleReminder(Effect.Reminder(b, plan()))
-        classicBell(fire)
-        assertFalse(app.isReminderSet(b))
-        assertTrue(storage.reconcile(snapshot, false) { error("read only") })
-        assertTrue(app.isReminderSet(a, plan()))
-        assertFalse(app.isReminderSet(b, plan()))
-        assertFalse(app.syncDeparture(a, plan()))
-        assertEquals(1, alarms.scheduledAlarms.size)
-        assertFalse(app.forgetDeparture("Bern", otherDestinations = true))
-        assertEquals("Reminder cancelled", app.toggleReminder(Effect.Reminder(a, plan())))
-        assertTrue(alarms.scheduledAlarms.isEmpty())
-        assertFalse(app.isReminderSet(a, plan()))
-    }
-
-    @Test
-    fun movingAClassicBellInNativeReplacesRatherThanDuplicatingIt() {
-        val fire = departureFor(a, plan()).fireMs
-        classicBell(fire)
-        DepartureBridge.returned(app, classicJson(fire))
-        assertTrue(app.syncDeparture(a, plan(120)))
-        assertEquals(fire + 120_000, app.keptDeparture()?.fireMs)
-        assertFalse(DepartureBridge.matches(app, a, plan()))
-        assertEquals(1, alarms.scheduledAlarms.size)
-        assertTrue(DepartureBridge.patch(app, "{broken").isEmpty())
-    }
-
-    @Test
-    fun aWalkUsesItsDepartureTimeInTheClassicKey() {
-        val at = departureFor(a, plan()).leaveMs
-        assertEquals("Bern|$at|", DepartureBridge.classicId(a.copy(rides = ""), at, ""))
+        assertNull(app.keptDeparture())
     }
 
     @Test
@@ -342,8 +277,17 @@ class DepartureReminderTest {
     fun oldBroadcastOrTapCannotLaunchTheReplacementTrip() {
         app.toggleReminder(Effect.Reminder(a, plan()))
         val original = app.keptDeparture()!!
-        app.toggleReminder(Effect.Reminder(b, plan(120)))
+        val first = viaOf(Place.newBuilder().setName("Park").setPos(coord(46.6, 6.8)).build(), 60)
+        val stop = Place.newBuilder().setName("Station").setId("st:2").setPos(coord(46.7, 7.1)).build()
+        val second = viaOf(stop, 180)
+        val replacement = a.copy(vias = listOf(first, second))
+        app.toggleReminder(Effect.Reminder(replacement, plan(120)))
         val latest = app.keptDeparture()!!
+        assertEquals(replacement, latest.trip)
+        assertTrue(app.isReminderSet(replacement, plan(120)))
+        assertFalse(app.isReminderSet(a, plan()))
+        assertFalse(app.isReminderSet(replacement.copy(vias = listOf(second, first)), plan(120)))
+        assertFalse(app.syncDeparture(replacement.copy(vias = listOf(first, viaOf(stop, 300))), plan(240)))
         assertEquals(1, alarms.scheduledAlarms.size)
         val receiver = JourneyAlarm()
         val prefs = app.getSharedPreferences("native.reminder", Context.MODE_PRIVATE)
@@ -357,8 +301,12 @@ class DepartureReminderTest {
         val tap = shadowOf(notification.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name, tap.component?.className)
         assertNull(app.departureForTap(original.intent(app, open = true)))
-        assertEquals(b, app.departureForTap(tap))
-        assertFalse(app.isReminderSet(b))
+        assertEquals("santiago-reminder:${latest.token}", tap.dataString)
+        assertTrue(tap.extras?.isEmpty != false)
+        assertEquals(replacement, app.departureForTap(tap))
+        assertFalse(app.isReminderSet(replacement, plan(120)))
+        assertTrue(JourneyAlarm.handles(tap))
+        assertFalse(JourneyAlarm.handles(latest.intent(app)))
         app.getSystemService(NotificationManager::class.java)!!.cancelAll()
         receiver.onReceive(app, latest.intent(app))
         assertTrue(posted.isEmpty())
@@ -367,11 +315,17 @@ class DepartureReminderTest {
     }
 
     @Test
-    fun bootOrUpdateReinstatesOnlyTheOneFutureAlert() {
+    fun bootUpdateOrExactAlarmPermissionReinstatesOnlyTheOneFutureAlert() {
         app.toggleReminder(Effect.Reminder(a, plan()))
         val saved = app.keptDeparture()!!
         val receiver = JourneyAlarm()
-        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+        val actions =
+            listOf(
+                Intent.ACTION_BOOT_COMPLETED,
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+            )
+        for (action in actions) {
             app.getSystemService(AlarmManager::class.java)!!.cancelAll()
             assertTrue(alarms.scheduledAlarms.isEmpty())
             receiver.onReceive(app, Intent(action))

@@ -38,7 +38,6 @@ struct EngineInFront: ViewModifier {
                     for await state in engine.states {
                         mark(scene == .active && state == .open)
                         defer { isAsleep = state == .asleep }
-                        // (what wakes it is what it is to get ready for)
                         guard state == .open, !isAsleep else { continue }
                         app.kante.localOpened()
                         last = nil
@@ -65,7 +64,7 @@ struct EngineInFront: ViewModifier {
                                 }
                             }
                         $0.options = app.settings.settings.planOptions
-                    }, wakes: true)
+                    })
                 }
         } else { content }
     }
@@ -112,6 +111,6 @@ struct EngineInFront: ViewModifier {
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }
             $0.options = app.settings.settings.planOptions
-        }, wakes: false)
+        })
     }
 }

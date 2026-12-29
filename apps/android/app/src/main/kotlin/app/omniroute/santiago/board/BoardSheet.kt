@@ -38,7 +38,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Accessible
+import androidx.compose.material.icons.automirrored.rounded.Accessible
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -130,9 +130,10 @@ fun BoardSheet(
     onPlatformChange: ((String?) -> Unit)? = null,
     /** Like [onModel], with the platform filter in force when tapped (null: whole station). */
     onModelAt: ((String?) -> Unit)? = null,
+    localOnly: Boolean = false,
     onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
 ) {
-    val dataSource = remember(client) { KanteBoardDataSource(client) }
+    val dataSource = remember(client, localOnly) { KanteBoardDataSource(client, localOnly) }
     internalBoardSheet(
         dataSource = dataSource,
         station = station,
@@ -140,7 +141,8 @@ fun BoardSheet(
         onTrip = onTrip,
         onDirections = onDirections,
         onStation = onStation,
-        onWidget = onWidget,
+        // The home-screen widget always requests departures online.
+        onWidget = onWidget.takeUnless { localOnly },
         modifier = modifier,
         initialPlatform = initialPlatform,
         onModel = onModel,
@@ -169,7 +171,7 @@ internal fun internalBoardSheet(
     onTrip: (TripRequest) -> Unit,
     onDirections: (Place) -> Unit,
     onStation: (String) -> Unit,
-    onWidget: () -> Unit,
+    onWidget: (() -> Unit)?,
     modifier: Modifier = Modifier,
     initialPlatform: String? = null,
     onModel: (() -> Unit)? = null,
@@ -432,16 +434,17 @@ internal fun internalBoardSheet(
             onRefresh = ::triggerManualRefresh,
             onClose = onClose,
             extraAction = {
-                BoardRoundButton(
-                    onClick = onWidget,
-                    contentDescription = tr("Add to home screen"),
-                ) {
-                    Icon(
-                        imageVector = BoardIcons.Widget,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                if (onWidget != null)
+                    BoardRoundButton(
+                        onClick = onWidget,
+                        contentDescription = tr("Add to home screen"),
+                    ) {
+                        Icon(
+                            imageVector = BoardIcons.Widget,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
             },
         )
 
@@ -534,7 +537,7 @@ internal fun internalBoardSheet(
                             label = tr("Step-free boarding"),
                             selected = uiState.wheelchairOnly,
                             onClick = { controller.toggleWheelchair() },
-                            leadingIcon = Icons.Rounded.Accessible,
+                            leadingIcon = Icons.AutoMirrored.Rounded.Accessible,
                         )
                     }
                 }

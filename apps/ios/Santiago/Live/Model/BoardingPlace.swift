@@ -9,7 +9,7 @@ nonisolated struct BoardingPlace: Sendable {
     struct Fix: Encodable { var at: Double, p: [Double], acc: Double, speed: Double? }
     struct Question: Encodable {
         var state: String? = nil, key: String, now: Double
-        var axis: [[Double]], rail: Bool, others: [[Double]], left: Double, climbs: Bool, onPlatform: Bool,
+        var axis: [[Double]], rail: Bool, others: [[Double]], came: [[Double]], left: Double, climbs: Bool, onPlatform: Bool,
             elsewhere: Bool, fix: Fix?
     }
     private struct Answer: Decodable { var state: String, there: Bool }
@@ -60,6 +60,7 @@ nonisolated extension TripFollower {
             axis: axis.map(at),
             rail: isRail,
             others: (otherEdges[n] ?? []).filter { $0.key != PlatformPack.platformKey(quay.label) }.map { at($0.coordinate) },
+            came: arrival(before: r).map(at),
             left: s.i == r ? 0 : max(0, layout.lens[s.i] - s.kmIn) * 1000,
             climbs: s.i != r && st.climbs(from: s.kmIn - walkedKm(s.i)),
             onPlatform: match?.isThere == true,
@@ -68,6 +69,16 @@ nonisolated extension TripFollower {
             fix: fresh ? .init(at: here.time, p: at(here.coordinate), acc: here.accuracy, speed: here.speed) : nil
         )
         boarding.look(q, ride: n)
+    }
+
+    /// The platform of the train they change from, from its end back along its line.
+    private func arrival(before r: Int) -> [CLLocationCoordinate2D] {
+        guard r > 1, trip.steps[r - 1].kind != .ride, trip.steps[r - 2].kind == .ride, let n = trip.steps[r - 2].ride,
+              ride(r - 2).line.mode == .train, trip.rides[n].to.quay.label != trip.rides[trip.steps[r].ride ?? n].from.quay.label
+        else { return [] }
+        let line = layout.steps[r - 2].line, end = line.cum.last ?? 0
+        return zip(line.points, line.cum).filter { $0.1 > end - T.platformOnKm }.map(\.0).reversed() +
+            [line.point(atKm: max(0, end - T.platformOnKm))].compactMap(\.self)
     }
 }
 

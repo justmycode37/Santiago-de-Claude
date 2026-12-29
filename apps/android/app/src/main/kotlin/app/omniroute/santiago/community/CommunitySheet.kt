@@ -84,7 +84,6 @@ private const val FIRST_ROWS = 30
  *   as soon as it is made (later changes wait 200 ms for the map to settle), and none while the events are still being
  *   read, so the map is not blanked in between
  * @param onDirections "Directions" of an event or a place
- * @param onWeb the web version of the screen (for what is not native yet)
  * @param selected a pin the person tapped on the map ("ev:…" or "pl:…"): the sheet opens on its page, in its first
  *   frame
  * @param newcomer Settings › "New to Switzerland" (null: the sheet keeps its own saved switch); a change from outside
@@ -101,7 +100,6 @@ fun CommunitySheet(
     onPlaces: (List<Place>) -> Unit,
     onDirections: (Place) -> Unit,
     onClose: () -> Unit,
-    onWeb: (eventId: String?, place: Place?) -> Unit,
     modifier: Modifier = Modifier,
     selected: Place? = null,
     newcomer: Boolean? = null,
@@ -309,11 +307,6 @@ fun CommunitySheet(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            CommunityTextLink(
-                label = tr("Web version"),
-                onClick = { onWeb(openEvent?.id, openPlace) },
-                fontSizeSp = 14.5f,
             )
             CommunityCircleButton(
                 glyphPath = CommunityGlyphs.Close,

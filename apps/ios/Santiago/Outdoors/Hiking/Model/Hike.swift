@@ -297,15 +297,17 @@ nonisolated struct HikeProfile: Hashable, Sendable {
     var parts: [ArraySlice<Sample>] { zip([0] + starts, starts + [samples.count]).map { samples[$0 ..< $1] } }
 
     /// What goes up or down in a gap was not walked: each part goes on at the height where the one before it ended.
-    var climb: (up: Int, down: Int) {
+    var walkedHeights: [Double] {
         var heights = samples.map(\.height), jump = 0.0
         let begins = Set(starts)
         for i in samples.indices {
             if begins.contains(i) { jump += samples[i].height - samples[i - 1].height }
             heights[i] -= jump
         }
-        return Hike.climb(heights)
+        return heights
     }
+
+    var climb: (up: Int, down: Int) { Hike.climb(walkedHeights) }
 
     var label: String {
         String(localized: "Height profile from \(String(Int(low.rounded()))) m to \(String(Int(high.rounded()))) m")

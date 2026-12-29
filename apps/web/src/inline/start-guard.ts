@@ -77,7 +77,7 @@ import { LANGUAGE } from '../storage-names.ts';
     } catch (e) {}
   };
 
-  const begun = () => root.hasAttribute('data-started') || root.hasAttribute('data-starting');
+  const begun = () => root.hasAttribute('data-started');
   const react = (event: StartEvent) => {
     if (event !== 'load' && !begun()) webgl2 = probe();
     const f = failureFor(

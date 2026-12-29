@@ -27,8 +27,18 @@ nonisolated final class EngineSides: Sendable {
         Task { await local.again(atOnce: true) }
     }
 
-    func prepare(_ request: Data, wakes: Bool) {
-        if local.isReady { Task { await local.prepare(request, wakes: wakes) } }
+    /// Private requests never enter the server race. A miss, including a missing map file, ends the request.
+    func cached<T: Sendable>(_ method: String, _ request: Data, liveOnly: Bool, within seconds: Double,
+                             read: @Sendable (Data) throws -> T) async throws -> T
+    {
+        try Task.checkCancellation()
+        let event = await here(method, request, isAlone: true, within: seconds, read)
+        try Task.checkCancellation()
+        switch event {
+        case .here(let value, let timetable) where !liveOnly || !timetable: return value
+        case .refused(let why): throw why
+        default: throw KanteError(reason: .private)
+        }
     }
 
     /// Passed from one decision to the next, for this question alone.
@@ -138,8 +148,19 @@ nonisolated final class EngineSides: Sendable {
         within s: Double,
         _ read: @Sendable (Data) throws -> T
     ) async -> Event<T> {
-        // (nobody waits for it any more: it does not go on either)
-        let work = Task { [local] in await local.ask(method, request, alone: isAlone) }
+        // A plan can wake the kept timetable. Give opening its own limit before timing the plan.
+        let opening = method == "CachedPlan" ? AsyncStream<Void>.makeStream() : nil
+        let work = Task { [local] in
+            await local.ask(method, request, alone: isAlone, opened: opening?.continuation)
+        }
+        if let opening {
+            let ready: Bool? = await Within.seconds(60) {
+                var events = opening.stream.makeAsyncIterator()
+                _ = await events.next()
+                return true
+            }
+            guard ready == true else { work.cancel(); return .miss }
+        }
         let answer = await Within.seconds(s) { await work.value }
         if answer == nil { work.cancel() }
         switch answer {

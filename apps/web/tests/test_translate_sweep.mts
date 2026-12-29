@@ -1,5 +1,5 @@
 // Test that stop/place names never go to Google Translate (apps/web/src/translate.ts) from parts of the page outside
-// the journey sheet: platforms.ts (widgetButton), vehicle-follow.ts, trip-ends.ts, and toast.ts.
+// the journey sheet: vehicle-follow.ts, trip-ends.ts, and toast.ts.
 // Also exports setupTranslateDom() for test_translate_names.mts and test_addon_names.mts.
 //   node --experimental-test-module-mocks apps/web/tests/test_translate_sweep.mts
 import fs from 'node:fs';
@@ -393,7 +393,7 @@ if (isEntry(import.meta.url)) {
     construct: () => any as object,
     set: () => true,
   });
-  const TESTED = ['app/platforms.ts', 'app/vehicle-follow.ts', 'app/trip-ends.ts', 'app/saved-places-ui.ts'];
+  const TESTED = ['app/vehicle-follow.ts', 'app/trip-ends.ts', 'app/saved-places-ui.ts'];
   const REAL = new Set(
     [
       ...TESTED,
@@ -413,8 +413,7 @@ if (isEntry(import.meta.url)) {
     NEXT = 'Zqxhalt Eck',
     FIRST = 'Zqxstart Ost',
     BOARD = 'Zqxeinstieg West',
-    PLACE = 'Zqxort Gasse 4',
-    STOP = 'Zqxwidget Platz';
+    PLACE = 'Zqxort Gasse 4';
   const given: Record<string, Record<string, unknown>> = {
     '../engine.ts': {
       KANTE: { base: 'https://engine.test', trip: async () => trip, failure: () => null, has: () => false },
@@ -491,10 +490,6 @@ if (isEntry(import.meta.url)) {
     getElement = () => new FEl('div');
   }
   fakePkg('maplibre-gl', { LngLatBounds: any, Marker, Popup: any });
-  const PF: { widgetButton(uic: string, st: { name: string; mode: string }): FEl | null } = await loadMod(
-    'app/platforms.ts',
-    SRC_URL,
-  );
   const VF: {
     showLine(g: object, box: object): void;
     closeLine(): void;
@@ -538,18 +533,7 @@ if (isEntry(import.meta.url)) {
       `${what}: no name in an aria-label or a title${labels.length ? ` (${labels.join(' | ')})` : ''}`,
     );
   };
-  group("1. a stop card's button that puts its departures on the home screen");
-  (globalThis as Record<string, unknown>).Capacitor = {
-    Plugins: { AppBridge: { pinBoard: async () => ({ pinned: true }) } },
-  };
-  const wb = PF.widgetButton('8507000', { name: STOP, mode: 'bus' });
-  check(!!wb, 'the button is made (the Android app)');
-  if (wb) body.append(wb);
-  await wait();
-  const wn = wb ? namesKept(wb, body, STOP) : { ok: false, said: '' };
-  check(wn.ok, `a screen reader hears the stop's name, as written (${wn.said})`);
-  noName('the widget button', [STOP]);
-  group('2. a line found in the search: its vehicles to pick, each by where it goes and its next stop');
+  group('1. a line found in the search: its vehicles to pick, each by where it goes and its next stop');
   const veh = {
     tripId: 't1',
     serviceDate: '2026-12-17',
@@ -575,7 +559,7 @@ if (isEntry(import.meta.url)) {
   check(!!row && namesKept(row, body, NEXT).ok, 'and its next stop');
   noName("the line's vehicles", [VEHICLE, NEXT]);
   VF.closeLine();
-  group('3. a departure followed before its trip has started: where it starts, and where you get on');
+  group('2. a departure followed before its trip has started: where it starts, and where you get on');
   const nowS = Math.floor(Date.now() / 1000);
   trip = {
     cancelled: false,
@@ -637,7 +621,7 @@ if (isEntry(import.meta.url)) {
   );
   noName('the vehicle followed', [VEHICLE, FIRST, BOARD]);
   VF.stopFollowing();
-  group("4. a place on show: the search card's trip button");
+  group("3. a place on show: the search card's trip button");
   ST.placeView.directions = { to: PLACE, go: nothing };
   TE.tripLabel();
   await wait();
@@ -651,7 +635,7 @@ if (isEntry(import.meta.url)) {
     namesKept(tripBtn, body, 'Choose where the trip starts').said.includes('Choose where the trip starts'),
     'with no place on show: "Choose where the trip starts"',
   );
-  group('5. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
+  group('4. a toast that says what was typed (Search this area) or what a sign read (stopvision.ts)');
   const TYPED = '“Zqxsuche Feld”',
     VIA = 'Zqx Platz?',
     src = (f: string) => flat(fs.readFileSync(new URL(f, SRC_URL), 'utf8'));
@@ -703,7 +687,7 @@ if (isEntry(import.meta.url)) {
     toastEl.textContent.endsWith('Neu laden') && !/Reload|newer/.test(toastEl.textContent),
     `a newer version: the words and the Reload button in the language picked (${toastEl.textContent})`,
   );
-  group('6. a place to set as Home from the start field: its placeholder comes back');
+  group('5. a place to set as Home from the start field: its placeholder comes back');
   const SP: { shortcuts(f: 'from'): FEl; endSetting(): void } = await loadMod('app/saved-places-ui.ts', SRC_URL);
   body.append(inputs.from);
   inputs.from.placeholder = 'Your location';
@@ -718,7 +702,7 @@ if (isEntry(import.meta.url)) {
     inputs.from.placeholder === DE['Your location'] && !asked.length,
     `then what it was, not a translation of the translation (${inputs.from.placeholder}; asked: ${asked.join(', ') || 'nothing'})`,
   );
-  group("7. the app's own French fails to load: English, not Google's words, until it is in");
+  group("6. the app's own French fails to load: English, not Google's words, until it is in");
   const byId = (id: string) =>
     (globalThis as unknown as { document: { getElementById(id: string): FEl } }).document.getElementById(id);
   const picker = byId('langPage'),
@@ -794,7 +778,7 @@ if (isEntry(import.meta.url)) {
     loads === 4 && word.textContent === 'de: Settings' && !status.textContent,
     `gone (404, after a deploy): Google's words, not asked for again (${loads - 3} loads, ${word.textContent})`,
   );
-  group('8. the language list with the keyboard');
+  group('7. the language list with the keyboard');
   const lang = () => (globalThis as unknown as { APP_LANG: { code: string } }).APP_LANG.code;
   // (an arrow key: the browser checks the next radio, with a click and a change)
   const arrow = (value: string) => (

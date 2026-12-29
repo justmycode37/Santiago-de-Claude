@@ -457,12 +457,13 @@ main() {
   sync_units
   restart_changed
   python_note
-  tree=$(git rev-parse "$new:engine/rust")-$(git rev-parse -q --verify "$new:engine/proto/kante" || true)
+  tree=$(git rev-parse "$new:engine/rust")-$(git rev-parse "$new:engine/proto/kante")-$(git rev-parse "$new:data/stations3d")
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
   if ((! force && ! retry)) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null &&
-    git diff --quiet "$built" "$new" -- engine/rust engine/proto/kante; }; }; then
-    log "${new:0:7}: engine/rust and engine/proto/kante are unchanged, nothing to build"
+    git diff --quiet "$built" "$new" -- engine/rust engine/proto/kante ':(glob)data/stations3d/*.js' \
+      ':!data/stations3d/*.solid.js' ':!data/stations3d/_fixture.js' ':!data/stations3d/solid-index.js'; }; }; then
+    log "${new:0:7}: engine, protocol and station graphs are unchanged, nothing to build"
     echo "$new" >"$ROOT/state/looked-at"
     exit 0
   fi

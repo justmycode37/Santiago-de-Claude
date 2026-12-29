@@ -990,6 +990,8 @@ internal class TrailDistanceIndex(val points: List<HikePoint>) {
     val totalKm: Double
         get() = if (cumKm.isEmpty()) 0.0 else cumKm[cumKm.lastIndex]
 
+    fun kmAt(i: Int): Double = cumKm.getOrElse(i) { 0.0 }
+
     fun pointAtFraction(fraction: Double): HikePoint? {
         if (points.size < 2 || !fraction.isFinite()) return null
         val f = fraction.coerceIn(0.0, 1.0)

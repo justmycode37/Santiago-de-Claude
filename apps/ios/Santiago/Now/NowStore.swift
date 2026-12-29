@@ -74,7 +74,9 @@ final class NowStore {
         self.engine = engine
         journeys = SavedCardStore(
             list: { [weak app] t in (savedJourneys ?? app?.journeys.saved)?.list(now: t) ?? [] },
-            trip: engine.trip,
+            keep: { [weak app] old, new in (savedJourneys ?? app?.journeys.saved)?.update(old, with: new) },
+            engine: engine,
+            options: { [weak app] in app?.settings.settings.planOptions ?? .init() },
             defaults: defaults,
             now: now,
             secs: secs

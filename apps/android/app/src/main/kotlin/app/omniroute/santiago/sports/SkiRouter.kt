@@ -280,6 +280,56 @@ object SkiRouter {
     /** Top stations this close are one (two lifts that meet there): the journeys to either get off at the same stop. */
     internal const val STATION_M = 100.0
 
+    internal data class Reach(val lift: Int, val km: Double, val down: Double)
+
+    /** Measure run length reached with and without boarding a lift, using the same directed graph as a route. */
+    internal fun reach(area: Area, feet: List<Int>, retired: Set<Int>): List<Reach> {
+        if (feet.isEmpty()) return emptyList()
+        val waits = DoubleArray(area.lifts.size) { if (it in retired) Double.POSITIVE_INFINITY else 0.0 }
+        val g = graph(area, area.west, area.south, Prefs(waits = waits))
+        val foot = g.s + 2
+        // A connecting lift can be a walk across the village from a gondola's top.
+        for ((i, lift) in area.lifts.withIndex()) {
+            if (i in retired || lift.kind !in RIDE_DOWN) continue
+            val x = lift.line.lastLon
+            val y = lift.line.lastLat
+            g.grid.within(x, y, 1.0) { v, _ ->
+                g.grid.within(x, y, REACH_M) { j, m ->
+                    g.out[v].add(Edge(foot + j, m, m, 0.0, -1, x, y, g.xs[j], g.ys[j]))
+                }
+            }
+        }
+        // Only connectivity matters here. Reuse the queue for every foot and count each directed edge once.
+        val seen = BooleanArray(g.out.size)
+        val queue = IntArray(g.out.size)
+        fun measure(line: Line, board: Boolean): Double {
+            seen.fill(false)
+            var size = 0
+            fun visit(v: Int) {
+                if (!seen[v]) {
+                    seen[v] = true
+                    queue[size++] = v
+                }
+            }
+            g.grid.within(line.firstLon, line.firstLat, STATION_M) { v, _ -> visit(v) }
+            var head = 0
+            while (head < size) {
+                for (e in g.out[queue[head++]]) {
+                    if (board || e.f < 0 || e.f >= g.nl) visit(e.to)
+                }
+            }
+            var metres = 0.0
+            for (i in 0 until g.s) {
+                if (seen[i] || seen[foot + i]) for (e in g.out[i]) if (e.f >= g.nl) metres += e.m
+            }
+            return metres / 1000.0
+        }
+        return feet.map { i ->
+            val line = area.lifts[i].line
+            Reach(i, measure(line, true), measure(line, false))
+        }
+    }
+
     /** A top station and the time on skis from it. */
     class Station(val at: LngLat, val s: Double)
 

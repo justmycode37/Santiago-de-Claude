@@ -13,6 +13,7 @@ typedef struct KanteSession KanteSession;
 enum {
   KANTE_WAIT = 0,       // nothing to do until something happens, or it is `ms` (-1: no such time)
   KANTE_MORE = 1,       // to call it again, as soon as it is told what happened meanwhile
+  // code 1 reads only kept files. On a miss report status 0 without a network request.
   KANTE_GET = 2,        // to fetch `data` ("path\netag") from the server for `id`, `ms` being the longest pause; then kante_session_got().
                         // What lies in client/<release>/ never changes: it is kept, also when it comes too late, and taken from there; asked for again
                         // while it is on its way, it is not fetched twice

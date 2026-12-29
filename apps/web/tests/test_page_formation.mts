@@ -12,6 +12,7 @@ import {
   coachesFor,
   sectionSectors,
   evuOf,
+  formationFor,
   loadTrain,
   parseFormation,
   parseTripFormation,
@@ -627,6 +628,7 @@ await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallba
     });
     const tr = (n: string, occupancy?: Station3DTrain['occupancy']): Station3DTrain => ({
       id: 'trip-' + n,
+      publicTrip: true,
       mode: 'train',
       role: 'board',
       board: end(UB),
@@ -649,6 +651,21 @@ await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallba
       formation: () => Promise.reject(new Error('none')),
       has: (f) => has.includes(f),
     });
+    const calls: string[] = [],
+      remote = {
+        base: 'https://engine.test',
+        formation: async () => {
+          calls.push('formation');
+          return create(FormationSchema);
+        },
+      },
+      train = { ...tr('1083'), operator: 'SBB', trip: 'test-trip', publicTrip: false },
+      local = await loadTrain(train, remote, true),
+      occupancy = { first: 2, second: null } as const;
+    eq([local.crowd, local.coaches, !!local.retry], [null, null, false]);
+    eq((await loadTrain({ ...train, occupancy }, remote)).crowd, occupancy);
+    eq((await formationFor(train, remote)).formation, null);
+    eq([calls, asked], [[], []]);
     for (const [req, feats, want] of [
       [tr('900', { first: 2, second: null }), ['occupancy'], [{ first: 2, second: null }, undefined, 0]],
       [tr('20900', null), [], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]],
@@ -661,6 +678,12 @@ await testAsync('loadTrain occupancy from engine vs transport.opendata.ch fallba
       const r = await loadTrain(req, eng([...feats]));
       eq([r.crowd, r.crowdVia, asked.length], want);
     }
+    await loadTrain({ ...train, publicTrip: true }, remote);
+    eq(calls, ['formation']);
+    assert(
+      asked.some((url) => url.includes('/formation?')),
+      'public trip fallback',
+    );
   });
 });
 
@@ -869,6 +892,7 @@ await testAsync(
     });
     const ride = (role: 'board' | 'alight', fromEnt: string, toEnt: string, id = 'ride1'): Station3DTrain => ({
       id,
+      publicTrip: true,
       mode: 'train',
       role,
       through: true,

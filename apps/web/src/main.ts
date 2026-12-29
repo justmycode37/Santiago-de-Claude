@@ -1,18 +1,13 @@
 import { fetchAhead, load, LoadError } from './lazy.ts';
-import { LAYERS, type LayerEntry } from './layers.ts';
+import { LAYERS } from './layers.ts';
+import { needsFrame } from './resume.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { setAppLoader, visit } from './app/app-bridge.ts';
 import { askedFor } from './extensions/start-time.ts';
 import { bootNow, type BootHandle } from './shell/boot-now.ts';
 import { h, kBtn } from './dom.ts';
 
-type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean } };
 const root = document.documentElement;
-const cap = () => (window as unknown as CapGlobal).Capacitor;
-const onHide = (fn: () => void) =>
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') fn();
-  });
 
 // Hold geolocation synchronously before DOMContentLoaded if the onboarding tour is going to run.
 if (root.dataset.onboarding && window.EARLY_GEO) window.EARLY_GEO.held = true;
@@ -36,78 +31,6 @@ const look13 = (() => {
   return true;
 })();
 
-const LAYERS_13 = new Set([
-  'page',
-  'trip-away',
-  'journey-map',
-  'trip-map',
-  'trip-menu',
-  'now-menu',
-  'look-menu',
-  'look-layers',
-  'look-card',
-]);
-const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
-const PASSED = new Set(['step', 'journey-sheet', 'page', 'trip-away', 'journey-map', 'trip-map']);
-const isMark = (m: unknown): m is { layers: LayerEntry[] } =>
-  !!m && typeof m === 'object' && Array.isArray((m as { layers?: unknown }).layers);
-const needsFrame = (state: unknown): boolean =>
-  ((m) => isMark(m) && m.layers.some((l) => LAYERS_13.has(l.k)))((state as { layers?: unknown } | null)?.layers);
-const resumable = (layers: readonly LayerEntry[]): LayerEntry[] => {
-  const plan = layers.findIndex((l) => l.k === 'plan'),
-    clean = layers.filter((l, i) => !PASSED.has(l.k) && (i > plan || REOPENS.has(l.k)));
-  const stop = clean.findIndex((l) => !REOPENS.has(l.k));
-  return stop < 0 ? clean : clean.slice(0, stop);
-};
-const RESUME_KEY = {
-  get(): { layers: LayerEntry[]; at: number } | null {
-    try {
-      const o = JSON.parse(localStorage.getItem('resume') || 'null') as { layers?: unknown; at?: unknown } | null;
-      if (!o || typeof o.at !== 'number' || !Array.isArray(o.layers)) return null;
-      const layers = o.layers.filter(
-        (l): l is LayerEntry => !!l && typeof l === 'object' && typeof l.k === 'string' && typeof l.id === 'string',
-      );
-      return layers.length ? { layers, at: o.at } : null;
-    } catch {
-      return null;
-    }
-  },
-  set(v: { layers: LayerEntry[]; at: number } | null) {
-    try {
-      v ? localStorage.setItem('resume', JSON.stringify(v)) : localStorage.removeItem('resume');
-    } catch {}
-  },
-};
-
-function startResume(layersApi: { onChange(fn: () => void): void }) {
-  if (!cap()?.isNativePlatform?.()) return;
-  const keep = () => {
-    const out = resumable(
-      (Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[],
-    );
-    RESUME_KEY.set(out.length ? { layers: out, at: Date.now() } : null);
-  };
-  layersApi.onChange(keep);
-  addEventListener('pagehide', keep);
-  onHide(keep);
-}
-function resumedLayers(): LayerEntry[] | null {
-  const q = new URLSearchParams(window.location.search),
-    nofollow = q.has('nofollow'),
-    kept = q.has('resume') ? RESUME_KEY.get() : null;
-  if (!q.has('resume')) return null;
-  ['resume', 'nofollow'].forEach((k) => q.delete(k));
-  history.replaceState(
-    history.state,
-    '',
-    window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash,
-  );
-  return !kept || Date.now() - kept.at >= 12 * 3600_000
-    ? null
-    : nofollow
-      ? kept.layers.filter((l) => l.k !== 'follow')
-      : kept.layers;
-}
 function cacheMap() {
   const sw = navigator.serviceWorker,
     answered = !!sw?.controller;
@@ -166,7 +89,7 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
 // itself (in the worker's store, where the next one finds it), and takes it from there when it starts again without a connection.
 async function keepAppRest() {
   const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
-  if (!link?.href || location.origin === 'https://localhost') return;
+  if (!link?.href) return;
   try {
     const kept = await caches.open('santiago-map-code-v1'),
       file = link.href.replace(/\?.*$/, '');
@@ -255,7 +178,6 @@ function handleBootFailure(e: unknown) {
   boot = null;
   root.removeAttribute('data-shell');
   root.removeAttribute('data-started');
-  root.removeAttribute('data-starting');
   if (e instanceof LoadError && e.failure === 'updated' && typeof window.scriptFailed === 'function') {
     window.scriptFailed(e.files?.[0] || import.meta.url);
     return;
@@ -338,14 +260,12 @@ function loadApp(): Promise<void> {
         const openLayers = () => {
           if (layersStarted) return;
           layersStarted = true;
-          LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
-          startResume(LAYERS);
+          LAYERS.start(look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
         };
         frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
       } else if (!layersStarted) {
         layersStarted = true;
-        LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
-        startResume(LAYERS);
+        LAYERS.start(undefined, LAYERS_OF_OLD);
       }
       if (!look13) {
         const q = document.getElementById('q') as HTMLInputElement | null;
@@ -381,8 +301,7 @@ if (fastNow) {
   void frameP.then(() => {
     if (!layersStarted) {
       layersStarted = true;
-      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
-      startResume(LAYERS);
+      LAYERS.start(undefined, LAYERS_OF_OLD);
     }
     // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
     const startRest = () => {
@@ -408,7 +327,5 @@ if (fastNow) {
   void loadApp();
 }
 
-// The last step: without it src/inline/start-guard.ts says that the page could not start. In the Android app the whole app has to have
-// come first: by data-started it keeps an update for good (WebActivity.java), and goes back to the version before without it.
-if (location.origin === 'https://localhost') root.setAttribute('data-starting', '');
-else root.setAttribute('data-started', '');
+// Signal the inline start guard before DOMContentLoaded.
+root.setAttribute('data-started', '');

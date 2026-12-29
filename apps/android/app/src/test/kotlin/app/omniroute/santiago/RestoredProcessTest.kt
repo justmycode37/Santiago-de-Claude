@@ -25,11 +25,11 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.search.SEARCH_HEADER_SURFACE_TAG
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.storage.TaskStore
-import app.omniroute.santiago.storage.WebStorage
+import app.omniroute.santiago.storage.restorePage
 import app.omniroute.santiago.storage.savePage
-import app.omniroute.santiago.storage.sharedKeys
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.PlannerBar
 import app.omniroute.santiago.ui.SHEET_SURFACE_TAG
@@ -76,15 +76,20 @@ class RestoredProcessTest {
     @Before
     fun setUp() {
         assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
-        val storage = WebStorage(app)
-        val snapshot = sharedKeys.associateWith { if (it == "onboarding") "done" else null }
-        runBlocking { assertTrue(storage.reconcile(snapshot, false) { error("Unexpected web write") }) }
+        NativeStorage(app)["onboarding"] = "done"
     }
 
     @After
     fun tearDown() {
         host?.pause()?.stop()?.destroy()
         host = null
+    }
+
+    @Test
+    fun aNearbyBoardAndItsTripsStayLocalAfterRestart() {
+        val board = Panel.Board(bern, localOnly = true)
+        val trip = Panel.TripInfo(kante.v1.TripRequest.getDefaultInstance(), localOnly = true)
+        for (page in listOf(board, trip)) assertEquals(page, page.savePage()?.restorePage())
     }
 
     /**

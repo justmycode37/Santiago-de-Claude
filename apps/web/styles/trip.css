@@ -189,9 +189,6 @@
   color: var(--l-small);
   font-weight: 400;
 }
-:root[data-look][data-trip] #journey .jhead-end {
-  flex: none;
-}
 :root[data-look][data-trip] #journey .plat {
   font-weight: 400;
   color: var(--l-ink);
