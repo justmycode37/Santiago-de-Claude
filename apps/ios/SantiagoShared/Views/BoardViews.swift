@@ -382,8 +382,16 @@ struct BoardRectangle: View {
                 Text(verbatim: empty).font(.footnote).foregroundStyle(ink.quiet).lineLimit(3).minimumScaleFactor(0.75)
             } else {
                 let rows = [shown.first].compactMap(\.self) + shown.others
-                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { i, d in
+                ForEach(Array(rows.prefix(shown.isOld ? 1 : 2).enumerated()), id: \.offset) { i, d in
                     row(d).foregroundStyle(i == 0 ? ink.ink : ink.quiet)
+                }
+                // (their age counts more than the second one, as in the small widget)
+                if shown.isOld {
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: shown.status).fixedSize()
+                        Text(verbatim: shown.asOf).minimumScaleFactor(0.8)
+                    }
+                    .font(.system(size: 13)).monospacedDigit().lineLimit(1).foregroundStyle(ink.quiet)
                 }
             }
         }

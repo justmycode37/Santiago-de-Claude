@@ -298,7 +298,7 @@ struct OutsideJourneyTests {
                 "Bus 10 is cancelled"
         )
         #expect(says(0, journey(first: { $0.trouble = .cancelled })).tone == .trouble)
-        #expect(says(25, journey(first: { $0.trouble = .from })).tone == .ride, "it has left: they are on it")
+        #expect(says(25, journey(first: { $0.trouble = .from })).title == "S3 no longer stops at Münchenbuchsee")
         #expect(says(25, journey(first: { $0.trouble = .to })).title == "S3 no longer stops at Bern")
         #expect(says(0, journey(first: { $0.arr += 10 * 60 })).title == "Not enough time to change at Bern")
         #expect(says(0, journey(first: { ($0.platform, $0.planned) = ("4", "2") })).warning == "Platform 4, not 2")
@@ -322,6 +322,37 @@ struct OutsideJourneyTests {
         // (the pictures made ahead change as it is over)
         let first = journey(first: { $0.trouble = .cancelled })
         #expect(OutsideJourney.dates(of: [first], from: at(0)).contains { $0 >= at(34) && $0 <= at(35) })
+    }
+
+    /// Where they were to get on is left out: it did not take them along, unless the app has seen them on it. The widget's own ask does not know that.
+    @Test func aRideThatLeavesOutTheirStopTookNobodyUnlessSeenAboard() {
+        let skips = journey(first: { $0.trouble = .from })
+        for m in [0.0, 19, 21, 33.9] { #expect(says(m, skips).tone == .trouble && says(m, skips).verb == nil, "\(m)") }
+        #expect(says(34, skips).verb == "Transfer")
+        #expect(says(25, journey(first: { ($0.trouble, $0.isAboard) = (.from, true) })).verb == "Get off")
+        let aboard = journey(first: { $0.isAboard = true })
+        #expect(says(25, aboard.with(OutsideHeard(rides: skips.rides, at: at(22), tried: at(22)))).verb == "Get off")
+        #expect(says(25, journey().with(OutsideHeard(rides: skips.rides, at: at(22), tried: at(22)))).tone == .trouble)
+        let off = journey(first: { ($0.trouble, $0.isAboard) = (.cancelled, true) })
+        #expect(says(25, off).title == "S3 is cancelled", "aboard or not")
+    }
+
+    @Test func theAppTellsWhichRidesTheyWereSeenOn() throws {
+        var from = Fx.call(1, "Bern", dep: Fx.at(7))
+        from.skipped = true
+        let t = JourneyTimeline(Journey(Fx.journey("skips", [
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: from, to: Fx.call(2, "Zürich HB", arr: Fx.at(62)))
+        ])), destination: "Zürich HB")
+        let waiting = try #require(OutsideJourney(followed: t)), on = try #require(OutsideJourney(
+            followed: t,
+            aboard: [0]
+        ))
+        #expect(waiting.rides[0].trouble == .from && waiting.rides[0].isAboard == nil)
+        #expect(on.rides[0].trouble == nil && on.rides[0].isAboard == true)
+        // (written by an earlier version)
+        let text = String(decoding: try JSONEncoder().encode(waiting), as: UTF8.self)
+        #expect(!text.contains("isAboard"))
+        #expect(try JSONDecoder().decode(OutsideJourney.self, from: Data(text.utf8)) == waiting)
     }
 
     /// The widget's own asks and the app's news come in any order: only an answer that has the ride running again takes it back.

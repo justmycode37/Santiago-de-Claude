@@ -5,7 +5,16 @@ import Foundation
 nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     struct Ride: Codable, Hashable, Sendable {
         /// What live data has taken from it: it does not run, or leaves out the stop where they get on or off.
-        enum Trouble: String, Codable, Sendable { case cancelled, from, to }
+        enum Trouble: String, Codable, Sendable {
+            case cancelled, from, to
+            /// It takes nobody along from there: it has not "left" when its time has passed.
+            var takesNobody: Bool { self != .to }
+            /// The one rule for the widgets and the cards of the Now page, as on the Live Activity: what is off is off until the ride should have arrived,
+            /// whenever that was heard. Where they get on matters no more once they were seen aboard.
+            func counts(until arr: Double, isAboard: Bool = false, now: Double) -> Bool {
+                !(self == .from && isAboard) && arr > now
+            }
+        }
 
         /// "IC 8", as it was saved.
         var label: String
@@ -22,6 +31,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var planned: String?
         var kind = OutsideDeparture.Kind.platform
         var trouble: Trouble?
+        /// The app has seen them on it, as it follows the trip. (nil: no, or written by an earlier version.)
+        var isAboard: Bool?
         /// What to ask the engine for: how the ride is named (docs/shared-trips.md). nil: it cannot be asked for.
         var ask: String?
     }
@@ -63,11 +74,13 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     /// Under this many seconds late a ride can still be reached.
     static let grace = 30.0
     enum Off: Hashable, Sendable { case ride(Ride.Trouble, Int), missed(Int) }
-    /// (A cancelled ride is off until it should have arrived, whenever that was heard and wherever they are, as on the Live Activity: nobody is told to get
-    /// off a train that does not run. So is one that leaves out where they get off. One that leaves out where they get on took them along once it has left.)
+    /// (nobody is told to get off a train that does not run, or that did not take them along: `Trouble.counts`)
     func off(_ now: Double) -> Off? {
         for (i, r) in rides.enumerated() {
-            if let why = r.trouble, (why == .from ? r.dep + Self.grace : r.arr) > now { return .ride(why, i) }
+            if let why = r.trouble, why.counts(until: r.arr, isAboard: r.isAboard == true, now: now) { return .ride(
+                why,
+                i
+            ) }
         }
         return rides.indices.dropFirst().first { rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }
             .map { .missed($0) }
@@ -414,8 +427,9 @@ nonisolated extension OutsideJourney {
             guard var r else { continue }
             guard let ask = r.ask, ask == rides[i].ask else { return self }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
+            r.isAboard = rides[i].isAboard // (only the app knows)
             // (the app may have heard of it later than its step says)
-            if isFollowed, rides[i].trouble == .cancelled, at < (asOf ?? 0) + Self.heardStepS { r.trouble = .cancelled }
+            if isFollowed, let why = rides[i].trouble, at < (asOf ?? 0) + Self.heardStepS { r.trouble = why }
             j.rides[i] = r
         }
         return j

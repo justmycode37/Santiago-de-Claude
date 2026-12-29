@@ -95,8 +95,8 @@ final class TrackingStore {
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private let defaults: UserDefaults
-    /// The followed trip as it changes, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
-    @ObservationIgnored var tellOutside: (JourneyTimeline?) -> Void = { _ in }
+    /// The followed trip as it changes and the rides they were seen on, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
+    @ObservationIgnored var tellOutside: (JourneyTimeline?, Set<Int>) -> Void = { _, _ in }
     /// The followed journey as it is kept on the device; from its start on, for the sheet may be on another trip later.
     @ObservationIgnored private var kept: KeptTrip?
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
@@ -445,7 +445,7 @@ final class TrackingStore {
     /// It is over for them: its alarms too.
     func forget() {
         guard !isTracking else { return }
-        tellOutside(nil)
+        tellOutside(nil, [])
         KeptTrip.forget(defaults)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay) = (nil, false, false, false, false)
         reminders.run(reminders.rules.stop())
@@ -460,7 +460,7 @@ final class TrackingStore {
     private func stop(keepsAlarms: Bool) {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
-        tellOutside(nil)
+        tellOutside(nil, [])
         session += 1
         loop?.cancel()
         tasks.cancelAll()
@@ -623,7 +623,7 @@ final class TrackingStore {
             // (a new way every few steps, for who walks against it, is no news to the widgets and to what is kept)
             if !isOften || now - toldAt > 10 {
                 toldAt = now
-                tellOutside(f.trip)
+                tellOutside(f.trip, f.riding)
                 if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
             }
         }

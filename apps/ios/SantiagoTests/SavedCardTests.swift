@@ -146,6 +146,36 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(when(-66), .arrived(t + 65 * min))
     }
 
+    /// A ride that does not run, or left out their stop, has not left.
+    func testWhatIsOffHasNotLeft() {
+        func says(_ minutes: Double, _ ride: Int, _ change: (inout Kante_V1_RideLeg) -> Void) -> SavedSays {
+            let s = saved()
+            var api = plan(s).journey.api
+            let legs = api.legs.indices.filter { if case .ride? = api.legs[$0].kind { true } else { false } }
+            change(&api.legs[legs[ride]].ride)
+            return SavedSays(
+                s,
+                timeline: JourneyTimeline(Journey(SaidStandIn.said(api)), destination: "Zürich HB"),
+                now: t + minutes * min
+            )
+        }
+        for change: (inout Kante_V1_RideLeg) -> Void in [{ $0.cancelled = true }, { $0.from.skipped = true }] {
+            // (also after it should have arrived in Olten)
+            for m in [-5.0, 1, 20, 40] {
+                let v = says(m, 0, change)
+                XCTAssertEqual(v.stage, .ahead, "\(m)")
+                XCTAssertNotNil(v.off, "\(m)")
+                XCTAssertEqual(v.when(now: t + m * min), .at(t, day: nil), "\(m)")
+            }
+        }
+        let later = says(50, 1) { $0.cancelled = true }
+        XCTAssertEqual(later.off, .ride(.cancelled, later.rides[1]), "its time has passed, it never ran")
+        XCTAssertEqual(later.when(now: t + 50 * min), .left(t))
+        let past = says(28, 0) { $0.to.skipped = true }
+        XCTAssertEqual(past.stage, .gone)
+        XCTAssertNil(past.off, "where they got off is behind them")
+    }
+
     func testMissedChangeWasHiddenWhenTheTrainsDidNotOverlap() async throws {
         var s = kept()
         let e = Engine(), now = Date(timeIntervalSince1970: t - 600)

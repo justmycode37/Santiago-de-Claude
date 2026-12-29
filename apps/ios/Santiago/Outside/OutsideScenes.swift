@@ -258,9 +258,9 @@
             let old = BoardShown.sample(now: now, words: .own, isOffline: true),
                 later = TripShown.sample(86_400, now), aboard = TripShown.sample(-2700, now)
             BoardLine(shown: old).font(.headline)
+            row { BoardRectangle(shown: old) } _: { BoardCircle(shown: old) }
             NextTripLine(shown: later).font(.headline)
             HStack(spacing: 24) {
-                circle { BoardCircle(shown: old) }
                 circle { NextTripCircle(shown: later) }
                 circle { NextTripCircle(shown: aboard) }
             }
