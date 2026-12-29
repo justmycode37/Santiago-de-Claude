@@ -57,6 +57,8 @@ data class FollowState(
     val stopsToGo: Int? = null,
     /** The next stop is where you get off. */
     val getOffNext: Boolean = false,
+    /** The vehicle comes into the stop where you get off, or stands there. */
+    val getOffNow: Boolean = false,
     /** When the current leg ends (a walk: when you get there; a ride: its live arrival), ms. */
     val legEndMs: Long? = null,
     /** When the next ride leaves (a walk or a change leading to one), ms. */

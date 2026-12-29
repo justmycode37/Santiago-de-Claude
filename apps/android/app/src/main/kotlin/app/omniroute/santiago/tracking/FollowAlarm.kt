@@ -30,12 +30,15 @@ class FollowAlarm : BroadcastReceiver() {
         val old = book(context)
         // A replaced or claimed booking wakes nothing.
         if (old.pending.values.none { it.token == token } || token.isEmpty()) return
-        if (Follow.wakeForAlarm(old.session)) return
+        val getOffNow = old.pending.values.firstOrNull { it.token == token && it.alert.id >= TimetableAlerts.NOW_ID }
+        if (getOffNow == null && Follow.wakeForAlarm(old.session)) return
         val alert = old.due(token, now) ?: return
         if (!Follow.mayDeliverAlarm(context, old.session)) return
         val next = old.consume(alert.id, show = true) ?: return
         // The receiver and Follow both run on the main thread. Claim before posting, even on a cold start.
         save(context, next)
+        // (booked for this moment by the live rules: nothing is left to decide. On screen the app says it itself.)
+        if (getOffNow != null && Follow.sayGetOff(old.session, alert.id - TimetableAlerts.NOW_ID)) return
         FollowNotifications.alert(context, alert.title, alert.body, getOffForMs = alert.untilMs - now)
     }
 
@@ -153,15 +156,28 @@ class FollowAlarm : BroadcastReceiver() {
         fun clear(app: Context) = sync(app, "", schedule = false) { emptyList() }
 
         /** Called only for a fresh live stop instruction. Cancels its fallback even if already queued. */
-        fun claimLive(app: Context, key: String, leg: Int, show: Boolean): Boolean {
+        fun claimLive(
+            app: Context,
+            key: String,
+            leg: Int,
+            show: Boolean,
+            base: Int = TimetableAlerts.STOP_ID,
+        ): Boolean {
             val old = book(app).takeIf { it.session == key } ?: return false
-            val id = TimetableAlerts.STOP_ID + leg
+            val id = base + leg
             val next = old.consume(id, show) ?: return false
             save(app, next)
             old.pending[id]?.let { booking ->
                 app.getSystemService(AlarmManager::class.java)?.let { cancel(app, it, booking) }
             }
             return true
+        }
+
+        /** "Get off now" that came too early is booked once more. */
+        fun again(app: Context, key: String, leg: Int) {
+            val old = book(app).takeIf { it.session == key } ?: return
+            val next = old.again(TimetableAlerts.NOW_ID + leg)
+            if (next !== old) save(app, next)
         }
 
         private fun operation(app: Context, booking: StopBooking, flags: Int): PendingIntent? =

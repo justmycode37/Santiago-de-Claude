@@ -77,6 +77,12 @@ data class TimedAlert(
 
 internal object TimetableAlerts {
     const val STOP_ID = 100
+
+    /** "Get off now", as the vehicle comes into the stop. */
+    const val NOW_ID = 10_000
+
+    /** So long after its time it is still worth saying. */
+    const val NOW_LATE_MS = 90_000L
     const val STOP_LEAD_MS = 120_000L
 
     /**

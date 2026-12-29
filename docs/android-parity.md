@@ -14,6 +14,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Trip in the calendar | yes | yes | no |
 | "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
 | Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
+| The [vehicle you sit in](own-vehicle.md) drawn where the phone is | yes | yes | On the main map. 3D terrain still draws it by its times (#889). |
 | "Open now" as a button on a list of places | yes | no | Only by typing it |
 | Order and symbols for saved places | yes | no | no |
 | Open a GPX file from another app | yes | no | Only inside Hiking |

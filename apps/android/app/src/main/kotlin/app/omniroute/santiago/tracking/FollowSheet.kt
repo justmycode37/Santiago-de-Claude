@@ -856,7 +856,7 @@ private fun GuidanceHeadlineCard(
         is GuidanceHeadline.OnBoardRide -> {
             val r = headline.ride
             val highlightMod =
-                if (headline.getOffNext) {
+                if (headline.getOffNext || headline.getOffNow) {
                     Modifier.fillMaxWidth()
                         .background(kj.brandTint, RoundedCornerShape(14.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -877,7 +877,9 @@ private fun GuidanceHeadlineCard(
                         modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { heading() },
                     ) {
                         val mainLine =
-                            if (headline.getOffNext) {
+                            if (headline.getOffNow) {
+                                "${tr("Get off now")} · ${headline.exitStation}"
+                            } else if (headline.getOffNext) {
                                 "${tr("Get off at the next stop")} · ${headline.exitStation}"
                             } else {
                                 val stopWord =

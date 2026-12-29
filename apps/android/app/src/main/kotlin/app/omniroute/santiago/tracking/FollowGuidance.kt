@@ -476,8 +476,9 @@ internal sealed interface GuidanceHeadline {
         val nextStop: String?,
         val nextStopClock: String?,
         val staysOnBoard: Boolean,
+        val getOffNow: Boolean = false,
     ) : GuidanceHeadline {
-        override val transitionKey: String = "board:$legIndex:$getOffNext"
+        override val transitionKey: String = "board:$legIndex:$getOffNext:$getOffNow"
     }
 }
 
@@ -582,6 +583,7 @@ internal fun buildGuidanceHeadline(
                 nextStop = state.nextStop,
                 nextStopClock = state.nextStopAtMs?.let(FollowText::clock),
                 staysOnBoard = exitIdx > state.legIndex,
+                getOffNow = state.getOffNow,
             )
         } else {
             val depMs = state.nextDepMs ?: r.from.depMs()
@@ -752,6 +754,7 @@ internal fun discreteAnnouncementKey(state: FollowState): String =
         state.arrived -> "arrived"
         state.offRoute -> "off_route"
         state.missedLeg != null -> "missed:${state.missedLeg}"
+        state.getOffNow -> "alight_now:${state.legIndex}"
         state.getOffNext -> "alight_next:${state.legIndex}"
         state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true ->
             "walk:${state.legIndex}:${state.walk.stepIndex}"
@@ -768,7 +771,7 @@ internal fun discreteAnnouncementText(
         state.arrived -> listOf(tr("Arrived"), shownName(state.to, tr)).filter { it.isNotBlank() }.joinToString(" · ")
         state.offRoute -> tr("You are off the route.")
         state.missedLeg != null -> tr("Your ride has left without you.")
-        state.getOffNext -> {
+        state.getOffNow || state.getOffNext -> {
             val exitIdx = state.journey.exitIndex(state.legIndex.coerceIn(0, max(0, state.journey.legsCount - 1)))
             val exitStation =
                 state.journey.legsList
@@ -779,7 +782,8 @@ internal fun discreteAnnouncementText(
                     ?.quay
                     ?.stationName
                     .orEmpty()
-            listOf(tr("Get off at the next stop"), exitStation).filter { it.isNotBlank() }.joinToString(" · ")
+            val word = if (state.getOffNow) tr("Get off now") else tr("Get off at the next stop")
+            listOf(word, exitStation).filter { it.isNotBlank() }.joinToString(" · ")
         }
         state.walk != null && state.journey.legsList.getOrNull(state.legIndex)?.hasWalk() == true -> {
             val g = state.walk
