@@ -157,6 +157,8 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
   worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
 - In a browser a question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
   In the apps there is no limit: what the opened timetable is made of (`apart`), squares, places, network and doors lie in files without a name (`Aside`), which do not count as the app's own memory.
+  Once something of that finds no room on the disk (`Aside::fell_back`), it stays in memory, and a question that needs more than 300,000 ways is for the server
+  (150,000 on a phone with less than 6 GB). The timetable itself is not unpacked into memory on a phone: with a full disk it is not opened.
 - The allocators of iOS and Android keep large blocks that were freed, and they count as the app's memory. The library has one of its own there
   that gives them back at once (`kante_core::large::Straight`; examples/memory.rs has it with the feature `straight`).
 - `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as

@@ -85,10 +85,13 @@ pub mod flat {
         };
     }
 
+    enum Pages {
+        Read(memmap2::Mmap),
+        /// Of a file that only this mapping has: a `Room` may write to it again (`Arr::into_room`), nobody meanwhile.
+        Own(memmap2::MmapMut),
+    }
     pub struct Mapping {
-        map: memmap2::Mmap,
-        /// Of a file that only this mapping has, and may write to.
-        is_own: bool,
+        map: Pages,
         /// Of one array alone, in a file that is still being made: the number of its `Sink`, and where it is in it.
         settled: Option<(u64, u64)>,
     }
@@ -96,19 +99,31 @@ pub mod flat {
     impl Mapping {
         pub fn open(file: &std::fs::File) -> std::io::Result<Mapping> {
             // SAFETY: cache files are written atomically via temp+rename and mapped read-only.
-            Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? }, is_own: false, settled: None })
+            Ok(Mapping { map: Pages::Read(unsafe { memmap2::Mmap::map(file)? }), settled: None })
         }
         pub fn bytes(&self) -> &[u8] {
-            &self.map
+            match &self.map {
+                Pages::Read(m) => m,
+                Pages::Own(m) => m,
+            }
         }
         pub fn advise_random(&self) {
             #[cfg(unix)]
-            let _ = self.map.advise(memmap2::Advice::Random);
+            let _ = match &self.map {
+                Pages::Read(m) => m.advise(memmap2::Advice::Random),
+                Pages::Own(m) => m.advise(memmap2::Advice::Random),
+            };
         }
         pub fn release(&self) {
             #[cfg(unix)]
             // SAFETY: shared immutable mapping; pages re-fault identically on next access.
-            let _ = unsafe { self.map.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
+            let _ = unsafe {
+                match &self.map {
+                    Pages::Read(m) => m.unchecked_advise(memmap2::UncheckedAdvice::DontNeed),
+                    // (it is in the file, but not every system says that it is read from there again)
+                    Pages::Own(_) => Ok(()),
+                }
+            };
         }
     }
 
@@ -338,7 +353,16 @@ pub mod flat {
     /// Where large arrays that are made anew for a question lie, so that they take none of the program's own memory:
     /// in files that have lost their names already, and are gone with the arrays.
     #[derive(Clone, Debug, Default)]
-    pub struct Aside(Option<Arc<std::path::PathBuf>>);
+    pub struct Aside {
+        to: Option<Arc<Folder>>,
+        is_strict: bool,
+    }
+    #[derive(Debug)]
+    struct Folder {
+        path: std::path::PathBuf,
+        /// Something that belongs here is in memory: there was no room for it, or no file could be made.
+        fell_back: std::sync::atomic::AtomicBool,
+    }
 
     impl Aside {
         /// Smaller ones are not worth a file.
@@ -347,17 +371,37 @@ pub mod flat {
         /// In no folder: everything stays in memory.
         pub fn new(folder: Option<&std::path::Path>) -> Aside {
             // (an open file cannot lose its name everywhere)
-            Aside(folder.filter(|_| cfg!(unix)).map(|f| Arc::new(f.to_owned())))
+            let to = folder.filter(|_| cfg!(unix)).map(|f| Folder { path: f.to_owned(), fell_back: false.into() });
+            Aside { to: to.map(Arc::new), is_strict: false }
         }
         pub fn is_memory(&self) -> bool {
-            self.0.is_none()
+            self.to.is_none()
+        }
+        /// Since this was made (or what it is a clone of), something had to stay in memory. A full disk may stay full.
+        pub fn fell_back(&self) -> bool {
+            self.to.as_ref().is_some_and(|f| f.fell_back.load(std::sync::atomic::Ordering::Relaxed))
+        }
+        pub fn falls_back(&self) {
+            if let Some(f) = &self.to {
+                f.fell_back.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        /// The same folder, for something that is too large for the memory if `is_strict`: then `check` fails.
+        pub fn strict(&self, is_strict: bool) -> Aside {
+            Aside { to: self.to.clone(), is_strict }
+        }
+        pub fn check(&self) -> std::io::Result<()> {
+            if self.is_strict && self.fell_back() {
+                return Err(std::io::ErrorKind::OutOfMemory.into());
+            }
+            Ok(())
         }
         /// (nobody else can open it once it has no name)
         pub(crate) fn file(&self) -> std::io::Result<std::fs::File> {
             use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
             static N: AtomicU32 = AtomicU32::new(0);
-            let folder = self.0.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
-            let path = folder.join(format!("{}-{}.part", std::process::id(), N.fetch_add(1, Relaxed)));
+            let folder = self.to.as_ref().ok_or(std::io::ErrorKind::NotFound)?;
+            let path = folder.path.join(format!("{}-{}.part", std::process::id(), N.fetch_add(1, Relaxed)));
             let file = std::fs::File::options().read(true).write(true).create_new(true).open(&path)?;
             std::fs::remove_file(&path)?;
             Ok(file)
@@ -394,7 +438,10 @@ pub mod flat {
                 }
                 Ok(RoomIn::File(map, len, std::marker::PhantomData))
             };
-            let mut room = Room(make().unwrap_or_else(|_| RoomIn::Memory(Vec::new())));
+            let mut room = Room(make().unwrap_or_else(|_| {
+                self.falls_back();
+                RoomIn::Memory(Vec::new())
+            }));
             match &mut room.0 {
                 // (never read before it is written: not every `T` is one of zeros)
                 RoomIn::File(map, ..) => {
@@ -408,7 +455,8 @@ pub mod flat {
         }
         /// The same value, its arrays in one file.
         pub fn keep<T: Serialize + serde::de::DeserializeOwned>(&self, value: T) -> T {
-            let make = || -> std::io::Result<T> {
+            // (`None`: it has no arrays)
+            let make = || -> std::io::Result<Option<T>> {
                 let file = self.file()?;
                 let w = std::io::BufWriter::with_capacity(Self::LEAST_BYTES, file.try_clone()?);
                 let mut head = Vec::new();
@@ -417,15 +465,22 @@ pub mod flat {
                 done.map_err(std::io::Error::other)?;
                 sink.w.flush()?;
                 if sink.pos == 0 {
-                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                    return Ok(None);
                 }
                 with_source(Arc::new(Mapping::open(&file)?), || bincode::deserialize(&head))
+                    .map(Some)
                     .map_err(std::io::Error::other)
             };
             if self.is_memory() {
                 return value;
             }
-            make().unwrap_or(value)
+            match make() {
+                Ok(kept) => kept.unwrap_or(value),
+                Err(_) => {
+                    self.falls_back();
+                    value
+                }
+            }
         }
     }
     /// Its whole length on the disk: to write into a mapping for which there is no more room would end the program.
@@ -489,11 +544,9 @@ pub mod flat {
                 if self.file.is_none() {
                     self.file = Some(self.aside.file()?);
                 }
-                // SAFETY: `T: Flat` has no uninitialized padding bytes.
-                let bytes = unsafe {
-                    std::slice::from_raw_parts(self.here.as_ptr() as *const u8, std::mem::size_of_val(&self.here[..]))
-                };
-                self.file.as_mut().unwrap().write_all(bytes)
+                let mut w = std::io::BufWriter::new(self.file.as_mut().unwrap());
+                T::write(&self.here, &mut w)?;
+                w.flush()
             };
             if write().is_ok() {
                 self.len += self.here.len();
@@ -501,6 +554,7 @@ pub mod flat {
                 return;
             }
             // (a full disk: from here on in memory, with what is in the file already)
+            self.aside.falls_back();
             let mut all = self.file.take().and_then(|f| Self::read(&f, self.len)).map_or_else(Vec::new, Arr::into_vec);
             assert_eq!(all.len(), self.len, "what was put aside cannot be read");
             all.append(&mut self.here);
@@ -511,7 +565,7 @@ pub mod flat {
             if len == 0 {
                 return Some(Arr::new());
             }
-            let map = Arc::new(Mapping::open(file).ok()?);
+            let Ok(map) = Mapping::open(file).map(Arc::new) else { return Self::copied(file, len).map(Arr::from) };
             if map.bytes().len() < len.checked_mul(std::mem::size_of::<T>())? {
                 return None;
             }
@@ -519,13 +573,34 @@ pub mod flat {
             let ptr = map.bytes().as_ptr() as *const T;
             Some(Arr { r: Repr::Mapped { map, ptr, len } })
         }
+        /// The same in memory, where there are no addresses left for it (on a phone with 32 bits).
+        fn copied(mut file: &std::fs::File, len: usize) -> Option<Vec<T>> {
+            use std::io::{Read, Seek};
+            let mut v = Vec::with_capacity(len);
+            file.rewind().ok()?;
+            // SAFETY: `len` items fit in it. Its bytes are set before they are lent out, and they are `len` items once those
+            // that were written from a `T` each are there.
+            unsafe {
+                std::ptr::write_bytes(v.as_mut_ptr(), 0, len);
+                let to = std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, len * std::mem::size_of::<T>());
+                file.read_exact(to).ok()?;
+                v.set_len(len);
+            }
+            Some(v)
+        }
         pub fn done(mut self) -> Arr<T> {
             if self.file.is_some() && !self.here.is_empty() {
                 self.spill();
             }
             // (`spill` may have taken it all back)
             match &self.file {
-                Some(f) => Self::read(f, self.len).expect("what was put aside cannot be read"),
+                Some(f) => {
+                    let all = Self::read(f, self.len).expect("what was put aside cannot be read");
+                    if !all.is_mapped() {
+                        self.aside.falls_back();
+                    }
+                    all
+                }
                 None => self.here.into(),
             }
         }
@@ -536,13 +611,15 @@ pub mod flat {
         pub fn into_room(self) -> Room<T> {
             let (map, len) = match self.r {
                 Repr::Owned(v) => return Room(RoomIn::Memory(v)),
-                Repr::Mapped { ref map, .. } if !map.is_own => return Room(RoomIn::Memory(self.into_vec())),
                 Repr::Mapped { map, ptr, len } => match Arc::try_unwrap(map) {
-                    Ok(m) => (m.map, len),
+                    Ok(Mapping { map: Pages::Own(map), .. }) => (map, len),
+                    Ok(m) => {
+                        return Room(RoomIn::Memory(Arr { r: Repr::Mapped { map: m.into(), ptr, len } }.into_vec()))
+                    }
                     Err(map) => return Room(RoomIn::Memory(Arr { r: Repr::Mapped { map, ptr, len } }.into_vec())),
                 },
             };
-            Room(RoomIn::File(map.make_mut().expect("a mapping of its own"), len, std::marker::PhantomData))
+            Room(RoomIn::File(map, len, std::marker::PhantomData))
         }
     }
 
@@ -556,8 +633,7 @@ pub mod flat {
             match self.0 {
                 RoomIn::Memory(v) => v.into(),
                 RoomIn::File(map, len, _) => {
-                    let map = map.make_read_only().expect("a mapping of its own");
-                    let map = Arc::new(Mapping { map, is_own: true, settled: None });
+                    let map = Arc::new(Mapping { map: Pages::Own(map), settled: None });
                     let ptr = map.bytes().as_ptr() as *const T;
                     Arr { r: Repr::Mapped { map, ptr, len } }
                 }
@@ -617,7 +693,7 @@ pub mod flat {
             let (file, sink) = self.file.as_ref().ok_or(std::io::ErrorKind::Unsupported)?;
             // SAFETY: these bytes are in the file, and nothing is written there again.
             let map = unsafe { memmap2::MmapOptions::new().offset(off).len(len * std::mem::size_of::<T>()).map(file)? };
-            let map = Arc::new(Mapping { map, is_own: false, settled: Some((*sink, off)) });
+            let map = Arc::new(Mapping { map: Pages::Read(map), settled: Some((*sink, off)) });
             // (`off` is aligned, and so is what a mapping makes of it: it begins at a page)
             let ptr = map.bytes().as_ptr() as *const T;
             Ok(Arr { r: Repr::Mapped { map, ptr, len } })
@@ -879,6 +955,32 @@ pub mod flat {
     mod aside_tests {
         use super::*;
 
+        /// The padding of a pair is written as zeros, and what cannot be mapped is read.
+        #[test]
+        fn pairs_are_put_aside_whole() {
+            let dir = std::env::temp_dir().join(format!("kante-pairs-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let all: Vec<(u32, u16)> = (0..20_000u32).map(|i| (i * 3, i as u16)).collect();
+            let aside = Aside::new(Some(&dir));
+            assert!(*aside.put(all.clone()) == all[..] && !aside.fell_back());
+            #[cfg(unix)]
+            {
+                let mut file = aside.file().unwrap();
+                <(u32, u16)>::write(&all, &mut std::io::BufWriter::new(&mut file)).unwrap();
+                assert!(Pour::<(u32, u16)>::copied(&file, all.len()).unwrap() == all);
+                assert!(Pour::<(u32, u16)>::copied(&file, all.len() + 1).is_none());
+            }
+            // Nothing to put there is not a full disk; what is too large says so only once there is one.
+            assert_eq!(aside.keep(5u32), 5);
+            assert!(!aside.fell_back() && aside.strict(true).check().is_ok());
+            std::fs::remove_dir_all(dir).unwrap();
+            if cfg!(unix) {
+                let strict = aside.strict(true);
+                aside.put(all);
+                assert!(aside.fell_back() && aside.check().is_ok() && strict.check().is_err());
+            }
+        }
+
         #[test]
         fn what_is_put_aside_is_the_same_and_leaves_no_file() {
             let dir = std::env::temp_dir().join(format!("kante-aside-{}", std::process::id()));
@@ -1036,14 +1138,17 @@ pub mod io {
     }
 
     pub fn load<T: DeserializeOwned>(path: &Path, schema: &str) -> Result<T> {
-        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        let map = Arc::new(Mapping::open(&file).with_context(|| format!("map {}", path.display()))?);
+        load_from(&File::open(path).with_context(|| format!("open {}", path.display()))?, path, schema)
+    }
+    /// `load` of a file that is open already. `path`: only for what is said of it.
+    pub fn load_from<T: DeserializeOwned>(file: &File, path: &Path, schema: &str) -> Result<T> {
+        let map = Arc::new(Mapping::open(file).with_context(|| format!("map {}", path.display()))?);
         let (b, head) = (map.bytes(), MAGIC.len() + 4);
         if b.len() < head + TRAILER || &b[..MAGIC.len()] != MAGIC {
             bail!("{}: not a Kante cache file (rebuild the data)", path.display());
         }
         let n = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
-        let got = b.get(head..head + n).unwrap_or_default();
+        let got = head.checked_add(n).and_then(|end| b.get(head..end)).unwrap_or_default();
         if got != schema.as_bytes() {
             bail!(
                 "{}: schema {:?} but expected {:?}; rebuild the data",
@@ -1055,10 +1160,7 @@ pub mod io {
         let t = &b[b.len() - TRAILER..];
         let word = |i: usize| u64::from_le_bytes(t[i * 8..i * 8 + 8].try_into().unwrap());
         let (off, len, total) = (word(0), word(1), word(2));
-        if &t[24..] != END
-            || total != b.len() as u64
-            || off.checked_add(len).is_none_or(|e| e + TRAILER as u64 != total)
-        {
+        if &t[24..] != END || total != b.len() as u64 || off.checked_add(len) != Some(total - TRAILER as u64) {
             bail!("{}: cut short or damaged (rebuild the data)", path.display());
         }
         flat::with_source(map.clone(), || bincode::deserialize(&b[off as usize..(off + len) as usize]))
@@ -1152,6 +1254,21 @@ pub mod io {
             assert_eq!(bincode::serialize(&v.a).unwrap(), bincode::serialize(&v.a.to_vec()).unwrap());
             let all = std::fs::read(&p).unwrap();
             drop(w);
+            // Lengths that no file has.
+            let (n, end) = (all.len(), all.len() - TRAILER);
+            for (at, says) in [(end, vec![255u8; 8]), (end + 8, vec![255; 8]), (MAGIC.len(), vec![255; 4])] {
+                let mut bad = all.clone();
+                bad[at..at + says.len()].copy_from_slice(&says);
+                std::fs::write(&p, &bad).unwrap();
+                assert!(load::<S>(&p, "t-1").is_err());
+            }
+            // (their sum is almost the largest number)
+            let mut bad = all.clone();
+            bad[end..end + 8].copy_from_slice(&(u64::MAX - 8).to_le_bytes());
+            bad[end + 8..end + 16].copy_from_slice(&0u64.to_le_bytes());
+            bad[end + 16..end + 24].copy_from_slice(&(n as u64).to_le_bytes());
+            std::fs::write(&p, &bad).unwrap();
+            assert!(load::<S>(&p, "t-1").is_err());
             std::fs::write(&p, &all[..all.len() - 3]).unwrap();
             assert!(load::<S>(&p, "t-1").is_err());
             let _ = std::fs::remove_dir_all(&dir);

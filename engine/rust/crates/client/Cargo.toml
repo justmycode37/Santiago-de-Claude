@@ -29,6 +29,9 @@ wasm-bindgen = "0.2"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon.workspace = true
 
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
 [features]
 mem = []
 # With `mem`: examples/memory.rs has the allocator that the library has on a phone (kante_core::large).

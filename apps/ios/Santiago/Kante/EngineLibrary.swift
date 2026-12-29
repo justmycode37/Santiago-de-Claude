@@ -57,9 +57,9 @@ nonisolated enum EngineTask {
         init(folder: URL, noted: Data?, _ now: Int64) {
             // (two cores stay for the map)
             let threads = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
+            let ways = EngineRoom.ways(ProcessInfo.processInfo.physicalMemory)
             handle = Self.bytes(noted ?? Data()) {
-                kante_session_new(folder.path(percentEncoded: false), $0, $1, threads, 0,
-                                  now) // (0: as much of the map as a question needs)
+                kante_session_new(folder.path(percentEncoded: false), $0, $1, threads, ways, now)
             }
         }
         deinit { kante_session_free(handle) }
@@ -155,17 +155,28 @@ nonisolated enum EngineTask {
 
 /// Whether a phone has room for it now. Every iPhone may open it. Measured: docs/engine.md.
 nonisolated enum EngineRoom {
-    static let freeBytes = 200_000_000
+    /// To open it. (It is asked nothing with less than `spareBytes`.)
+    static let freeBytes = 200_000_000, spareBytes = 120_000_000
+    /// (a phone sold with 6 GB says 5.6)
+    static let plentyBytes: UInt64 = 5_300_000_000
     /// For the timetable (14 MB) and what is unpacked of it (100 MB), with something left.
     static let storageBytes: Int64 = 300_000_000
 
-    /// What iOS leaves this app now is enough for a large question. (0: it does not say, as in the simulator.)
-    static var isFree: Bool {
+    /// How much of the map one question may need while the disk is full and it has to lie in memory; 0: as the engine finds right.
+    static func ways(_ bytes: UInt64) -> Int {
+        bytes >= plentyBytes ? 0 : 150_000
+    }
+    /// What iOS leaves this app now is enough for a large question.
+    static var isFree: Bool { left.map { $0 >= freeBytes } ?? true }
+    /// Not even enough for the next one.
+    static var isShort: Bool { left.map { $0 < spareBytes } ?? false }
+    /// (0: it does not say, as in the simulator)
+    private static var left: Int? {
         #if os(iOS)
             let left = os_proc_available_memory()
-            return left == 0 || left >= freeBytes
+            return left == 0 ? nil : left
         #else
-            return true
+            return nil
         #endif
     }
 }
@@ -205,6 +216,7 @@ extension LocalEngine {
                     return (data, http)
                 },
                 hasRoom: { EngineRoom.isFree },
+                isShort: { EngineRoom.isShort },
                 hasStorage: {
                     // (with what iOS would clear for it; where it does not say that, what is free at once)
                     let there = try? URL.cachesDirectory.resourceValues(forKeys: [

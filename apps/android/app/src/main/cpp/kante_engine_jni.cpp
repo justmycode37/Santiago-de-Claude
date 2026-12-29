@@ -2,6 +2,8 @@
 // kante/EngineLibrary.kt.
 #include <cstdint>
 #include <jni.h>
+#include <memory>
+#include <new>
 
 extern "C" {
 #include "kante_engine.h"
@@ -35,31 +37,30 @@ private:
     size_t size_ = 0;
 };
 
-// The array itself, for a file of many MB. Until this ends the garbage collector may have to wait, so what is called
-// meanwhile may only take its copy: no JNI, nothing that waits, no long work.
-class CriticalBytes {
+// A copy of an array, for a file of many MB: the engine does more with it than to take it, and must not hold up the
+// garbage collector meanwhile.
+class Copy {
 public:
-    CriticalBytes(JNIEnv *env, jbyteArray array) : env_(env), array_(array) {
+    Copy(JNIEnv *env, jbyteArray array) {
         if (array == nullptr) return;
         size_ = static_cast<size_t>(env->GetArrayLength(array));
         if (size_ == 0) return;
-        data_ = env->GetPrimitiveArrayCritical(array, nullptr);
+        data_.reset(new (std::nothrow) uint8_t[size_]);
+        if (data_ != nullptr) {
+            env->GetByteArrayRegion(array, 0, static_cast<jsize>(size_), reinterpret_cast<jbyte *>(data_.get()));
+            return;
+        }
+        jclass error = env->FindClass("java/lang/OutOfMemoryError");
+        if (error != nullptr) env->ThrowNew(error, "no memory for a file of the engine");
     }
-    ~CriticalBytes() {
-        if (data_ != nullptr) env_->ReleasePrimitiveArrayCritical(array_, data_, JNI_ABORT);
-    }
-    CriticalBytes(const CriticalBytes &) = delete;
-    CriticalBytes &operator=(const CriticalBytes &) = delete;
-    // There is a non-empty array, but no memory for it: that is thrown when the call returns.
+    // There is something, but no memory for it: that is thrown when the call returns.
     bool failed() const { return size_ > 0 && data_ == nullptr; }
     // Null only where there is no array or it is empty.
-    const uint8_t *data() const { return reinterpret_cast<const uint8_t *>(data_); }
+    const uint8_t *data() const { return data_.get(); }
     size_t size() const { return size_; }
 
 private:
-    JNIEnv *env_;
-    jbyteArray array_;
-    void *data_ = nullptr;
+    std::unique_ptr<uint8_t[]> data_;
     size_t size_ = 0;
 };
 
@@ -140,7 +141,7 @@ KANTE(void, got)
 (JNIEnv *env, jobject, jlong handle, jlong id, jint status, jbyteArray content, jstring etag, jlong date, jlong came, jlong now) {
     Text tag(env, etag);
     if (tag.failed()) return;
-    CriticalBytes data(env, content);
+    Copy data(env, content);
     if (data.failed()) return;
     kante_session_got(engine(handle), static_cast<uint64_t>(id), static_cast<uint32_t>(status), data.data(), data.size(), tag.chars(), date, came, now);
 }

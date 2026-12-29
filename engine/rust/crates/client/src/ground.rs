@@ -297,7 +297,12 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>), as
     let (mut nodes, mut flags, mut attrs) = (aside.pour(most), aside.pour(most), aside.pour(most));
     let (mut turns_off, mut turns) = (aside.pour(most + 1), aside.pour(0));
     let (mut turns_at, mut last) = (vec![0u32; tiles.len()], None);
+    // (looked at now and then: `Aside::check`)
+    const NOW: usize = 1 << 14;
     for (id, tile, at) in merged(tiles.iter().map(|t| &t.nodes[..]), |n| n.id) {
+        if nodes.len().is_multiple_of(NOW) {
+            aside.check()?;
+        }
         let t = tiles[tile as usize];
         let n = &t.nodes[at as usize];
         let off = &mut turns_at[tile as usize];
@@ -324,6 +329,9 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>), as
     g.names.push("");
     let (mut names, mut marks) = (FxHashMap::<&str, u32>::from_iter([("", 0)]), Vec::with_capacity(most));
     for (i, (id, t, at)) in edges().enumerate() {
+        if i.is_multiple_of(NOW) {
+            aside.check()?;
+        }
         let (tile, here) = (tiles[t as usize], first[t as usize]);
         let e = &tile.ways[at as usize];
         let name = tile.names.get(e.edge.name as usize).context("no such street name")?;
@@ -379,6 +387,9 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>), as
     let mut house_ids = aside.pour(of(|t| t.houses.len()));
     let (mut streets, mut addr) = (FxHashMap::default(), Vec::new());
     for (id, t, at) in once(merged(tiles.iter().map(|t| &t.houses[..]), |h| h.id)) {
+        if house_ids.len().is_multiple_of(NOW) {
+            aside.check()?;
+        }
         let (t, at) = (tiles[t as usize], at as usize);
         let h = &t.houses[at];
         house_ids.push([id, doors.len() as u32]);
@@ -410,8 +421,10 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>), as
     stops.sort_unstable();
     stops.dedup();
     crate::note("doors");
+    aside.check()?;
     let mut doors = DoorIndex::new_in(d, aside);
     crate::note("doorindex");
+    aside.check()?;
     doors.ground = Some(ground.clone());
     let walk = WalkRouter::part(Arc::new(g), ground.clone(), &marks, lifts.clone(), (&turns_off, &turns), aside);
     Ok(Joined { walk, doors, stops, ids })

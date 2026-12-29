@@ -708,6 +708,7 @@ class LocalEngineTest {
         assertEquals(1, EngineRoom.threads(isSmall = false, bytes = 2_000_000_000L, cores = 8))
         assertEquals(4, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 8))
         assertEquals(2, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 4))
+        assertEquals(listOf(150_000, 0), listOf(4_000_000_000L, 5_600_000_000L).map(EngineRoom::ways))
     }
 
     @Suppress("DEPRECATION")

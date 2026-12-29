@@ -13,6 +13,9 @@ const LARGE: usize = 64 << 10;
 
 pub struct Straight;
 
+/// What the system says where nothing more can be written.
+pub const FULL: [i32; 2] = [libc::ENOSPC, libc::EDQUOT];
+
 fn is_large(size: usize, align: usize) -> bool {
     size >= LARGE && align <= 4096
 }
@@ -66,6 +69,23 @@ impl Place {
             start != 0 && (p as usize).wrapping_sub(start) < PLACE
         })
     }
+    /// The first of them that is free, from now on at `start`.
+    fn take(all: &[Place], start: usize) -> Option<&Place> {
+        all.iter().find(|x| {
+            // (who has the number 1 has the place, before there is an address)
+            if x.live.compare_exchange(0, 1, AcqRel, Relaxed).is_err() {
+                return false;
+            }
+            // (one that is just being taken along: the next)
+            let is_free = x.start.load(Acquire) == 0;
+            if is_free {
+                x.start.store(start, Release);
+            } else {
+                x.live.store(0, Release);
+            }
+            is_free
+        })
+    }
     fn went(&self) {
         if self.live.fetch_sub(1, AcqRel) == 1 {
             let start = self.start.load(Relaxed);
@@ -76,79 +96,73 @@ impl Place {
         }
     }
 }
+/// How many places are in use.
+pub fn places() -> usize {
+    PLACES.iter().filter(|x| x.start.load(Acquire) != 0).count()
+}
 /// A place that is being filled, by one thread.
 struct Filled {
     aside: Aside,
     file: Option<std::fs::File>,
     place: Option<&'static Place>,
-    /// Of its bytes: those given away, those the file has.
+    /// Of its bytes: those given away, those that are on the disk.
     used: usize,
     made: usize,
+    /// There was no room for it: that is not tried again for each block.
+    is_over: bool,
 }
 thread_local!(static FILLED: Cell<*mut Filled> = const { Cell::new(null_mut()) });
 
 impl Filled {
-    fn make(&mut self) -> Option<()> {
-        // SAFETY: new addresses, nothing behind them yet.
-        let start =
-            unsafe { libc::mmap(null_mut(), PLACE, libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0) };
-        if start == libc::MAP_FAILED {
-            return None;
-        }
-        // (who has the number 1 has the place, before there is an address)
-        match PLACES.iter().find(|x| x.live.compare_exchange(0, 1, AcqRel, Relaxed).is_ok()) {
-            Some(x) if x.start.load(Acquire) == 0 => {
-                x.start.store(start as usize, Release);
-                self.place = Some(x);
-                Some(())
-            }
-            other => {
-                // (one that is just being taken along)
-                if let Some(x) = other {
-                    x.live.store(0, Release);
-                }
-                unsafe { unmap(start.cast(), PLACE) };
-                None
-            }
-        }
-    }
-    fn grow(&mut self) -> Option<()> {
+    /// All of it is mapped at once, and only what is on the disk is given away.
+    fn make(&mut self) -> std::io::Result<()> {
         use std::os::fd::AsRawFd;
+        let file = self.aside.file()?;
+        file.set_len(PLACE as u64)?;
+        // SAFETY: new addresses, of a file that nobody else can open.
+        let start = unsafe {
+            let how = libc::PROT_READ | libc::PROT_WRITE;
+            libc::mmap(null_mut(), PLACE, how, libc::MAP_SHARED, file.as_raw_fd(), 0)
+        };
+        if start == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.place = Place::take(&PLACES, start as usize);
+        if self.place.is_none() {
+            // SAFETY: mapped above, and nobody has it.
+            unsafe { unmap(start.cast(), PLACE) };
+        }
+        self.file = Some(file);
+        Ok(())
+    }
+    /// The first `end` bytes can be used. (Without a place they cannot.)
+    fn reach(&mut self, end: usize) -> std::io::Result<()> {
         if self.file.is_none() {
-            self.file = Some(self.aside.file().ok()?);
             self.make()?;
         }
-        let (file, start) = (self.file.as_ref()?, self.place?.start.load(Relaxed));
-        if self.made + STEP > PLACE {
-            return None;
+        while let Some(file) = self.file.as_ref().filter(|_| self.place.is_some() && self.made < end) {
+            // (written, not only made longer: a page for which the disk has no room would end the program)
+            crate::flat::full(file, STEP)?;
+            self.made += STEP;
         }
-        // (written, not only made longer: a page for which the disk has no room would end the program)
-        crate::flat::full(file, STEP).ok()?;
-        // SAFETY: within the addresses that `make` got, where nothing is yet.
-        let p = unsafe {
-            libc::mmap(
-                (start + self.made) as *mut _,
-                STEP,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED | libc::MAP_FIXED,
-                file.as_raw_fd(),
-                self.made as libc::off_t,
-            )
-        };
-        if p == libc::MAP_FAILED {
-            return None;
-        }
-        self.made += STEP;
-        Some(())
+        Ok(())
     }
     fn block(&mut self, l: Layout) -> Option<*mut u8> {
+        if self.is_over {
+            return None;
+        }
         let at = self.used.checked_next_multiple_of(l.align())?;
         let end = at.checked_add(l.size()).filter(|&end| end <= PLACE && l.align() <= 4096)?;
-        while self.made < end {
-            self.grow()?;
+        if self.reach(end).is_err() {
+            self.is_over = true;
+            self.aside.falls_back();
+            return None;
         }
+        let Some(place) = self.place else {
+            self.is_over = true;
+            return None;
+        };
         self.used = end;
-        let place = self.place?;
         place.live.fetch_add(1, Relaxed);
         Some((place.start.load(Relaxed) + at) as *mut u8)
     }
@@ -184,7 +198,14 @@ pub fn apart<T>(aside: &Aside, f: impl FnOnce() -> T) -> T {
     if aside.is_memory() {
         return f();
     }
-    let now = Box::into_raw(Box::new(Filled { aside: aside.clone(), file: None, place: None, used: 0, made: 0 }));
+    let now = Box::into_raw(Box::new(Filled {
+        aside: aside.clone(),
+        file: None,
+        place: None,
+        used: 0,
+        made: 0,
+        is_over: false,
+    }));
     let _done = Done(FILLED.with(|f| f.replace(now)), now);
     f()
 }
@@ -317,6 +338,32 @@ mod tests {
                 Straight.dealloc(z, of(2 * LARGE));
             }
         }
+    }
+
+    #[test]
+    fn a_place_that_is_just_given_back_is_left_out() {
+        let of = |live, start| Place { start: AtomicUsize::new(start), live: AtomicUsize::new(live) };
+        let all = [of(0, 7), of(0, 0)];
+        assert!(std::ptr::eq(Place::take(&all, 5).unwrap(), &all[1]));
+        assert_eq!((all[0].live.load(Relaxed), all[1].start.load(Relaxed)), (0, 5));
+        assert!(Place::take(&all, 6).is_none());
+    }
+
+    #[test]
+    fn without_a_file_it_is_as_any_other_memory() {
+        let aside = Aside::new(Some(std::path::Path::new("/nowhere/at/all")));
+        let l = Layout::from_size_align(100, 8).unwrap();
+        // SAFETY: as above.
+        unsafe {
+            apart(&aside, || {
+                let p = Straight.alloc(l);
+                assert!(!p.is_null() && Place::of(p).is_none());
+                Straight.dealloc(p, l);
+                let now = FILLED.with(|f| f.get());
+                assert!((*now).is_over && (*now).file.is_none());
+            });
+        }
+        assert!(aside.fell_back());
     }
 
     #[test]

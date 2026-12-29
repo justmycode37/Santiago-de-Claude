@@ -384,6 +384,15 @@ fn room<T>(v: &mut Vec<T>, more: usize) {
     }
 }
 
+/// Of `more`, which is in order, what may be among the `most` first of all that was added. `last`: none after it is.
+fn add_first<T: Copy + Ord>(all: &mut Vec<T>, last: &mut T, more: impl Iterator<Item = T>, most: usize) {
+    all.extend(more.take_while(|x| x < last).take(most));
+    if all.len() > 2 * most {
+        *last = *all.select_nth_unstable(most - 1).1;
+        all.truncate(most);
+    }
+}
+
 impl Scratch {
     fn ensure(&mut self, n_stops: usize, layers: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
         (self.n_stops, self.n_patterns) = (n_stops, n_patterns);
@@ -815,6 +824,8 @@ impl<'a> Engine<'a> {
         if s.cont_done.capacity() > 4096 {
             s.cont_done.shrink_to(1024);
         }
+        s.here.shrink_to(1024);
+        s.due.shrink_to(1024);
         s.kept.set(s.heap_bytes());
     }
 
@@ -1651,6 +1662,8 @@ impl<'a> Engine<'a> {
             let (from, to) =
                 (sub_shift(ready.saturating_sub(back), shift).max(0), sub_shift(bound.saturating_add(ahead), shift));
             due.clear();
+            // Of all of them together one more than there is room for, the first ones: that says that there are more.
+            let (most, mut last) = (budget + 1, (Secs::MAX, u32::MAX));
             for (n, b) in here.iter().enumerate() {
                 let h = self.days.pat(self.rt, b.pattern);
                 if h.max < from || h.min >= to {
@@ -1658,8 +1671,8 @@ impl<'a> Engine<'a> {
                 }
                 let col = self.days.column(self.tt, &h, d, b.pos as usize);
                 let Some(first) = col.first_at(from) else { continue };
-                // (one more than there is room for says that there are more)
-                due.extend(col.from(first).map(|j| (col.at(j), n as u32)).take_while(|x| x.0 < to).take(budget + 1));
+                let more = col.from(first).map(|j| (col.at(j), n as u32)).take_while(|x| x.0 < to);
+                add_first(&mut due, &mut last, more, most);
             }
             due.sort_unstable();
             for &(_, n) in &due {
@@ -2240,6 +2253,25 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
 
 #[cfg(test)]
 mod tests {
+    /// The first ones of several lists in order, never much more than those kept.
+    #[test]
+    fn the_first_of_many_lists() {
+        for most in [1usize, 2, 9, 40, 5_000] {
+            let list = |n: u32| (0..n % 70).map(move |i| ((i * (n % 7 + 1) + n * 31 % 50) as i32, n));
+            let (mut kept, mut last) = (Vec::new(), (i32::MAX, u32::MAX));
+            for n in 0..200 {
+                super::add_first(&mut kept, &mut last, list(n), most);
+                assert!(kept.len() <= 2 * most);
+            }
+            let mut all: Vec<_> = (0..200).flat_map(list).collect();
+            all.sort_unstable();
+            kept.sort_unstable();
+            all.truncate(most);
+            kept.truncate(most);
+            assert!(kept == all, "{most}");
+        }
+    }
+
     #[test]
     fn the_layer_keys_fit_below_the_via_codes() {
         use super::{layers_fit, L, VIA_PAR};

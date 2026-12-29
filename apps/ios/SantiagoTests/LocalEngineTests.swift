@@ -27,7 +27,9 @@ struct LocalEngineTests {
         func again(online: Bool, _ now: Int64) {
             world.change { $0.agains += 1 }
         }
-        func memoryIsShort(_ now: Int64) {}
+        func memoryIsShort(_ now: Int64) {
+            world.change { ($0.shorts, $0.isShort) = ($0.shorts + 1, $0.staysShort) }
+        }
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
             if method == "CachedPlan" { says.append(.state(.open)) }
             line.append(Question(id: id, method: method, alone: alone))
@@ -92,6 +94,8 @@ struct LocalEngineTests {
             /// What it says before anything else.
             var says: [EngineTask] = []
             var asked: [String] = [], loaded: [String] = [], etags: [String?] = [], got: [String: EngineFile] = [:]
+            /// The phone has little memory left, also when some was given back.
+            var isShort = false, staysShort = false, shorts = 0
             var calledOff = 0, agains = 0, freed = 0, looks = 0, room: [Bool] = [], noted: Data?
         }
         let state = Mutex(State())
@@ -118,6 +122,7 @@ struct LocalEngineTests {
                     return a
                 },
                 clock: { self.now.t },
+                isShort: { self.now.isShort },
                 hasStorage: { false }
             ))
         }
@@ -174,6 +179,20 @@ struct LocalEngineTests {
         w.change { $0.says += tasks }
         await e.again()
         await until { w.now.says.isEmpty }
+    }
+
+    /// Before a question it gives back what it can where little is left; where that does not help it is closed (told twice).
+    @Test func givesBackBeforeAQuestionWhereLittleIsLeft() async {
+        let w = World(), e = await w.opened()
+        _ = await e.ask("Plan", Data(), alone: false)
+        #expect(w.now.shorts == 0)
+        w.change { $0.isShort = true }
+        #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan  live") && w.now.shorts == 1)
+        w.change { ($0.isShort, $0.staysShort) = (true, true) }
+        await e.prepare(Data())
+        #expect(w.now.shorts == 1 && w.now.prepared.isEmpty)
+        await e.memoryIsShort()
+        #expect(w.now.shorts == 3)
     }
 
     @Test func loadsWhatAQuestionWantsAndKeepsIt() async {

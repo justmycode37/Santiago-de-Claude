@@ -28,6 +28,10 @@ const WAYS_KEPT: usize = 40_000;
 /// A question that needs more of the map than this is for the server, before a browser has no memory left: every hundredth trip does, between
 /// two cities mostly. In the apps the map lies in files, and there is no limit.
 const WAYS_AT_MOST: usize = if cfg!(target_arch = "wasm32") { 300_000 } else { usize::MAX };
+/// The same where the map has to lie in memory after all, as the disk is full. (A phone with less memory says another number.)
+const WAYS_IN_MEMORY: usize = 300_000;
+/// Whether the whole timetable may lie in memory where it cannot be unpacked into a file. A phone has none for that.
+const BASE_IN_MEMORY: bool = !cfg!(any(target_os = "ios", target_os = "android"));
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
 const SHAPES_AT_REST: usize = 4;
@@ -54,8 +58,10 @@ pub struct Engine {
     stale: bool,
     ways: usize,
     question: u64,
-    /// `WAYS_AT_MOST`, or what an app says.
+    /// `WAYS_AT_MOST`.
     pub ways_at_most: usize,
+    /// `WAYS_IN_MEMORY`, or what an app says.
+    pub ways_in_memory: usize,
     ids: ground::Ids,
     places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
@@ -91,8 +97,9 @@ impl Engine {
         let (file, aside) = (folder.join("base.kept"), Aside::new(Some(folder)));
         // What has pointers in it (stops, stations, names) lies in a file too.
         let kept = || {
+            let open = base::kept::open(&file).ok()?;
             kante_core::flat::apart(&aside, || {
-                let base = base::kept::read(&file, release).ok()?;
+                let base = base::kept::read(&open, &file, release).ok()?;
                 Some(Self::of(release, base))
             })
         };
@@ -101,10 +108,16 @@ impl Engine {
             (None, None) => return Ok(None),
             (None, Some(data)) => {
                 let made = base::kept::write(&file, release, data).map(drop);
-                match made.ok().and_then(|()| kept()) {
-                    Some(e) => e?,
+                match (made, kept()) {
+                    (Ok(()), Some(e)) => e?,
+                    (made, _) if !BASE_IN_MEMORY => {
+                        return Err(made.err().unwrap_or_else(|| anyhow::anyhow!("what was unpacked cannot be read")));
+                    }
                     // (a full disk only means that all of it is in memory)
-                    None => Self::of(release, base::read_of(data, release)?)?,
+                    _ => {
+                        aside.falls_back();
+                        Self::of(release, base::read_of(data, release)?)?
+                    }
                 }
             }
         };
@@ -145,6 +158,7 @@ impl Engine {
             ways: 0,
             question: 0,
             ways_at_most: WAYS_AT_MOST,
+            ways_in_memory: WAYS_IN_MEMORY,
             ids: Default::default(),
             places,
             shapes: Vec::new(),
@@ -192,7 +206,8 @@ impl Engine {
         self.app.doors = None;
         note("tiles");
         let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
-        let part = ground::join(&tiles, &self.ground, &self.lifts, &self.aside)?;
+        let aside = self.aside.strict(self.asks_for() > self.ways_in_memory);
+        let part = ground::join(&tiles, &self.ground, &self.lifts, &aside)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         // (without any they stay where they are: in a file, on a phone)
         if links.iter().any(|l| l.snap_edge != u32::MAX) {
@@ -224,7 +239,8 @@ impl Engine {
         self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
     }
     fn is_too_much(&self) -> bool {
-        self.asks_for() > self.ways_at_most
+        let most = if self.aside.fell_back() { self.ways_in_memory } else { usize::MAX };
+        self.asks_for() > most.min(self.ways_at_most)
     }
 
     /// Whether this square is here: then it will be in the network.
@@ -287,6 +303,10 @@ impl Engine {
                             )?,
                             None => read()?,
                         };
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if !paths.edges.is_empty() && !paths.edges.is_mapped() {
+                            self.aside.falls_back();
+                        }
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
                     "near" | "search" => self.places.add(name, data, self.release, &self.aside)?,
@@ -348,7 +368,12 @@ impl Engine {
                 self.drop_question();
                 return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
             }
-            self.join()?;
+            let joined = self.join();
+            // (there was no room for it on the disk)
+            if self.is_too_much() {
+                continue;
+            }
+            joined?;
             self.ground.take();
             if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
                 self.ground.want("live/profiles".into());

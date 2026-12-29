@@ -35,6 +35,8 @@ actor LocalEngine {
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
         /// There is memory for it now.
         var hasRoom: @Sendable () -> Bool = { true }
+        /// There is too little for the next question, though it is open.
+        var isShort: @Sendable () -> Bool = { false }
         /// There is storage for what it unpacks. (Without, it would keep all of that in memory.)
         var hasStorage: @Sendable () -> Bool = { true }
         /// Why it is not open, or did not answer.
@@ -118,6 +120,8 @@ actor LocalEngine {
     /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     func memoryIsShort() {
         tell { $0.memoryIsShort($1) }
+        // (told twice, it is closed)
+        if state == .open, parts.isShort() { tell { $0.memoryIsShort($1) } }
     }
     /// It should be open but is not, for want of a connection perhaps. `atOnce`: the phone has one again.
     func again(atOnce: Bool = false) {
@@ -209,6 +213,7 @@ actor LocalEngine {
 
     /// The engine may have fallen asleep since the place was chosen.
     func prepare(_ request: Data) {
+        if state == .open, parts.isShort() { return }
         tell { $0.prepare(request, wakes: false, $1) }
     }
 
@@ -233,6 +238,8 @@ actor LocalEngine {
                 guard session != nil, !Task.isCancelled else { return answer.resume(returning: .none) }
                 if state == .open { opened?.finish() } else { opening[id] = opened }
                 waiting[id] = answer
+                // (closed, it leaves the question to the server)
+                if state == .open, parts.isShort() { memoryIsShort() }
                 tell { $0.ask(id, method, request, alone: alone, $1) }
             }
         } onCancel: { Task { await self.cancel(id) } }
@@ -290,7 +297,10 @@ actor LocalEngine {
                 let folder = parts.folder,
                     there = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 Task.detached(priority: .utility) { Self.tidy(folder, release, there ?? []) }
-            case .log(let what): parts.log(what)
+            case .log(let what):
+                // (it was full only while the timetable was unpacked)
+                if what.hasSuffix("too little storage is free") { see { $0.room(memory: true, storage: false) } }
+                parts.log(what)
             case .ended:
                 self.session = nil
                 now(.closed)

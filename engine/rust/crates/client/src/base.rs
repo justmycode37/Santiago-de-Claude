@@ -80,16 +80,34 @@ pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
 
 /// A column of numbers as an array, settled while it is read (`Arr::settled`).
 fn get_arr<T: flat::Flat>(r: &mut In, of: impl Fn(i32) -> T) -> Result<flat::Arr<T>> {
-    let (len, mut last, mut wrong) = (get::<usize>(r)?, 0i32, None);
+    let len = get::<usize>(r)?;
     ensure!(len as u64 <= (512 << 20) / size_of::<T>() as u64, "too long a column");
-    let all = flat::Arr::settled((0..len).map(|_| {
-        if wrong.is_none() {
-            get(r).map_or_else(|e| wrong = Some(e), |step| last = last.wrapping_add(step));
-        }
-        of(last)
-    }))?;
-    wrong.map_or(Ok(all), Err)
+    let (mut last, mut wrong) = (0i32, None);
+    let steps = std::iter::from_fn(|| {
+        // (it ends with the first that cannot be read, however many it says there are)
+        let step = get::<i32>(r).map_err(|e| wrong = Some(e)).ok()?;
+        last = last.wrapping_add(step);
+        Some(of(last))
+    });
+    let all = flat::Arr::settled(Exactly(len, steps));
+    match wrong {
+        Some(e) => Err(e),
+        None => Ok(all?),
+    }
 }
+/// So many of them.
+struct Exactly<I>(usize, I);
+impl<I: Iterator> Iterator for Exactly<I> {
+    type Item = I::Item;
+    fn next(&mut self) -> Option<I::Item> {
+        self.0 = self.0.checked_sub(1)?;
+        self.1.next()
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.0, Some(self.0))
+    }
+}
+impl<I: Iterator> ExactSizeIterator for Exactly<I> {}
 
 /// A column that waits for those beside it, as small as in the file.
 struct Column(Vec<u8>, usize);
@@ -206,6 +224,7 @@ pub fn get_shapes(r: &mut In) -> Result<Shapes> {
 pub mod kept {
     use super::*;
     use anyhow::Context;
+    use std::fs::File;
     use std::io::Read;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -227,8 +246,8 @@ pub mod kept {
         format!("app-{what}-{}-{LAYOUT}-{:?}-{release:016x}", crate::FORMAT, flat::PAIR)
     }
     /// Every other content has another one.
-    fn sum(path: &Path) -> Result<u64> {
-        let (mut file, mut block) = (std::fs::File::open(path)?, Vec::with_capacity(1 << 20));
+    fn sum(mut file: &File) -> Result<u64> {
+        let mut block = Vec::with_capacity(1 << 20);
         let (mut lanes, mut len) = ([1u64, 2, 3, 4], 0u64);
         let mix = |h: u64, w: u64| (h ^ w).rotate_left(23).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         loop {
@@ -253,30 +272,37 @@ pub mod kept {
     static SEEN: std::sync::Mutex<std::collections::BTreeMap<PathBuf, [i64; 5]>> =
         std::sync::Mutex::new(std::collections::BTreeMap::new());
     #[cfg(unix)]
-    fn stamp(path: &Path) -> Result<[i64; 5]> {
+    fn stamp(file: &File) -> Result<[i64; 5]> {
         use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(path)?;
+        let m = file.metadata()?;
         Ok([m.dev() as i64, m.ino() as i64, m.size() as i64, m.mtime(), m.mtime_nsec()])
     }
     #[cfg(unix)]
-    fn is_seen(path: &Path) -> bool {
-        stamp(path).is_ok_and(|now| SEEN.lock().unwrap().get(path) == Some(&now))
+    fn is_seen(path: &Path, file: &File) -> bool {
+        stamp(file).is_ok_and(|now| SEEN.lock().unwrap().get(path) == Some(&now))
     }
     #[cfg(not(unix))]
-    fn is_seen(_: &Path) -> bool {
+    fn is_seen(_: &Path, _: &File) -> bool {
         false
     }
     /// Checked as a whole before anything in it is believed: what is mapped is read as it lies there.
-    fn load<T: serde::de::DeserializeOwned>(path: &Path, release: u64) -> Result<T> {
-        if !is_seen(path) {
+    /// It is then read from the same open file, whatever has its name by then. What is noted of it stays for as long as
+    /// the program: not to be called in `flat::apart`.
+    pub fn open(path: &Path) -> Result<File> {
+        let mut file = File::open(path)?;
+        if !is_seen(path, &file) {
             #[cfg(unix)]
-            let before = stamp(path)?;
+            let before = stamp(&file)?;
             let known = std::fs::read(path.with_extension("sum"))?;
-            ensure!(known == sum(path)?.to_le_bytes(), "damaged");
+            ensure!(known == sum(&file)?.to_le_bytes(), "damaged");
+            std::io::Seek::rewind(&mut file)?;
             #[cfg(unix)]
             SEEN.lock().unwrap().insert(path.to_owned(), before);
         }
-        io::load(path, &schema(path, release))
+        Ok(file)
+    }
+    fn load<T: serde::de::DeserializeOwned>(file: &File, path: &Path, release: u64) -> Result<T> {
+        io::load_from(file, path, &schema(path, release))
     }
     /// `data`: the file `base`. Unpacked piece by piece into the new file, never all of it in memory.
     /// What it returns reads its arrays from there already.
@@ -305,13 +331,14 @@ pub mod kept {
         let part = folder.join(format!("{mine}{n}.part"));
         let write = || -> Result<T> {
             let value = io::save_made(&part, &schema(path, release), make)?;
-            std::fs::File::options().write(true).open(&part)?.sync_all()?;
-            let sum = sum(&part)?;
+            let file = File::options().read(true).write(true).open(&part)?;
+            file.sync_all()?;
+            let sum = sum(&file)?;
             std::fs::rename(&part, path)?;
             std::fs::write(path.with_extension("sum"), sum.to_le_bytes())?;
             // (it was read from end to end just now)
             #[cfg(unix)]
-            SEEN.lock().unwrap().insert(path.to_owned(), stamp(path)?);
+            SEEN.lock().unwrap().insert(path.to_owned(), stamp(&file)?);
             Ok(value)
         };
         // (half of one on a full disk would only take what is left of it)
@@ -321,8 +348,9 @@ pub mod kept {
             }
         })
     }
-    pub fn read(path: &Path, release: u64) -> Result<Base> {
-        load(path, release).map(base_of)
+    /// `file`: of `open`.
+    pub fn read(file: &File, path: &Path, release: u64) -> Result<Base> {
+        load(file, path, release).map(base_of)
     }
     fn base_of(kept: Kept) -> Base {
         let (map, mut tt, at_stops, ids, (links, side_strings), paths, (mut shapes, hop_m)) = kept;
@@ -334,7 +362,7 @@ pub mod kept {
     }
     /// The same for the walks between stops that only some questions need.
     pub fn footpaths(path: &Path, release: u64, make: impl Fn() -> Result<Footpaths>) -> Result<Footpaths> {
-        let read = || load(path, release);
+        let read = || load(&open(path)?, path, release);
         read().or_else(|_| save(path, release, &make).and_then(|_| read())).or_else(|_| make())
     }
 

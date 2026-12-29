@@ -26,6 +26,7 @@ import okhttp3.Response
 internal object EngineRoom {
     /** (a phone sold with 4 GB says 3.7; below this, one thread) */
     const val SMALL_BYTES = 3_500_000_000L
+    const val PLENTY_BYTES = 5_300_000_000L
 
     /** Headroom above Android's low-memory threshold to open the engine and to keep it open. */
     const val FREE_BYTES = 150_000_000L
@@ -45,6 +46,12 @@ internal object EngineRoom {
     /** Worker threads for the engine's Rayon pool: 1 on low-RAM / < 4 GB phones to limit stack and scratch memory. */
     fun threads(isSmall: Boolean, bytes: Long, cores: Int = Runtime.getRuntime().availableProcessors()): Int =
         if (isSmall || bytes < SMALL_BYTES) 1 else (cores - 2).coerceIn(1, 4)
+
+    /**
+     * How much of the map one question may need while the disk is full and it has to lie in memory; 0: as the engine
+     * finds right.
+     */
+    fun ways(bytes: Long) = if (bytes >= PLENTY_BYTES) 0 else 150_000
 
     private fun left(app: Context): Long {
         val phone = app.getSystemService(ActivityManager::class.java) ?: return 0L
@@ -127,7 +134,7 @@ internal object OwnEngine {
                         dir,
                         noted,
                         EngineRoom.threads(isSmall, memory.totalMem),
-                        0, // as much of the map as a question needs
+                        EngineRoom.ways(memory.totalMem),
                         now,
                     )
                 },
