@@ -30,9 +30,14 @@ export function start() {
 function trees() {
   if (!map.getTerrain() || !map.getLayer('buildings')) return;
   map.off('idle', trees);
+  const start = (m: { start(): void }) => m.start(),
+    failed = (e: unknown) => console.warn(e);
+  load(import.meta.url, () => import('./map13-dug.ts'))
+    .then(start)
+    .catch(failed);
   load(import.meta.url, () => import('./map13-trees.ts'))
-    .then((m) => m.start())
-    .catch((e: unknown) => console.warn(e));
+    .then(start)
+    .catch(failed);
 }
 type Drawing = { currentPass: string; useProgram(name: string, ...rest: unknown[]): unknown };
 type Painter = {
