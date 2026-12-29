@@ -52,6 +52,13 @@ import WidgetKit
 
     // MARK: From outside
 
+    /// What is kept can be read now: the watch may have been locked since a restart when this was made. (Nothing is followed until then.)
+    func open() {
+        guard trips == WatchTrips() else { return }
+        trips = store.watchTrips
+        kept = trips
+    }
+
     /// A letter of the iPhone's, or what of it was kept.
     func take(_ news: WatchNews) {
         texts = WatchTexts(words: news.state.words, watch: news.words, isRightToLeft: news.state.isRightToLeft)

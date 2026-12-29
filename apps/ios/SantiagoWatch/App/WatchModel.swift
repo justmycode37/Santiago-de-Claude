@@ -27,24 +27,32 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     let store: OutsideStore
     private(set) var news: WatchNews?
     var path: [WatchPage] = []
-    var isInFront = false { didSet { if isInFront, !oldValue { phone.askForNews() } } }
+    var isInFront = false {
+        didSet {
+            guard isInFront, !oldValue else { return }
+            open()
+            phone.askForNews()
+        }
+    }
 
     let trip: TripStore
     let position = Position()
     @ObservationIgnored let phone: PhoneLink
-    private let own: UserDefaults
+    @ObservationIgnored private var inbox: WatchInbox
 
     init(store: OutsideStore = .shared, own: UserDefaults = .standard) {
-        (self.store, self.own) = (store, own)
         WatchLine.open()
-        news = own.data(forKey: WatchNews.key).flatMap { try? JSONDecoder().decode(WatchNews.self, from: $0) }
+        self.store = store
+        inbox = WatchInbox(store: store, own: own)
         phone = PhoneLink()
         trip = TripStore(store: store, phone: phone)
         trip.send = WatchLine.send
         trip.notices.opened = { [weak self] in self?.path = [.trip] }
-        if let news { trip.take(news) }
-        phone.heard = { [weak self] in self?.take($0) }
+        phone.heard = { [weak self] in self?.take($0, asked: $1) }
         phone.heardTrip = { [weak self] in self?.take($0) }
+        phone.mark = { [weak self] in self?.inbox.heard.count ?? 0 }
+        phone.isBack = { [weak self] in if self?.isInFront == true { self?.phone.askForNews() } }
+        open()
         phone.start()
     }
 
@@ -52,24 +60,33 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var words: OutsideWords { state.words }
     var watchWords: WatchWords { news?.words ?? .own }
 
-    /// What the iPhone says takes the place of what it said before; an older letter that comes late does not.
-    func take(_ new: WatchNews) {
-        guard new.at >= news?.at ?? 0 else { return }
-        var new = new
-        // (what the trip says may have come by itself, after this was written)
-        if let said = news?.trip, said.at > max(new.at, new.trip?.at ?? 0) { new.trip = said }
-        news = new
-        own.set(try? JSONEncoder().encode(new), forKey: WatchNews.key)
-        var changed = store.tell(new.state)
-        trip.take(new)
-        if let stop = new.stops.first, store.lastStop != stop { store.remember(stop); changed = true }
-        if changed { WidgetCenter.shared.reloadAllTimelines() }
+    /// What the iPhone says takes the place of what it said before (`WatchInbox`).
+    /// - Parameter asked: `PhoneLink.mark` when the watch asked for it
+    func take(_ new: WatchNews, asked: Int? = nil) {
+        open()
+        if let isNews = inbox.take(new, asked: asked) { show(isNews) }
     }
-    func take(_ trip: WatchTrip?) {
-        guard var n = news, let trip, trip.at >= n.trip?.at ?? n.at else { return }
-        n.trip = trip
-        news = n
-        self.trip.take(n)
+    func take(_ word: WatchTripWord) {
+        open()
+        if inbox.take(word) { show(false) }
+    }
+    /// Reads what is kept, as soon as the watch was unlocked: watchOS may have started the app before that.
+    private func open() {
+        guard let isNews = inbox.open() else { return }
+        trip.open()
+        show(isNews)
+    }
+    private func show(_ isForComplications: Bool) {
+        if let new = inbox.heard.news {
+            if news != new { news = new }
+            trip.take(new)
+        }
+        if isForComplications { WidgetCenter.shared.reloadAllTimelines() }
+    }
+    /// watchOS has woken the app for the trip (`TripStore.refresh`).
+    func refresh() async {
+        open()
+        await trip.refresh()
     }
 
     /// A tap on a complication (`OutsideLink`).
