@@ -4,7 +4,7 @@
 commits OLD NEW --data DIR   all of it on this machine
 build | data | run | report  its steps, as .github/workflows/same-answers.yml runs them in parallel"""
 
-import argparse, collections, contextlib, datetime as dt, json, os, re, shutil, statistics, subprocess, sys, tempfile, time, urllib.request
+import argparse, collections, contextlib, datetime as dt, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -191,6 +191,8 @@ def run(args):
         with contextlib.suppress(Exception):
             e.close()
     result = {'name': name, 'set': args.set, 'asked': asked, 'wanted': args.questions, 'rows': pair.rows}
+    file = 'libkante_client.so' if is_client else 'kante'
+    result['programs'] = [hashlib.sha256((Path(p) / file).read_bytes()).hexdigest()[:12] for p in (args.old, args.new)]
     result['seconds'] = round(time.monotonic() - t0)
     (out / f'{name}.json').write_text(json.dumps(result))
     bad = sum(r[1] and not r[2] for rows in pair.rows.values() for r in rows)
@@ -247,6 +249,9 @@ def report(args):
         f'{total} questions, each asked of both.',
     ]
     head += [f'- **{f}**' for f in failed]
+    for what, (x, y) in sorted({(p['set'].split('-')[0], tuple(p['programs'])) for p in parts}):
+        same = ': **the very same file, so nothing is compared but that file with itself**' if x == y else ''
+        head.append(f'- {what}: program {x} (old) and {y} (new){same}')
     head += [f'- {n} differ as intended ({why}): {INTENDED[why][1]}' for why, n in meant.items()]
     texts = [f.read_text() for f in sorted(Path(args.results).rglob('*.differences.txt'))]
     some = [e for t in texts for e in t.split('\n\n')[:3] if e.strip()][:12]
@@ -279,7 +284,8 @@ def build(args):
             sys.exit(f'the fault does not fit any more: {file}: {was} ({n} times)')
         (rust / file).write_text(text, encoding='utf-8')
         print('a fault put in:', what)
-    target = Path(os.environ.get('CARGO_TARGET_DIR', rust / 'target')).resolve()
+    # (a folder of its own, whatever CARGO_TARGET_DIR says: checkouts that share one get each other's crates)
+    target = (rust / 'target').resolve()
     env = {**os.environ, 'CARGO_PROFILE_RELEASE_DEBUG': '0', 'CARGO_TARGET_DIR': str(target)}
     sh('cargo', 'build', '--release', '--locked', '-p', 'kante-client', '-p', 'kante-server', cwd=rust, env=env)
     out.mkdir(parents=True, exist_ok=True)
