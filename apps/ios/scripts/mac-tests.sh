@@ -124,12 +124,17 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   }
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
-  # (what the runs before left makes the next one quicker, but goes first when there is little room)
-  [ "$(room)" -ge 8 ] || rm -rf "$dd" "$logic"
-  [ "$(room)" -ge 8 ] || {
-    echo "STOPPED: only $(room) GB of the disk are free, 8 are needed" >>"$result"; return
-  }
   rm -rf "$dd/parts" "$logic/test.log"
+  # A warm run used up to 2 GiB. Allow a further GiB above the 3 GiB stop,
+  # so a nearly full disk does not force two complete Swift builds every time.
+  if [ -d "$dd/Build/Products" ] && [ -d "$logic/.build" ] && [ "$(room)" -ge 6 ]; then
+    say "reusing both Swift builds, $(room) GB free"
+  else
+    [ "$(room)" -ge 8 ] || rm -rf "$dd" "$logic"
+    [ "$(room)" -ge 8 ] || {
+      echo "STOPPED: only $(room) GB of the disk are free, 8 are needed for a clean build" >>"$result"; return
+    }
+  fi
   # (without the engine's library the app is built without an engine of its own, and what goes on round it is not even compiled)
   for s in engine $([ "$branch" = main ] && echo logic memory app || echo quick); do
     ! grep -qx $s "$passed" 2>/dev/null || continue
