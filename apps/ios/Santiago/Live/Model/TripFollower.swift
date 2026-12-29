@@ -135,7 +135,7 @@ nonisolated struct TripFollower: Sendable {
     private(set) var leftEarly: Int?
     private var leftEarlyAt: Double?
     /// The ride they wait for: some metres more or less at the edge of its stop do not have them walk again (`Guidance.waits`).
-    private(set) var waitsFor: Int?
+    private(set) var waitsFor: String?
     private var jump: (km: Double, at: Double, n: Int)?
     /// How far the vehicle was taken along without fixes.
     private var rodeTo: (fixAt: Double, i: Int, kmIn: Double)?
@@ -383,7 +383,7 @@ nonisolated struct TripFollower: Sendable {
     mutating func follow(now: Double) -> WalkAsk? {
         var ask: WalkAsk?
         followOnce(now: now, ask: &ask)
-        waitsFor = track.flatMap { ridesFrom($0, now: now) }
+        waitsFor = track.flatMap { ridesFrom($0, now: now) }.flatMap { step(ofRide: $0) }.flatMap(boardingKey)
         // (with the vehicle and without fixes: never back again)
         if let t = track, trip.steps[t.i].kind == .ride { rodeTo = (fixAt, t.i, ridingPlace(t, now: now).kmIn) }
         if let t = track, !t.off, fixAge(now: now) <= T.rideStaleMs, (taken?.accuracy ?? .infinity) <= T.poorAcc,
@@ -476,7 +476,7 @@ nonisolated struct TripFollower: Sendable {
         // (below ground a fix comes through the roof, and says nothing of where on the way they are)
         let wasBelow = prev.map(isBelow) == true
         if !wasBelow { (outside, belowSince) = (0, nil) } else if belowSince == nil { belowSince = fixAt }
-        let staysBelow = wasBelow && !isLetGo && !hasDeparted(prev!.i, now: now) &&
+        let staysBelow = wasBelow && !isLetGo && (!hasDeparted(prev!.i, now: now) || walksInside(prev!.i, now: now)) &&
             !comesOut(here, seen, prev!, fresh: fresh)
         if staysBelow, !isWaiting { s = prev!.snap }
         // (the ride's line passes by before the stairs to its platform: until they are up there they walk)
@@ -578,7 +578,8 @@ nonisolated struct TripFollower: Sendable {
     /// There no fix may come for minutes: they are still on that way. (A quarter of an hour, and nobody knows; and once the ride has left, or they are out of it, the clock does.)
     private func isBelow(now: Double) -> Bool {
         track.map { t in
-            isBelow(t) && !hasDeparted(t.i, now: now) && underWay != t.i + 1 && gotOff.map { $0.step >= t.i } != true
+            (isBelow(t) && !hasDeparted(t.i, now: now) || walksInside(t.i, now: now)) && underWay != t.i + 1 && gotOff
+                .map { $0.step >= t.i } != true
         } == true && fixAge(now: now) < T.belowMs
     }
     /// A fix as good as none is below the roof has them out in the street: on the part of their way that is there, or, three times in a row, somewhere else.
@@ -796,7 +797,10 @@ nonisolated struct TripFollower: Sendable {
     func shownPosition(now: Double) -> CLLocationCoordinate2D? {
         guard let here = position else { return nil }
         // (off the vehicle below ground, and no fix since: where they got off, and not back where the last one was)
-        if let (step, off) = gotOff, fixAt / 1000 < off.t, fixAge(now: now) > T.rideStaleMs {
+        if let (step, off) = gotOff, fixAt / 1000 < off.t, fixAge(now: now) > T.rideStaleMs, !hasWalkedOn(
+            step + 1,
+            now: now
+        ) {
             return off.place ?? trip.steps[step].arrAt?.coordinate ?? here
         }
         guard let t = track, !t.off, !t.arrived else { return here }

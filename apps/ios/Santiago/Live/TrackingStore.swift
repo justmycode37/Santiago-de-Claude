@@ -932,8 +932,6 @@ final class TrackingStore {
     }
     /// Metres before its end from which a walk is left to GPS and the clock: they stand there, or board.
     private static let nearEnd = 12.0
-    /// Nobody walks as fast (m/s).
-    private static let rides = 4.0
 
     /// One look; nil: it is not for the station to say now.
     private func lookInside(_ progress: StationProgress, _ i: Int, _ model: Station3D.Model,
@@ -942,7 +940,7 @@ final class TrackingStore {
         // (one of the two says where they are: the vehicle they are in, or the station)
         guard !live.own.isUnderWay else { stationPlace = nil; return nil }
         guard let f = follower, let t = f.activeTrack(now: now), t.i == i, !t.arrived, t.missed == nil,
-              let fix = f.taken, let position = f.position, fix.speed ?? 0 < Self.rides,
+              let fix = f.stationFix(now: now),
               let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i),
               ends.key == model.key else { stationIsOld(); return nil }
         let st = f.trip.steps[i], inM = (t.kmIn - f.walkedKm(i) - st.stationFromKm) * 1000
@@ -965,12 +963,10 @@ final class TrackingStore {
         #if DEBUG
             if let pretendedReading { reading = pretendedReading }
         #endif
-        var at = fix
-        at.coordinate = position
-        let floor = NumberedFloors(model, place: { $0 }).floor(onWay, at: model.toLocal(position))
+        let floor = NumberedFloors(model, place: { $0 }).floor(onWay, at: model.toLocal(fix.coordinate))
         let (next, news) = await progress.looked(
             .init(
-                fix: at,
+                fix: fix,
                 reading: reading,
                 level: floor,
                 from: ends.from,
