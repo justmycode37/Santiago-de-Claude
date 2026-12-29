@@ -428,6 +428,81 @@ struct OutsideJourneyTests {
         #expect(journey(first: { $0.late = 5 }).filled(less)?[0]?.late == 3)
     }
 
+    /// A delay of a stop without the word "live" says nothing of the platform: it counts, and they are not sent to the old one again.
+    @Test func aDelayLeavesTheOtherPlatform() throws {
+        let moved = journey(first: { ($0.platform, $0.planned) = ("7", "2") })
+        let all: [(Int, OutsideJourney.Ride.Trouble?)] = [(3, nil), (0, .to)]
+        for (new, off) in all {
+            let late = journey(first: { ($0.platform, $0.late, $0.trouble) = ("2", new, off) }).rides
+            let j = moved.with(OutsideHeard(rides: late, at: at(5), tried: at(5)))
+            for r in [try #require(moved.filled(late)?[0]), j.rides[0]] {
+                #expect(r.late == new && r.trouble == off && r.platform == "7" && r.planned == "2")
+            }
+            #expect(moved.isWhole(late, now: at(5)) && j.asOf == at(5))
+        }
+        // live data knows better
+        let back = journey(first: { ($0.platform, $0.isLive) = ("2", true) }).rides
+        let j = moved.with(OutsideHeard(rides: back, at: at(5), tried: at(5)))
+        #expect(j.rides[0].platform == "2" && j.rides[0].planned == nil)
+    }
+
+    /// What the engine says of a change counts until the ride before is there: then they are making it.
+    @Test func theEnginesWordOnAChangeEndsWithTheRideBefore() {
+        let j = journey(second: { $0.isMissed = true })
+        #expect(j.off(at(0)) == .missed(1) && j.off(at(33.9)) == .missed(1))
+        #expect(j.off(at(34)) == nil && !j.isMissed(1, now: at(34)) && says(35, j).tone != .trouble)
+        #expect(j.turns.contains(at(34)))
+        // (by the times it cannot be made as long as they say so)
+        let late = journey(first: { $0.arr = at(50) }, second: { $0.isMissed = true })
+        #expect(late.off(at(42)) == .missed(1) && late.isMissed(1, now: at(51)))
+    }
+
+    /// It stays missed until there is as much more time for it as it was short of.
+    @Test func aChangeCanBeMadeOnceThereIsEnoughMoreTime() {
+        func after(_ lacksS: Double?, arr: Double = 34, dep: Double = 43) -> OutsideJourney.Ride {
+            let known = journey(second: { ($0.isMissed, $0.lacksS) = (true, lacksS) })
+            let heard = journey(first: { $0.arr = at(arr) }, second: { $0.dep = at(dep) })
+            return known.with(OutsideHeard(rides: heard.rides, at: at(5), tried: at(5))).rides[1]
+        }
+        #expect(after(180).isMissed == true && after(180).lacksS == 180)
+        #expect(after(180, dep: 44).isMissed == true && after(180, dep: 44).lacksS == 120)
+        #expect(after(180, dep: 45.9).isMissed == true && after(180, arr: 33, dep: 45).isMissed == nil)
+        #expect(after(180, dep: 46).isMissed == nil)
+        // (the app tells full minutes, the engine's answer has the seconds too: these alone are no more or less time)
+        #expect(after(30, arr: 34.8, dep: 43.9).isMissed == true && after(30, arr: 34.8, dep: 44.1).isMissed == nil)
+        // (it does not say how much is missing: only the engine takes that back)
+        #expect(after(nil, dep: 60).isMissed == true)
+    }
+
+    /// What the widget has kept of a ride has the app's word of then in it: what the app says now counts.
+    @Test func onlyTheAppSaysThatAChangeIsMissed() throws {
+        let missed = journey(second: { ($0.isMissed, $0.lacksS) = (true, 60) }),
+            live = journey(first: { $0.isLive = true })
+        let kept = try #require(missed.filled([live.rides[0], nil]))
+        #expect(kept[1]?.isMissed == true)
+        let heard = OutsideHeard(rides: kept, at: at(5), tried: at(5), isPart: true)
+        var now = journey()
+        now.asOf = at(0)
+        #expect(now.with(heard).rides.map(\.isMissed) == [nil, nil] && now.with(heard).rides[0].isLive == true)
+        #expect(now.with(heard).rides[1].lacksS == nil && missed.with(heard).rides[1].isMissed == true)
+    }
+
+    /// A ride that nothing new was heard of keeps its age, and gives it to the whole only while it is ahead.
+    @Test func whatIsOverAgesNothing() {
+        var known = journey(first: { $0.isLive = true })
+        known.asOf = at(-10)
+        func asOf(_ m: Double, since: Double? = nil) -> Double? {
+            known.with(OutsideHeard(rides: journey().rides, at: at(m), tried: at(m), isPart: since == nil ? nil : true,
+                                    since: since.map(at))).asOf
+        }
+        #expect(asOf(20) == at(-10), "still on the way")
+        #expect(asOf(36) == at(36), "there")
+        #expect(
+            asOf(20, since: 5) == at(5) && asOf(20, since: -20) == at(-10),
+            "never older than what was heard before"
+        )
+    }
+
     /// Where they were to get on is left out: it did not take them along, unless the app has seen them on it. The widget's own ask does not know that.
     @Test func aRideThatLeavesOutTheirStopTookNobodyUnlessSeenAboard() {
         let skips = journey(first: { $0.trouble = .from })
@@ -747,10 +822,22 @@ struct OutsideJourneyTests {
         }
         // the engine says that the walk from one to the other takes longer than there is, whatever the two times look like
         #expect(!api.said.changes.isEmpty)
-        for i in api.said.changes.indices { api.said.changes[i].level = .missed }
-        t = JourneyTimeline(Journey(api), destination: "Zürich HB")
-        #expect(try told(t).map(\.isMissed) == [nil, true])
-        #expect(try told(t, aboard: [1]).map(\.isMissed) == [nil, nil], "they are on it")
+        func missed(_ spareS: Int32?, measured: Int32? = nil) -> JourneyTimeline {
+            for i in api.said.changes.indices {
+                api.said.changes[i] = .with { c in
+                    c.level = .missed
+                    if let spareS { c.spareS = spareS }
+                    if let measured { c.stationWalk.spareS = measured }
+                }
+            }
+            return JourneyTimeline(Journey(api), destination: "Zürich HB")
+        }
+        t = missed(-90)
+        #expect(try told(t).map(\.isMissed) == [nil, true] && told(t).map(\.lacksS) == [nil, 120], "in full minutes")
+        #expect(try told(t, aboard: [1]).allSatisfy { $0.isMissed == nil && $0.lacksS == nil }, "they are on it")
+        // (by the walk measured in the station, where the level goes by that; or it is not said)
+        #expect(try told(missed(5, measured: -6))[1].lacksS == 60)
+        #expect(try told(missed(nil))[1].isMissed == true && told(missed(nil))[1].lacksS == nil)
     }
 
     /// The watch must know how old the times are to the second.

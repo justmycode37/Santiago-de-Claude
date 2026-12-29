@@ -417,22 +417,35 @@ struct WatchTripTests {
     // MARK: Late, cancelled, missed
 
     @Test func aChangeIsMissedWhereTheEngineSaysSo() throws {
-        // Nine minutes by the two times, and the way there takes longer: the title, what is told and the steps say the same.
+        // Nine minutes by the two times, and the way there takes twelve: the title, what is told and the steps say the same.
         func isMissed(_ t: WatchTrips, _ m: Double) -> Bool {
             now(t, m)?.tone == .trouble
         }
-        var t = own(journey({ _ in }, { $0.isMissed = true }))
+        var t = own(journey({ _ in }, { ($0.isMissed, $0.lacksS) = (true, 180) }))
         let n = try #require(now(t, 5)), j = try #require(t.own?.journey)
         #expect(n.tone == .trouble && n.title == OutsideWords.fill(texts.words.noTime, "Bern"))
         #expect(t.notices(texts, now: at(5)).map(\.id) == ["trip.trouble", "trip.off.0"])
         #expect(WatchStep.all(j, now: at(5)).map(\.kind).contains(.change(9, isMissed: true, at: "Bern")))
-        // The rides are heard of one by one: that says nothing of the change, until there is more time for it.
+        // The rides are heard of one by one: that says nothing of the change, until there are three minutes more for it, be it bit by bit.
         #expect(t.took(heard(journey(), 6)) == true)
         #expect(isMissed(t, 6))
         #expect(t.took(heard(journey({ _ in }, { $0.dep += 30 }), 7)) == true)
         #expect(isMissed(t, 7))
-        #expect(t.took(heard(journey({ _ in }, { $0.dep += 5 * 60 }), 8)) == true)
-        #expect(!isMissed(t, 8))
+        #expect(t.took(heard(journey({ _ in }, { $0.dep += 2 * 60 }), 8)) == true)
+        #expect(isMissed(t, 8))
+        #expect(t.took(heard(journey({ _ in }, { $0.dep += 3 * 60 }), 9)) == true)
+        #expect(!isMissed(t, 9))
+        // (and with less of it again)
+        #expect(t.took(heard(journey({ _ in }, { $0.dep += 2 * 60 }), 10)) == true)
+        #expect(isMissed(t, 10))
+    }
+
+    /// Once the first ride is there they make the change, as far as anybody knows: "Not enough time" does not stand in their way.
+    @Test func whoMakesTheChangeIsToldWhereTo() throws {
+        let t = own(journey({ _ in }, { $0.isMissed = true })), j = try #require(t.own?.journey), there = j.rides[0].arr
+        #expect(now(t, 33)?.tone == .trouble && now(t, 34.1)?.tone != .trouble && now(t, 34.1)?.sign == "7")
+        #expect(WatchStep.all(j, now: there + 1).map(\.kind).contains(.change(9, isMissed: false, at: "Bern")))
+        #expect(j.goesOn(there + 1)?.stop == "Bern")
     }
 
     @Test func answersCountAgainOnceAClockThatWasAheadIsRight() {

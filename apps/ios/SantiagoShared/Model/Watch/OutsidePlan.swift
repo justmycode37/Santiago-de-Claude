@@ -129,7 +129,8 @@ nonisolated enum OutsidePlan {
             }
         }
         var out = Answer()
-        guard !best.isEmpty else { return out } // (it offers nothing)
+        // (it offers nothing, or nothing that is all there, as `JourneyPlanning.chosen` has it)
+        guard !best.isEmpty, found[best] != nil || (foot?.id == best && foot?.isWhole == true) else { return out }
         out.isLive = isLive
         // (each once, whatever the list says)
         for id in offers {
@@ -232,9 +233,10 @@ nonisolated private extension OutsidePlan {
         }
     }
 
-    /// Walk: dep 4, duration_s 6, distance_m 7, steps 23, door 24.
+    /// Walk: kind 1, dep 4, arr 5, duration_s 6, distance_m 7, steps 23, door 24.
     struct Foot {
-        var dep: UInt32 = 0, seconds: Int32 = 0, metres: UInt32 = 0, isTransfer = false, hasSteps = false,
+        var dep: UInt32 = 0, arr: UInt32 = 0, seconds: Int32 = 0, metres: UInt32 = 0, isTransfer = false,
+            hasSteps = false,
             hasDoor = false
         static let transfer: UInt64 = 2
 
@@ -244,6 +246,7 @@ nonisolated private extension OutsidePlan {
                 switch f.number {
                 case 1: isTransfer = f.varint == Self.transfer
                 case 4: dep = f.uint32
+                case 5: arr = f.uint32
                 case 6: seconds = f.int32
                 case 7: metres = f.uint32
                 case 23: hasSteps = true
@@ -282,11 +285,30 @@ nonisolated private extension OutsidePlan {
         var trouble: OutsideJourney.Ride.Trouble? { isCancelled ? .cancelled : skipsFrom ? .from : skipsTo ? .to : nil }
     }
 
-    /// SaidChange: level 1.
-    static func isMissed(_ message: PbReader) throws -> Bool {
-        var r = message, level: UInt64 = 0
-        while let f = try r.next() { if f.number == 1 { level = f.varint } }
-        return level == 3
+    /// SaidChange: level 1, spare_s 2, station_walk 6 (StationWalk: spare_s 5, a `sint32`).
+    struct Change {
+        /// It takes longer than there is.
+        var isMissed = false
+        /// So many seconds longer, by the walk that its level goes by; nil: it does not say.
+        var lacksS: Double?
+
+        init(_ message: PbReader) throws {
+            var r = message, spare: Int32 = 0, measured: Int32?
+            while let f = try r.next() {
+                switch f.number {
+                case 1: isMissed = f.varint == 3
+                case 2: spare = f.int32
+                case 6:
+                    var w = try f.message(), s: Int32 = 0
+                    while let g = try w.next() {
+                        if g.number == 5 { s = Int32(bitPattern: g.uint32 >> 1) ^ -Int32(bitPattern: g.uint32 & 1) }
+                    }
+                    measured = s
+                default: break
+                }
+            }
+            lacksS = OutsideJourney.Ride.lacksS(spare: measured ?? spare)
+        }
     }
 
     /// Journey: id 1, dep 2, arr 3, legs 8 (ride 1, walk 2), said 11 (JourneySaid: leave 1, free_at 4, rides 6, changes 7).
@@ -298,8 +320,8 @@ nonisolated private extension OutsidePlan {
         /// The walks before the first ride and after the last one. (Those between two rides are in the rides' times.)
         private var before: [Foot] = [], after: [Foot] = []
         private var leave: UInt32 = 0, freeAt: UInt32?, said: [Int: Said] = [:]
-        /// Of the change from each ride to the next: whether it takes longer than there is.
-        private var missed: [Bool] = []
+        /// From each ride to the next.
+        private var changes: [Change] = []
 
         init(_ message: PbReader) throws {
             var r = message, legs = 0, whole = 0, isOpen = false
@@ -336,7 +358,7 @@ nonisolated private extension OutsidePlan {
                         case 6:
                             let ride = try Said(g.message())
                             if said[ride.leg] == nil { said[ride.leg] = ride }
-                        case 7: missed.append(try OutsidePlan.isMissed(g.message()))
+                        case 7: changes.append(try Change(g.message()))
                         default: break
                         }
                     }
@@ -367,7 +389,7 @@ nonisolated private extension OutsidePlan {
             }
             // When one is there: to the full minute after a walk, which begins once the ride has come, or its door opens.
             let there = last.to?.arr.map(Double.init)
-            var end = there ?? last.to?.aimedArr.map(Double.init) ?? Double(arr)
+            var end = there ?? timetabledEnd(last)
             if let walk = after.first, let foot = after.last,
                let from = (said[last.first] == nil ? nil : freeAt.map(Double.init)) ?? there.map({ max(
                    $0,
@@ -377,8 +399,9 @@ nonisolated private extension OutsidePlan {
             { end = ((from + Double(foot.seconds)) / 60).rounded() * 60 }
             var shown = rides.map { r in ride(r, start: minute(start), end: minute(end)) }
             // (as `Journey.saidChange`: nothing where it says nothing of one of the two rides)
-            for (i, isMissed) in zip(rides.indices.dropFirst(), missed) where isMissed {
-                if said[rides[i - 1].first] != nil, said[rides[i].first] != nil { shown[i].isMissed = true }
+            for (i, change) in zip(rides.indices.dropFirst(), changes) where change.isMissed {
+                guard said[rides[i - 1].first] != nil, said[rides[i].first] != nil else { continue }
+                (shown[i].isMissed, shown[i].lacksS) = (true, change.lacksS)
             }
             return OutsideJourney(
                 id: id,
@@ -390,6 +413,17 @@ nonisolated private extension OutsidePlan {
                 asOf: asOf,
                 exact: start
             )
+        }
+
+        /// Where it is not known when the last ride is there: by the timetable, with the walks after it (`Journey.timetabledArrival`).
+        private func timetabledEnd(_ last: Ride) -> Double {
+            var at = Double(last.to?.aimedArr ?? arr), was: Double?
+            for w in after {
+                at += Double(w.metres >= 10 ? max(30, w.seconds) : w.seconds) +
+                    (was.map { max(0, Double(w.dep) - $0) } ?? 0)
+                was = Double(w.arr)
+            }
+            return (at / 60).rounded() * 60
         }
 
         private func ride(_ r: Ride, start: Double, end: Double) -> OutsideJourney.Ride {

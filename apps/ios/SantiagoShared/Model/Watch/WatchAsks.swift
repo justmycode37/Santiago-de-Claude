@@ -398,9 +398,9 @@ nonisolated extension OutsideJourney {
     ///   a train that runs, or have left the way.
     func goesOn(_ now: Double, isBroken: Bool = false) -> GoesOn? {
         func isLost(_ i: Int) -> Bool {
-            rides[i].off?.takesNobody == true || isMissed(i)
+            rides[i].off?.takesNobody == true || isMissed(i, now: now)
         }
-        if isBroken, rides.indices.allSatisfy({ rides[$0].off == nil && !isMissed($0) }) { return nil }
+        if isBroken, rides.indices.allSatisfy({ rides[$0].off == nil && !isMissed($0, now: now) }) { return nil }
         let i = rides.indices.first { rides[$0].arr > now || isLost($0) } ?? rides.endIndex
         // (at a stop that a train leaves out nobody has got off, and nobody goes on from there)
         guard !rides[..<i].contains(where: { $0.off == .to }) else { return nil }

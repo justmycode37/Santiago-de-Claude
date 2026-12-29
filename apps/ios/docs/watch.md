@@ -68,10 +68,10 @@ It comes from the iPhone, or it was started on the watch. `WatchTrips` holds bot
 - How old the times are is known to the second (`WatchNews.heard`); a word about where you are makes them no younger. From four minutes on the trip's page and its card on Home say
   it.
 - "Get off now" comes 8 s before the arrival, as on the iPhone; before that the page says where to get off and counts down to it.
-- An answer without live data takes no delay, platform or trouble away that was known: what was known stays, with its age (`Ride.isNews`, also for the iPhone's widgets).
+- An answer without live data takes no delay, platform or trouble away that was known: what was known stays, with its age (`Ride.news`, also for the iPhone's widgets).
 - "Arrived" is said only once the last ride was heard of. Until then what came before it stays, without a countdown, for half an hour at most.
 - In trouble the page has "Find another way" and "End", and the steps by the crown. A cancelled ride and a missed change stay; a change is missed by the times, or because the
-  engine says so. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more. One that the rides show themselves is over once the
+  engine says so: that counts until the ride before is there, or until there is as much more time for it as the engine found missing. Where only the iPhone knows of the trouble (a missed train) and it is away, nothing is told of the rides any more. One that the rides show themselves is over once the
   watch hears so.
 - Of two trips the one that was started last counts. "End" on the watch ends it on the iPhone too, at once or as soon as the two meet, but never a trip that was begun after the tap (by the timetable's clock:
   where the watch's was ahead, the time of the tap is put right as soon as that is known).

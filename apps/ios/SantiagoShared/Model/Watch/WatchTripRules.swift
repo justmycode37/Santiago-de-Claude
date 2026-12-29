@@ -146,7 +146,7 @@ nonisolated enum WatchTripRules {
             // (`lost` names the first: they may be past that one, and this one does not run either)
             if let lost, lost <= i { return (i, off, r.arr - 1) }
         }
-        for i in j.rides.indices.dropFirst() where j.isMissed(i) {
+        for i in j.rides.indices.dropFirst() where j.isMissed(i, now: now) {
             let off = OutsideJourney.Off.missed(i)
             guard matters(off) else { continue }
             return (i, off, j.rides[i].dep > now ? now : j.rides[i].dep - 1)
@@ -649,7 +649,7 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         // (what it says nothing of is as old as it was. Its own answers follow each other, and each is heard to the second: none has to wait for the iPhone's step.)
         var h = h, isAged = false
         let at = h.at ?? 0
-        // (where its live data has stopped the engine goes on by the timetable, which is no news: `Ride.isNews`. And what it still has of it after five minutes, a delay without the
+        // (where its live data has stopped the engine goes on by the timetable, which is no news: `Ride.news`. And what it still has of it after five minutes, a delay without the
         // word "live", is no younger than what was known.)
         for r in h.rides.compactMap(\.self) where r.isLive != true && r.trouble == nil && r.arr > at {
             isAged = isAged || r.late > 0 || r.lateArr > 0

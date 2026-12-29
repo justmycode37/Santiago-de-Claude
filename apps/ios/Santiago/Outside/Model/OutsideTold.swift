@@ -34,6 +34,7 @@ nonisolated extension OutsideJourney {
         }
         let rides = t.rides.enumerated().map { n, r in
             let q = QuayInfo(r, arrival: false)
+            let change = aboard.contains(n) ? nil : t.journey.saidChange(to: n), isMissed = change?.level == .missed
             return Ride(
                 label: r.line.label,
                 category: r.line.category,
@@ -54,7 +55,10 @@ nonisolated extension OutsideJourney {
                 isLive: r.live.contains { $0.trip?.isLive == true } ? true : nil,
                 isAboard: aboard.contains(n) ? true : nil,
                 ask: key(r),
-                isMissed: !aboard.contains(n) && t.journey.saidChange(to: n)?.level == .missed ? true : nil
+                isMissed: isMissed ? true : nil,
+                // (by the walk that its level goes by)
+                lacksS: isMissed ? change
+                    .flatMap { Ride.lacksS(spare: $0.hasStationWalk ? $0.stationWalk.spareS : $0.spareS) } : nil
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }

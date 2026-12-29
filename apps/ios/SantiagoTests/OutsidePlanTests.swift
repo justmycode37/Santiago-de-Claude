@@ -77,7 +77,6 @@ struct OutsidePlanTests {
             let t = JourneyTimeline(j, destination: name)
             guard var way = OutsideJourney(followed: t) else { return nil }
             (way.id, way.asOf, way.exact) = (j.id, res.realtime ? now : nil, t.start)
-            for i in way.rides.indices where j.saidChange(to: i)?.level == .missed { way.rides[i].isMissed = true }
             return way
         }
         let walk = r.walk.map { w in
@@ -128,7 +127,7 @@ struct OutsidePlanTests {
         }
         #expect(ways > 80 && walks > 0)
         // (what there is to tell apart is in them)
-        #expect(Set(rides.map(\.kind)).count == 3 && Set(rides.compactMap(\.trouble)).count >= 2)
+        #expect(Set(rides.map(\.kind)).count == 3) // (no ride that does not run: the engine offers none)
         #expect(rides.contains { $0.planned != nil } && rides.contains { $0.late > 0 } && rides
             .contains { $0.ask == nil })
         #expect(rides.filter { $0.ask != nil }.count > 100)
@@ -136,8 +135,10 @@ struct OutsidePlanTests {
 
     /// Whatever may stand in an answer, more of it than the engine would send.
     @Test func itSaysTheSameOfAnyJourney() throws {
-        var d = Dice(state: 7)
-        for n in 0 ..< 3000 { _ = try same(answer(&d), "\(n)") }
+        var d = Dice(state: 7), rides: [OutsideJourney.Ride] = []
+        for n in 0 ..< 3000 { rides += try same(answer(&d), "\(n)").ways.flatMap(\.rides) }
+        #expect(Set(rides.compactMap(\.trouble)).count == 3 && rides.contains { $0.skipsBoth == true })
+        #expect(rides.contains { $0.lacksS != nil } && rides.contains { $0.isMissed == true && $0.lacksS == nil })
     }
 
     /// Bern – Olten – Zürich with four minutes to change, from 12:05:40 on foot.
@@ -162,7 +163,7 @@ struct OutsidePlanTests {
 
     /// The engine knows how long the way there is: what it says counts, also where the two times alone would do.
     @Test func aChangeIsMissedWhereTheEngineSaysSo() throws {
-        #expect(try change(.missed).off(now) == .missed(1) && change(.missed).isMissed(1))
+        #expect(try change(.missed).off(now) == .missed(1) && change(.missed).isMissed(1, now: now))
         for level in [Kante_V1_ChangeLevel.ok, .tight, .unspecified] { #expect(try change(level).off(now) == nil) }
     }
 
@@ -271,7 +272,10 @@ struct OutsidePlanTests {
         if d.one(in: 6) { return j } // (as the engine would say it)
         if d.one(in: 5) { j.clearSaid(); return j }
         j.said = .with { s in
-            s.leave = j.dep + UInt32(d.of([0, 0, 60, 200])) - UInt32(d.of([0, 30]))
+            s.leave = UInt32(max(
+                0,
+                Int(j.dep) + d.of([0, 0, 60, 200]) - d.of([0, 30])
+            )) // (a first ride may have no time)
             s.arrive = j.arr
             if d.one(in: 2) { s.freeAt = t + UInt32(d.below(200)) }
             for (n, l) in legs.enumerated() where l.rideLeg.map({ !$0.stayOnBoard }) ?? false && !d.one(in: 8) {
@@ -286,7 +290,11 @@ struct OutsidePlanTests {
             }
             for _ in 0 ..< d.below(4) {
                 let level: Kante_V1_ChangeLevel = d.of([.ok, .tight, .missed, .unspecified])
-                s.changes.append(.with { $0.level = level })
+                s.changes.append(.with { c in
+                    c.level = level
+                    if !d.one(in: 3) { c.spareS = Int32(d.below(600) - 400) }
+                    if d.one(in: 3) { c.stationWalk.spareS = Int32(d.below(600) - 400) }
+                })
             }
         }
         return j

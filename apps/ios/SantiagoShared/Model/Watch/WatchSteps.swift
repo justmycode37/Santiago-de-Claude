@@ -44,8 +44,11 @@ nonisolated struct WatchStep: Hashable, Identifiable, Sendable {
         for (i, r) in j.rides.enumerated() {
             if i > 0 {
                 let before = j.rides[i - 1].arr
-                add(.change(max(0, minutes(r.dep - before)), isMissed: j.isMissed(i), at: r.from), min(before, r.dep),
-                    r.dep)
+                add(
+                    .change(max(0, minutes(r.dep - before)), isMissed: j.isMissed(i, now: now), at: r.from),
+                    min(before, r.dep),
+                    r.dep
+                )
             }
             add(.ride(r), r.dep, r.arr)
         }

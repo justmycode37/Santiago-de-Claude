@@ -41,18 +41,29 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var ask: String?
         /// The engine says that the change to it takes longer than there is, whatever the two times look like. nil: it does not say.
         var isMissed: Bool?
+        /// So many seconds more are needed for that change; 0 or less: enough have come since. nil: the engine does not say.
+        var lacksS: Double?
+
+        /// `lacksS` of what the engine says is left: in full minutes, as the times are, so that it is not news with every second.
+        static func lacksS(spare: Int32) -> Double? {
+            spare < 0 ? (-Double(spare) / 60).rounded(.up) * 60 : nil
+        }
 
         /// What is wrong with it for them, as `JourneyRide.trouble(aboard:)`: seen aboard, only where they get off still counts.
         var off: Trouble? {
             trouble == .from && isAboard == true ? skipsBoth == true ? .to : nil : trouble
         }
-        /// Whether this answer can stand in place of what was known: the timetable alone takes nothing away that live data has said, no trouble, delay or other platform.
-        /// (A delay without the word "live" is what the engine still has of it.)
-        func isNews(after known: Ride) -> Bool {
-            if isLive == true || trouble != nil { return true }
-            guard known.trouble == nil else { return false }
-            return late > 0 || lateArr > 0 || !(known.isLive == true || known.late > 0 || known.lateArr > 0
-                || (known.planned != nil && planned == nil))
+        /// This answer as it stands in place of what was known: the timetable alone takes nothing away that live data has said, no trouble, delay or other platform.
+        /// (A delay without the word "live" is what the engine still has of it: it counts, and the other platform stays.) nil: it is no news.
+        func news(after known: Ride) -> Ride? {
+            if isLive == true { return self }
+            var new = self
+            let isMoved = known.planned != nil && planned == nil
+            if isMoved { (new.platform, new.planned, new.kind) = (known.platform, known.planned, known.kind) }
+            if trouble != nil { return new }
+            guard known.trouble == nil else { return nil }
+            return late > 0 || lateArr > 0 || !(known.isLive == true || known.late > 0 || known.lateArr > 0 || isMoved)
+                ? new : nil
         }
     }
 
@@ -105,12 +116,13 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
             guard let why = r.off else { continue }
             if why.counts(until: r.arr, now: now) || (i == 0 && why.takesNobody && !isUnderWay) { return .ride(why, i) }
         }
-        return rides.indices.dropFirst().first { rides[$0].dep > now && isMissed($0) }.map { .missed($0) }
+        return rides.indices.dropFirst().first { rides[$0].dep > now && isMissed($0, now: now) }.map { .missed($0) }
     }
 
-    /// The change to this ride cannot be made: by the times, or as the engine says it, which knows how long the way there is.
-    func isMissed(_ i: Int) -> Bool {
-        i > 0 && (rides[i].dep < rides[i - 1].arr || rides[i].isMissed == true)
+    /// The change to this ride cannot be made: by the times, or as the engine says it, which knows how long the way there is. Its word counts until the ride before is
+    /// there: then they are making the change, and the Live Activity says no more of it either.
+    func isMissed(_ i: Int, now: Double) -> Bool {
+        i > 0 && (rides[i].dep < rides[i - 1].arr || (rides[i].isMissed == true && now < rides[i - 1].arr))
     }
 
     // MARK: When
@@ -462,7 +474,7 @@ nonisolated extension OutsideJourney {
     static let heardStepS = 600.0
 
     /// What was heard now, for `OutsideHeard`: a ride the engine no longer knows stays as it was known, so that one that was cancelled does not run again
-    /// for want of an answer; so does one that was off, where there is only the timetable for it (`Ride.isNews`). nil: nothing is said of any of them, and what
+    /// for want of an answer; so does one that was off, where there is only the timetable for it (`Ride.news`). nil: nothing is said of any of them, and what
     /// was heard before stays.
     func filled(_ new: [Ride?]) -> [Ride?]? {
         let new = news(new)
@@ -471,7 +483,7 @@ nonisolated extension OutsideJourney {
     }
     private func news(_ new: [Ride?]) -> [Ride?] {
         guard new.count == rides.count else { return [] }
-        return zip(new, rides).map { r, known in r.flatMap { $0.isNews(after: known) ? $0 : nil } }
+        return zip(new, rides).map { $0?.news(after: $1) }
     }
 
     /// Whether an answer says something of every ride still ahead that can be asked for: only then its times are as of now.
@@ -487,26 +499,34 @@ nonisolated extension OutsideJourney {
               heard.rides.contains(where: { $0 != nil }) else { return self }
         var j = self
         // (`at` says which news is the newer one, the age how far all of it can be gone by)
-        j.asOf = heard.isPart == true ? [heard.since, asOf].compactMap(\.self).max() : at
-        for (i, r) in heard.rides.enumerated() {
-            guard var r else { continue }
-            guard let ask = r.ask, ask == rides[i].ask else { return self }
-            // (what the app knew stays, and is as old as it was)
-            guard r.isNews(after: rides[i]) else { j.asOf = asOf; continue }
+        let before = [heard.since, asOf].compactMap(\.self).max()
+        j.asOf = heard.isPart == true ? before : at
+        for (i, new) in heard.rides.enumerated() {
+            guard let new else { continue }
+            guard let ask = new.ask, ask == rides[i].ask else { return self }
+            // (what the app knew stays, and is as old as it was: that matters while the ride is ahead)
+            guard var r = new.news(after: rides[i]) else {
+                if rides[i].arr > at { j.asOf = before }
+                continue
+            }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
-            r.isAboard = rides[i].isAboard // (only the app knows)
+            // (only the app knows, also where the widget has kept the ride as the app told it before)
+            (r.isAboard, r.isMissed, r.lacksS) = (rides[i].isAboard, rides[i].isMissed, rides[i].lacksS)
             // (the app may have heard of it later than its step says)
             if isFollowed, let why = rides[i].trouble, at < known + stepS {
                 (r.trouble, r.skipsBoth) = (why, rides[i].skipsBoth)
             }
             j.rides[i] = r
         }
-        // (what is heard of a ride says nothing of the change to it: that stays missed until there is a minute more for it than when the engine said so)
-        for i in rides.indices.dropFirst() where rides[i].isMissed == true {
+        // (what is heard of a ride says nothing of the change to it: that stays missed until there is as much more time for it as it was short of, or the engine says
+        // otherwise. By the full minutes on both sides: the app tells no others.)
+        for i in rides.indices.dropFirst() {
+            guard let lacks = rides[i].lacksS else { continue }
             func room(_ j: OutsideJourney) -> Double {
-                j.rides[i].dep - j.rides[i - 1].arr
+                ((j.rides[i].dep / 60).rounded(.down) - (j.rides[i - 1].arr / 60).rounded(.down)) * 60
             }
-            j.rides[i].isMissed = room(j) < room(self) + 60 ? true : nil
+            let left = lacks - (room(j) - room(self))
+            (j.rides[i].isMissed, j.rides[i].lacksS) = (left > 0 ? true : nil, left)
         }
         return j
     }

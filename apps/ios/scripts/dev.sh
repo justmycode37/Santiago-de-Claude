@@ -216,8 +216,10 @@ case "$cmd" in
       watchapps=(Watch/SantiagoWatch.app Watch/SantiagoWatch.app/PlugIns/SantiagoWatchWidgets.appex)
       watch=(Watch/SantiagoWatch.app/{SantiagoWatch,PrivacyInfo.xcprivacy,Assets.car,Info.plist,platforms.bin} Watch/SantiagoWatch.app/PlugIns/SantiagoWatchWidgets.appex/{SantiagoWatchWidgets,PrivacyInfo.xcprivacy})
       grep -q 'static let isShipped = true' "$here/Santiago/Outside/Watch/WatchLink.swift" || echo "WARNING: the watch app is in this build, but WatchLink.isShipped is false: the iPhone tells it nothing"
-    elif grep -q 'static let isShipped = true' "$here/Santiago/Outside/Watch/WatchLink.swift"; then
-      echo "WARNING: WatchLink.isShipped is true, but the watch app is not in this build"
+    else
+      ! grep -q 'static let isShipped = true' "$here/Santiago/Outside/Watch/WatchLink.swift" || echo "WARNING: WatchLink.isShipped is true, but the watch app is not in this build"
+      # (as from a build before it was switched off)
+      [ ! -e "$a/Watch" ] || echo "WARNING: the watch app is switched off, but there is one in this archive: $a/Watch"
     fi
     for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/{SantiagoWidgets,PrivacyInfo.xcprivacy,platforms.bin,journey-line-colors.json} PlugIns/SantiagoShare.appex/{SantiagoShare,PrivacyInfo.xcprivacy} \
       ${watch[@]+"${watch[@]}"}; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
