@@ -169,7 +169,7 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
         [TONES[dark ? 'dark' : 'light'].ink, [0.01, 1.75], 0.7],
       );
     eq(by('route-ride').paint['line-color'], '#123456');
-    eq(by('route-ride-tunnel').paint['line-dasharray'], undefined, 'tunnel rides stay solid without dashes');
+    deepEq(by('route-ride-tunnel'), way('route-ride-tunnel'), 'a tunnel is as journey-map.ts draws it, in both looks');
     eq(by('route-walk-arrows').minzoom, 15.5);
     deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
     assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));

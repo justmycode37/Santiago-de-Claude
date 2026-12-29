@@ -321,9 +321,9 @@ private fun Features.ride(
     } else
         for ((index, part) in parts.withIndex()) {
             if (part.underground) {
-                val fromSurface = index > 0 && !parts[index - 1].underground
-                val toSurface = index + 1 < parts.size && !parts[index + 1].underground
-                for (slice in tunnelRampSlices(part.points, fromSurface, toSurface)) {
+                // Only a portal that was found is one: next to it the tracks may just not be known.
+                val fromPortal = index > 0 && parts[index - 1].portalAtEnd
+                for (slice in tunnelRampSlices(part.points, fromPortal, part.portalAtEnd)) {
                     line(
                         slice.points,
                         "kind" to "ride-tunnel",

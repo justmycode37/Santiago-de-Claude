@@ -2,7 +2,7 @@ import { MAP_BOUNDS, map } from './map.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { journeyRailParts, stepFeatures, type JourneyStep } from './journey-steps.ts';
 import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
-import { DrawnLines, FILL_KM, railPortals, rideTunnelParts, type TileLine } from '../live-lines.ts';
+import { DrawnLines, FILL_KM, SLICES_FROM_ZOOM, railPortals, rideTunnelParts, type TileLine } from '../live-lines.ts';
 import { journey, searchState } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
 import { SETTINGS } from '../settings.ts';
@@ -20,7 +20,9 @@ export interface RouteFeatureProps {
   dedge?: string;
   kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
   under?: boolean;
+  /** How deep in a tunnel, 0 to 1; `tier`: drawn only from SLICES_FROM_ZOOM on, or only further out. */
   deep?: number;
+  tier?: 'far' | 'near';
   band?: number;
   step: number;
   done?: boolean;
@@ -60,6 +62,8 @@ const PINNED_M = 150,
   AT_STATION_M = 700; // (a station's pin may be far from the platform)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 const look13 = lookIs13();
+/** How strong what lies behind you still is. */
+export const DONE_OPACITY = 0.27;
 /** How strong a ride line is deep in a tunnel (iOS `FlatLines.shares.y`), and how much of its width feathers softly at each rim (iOS `LineShader.feather` = 0.5 of half-width). */
 export const TUNNEL_OPACITY = 0.36,
   TUNNEL_FEATHER = 0.25;
@@ -85,10 +89,15 @@ const interp = (...stops: unknown[]): Expr => ['interpolate', ['linear'], ['zoom
 const zoomW = (a: number, b: number) => interp(10, a, 17, b);
 const routeOpacity = (dim: number, on = 1): Expr => [
   '*',
-  ['case', eq('done', true), 0.27, 1],
+  ['case', eq('done', true), DONE_OPACITY, 1],
   journey.overview ? on : ['case', eq('step', journey.step), on, dim],
 ];
 const deepOf: Expr = ['coalesce', ['get', 'deep'], 1];
+const inTier: Expr = [
+  'any',
+  ['!', ['has', 'tier']],
+  ['==', ['get', 'tier'], ['case', ['>=', ['zoom'], SLICES_FROM_ZOOM], 'near', 'far']],
+];
 const tunnelOpacity = (dim: number): Expr => ['*', routeOpacity(dim), ['-', 1, ['*', 1 - TUNNEL_OPACITY, deepOf]]];
 const tunnelCasingOpacity = (dim: number): Expr => ['*', routeOpacity(dim), ['-', 1, deepOf]];
 const tunnelBlur = (a: number, b: number): Expr =>
@@ -214,13 +223,13 @@ export function routeLayers(theme: Theme): {
       ),
       ln(
         'route-ride-casing-under',
-        ['all', kind('ride'), eq('under', true), ['<', deepOf, 1]],
+        ['all', kind('ride'), eq('under', true), inTier, ['<', deepOf, 1]],
         { 'line-color': edge, 'line-width': wOr0(...W.edge, true), 'line-opacity': tunnelCasingOpacity(0.5) },
         join,
       ),
       ln(
         'route-ride-tunnel',
-        und(kind('ride')),
+        ['all', kind('ride'), eq('under', true), inTier],
         {
           'line-color': ink,
           'line-width': wOr0(...W.ride, true),

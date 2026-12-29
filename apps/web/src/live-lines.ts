@@ -466,27 +466,43 @@ export function clipToBox(line: Pt2[], [x0, y0, x1, y1]: [number, number, number
 }
 /** Metres from a portal over which a ride in a tunnel turns from the full surface line into its pale, soft tone (iOS `LineRide.turns`). */
 export const TUNNEL_RAMP_M = 40;
-const TUNNEL_RAMP_STEPS = 16;
+const TUNNEL_RAMP_STEPS = 8; // (5 m each: MapLibre leaves out of a tile what is shorter than 0.8 px, 2.6 m at zoom 14)
 const smoothstep = (x: number) => ((t) => t * t * (3 - 2 * t))(clamp(x, 0, 1));
+/** From this zoom on the slices are drawn; further out they would be left out of the tiles, so there the stretch is one piece. */
+export const SLICES_FROM_ZOOM = 14;
+/** A ride's stretch in a tunnel for the flat map: with a portal at either end, one piece for afar and the slices for near by. */
+export function tunnelPieces(
+  coords: LngLat[],
+  fromPortal: boolean,
+  toPortal: boolean,
+): { coords: LngLat[]; deep: number; tier?: 'far' | 'near' }[] {
+  const slices = tunnelRampSlices(coords, fromPortal, toPortal);
+  return slices.length < 2
+    ? slices
+    : [
+        { coords, deep: Math.max(...slices.map((s) => s.deep)), tier: 'far' },
+        ...slices.map((s) => ({ ...s, tier: 'near' as const })),
+      ];
+}
 /** Splits an underground ride stretch into short portal fade slices (0 < deep < 1) and an interior stretch (deep = 1). */
 export function tunnelRampSlices(
   coords: LngLat[],
-  fromSurface: boolean,
-  toSurface: boolean,
+  fromPortal: boolean,
+  toPortal: boolean,
 ): { coords: LngLat[]; deep: number }[] {
-  if (coords.length < 2 || (!fromSurface && !toSurface)) return [{ coords, deep: 1 }];
+  if (coords.length < 2 || (!fromPortal && !toPortal)) return [{ coords, deep: 1 }];
   const cum = cumOf(coords),
     totalKm = cum.at(-1)!;
   if (!(totalKm > 0)) return [{ coords, deep: 1 }];
   const rampKm = TUNNEL_RAMP_M / 1000,
-    maxEach = fromSurface && toSurface ? totalKm / 2 : totalKm,
+    maxEach = fromPortal && toPortal ? totalKm / 2 : totalKm,
     cuts = [0];
-  if (fromSurface) {
+  if (fromPortal) {
     const end = Math.min(rampKm, maxEach),
       steps = Math.max(1, Math.round((end / rampKm) * TUNNEL_RAMP_STEPS));
     for (let k = 1; k <= steps; k++) cuts.push((end * k) / steps);
   }
-  if (toSurface) {
+  if (toPortal) {
     const span = Math.min(rampKm, maxEach),
       start = totalKm - span,
       steps = Math.max(1, Math.round((span / rampKm) * TUNNEL_RAMP_STEPS));
@@ -511,7 +527,7 @@ export function tunnelRampSlices(
     if (slice.at(-1)![0] !== pB[0] || slice.at(-1)![1] !== pB[1]) slice.push(pB);
     if (slice.length < 2) continue;
     const mid = (a + b) / 2,
-      near = Math.min(fromSurface ? mid : Infinity, toSurface ? totalKm - mid : Infinity);
+      near = Math.min(fromPortal ? mid : Infinity, toPortal ? totalKm - mid : Infinity);
     const deep = near >= rampKm ? 1 : Math.round(smoothstep(near / rampKm) * 1000) / 1000;
     out.push({ coords: slice, deep });
   }

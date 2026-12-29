@@ -16,15 +16,15 @@ import { mercatorLngLat, mercatorMetres } from '../building-tiles.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped, ramp } from './terrain.ts';
 import * as buildings from './buildings.ts';
-import { journey } from './state.ts';
+import { journey, tracking } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { TUNNEL_OPACITY, W, transitView } from './journey-map.ts';
+import { DONE_OPACITY, TUNNEL_OPACITY, W, transitView } from './journey-map.ts';
 import { colorsOnMap, journeyRailParts, lineColor } from './journey-steps.ts';
-import { TUNNEL_RAMP_M } from '../live-lines.ts';
+import { densifyPortals, runMesh, splitRun } from '../tunnel-ride.ts';
 import { TILTED } from './vehicle-3d.ts';
 import { startBridgeLayer } from './bridge-layer.ts';
-import { clamp, metresPerPixel } from '../geo.ts';
+import { clamp, cumOf, metresPerPixel } from '../geo.ts';
 import { lookIs13 } from '../shell/look.ts';
 
 export type Rgba = [number, number, number, number];
@@ -472,78 +472,36 @@ function buildWalk() {
     setDrawable('walk-depth:' + i, { origin, base, mesh: b.build() });
   });
 }
-function densifyPortals(
-  xyz: number[][],
-  fromSurface: boolean,
-  toSurface: boolean,
-): { pts: number[][]; deep: number[] } {
-  const step = 8,
-    along: number[] = [0];
-  for (let i = 1; i < xyz.length; i++)
-    along.push(along[i - 1] + Math.hypot(xyz[i][0] - xyz[i - 1][0], xyz[i][1] - xyz[i - 1][1]));
-  const total = along.at(-1)!,
-    pts: number[][] = [xyz[0]],
-    at: number[] = [0];
-  for (let i = 1; i < xyz.length; i++) {
-    const a = along[i - 1],
-      b = along[i],
-      len = b - a;
-    if (len > step) {
-      const cuts: number[] = [];
-      if (fromSurface && a < TUNNEL_RAMP_M)
-        for (let d = Math.floor(a / step + 1) * step; d < Math.min(b, TUNNEL_RAMP_M + 1e-3); d += step) cuts.push(d);
-      if (toSurface && b > total - TUNNEL_RAMP_M) {
-        const start = Math.max(a, total - TUNNEL_RAMP_M);
-        for (
-          let d = Math.floor((start - (total - TUNNEL_RAMP_M)) / step + 1) * step + (total - TUNNEL_RAMP_M);
-          d < b;
-          d += step
-        )
-          if (d > (cuts.at(-1) ?? a) + 1e-3) cuts.push(d);
-      }
-      for (const d of cuts) {
-        const t = (d - a) / len;
-        pts.push([
-          xyz[i - 1][0] + (xyz[i][0] - xyz[i - 1][0]) * t,
-          xyz[i - 1][1] + (xyz[i][1] - xyz[i - 1][1]) * t,
-          xyz[i - 1][2] + (xyz[i][2] - xyz[i - 1][2]) * t,
-        ]);
-        at.push(d);
-      }
-    }
-    pts.push(xyz[i]);
-    at.push(b);
-  }
-  const deep = at.map((d) => {
-    const near = Math.min(fromSurface ? d : Infinity, toSurface ? total - d : Infinity);
-    return near >= TUNNEL_RAMP_M ? 1 : ramp(near, 0, TUNNEL_RAMP_M);
-  });
-  return { pts, deep };
-}
 function buildRide() {
   const on = !transitView && SETTINGS.prefs().stations3dMap && map.getPitch() > TILTED && !!map.terrain,
     dark = currentTheme() === 'dark';
   const stretches: {
     coords: LngLat[];
-    fromSurface: boolean;
-    toSurface: boolean;
+    fromPortal: boolean;
+    toPortal: boolean;
+    done: number;
     step: number;
     color: string;
   }[] = [];
-  for (const [i, st] of on ? journey.steps.entries() : [])
-    if (st.type === 'ride')
-      journeyRailParts.get(st.path)?.forEach(
-        (part, k, parts) =>
-          part.under &&
-          part.coords.length > 1 &&
-          stretches.push({
-            coords: part.coords,
-            fromSurface: k > 0 && !parts[k - 1].under,
-            toSurface: k < parts.length - 1 && !parts[k + 1].under,
-            step: i,
-            color: lineColor(st.s.line).bg,
-          }),
-      );
+  const p = tracking.hooks?.journeyProgress?.() ?? null;
+  for (const [i, st] of on ? journey.steps.entries() : []) {
+    if (st.type !== 'ride') continue;
+    let km = 0;
+    journeyRailParts.get(st.path)?.forEach((part, k, parts) => {
+      const len = cumOf(part.coords).at(-1)!,
+        ridden = !p || i > p.i ? 0 : i < p.i ? len : clamp((p.walkedKmIn ?? p.kmIn) - km, 0, len);
+      km += len;
+      if (part.under && part.coords.length > 1)
+        stretches.push({
+          coords: part.coords,
+          fromPortal: part.portal,
+          toPortal: !!parts[k + 1]?.portal,
+          done: len > 0 ? (ridden >= len ? 1 : Math.round(ridden * 100) / 100 / len) : 0, // (every 10 m)
+          step: i,
+          color: lineColor(st.s.line).bg,
+        });
+    });
+  }
   const key: unknown[] = [
     on,
     dark,
@@ -553,14 +511,17 @@ function buildRide() {
     ...stretches.flatMap((s) => [
       s.coords,
       s.color,
+      s.fromPortal,
+      s.toPortal,
+      s.done,
       Math.round(ground(s.coords[0]) ?? 0),
       Math.round(ground(s.coords[s.coords.length - 1]) ?? 0),
     ]),
   ];
   if (sameKey(key, rideKey)) return;
   rideKey = key;
-  rideDrawn = clearExtra('ride-depth:', stretches.length, rideDrawn);
-  stretches.forEach((s, i) => {
+  let drawn = 0;
+  for (const s of stretches) {
     const outline = colorsOnMap(s.color),
       edge = dark ? outline.dedge : outline.edge,
       active = journey.overview || journey.step === s.step,
@@ -568,55 +529,26 @@ function buildRide() {
       bare = edge.length > 7 ? 0 : active ? 1 : 0.5,
       [er, eg, eb] = rgb(edge.slice(0, 7)),
       [r, g, bl] = rgb(s.color);
-    const { pts, z } = tunnelLine(s.coords, !s.fromSurface, !s.toSurface, ground, 40),
+    const { pts, z } = tunnelLine(s.coords, !s.fromPortal, !s.toPortal, ground, 40),
       origin = s.coords[0];
     const base = ground(origin) ?? z.find((v) => v != null) ?? 0,
       xyz = pts.map((p, j) => [...mercatorMetres(origin, p), (z[j] ?? base) - base]);
-    const fine = densifyPortals(xyz, s.fromSurface, s.toSurface),
-      b = new MeshBuilder(),
-      casingDepths: number[] = [],
-      rideDepths: number[] = [];
-    // Casing fades out over the 40 m portal ramp and is omitted inside the tunnel (deep == 1).
-    if (bare > 0) {
-      for (let a = 0; a + 1 < fine.pts.length; ) {
-        if (fine.deep[a] >= 1 && fine.deep[a + 1] >= 1) {
-          a++;
-          continue;
-        }
-        let e = a + 1;
-        while (e + 1 < fine.pts.length && (fine.deep[e] < 1 || fine.deep[e + 1] < 1)) e++;
-        const sub = fine.pts.slice(a, e + 1);
-        b.path(sub, false, KIND.walkCasing);
-        for (let j = a; j < e; j++)
-          if (
-            fine.pts[j][0] !== fine.pts[j + 1][0] ||
-            fine.pts[j][1] !== fine.pts[j + 1][1] ||
-            fine.pts[j][2] !== fine.pts[j + 1][2]
-          )
-            casingDepths.push(fine.deep[j], fine.deep[j + 1]);
-        a = e + 1;
-      }
-    }
-    b.path(fine.pts, false, KIND.walkUnder);
-    for (let j = 0; j + 1 < fine.pts.length; j++)
-      if (
-        fine.pts[j][0] !== fine.pts[j + 1][0] ||
-        fine.pts[j][1] !== fine.pts[j + 1][1] ||
-        fine.pts[j][2] !== fine.pts[j + 1][2]
-      )
-        rideDepths.push(fine.deep[j], fine.deep[j + 1]);
-    setDrawable('ride-depth:' + i, {
-      origin,
-      base: () => base,
-      mesh: b.build(),
-      depths: new Float32Array([...casingDepths, ...rideDepths]),
-      tunnel: true,
-      tint: [
-        [KIND.walkCasing, [er, eg, eb, bare]],
-        [KIND.walkUnder, [r, g, bl, dim]],
-      ],
+    splitRun(densifyPortals(xyz, s.fromPortal, s.toPortal), s.done).forEach((run, half) => {
+      if (!run) return;
+      const strength = half === 0 ? DONE_OPACITY : 1;
+      setDrawable('ride-depth:' + drawn++, {
+        origin,
+        base: () => base,
+        ...runMesh(run, bare > 0),
+        tunnel: true,
+        tint: [
+          [KIND.walkCasing, [er, eg, eb, bare * strength]],
+          [KIND.walkUnder, [r, g, bl, dim * strength]],
+        ],
+      });
     });
-  });
+  }
+  rideDrawn = clearExtra('ride-depth:', drawn, rideDrawn);
 }
 export function start() {
   const onStyle = () => (

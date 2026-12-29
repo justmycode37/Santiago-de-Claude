@@ -2,6 +2,8 @@
 // journey-map rail tunnels, ski-season, categories, trip-ends, pins, location outside CH & search labels.
 import fs from 'node:fs';
 import { mock } from 'node:test';
+import { GeoJSONVT } from '@maplibre/geojson-vt';
+import { featureFilter, type FilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { gzipSync } from 'node:zlib';
 import { Mode } from '../src/kante-api.ts';
 import { packPlatforms } from '../src/platform-pack.ts';
@@ -19,6 +21,7 @@ import {
   fakeEl,
   finish,
   group,
+  near,
   nothing,
   stubExports,
   testAsync,
@@ -1051,6 +1054,41 @@ await testAsync('live-engine say, journey-actions copy, journey-map rail tunnels
             shortSlices.length >= 2 && shortSlices.every((s: { deep: number }) => s.deep > 0 && s.deep < 0.5),
             'short underpass dips smoothly without jumping to 1',
           );
+          // Through MapLibre's tiler: at no zoom is a stretch missing, or drawn twice.
+          const { tunnelPieces } = await import(new URL('live-lines.ts', SRC_URL).href);
+          const tunnelFilter = routeLayers('light').below.find((l: { id: string }) => l.id === 'route-ride-tunnel')
+              .filter as FilterSpecification,
+            drawnIn = featureFilter(tunnelFilter, 'layers[0].filter');
+          for (const lon of [0.0002, 0.0008, 0.005]) {
+            const line: LngLat[] = [
+              [7.4401, 46.9501],
+              [7.4401 + lon, 46.9501],
+            ];
+            const pieces = tunnelPieces(line, true, true) as { coords: LngLat[]; deep: number; tier?: string }[];
+            const index = new GeoJSONVT(
+              {
+                type: 'FeatureCollection',
+                features: pieces.map(({ coords, ...rest }) => ({
+                  type: 'Feature' as const,
+                  properties: { kind: 'ride', step: 0, under: true, ...rest },
+                  geometry: { type: 'LineString' as const, coordinates: coords },
+                })),
+              },
+              { maxZoom: 18, extent: 8192, tolerance: 0.8 * 16, buffer: 0 }, // (as MapLibre asks for it, but without the border tiles share)
+            );
+            for (let z = 12; z <= 17; z++) {
+              const n = 2 ** z,
+                xs = line.map(([x]) => ((x + 180) / 360) * n),
+                y = Math.floor(((1 - Math.asinh(Math.tan((46.9501 * Math.PI) / 180)) / Math.PI) / 2) * n);
+              let units = 0;
+              for (let x = Math.floor(xs[0]); x <= Math.floor(xs[1]); x++)
+                for (const f of index.getTile(z, x, y)?.features ?? [])
+                  if (drawnIn.filter({ zoom: z }, { type: 2, properties: f.tags } as never))
+                    for (const part of f.geometry as [number, number][][])
+                      units += Math.abs(part.at(-1)![0] - part[0][0]);
+              near(units, (xs[1] - xs[0]) * 8192, 3, `zoom ${z}, ${Math.round(lon * 76000)} m`);
+            }
+          }
           setRoute([{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }]);
           flush();
           eq(writes, 1);
