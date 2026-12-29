@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { MAP_LAYERS, type MapGroupKey, type PlaceClass } from '../apps/web/src/map-layers.ts';
+import { MAP_LAYERS, type MapGroupKey, type PlaceClass } from '../shared/catalogs/map-layers.mts';
 import { firstValue, tileFile, tileFileName } from '../apps/web/src/places.ts';
 import { ensure, fold, groupBy, kv, readJson, sha1, spatialGrid, type LatLon, type R } from './lib.mts';
 

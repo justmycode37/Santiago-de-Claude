@@ -15,6 +15,8 @@ original signing key.
 
 ## Build
 
+See the [merge checklist](../../docs/repository.md#merge-checklist) for PR checks.
+
 Use JDK 17, Android SDK platform 37, the Android SDK build tools and Node 22.18 or later.
 The map's native layer host also needs the NDK and CMake at the versions pinned in
 `app/build.gradle`: `sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`.
@@ -23,7 +25,6 @@ following in PowerShell.
 
 ```powershell
 npm ci
-npm ci --prefix apps/android
 npm run assets --prefix apps/android
 Set-Location apps\android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug

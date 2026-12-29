@@ -114,10 +114,8 @@ try {
             }
         }
     }
-    else {
-        foreach ($dir in @($repo, $androidDir)) {
-            if (-not (Test-Path -LiteralPath (Join-Path $dir 'node_modules'))) { throw "Run 'npm ci' in $dir first." }
-        }
+    elseif (-not (Test-Path -LiteralPath (Join-Path $repo 'node_modules'))) {
+        throw "Run 'npm ci' in $repo first."
     }
     if (-not $OutputDir) { $OutputDir = Join-Path $androidDir 'build\deliveries' }
     if (-not [System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-Location).ProviderPath $OutputDir }

@@ -7,7 +7,7 @@
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
 //   order           a line of parts ("IC 1 · Platform 7", "7 → 5") in Text(verbatim:): Text(line:) or PartsText keeps its order in Arabic,
 //                   outside the app TripNowWords.line
-//   kind            what a place on the map is called (apps/web/src/map-layers.ts) is not in the catalog
+//   kind            what a place on the map is called (shared/catalogs/map-layers.mts) is not in the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
 //   German          says Sie, never du; Swiss spelling (ss) and the app's words (Billett, Velo, Lift, Add-on, Anlass …)
@@ -18,6 +18,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { placeLabels } from '../../../shared/catalogs/map-layers.mts';
 import { LANGS, same, values } from './strings.mjs';
 import { shape, texts, VALUE } from './swift-texts.mjs';
 
@@ -130,12 +131,7 @@ if (!process.argv[2]) {
   for (const k of list) if (!strings[k]) found.add(`list: ${JSON.stringify(k)} is not in the catalog any more`);
   for (const k of Object.keys(strings))
     if (!list.has(k) && !same(k)) found.add(`list: ${JSON.stringify(k)} is missing`);
-  const layers = readFileSync(join(app, '../../web/src/map-layers.ts'), 'utf8'),
-    more = layers.match(/const LABELS[^{]*\{([^}]*)\}/)?.[1] ?? '';
-  const kinds = [...layers.matchAll(/\w=\d:([^|']+)/g), ...more.matchAll(/: '([^']+)'/g)].map((m) => m[1]);
-  if (kinds.length < 100)
-    found.add('kind: apps/web/src/map-layers.ts is written in another way than this script reads');
-  for (const k of kinds) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
+  for (const k of placeLabels()) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
   // (what stands outside the app has its texts in the app's catalog too)
   const known = new Set(Object.keys(strings).map(shape)),
     sources = ['Santiago', 'SantiagoShared', 'SantiagoWidgets', 'SantiagoShare'].flatMap((d) =>

@@ -6,16 +6,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LINE_COLOR_DATA } from '../../web/src/line-color-data.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const out = join(root, 'apps/ios', 'Santiago', 'Resources', 'Data', 'Journey');
 mkdirSync(out, { recursive: true });
 
-const colors = readFileSync(join(root, 'apps/web/src', 'line-color-data.ts'), 'utf8');
-const start = colors.indexOf('= {', colors.indexOf('export const LINE_COLOR_DATA')) + 2;
-const end = colors.lastIndexOf('};') + 1;
-const table = JSON.parse(colors.slice(start, end).replace(/,(\s*})/g, '$1'));
-writeFileSync(join(out, 'journey-line-colors.json'), JSON.stringify(table));
+writeFileSync(join(out, 'journey-line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
 
 const index = readFileSync(join(root, 'data/stations3d', 'index.js'), 'utf8');
 const models = JSON.parse(
@@ -23,4 +20,4 @@ const models = JSON.parse(
 );
 writeFileSync(join(out, 'journey-station3d.json'), JSON.stringify(models));
 
-console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators`);
+console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(LINE_COLOR_DATA).length} operators`);

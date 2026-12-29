@@ -60,7 +60,7 @@ sources), the pages' `<style>`s and the stylesheets, and without the lines of th
 The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:
 `apps/web/config.example.js`); add `--no-config` as well where none will be, so the pages name none (no 404 at every start).
 A release fails if a page names any other script or stylesheet of the site that it does not publish.
-The workflow (`.github/workflows/pages.yml`) runs `--release --no-config` on every pull request and publishes it on
+The workflow (`.github/workflows/pages.yml`) runs `--release --no-config` on [PRs affecting the site](repository.md#merge-checklist) and publishes it on
 every push to `main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
 fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it was.
 
@@ -507,7 +507,9 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | line colours | `apps/web/src/line-color-data.ts` |
 | what is over each boarding point | `engine/rust/crates/answer/src/shelter.json` (built into the engine) |
 | stops and platforms | `data/stops/platforms.js` |
-| events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `apps/web/src/extensions/events/index.ts` |
+| Web and Android search categories and languages | `shared/catalogs/categories.mts`, `shared/catalogs/languages.mts` |
+| Map groups, colours, icons and aliases | `shared/catalogs/map-layers.mts` |
+| events | `data/events/bern-events.js`, `data/events/community-programmes.js`, `data/events/swiss-workshops.js`, the list in `shared/catalogs/events.mts` |
 | which stations have a 3D model or a layout | `data/stations3d/` |
 | the stations' buildings | `data/map/station-buildings.json` |
 | the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `apps/web/styles/shell.css`; the iPhone's others are its own (`Palette.swift`) |

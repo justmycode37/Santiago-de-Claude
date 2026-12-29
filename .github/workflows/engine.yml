@@ -6,10 +6,32 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: &engine
+      - 'engine/rust/**'
+      - 'data/stations3d/*.js'
+      - '!data/stations3d/*.solid.js'
+      - '!data/stations3d/solid-index.js'
+      - '!data/stations3d/_fixture.js'
+      - 'shared/ar-cases/**'
+      - 'shared/example-trips/**'
+      - 'shared/example-fares/**'
+      - 'tools/display-bench/**'
+      - 'tools/scan-ocr-bench/manifest.json'
+      - 'engine/proto/**'
+      - 'apps/web/src/gen/**'
+      - 'engine/tools/pb/**'
+      - 'engine/tools/*.py'
+      - 'engine/scripts/*.py'
+      - 'engine/scripts/fetch-data.sh'
+      - 'deploy/**'
+      - 'engine/tools/accuracy/forecast_error.py'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/engine.yml'
+      - '!**/*.md'
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'apps/web/src/gen/**', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: *engine
   workflow_dispatch:
 
 permissions:
