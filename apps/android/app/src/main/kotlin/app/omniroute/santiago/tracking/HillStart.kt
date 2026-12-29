@@ -61,8 +61,18 @@ internal fun hillStart(walk: Walk, map: HillMap): String? {
         heights.put(h)
     }
     val rise = slope("rise", heights) as? String ?: return null
+    val bounds = plan.getJSONArray("bounds")
+    val sw = bounds.getJSONArray(0)
+    val ne = bounds.getJSONArray(1)
     val streets = JSONArray()
     for (s in map.streets(origin) ?: return null) {
+        if (
+            minOf(s.a.lon, s.b.lon) > ne.getDouble(0) ||
+                maxOf(s.a.lon, s.b.lon) < sw.getDouble(0) ||
+                minOf(s.a.lat, s.b.lat) > ne.getDouble(1) ||
+                maxOf(s.a.lat, s.b.lat) < sw.getDouble(1)
+        )
+            continue
         streets.put(JSONObject().put("a", s.a.point()).put("b", s.b.point()).put("separated", s.separated))
     }
     val cue = JSONObject().put("rise", rise).put("checks", plan.getJSONArray("checks")).put("streets", streets)
