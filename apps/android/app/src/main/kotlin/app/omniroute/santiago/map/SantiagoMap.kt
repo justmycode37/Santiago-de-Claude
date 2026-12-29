@@ -104,6 +104,7 @@ data class MapCamera(
  */
 @Stable
 class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
+    internal val hills = HillSnapshot()
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
 
     internal fun attach(view: MapSurface) {
@@ -234,6 +235,7 @@ fun SantiagoMap(
     headingProvider: (() -> Float?)? = null,
     renderAttribution: Boolean = showAttribution,
     sheetHeight: Dp = 0.dp,
+    friend: Journey? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
@@ -271,7 +273,7 @@ fun SantiagoMap(
             satellite,
             origin,
             destination,
-            RouteInput(journey, trip, dark, activeLeg, labels),
+            RouteInput(journey, trip, dark, activeLeg, labels, friend = friend),
             userLocation,
             currentHeading,
             overlay?.line?.vehicles ?: vehicles,
@@ -327,14 +329,14 @@ fun SantiagoMap(
             AndroidView<View>(
                 modifier = Modifier.fillMaxSize().then(glass?.modifier ?: Modifier),
                 // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
-                // must leave search, saved items, timetables and the classic map reachable.
+                // must leave search, saved items and timetables reachable.
                 factory = { context ->
                     fun unavailable(failure: Throwable): View {
                         Log.w("SantiagoMap", "Native map unavailable: ${failure.javaClass.simpleName}")
                         return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
                     }
                     try {
-                        MapSurface(context, state.snapshot, frame).also {
+                        MapSurface(context, state.snapshot, frame, state.hills).also {
                             surfaceRef.view = it
                             state.attach(it)
                         }

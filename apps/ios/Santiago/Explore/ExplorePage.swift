@@ -208,7 +208,7 @@ struct ExplorePage: View {
 
     /// Bikes in place of skis while there is no snow.
     private var tileKinds: [ExploreTile] { [
-        SportTrip.isSkiSeason(AppClock.now) ? .skiing : .biking,
+        ExplorePhotos.season(AppClock.now) == .winter ? .skiing : .biking,
         .hiking,
         .events,
         .trips

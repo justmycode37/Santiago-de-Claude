@@ -355,9 +355,9 @@ export function liveParts(now: number, following = false): LiveLine | null {
         distM(userLngLat, prev.arrLL) < 15
       )
         cue = busCue(prev, st, false);
-      if (!cue && t.kmIn < 0.012) grade = walkingGrade(w0, takenFix(), Date.now());
-      else if (t.kmIn >= 0.012 && t.kmIn <= 0.035 && continuingStraight(w0, t.kmIn * 1000, recentFixList(), Date.now()))
+      if (t.kmIn >= 0.012 && t.kmIn <= 0.035 && continuingStraight(w0, t.kmIn * 1000, recentFixList(), Date.now()))
         cue = h('span', 'guide-exit', 'Continue straight');
+      else if (!cue) grade = walkingGrade(w0, takenFix(), Date.now(), t.kmIn * 1000);
     }
     if (st.final || !r)
       return gps(

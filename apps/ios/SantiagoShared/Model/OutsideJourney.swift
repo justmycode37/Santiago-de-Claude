@@ -383,11 +383,13 @@ nonisolated struct OutsideHeard: Codable, Equatable, Sendable {
 nonisolated extension OutsideJourney {
     /// It with what was heard of it, where that is newer than what the app knew. The names stay as they were saved.
     func with(_ heard: OutsideHeard?) -> OutsideJourney {
-        guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count else { return self }
+        guard let heard, let at = heard.at, at > asOf ?? 0, heard.rides.count == rides.count,
+              heard.rides.contains(where: { $0 != nil }) else { return self }
         var j = self
         j.asOf = at
         for (i, r) in heard.rides.enumerated() {
             guard var r else { continue }
+            guard let ask = r.ask, ask == rides[i].ask else { return self }
             (r.label, r.from, r.to, r.ask) = (rides[i].label, rides[i].from, rides[i].to, rides[i].ask)
             j.rides[i] = r
         }

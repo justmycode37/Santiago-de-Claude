@@ -103,11 +103,14 @@
                 ))
                 // (the app tells the places and the journey itself)
                 try? await Task.sleep(for: .seconds(5))
-                if let id = store.journeys.first?.id { store.keep(
-                    OutsideHeard(rides: j.rides, at: Date.now.timeIntervalSince1970 + 1,
-                                 tried: Date.now.timeIntervalSince1970),
-                    of: id
-                ) }
+                if let id = saved.list().first?.id {
+                    var sample = j
+                    sample.id = id
+                    for i in sample.rides.indices { sample.rides[i].ask = nil }
+                    _ = store.tell([sample])
+                    store.keep(OutsideHeard(rides: sample.rides, at: Date.now.timeIntervalSince1970 + 1,
+                                            tried: Date.now.timeIntervalSince1970), of: id)
+                }
                 let now = Date.now, ways = PlaceShown.sample(.own, now: now).compactMap(\.way)
                 store.tell(ways: [
                     OutsidePlace.home: .init(ways: [ways[0]], asked: now.timeIntervalSince1970),

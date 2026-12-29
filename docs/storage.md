@@ -70,8 +70,6 @@ speed set in one tab and an access need set in the other are both kept. `apps/we
 | `now-answers-v1` | `apps/web/src/shell/now-cards.ts` | The last connections of its cards and the place they go to, for when there is no network: at most 12 hours old, and gone with the search history |
 | `now-enough-places` | `apps/web/src/shell/now.ts` | `1`: do not ask for the missing Home or Work any more |
 | `journey-copy` | `apps/web/src/app/journey-actions.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
-| `resume` | `apps/web/src/main.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
-| `reminders` | `app/trip-reminders.ts`, Android `DepartureBridge.kt` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back. The native app's bridge updates only `leave` while entering Classic, and respects the app's pending alarm when returning; native get-off alerts have their own alarm book |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |

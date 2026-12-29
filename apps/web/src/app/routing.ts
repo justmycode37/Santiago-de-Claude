@@ -39,7 +39,6 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
-import { cancelReminders } from './trip-reminders.ts';
 
 export interface RoutedWalk {
   levels?: (number | null)[];
@@ -97,6 +96,7 @@ export async function routeWalk(
   ends?: [WalkEnd, WalkEnd],
   limitS?: number | null,
   time?: number,
+  transfer = false,
 ): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}],
     place = (p: LngLat, e: WalkEnd) => ({
@@ -112,7 +112,9 @@ export async function routeWalk(
     ...(time != null && { time }),
   };
   try {
-    const r = KanteJourney.routed(await KANTE.walk(req));
+    const platforms =
+      transfer && !!journey.options?.request?.publicTrip && !!from.quay && !!to.quay && !from.gps && !to.gps;
+    const r = KanteJourney.routed(await KANTE.walk(req, platforms));
     if (r) return r;
   } catch {
     /* straight fallback */
@@ -122,7 +124,14 @@ export async function routeWalk(
 const walkLines = (st: FootStep, lines: LngLat[][], limit?: number | null, time?: number) =>
   Promise.all(
     lines.map((l, k) =>
-      routeWalk(l[0], k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!, st.ends?.[k], limit, time),
+      routeWalk(
+        l[0],
+        k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!,
+        st.ends?.[k],
+        limit,
+        time,
+        st.type === 'change' && !st.walked,
+      ),
     ),
   );
 export function stationWalk(
@@ -132,6 +141,7 @@ export function stationWalk(
 ): Promise<StationWalkParts | null> {
   const key = JSON.stringify([
     plan.key,
+    !!journey.options?.request?.publicTrip,
     plan.from,
     plan.to,
     s3Prefs(st),
@@ -158,14 +168,19 @@ async function routeStationWalk(
   plan: StationWalkPlan,
   asPlanned?: boolean,
 ): Promise<StationWalkParts | null> {
-  const lines = st.lines.map((l) => l.slice()),
+  const options = journey.options,
+    lines = st.lines.map((l) => l.slice()),
     ends = st.ends || [],
-    model = await Station3D.loadData(plan.key).catch(() => null);
+    model = options?.request?.publicTrip
+      ? await Station3D.loadData(plan.key).catch(() => null)
+      : window.STATION3D?.[plan.key];
   if (model) await lineDrawn();
   if (model)
     await new Promise((done) =>
       document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0)),
     );
+  // A late model must never route the old transfer under a new journey's permissions.
+  if (journey.options !== options) return null;
   let route = null;
   if (model)
     try {
@@ -400,7 +415,6 @@ export function endJourney(keepPlan?: boolean) {
   cancelSheetDrag();
   sheetOverSearch(false);
   setFollowing(false);
-  cancelReminders();
   for (const t of [journey.progressTimer, journey.liveTimer]) clearInterval(t!);
   Object.assign(journey, {
     conn: null,

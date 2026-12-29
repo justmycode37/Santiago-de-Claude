@@ -15,6 +15,7 @@ data class WalkGuidance(
     val leftM: Int,
     /** Which of the walk's steps `text` is (to buzz once per turn). */
     val stepIndex: Int,
+    val atHillStart: Boolean = false,
 )
 
 /**

@@ -88,7 +88,6 @@ fun CameraScreen(
     onStop: (Place) -> Unit,
     onTrip: (TripRequest) -> Unit,
     onBack: () -> Unit,
-    onWeb: () -> Unit,
     modifier: Modifier = Modifier,
     accuracyMeters: Float? = null,
     positionAgeMillis: Long? = null,
@@ -381,7 +380,6 @@ fun CameraScreen(
                             ),
                         )
                     },
-                    onWeb = onWeb,
                     onClose = if (photos) null else onBack,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -458,10 +456,6 @@ fun CameraScreen(
                 pending = log.export(SystemClock.elapsedRealtime())
                 if (pending == null) scope.launch { snackbar.showSnackbar(noSamples) }
                 else save.launch("santiago-camera-" + System.currentTimeMillis() + ".json")
-            },
-            onWeb = {
-                more = false
-                onWeb()
             },
             pick =
                 if (photos)

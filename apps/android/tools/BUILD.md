@@ -2,11 +2,11 @@
 
 Two PowerShell scripts for a locally signed release APK that installs over earlier local builds
 (same package `app.omniroute.santiago`, same local signing key, `-PsantiagoLocalSigning=true`).
-The native build requires Android 8.0 or later (API 26). The earlier Classic wrapper supported API 22.
+The native build requires Android 8.0 or later (API 26).
 Keep the original debug keystore to install over a previous local build. `-ReferenceApk` verifies the
 signer and version before delivery. If Android rejects an update, check the signer and version first.
 Uninstalling an existing copy can remove saved trips and settings.
-They need Windows PowerShell 5.1+, Node, Git, a JDK 17, the Android SDK (`ANDROID_HOME`, `sdk.dir` in
+They need Windows PowerShell 5.1+, Node 22.18 or later, Git, a JDK 17, the Android SDK (`ANDROID_HOME`, `sdk.dir` in
 `apps/android/local.properties`, or `-SdkRoot`) and `npm ci` done in the repo root and in `apps/android/`.
 The SDK also needs the NDK 28.2.13676358 and CMake 3.22.1 (`sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"`).
 Before building a release, run `apps/android/tools/build-engine.sh` in Git Bash from the repo root with [Rust](https://rustup.rs)
@@ -15,7 +15,7 @@ the shell script and the matching `-GradleArgs '-PsantiagoAbi=arm64-v8a'` to the
 
 | Script | Does |
 | --- | --- |
-| `Build-LocalApk.ps1` | web build, assets, Gradle tests + `assembleRelease`, verification, delivery |
+| `Build-LocalApk.ps1` | offline assets, Gradle tests + `assembleRelease`, verification, delivery |
 | `Verify-Apk.ps1` | read-only: aapt badging, apksigner, SHA-256, optional upgrade check |
 | `ApkTools.ps1` | shared helpers (dot-sourced) |
 
@@ -35,13 +35,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File apps\android\tools\Verify-Ap
 
 `Build-LocalApk.ps1` runs, stopping at the first failure (non-zero exit code):
 
-1. `node apps/web/scripts/build.mts --release` and `node apps/android/tools/assets.mjs` (repo root)
+1. `node apps/android/tools/assets.mjs` (repo root)
 2. `gradlew.bat :app:testDebugUnitTest :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=<short git sha>`
 3. aapt badging and apksigner on the result: package, `versionName` ends in the revision, not debuggable, signature valid
 4. with `-ReferenceApk`: same package, same signer certificate, `versionCode` not lower (otherwise nothing is delivered)
 5. delivery to `apps\android\build\deliveries\Santiago-<versionName>[-<Label>][-dirty].apk`, plus `.sha256` and `.json`
 
-Useful options: `-SkipTests`, `-SkipWebAssets` (reuse the assets from the last run), `-GradleArgs`,
+Useful options: `-SkipTests`, `-SkipAssets` (reuse the assets from the last run), `-GradleArgs`,
 `-OutputDir`, `-JavaHome`, `-SdkRoot`, `-BuildToolsVersion`, `-PassThru`.
 
 ## Widget preview
@@ -57,7 +57,7 @@ The app profile in `app/src/main/baseline-prof.txt` supplements the profiles sup
 AndroidX. The inputs come from ART on an API 37 test emulator. Regenerate them after
 substantial changes to start-up, map handling or the journey screens.
 
-1. Prepare the web and native assets with the steps above. From `android`, build a
+1. Prepare the offline assets with the steps above. From `apps/android`, build a
    capture APK with `.\gradlew.bat -I tools/profile-capture.init.gradle :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=profile -PsantiagoAbi=x86_64`.
    Use this APK only on an isolated x86-64 test emulator. The init script keeps method
    names readable and disables shrinking for this invocation.
@@ -104,7 +104,7 @@ a list and a place sheet respectively.
 
 ## Safety
 
-- The web step regenerates `apps/web/dist/`. Android assets and Gradle outputs go in the build directories.
+- Android assets and Gradle outputs go in the build directories.
   Deliveries stay in `apps/android/build/deliveries/` by default. The scripts leave Git and installed apps alone.
 - A delivered APK is never overwritten: an identical file is reused, a different one with the same name gets
   `-2`, `-3`, ... The `.sha256`/`.json` files are never replaced either.

@@ -52,8 +52,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
@@ -887,7 +887,7 @@ class MapSheetGlassAndUxTest {
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(false)
             }

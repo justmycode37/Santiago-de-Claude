@@ -41,6 +41,53 @@ class SheetMemoryTest {
 
     private fun readsOfArea() = synchronized(reads) { reads.count { it == "ski/testhorn.json" } }
 
+    @Test
+    fun anInferredResortStaysOffLiftRadarOnSelectionAndReturn() {
+        val store = SportsStore(null).apply { setLiftStatus(true) }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val radar =
+            LiftRadar(
+                JsonFetcher {
+                    reads.incrementAndGet()
+                    null
+                },
+            )
+        fun sheet() = SportsController(Sport.SKI, repo, store, scope, radar)
+        val c = sheet()
+        until("index") { c.indexState == Load.READY }
+        val trip = SportsTripRequest(1, false, "testhorn", top.at, "Top", bottom.at, "Base", true)
+        assertTrue(c.openTrip(trip))
+        until("route") { c.options.isNotEmpty() }
+        val back = sheet()
+        back.restore(c.snapshot())
+        until("area") { back.indexState == Load.READY && back.area != null }
+        assertFalse(back.liftStatusOn)
+        runBlocking { back.checkDayLifts(back.open!!, back.area!!) }
+        assertEquals(0, reads.get())
+        assertTrue(back.openTrip(trip.copy(publicTrip = true)))
+        until("public resort") { reads.get() > 0 }
+        assertTrue(back.liftStatusOn)
+    }
+
+    @Test
+    fun backFromTravelKeepsSkiDayThenReturnsToTheSameArea() {
+        val c = controller()
+        until("index") { c.indexState == Load.READY }
+        c.openArea(c.areas.single())
+        until("area") { c.area != null }
+        c.tab = AreaTab.LIFTS
+        c.skiDay = SkiDayDraft(java.time.LocalDate.of(2027, 1, 3), java.time.LocalTime.of(10, 15), null, selected = 0)
+        val back = controller()
+        back.restore(c.snapshot())
+        assertEquals(c.skiDay, back.skiDay)
+        assertTrue(back.back())
+        assertNull(back.skiDay)
+        assertEquals(AreaTab.LIFTS, back.tab)
+        assertEquals("testhorn", back.open?.id)
+        assertTrue(back.back())
+        assertNull(back.open)
+    }
+
     /**
      * An area open with a filter, a run picked, a route from the top to the bottom and its second alternative chosen.
      */

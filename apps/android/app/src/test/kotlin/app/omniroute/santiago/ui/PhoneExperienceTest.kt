@@ -47,12 +47,15 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.kante.CachedPlanSession
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.glass.GlassDayColors
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.PlanRequest
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +87,9 @@ class PhoneExperienceTest {
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
+    private val cache = CachedPlanSession {
+        LocalEngine.Answer.Done(PhoneExperienceFixtures.planResponse().toByteArray(), false)
+    }
     private val planRequests = CopyOnWriteArrayList<PlanRequest>()
 
     @Before
@@ -95,7 +101,11 @@ class PhoneExperienceTest {
         activity.getSharedPreferences("santiago.i18n", Context.MODE_PRIVATE).edit().clear().commit()
         AppLocalization.setLanguage(activity, "en")
         planRequests.clear()
-        model = Planner(activity.application, PhoneExperienceFixtures.offlineClient(planRequests))
+        model =
+            Planner(
+                activity.application,
+                PhoneExperienceFixtures.offlineClient(planRequests, runBlocking { cache.sides(activity.cacheDir) }),
+            )
         model.ready = true
         model.settings.completeIntro()
     }
@@ -180,6 +190,8 @@ class PhoneExperienceTest {
             model.choose(PhoneExperienceFixtures.zurich)
         }
         awaitPlan()
+        assertTrue("Saved Home must stay on the device", planRequests.isEmpty())
+        assertEquals(1, cache.queries.size)
 
         val closeResultsBounds =
             ui.onNodeWithContentDescription(label("Close journey"))

@@ -527,7 +527,7 @@ class StationLabelPlacementTest {
                                 reduceMotion = true,
                                 uic = "8507000",
                                 onBack = { closeClicks++ },
-                                onOpenWeb = {},
+                                onDepartures = {},
                                 renderGlSurface = false,
                             )
                         }

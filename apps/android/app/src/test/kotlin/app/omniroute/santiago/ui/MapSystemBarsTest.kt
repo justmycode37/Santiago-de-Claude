@@ -29,8 +29,8 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Settings
-import app.omniroute.santiago.storage.WebStorage
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -307,7 +307,7 @@ class MapSystemBarsTest {
 
         val activity = host.get()
         val settings =
-            Settings(WebStorage(activity)).apply {
+            Settings(NativeStorage(activity)).apply {
                 load()
                 setLiquidGlass(true)
             }

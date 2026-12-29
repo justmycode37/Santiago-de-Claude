@@ -73,8 +73,6 @@ function nextLabel(at: number): Node {
     other = day === 'Today' ? null : h('span', null, day === 'Tomorrow' ? 'tomorrow' : day);
   return h('span', null, h('span', null, `Next at ${fmtTime(at)}`), other && ' ', other);
 }
-/** The Android app's page cannot save a file. */
-const savesFiles = () => !(window as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
 function saveToCalendar() {
   const shown = shownJourney(),
     trip = shown && journeyForAll(shown); // (from the stop, not from where you stand)
@@ -115,7 +113,7 @@ function items(following: boolean, first: string): Item[] {
       following && via && [icon('plus', 22), via, () => (setDetent('low'), openVia())],
       following && [kIcon('share', 22), 'Share journey', () => void shareJourney()],
       ticket && [kIcon('ticket', 22), 'Ticket', () => ticket.click()],
-      !following && savesFiles() && [icon('calendar', 22), 'Add to calendar', saveToCalendar],
+      !following && [icon('calendar', 22), 'Add to calendar', saveToCalendar],
     ];
   const theirs = (SLOTS.render('journey.actions', (action) => action()).flat() as (HTMLElement | null)[])
     .filter((el) => !!el)

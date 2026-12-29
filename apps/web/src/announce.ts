@@ -15,7 +15,6 @@ type AnnounceHost = {
   };
   APP_LANG?: { say?(t: string, fn: (s: string) => void): void };
   navigator?: { vibrate?: (pattern: number[]) => boolean };
-  Capacitor?: { Plugins?: { AppBridge?: { vibrate?: (opts: { pattern: number[] }) => Promise<unknown> } } };
 };
 export type Said = string | { asIs: string };
 let timer: ReturnType<typeof setTimeout> | undefined,
@@ -74,6 +73,5 @@ export function buzzAtStop(trip: object, ride: string, following: boolean, on: b
   try {
     if (g.navigator?.vibrate?.(BUZZ)) return true;
   } catch {}
-  const nativeVib = g.Capacitor?.Plugins?.AppBridge?.vibrate;
-  return typeof nativeVib === 'function' && (void nativeVib({ pattern: BUZZ }).catch(() => {}), true);
+  return false;
 }

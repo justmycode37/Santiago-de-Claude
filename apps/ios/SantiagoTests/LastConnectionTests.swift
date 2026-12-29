@@ -5,6 +5,10 @@ import XCTest
 
 /// "The last connection home" of apps/web/tests/test_engine_journeys.mts.
 final class LastConnectionTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private actor Pages {
         var asked: [Kante_V1_PlanRequest] = []
         let all: [Kante_V1_PlanResponse]
@@ -100,11 +104,11 @@ final class LastConnectionTests: XCTestCase {
 
     func testTheNightTheClocksChange() throws {
         // (28 March 2027: 02:00 is 03:00; 31 October: 03:00 is 02:00 again)
-        let spring = try XCTUnwrap(LastConnection.span("2027-03-27")),
-            autumn = try XCTUnwrap(LastConnection.span("2027-10-30"))
+        let spring = try XCTUnwrap(LastConnection.night("2027-03-27")).span,
+            autumn = try XCTUnwrap(LastConnection.night("2027-10-30")).span
         XCTAssertEqual(spring.upperBound.timeIntervalSince(spring.lowerBound), 23 * 3600)
         XCTAssertEqual(autumn.upperBound.timeIntervalSince(autumn.lowerBound), 25 * 3600)
-        XCTAssertNil(LastConnection.span("tomorrow"))
+        XCTAssertNil(LastConnection.night("tomorrow"))
     }
 
     func testThereByFiveTheNextMorning() async throws {
@@ -177,9 +181,9 @@ final class LastConnectionTests: XCTestCase {
     func testOfTwoAtTheSameTimeTheOneWithFewerChanges() throws {
         var a = go("a", at("23:00", "2027-01-15"), 40), b = go("b", at("23:00", "2027-01-15"), 45)
         (a.transfers, b.transfers) = (2, 1)
-        let span = try XCTUnwrap(LastConnection.span("2027-01-15"))
-        XCTAssertEqual(LastConnection.sensible([Journey(a), Journey(b)], in: span)?.id, "b")
-        XCTAssertEqual(LastConnection.sensible([Journey(b), Journey(a)], in: span)?.id, "b")
+        let span = try XCTUnwrap(LastConnection.night("2027-01-15")).span
+        XCTAssertEqual(LastConnection.pick([Journey(a), Journey(b)], in: span, page: 0).last?.id, "b")
+        XCTAssertEqual(LastConnection.pick([Journey(b), Journey(a)], in: span, page: 0).last?.id, "b")
     }
 
     func testNoWayAndNoAnswer() async throws {

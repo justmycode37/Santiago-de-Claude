@@ -9,6 +9,7 @@ import android.opengl.GLUtils
 import android.os.SystemClock
 import android.util.Log
 import app.omniroute.santiago.bridges.BridgeSource
+import app.omniroute.santiago.map.HillLand
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyphCache
 import app.omniroute.santiago.rendering.MsaaFallbackPolicy
@@ -98,7 +99,11 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
             parallel = 3,
             capacity = tier.elevationCapacity,
             fetch = net::fetch,
-            decode = { key, bytes -> TerrainDecode.elevation(key, bytes, this.tier.demSize(key.tile.z)) },
+            decode = { key, bytes ->
+                TerrainDecode.elevation(key, bytes, this.tier.demSize(key.tile.z)).also {
+                    HillLand.remember(key, bytes)
+                }
+            },
             onChange = {
                 demVersion.incrementAndGet()
                 requestRender()

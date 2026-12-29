@@ -8,12 +8,12 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.storage.WebStorage
-import app.omniroute.santiago.storage.sharedKeys
 import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -148,7 +148,15 @@ class OpenSharedTripTest {
                         .build()
                 }
                 .build()
-        val model = Planner(app, KanteClient(http = http))
+        val cache = CachedPlanSession { plan ->
+            plans += plan
+            LocalEngine.Answer.Done(answer.toByteArray(), false)
+        }
+        cache.reverse = { query ->
+            check(query.hasPos())
+            LocalEngine.Answer.Done(Place.newBuilder().setName("Pinned location").build().toByteArray(), false)
+        }
+        val model = Planner(app, KanteClient(http = http, sides = runBlocking { cache.sides(app.cacheDir) }))
         model.ready = true
         scope.launch { model.effects.collect { effects += it } }
         return model
@@ -170,8 +178,7 @@ class OpenSharedTripTest {
 
     @Before
     fun prepare() {
-        val storage = WebStorage(app)
-        runBlocking { storage.reconcile(sharedKeys.associateWith { null }, false) { error("read only") } }
+        assertTrue(app.getSharedPreferences("santiago.shared", 0).edit().clear().commit())
     }
 
     @After fun done() = scope.cancel()
@@ -185,7 +192,8 @@ class OpenSharedTripTest {
         assertEquals(listOf("Plan", "Reverse", "Reverse"), asked.sorted())
         val plan = plans.single()
         // (from the place itself, so that the walk to the platform is counted)
-        assertEquals(olten.pos to bern.id, plan.from.pos to plan.to.id)
+        assertEquals(olten.id to bern.id, plan.from.id to plan.to.id)
+        assertTrue(plan.from.exact && !plan.from.hasPos() && !plan.to.hasPos())
         assertEquals(dep - 60, plan.time)
         val wanted = plan.choose.wanted.rides.split('|')
         assertEquals(listOf(olten.id, "$dep", bern.id), wanted.take(3))
@@ -230,6 +238,7 @@ class OpenSharedTripTest {
         answer = offer(train("b", dep + 120)).wanted("b", change().setDepNow(dep + 120))
         model.openShared(old)
         model.settle()
+        assertTrue("saved trip escaped", asked.isEmpty())
         assertEquals(old.rides, plans.single().choose.wanted.rides)
         assertNull(model.library.findTrip(old))
         assertEquals(ridesOf(train("b", dep + 120)), model.library.trips.single().trip.rides)
@@ -276,6 +285,17 @@ class OpenSharedTripTest {
         assertEquals(emptyList<String>(), said)
         again()
         assertEquals("once", 3, plans.size)
+
+        asked.clear()
+        answer = offer(walked(true)).wanted("a")
+        val kept = buildShare(olten, bern, train("a"))
+        assertTrue(model.library.saveTrip(kept, dep, dep + 1600))
+        model.openShared(kept)
+        model.settle()
+        assertTrue(isGuessed())
+        assertTrue("saved trip opened locally", asked.isEmpty())
+        again()
+        assertTrue("a saved trip must stay local when its walk is a guess", asked.isEmpty())
     }
 
     @Test
@@ -342,7 +362,7 @@ class OpenSharedTripTest {
         val at = "d" + dep.toString(36)
         model.openLink("r=$at~1549ulj~Olten~~Bern~~${bern.id}~7.5218~47~8.2~47")
         model.settle()
-        assertEquals(listOf("Plan"), asked.toList())
+        assertTrue("coordinate link escaped", asked.isEmpty())
         assertNotNull("the plan has come before it is ready", model.plan)
         val plan = plans.single()
         assertEquals(dep, plan.time)
@@ -372,6 +392,7 @@ class OpenSharedTripTest {
         val sent = requireNotNull(sentTrip(buildShare(pin, bern, train("a")), train("a")).link)
         model.openLink(sent.substringAfter('#'))
         model.settle()
+        assertEquals(listOf("Reverse"), asked.toList())
         assertEquals("Dropped pin", model.plannedFrom?.name)
     }
 

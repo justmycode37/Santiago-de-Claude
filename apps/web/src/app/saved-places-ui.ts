@@ -30,6 +30,7 @@ import { armMapPick } from './pins.ts';
 import { kBtn, kIcon, uncoverSearch } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
+import { snapshotOf } from '../saved-snapshot.ts';
 import { nowMs } from '../now.ts';
 import { SETTINGS } from '../settings.ts';
 import {
@@ -395,6 +396,7 @@ function toKeep(s: SharedJourney) {
     },
     dep: Math.round(dep / 1000),
     arr: Math.round(journeyEnd() / 1000),
+    station: !!station,
   };
 }
 function paintSave(b: HTMLButtonElement) {
@@ -416,7 +418,8 @@ function toggleSave(b: HTMLButtonElement) {
   const e = SAVED_JOURNEYS.find(keep.j, now);
   if (!e && b.classList.contains('on')) return paintSave(b);
   if (e) !SAVED_JOURNEYS.remove(e.id, now) && showToast(CANT_J);
-  else if (SAVED_JOURNEYS.add(keep.j, keep.dep, keep.arr, now)) showToast('Journey saved. Find it in the search.');
+  else if (SAVED_JOURNEYS.add(keep.j, keep.dep, keep.arr, now, snapshotOf(journey.conn, keep.station)))
+    showToast('Journey saved. Find it in the search.');
   else
     showToast(
       SAVED_JOURNEYS.count(now) >= MAX_JOURNEYS

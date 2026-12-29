@@ -13,6 +13,8 @@ import type { KanteAsk, KanteError, KanteFailure } from './engine.ts';
 import { DueState, wordOf, type DueRequestSchema, type DueResponse } from './kante-api.ts';
 import { swissHm } from './swiss-time.ts';
 import { cameraNow, onCompass } from './compass.ts';
+import { readScanPack } from './scan-pack.ts';
+declare const __STOP_REFERENCES__: string;
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 export interface StopVisionEdge {
   ref: string;
@@ -179,7 +181,6 @@ export interface StopVisionTile {
   d: Record<string, StopImagesLines[]>;
   refs: Map<string, StopVisionPhoto[]>;
   at: number;
-  pack?: string;
 }
 export interface StopVisionBenchResult {
   ocrLoadMs: number;
@@ -203,7 +204,7 @@ export interface StopVisionDebug {
   ): Promise<void>;
   setApp(hooks: StopVisionHooks): void;
   recognised(c: StopVisionCandidate): 'sign' | 'photo' | null;
-  findCandidates(): void;
+  findCandidates(): Promise<void> | void;
   score(): void;
   edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null;
 }
@@ -277,7 +278,8 @@ let camWatch: ReturnType<typeof setInterval> | null = null,
   ocrAbort = new AbortController(),
   workCanvas: HTMLCanvasElement | null = null;
 let index: StopImagesIndex | null = null,
-  packs = new Set<string>(),
+  references: Promise<ReturnType<typeof readScanPack<StopImagesTile>> | null> | undefined,
+  referenceBytes = 0,
   worker: Worker | null = null,
   workerUrl: string | null = null;
 let mainSession: OrtSession | null = null,
@@ -289,8 +291,7 @@ let sight: Sight | null = null,
   toldStops = '',
   country: StopVisionCandidate[] = [];
 const evidence = new Map<string, StopVisionEvidence>(),
-  tiles = new Map<string, StopVisionTile>(),
-  tileBytes = new Map<string, number>();
+  tiles = new Map<string, StopVisionTile>();
 const pending = new Map<number, (err: Error | null, res?: EmbedReply) => void>();
 const stats = {
   frames: [] as number[],
@@ -566,7 +567,7 @@ function findCandidates() {
     if (best <= radius) out.push({ uic, st, dist: best, nearEdge: ds.indexOf(best) });
   }
   Object.assign(S, { candidates: out.sort((a, b) => a.dist - b.dist).slice(0, 40), candidatesBy: 'gps' });
-  loadTilesAround(pos.ll);
+  return loadTilesAround(pos.ll);
 }
 function score() {
   const pos = position(),
@@ -847,7 +848,7 @@ async function departures(c: StopVisionCandidate) {
   setEv(c.uic, { depBusy: true });
   try {
     if (!app?.board) throw Object.assign(new Error('no departure boards on this page'), { reason: 'off' });
-    const deps = (await app.board.load(c.uic, c.st))
+    const deps = (await app.board.nearby(c.uic, c.st))
       .filter((d) => !d.cancelled)
       .map((d) => ({
         time: d.time,
@@ -882,7 +883,7 @@ async function departures(c: StopVisionCandidate) {
 }
 async function loadIndex() {
   if (!window.STOP_IMAGES_INDEX) await loadScript('stop-images/index.js').catch(() => null);
-  [index, packs] = [window.STOP_IMAGES_INDEX || null, new Set(window.STOP_IMAGES_INDEX?.packs)];
+  index = window.STOP_IMAGES_INDEX || null;
   return index;
 }
 const decodeEmb = (b64: string, v = new Int8Array(b64buf(b64))) => ({
@@ -908,13 +909,22 @@ function refLinks(ref: string): { thumb: string | null; page: string } {
     ? { thumb: null, page: 'https://www.mapillary.com/app/?pKey=' + rest }
     : { thumb: rest, page: rest };
 }
-window.STOP_IMAGES_TILE = (key, t) => tiles.set(key, { s: t.s || {}, d: t.d || {}, refs: new Map(), at: Date.now() });
+async function loadReferences(mine: number) {
+  const r = await fetch(__STOP_REFERENCES__, { credentials: 'omit', redirect: 'error' });
+  if (!r.ok) return null;
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (mine !== session) return null;
+  referenceBytes = bytes.length;
+  return readScanPack<StopImagesTile>(bytes);
+}
 async function loadTilesAround(ll: LngLat) {
-  if (!(await loadIndex())) return;
+  const mine = session;
+  if (!(await loadIndex()) || mine !== session) return;
+  const read = await (references ??= loadReferences(mine).catch(() => null));
+  if (!read || mine !== session) return;
   const size = index!.tile || 0.1,
     [west, south, east, north] = boxAround(ll, candRadius(position()?.acc ?? 50) + 300),
     want = new Set<string>();
-  const dropPack = (pack: string) => tiles.forEach((t, k) => t.pack === pack && tiles.delete(k));
   for (let la = Math.floor(south / size); la <= Math.floor(north / size); la++)
     for (let lo = Math.floor(west / size); lo <= Math.floor(east / size); lo++) {
       const key = `${la}_${lo}`,
@@ -923,22 +933,11 @@ async function loadTilesAround(ll: LngLat) {
       want.add(key);
       if (cur) cur.at = Date.now();
       else {
-        const pack = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => `${l}_${la >> l}_${lo >> l}`).find((p) => packs.has(p));
-        if (!pack) continue;
-        const loading = [...tiles.values()].some((t) => t.pack === pack);
-        tiles.set(key, { s: {}, d: {}, refs: new Map(), at: Date.now(), pack });
-        if (!loading) {
-          const src = `stop-images/p/${pack}.js`;
-          loadScript(src)
-            .then(() => {
-              [...document.querySelectorAll('script')].find((e) => e.src.endsWith(src))?.remove();
-              const entry = performance.getEntriesByName(new URL(src, location.href).href).pop() as
-                | PerformanceResourceTiming
-                | undefined;
-              if (entry) tileBytes.set(pack, entry.transferSize || entry.encodedBodySize || 0);
-            })
-            .catch(() => {})
-            .finally(() => dropPack(pack));
+        try {
+          const t: StopImagesTile | null = read(key);
+          if (t) tiles.set(key, { s: t.s || {}, d: t.d || {}, refs: new Map(), at: Date.now() });
+        } catch {
+          // A damaged reference tile must not stop sign recognition.
         }
       }
     }
@@ -1157,7 +1156,7 @@ function diagnostics() {
     `${fps} fps · frames >50 ms: ${stats.longFrames}`,
     `signs: ${pctl(stats.ocr, 0.5)} ms (p95 ${pctl(stats.ocr, 0.95)}) · loaded in ${stats.ocrLoadMs} ms · PP-OCR${ocr ? ` (${ocr.where}${ocrOwn ? '' : ', shared'})` : ' -'}`,
     `photos: ${pctl(stats.photo, 0.5)} ms (p95 ${pctl(stats.photo, 0.95)}) · ${stats.engine} · loaded in ${stats.modelLoadMs} ms`,
-    `tiles: ${tiles.size} (${Math.round([...tileBytes.values()].reduce((a, b) => a + b, 0) / 1024)} KB) · stops near: ${S.candidates.length}`,
+    `tiles: ${tiles.size} (${Math.round(referenceBytes / 1024)} KB) · stops near: ${S.candidates.length}`,
     `GPS ±${pos ? Math.round(pos.acc) : '-'} m · compass ${headingOk() ? `${Math.round(heading!)}° ±${Math.round(headingAcc)}` : 'off'}`,
   ].join('\n');
 }
@@ -1637,10 +1636,20 @@ function renderSheet() {
       p = r.page
         ? Object.assign($('a', 'sv-photo'), { href: r.page, target: '_blank', rel: 'noopener noreferrer' })
         : $('div', 'sv-photo');
-    p.append(
-      ...(r.thumb ? [Object.assign($('img'), { src: r.thumb, alt: 'Reference photo', loading: 'lazy' })] : []),
-      $('span', null, `Closest reference photo: ${r.credit}${r.licence ? ', ' + r.licence : ''}`),
-    );
+    const thumb = r.thumb;
+    if (thumb) {
+      const show = mkBtn(
+        null,
+        () => {
+          p.prepend(Object.assign($('img'), { src: thumb, alt: 'Reference photo', referrerPolicy: 'no-referrer' }));
+          show.remove();
+        },
+        null,
+        'Show reference photo',
+      );
+      nodes.push(show);
+    }
+    p.append($('span', null, `Closest reference photo: ${r.credit}${r.licence ? ', ' + r.licence : ''}`));
     nodes.push(p);
   }
   const alts = S.candidates.slice(1, 4);
@@ -1830,30 +1839,7 @@ function cameraFailed(err: unknown) {
     return setStatus('No camera found', ar ? 'Tap the screen to try again.' : 'Take a photo with the camera button.');
   if (name === 'NoApiError' || !window.isSecureContext)
     return setStatus('No camera', 'This browser does not give this page the camera (it needs https).');
-  const capBridge = (
-    window as unknown as {
-      Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { openSettings?: () => Promise<void> } } };
-    }
-  ).Capacitor;
-  const isApp = !!capBridge?.isNativePlatform?.(),
-    openSettings = isApp ? capBridge?.Plugins?.AppBridge?.openSettings : undefined;
-  setStatus(
-    'Camera access is off',
-    `Allow the camera for this ${isApp ? 'app in Android’s' : 'site in your browser'} settings, ${again}`,
-  );
-  if (openSettings && ui)
-    ui.status.append(
-      document.createElement('br'),
-      mkBtn(
-        'sv-retry',
-        (e) => {
-          e.stopPropagation();
-          void openSettings().catch(() => {});
-        },
-        null,
-        'Open Settings',
-      ),
-    );
+  setStatus('Camera access is off', `Allow the camera for this site in your browser settings, ${again}`);
 }
 function watchCamera(mine: number) {
   stopWatch();
@@ -1930,7 +1916,9 @@ function closeScan() {
   ocrAbort.abort();
   ocrAbort = new AbortController();
   releaseOcr();
-  [tiles, tileBytes].forEach((m) => m.clear());
+  tiles.clear();
+  references = undefined;
+  referenceBytes = 0;
   S = freshState();
   ui!.root.remove();
   scanMadeInert.forEach((e) => {

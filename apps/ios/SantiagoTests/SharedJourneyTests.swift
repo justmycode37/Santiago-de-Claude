@@ -97,6 +97,14 @@ final class SharedJourneyTests: XCTestCase {
         XCTAssertEqual(found.via?.all.map(\.place.title), ["Stop 218", "Kramgasse 12"])
         let asked = await places.asked
         XCTAssertEqual(asked.count, 4, "each place once")
+        let unnamed = try await LinkTrip(link: link, now: Self.now)?.journey { r in
+            if r.hasPos { throw KanteError(reason: .private) }
+            return try await places.answer(r)
+        }
+        XCTAssertEqual(unnamed?.from.title, JourneyEnd.sharedStart)
+        XCTAssertTrue(unnamed?.from.isNear(s.from) == true)
+        XCTAssertEqual(unnamed?.via?.all.map(\.place.title), ["Stop 218", OwnName.pin.english])
+        XCTAssertEqual(unnamed?.via?.all.map(\.stayS), [1800, 600])
     }
 
     func testAJourneyOnFootSaysWhenItLeaves() throws {

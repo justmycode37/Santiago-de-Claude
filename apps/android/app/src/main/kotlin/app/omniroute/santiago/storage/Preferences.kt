@@ -103,7 +103,6 @@ internal data class Preferences(
             .build()
 
     fun encode(onTopOf: JSONObject = JSONObject()): JSONObject = onTopOf.apply {
-        put("walkChanges", true)
         put("walkKmh", walkKmh).put("stepFree", stepFree).put("wheelchair", wheelchair)
         put("fewerStairs", fewerStairs).put("noEscalators", noEscalators).put("autoSpeed", autoSpeed)
         put("avoidHills", avoidHills).put("ignoreHills", ignoreHills).put("flatterChanges", flatterChanges)
@@ -134,7 +133,7 @@ internal data class Preferences(
                     avoidHills = optBoolean("avoidHills"),
                     ignoreHills = optBoolean("ignoreHills") && !optBoolean("avoidHills"),
                     flatterChanges = optBoolean("flatterChanges", true),
-                    extraChangeMin = if (!optBoolean("walkChanges") && changes == 2) 0 else changes,
+                    extraChangeMin = changes,
                     maxWalkMin = optInt("maxWalkMin").takeIf { it in 5..60 } ?: 20,
                     lessOutside = optBoolean("lessOutside"),
                     modes =
@@ -164,7 +163,7 @@ internal data class Preferences(
     }
 }
 
-internal class Settings(private val storage: WebStorage, context: Context? = null) {
+internal class Settings(private val storage: NativeStorage, context: Context? = null) {
     private val application = context?.applicationContext
     var prefs by mutableStateOf(Preferences())
         private set
@@ -200,42 +199,15 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
 
     fun load() {
         prefs = Preferences.read(storage.json("app-settings"))
-        // Before central settings, the web app stored its event tags as an array.
-        if (storage["app-settings"] == null)
-            storage["event-preferences"]?.let { raw ->
-                val tags = runCatching { JSONArray(raw) }.getOrNull() ?: return@let
-                val old = (0 until tags.length()).mapTo(mutableSetOf()) { tags.optString(it) }
-                prefs =
-                    prefs.copy(
-                        newcomer = "newcomers" in old || "language" in old,
-                        lowVision = "blind-low-vision" in old,
-                        freeFood = "free-food" in old,
-                        women = "women" in old,
-                        adaptiveSport = "adaptive-sport" in old,
-                    )
-            }
         overlays = storage["eventsOn"] == "1"
-        liquidGlassState.value = storage.nativeFlag(NATIVE_LIQUID_GLASS_KEY, default = false)
-        savedGlassAppearance.value = GlassAppearance.decode(storage.nativeValue(NATIVE_GLASS_APPEARANCE_KEY))
+        liquidGlassState.value = storage[NATIVE_LIQUID_GLASS_KEY].let { it == "1" || it == "true" }
+        savedGlassAppearance.value = GlassAppearance.decode(storage[NATIVE_GLASS_APPEARANCE_KEY])
         previewedGlassAppearance.value = null
         language = storage["app-language"]?.takeIf { it.length in 2..16 } ?: "en"
         theme = storage["theme"]?.takeIf { it == "light" || it == "dark" } ?: "system"
-        onboarded =
-            when (storage["onboarding"]) {
-                "started" -> false
-                "done" -> true
-                else ->
-                    listOf("app-settings", "app-language", "theme", "lastLocation", "event-preferences").any {
-                        storage[it] != null
-                    }
-            }
-        val switches = storage.json("app-extensions").optJSONObject("on")
-        addons =
-            when {
-                switches != null -> switches.keys().asSequence().associateWith { switches.optBoolean(it) }
-                onboarded -> addonNames.keys.associateWith { true }
-                else -> emptyMap()
-            }
+        onboarded = storage["onboarding"] == "done"
+        val switches = storage.json("app-extensions").optJSONObject("on") ?: JSONObject()
+        addons = switches.keys().asSequence().associateWith { switches.optBoolean(it) }
     }
 
     fun toggleOverlays(show: Boolean) {
@@ -253,10 +225,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         if (!communityApplied) applyCommunitySettings(context)
     }
 
-    /**
-     * The native layer picker and Classic expose the same switches. Keep native-only event kinds when importing
-     * Classic's five broad filters.
-     */
+    /** Restore hidden layers and broad filters while retaining the event kinds selected in the layer picker. */
     fun applyCommunitySettings(context: Context) {
         val engine = CommunityEngine.of(context).settings
         val hidden = storage.json("app-settings").optJSONArray("mapHidden")
@@ -349,7 +318,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
     fun setLiquidGlass(enabled: Boolean) {
         if (liquidGlassState.value == enabled) return
         liquidGlassState.value = enabled
-        storage.setNativeFlag(NATIVE_LIQUID_GLASS_KEY, enabled.takeIf { it })
+        storage[NATIVE_LIQUID_GLASS_KEY] = if (enabled) "1" else null
     }
 
     /** Shows [value] at once without writing to disk, for a slider being dragged; null drops the preview. */
@@ -362,7 +331,7 @@ internal class Settings(private val storage: WebStorage, context: Context? = nul
         val next = value.sanitized()
         savedGlassAppearance.value = next
         previewedGlassAppearance.value = null
-        storage.setNativeValue(NATIVE_GLASS_APPEARANCE_KEY, next.takeUnless { it == GlassAppearance() }?.encode())
+        storage[NATIVE_GLASS_APPEARANCE_KEY] = next.takeUnless { it == GlassAppearance() }?.encode()
     }
 
     /** Default tuning again; the opt-in stays as it is. */

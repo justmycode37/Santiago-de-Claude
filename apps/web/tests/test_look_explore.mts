@@ -1,5 +1,4 @@
-// "Good for today" of the new look's page Explore: what is suggested, when and to whom, as in the iPhone app (its ExploreTests.swift, case by case); the words, the lists,
-// the photos and the shade under white words on them.
+// Explore's catalogue and local rules adapter, the store, words and photos.
 //   node apps/web/tests/test_look_explore.mts
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +14,7 @@ import {
   type Hike,
   type Trip,
 } from '../src/explore/data.ts';
-import { daylight } from '../src/explore/daylight.ts';
+import { loadRules } from '../src/rules.ts';
 import { find, LISTS, type List } from '../src/explore/find.ts';
 import {
   commonsAt,
@@ -70,7 +69,7 @@ import {
   type Ask,
   type Circumstances,
 } from '../src/explore/store.ts';
-import { askVisit } from '../src/explore/visit.ts';
+import { openingHours } from '../src/explore/visit.ts';
 import {
   away,
   dayWord,
@@ -87,7 +86,9 @@ import {
   way,
 } from '../src/explore/words.ts';
 import { fromSwiss, swissHm, swissParts } from '../src/swiss-time.ts';
-import { ROOT, assert, deepEq, eq, finish, group, near, test, testAsync } from './test-util.mts';
+import { ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, withRules } from './test-util.mts';
+withRules();
+await loadRules();
 const at = (s: string) => fromSwiss(s.slice(0, 10), s.slice(11)),
   MIN = 60_000,
   HOUR = 60 * MIN,
@@ -171,23 +172,25 @@ const took = (minutes: number, arrival: number, by: Takes['by'] = 'train', leave
   leave,
 });
 
-group('The mix');
-test('one of each kind, the nearest, and a second one only where another kind has nothing', () => {
-  const d = {
-    ski: [area('big', 24, 50), area('other', 20, 60), area('third', 20, 61)],
-    hikes: list(4, (i) => hike(`${i + 1}.01`, (i + 1) * 3)),
-    trips: list(4, (i) => trip(`t${i}`, 11 + i)),
-  };
-  const events = list(4, (i) => event(`e${i + 1}`, '2027-01-14', '14:00', '16:00', i + 1)),
-    kinds = (q: Question, n?: number) => choose(q, n).map((s) => s.kind);
-  deepEq(kinds(ask(winter, d, { events })), ['ski', 'event', 'hike', 'trip']);
-  eq(choose(ask(winter, d, { events }))[1].id, 'event:e1');
-  deepEq(kinds(ask(winter, { ...d, trips: [] }, { events })), ['ski', 'event', 'hike', 'ski']);
-  deepEq(
-    kinds(ask(winter, d, { events, last: new Set<Kind>(['ski', 'event']) }), 2),
-    ['hike', 'trip'],
-    'Sunday: other kinds than Saturday',
+group('The local rules adapter');
+test('rows keep their native names, places and reasons after ranking', () => {
+  const q = ask(
+    winter,
+    { ski: [area('big', 24, 50)], hikes: [hike('1.01', 3)], trips: [trip('m', 12)] },
+    { events: [event('e1', '2027-01-14', '14:00', '16:00', 1)], openLifts: new Map([['big', 13]]) },
   );
+  const [ski, show, walk, museum] = choose(q);
+  deepEq([ski.id, show.id, walk.id, museum.id], ['ski:big', 'event:e1', 'hike:1.01', 'trip:m']);
+  deepEq(ski.why, { is: 'lifts', open: 13, all: 24 });
+  deepEq(show.why, { is: 'event', start: q.events[0].start, end: q.events[0].end, venue: 'Hall' });
+  assert(walk.why.is === 'hike' && walk.why.minutes === 120 && swissHm(walk.why.light) === '17:05');
+  deepEq(museum.at, north(12));
+  deepEq(
+    choose({ ...q, last: new Set(['ski', 'event']) }, 2).map((s) => s.kind),
+    ['hike', 'trip'],
+  );
+  const bike = choose(ask(summer, { mtb: [area('trails', 3, 40, 80)] }))[0];
+  deepEq(bike.why, { is: 'trails', km: 80, lifts: 3 });
 });
 test('only what is on, and not what is left out', () => {
   const d = { ski: [area('a', 24, 50)], hikes: [hike('1.01', 5)] };
@@ -195,16 +198,7 @@ test('only what is on, and not what is left out', () => {
   deepEq(ids(ask(winter, d, { kinds: new Set(['hike']) })), ['hike:1.01']);
   deepEq(ids(ask(winter, d, { kinds: new Set(['hike']), without: new Set(['hike:1.01']) })), []);
 });
-test('the same all day, others the next; one shown stays when others come nearer', () => {
-  const d = { trips: list(30, (i) => trip(`t${i}`, 10 + i, 'Mo-Su 08:00-20:00')) },
-    first = ids(ask(at('2027-01-14T08:00'), d));
-  deepEq(ids(ask(at('2027-01-14T13:00'), d)), first);
-  assert(new Set(list(10, (i) => ids(ask(at(`2027-01-${15 + i}T08:00`), d)).join())).size > 5);
-  same(ids(ask(at('2027-01-14T13:00'), d, { here: north(50), kept: first })), first);
-});
-
-group('Is it true now');
-test('events: today, near, not nearly over; many before few; a series and a door once', () => {
+test('events with a date, a venue and the traveller’s selected tags', () => {
   const on = (now: number, events: Happening[], tags: string[] = []) =>
       ids(ask(now, {}, { events, tags: new Set(tags) })),
     day = '2027-01-14';
@@ -227,68 +221,15 @@ test('events: today, near, not nearly over; many before few; a series and a door
   ];
   deepEq(on(winter, mixed), ['event:market', 'event:wool', 'event:group']);
   eq(on(winter, mixed, ['women'])[0], 'event:group', 'chosen in the settings');
-  deepEq(
-    on(winter, [
-      event('a', day, '14:00', '16:00', 1, { title: 'Café' }),
-      event('b', day, '17:00', '18:00', 2, { title: 'Café' }),
-      event('c', day, '18:00', '19:00', 1),
-    ]),
-    ['event:a'],
-  );
 });
-test('skiing: worth the way, in the season, while the lifts run', () => {
-  const ski = [area('large', 24, 60), area('small', 2, 60), area('one', 1, 5), noStop(area('nostop', 30, 90))];
-  deepEq(ids(ask(winter, { ski })), ['ski:large']);
-  deepEq(ids(ask(summer, { ski })), []);
-  deepEq(ids(ask(at('2027-01-14T14:00'), { ski })), [], 'the lifts stop soon after');
-  deepEq(ids(ask(at('2027-01-14T06:00'), { ski })), ['ski:large']);
-  deepEq(ids(ask(winter, { ski }, { openLifts: new Map([['large', 0]]) })), [], 'closed');
-  deepEq(choose(ask(winter, { ski }, { openLifts: new Map([['large', 13]]) }))[0].why, {
-    is: 'lifts',
-    open: 13,
-    all: 24,
-  });
-});
-test('biking in summer, by light', () => {
-  const mtb = [area('trails', 3, 40, 80), area('few', 0, 3, 4)];
-  deepEq(ids(ask(summer, { mtb })), ['bike:trails']);
-  deepEq([ids(ask(winter, { mtb })), ids(ask(at('2027-07-15T19:30'), { mtb }))], [[], []]);
-});
-test('hikes: no snow, light enough, not longer there than on it, a way back, a route once', () => {
-  const only = (h: Hike, now: number) => ids(ask(now, { hikes: [h] })).length > 0,
-    h = (o: Partial<Hike> = {}, km = 5) => hike('1.01', km, o);
-  deepEq(
-    [only(h(), winter), only(h({ top: 1800 }), winter), only(h({ top: 1800 }), summer)],
-    [true, false, true],
-    'snow',
-  );
-  deepEq(
-    [only(h({ minutes: 270 }), at('2027-01-14T13:00')), only(h({ minutes: 270 }), at('2027-07-15T13:00'))],
-    [false, true],
-    'dark on the way',
-  );
-  deepEq(
-    [
-      only(h({ minutes: 60 }, 60), winter),
-      only(h({ minutes: 420 }), summer),
-      only(h({ level: 2 }), summer),
-      only(h({ hasStops: false }), summer),
-    ],
-    [false, false, false, false],
-  );
-  eq(ids(ask(winter, { hikes: [hike('38.01', 5), hike('38.02', 6)] })).length, 1, 'two stages of one route');
-  eq(
-    ids(
-      ask(winter, {
-        hikes: [
-          hike('1.01', 5, { from: 'Lugano', to: 'Morcote' }),
-          hike('2.01', 5.1, { from: 'Morcote', to: 'Lugano' }),
-        ],
-      }),
-    ).length,
-    1,
-    'two between the same places',
-  );
+test('skip areas with no door or closed lifts and match hike ends either way round', () => {
+  const ski = [area('large', 24, 60), noStop(area('nostop', 30, 90))];
+  deepEq(ids(ask(winter, { ski }, { openLifts: new Map([['large', 0]]) })), []);
+  const hikes = [
+    hike('1.01', 5, { from: 'Lugano', to: 'Morcote' }),
+    hike('2.01', 5.1, { from: 'Morcote', to: 'Lugano' }),
+  ];
+  eq(ids(ask(winter, { hikes })).length, 1);
 });
 test('visits by the opening hours', () => {
   const only = (hours: string, now: number, km = 20) => choose(ask(now, { trips: [trip('t', km, hours)] }))[0]?.why,
@@ -301,30 +242,25 @@ test('visits by the opening hours', () => {
   deepEq(only('Apr-Oct: 10:00-18:00; Nov-Mar: 10:00-16:00', winter), visit({ from: '10:00', until: '16:00' }));
   deepEq(only('Mo-Su 10:00-17:00', at('2026-12-25T11:00')), check, 'a public holiday it says nothing about');
   deepEq(only('Mo-Su 10:00-sunset', winter), check);
-  for (const [hours, now, km, why] of [
-    [tenToFive, '2027-01-14T15:45', 20, 'shut soon after one is there'],
-    [tenToFive, '2027-01-11T11:00', 20, 'a Monday'],
-    ['Th 16:00-20:00', '2027-01-14T08:00', 20, 'hours at the door'],
-    ['Apr-Oct: Mo-Su 10:00-17:00', '2027-01-14T09:00', 20, 'out of its season'],
-    [tenToFive, '2027-03-29T11:00', 20, 'Easter Monday: shut on Mondays anyway'],
-    ['Mo-Su 10:00-sunset', '2027-01-14T16:00', 20, 'too late to go and see'],
-    [tenToFive, '2027-01-14T11:00', 3, 'around the corner is no trip'],
-  ] as const)
-    eq(only(hours, at(now), km), undefined, why);
+  eq(only('Apr-Oct: Mo-Su 10:00-17:00', winter), undefined);
+  eq(only(tenToFive, at('2027-03-29T11:00')), undefined);
 });
 test('26 December is a holiday in some cantons, and on Christmas Eve many places are shut', () => {
-  const day = at('2026-12-26T11:00'),
-    eve = at('2026-12-24T11:00');
+  const spans = (date: string, ...values: string[]) => {
+    const items = values.map((value, index) => trip(String(index), 10, value));
+    const hours = openingHours(items, date);
+    return items.map((t) => hours['trip:' + t.id]);
+  };
+  deepEq(spans('2026-12-26', 'Mo-Su 10:00-17:00', 'Mo-Su,PH 10:00-17:00', 'Mo-Su 10:00-17:00; PH off', '24/7'), [
+    undefined,
+    [[600, 1020]],
+    undefined,
+    [[0, 2880]],
+  ]);
+  deepEq(spans('2026-12-27', 'Mo-Su 10:00-17:00'), [[[600, 1020]]]);
   deepEq(
-    ['Mo-Su 10:00-17:00', 'Mo-Su,PH 10:00-17:00', 'Mo-Su 10:00-17:00; PH off', '24/7'].map((h) => askVisit(h, day)),
-    ['unknown', { until: '17:00' }, 'unknown', {}],
-  );
-  deepEq(
-    [askVisit('Mo-Su 10:00-17:00', at('2026-12-26T09:00')), askVisit('Mo-Su 10:00-17:00', at('2026-12-27T11:00'))],
-    ['unknown', { until: '17:00' }],
-  );
-  deepEq(
-    [
+    spans(
+      '2026-12-24',
       'Tu-Su 10:00-17:00',
       'Tu-Su 10:00-17:00; PH off',
       'Fr-Su 10:00-17:00',
@@ -332,28 +268,14 @@ test('26 December is a holiday in some cantons, and on Christmas Eve many places
       'Tu-Su,PH 10:00-17:00',
       'Tu-Su 10:00-17:00; Dec 24 10:00-14:00',
       '24/7',
-    ].map((h) => askVisit(h, eve)),
-    ['unknown', 'unknown', 'closed', 'closed', { until: '17:00' }, { until: '14:00' }, {}],
+    ),
+    [undefined, undefined, [], [], [[600, 1020]], [[600, 840]], [[0, 2880]]],
   );
 });
 test('sights in the open are there by day, and never said to be open', () => {
   const only = (t: Trip, now: number) => choose(ask(now, { trips: [t] }))[0],
-    town = sight('Murten', 'town', 20),
-    top = sight('top', 'viewpoint', 12, 1885);
+    town = sight('Murten', 'town', 20);
   deepEq(only(town, winter).why, { is: 'sight', kind: 'town' });
-  deepEq(
-    [
-      only(town, at('2027-01-14T16:30')),
-      only(sight('here', 'town', 0.1), winter),
-      only(sight('bridge', 'bridge', 25), winter),
-      only(top, winter),
-    ].map(Boolean),
-    [false, false, false, false],
-  );
-  deepEq(
-    [only(town, at('2027-07-15T19:00')), only(sight('bridge', 'bridge', 2), winter), only(top, summer)].map(Boolean),
-    [true, true, true],
-  );
   const early = at('2027-07-15T06:30'),
     saturday = at('2027-01-16T08:00');
   deepEq(whenFor(only(sight('near', 'town', 5), early), null, early), { arrive: true, at: at('2027-07-15T09:00') });
@@ -369,54 +291,9 @@ test('what has hours but lies in the open: nobody goes there in the dark', () =>
   const why = (hours: string, now: number, isOpenAir = true): Why | undefined =>
       choose(ask(now, { trips: [trip('a', 20, hours, { isOpenAir })] }))[0]?.why,
     until = (w?: Why) => (w?.is === 'visit' ? w.until : undefined);
-  const dusk = swissHm(daylight(winter, north(20))!.set),
-    long = 'Mo-Su 08:00-20:00',
-    late = at('2027-01-14T16:15');
-  deepEq(
-    [
-      why(long, winter),
-      why('Mo-Su 08:00-02:00', winter),
-      why(long, winter, false),
-      why('Mo-Su 08:00-16:00', winter),
-      why(long, summer),
-    ].map(until),
-    [dusk, dusk, '20:00', '16:00', '20:00'],
-  );
-  deepEq([why(long, late), why(long, late, false)].map(Boolean), [false, true]);
-  deepEq(
-    [why('24/7', winter), why('', winter), why('24/7', at('2027-01-14T20:00'))],
-    [{ is: 'sight', kind: 'museum' }, { is: 'sight', kind: 'museum' }, undefined],
-    'nobody shuts it',
-  );
-});
-test('places of several sorts first, those to look up last, one of two beside each other', () => {
-  const castle = trip('castle', 15, 'Mo-Su 10:00-17:00', { kind: 'castle' }),
-    museums = list(6, (i) => trip(`m${i}`, 10 + i, 'Mo-Su 10:00-17:00')),
-    kinds = new Set<Kind>(['trip']);
-  for (let day = 11; day <= 24; day++) {
-    const l = ids(ask(at(`2027-01-${day}T09:00`), { trips: [...museums, castle] }, { kinds }));
-    assert(l.length === 4 && l.slice(0, 2).includes('trip:castle'), `${day}: ${l}`);
-  }
-  const trips = [
-    ...museums,
-    sight('town', 'town', 12.5),
-    sight('fountain', 'fountain', 1),
-    sight('park', 'park', 1.2),
-    trip('castle', 9, '10:00-sunset', { kind: 'castle' }),
-  ];
-  for (let day = 12; day <= 22; day++) {
-    const l = choose(ask(at(`2027-01-${day}T09:00`), { trips }, { kinds }));
-    eq(new Set(l.map((s) => sortOf(trips.find((t) => t.id === keyOf(s))!))).size, 4, `${day}`);
-    deepEq(l.at(-1)!.why, { is: 'check', kind: 'castle' });
-  }
-  eq(
-    ids(
-      ask(at('2027-01-14T11:00'), {
-        trips: [trip('pit', 12, '24/7'), sight('park', 'town', 12.1), sight('town', 'town', 14)],
-      }),
-    ).length,
-    2,
-  );
+  eq(until(why('Mo-Su 08:00-02:00', winter)), '17:04');
+  eq(until(why('Mo-Su 08:00-20:00', winter, false)), '20:00');
+  deepEq(why('', winter), { is: 'sight', kind: 'museum' });
 });
 test('free of barriers: no skiing, signed ways, places that say so', () => {
   const d = {
@@ -431,19 +308,6 @@ test('free of barriers: no skiing, signed ways, places that say so', () => {
   deepEq(ids(ask(winter, d, { isFree: true })), ['hike:145.00', 'trip:yes']);
   assert(!ids(ask(winter, d)).includes('hike:145.00'));
 });
-test('daylight, to four minutes', () => {
-  for (const [day, rise, set] of [
-    ['2027-01-14', '08:11', '17:06'],
-    ['2027-06-21', '05:33', '21:29'],
-    ['2027-03-20', '06:33', '18:42'],
-  ]) {
-    const l = daylight(at(`${day}T09:00`), bern)!;
-    near(l.rise, at(`${day}T${rise}`), 4 * MIN, day);
-    near(l.set, at(`${day}T${set}`), 4 * MIN, day);
-  }
-  eq(daylight(winter, [20, 78]), null);
-});
-
 group('How long it takes');
 test('what the engine says changes the choice', () => {
   const ski = [area('a', 24, 50), area('b', 20, 52), area('c', 20, 54)],

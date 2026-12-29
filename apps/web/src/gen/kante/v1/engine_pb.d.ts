@@ -3029,7 +3029,9 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
   level: ChangeLevel;
 
   /**
-   * What is left after the walk and the stay. Not set, as all the times here: a time is not known.
+   * What is left after the published walk and the stay. This is the allowance
+   * for arriving late even when level uses a measured station walk.
+   * Absent when a time is unknown.
    *
    * @generated from field: optional int32 spare_s = 2;
    */
@@ -3056,6 +3058,13 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
    * @generated from field: uint32 stay_s = 5;
    */
   stayS: number;
+
+  /**
+   * Only for a walk measured through the station. Echo on Refresh with the rest of said.
+   *
+   * @generated from field: kante.v1.StationWalk station_walk = 6;
+   */
+  stationWalk?: StationWalk | undefined;
 };
 
 /**
@@ -3063,6 +3072,105 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
  * Use `create(SaidChangeSchema)` to create a new message.
  */
 export declare const SaidChangeSchema: GenMessage<SaidChange>;
+
+/**
+ * The public timetable calls and platform points the measurement used. The walk
+ * in HeldWalk keeps the duration with which the connection was offered.
+ *
+ * @generated from message kante.v1.StationWalk
+ */
+export declare type StationWalk = Message<"kante.v1.StationWalk"> & {
+  /**
+   * @generated from field: string station_id = 1;
+   */
+  stationId: string;
+
+  /**
+   * @generated from field: kante.v1.StationWalk.End alight = 2;
+   */
+  alight?: StationWalk_End | undefined;
+
+  /**
+   * @generated from field: kante.v1.StationWalk.End board = 3;
+   */
+  board?: StationWalk_End | undefined;
+
+  /**
+   * @generated from field: uint32 duration_s = 4;
+   */
+  durationS: number;
+
+  /**
+   * What is left after the measured walk and the stay.
+   *
+   * @generated from field: sint32 spare_s = 5;
+   */
+  spareS: number;
+};
+
+/**
+ * Describes the message kante.v1.StationWalk.
+ * Use `create(StationWalkSchema)` to create a new message.
+ */
+export declare const StationWalkSchema: GenMessage<StationWalk>;
+
+/**
+ * @generated from message kante.v1.StationWalk.End
+ */
+export declare type StationWalk_End = Message<"kante.v1.StationWalk.End"> & {
+  /**
+   * @generated from field: string trip_id = 1;
+   */
+  tripId: string;
+
+  /**
+   * @generated from field: string service_date = 2;
+   */
+  serviceDate: string;
+
+  /**
+   * @generated from field: uint32 seq = 3;
+   */
+  seq: number;
+
+  /**
+   * @generated from field: string quay_id = 4;
+   */
+  quayId: string;
+
+  /**
+   * @generated from field: string sloid = 5;
+   */
+  sloid: string;
+
+  /**
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string sectors = 7;
+   */
+  sectors: string;
+
+  /**
+   * @generated from field: kante.v1.Coord pos = 8;
+   */
+  pos?: Coord | undefined;
+
+  /**
+   * Half floors.
+   *
+   * @generated from field: optional sint32 level_x2 = 9;
+   */
+  levelX2?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.StationWalk.End.
+ * Use `create(StationWalk_EndSchema)` to create a new message.
+ */
+export declare const StationWalk_EndSchema: GenMessage<StationWalk_End>;
 
 /**
  * @generated from message kante.v1.Outside

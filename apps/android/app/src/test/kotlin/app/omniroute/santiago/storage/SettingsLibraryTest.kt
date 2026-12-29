@@ -9,12 +9,28 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
+import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.trip
+import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.now.NowAnswer
+import app.omniroute.santiago.now.NowQuery
+import app.omniroute.santiago.now.departureJourney
+import app.omniroute.santiago.now.refreshSaved
 import app.omniroute.santiago.sharing.SharedTrip
+import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.json
+import app.omniroute.santiago.sharing.viaOf
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
+import java.io.File
+import kante.v1.JourneySaid
 import kante.v1.Place
+import kante.v1.PlanOptions
+import kante.v1.PlanResponse
+import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -29,14 +45,11 @@ class SettingsLibraryTest {
     private val app: Context
         get() = ApplicationProvider.getApplicationContext()
 
-    private val base
-        get() = sharedKeys.associateWith { null as String? }
-
     private val places = """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","ll":[7.44,46.95]}}]}"""
 
     @Test
     fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         db["saved-places-v1"] = places
         db["onboarding"] = "done"
         db["app-language"] = "de"
@@ -61,20 +74,22 @@ class SettingsLibraryTest {
     }
 
     @Test
-    fun startedIntroStaysUnfinishedAndOldEventTagsCarryOver() {
-        val db = WebStorage(app)
+    fun onlyCompletingIntroMarksItFinishedAndKeepsExistingChoices() {
+        val db = NativeStorage(app)
         db["onboarding"] = "started"
         db["lastLocation"] = "[7.44,46.95]"
         assertFalse(Settings(db).apply { load() }.onboarded)
         db["onboarding"] = null
-        db["event-preferences"] = """["women","language","junk"]"""
         val settings = Settings(db).apply { load() }
-        assertTrue(settings.onboarded)
-        assertTrue(settings.prefs.women && settings.prefs.newcomer)
-        assertFalse(settings.prefs.lowVision)
-        // Once settings exist, the old tags are not read again (as on the web).
-        db["app-settings"] = Preferences().encode().toString()
-        assertFalse(Settings(db).apply { load() }.prefs.women)
+        assertFalse(settings.onboarded)
+        settings.chooseLanguage("it")
+        settings.addon("ski", true)
+        settings.addon("events", false)
+        settings.completeIntro()
+        val reloaded = Settings(NativeStorage(app)).apply { load() }
+        assertTrue(reloaded.onboarded)
+        assertEquals("it", reloaded.language)
+        assertEquals(mapOf("ski" to true, "events" to false), reloaded.addons)
     }
 
     private fun kept(from: String, to: String, at: Int, rides: String) =
@@ -87,7 +102,7 @@ class SettingsLibraryTest {
 
     @Test
     fun journeysUnderTheOldNamesOfTheirRidesAreDroppedAndTheOthersStay() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val trip = kept("Bern", "Biel", now + 60, "st:1|${now + 60}|st:2|IC1")
         fun entry(id: String, j: JSONObject) =
@@ -104,12 +119,136 @@ class SettingsLibraryTest {
         val opened = trip.copy(from = trip.from.toBuilder().setDetail("Bern").build())
         library.renewTrip(opened, moved, now + 180, now + 3700)
         assertEquals(moved, Library(db).apply { load() }.trips.single().trip)
+        assertEquals(1, db.json("saved-journeys-v1").getJSONArray("items").length())
         assertNull(library.findTrip(trip))
     }
 
     @Test
+    fun savedJourneysKeepEveryViaAndItsStayWhenTheRideChanges() {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val db = NativeStorage(app)
+        val first = viaOf(Place.newBuilder().setName("Park").setPos(coord(47.0, 7.36)).build(), 60)
+        val station = Place.newBuilder().setId("st:3").setName("Station").setPos(coord(47.05, 7.3)).build()
+        val second = viaOf(station, 300)
+        val direct = kept("Bern", "Biel", now, "st:1|${now + 60}|st:2|IC1")
+        val trip = direct.copy(vias = listOf(first, second), arriveBy = true)
+        val library = Library(db)
+        assertTrue(library.saveTrip(trip, now, now + 2400))
+        library.load()
+        val saved = requireNotNull(library.findTrip(trip))
+        assertEquals(trip, saved.trip)
+        assertNull(library.findTrip(trip.copy(vias = listOf(first))))
+        assertNull(library.findTrip(trip.copy(vias = listOf(second, first))))
+        assertNull(library.findTrip(trip.copy(vias = listOf(first, viaOf(station, 600)))))
+        val pin = station.toBuilder().clearId().build()
+        assertNull(library.findTrip(trip.copy(vias = listOf(first, viaOf(pin, 300)))))
+        val relocated = station.toBuilder().setPos(coord(47.06, 7.31)).build()
+        assertEquals(saved, library.findTrip(trip.copy(vias = listOf(first, viaOf(relocated, 300)))))
+
+        assertTrue(library.saveTrip(direct, now, now + 2400))
+        val moved = trip.copy(rides = "st:1|${now + 180}|st:2|IC1")
+        library.renewTrip(trip, moved, now + 180, now + 2600)
+        val reloaded = Library(NativeStorage(app)).apply { load() }
+        assertEquals(saved.id, reloaded.findTrip(moved)?.id)
+        assertEquals(moved, reloaded.findTrip(moved)?.trip)
+        assertEquals(direct, reloaded.findTrip(direct)?.trip)
+    }
+
+    @Test
+    fun aLateReplyCannotRestoreADeletedCardOrReplaceANewSave() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val db = NativeStorage(app)
+        val library = Library(db)
+        val record = kept("Bern", "Biel", now, "st:1|${now + 60}|st:2|IC1")
+        val transfer = walk(600, 150) { setGeometry("private walk geometry") }
+        fun journey(id: String) = trip("one", ride(id, 60, 600), transfer, ride("bus", 900, 1200))
+        assertTrue(library.saveTrip(record, now, now + 1200, journey("original-id")))
+        val old = library.trips.single()
+        val card = requireNotNull(Library(NativeStorage(app)).card(old))
+        assertEquals(150, card.journey.held.getLegs(1).walk.durationS)
+        assertTrue(card.journey.getLegs(1).walk.geometry.isEmpty())
+        assertFalse(db["saved-journeys-v1"].orEmpty().contains("original-id"))
+        assertEquals(record, old.trip)
+        library.removeTrip(old.id)
+        assertTrue(library.saveTrip(record, now, now + 1200, journey("new-id")))
+        library.updateCard(old, card)
+        assertNull(library.card(old))
+        val replacement = requireNotNull(library.card(library.trips.single()))
+        assertEquals("new-id", replacement.journey.getLegs(0).ride.tripId)
+        val moved = record.copy(rides = "st:1|${now + 180}|st:2|IC1")
+        val before = library.trips.single()
+        library.renewTrip(record, moved, now + 120, now + 1320, journey("renamed"))
+        library.updateCard(before, replacement)
+        library.updateCard(before, null)
+        val renewed = requireNotNull(library.card(library.trips.single()))
+        assertEquals("renamed", renewed.journey.getLegs(0).ride.tripId)
+        assertNull(library.card(before))
+    }
+
+    @Test
+    fun onlyAConfirmedMissRemovesTheCardAndTheWrittenBookmarkSurvives() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(NativeStorage(app))
+        val record = kept("Bern", "Biel", now, "st:1|${now + 60}|st:2|IC1")
+        assertTrue(library.saveTrip(record, now, now + 1200, trip("one", ride("old", 60, 1200))))
+        val saved = library.trips.single()
+        val query = NowQuery(record.from, record.to, PlanOptions.getDefaultInstance(), false, saved = record)
+        suspend fun poll(plan: NowAnswer?) {
+            val card = requireNotNull(library.card(saved))
+            val reply = query.refreshSaved(card, now, { throw KanteException(5, "unknown") }) { plan }
+            reply.persist(library, saved, card)
+        }
+        poll(null)
+        assertNotNull(library.card(saved))
+        poll(NowAnswer(query, PlanResponse.getDefaultInstance(), false, 0))
+        val reopened = Library(NativeStorage(app)).apply { load() }
+        assertEquals(saved.id, reopened.findTrip(record)?.id)
+        assertNull(reopened.card(saved))
+    }
+
+    @Test
+    fun aStationBookmarkCountsDownToLiveBoardingAndKeepsTheWalksForRefresh() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(NativeStorage(app))
+        val gps = kept("Your location", "Biel", now, "st:1|${now + 600}|st:2|IC1")
+        val start = now - T
+        val access = walk(start, 480, WalkKind.WALK_KIND_ACCESS)
+        val first =
+            ride("train", start + 600, start + 1200) {
+                setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setStationId("st:1").setPos(coord(46.96, 7.44))))
+            }
+        val transfer = walk(start + 1200, 120)
+        val journey = trip("one", access, first, transfer, ride("bus", start + 1500, start + 1800))
+        val bookmark = requireNotNull(bookmarkFor(gps, journey))
+        assertTrue(library.saveTrip(bookmark.trip, bookmark.dep, bookmark.arr, journey))
+        val saved = library.trips.single()
+        val card = requireNotNull(library.card(saved))
+        val train = card.journey.getLegs(1).ride
+        val late = train.toBuilder().setFrom(train.from.toBuilder().setDep(now + 900).setLive(true))
+        val updated =
+            card.journey
+                .toBuilder()
+                .setLegs(1, card.journey.getLegs(1).toBuilder().setRide(late))
+                .setSaid(JourneySaid.newBuilder().setLeave(now + 300).setArrive(now + 2400))
+                .build()
+        library.updateCard(saved, card.copy(journey = updated))
+        val extended = library.trips.single()
+        assertEquals(saved.copy(arr = now + 2400), extended)
+        val current = requireNotNull(library.card(extended))
+        assertEquals(now + 900, current.departureJourney().dep)
+        assertTrue(current.departureJourney().getLegs(0).hasRide())
+        assertEquals(480, current.journey.held.getLegs(0).walk.durationS)
+        assertEquals(120, current.journey.held.getLegs(2).walk.durationS)
+        library.removeTrip(saved.id)
+        val pin = kept("Dropped pin", "Biel", now, requireNotNull(gps.rides))
+        assertTrue(library.saveTrip(pin, journey.dep, journey.arr, journey))
+        val explicit = requireNotNull(library.card(library.trips.single()))
+        assertSame(explicit.journey, explicit.departureJourney())
+    }
+
+    @Test
     fun aDelayedJourneyExtendsItsExpiryWithoutChangingWhatWasBooked() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val library = Library(db).apply { load() }
         val journey = kept("Bern", "Biel", now + 60, "st:1|${now + 60}|st:2|IC1")
@@ -130,65 +269,38 @@ class SettingsLibraryTest {
     }
 
     @Test
-    fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {
-        val db = WebStorage(app)
-        val legacy = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
-        val web = base + (LEGACY_MTB_HISTORY to legacy)
-        assertTrue(db.reconcile(web, false) { error("read only") })
-        val history = JSONObject(SportsStore.of(app).history(Sport.BIKE)!!)
-        assertTrue(history.getJSONObject("2026-07-01").has("down2:-10"))
-        var sent: Map<String, String?>? = null
-        assertTrue(
-            db.reconcile(web, true) {
-                sent = it
-                true
-            },
-        )
-        assertNull(sent)
-        // Deleting the rides natively clears both keys, so they cannot return.
-        SportsStore.of(app).setHistory(Sport.BIKE, null)
-        assertTrue(
-            db.reconcile(web, true) {
-                sent = it
-                true
-            },
-        )
-        assertEquals(mapOf("ext:mtb:history2" to null, LEGACY_MTB_HISTORY to null), sent)
+    fun sportsMeasurementsAndTrackingStayInTheirOwnStore() {
+        val sports = SportsStore.of(app)
+        val history = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
+        sports.setHistory(Sport.BIKE, history)
+        sports.setBikePreset(2)
+        sports.setTracking(Sport.SKI, true)
+        Settings(NativeStorage(app)).apply { load() }.reset()
+        val reloaded = SportsStore.of(app)
+        assertEquals(history, reloaded.history(Sport.BIKE))
+        assertEquals(2, reloaded.bikePreset())
+        assertTrue(reloaded.tracking(Sport.SKI))
+        reloaded.setHistory(Sport.BIKE, null)
+        assertNull(sports.history(Sport.BIKE))
     }
 
     @Test
-    fun oneMalformedHikeDoesNotBlockTheOthers() = runBlocking {
-        val db = WebStorage(app)
+    fun oneMalformedHikeDoesNotBlockTheOthers() {
         val hikes =
             """[{"name":"Bern","stretch":"","id":"g:b1","points":[[7.4,46.9],[7.5,47.1]]},
             {"name":"Broken","stretch":"","id":"g:x","points":[[999,999]]}]"""
-        assertTrue(db.reconcile(base + (HIKES_KEY to hikes), false) { error("read only") })
+        File(app.filesDir, FileHikeStore.STORE_FILE_NAME).writeText(hikes)
         assertEquals(listOf("Bern"), FileHikeStore(app).load().map { it.name })
-        assertFalse(db.needsImport)
     }
 
     @Test
-    fun permanentlyUnreadableRecordStopsCostingEveryLaunchButKeepsTheRest() = runBlocking {
-        val db = WebStorage(app)
-        val web = base + mapOf(HIKES_KEY to "[{\"id\"", "app-language" to "fr")
-        repeat(3) {
-            assertTrue(db.needsImport)
-            assertFalse(db.reconcile(web, false) { error("read only") })
-        }
-        assertFalse(db.needsImport)
-        assertEquals("fr", db["app-language"])
-        // The Classic value was only read, never cleared, so a later visit retries it.
-        assertTrue(FileHikeStore(app).load().isEmpty())
-    }
-
-    @Test
-    fun communityLayersSyncClassicMapHiddenAndSurviveBroadFilterUpdates() = runBlocking {
+    fun communityLayersPersistAndSurviveBroadFilterUpdates() = runBlocking {
         app.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         val community = CommunityEngine.of(app).settings
         community.setFilters(EventFilters(kinds = setOf("sport"), languageCourses = true))
         community.awaitPersisted()
 
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val initialHidden = communityGroupKeys() - setOf("events", "health")
         db["app-settings"] =
             Preferences(lowVision = true).encode().put("mapHidden", org.json.JSONArray(initialHidden)).toString()
@@ -205,14 +317,14 @@ class SettingsLibraryTest {
             community.filters(),
         )
 
-        // Rapid layer toggles update both observable state and Classic mapHidden in order.
+        // Rapid layer toggles update both observable state and the saved hidden layers in order.
         settings.toggleCommunityLayer(app, "toilets")
         settings.toggleCommunityLayer(app, "water")
         settings.toggleCommunityLayer(app, "toilets")
         settings.toggleCommunityLayer(app, "health")
         assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
 
-        // Updating Classic-shared broad event filters must not clobber layer toggles.
+        // Updating broad event filters must not clobber layer toggles.
         settings.update(settings.prefs.copy(newcomer = true, freeFood = true))
         assertEquals(setOf("events", "water"), communityLayersFlow(app).value.on)
 

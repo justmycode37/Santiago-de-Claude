@@ -42,8 +42,6 @@ import {
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
-let leaveSynced = 0,
-  ongoing = ''; // (how often the header had the leave reminder synced)
 export function installSheetMocks(
   body: FEl,
   el: (tag: string, id: string, attrs?: Record<string, string>) => FEl,
@@ -129,18 +127,6 @@ export function installSheetMocks(
     },
     'follow-cam.ts': { followCamOn: () => false },
     'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
-    'trip-reminders.ts': {
-      leaveSet: () => false,
-      offerLeave: () => false,
-      toggleLeave: async () => null,
-      syncLeave: () => {
-        leaveSynced++;
-      },
-      syncOngoing: (act: FEl) => {
-        ongoing = act.textContent;
-      },
-      cancelReminders: nothing,
-    },
     '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
     '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },
     '../live.ts': {
@@ -241,6 +227,7 @@ if (isEntry(import.meta.url)) {
     downNext = false,
     meta: object | null = null;
   const toasts: string[] = [],
+    localTrips: string[] = [],
     plansAsked: { via?: { stayS: number }[] }[] = [];
   const { journeyEl, srSay } = installSheetMocks(body, el, {
     'map.ts': {
@@ -274,7 +261,7 @@ if (isEntry(import.meta.url)) {
     'last-way-home.ts': { wayBack: () => null },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
     'pill.ts': {
-      candidateOf: () => null,
+      candidateOf: (t: { tripId: string }) => ({ key: t.tripId }),
       fitJourney: nothing,
       fitStep: nothing,
       goToStep: nothing,
@@ -291,7 +278,7 @@ if (isEntry(import.meta.url)) {
       updateProgress: () => follow(),
     },
     'ride-detect.ts': {
-      RIDE_DETECT: { rank: () => ranking, recentFixes: () => [], headingOf: () => null, snapshot: () => null },
+      RIDE_DETECT: { rank: () => ranking, detect: () => ({ win: [], heading: null }), snapshot: () => null },
     },
     '../layers.ts': {
       LAYERS: {
@@ -309,7 +296,6 @@ if (isEntry(import.meta.url)) {
       showToast: (m: unknown) => {
         toasts.push(typeof m === 'string' ? m : JSON.stringify(m));
       },
-      appSettingsAction: () => null,
     },
     '../engine.ts': {
       KANTE: {
@@ -319,6 +305,7 @@ if (isEntry(import.meta.url)) {
         failure: () => null,
         ok: () => true,
         ready: async () => meta,
+        cached: { liveTrip: async (id: string) => (localTrips.push(id), null) },
         plan: async (body: (typeof plansAsked)[number]) => {
           plansAsked.push(body);
           if (downNext) {
@@ -750,7 +737,10 @@ if (isEntry(import.meta.url)) {
     'without GPS the walk leads to the via before the next boarding',
   );
   none('timetable guidance');
-  check(ongoing.includes(`${tr('Walk to')} ${VIA}`), `the lock screen's line is the page's, translated (${ongoing})`);
+  check(
+    shown('.jhead-act').some((line) => line.includes(`${tr('Walk to')} ${VIA}`)),
+    'the guidance is translated',
+  );
   body.classList.remove('following');
   LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
   await wait();
@@ -774,9 +764,7 @@ if (isEntry(import.meta.url)) {
     `the walk's last direction: "${dirs[1]?.text}" + the name (${dirs[1]?.name})`,
   );
   S.sheet.focus = { step: 0, dir: 1 };
-  leaveSynced = 0;
   SC.renderHead(true);
-  check(leaveSynced === 1, 'the leave reminder still follows the live times');
   await wait();
   check(
     shown('.stepnav-text strong').join().includes(VIA),
@@ -880,12 +868,16 @@ if (isEntry(import.meta.url)) {
       calls: [call1, call2],
       live: LiveState.PREDICTED,
     });
-    near = { trips: [{ trip, at: clock }], missing: false };
-    ranking = {
-      ranked: [
-        { cand: { key: 'b10' }, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true },
+    near = {
+      trips: [
+        { trip: { ...trip, tripId: 'other', headsign: '' }, at: clock },
+        { trip, at: clock },
       ],
-      pace: 'ride',
+      missing: false,
+    };
+    ranking = {
+      ranked: [{ index: 1, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true }],
+      pace: 'vehicle',
     };
     await SC.findOnboard();
     await wait();
@@ -950,7 +942,8 @@ if (isEntry(import.meta.url)) {
       `a newer plan meanwhile: the pick's late answer not shown, the card asks afresh (${SC.onboardState().kind})`,
     );
     plansAsked.length = 0;
-    await SC.pickOnboard(picks[0]);
+    await SC.pickOnboard({ ...picks[0], at: clock - 21000 });
+    check(localTrips.join() === 'b10', 'a stale GPS pick asks for a local update and keeps the trip on a miss');
     check(
       plansAsked.at(-1)?.via?.[0]?.stayS === STAY,
       `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`,

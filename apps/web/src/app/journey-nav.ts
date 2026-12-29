@@ -12,6 +12,7 @@ import {
   type SharedJourney,
 } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
+import { incomingLink } from '../public-points.ts';
 import { KanteJourney, ridesOf } from '../engine-journey.ts';
 import { PlaceSearch } from '../places.ts';
 import { loadRules, rulesNow } from '../rules.ts';
@@ -301,6 +302,7 @@ function openLink(hash: string): boolean {
   const req = journey.req,
     stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
   const open = ({ s, old }: { s: SharedJourney; old: boolean }) => {
+    incomingLink(s);
     link = old ? '' : hash.slice(1);
     if (old) {
       setVia(s.via ?? null, false);

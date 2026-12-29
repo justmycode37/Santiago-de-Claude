@@ -44,7 +44,7 @@ class LibraryRecentsTest {
     /** As saved-places.ts: a Home that was starred before is a star again once it is Home no more. */
     @Test
     fun aStarUnderHomeSurvivesAndComesBack() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val library = Library(db).apply { load() }
         val cafe = place("Café", id = "poi:1")
         val flat = place("Flat", id = "poi:2")
@@ -64,7 +64,7 @@ class LibraryRecentsTest {
 
     @Test
     fun v1FormatEscapingAndRepeatedWritesMatchOrgJson() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val library = Library(db).apply { load() }
         val trickyTitle = "Café \"A/B\" \\ C\nLine2\tZürich"
         val station =
@@ -124,8 +124,8 @@ class LibraryRecentsTest {
 
     @Test
     fun reusesValidatedLoadedEntriesAndInvalidatesOnUpdateAndReload() {
-        val db = WebStorage(app)
-        val classicCategory =
+        val db = NativeStorage(app)
+        val storedCategory =
             JSONObject()
                 .put("id", "c1")
                 .put("k", "c")
@@ -134,7 +134,7 @@ class LibraryRecentsTest {
                 .put("key", "dentist")
                 .put("label", "Dentist")
                 .put("query", "dentist")
-        val classicPlace =
+        val storedPlace =
             JSONObject()
                 .put("id", "p1")
                 .put("k", "p")
@@ -159,14 +159,14 @@ class LibraryRecentsTest {
         db[key] =
             JSONObject()
                 .put("v", 1)
-                .put("items", JSONArray(listOf(classicCategory, classicPlace, duplicateLater, invalid)))
+                .put("items", JSONArray(listOf(storedCategory, storedPlace, duplicateLater, invalid)))
                 .toString()
 
         val library = Library(db).apply { load() }
         assertEquals(listOf("p1", "c1"), library.recents.map { it.id })
         assertEquals("Dentist", library.recents.last().label)
 
-        // Adding another category reuses loaded valid entries (first duplicate wins, Classic fields kept).
+        // Adding another category reuses loaded valid entries (first duplicate wins, extra fields kept).
         library.category("wc", "Public toilets")
         val afterFirst = db.json(key).getJSONArray("items")
         val byId =
@@ -186,15 +186,15 @@ class LibraryRecentsTest {
         assertEquals("Zahnarzt", updatedC1.getString("label"))
         assertFalse(updatedC1.has("query"))
 
-        // External Classic import followed by load() invalidates prior cached entries.
-        val imported =
+        // Reloading after another edit invalidates prior cached entries.
+        val replacement =
             JSONObject()
                 .put("id", "p1")
                 .put("k", "p")
                 .put("t", 500L)
                 .put("s", 1.0)
                 .put("p", JSONObject().put("title", "Basel").put("ll", JSONArray(listOf(7.59, 47.56))))
-        db[key] = JSONObject().put("v", 1).put("items", JSONArray(listOf(imported))).toString()
+        db[key] = JSONObject().put("v", 1).put("items", JSONArray(listOf(replacement))).toString()
         library.load()
         library.category("cafe", "Cafe")
         val afterReload = db.json(key).getJSONArray("items")
@@ -209,8 +209,8 @@ class LibraryRecentsTest {
     }
 
     @Test
-    fun badImportedScoreDoesNotBreakTheNextCategoryTap() {
-        val db = WebStorage(app)
+    fun badStoredScoreDoesNotBreakTheNextCategoryTap() {
+        val db = NativeStorage(app)
         db[key] = """{"v":1,"items":[{"k":"c","id":"one","key":"wc","label":"Toilets","s":"NaN","t":1}]}"""
         val library = Library(db).apply { load() }
         library.category("wc", "Public toilets")
@@ -221,7 +221,7 @@ class LibraryRecentsTest {
 
     @Test
     fun preparingHistoryDoesNotUndoRapidTapsOrRestoreClearedData() = runBlocking {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val initial = Library(db)
         repeat(40) { initial.category("key$it", "Category $it") }
         val loaded = Library(db).apply { load() }
@@ -244,7 +244,7 @@ class LibraryRecentsTest {
 
     @Test
     fun dedupMax40RankingPrivacyForgetAndClear() {
-        val db = WebStorage(app)
+        val db = NativeStorage(app)
         val now = System.currentTimeMillis()
         val seeded = JSONArray()
         // 7 recent entries (will join the newly tapped entry in the newest 8).

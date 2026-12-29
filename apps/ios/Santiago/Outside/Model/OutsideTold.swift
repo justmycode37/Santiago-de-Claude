@@ -3,28 +3,12 @@ import Foundation
 // What the widgets are told of the app's journeys and of the Now page's answers.
 
 nonisolated extension OutsideJourney {
-    /// As it was saved: its live times the widget asks for itself. nil: it has no ride.
+    /// The widget can ask for a single public ride, never the saved endpoints or walks.
     init?(_ s: SavedJourney) {
-        let written = SavedWritten(s), asks = s.j.rideKeys, isWhole = asks.count == written.rides.count
-        let rides = written.rides.enumerated().map { i, r in
-            Ride(
-                label: r.label,
-                from: r.from,
-                to: r.to,
-                dep: r.dep,
-                arr: r.arr,
-                ask: isWhole ? asks[i] : nil
-            )
-        }
-        if rides.isEmpty { return nil }
-        self.init(
-            id: s.id,
-            rides: rides,
-            before: written.before,
-            after: written.after,
-            destination: JourneyEnd.shown(s.j.to.title),
-            day: SwissTime.day(Date(timeIntervalSince1970: Double(s.dep)))
-        )
+        guard let t = s.timeline else { return nil }
+        self.init(followed: t)
+        id = s.id
+        asOf = s.heard ?? asOf
     }
 
     /// The one that is followed, to the minute, so that it is not news with every second. nil: on foot all the way.
@@ -32,8 +16,16 @@ nonisolated extension OutsideJourney {
         func minute(_ s: Double) -> Double {
             (s / 60).rounded(.down) * 60
         }
+        func key(_ ride: JourneyRide) -> String? {
+            guard ride.legs.count == 1, let leg = ride.legs.first, leg.from.aimedDep > 0 else { return nil }
+            for id in [leg.from.quay.stationID, leg.to.quay.stationID] {
+                guard id.hasPrefix("st:"), !id.contains("|"),
+                      !id.contains(where: { $0.isWhitespace }) else { return nil }
+            }
+            return leg.key
+        }
         let rides = t.rides.map { r in
-            let q = QuayInfo(r, arrival: false), leg = r.legs.count == 1 ? r.legs[0] : nil
+            let q = QuayInfo(r, arrival: false)
             return Ride(
                 label: r.line.label,
                 category: r.line.category,
@@ -50,7 +42,7 @@ nonisolated extension OutsideJourney {
                 planned: q.label.isEmpty ? nil : q.planned,
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
                 trouble: r.trouble().flatMap { Ride.Trouble(rawValue: $0.rawValue) },
-                ask: leg?.key
+                ask: key(r)
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }

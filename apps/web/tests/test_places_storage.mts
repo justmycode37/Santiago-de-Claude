@@ -6,6 +6,7 @@ import { StopCover } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
+import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
 import { outside } from '../src/outside.ts';
 import {
@@ -357,7 +358,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       const srch = (q: string, o: Record<string, unknown> = {}) =>
         run(() => PlaceSearch.search(q, { center, origin: center, publicMap: true, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
-        rev = (ll: LngLat, o?: Record<string, unknown>) => PlaceSearch.reverse(ll, o);
+        rev = (ll: LngLat) => PlaceSearch.reverse(ll);
       // while the server does not answer: Photon, and what OpenStreetMap and Wikidata know of what it finds
       engineDown = true;
       await KANTE.ready(true);
@@ -457,8 +458,8 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         osmOk &&
         hasUrl('api.openstreetmap.org') &&
         !hasUrl('overpass') &&
-        (await run(() => rev(center)))?.title !== undefined &&
-        calls.every((c) => c.url.includes('photon.komoot.io'));
+        (await run(() => rev(center))) === null &&
+        calls.length === 0;
       engineDown = false;
       await KANTE.ready(true);
       const a = await srch('apotheke'),
@@ -515,6 +516,13 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
           info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' },
         }),
       );
+      assert((await run(() => rev(center))) === null && !calls.length, 'no worker: no Reverse or Photon');
+      const reverse = KANTE.reverse;
+      KANTE.reverse = async (pos: PB.Coord) =>
+        engineAnswer(
+          'Reverse',
+          frame(0, toBinary(PB.ReverseRequestSchema, create(PB.ReverseRequestSchema, { pos }))),
+        )![1];
       const eng2 =
         bboxOk &&
         qn?.q === 'Zytglogge' &&
@@ -530,11 +538,10 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         (await run(() => rev(center)))?.title === 'Kramgasse 12' &&
         (await rev([7.45, 46.95]))?.title === 'Near Bärenpark' &&
         !hasUrl('photon') &&
-        (await rev([7.45, 46.95], { via: 'photon' }))?.title !== undefined &&
-        hasUrl('photon') &&
-        (await run(() => rev([9.175, 47.66])))?.title !== 'Pinned location' &&
-        hasUrl('photon') &&
+        (await run(() => rev([9.175, 47.66]))) === null &&
+        !calls.length &&
         (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
+      KANTE.reverse = reverse;
       const engineRow = (id: string, wikidata: string, photo = '') => ({
         title: id,
         subtitle: '',
@@ -647,12 +654,13 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
     't.c.json': tileFile('v', rows),
   };
   let manual = false;
+  const destinations: LngLat[] = [];
   const fetched: string[] = [];
   await withMocks(
     [
       ['map.ts', { map: {} }],
       ['search-map.ts', { publicMap: () => manual }],
-      ['trip-ends.ts', { showDestinationJourney: nothing }],
+      ['trip-ends.ts', { showDestinationJourney: (p: { lngLat: LngLat }) => destinations.push(p.lngLat) }],
       ['platforms.ts', { platformPopup: popupFake }],
       ['toast.ts', { showToast: nothing, reloadAction: nothing }, SRC_URL],
     ],
@@ -676,6 +684,9 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
           eq(await request(), ['t']);
           eq(fetched, ['map-places/index.json', 'map-places/t.c.json']);
           hours.forEach((_, i) => mod.openPlace(i));
+          shown[0].querySelector('.pl-go')!.click();
+          assert(publicRoute(publicPoint([8, 47]), destinations[0]), 'the directory POI is public');
+          assert(!publicRoute([8, 47], destinations[0]), 'the same destination cannot make a GPS origin public');
         },
       ),
   );
@@ -1278,7 +1289,7 @@ test('store keys, watching, blocked storage & two-tab settings merge', () => {
   deepEq(settingsCopy().get(), DEFAULTS);
 });
 
-await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts', async () => {
+await testAsync('search-history, saved-places, saved-journeys & recent links', async () => {
   const fresh = () => ((s) => (useBackend(s), H.rememberWhen(() => true), s))(memStorage());
   const reload = (key: string, from: Storage) =>
     ((raw, s2) => (s2.setItem(key, raw), useBackend(s2), JSON.parse(raw)))(from.getItem(key)!, memStorage());
@@ -1870,41 +1881,14 @@ await testAsync('search-history, saved-places, saved-journeys & recent-shortcuts
     jViaOk =
       (fresh(), jadd1({ ...ic1, via: OLTEN }) && JSON.stringify(J.list(JT0)[0]?.j.via) === JSON.stringify(OLTEN)) &&
       noStore(() => !jadd('st:ic|1') && !J.list(JT0).length && jf(ic1) === null);
-  const RT0 = (fresh(), Date.now() - 60 * MIN),
-    labels = () =>
-      S.recentShortcuts()
-        .map((x) => x.label)
-        .join(', ');
-  const THUN = hp('Thun', TLL, { kanteId: 'st:8507100' }),
-    BERN = hp('Bern', [7.4391, 46.949], { kanteId: 'st:8507000' });
-  const scIn: [HistoryItem, number][] = [
-    [{ k: 'p', p: THUN }, RT0],
-    [{ k: 'p', p: ZURICH }, RT0 + MIN],
-    [{ k: 'c', key: 'restaurant', label: 'Restaurants' }, RT0 + 2 * MIN],
-  ];
-  const scOk =
-    !S.recentShortcuts().length &&
-    (recF(scIn, true), labels() === 'Zürich HB, Thun') &&
-    H.record({ k: 'j', from: BERN, to: THUN }, RT0 + 3 * MIN) &&
-    labels() === 'Bern → Thun, Zürich HB' &&
-    S.RECENT_SHORTCUTS === 2 &&
-    S.setRole('home', ZURICH, RT0 + 4 * MIN) &&
-    labels() === 'Bern → Thun, Thun' &&
-    H.record({ k: 'p', p: CAFE }, RT0 + 5 * MIN) &&
-    labels() === 'Café Fédéral, Bern → Thun';
-  const firstSc = S.recentShortcuts()[0];
+  assert(jViaOk, 'saved journeys keep the via and handle unavailable storage');
   assert(
-    jViaOk &&
-      scOk &&
-      firstSc.link === `#go=recent&id=${firstSc.id}` &&
-      S.recentOf(firstSc.link) === firstSc.id &&
+    S.recentOf('#go=recent&id=m1abc00') === 'm1abc00' &&
       S.recentOf('#go=recent&id=') === null &&
       S.recentOf('#go=home') === null &&
       S.recentOf('#go=recent&id=a b') === null &&
-      S.recentOf('#go=recent&id=abc&x=1') === null &&
-      (H.rememberWhen(() => false), !S.recentShortcuts().length) &&
-      (H.rememberWhen(() => true), H.clear(), !S.recentShortcuts().length),
-    'shortcuts',
+      S.recentOf('#go=recent&id=abc&x=1') === null,
+    'recent links',
   );
 });
 finish('places_storage');

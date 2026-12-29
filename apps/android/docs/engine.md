@@ -36,7 +36,8 @@ Without the library the server plans trips, prices are unavailable and the camer
 
 [The shared rule](../../../engine/client/README.md#who-answers) decides when to use each engine.
 Kotlin handles the requests, timers and cancellation. The app announces when it falls back to the timetable.
-While following a trip in the background, Android closes the local engine and uses the server.
+In the background a trip from a public station search can use the server. For a private trip,
+the [local session](../../../engine/client/README.md#who-answers) reopens only for the ride refresh.
 
 ## Memory, data, battery
 

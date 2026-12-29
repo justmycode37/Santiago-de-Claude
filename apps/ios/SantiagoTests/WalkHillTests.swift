@@ -26,74 +26,19 @@ final class WalkHillTests: XCTestCase {
         )
     }
     private var along: WalkCues.Street { street((0, -50), (0, 250)) }
-    /// - Parameter grade: how much the land rises to the north, of 1
-    private func word(_ grade: Double, _ w: WalkParts, _ streets: [WalkCues.Street]? = nil) -> WalkCues.Hill? {
-        WalkCues.hill(w, height: { 500 + grade * Town.en($0).n }) { streets ?? [self.along] }
+    override func setUpWithError() throws {
+        try RulesDoor.open()
     }
 
-    func testASteepStartIsSaid() throws {
-        let w = try way()
-        XCTAssertEqual(word(0.1, w), .up)
-        XCTAssertEqual(word(-0.1, w), .down)
-        XCTAssertNil(word(0, w))
-        XCTAssertNil(word(0.05, w), "that is not steep")
-        XCTAssertEqual(try word(0.1, way([Town.at(0, 200), Town.at(0, 0)])), .down, "the other way round")
-        XCTAssertNil(try word(0.1, way([Town.at(0, 0), Town.at(0, 50)])), "too short to say")
-        XCTAssertNil(try word(0.1, way([Town.at(0, 0), Town.at(0, 15), Town.at(80, 15)])), "round a corner")
-    }
-
-    func testTheLandHasToLeaveNoDoubt() throws {
-        let w = try way()
-        XCTAssertNil(
-            WalkCues.hill(w, height: { let n = Town.en($0).n; return n > 40 ? nil : 500 + 0.1 * n }) { [self.along] },
-            "not known up to its end"
-        )
-        XCTAssertNil(
-            WalkCues.hill(w, height: { let q = Town.en($0); return 500 + (q.e > 2 ? 0 : 0.1 * q.n) }) { [self.along] },
-            "a wall beside it"
-        )
-        XCTAssertNil(WalkCues.hill(w, height: { 500 + 0.1 * min(20, Town.en($0).n) }) { [self.along] }, "only a ramp")
-    }
-
-    func testTheStreetsHaveToLeaveNoDoubt() throws {
-        let w = try way()
-        XCTAssertNil(word(0.1, w, []), "no street is known there")
-        XCTAssertNil(word(0.1, w, [street((0, 0), (0, 250))]), "it only begins there")
-        XCTAssertNil(
-            word(0.1, w, [along, street((-30, 10), (30, 10))]),
-            "another one crosses: which way are they looking?"
-        )
-        XCTAssertEqual(word(0.1, w, [along, street((-30, 40), (30, 40))]), .up, "further on it may")
-        XCTAssertNil(
-            word(0.1, w, [along, street((3, 25), (3, 60), isSeparated: true)]),
-            "a bridge or a stairway along it"
-        )
-    }
-
-    func testOnlyAtTheStartOfAnOpenWay() throws {
-        let now = Town.noon * 1000
-        func may(_ w: WalkParts, _ e: Double = 0, acc: Double = 8, age: Double = 0) -> Bool {
-            WalkCues.mayTellHill(
-                w,
-                at: LiveFix(coordinate: Town.at(e, 0), accuracy: acc, time: now - age * 1000),
-                now: now
-            )
-        }
-        let w = try way()
-        XCTAssertTrue(may(w))
-        XCTAssertFalse(may(w, 16))
-        XCTAssertFalse(may(w, acc: 16))
-        XCTAssertFalse(may(w, age: 21))
-        XCTAssertFalse(WalkCues.mayTellHill(w, at: nil, now: now))
-        XCTAssertFalse(may(try way { $0.stairsUp = 12 }))
-        XCTAssertFalse(may(try way { $0.lifts = 1 }))
-        XCTAssertFalse(may(try way { $0.approximate = true }))
-    }
-
-    /// What there is to be known is where the rule looks.
-    func testTheLandIsAskedForWhereItIsLookedAt() throws {
-        let north = WalkCues.hillPoints(try way()).map { Town.en($0).n }
-        XCTAssertEqual(north.map { $0.rounded() }, [-18, 0, 15, 30, 48, 65])
+    func testSamplingTheMap() throws {
+        let plan = try XCTUnwrap(WalkCues.hillSamples(way()))
+        let north = plan.coverage.map { Town.en($0).n.rounded() }
+        XCTAssertEqual(north, [-18, 0, 15, 30, 48, 65])
+        XCTAssertEqual(WalkCues.hill(plan, height: { 500 + 0.1 * Town.en($0).n }) { [self.along] }, .up)
+        XCTAssertEqual(WalkCues.hill(plan, height: { 500 - 0.1 * Town.en($0).n }) { [self.along] }, .down)
+        XCTAssertNil(WalkCues.hill(plan, height: { _ in nil }) { XCTFail("no land"); return [] })
+        XCTAssertNil(WalkCues.hillSamples(try way { $0.stairsUp = 12 }))
+        XCTAssertNil(WalkCues.hillSamples(try way { $0.approximate = true }))
     }
 
     func testItIsTheHeadingAndWhereToStays() throws {

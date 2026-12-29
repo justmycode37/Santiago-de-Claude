@@ -27,14 +27,21 @@ internal interface BoardDataSource {
 
 internal class KanteBoardDataSource(
     private val client: KanteClient,
+    private val localOnly: Boolean = false,
 ) : BoardDataSource {
-    override suspend fun departures(request: DeparturesRequest): DeparturesResponse = client.departures(request)
+    override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+        if (localOnly) client.cachedDepartures(request) else client.departures(request)
 
-    override suspend fun getTrip(request: TripRequest): Trip = client.getTrip(request)
+    override suspend fun getTrip(request: TripRequest): Trip =
+        if (localOnly) client.cachedTrip(request) else client.getTrip(request)
 
-    override suspend fun liveTrip(request: TripRequest): Trip = client.liveTrip(request)
+    override suspend fun liveTrip(request: TripRequest): Trip =
+        if (localOnly) client.cachedTrip(request, liveOnly = true) else client.liveTrip(request)
 
-    override suspend fun getFormation(request: FormationRequest): Formation = client.getFormation(request)
+    override suspend fun getFormation(request: FormationRequest): Formation {
+        if (localOnly) throw KanteException(9, "No local train formation.")
+        return client.getFormation(request)
+    }
 }
 
 internal enum class RpcFailureKind {

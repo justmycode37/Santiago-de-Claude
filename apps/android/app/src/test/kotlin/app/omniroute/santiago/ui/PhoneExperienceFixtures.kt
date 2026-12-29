@@ -38,6 +38,7 @@ import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.EngineSides
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
@@ -377,9 +378,11 @@ internal object PhoneExperienceFixtures {
 
     fun offlineClient(
         planRequests: CopyOnWriteArrayList<PlanRequest> = CopyOnWriteArrayList(),
+        sides: EngineSides? = null,
         nowSecProvider: () -> Int = { EngineClock.nowS().toInt() },
     ): KanteClient =
         KanteClient(
+            sides = sides,
             http =
                 OkHttpClient.Builder()
                     .addInterceptor { chain ->

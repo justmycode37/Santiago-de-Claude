@@ -2173,6 +2173,7 @@
 {"key":"This station’s model does not have the sectors of this platform, so the coaches cannot be shown where they stop."},
 {"key":"This stop"},
 {"key":"This trip has ended"},
+{"key":"This trip needs data that is not available on this device. Try choosing two stops in search."},
 {"key":"This week"},
 {"key":"Through Switzerland, with Santiago."},
 {"key":"Thu"},

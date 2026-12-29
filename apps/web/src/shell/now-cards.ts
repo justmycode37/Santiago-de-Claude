@@ -35,7 +35,7 @@ import {
   type Place,
 } from './now-rules.ts';
 import type { Swipes } from './now-swipe.ts';
-import { goesTo } from './now-saved-rules.ts';
+import { goesTo } from './saved-card.ts';
 import {
   NOW_PINS,
   isSame,
