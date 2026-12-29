@@ -1147,6 +1147,7 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
             loadPlaces: () => Promise.resolve(),
             fold: (s: string) => s.toLowerCase(),
             searchOrigin: () => [7.44, 46.95],
+            loadPlaces: () => Promise.resolve(),
             searchPlaces: () => ({ kinds: [] }),
             searchPlacesOnline: () => online.p,
           },
