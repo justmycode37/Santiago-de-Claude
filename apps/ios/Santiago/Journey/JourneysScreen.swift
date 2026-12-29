@@ -20,7 +20,7 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var pulled = false
-    @State private var share: JourneySharing.Share?
+    @State private var share: ShareItems?
     /// Not shown yet: whatever the map showed before, it is fitted to the trip.
     @State private var isNew = true
     @Environment(\.dynamicTypeSize) private var size
@@ -149,11 +149,11 @@ struct JourneysScreen: View {
                     WrapLayout(spacing: 8, lineSpacing: 8) {
                         Button("See available routes") { withAnimation(.snappy) { showOthers = true } }
                             .buttonStyle(.chip())
-                        Button { share = .init { await store.shareShared() } } label: { Label(
+                        Button { share = store.shareShared() } label: { Label(
                             "Share journey",
                             systemImage: "square.and.arrow.up"
                         ) }
-                        .buttonStyle(.chip()).disabled(share != nil)
+                        .buttonStyle(.chip())
                     }
                 }
             } else {

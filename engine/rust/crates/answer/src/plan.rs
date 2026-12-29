@@ -14,6 +14,9 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 
+pub mod restore;
+use restore::Wanted;
+
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
@@ -970,6 +973,7 @@ impl App {
         req: &pb::PlanRequest,
         time: Option<Moment>,
         page: Option<Page>,
+        wanted: Option<&Wanted>,
     ) -> Result<pb::PlanResponse, String> {
         const FARTHEST: Secs = 60 * 60;
         let (opt, nothing) = (wire::options(req.options.as_ref()), |r: &Result<pb::PlanResponse, String>| match r {
@@ -977,7 +981,7 @@ impl App {
             Err(e) => e == NO_STOP,
         });
         let asked = longest_walk(&opt);
-        let first = self.plan_within(req, &opt, time, page, asked);
+        let first = self.plan_within(req, &opt, time, page, wanted, asked);
         if !nothing(&first) {
             return first;
         }
@@ -985,7 +989,7 @@ impl App {
         for reach in [2 * asked, FARTHEST] {
             if reach > tried && reach <= FARTHEST {
                 tried = reach;
-                let r = self.plan_within(req, &opt, time, page, reach);
+                let r = self.plan_within(req, &opt, time, page, wanted, reach);
                 if !nothing(&r) {
                     return r;
                 }
@@ -1093,6 +1097,7 @@ impl App {
         opt: &wire::PlanOptions,
         time: Option<Moment>,
         pg: Option<Page>,
+        wanted: Option<&Wanted>,
         reach: Secs,
     ) -> Result<pb::PlanResponse, String> {
         let (t0, tt, now) = (Instant::now(), &self.tt, Moment::now());
@@ -1521,7 +1526,7 @@ impl App {
             Dir::ArriveBy(t) => Some(t),
             _ => None,
         };
-        let journeys = self.finish_journeys(
+        let mut journeys = self.finish_journeys(
             &refs,
             &lw,
             &from_end,
@@ -1538,6 +1543,44 @@ impl App {
             Dir::After(t) => t,
             Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map_or(t, |j| i64::from(j.dep)),
         };
+        if let Some(rides) = wanted.filter(|_| pg.is_none()).and_then(|w| w.rides.as_ref()) {
+            let ends = restore::Ends {
+                from: (&from_end, from_ep.station),
+                to: (&to_end, to_ep.station),
+                access: [&access.stops, &far_access],
+                egress: [&egress.stops, &far_egress],
+                vias: &via_ends,
+                walks: via_reach
+                    .iter()
+                    .map(|((to, far_to), (on, far_on))| {
+                        [[to.stops.as_slice(), far_to.as_slice()], [on.stops.as_slice(), far_on.as_slice()]]
+                    })
+                    .collect(),
+                direct: (first_walk, last_walk),
+                profile: &profile,
+            };
+            if let Some(j) = self.put_together(rides, &ends, &lw) {
+                let mut own = self.journey(
+                    &j,
+                    qdate,
+                    &from_end,
+                    &to_end,
+                    from_ep.station,
+                    to_ep.station,
+                    &profile,
+                    margin,
+                    opt.flatter_changes,
+                    max_walk,
+                    live,
+                    None,
+                    &via_ends,
+                );
+                self.add_leeway(&j, &mut own, &lw);
+                let of = crate::choose::rides_of(&own);
+                journeys.retain(|j| crate::choose::rides_of(j) != of);
+                journeys.push(own);
+            }
+        }
         let walk_only =
             (pg.is_none() && via.is_empty()).then(|| self.direct_walk(&from_end, &to_end, start, &profile)).flatten();
         Ok(pb::PlanResponse {
@@ -3069,7 +3112,7 @@ mod tests {
             to: Some(pref("st:stB")),
             ..Default::default()
         };
-        let deps: Vec<u32> = app.plan(&req, Some(at), None).unwrap().journeys.iter().map(|j| j.dep).collect();
+        let deps: Vec<u32> = app.plan(&req, Some(at), None, None).unwrap().journeys.iter().map(|j| j.dep).collect();
         assert_eq!(
             deps,
             vec![

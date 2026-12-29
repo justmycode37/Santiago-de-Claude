@@ -26,7 +26,10 @@ availability and outcome of each attempt. It never sees coordinates or saved pla
 | `Plan` through one or more places | Start on the server. Allow a local answer after 12 s for one waypoint or 22 s for more. |
 | `Search` | Give the server 700 ms for its wider vocabulary, then try locally. A slow search alone never puts the app offline. |
 | `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Refresh`, `Reverse` | Start both. Allow a timetable answer after 3.5 s, or 1.2 s for `Reverse`. |
-| Vehicles, formations, shared journeys and other server methods | Ask the server only. |
+| Vehicles, formations and other server methods | Ask the server only. |
+
+An app that has just been started, perhaps by a link, opens its engine a few seconds later. When the server cannot be
+reached before that, the engine is opened at once and the question waits for it, 15 s at most.
 
 In [30 phone measurements](../../apps/android/docs/engine.md#measured) on the same network, the server won every plan and
 answered 90% within 343 ms. Giving it that time avoids fetching and rebuilding a walking graph for a plan

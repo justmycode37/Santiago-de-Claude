@@ -27,7 +27,7 @@ nft -c -f /etc/kante/net.nft
 systemctl daemon-reload
 systemctl enable --now var-lib-kante.mount
 install -d -o kante-in -g kante-in -m 755 /var/lib/kante /var/lib/kante/{releases,occupancy,profiles}
-install -d -o kante -g kante -m 750 /var/lib/kante/{shares,state}
+install -d -o kante -g kante -m 750 /var/lib/kante/state
 install -d -o root -g kante -m 750 /var/lib/kante/secrets
 systemctl enable kante-back.service kante@current.service
 if [[ -d /etc/kante/watch ]]; then

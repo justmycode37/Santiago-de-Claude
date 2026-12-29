@@ -8,7 +8,6 @@ import kante.v1.Choose
 import kante.v1.Journey
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
-import kante.v1.SharedJourney
 import kante.v1.Via
 import kante.v1.WalkKind
 import kante.v1.Wanted
@@ -17,18 +16,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * The engine chooses which journeys are shown, in what order and which one first, alike in every app
- * (docs/journeys.md): its answer has a `choice`. [shared]: a journey to find again. [shown]: the choice so far, for a
- * further page.
+ * (docs/journeys.md): its answer has a `choice`. [wanted]: the rides of a journey to show again (docs/shared-trips.md).
+ * [shown]: the choice so far, for a further page.
  */
 suspend fun KanteClient.planJourneys(
     request: PlanRequest,
     lessOutside: Boolean = false,
-    shared: SharedJourney? = null,
+    wanted: String? = null,
     shown: Choice? = null,
     context: Context? = null,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
-        val answer = plan(choosing(request.withoutNames(), lessOutside, shared, shown)).asked(request.viaList)
+        val answer = plan(choosing(request.withoutNames(), lessOutside, wanted, shown)).asked(request.viaList)
         context?.let { stationTransfers(it, this@planJourneys) }?.refine(answer, request.options) ?: answer
     }
 
@@ -50,16 +49,12 @@ private fun PlanResponse.asked(vias: List<Via>): PlanResponse =
 internal fun choosing(
     request: PlanRequest,
     lessOutside: Boolean,
-    shared: SharedJourney? = null,
+    wanted: String? = null,
     shown: Choice? = null,
 ): PlanRequest {
     val choose = Choose.newBuilder().setLessOutside(lessOutside)
     if (shown != null) choose.setShown(shown)
-    if (shared != null) {
-        choose
-            .setAsSent(shared.hasOptions() && shared.options == request.options)
-            .setWanted(Wanted.newBuilder().setRides(shared.rides).apply { if (shared.hasCore()) setCore(shared.core) })
-    }
+    if (wanted != null) choose.setWanted(Wanted.newBuilder().setRides(wanted))
     return request.toBuilder().setChoose(choose).build()
 }
 

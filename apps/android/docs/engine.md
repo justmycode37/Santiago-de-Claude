@@ -42,7 +42,7 @@ While following a trip in the background, Android closes the local engine and us
 
 - On phones that say they have 3.5 GB or more (sold with 4 GB), and only when 450 MB are free beyond the point where Android begins to end apps. Below
   5.3 GB a question that needs much of the map goes to the server (150,000 ways, else 300,000).
-- Open while the app is in front: 3 s after the start, closed 5 s after it left the screen.
+- Open while the app is in front: 3 s after the start, or at once when somebody asks and there is no server; closed 5 s after it left the screen.
 - 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again (in under a second) with the
   next question, or when a trip is being chosen. Since Android 14 nobody tells an app on the screen that memory is short, so it looks itself every
   10 s: under 150 MB it gives back what it can, and closes if that was not enough.

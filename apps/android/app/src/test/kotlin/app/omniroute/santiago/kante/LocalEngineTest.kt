@@ -284,6 +284,23 @@ class LocalEngineTest {
     }
 
     @Test
+    fun whoHasNoServerDoesNotWaitForThePageToBeDrawn() = runBlocking {
+        val w = world()
+        w.isOff = true
+        for (opens in listOf(true, false)) {
+            val e = w.engine()
+            val app = async {
+                e.notYet(60_000)
+                e.isInFront(opens)
+            }
+            assertEquals("none", e.said("Plan"))
+            assertFalse(app.isCompleted)
+            assertEquals(if (opens) "Plan " else "none", e.said("Plan", alone = true))
+            app.await()
+        }
+    }
+
+    @Test
     fun whenItEndsNobodyWaitsForIt() = runBlocking {
         val w = world()
         val e = w.opened()
