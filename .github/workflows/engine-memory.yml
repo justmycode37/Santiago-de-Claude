@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OLD: 9557456be
+  OLD: 868367e8c
   # The release that "Same answers" makes and keeps.
   RELEASE: same-answers-client-2026-12
 
