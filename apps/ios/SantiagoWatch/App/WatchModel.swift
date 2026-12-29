@@ -29,7 +29,7 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     var path: [WatchPage] = []
     var isInFront = false { didSet { if isInFront, !oldValue { phone.askForNews() } } }
 
-    let trip = TripStore()
+    let trip: TripStore
     let position = Position()
     @ObservationIgnored let phone: PhoneLink
     private let own: UserDefaults
@@ -38,6 +38,9 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         (self.store, self.own) = (store, own)
         news = own.data(forKey: WatchNews.key).flatMap { try? JSONDecoder().decode(WatchNews.self, from: $0) }
         phone = PhoneLink()
+        trip = TripStore(store: store, phone: phone)
+        trip.notices.opened = { [weak self] in self?.path = [.trip] }
+        if let news { trip.take(news) }
         phone.heard = { [weak self] in self?.take($0) }
         phone.heardTrip = { [weak self] in self?.take($0) }
         phone.start()
@@ -50,17 +53,21 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     /// What the iPhone says takes the place of what it said before; an older letter that comes late does not.
     func take(_ new: WatchNews) {
         guard new.at >= news?.at ?? 0 else { return }
+        var new = new
+        // (what the trip says may have come by itself, after this was written)
+        if let said = news?.trip, said.at > max(new.at, new.trip?.at ?? 0) { new.trip = said }
         news = new
         own.set(try? JSONEncoder().encode(new), forKey: WatchNews.key)
         var changed = store.tell(new.state)
-        changed = store.tell(new.journeys) || changed
+        trip.take(new)
         if let stop = new.stops.first, store.lastStop != stop { store.remember(stop); changed = true }
         if changed { WidgetCenter.shared.reloadAllTimelines() }
     }
     func take(_ trip: WatchTrip?) {
-        guard var n = news, trip?.at ?? .infinity >= n.trip?.at ?? 0 else { return }
+        guard var n = news, let trip, trip.at >= n.trip?.at ?? n.at else { return }
         n.trip = trip
         news = n
+        self.trip.take(n)
     }
 
     /// A tap on a complication (`OutsideLink`).

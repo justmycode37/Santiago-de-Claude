@@ -30,6 +30,15 @@ final class PhoneLink: NSObject {
         return true
     }
 
+    /// For later, where it is not near: watchOS hands it over once it is, also when this app no longer runs. (One that still waits is of an earlier trip.)
+    func leave(_ what: WatchAsk) {
+        guard let session, session.activationState == .activated else { return }
+        for t in session.outstandingUserInfoTransfers where t.userInfo[WatchParcel.ask] != nil { t.cancel() }
+        var parcel = WatchParcel.pack(what, as: WatchParcel.ask)
+        parcel[WatchParcel.at] = Date.now.timeIntervalSince1970
+        session.transferUserInfo(parcel)
+    }
+
     private nonisolated func take(_ message: [String: Any]) {
         let news: WatchNews? = WatchParcel.open(message, WatchParcel.news),
             trip: WatchTrip? = WatchParcel.open(message, WatchParcel.trip)
