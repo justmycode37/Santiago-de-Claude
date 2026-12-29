@@ -161,7 +161,8 @@ impl Area {
 /// Immutable once built. Queries may use different days, speeds and access needs concurrently.
 pub struct Station {
     nodes: Vec<Point>,
-    edges: Vec<Edge>,
+    // A dangling edge has no arcs, but later edges keep their model indices.
+    edges: Vec<Option<Edge>>,
     levels: Vec<(f64, f64)>,
     platforms: Vec<Area>,
     stops: Vec<Value>,
@@ -250,8 +251,11 @@ impl Station {
         };
         let mut landing = vec![0; n];
         for (i, v) in list(&graph["edges"]).iter().enumerate() {
-            let node = |k: &str| index(&v[k]).filter(|&j| j < n).ok_or("unknown station node");
-            let (a, b) = (node("a")?, node("b")?);
+            let node = |k: &str| index(&v[k]).filter(|&j| j < n);
+            let Some((a, b)) = node("a").zip(node("b")).filter(|(a, b)| a != b) else {
+                station.edges.push(None);
+                continue;
+            };
             let (p, q) = (station.nodes[a], station.nodes[b]);
             let kind = Kind::read(&v["kind"]);
             let geo = distance(p, q);
@@ -284,7 +288,7 @@ impl Station {
             }
             let heading = if geo > 0.3 && len >= 0.3 { (q[1] - p[1]).atan2(q[0] - p[0]) } else { f64::NAN };
             let oneway = v["oneway"] == true;
-            station.edges.push(Edge {
+            station.edges.push(Some(Edge {
                 a,
                 b,
                 kind,
@@ -298,10 +302,7 @@ impl Station {
                 mask,
                 entry: mask,
                 platform: station.platforms.iter().position(|area| area.contains(along(p, q, 0.5))),
-            });
-            if a == b {
-                continue;
-            }
+            }));
             let x = root(&mut station.components, a);
             station.components[x] = root(&mut station.components, b);
             station.outgoing[a].push(2 * i);
@@ -315,7 +316,7 @@ impl Station {
             }
         }
         // Short landings between flights are part of the same climb.
-        for e in &mut station.edges {
+        for e in station.edges.iter_mut().flatten() {
             if e.kind == Walk && e.len < 8. {
                 e.entry |= landing[e.a] & landing[e.b];
                 if e.entry & 1 != 0 {
@@ -360,6 +361,7 @@ impl Station {
                 };
                 let mut edges = vec![];
                 for (i, e) in self.edges.iter().enumerate() {
+                    let Some(e) = e else { continue };
                     let (p, q) = (self.nodes[e.a], self.nodes[e.b]);
                     if match what {
                         "connector" => e.kind == Kind::read(&v["kind"]) && on_connector(p) && on_connector(q),

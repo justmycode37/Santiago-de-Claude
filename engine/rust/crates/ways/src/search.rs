@@ -153,6 +153,11 @@ struct Search<'a> {
     out: Vec<Vec<usize>>,
     inc: Vec<Vec<usize>>,
 }
+impl Station {
+    fn edge(&self, i: usize) -> &Edge {
+        self.edges[i].as_ref().expect("only valid edges supply arcs and endpoints")
+    }
+}
 impl<'a> Search<'a> {
     fn new(g: &'a Station, p: &'a Prefs, src: &'a [End], dst: &'a [End]) -> Self {
         let n = g.nodes.len();
@@ -168,7 +173,7 @@ impl<'a> Search<'a> {
                 add(n, v, None, 0., 0., i, 0);
             }
             if let Some(e) = c.edge {
-                let edge = &g.edges[e];
+                let edge = g.edge(e);
                 add(n, edge.b, Some(e), c.s, 1., i, 0);
                 if !edge.oneway {
                     add(n, edge.a, Some(e), c.s, 0., i, 0);
@@ -180,7 +185,7 @@ impl<'a> Search<'a> {
                 add(v, n + 1, None, 0., 0., 0, j);
             }
             if let Some(e) = c.edge {
-                let edge = &g.edges[e];
+                let edge = g.edge(e);
                 add(edge.a, n + 1, Some(e), 0., c.s, 0, j);
                 if !edge.oneway {
                     add(edge.b, n + 1, Some(e), 1., c.s, 0, j);
@@ -195,14 +200,17 @@ impl<'a> Search<'a> {
         q
     }
     fn arc(&self, id: usize) -> Arc {
-        let Some(e) = self.g.edges.get(id / 2) else { return self.extra[id - 2 * self.g.edges.len()] };
+        if id / 2 >= self.g.edges.len() {
+            return self.extra[id - 2 * self.g.edges.len()];
+        }
+        let e = self.g.edge(id / 2);
         let (from, to, start, end) = if id.is_multiple_of(2) { (e.a, e.b, 0., 1.) } else { (e.b, e.a, 1., 0.) };
         Arc { from, to, start, end, edge: Some(id / 2), src: 0, dst: 0 }
     }
     fn turn(&self, prev: Option<Arc>, next: Arc) -> Price {
         let Some(i) = next.edge else { return Price::default() };
-        let e = &self.g.edges[i];
-        let before = prev.and_then(|a| a.edge.map(|j| (a, &self.g.edges[j])));
+        let e = self.g.edge(i);
+        let before = prev.and_then(|a| a.edge.map(|j| (a, self.g.edge(j))));
         let enter = e.run != Walk && before.is_none_or(|(_, b)| b.run != e.run);
         let time = match e.run {
             Elevator if enter => 30.,
@@ -237,7 +245,7 @@ impl<'a> Search<'a> {
     }
     fn price(&self, a: Arc) -> Price {
         let Some(i) = a.edge else { return Price::default() };
-        let p = self.g.edges[i].price(self.p, a.backward());
+        let p = self.g.edge(i).price(self.p, a.backward());
         Price { cost: p.cost * a.fraction(), time: p.time * a.fraction() }
     }
 
@@ -320,7 +328,7 @@ impl<'a> Search<'a> {
             pending += self.turn(prev, a).time + self.price(a).time;
             prev = Some(a);
             let Some(edge) = a.edge else { continue };
-            let e = &self.g.edges[edge];
+            let e = self.g.edge(edge);
             let warn = e.mask & self.p.active();
             used |= warn;
             let p = *pts.last().unwrap();

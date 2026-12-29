@@ -93,7 +93,8 @@ impl Station {
     fn snap(&self, p: Point, level: Option<f64>, closed: &[bool], platform: Option<&str>) -> Option<End> {
         let mut best: [Option<(f64, End)>; 4] = Default::default();
         for (i, e) in self.edges.iter().enumerate() {
-            if closed[i] || e.kind == Elevator || e.a == e.b {
+            let Some(e) = e else { continue };
+            if closed[i] || e.kind == Elevator {
                 continue;
             }
             let (a, b) = (self.nodes[e.a], self.nodes[e.b]);
@@ -265,7 +266,7 @@ impl Station {
             return vec![self.node(n)];
         }
         if let Some(i) = index(&ep["edge"]).filter(|&i| i < self.edges.len() && !closed[i]) {
-            let e = &self.edges[i];
+            let Some(e) = &self.edges[i] else { return vec![] };
             if let Some(s) = ep["s"].as_f64().filter(|s| (0.0..=1.0).contains(s)) {
                 return vec![End {
                     edge: Some(i),

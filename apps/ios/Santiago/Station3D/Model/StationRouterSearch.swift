@@ -14,18 +14,36 @@ nonisolated extension StationRouter {
 
     struct Loaded: Decodable { var id: UInt64, stopNodes: [[Int]] }
     final class Handle: @unchecked Sendable {
+        // Rust keeps four models. A batch of other station loads can evict a
+        // new handle between loading it and retrying the question. Hold off
+        // other loads for that pair of calls. Warm queries remain independent.
+        private static let loads = NSLock()
         private let lock = NSLock()
         private var loaded: Loaded?
-        func load(_ m: Station3D.Model, replacing expired: UInt64? = nil) -> Loaded? {
+        func load(_ m: Station3D.Model) -> Loaded? {
             lock.withLock {
-                if let loaded, loaded.id != expired { return loaded }
-                let model = Model(graph: m.graph, levels: m.levels,
-                                  areas: m.areas.filter { $0.kind == .platform || $0.closed != nil },
-                                  connectors: m.connectors.filter { $0.closed != nil },
-                                  stops: m.stops, sectors: m.sectors, entrances: m.entrances)
-                loaded = Rules.ask("ways", ["load": model])
-                return loaded
+                if let loaded { return loaded }
+                return Self.loads.withLock { reload(m) }
             }
+        }
+
+        func retry(_ m: Station3D.Model, expired: UInt64, run: (UInt64) -> Reply?) -> Reply? {
+            lock.withLock {
+                if let loaded, loaded.id != expired {
+                    let newer = run(loaded.id)
+                    guard newer?.expired == true else { return newer }
+                }
+                return Self.loads.withLock { reload(m).flatMap { run($0.id) } }
+            }
+        }
+
+        private func reload(_ m: Station3D.Model) -> Loaded? {
+            let model = Model(graph: m.graph, levels: m.levels,
+                              areas: m.areas.filter { $0.kind == .platform || $0.closed != nil },
+                              connectors: m.connectors.filter { $0.closed != nil },
+                              stops: m.stops, sectors: m.sectors, entrances: m.entrances)
+            loaded = Rules.ask("ways", ["load": model])
+            return loaded
         }
     }
 
@@ -71,7 +89,7 @@ nonisolated extension StationRouter {
         }
         let first = run(id)
         guard first?.expired == true else { return first }
-        return p.handle.load(p.model, replacing: id).flatMap { run($0.id) }
+        return p.handle.retry(p.model, expired: id, run: run)
     }
 
     struct End: Decodable {
