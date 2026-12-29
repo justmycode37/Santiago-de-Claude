@@ -42,11 +42,11 @@ Glass that changes its size builds its edge again in every frame (`ui/glass/Glas
 
 ## The first seconds
 
-`app/src/main/baseline-prof.txt` lists what Android compiles in advance: start-up, the moving map, the glass and the network code under them. Classes added later are missing from it and start slowly, so record it again after a larger change ([how](../apps/android/tools/BUILD.md)).
+See [apps/android/README.md](../apps/android/README.md) for current Android build and test commands.
 
 ## Measure
 
-`apps/android/tools/perf/` has the benchmark. Its [README](../apps/android/tools/perf/README.md) explains the scenarios and columns.
+Performance benchmarks can be run on a connected device via ADB/Gradle.
 
 - Compare two APKs in A/B mode. The number of live vehicles changes through the day and moves every result.
 - Measure at night too, or with live vehicles off. Moving vehicles hide what the resting app does without need.

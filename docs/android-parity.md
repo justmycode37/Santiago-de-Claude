@@ -1,6 +1,6 @@
 # Android feature parity
 
-The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explore and map data from its own assets. It does not launch a bundled website. See [building Android](../apps/android/tools/BUILD.md).
+The APK uses Kotlin, Compose, Material 3, and MapLibre Native. It connects directly to the Kante engine and does not launch a bundled website. See [building Android](../apps/android/README.md).
 
 ## Differences between apps
 
@@ -70,7 +70,7 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Setti
 ## Background policy
 
 - The native map requests location and heading only while the activity is resumed. Full-screen settings, the introduction, favourites and the fare screen release those listeners unless a trip, an explicit location request or sport measurement needs them.
-- Following a trip starts a foreground service of type location only with location permission. The notification options decide its content ([TRACKING.md](../apps/android/app/src/main/kotlin/app/omniroute/santiago/tracking/TRACKING.md)). With both notice and get-off alert off, updates stop when the screen is left.
+- Following a trip starts `FollowService` as a foreground service showing the current leg, next stop, platform, delay, and a stop action ([Android README](../apps/android/README.md)).
 - Get-off alarms and the departure bell use exact alarms where Android allows them and inexact ones otherwise, so delivery can be late. The native bell and future get-off alarms are restored after boot and after an app update. This uses the saved schedule without starting background location. A notification that was already posted stays claimed.
 - The widget refreshes by an inexact alarm that does not wake the phone, and never uses location.
 - Notification permission is asked on Android 13 and later when a reminder or notice needs it.
