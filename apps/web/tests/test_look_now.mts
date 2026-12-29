@@ -33,6 +33,7 @@ import {
   type NowOption,
   type Place,
 } from '../src/shell/now-rules.ts';
+import { boardsStillGood, boardsToKeep, cleanBoards } from '../src/shell/now-kept.ts';
 import { swipeBegins, swipeRules } from '../src/shell/now-swipe.ts';
 import {
   NOW_PINS,
@@ -723,6 +724,45 @@ test('a departure goes half a minute after it has left; an old board says so', (
     ['loading', 'unavailable', 'none', 'loading', 'unavailable'],
   );
   eq(boardNext(board(1, 2), T0 + 95).length, 1);
+});
+test('the boards of the last visit: with their time, never as live, at most 12 hours, and only what is still to come', () => {
+  const stops = [
+      { id: 'a', name: 'Bern', ll: [7.44, 46.95] as LngLat },
+      { id: 'b', name: 'Wankdorf', ll: [7.46, 46.96] as LngLat },
+      { id: 'c', name: 'Not asked yet', ll: [7.47, 46.96] as LngLat },
+    ],
+    boards: Record<string, NearbyBoard> = { a: board(-1, 5, 700), b: board(-1) },
+    dated = (b: NearbyBoard) => ({
+      ...b,
+      departures: b.departures.map((d) => ({
+        ...d,
+        serviceDate: '2026-01-01',
+        seq: 1,
+        shown: { ...d.shown, name: 'S3' },
+      })),
+    });
+  const kept = boardsToKeep(stops, (id) => boards[id] && dated(boards[id]), T0),
+    back = cleanBoards(JSON.parse(JSON.stringify(kept)))!;
+  deepEq(
+    back.stops.map((s) => [s.name, s.departures.map((d) => [d.headsign, d.live])]),
+    [
+      [
+        'Bern',
+        [
+          ['To 1', false],
+          ['To 2', false],
+        ],
+      ],
+    ],
+  );
+  const shown: NearbyBoard = { departures: back.stops[0].departures, at: back.at, isKept: true };
+  eq(onBoard(shown, 1), 'To 1, To 2 as of then');
+  eq(boardsToKeep(stops, () => shown, T0).stops.length, 0, 'an old one is not kept as a new one');
+  deepEq(
+    [60, 11 * 3600, 12 * 3600 + 1, -13 * 3600].map((s) => boardsStillGood(back, T0 + s).length),
+    [1, 1, 0, 0],
+  );
+  deepEq([cleanBoards(null), cleanBoards({ at: 1, stops: [{ id: 'a' }, null] })?.stops], [undefined, []]);
 });
 test('drawn again just after the minute, or when something goes', () => {
   const ticks = (from: number, goes: number[] = []) => {
