@@ -1214,7 +1214,9 @@ impl<S: Source> Session<S> {
         }
     }
     fn paths_now(&self) -> Option<Paths> {
-        let release = self.release.as_ref().filter(|_| self.core.is_some())?;
+        // (asleep too: what is slow comes after the engine went to sleep, and who waits for it is told)
+        let is_there = self.core.is_some() || self.state == State::Asleep;
+        let release = self.release.as_ref().filter(|_| is_there)?;
         let s = self.set.as_ref().filter(|s| s.release == *release && !s.paths.is_empty())?;
         let is_coming = |n: usize| self.is_on_its_way(release, Some(n)) || s.goes && s.next <= n;
         let mut missing = (0..s.paths.len()).filter(|&n| !s.paths[n]).peekable();
