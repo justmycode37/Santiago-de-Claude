@@ -63,12 +63,18 @@ struct EngineStandTests {
         #expect(afterRelease(Self.file(200, "<html>Sign in</html>")) == .offline)
         #expect(afterRelease(Self.file(404)) == .nothingThere)
         #expect(afterRelease(Self.file(200, #"{"format":9}"#)) == .outdated)
-        #expect(closed { $0.asks(Self.base); $0.got(Self.base, Self.file(0)) } == .offline)
-        #expect(closed { $0.asks(Self.base); $0.got(Self.base, Self.file(0, heldBack: true)) } == .heldBack)
-        #expect(closed { $0.room(memory: true, storage: false) } == .noStorage)
-        #expect(closed { $0.room(memory: false, storage: true) } == .closed)
-        #expect(closed { $0.drops(Self.base) } == .nothingThere)
-        #expect(closed { $0.rests() } == .closed)
+        let a = closed { $0.asks(Self.base); $0.got(Self.base, Self.file(0)) }
+        #expect(a == .offline)
+        let b = closed { $0.asks(Self.base); $0.got(Self.base, Self.file(0, heldBack: true)) }
+        #expect(b == .heldBack)
+        let c = closed { $0.room(memory: true, storage: false) }
+        #expect(c == .noStorage)
+        let d = closed { $0.room(memory: false, storage: true) }
+        #expect(d == .closed)
+        let e = closed { $0.drops(Self.base) }
+        #expect(e == .nothingThere)
+        let f = closed { $0.rests() }
+        #expect(f == .closed)
         var often = EngineWatch()
         often.front(true, leftAlone: true)
         often.now(.closed)
