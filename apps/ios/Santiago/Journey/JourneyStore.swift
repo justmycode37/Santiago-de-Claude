@@ -27,12 +27,15 @@ final class JourneyStore {
     private(set) var failedFor: EngineStand?
     /// The trip under way can only be planned on this device, which cannot yet: why it takes so long.
     var waitsFor: EngineStand? {
-        guard phase == .loading, link == nil, app.engine.stand.isComing, let from = app.origin, let to = app.to,
+        // (where stairs are to be avoided, the ways without them have to be here too)
+        let avoids = app.settings.settings.planOptions.stairs != .ok
+        let stand = app.engine.stand == .ready && avoids ? app.engine.ways : app.engine.stand
+        guard phase == .loading, link == nil, let stand, stand.isComing || stand == .waysHeldBack, let from = app.origin, let to = app.to,
               !(from.isPublicStation && to.isPublicStation && (via?.all ?? []).allSatisfy(\.place.isPublicStation))
         else { return nil }
-        return app.engine.stand
+        return stand
     }
-    /// The engine on this device has opened.
+    /// The engine on this device has opened, or has the ways without stairs by now.
     func engineOpened() {
         if isFailed, failedFor != nil { plan(keepSelection: false, back: nil, isAutomatic: true) }
     }
@@ -1296,8 +1299,8 @@ final class JourneyStore {
         let others = timelines.filter {
             $0.key != followedNow && a.hasRides(of: $0.value) && a.canUse($0.value)
         }.map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
-        let refresh = a.allowsPublicRefresh ? engine.publicRefresh : engine.cachedRefresh
-        let answer = try? await refresh([q.journey] + others.map(\.q.journey)), at = now()
+        // (nobody looks at it: it is worked out here, however it was planned)
+        let answer = try? await engine.cachedRefresh([q.journey] + others.map(\.q.journey)), at = now()
         guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.allowsPublicRefresh == a.allowsPublicRefresh,
               awaited?.timeline.journey.held == a.timeline.journey.held,
               awaited?.hasRides(of: a.timeline) == true else { return }

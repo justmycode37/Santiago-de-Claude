@@ -20,10 +20,10 @@ struct EngineProgress: View {
 
 /// In place of the journeys: why this device cannot plan now, what helps, and what is still possible.
 struct EngineNote: View {
+    let stand: EngineStand
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let stand = app.engine.stand
         if stand.isComing {
             EngineProgress(stand: stand)
         } else if let text = stand.text {
@@ -33,7 +33,7 @@ struct EngineNote: View {
                 symbol: stand.symbol
             ) {
                 if let button = stand
-                    .button { Button { app.engine.act() } label: { Text(verbatim: button) }.mainButton() }
+                    .button { Button { app.engine.act(on: stand) } label: { Text(verbatim: button) }.mainButton() }
             }
         }
     }
@@ -59,7 +59,7 @@ struct EngineLine: View {
 private extension EngineStand {
     var symbol: String {
         switch self {
-        case .loading, .opening, .heldBack: "arrow.down.circle"
+        case .loading, .opening, .heldBack, .waysComing, .waysHeldBack: "arrow.down.circle"
         case .noStorage: "internaldrive"
         case .offline: "wifi.exclamationmark"
         default: "exclamationmark.triangle"

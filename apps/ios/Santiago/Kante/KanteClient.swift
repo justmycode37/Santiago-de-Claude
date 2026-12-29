@@ -185,14 +185,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
             )) { EngineLevels.put(&$0) }
     }
     /// The departures of the stops beside the phone: from the engine on this device, with the same delays and platforms as the server's
-    /// (`live/now` holds all of them). The server is asked only while that one is not open, or has no live data.
+    /// (`live/now` holds all of them), and without live data by the timetable (`realtime` says which). Nobody else is asked, whatever comes of it.
     func nearbyDepartures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse {
-        do {
-            return EngineLevels
-                .put(right: try await cached("CachedDepartures", r, liveOnly: true)) { EngineLevels.put(&$0) }
-        } catch let e as KanteError where e.reason == .private || e.reason == .notYet {
-            return try await departures(r)
-        }
+        EngineLevels.put(right: try await cached("CachedDepartures", r, waits: false)) { EngineLevels.put(&$0) }
     }
     func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         EngineLevels.put(right: try await unary(
@@ -306,12 +301,12 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     /// Session-only methods have no network transport, even on builds without a local engine.
     @concurrent private func cached<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
-        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8
+        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8, waits: Bool = true
     ) async throws -> Res {
         guard let sides else { throw KanteError(reason: .private, stand: .unfit) }
         let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         return try await sides
-            .cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
+            .cached(method, payload, liveOnly: liveOnly, within: seconds, waits: waits) { try Res(serializedBytes: $0) }
     }
 
     // MARK: - gRPC-Web
