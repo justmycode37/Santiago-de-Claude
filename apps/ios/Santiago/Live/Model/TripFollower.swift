@@ -42,6 +42,8 @@ nonisolated enum TrackTuning {
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     static let atStopKm = 0.05
+    /// So good (m) and so new (ms) a fix has to be for metres to be said.
+    static let metresAcc = 40.0, metresMs = 20000.0
     /// Below ground a walk goes on for so long without a fix (ms); as good a one (m) is had only outside.
     static let belowMs = 900_000.0, outsideAcc = 12.0
     /// Not so good ones (m) too, where so many in a row over so long (ms) go one way, as fast as one walks (m/s), for so far (m).
