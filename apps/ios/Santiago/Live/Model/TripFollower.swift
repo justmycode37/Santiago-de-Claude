@@ -108,6 +108,10 @@ nonisolated struct TripFollower: Sendable {
 
     /// They have got off the ride of this step (`gotOff`): what is rough or late does not put them back.
     private(set) var gotOff: (step: Int, off: OwnTracker.GotOff)?
+    /// …and no fix has followed yet: they are where the next step begins, until one does or the clock has them further.
+    private(set) var isOffUnseen = false
+    /// The step of the ride that left without them, as the last fix that could tell had it.
+    private var leftWithout: Int?
 
     /// The fix last followed: the same one again gets nobody further.
     private var followedAt = 0.0
@@ -173,7 +177,7 @@ nonisolated struct TripFollower: Sendable {
     }
     /// Where they are on the trip by GPS, unless off its way.
     func activeTrack(now: Double) -> TrackState? {
-        track.flatMap { !$0.off && hasPosition(now: now) ? $0 : nil }
+        track.flatMap { !$0.off && (hasPosition(now: now) || isOffUnseen) ? $0 : nil }
     }
 
     /// The live times matter, and so does the position: from half an hour before the earlier of its planned and present start.
@@ -240,7 +244,36 @@ nonisolated struct TripFollower: Sendable {
         guard trip.steps.indices.contains(i), trip.steps[i].kind == .ride, gotOff?.step != i, !arrivedForGood,
               track.map({ $0.i <= i }) ?? true else { return }
         gotOff = (i, off)
+        if let seen = lastSeen, seen.i <= i, i + 1 < trip.steps.count { lastSeen = (i + 1, 0, now) }
+        // (nothing comes after it: that was the journey, unless a fix of this moment has them elsewhere)
+        let isElsewhere = fixAge(now: now) <= 20000 && taken.flatMap { f in
+            f.accuracy > T.poorAcc ? nil : layout.end.map { LiveGeo.distM(f.coordinate, $0) > 300 + f.accuracy }
+        } == true
+        if !isElsewhere, !trip.steps[i...].dropFirst().contains(where: { $0.kind == .ride }),
+           i + 1 == trip.steps.count || layout.total - layout.km0[i + 1] < 0.025
+        {
+            arrivedForGood = true
+            track = arrival(cost: 0, d: 0)
+        }
         follow(now: now)
+    }
+    private func arrival(cost: Double, d: Double) -> TrackState {
+        TrackState(
+            snap: TripSnap(cost: cost, d: d, i: trip.steps.count - 1, kmIn: 0, km: layout.total),
+            version: version,
+            onRoute: true,
+            arrived: true
+        )
+    }
+    /// Without a fix to go by.
+    private func offUnseen(now: Double) -> TrackState? {
+        guard let i = gotOff.map({ $0.step + 1 }), trip.steps.indices.contains(i), trip.steps[i].kind != .ride,
+              isLive(now: now), timeProgress(now: now).map({ $0.i <= i && !$0.ended }) ?? true else { return nil }
+        return TrackState(
+            snap: TripSnap(cost: 0, d: 0, i: i, kmIn: 0, km: layout.km0[i]),
+            version: version,
+            onRoute: true
+        )
     }
     /// The step of the ride that this vehicle ends at that stop.
     func step(leaving id: String, at seq: Int) -> Int? {
@@ -251,8 +284,9 @@ nonisolated struct TripFollower: Sendable {
     }
     private func offTheRide(_ s: TripSnap, _ fix: LiveFix) -> TripSnap {
         guard let i = gotOff?.step, s.i <= i, trip.steps.indices.contains(i + 1), trip.steps[i + 1].kind != .ride,
-              // (in it after all: nobody else goes so fast)
-              fix.accuracy > T.poorAcc || (fix.speed ?? 0) < T.rollSpeed else { return s }
+              // (in it after all: nobody else goes so fast. What a fix said before they got off is over)
+              fix.accuracy > T.poorAcc || (fix.speed ?? 0) < T.rollSpeed || fix.time / 1000 < gotOff!.off.t
+        else { return s }
         return TripSnap(cost: 0, d: 0, i: i + 1, kmIn: 0, km: layout.km0[i + 1])
     }
 
@@ -285,9 +319,12 @@ nonisolated struct TripFollower: Sendable {
         guard let here = position, let seen = taken, hasPosition(now: now),
               isLive(now: now)
         else {
-            if !(arrivedForGood && track?.arrived == true && isLive(now: now)) { track = nil }
+            if arrivedForGood, track?.arrived == true, isLive(now: now) { return }
+            track = offUnseen(now: now)
+            isOffUnseen = track != nil
             return
         }
+        isOffUnseen = false
         let steps = trip.steps, clock = timeProgress(now: now), fresh = fixAt > followedAt
         let prev = track.flatMap { !$0.off && $0.version == version ? $0 : nil }
         let ref = prev?.km ?? clock.map { layout.km0[$0.i] + $0.kmIn } ?? 0
@@ -315,15 +352,7 @@ nonisolated struct TripFollower: Sendable {
         } else { jump = nil }
         followedAt = fixAt
         s = offTheRide(s, seen)
-        func arrive(_ s: TripSnap) -> TrackState {
-            TrackState(
-                snap: TripSnap(cost: s.cost, d: s.d, i: steps.count - 1, kmIn: 0, km: layout.total),
-                version: version,
-                onRoute: true,
-                arrived: true
-            )
-        }
-        if arrivedForGood { track = arrive(s); return }
+        if arrivedForGood { track = arrival(cost: s.cost, d: s.d); return }
         let tolAcc = min(max(accuracy, rawAcc), 150), arrival = onArrivalPlatform(
             s,
             here,
@@ -394,12 +423,14 @@ nonisolated struct TripFollower: Sendable {
         if !rolls, ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s
             .km + aside / 1000 < 0.025) || (there && ridden)
         {
-            var a = arrive(s)
+            var a = arrival(cost: s.cost, d: s.d)
             (a.offCount, a.onRoute, a.lastOn) = (offCount, onRoute, lastOn)
             track = a
             if there { arrivedForGood = true }
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
+        // (once the fixes are old nobody can tell any more: it is still gone)
+        if track!.arrived || fixAge(now: now) <= 20000 && rawAcc <= T.offAcc { leftWithout = track!.missed }
         if rawAcc <= T.offAcc { if track!.missed != nil { strayed = seen } else if fresh { strayed = nil } }
     }
 
@@ -466,6 +497,10 @@ nonisolated struct TripFollower: Sendable {
 
     // MARK: A ride that left without them
 
+    /// The ride of step `i` has, as far as anybody could tell last.
+    func hasLeftWithout(_ i: Int) -> Bool {
+        leftWithout == i || track?.off == false && track?.missed == i
+    }
     /// The step of the ride that has left where they should have boarded it. Not as soon as its time is past: once it was measured
     /// leaving, or, still on the way there, after so long that it is not just late.
     private func missedRide(_ t: TrackState, now: Double) -> Int? {

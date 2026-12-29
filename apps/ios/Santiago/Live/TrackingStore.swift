@@ -166,6 +166,7 @@ final class TrackingStore {
         self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
+        reminders.allowed = { [weak self] in self?.bookAnew() }
         reminders.getsOff = { [weak self] in if self?.settings.alightBuzz == true { Haptics.play(.getOff) } }
         app.journeys.pinNamed = { [weak self] in self?.namePins() }
         // (in the vehicle they are in they are where that is drawn)
@@ -248,15 +249,19 @@ final class TrackingStore {
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
         app.location.start()
+        asksSince = wantsNotices ? round : nil
         tick()
         camera.start()
-        Task { [reminders, wantsNotices, motion] in
+        Task { [weak self, reminders, wantsNotices, motion, round] in
             if wantsNotices { await reminders.allow() }
+            if let self, asksSince == round { asksSince = nil; update() }
             // (now, and never on their way through the station)
             if t.changesLevel { await motion.ask() }
             await reminders.removeStrays()
         }
     }
+    /// Whether notifications may be shown is being asked, for this round: iOS keeps none that is booked before the answer.
+    @ObservationIgnored private var asksSince: Int?
     /// What is said on the way is wanted, in one way or the other.
     var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
 
@@ -550,7 +555,19 @@ final class TrackingStore {
         ))
         keepsScreenOn = f.keepsScreenOn(isSaving: ProcessInfo.processInfo.isLowPowerModeEnabled, now: now)
 
+        live.own.goOn()
+        if asksSince == nil {
+            sync(f, now: now)
+            reminders.run(reminders.rules.following(
+                f.trip,
+                journey: kept?.journey,
+                isLive: f.isLive(now: now),
+                wanted: wantsNotices,
+                now: now
+            ))
+        }
         var g = f.guidance(now: now, edges: edges)
+        if let on = g { g?.isGetOff = reminders.rules.isGetOff(f, on, now: now) }
         if let w = f.hillWalk(g, now: now) { g?.hill = hills.word(
             of: w.way,
             "\(journeyID)|\(w.step)|\(f.version)",
@@ -588,18 +605,11 @@ final class TrackingStore {
                 if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
             }
         }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
-        reminders.run(reminders.rules.syncOffs(f, wanted: wantsNotices, stands: live.own.stands, now: now))
-        reminders.run(reminders.rules.following(
-            f.trip,
-            journey: kept?.journey,
-            isLive: f.isLive(now: now),
-            wanted: wantsNotices,
-            now: now
-        ))
         tell(g, f)
         // (a ride is missed by the clock and their place too, without an answer of the engine)
-        reminders.run(reminders.rules.changed(f, isHidden: isHidden, wanted: settings.tripNotice, now: now))
+        if asksSince == nil {
+            reminders.run(reminders.rules.changed(f, isHidden: isHidden, wanted: settings.tripNotice, now: now))
+        }
         if let g {
             if settings.tripNotice { activity.show(f, g, stale: stale?.text, now: now, isVisible: !isHidden) }
             else { activity.end() }
@@ -668,12 +678,26 @@ final class TrackingStore {
         if let g = guidance, g.action == .alight { feel.heard(g, now: now) }
     }
 
+    /// Both notices of each ride to come.
+    private func sync(_ f: TripFollower, isAnew: Bool = false, now: Double) {
+        reminders
+            .run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: isAnew, isBlind: gpsOff, now: now))
+        let was = reminders.rules.offs
+        reminders
+            .run(reminders.rules.syncOffs(f, wanted: wantsNotices, stands: live.own.stands, isAnew: isAnew, now: now))
+        // (else it is felt as the notification comes: `getsOff`)
+        if reminders.isDenied, !isHidden, settings.alightBuzz,
+           reminders.rules.offs.hasCome(since: was, now: now) { Haptics.play(.getOff) }
+    }
+    private func bookAnew() {
+        if let f = follower, asksSince == nil { sync(f, isAnew: true, now: now) }
+    }
+
     /// The app's language was changed: what is booked, and the buttons, in the new one.
     func relabel() {
         reminders.relabel()
         guard let f = follower else { return }
-        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, isBlind: gpsOff, now: now))
-        reminders.run(reminders.rules.syncOffs(f, wanted: wantsNotices, isAnew: true, now: now))
+        bookAnew()
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
         dropLateWays() // (in the language of then, as those under way)

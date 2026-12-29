@@ -401,8 +401,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
             guard st.kind == .ride, let t1 = st.t1 else { continue }
             let r = f.trip.rides[st.ride!], key = Self.stopKey(r), had = stops[key]
             keys.insert(key)
-            let want = wanted && t?.arrived != true && i >= from && !(t?.off == false && t?.missed == i) && r
-                .trouble() == nil
+            let want = wanted && t?.arrived != true && i >= from && !f.hasLeftWithout(i) && r.trouble() == nil
             let basis: Stop.Basis? = !isBlind ? nil : r.to.hasForecast(arrival: true) ? .lastKnown : .planned
             let departure = r.lastDepartureIndex.flatMap { r.stops[$0].live(arrival: false) } ?? st.t0 ?? 0
             let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
@@ -462,6 +461,14 @@ nonisolated struct TripReminders: Sendable, Equatable {
             if s.fire > now { stops[l.key]!.fire = now }
             return .cancel(Self.stopID(l.key))
         }
+    }
+
+    /// Whether they are to get off right now, for all that shows it: from the second its notice comes (`GetOffNow`), and where nobody wants notices, or none is booked, as long before the arrival.
+    func isGetOff(_ f: TripFollower, _ g: Guidance, now: Double) -> Bool {
+        guard g.action == .alight, let n = g.step.flatMap({ f.trip.steps[$0].ride }) else { return false }
+        let key = TripReminders.stopKey(f.trip.rides[n])
+        if let r = offs.rides[key], !r.isOff { return offs.isSaid(key) }
+        return !g.beforeLastDeparture && g.arrivesAt.map { max($0, g.comesAt ?? $0) - now <= GetOffNow.leadS } == true
     }
 
     /// Their stop comes next, to be said on screen: by where they are, once it is near. Without a position the alarm says it; where the system
@@ -557,7 +564,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
                   max(t0 + Self.aheadS, off ? st.t1 ?? 0 : 0) >= now else { told[key] = nil; continue }
             if mine != nil, new.trouble == nil { (told[key], undone) = (nil, true) }
             guard isHidden, let was else { continue }
-            let line = r.line.label, time = Guidance.clock(t0), stop = r.from.stopName
+            let line = LiveNews.name(r.line), time = Guidance.clock(t0), stop = r.from.stopName
             if let what = new.trouble, what != was.trouble {
                 told[key] = Told(i: i, text: Self.troubled(r, what, at: time), trouble: what)
             } else if new.trouble == nil, !new.platform.isEmpty, !was.platform.isEmpty, new.platform != was.platform {
@@ -594,7 +601,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
             String(localized: "Stop skipped")
     }
     private static func troubled(_ r: JourneyRide, _ what: RideTrouble, at time: String) -> String {
-        let line = r.line.label, stop = r.from.stopName
+        let line = LiveNews.name(r.line), stop = r.from.stopName
         return what == .cancelled ?
             String(localized: "The \(line) at \(time) from \(stop) is cancelled. Open the app for another way.")
             :
@@ -622,10 +629,13 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// A ride missed, or a change that no longer holds.
     private static func lost(_ f: TripFollower, now: Double) -> (key: String, title: String, body: String)? {
         guard let g = f.guidance(now: now), g.action == .missed || g.action == .noTime else { return nil }
+        // (no badge stands beside it here)
+        let line = g.line.map(LiveNews.name) ?? ""
+        let details = g.action == .noTime ? [line, g.departureText].compactMap { $0 }.filter { !$0.isEmpty } : g.details
         return (
             g.key,
-            g.title,
-            (g.details + [String(localized: "Open the app for another way.")]).joined(separator: " · ")
+            g.action == .missed ? String(localized: "Missed \(line)?") : g.title,
+            (details + [String(localized: "Open the app for another way.")]).joined(separator: " · ")
         )
     }
 
