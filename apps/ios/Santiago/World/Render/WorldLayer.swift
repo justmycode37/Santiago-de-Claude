@@ -575,6 +575,9 @@ final class SightLayer: MLNCustomStyleLayer {
         levels.show(floor)
         asksForFrame()
     }
+    func opened(_ station: String, _ floor: Int) -> Double {
+        levels.opened(station, floor)
+    }
 
     func linesMoved() {
         if renderer.blend > 0, !isCovered { asksForFrame() }

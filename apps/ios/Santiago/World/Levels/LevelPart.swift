@@ -77,6 +77,12 @@ final class LevelPart: WorldPart {
     /// The one in the picture, or on its way into it, and what is drawn of it.
     var shown: (scene: LevelScene, floor: Int)? { now.flatMap { n in standing.map { ($0.scene, n) } } }
 
+    /// How far one of them is open, 0…1.
+    func opened(_ station: String, _ floor: Int) -> Double {
+        guard standing?.scene.key == station else { return 0 }
+        return now == floor ? was == floor ? 1 : eased : was == floor ? 1 - eased : 0
+    }
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
         triangles = 0

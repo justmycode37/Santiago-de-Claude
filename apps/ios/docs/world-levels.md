@@ -91,7 +91,7 @@ in the world's own light and tones: a tone a face, no lines.
   comes out. No street has its name over the region (`NameMaker.Ask.sight`).
 - A marker with a height stands on its level. One without is hidden inside the region, as the land it would stand on is.
 - **At the rim** a train on another level, or on the land, goes under as if into the ground: `outOf` in the shaders takes the level's mask, the one the land is cut with, and lets each pixel fade over the last 2.5 m (`LevelField.soft`), by the place on the rails under it, its shade
-  and what lets it through with it. No coach is dropped or faded as a whole. `LevelSight.out` is the same rule in Swift: a badge goes with the last quarter of its train, but for the one that is followed or open. The flat map does the same with a mask over its layers (`FlatPit`).
+  and what lets it through with it. No coach is dropped or faded as a whole. `LevelSight.out` is the same rule in Swift: a badge goes with the last quarter of its train, but for the one that is followed or open. It goes only as far as the world has opened the pit (`MapWorld.opened`), which begins once its mesh is there. The flat map does the same with a mask over its layers (`FlatPit`), which stays while the map is tilted until the world draws the vehicles.
 - `LevelSight` finds which level a train is on, and stands those of this one on its tracks (`LevelRails`: the
   nearest track, not the height alone, as two stations lie under each other at Zürich HB). A train is on one level as a whole, the one most of its parts have a
   track on. On this one it stays whole, as clear as the level (`Coach.clear`, for each of its ends), while all round it steps back; past the wall it goes on in its own tunnel, coming to
