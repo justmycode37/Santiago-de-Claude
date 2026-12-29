@@ -448,6 +448,18 @@ struct WatchFacesTests {
         #expect(s.faceTrips(now: at(26)).lost.isEmpty && s.heard[j.id]?.lost == nil)
     }
 
+    @Test func whatTheIPhoneSaidOfARideThatDoesNotRunIsRememberedToo() {
+        let s = store()
+        var j = journey(first: { $0.trouble = .cancelled })
+        j.asOf = at(5)
+        s.tell([j])
+        // The complication's own first answer comes after it should have left.
+        s.keep(OutsideHeard(rides: j.rides, at: at(25), tried: at(25)), of: j.id)
+        let trips = s.faceTrips(now: at(25))
+        #expect(trips.lost == [j.id: 0] && s.heard[j.id]?.lost == j.rides[0].ask)
+        #expect(trips.said(trips.all[0], WatchTexts(), now: at(25)).now.tone == .trouble)
+    }
+
     @Test func thePictureChangesWhenItsTimesGetOldAndWhenItIsTimeToGetOff() {
         var j = journey(OutsideJourney.followed)
         j.asOf = noon

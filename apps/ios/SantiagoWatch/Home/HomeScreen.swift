@@ -189,17 +189,19 @@ struct PlaceRow: View {
     @Environment(\.layoutDirection) private var direction
 
     /// "Leave in", "Tomorrow · Leave at"
-    private var label: String? {
+    /// - Parameter isSpoken: with the time itself after it (`Minutes`)
+    private func says(isSpoken: Bool = false) -> String? {
         guard let best else { return nil }
-        let what = WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt
+        let what = WatchMinutes.counts(best.leave, now) && !isSpoken ? words.leaveIn : words.leaveAt
         let all = [best.otherDay(words, now), isFirst ? what : nil].compactMap(\.self).joined(separator: " · ")
         return all.isEmpty ? nil : LineOrder.line(all, isRightToLeft: direction == .rightToLeft)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let label {
+            if let label = says() {
                 Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityLabel(Text(verbatim: says(isSpoken: true) ?? label))
                     .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(
                         .bottom,

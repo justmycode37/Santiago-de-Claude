@@ -31,10 +31,11 @@ nonisolated enum WatchAsks {
     /// A stop's departures.
     static func next(_ b: KeptBoard?, now: Double) -> Double {
         guard let b else { return 0 }
-        let tried = b.tried.timeIntervalSince1970
-        if b.isUnknown { return next(tried: tried, fails: 0, every: unknownS, now: now) }
-        let first = b.upcoming(Date(timeIntervalSince1970: now)).first?.date.timeIntervalSince1970,
-            isQuiet = b.fails == 0 && first.map { $0 - now > quietS } ?? false
+        let tried = b.tried.timeIntervalSince1970,
+            first = b.upcoming(Date(timeIntervalSince1970: now)).first?.date.timeIntervalSince1970
+        // (one that has departures was known a moment ago: it is asked for as after any failure)
+        if b.isUnknown, first == nil { return next(tried: tried, fails: 0, every: unknownS, now: now) }
+        let isQuiet = b.fails == 0 && first.map { $0 - now > quietS } ?? false
         return next(tried: tried, fails: b.fails, every: isQuiet ? quietBoardS : boardS, now: now)
     }
 
@@ -70,10 +71,11 @@ nonisolated enum WatchAsks {
     /// - Parameters:
     ///   - at: when it came; nil: never yet
     ///   - isOther: it is of somewhere else, or not in the newest answer: said at once
-    static func age(_ at: Double?, isFailing: Bool, isOffline: Bool, isOther: Bool = false, _ w: OutsideWords,
-                    now: Double) -> String?
+    ///   - failed: what is said where nothing ever came and it is not the network; nil: the page says that itself
+    static func age(_ at: Double?, isFailing: Bool, isOffline: Bool, isOther: Bool = false, failed: String? = nil,
+                    _ w: OutsideWords, now: Double) -> String?
     {
-        guard let at else { return isFailing && isOffline ? w.offline : nil }
+        guard let at else { return !isFailing ? nil : isOffline ? w.offline : failed }
         let time = OutsideClock.hm(Date(timeIntervalSince1970: at))
         if isFailing, isOffline { return OutsideWords.fill(w.offlineAsOf, time) }
         return isFailing || isOther || abs(now - at) >= freshS ? OutsideWords.fill(w.asOf, time) : nil
@@ -142,12 +144,18 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
 
 /// What is known of where they are, as far as the ways from there need it.
 nonisolated enum WatchWhere: Equatable, Sendable {
-    case at(WatchSpot)
+    /// `when`: they are there only then, on the way with a trip; nil: now.
+    case at(WatchSpot, when: Double? = nil)
     case looking
     /// It was looked for long enough.
     case missing
     /// It may not be known, or only roughly: nothing of before is shown either.
     case refused
+
+    /// When they can set out from there at the earliest.
+    func earliest(_ now: Double) -> Double {
+        if case .at(_, let when?) = self { max(now, when) } else { now }
+    }
 }
 
 /// What each page shows of the ways to a place (Home, all of them, one of them): the ways there are and how old they are, or why there is none.
@@ -219,22 +227,23 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
 
     /// Those one can still be in time for. The one to take now first: the engine's choice, and once that has gone as the iPhone picks it: the first to arrive, and of two that arrive together the later
     /// start. Then the others as they leave; those that do not work come where their time is, for they may be the train somebody waits for. After three hours, and far from where it was asked, none is
-    /// left, and a walk only while it is known where they are: it never leaves, and is right from there alone.
+    /// left, and a walk only while it is known where they are: it never leaves, and is right from there alone. Where they are there only later, that is when they set out.
     func left(_ now: Double, _ here: WatchWhere) -> [OutsideJourney] {
         guard here != .refused, let at, abs(now - at) < OutsideWays.maxS, metres(here) <= WatchAsks.goneM
         else { return [] }
         let isKnown = if case .at = here { true } else { false }
-        let there = ways.filter { $0.isOnFoot ? isKnown : !$0.hasLeft(now) }
-            .sorted { ($0.start(now), $0.end(now), $0.id) < ($1.start(now), $1.end(now), $1.id) }
+        let t = here.earliest(now)
+        let there = ways.filter { $0.isOnFoot ? isKnown : !$0.hasLeft(t) }
+            .sorted { ($0.start(t), $0.end(t), $0.id) < ($1.start(t), $1.end(t), $1.id) }
         let work = there.filter { $0.off(now) == nil }
         guard let best = work.first(where: { $0.id == chosen }) ?? work
-            .min(by: { ($0.end(now), -$0.start(now)) < ($1.end(now), -$1.start(now)) }) else { return there }
+            .min(by: { ($0.end(t), -$0.start(t)) < ($1.end(t), -$1.start(t)) }) else { return there }
         return [best] + there.filter { $0.id != best.id }
     }
 
     /// How far they are from where it was asked; 0 where that is not known.
     private func metres(_ here: WatchWhere) -> Double {
-        guard case .at(let spot) = here, let from else { return 0 }
+        guard case .at(let spot, _) = here, let from else { return 0 }
         return WatchAsks.metres(spot, from)
     }
     /// They have gone on since: "Leave in" counts the walk to the stop.
@@ -250,11 +259,12 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
         latest(last.journey).map { WayHeard(journey: $0, at: at) } ?? last
     }
 
-    func nextAsk(_ now: Double, here: WatchSpot) -> Double {
+    /// - Parameter when: they are there only then; nil: now
+    func nextAsk(_ now: Double, here: WatchSpot, when: Double? = nil) -> Double {
         let due = WatchAsks.next(tried: tried, fails: fails, every: WatchAsks.waysS, now: now)
         guard let tried, fails == 0 else { return due }
         let worked = ways.filter { $0.off(tried) == nil },
-            isGone = !worked.isEmpty && worked.allSatisfy { $0.hasLeft(now) }
+            t = max(now, when ?? now), isGone = !worked.isEmpty && worked.allSatisfy { $0.hasLeft(t) }
         // (where there was no way at all there is none in 15 s either)
         return isAway(.at(here)) || isGone ? min(due, tried + WatchAsks.leastS) : due
     }
@@ -328,18 +338,54 @@ nonisolated extension OutsideJourney {
         var at: Double?
         var isAboard = false
     }
-    /// The stop they get off at next, or the one where the ride that does not take them along was to leave from.
-    func goesOn(_ now: Double) -> GoesOn? {
+    /// The stop they get off at next, or the one where the ride that does not take them along was to leave from. nil: its times do not tell, and only where they are counts.
+    /// - Parameter isBroken: it is said that the trip does not work. Where its rides show nothing of it, that is the iPhone's word, which knows where they are: they have missed
+    ///   a train that runs, or have left the way.
+    func goesOn(_ now: Double, isBroken: Bool = false) -> GoesOn? {
         func isLost(_ i: Int) -> Bool {
             rides[i].trouble == .cancelled || rides[i].trouble == .from || isMissed(i)
         }
-        guard let i = rides.indices.first(where: { rides[$0].arr > now || isLost($0) })
-        else { return rides.last.map { GoesOn(stop: $0.to) } }
+        if isBroken, rides.indices.allSatisfy({ rides[$0].trouble == nil && !isMissed($0) }) { return nil }
+        let i = rides.indices.first { rides[$0].arr > now || isLost($0) } ?? rides.endIndex
+        // (at a stop that a train leaves out nobody has got off, and nobody goes on from there)
+        guard !rides[..<i].contains(where: { $0.trouble == .to }) else { return nil }
+        guard i < rides.endIndex else { return rides.last.map { GoesOn(stop: $0.to) } }
         let r = rides[i]
-        if r.dep <= now, !isLost(i) { return GoesOn(stop: r.to, at: r.arr, isAboard: true) }
+        if r.dep <= now, !isLost(i) {
+            return r.trouble == .to ? nil : GoesOn(stop: r.to, at: r.arr, isAboard: true)
+        }
         // (at a change they are there; before the first ride they walk there, now or already)
         let there = i > 0 || before == 0 ? now : now < leave ? now + before : r.dep
         return GoesOn(stop: r.from, at: there > now ? there : nil)
+    }
+}
+
+/// The trip that "Find another way" was tapped for. While it is followed its times go on changing, and they go on along it: from which stop to go on, and for when, is worked
+/// out anew each time.
+nonisolated struct BrokenTrip: Equatable, Sendable {
+    /// As it was then: for when it is not followed any more.
+    var journey: OutsideJourney
+    /// Where its stops are, by their names.
+    var stops: [String: WatchSpot] = [:]
+
+    /// The names of its stops, each once.
+    var names: Set<String> { Set(journey.rides.flatMap { [$0.from, $0.to] }) }
+
+    /// The way to a place from where the trip goes on: from where they are, where that is not known or is the place itself.
+    /// - Parameters:
+    ///   - trip: the same trip as it is by now
+    ///   - isBroken: as `goesOn`
+    func place(_ place: WatchPlace, as trip: OutsideJourney? = nil, isBroken: Bool = false,
+               now: Double) -> WatchPlace
+    {
+        var out = place
+        out.from = nil
+        if let next = (trip ?? journey).goesOn(now, isBroken: isBroken), let spot = stops[next.stop],
+           spot != place.spot
+        {
+            out.from = WatchPlace.Start(name: next.stop, spot: spot, at: next.at, isAboard: next.isAboard)
+        }
+        return out
     }
 }
 
@@ -367,11 +413,13 @@ nonisolated extension KeptBoard {
     func isFailing(_ now: Double) -> Bool {
         WatchAsks.isFailing(fails, tried: tried.timeIntervalSince1970, now: now)
     }
+    /// (what the newest answer did not know the stop for is said at once)
     func age(_ w: OutsideWords, now: Double) -> String? {
-        isUnknown ? nil : WatchAsks.age(
+        WatchAsks.age(
             at?.timeIntervalSince1970,
             isFailing: isFailing(now),
             isOffline: isOffline,
+            isOther: isUnknown,
             w,
             now: now
         )

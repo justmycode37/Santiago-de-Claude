@@ -23,11 +23,19 @@ import Observation
     func latest(_ j: OutsideJourney) -> OutsideJourney {
         j.with(heard[j.id])
     }
-    /// How old that is, where it matters: long before nothing is known but the timetable's times.
-    func age(_ j: OutsideJourney, _ w: OutsideWords, now: Double) -> String? {
+    /// How old that is, where it matters: long before nothing is known but the timetable's times. That there is no answer is always said.
+    /// - Parameter failed: what is said where nothing was ever heard of it (`WatchWords.failed`)
+    func age(_ j: OutsideJourney, _ w: OutsideWords, failed: String, now: Double) -> String? {
         let h = heard[j.id], isFailing = WatchAsks.isFailing(h?.fails ?? 0, tried: h?.tried, now: now)
         guard j.leave - now < 3600 || isFailing else { return nil }
-        return WatchAsks.age(j.asOf, isFailing: isFailing, isOffline: offline.contains(j.id), w, now: now)
+        return WatchAsks.age(
+            j.asOf,
+            isFailing: isFailing,
+            isOffline: offline.contains(j.id),
+            failed: failed,
+            w,
+            now: now
+        )
     }
 
     /// What a complication has heard meanwhile.
@@ -57,7 +65,11 @@ import Observation
         h.tried = time
         switch answer {
         case .success(let rides):
+            // (what the complication remembers of a ride that does not run stays with it: `WatchFaceTrips`)
+            h.lost = store.heard[j.id]?.lost ?? h.lost
+            let was = j.lost(before: h, now: sent)
             (h.rides, h.at, h.fails) = (rides, sent, 0)
+            h.lost = WatchTripRules.lost(j.with(h), was: was, at: sent).flatMap { j.rides[$0].ask }
             store.keep(h, of: j.id)
         case .failure(let e):
             h.fails += 1

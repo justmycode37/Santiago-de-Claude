@@ -6,18 +6,24 @@ struct WaysScreen: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        let kept = model.ways.kept[place.key], words = model.words
-        // (read here, so that a change of it draws the page: what is in `Ticking` is made later)
+        // (read here, so that a change of them draws the page: what is in `Ticking` is made later)
+        let there = model.asNow(place, now: model.time), all = model.ways.kept, words = model.words,
+            isOnShow = model.isOnShow(.ways(place))
         let _ = model.whereabouts
         Ticking(
-            turns: (kept?.ways ?? []).map { $0.goesAt + OutsideJourney.grace + 0.1 }, error: model.clockError
+            turns: (all[there.key]?.ways ?? []).map { $0.goesAt + OutsideJourney.grace + 0.1 }
+                + [there.from?.at].compactMap(\.self),
+            error: model.clockError
         ) { now in
-            let shown = model.shown(place, now: now), left = shown.ways
+            // (on the way with a trip they go on from another stop by and by)
+            let there = model.asNow(place, now: now), kept = all[there.key],
+                start = model.start(to: there, now: now).earliest(now)
+            let shown = model.shown(there, now: now), left = shown.ways
             List {
                 VStack(alignment: .leading, spacing: 2) {
                     FittedName(name: place.title, size: 20 * WatchSize.k).accessibilityAddTraits(.isHeader)
-                    if let start = leavesFrom(now) {
-                        Text(verbatim: start).font(.footnote).foregroundStyle(Palette.small)
+                    if let from = leavesFrom(there, now) {
+                        Text(verbatim: from).font(.footnote).foregroundStyle(Palette.small)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let age = shown.age { Age(age, at: kept?.at, words) }
@@ -37,7 +43,9 @@ struct WaysScreen: View {
                 if let why = shown.why { says(why).plainRow() }
                 ForEach(Array(left.enumerated()), id: \.element.id) { i, j in
                     NavigationLink(value: WatchPage.way(j, to: place)) {
-                        WayRow(journey: j, now: now, words: words, isFirst: i == 0, isPale: shown.isPale)
+                        WayRow(
+                            journey: j, now: now, start: start, words: words, isFirst: i == 0, isPale: shown.isPale
+                        )
                     }.plainRow(
                         top: 3,
                         bottom: 3
@@ -46,18 +54,19 @@ struct WaysScreen: View {
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
+            .task(id: isOnShow ? there.key : nil) {
+                if isOnShow { await model.ways.keep(there) { model.ask(there) } }
+            }
         }
         .refreshable {
-            if let ask = model.ask(place) { await model.ways.ask(place, ask) } else { model.position.retry() }
-        }
-        .task(id: model.isOnShow(.ways(place))) {
-            if model.isOnShow(.ways(place)) { await model.ways.keep(place) { model.ask(place) } }
+            let there = model.asNow(place, now: model.time)
+            if let ask = model.ask(there) { await model.ways.ask(there, ask) } else { model.position.retry() }
         }
     }
 
     /// "from Olten · 14:30": where they do not leave from where they are now.
-    private func leavesFrom(_ now: Double) -> String? {
-        guard let from = place.from, let start = place.start(here: model.here, now: now), start.spot == from.spot
+    private func leavesFrom(_ there: WatchPlace, _ now: Double) -> String? {
+        guard let from = there.from, let start = there.start(here: model.here, now: now), start.spot == from.spot
         else { return nil }
         let time = start.time.map { OutsideClock.hm(Date(timeIntervalSince1970: $0)) }
         return LineOrder.line(
@@ -86,6 +95,8 @@ struct WaysScreen: View {
 struct WayRow: View {
     let journey: OutsideJourney
     let now: Double
+    /// When they can set out at the earliest: later than now where they are still on the way there.
+    let start: Double
     let words: OutsideWords
     var isFirst = false
     /// The minutes are those from somewhere else.
@@ -102,7 +113,7 @@ struct WayRow: View {
                 }
                 Spacer(minLength: 0)
                 Late(minutes: journey.rides.last?.lateArr ?? 0).font(.footnote)
-                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: journey.end(now)))).font(.body)
+                Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: journey.end(start)))).font(.body)
                     .monospacedDigit().foregroundStyle(Palette.small)
             }
             LineBadges(journey: journey, words: words)
@@ -117,9 +128,11 @@ struct WayRow: View {
         }
         .accessibilityElement(children: .combine)
     }
-    /// They can set out at once: how long it takes stands with "Walk", for the minutes here are those until one leaves.
-    private var onFoot: some View {
-        Text(verbatim: model.watchWords.now).font(.system(size: isFirst ? 26 : 22, weight: .semibold)).lineLimit(1)
-            .minimumScaleFactor(0.7)
+    /// They can set out at once, or when they are there: how long it takes stands with "Walk", for the minutes here are those until one leaves.
+    @ViewBuilder private var onFoot: some View {
+        if start > now { Minutes(at: start, size: isFirst ? 26 : 22) } else {
+            Text(verbatim: model.watchWords.now).font(.system(size: isFirst ? 26 : 22, weight: .semibold)).lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
     }
 }

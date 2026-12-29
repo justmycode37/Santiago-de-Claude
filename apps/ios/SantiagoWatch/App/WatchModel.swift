@@ -20,7 +20,10 @@ nonisolated enum WatchPage: Hashable, Sendable {
     /// The app group of the watch: what the complications read.
     let store: OutsideStore
     private(set) var news: WatchNews?
-    var path: [WatchPage] = []
+    var path: [WatchPage] = [] {
+        // (before the page that comes asks from there)
+        didSet { if isInFront, path != oldValue { position.forgetOld() } }
+    }
     var isInFront = false {
         didSet {
             guard isInFront, !oldValue else { return }
@@ -37,6 +40,8 @@ nonisolated enum WatchPage: Hashable, Sendable {
     let heard: HeardStore
     let near = NearStore()
     private let faces: WatchFaceTeller
+    /// What they look for another way for.
+    private var broken: BrokenTrip?
     /// What was typed or said for the search.
     var typed = ""
     #if DEBUG
@@ -166,9 +171,18 @@ nonisolated enum WatchPage: Hashable, Sendable {
         guard case .at(let c, let metres) = whereabouts, metres <= 500 else { return nil }
         return WatchSpot(latitude: c.latitude, longitude: c.longitude)
     }
-    /// How to ask for the ways to a place now.
+    /// A place with the stop they go there from by now, where that is on the way of a trip that does not work any more; every other place as it is.
+    func asNow(_ place: WatchPlace, now: Double) -> WatchPlace {
+        guard place.from != nil, let broken else { return place }
+        guard let page = tripPage, let trip = page.journey, WatchTripRules.isSame(trip, broken.journey)
+        else { return broken.place(place, now: now) }
+        return broken.place(place, as: trip, isBroken: page.now.tone == .trouble, now: now)
+    }
+    /// How to ask for the ways to a place now; nil: it is not known from where, or no longer from the stop it names (the page is about to ask from the next one).
     func ask(_ place: WatchPlace) -> WaysStore.Ask? {
-        place.start(here: here, now: time).map { WaysStore.Ask(
+        let now = time, there = asNow(place, now: now)
+        guard there.key == place.key else { return nil }
+        return there.start(here: here, now: now).map { WaysStore.Ask(
             from: $0.spot,
             options: news?.options ?? Data(),
             lessOutside: news?.lessOutside ?? false,
@@ -178,7 +192,7 @@ nonisolated enum WatchPage: Hashable, Sendable {
     }
     /// From where they go to a place, for what is shown of the ways there.
     func start(to place: WatchPlace, now: Double) -> WatchWhere {
-        if let start = place.start(here: here, now: now) { return .at(start.spot) }
+        if let start = place.start(here: here, now: now) { return .at(start.spot, when: start.time) }
         switch whereabouts {
         case .refused, .imprecise: return .refused
         case .missing: return .missing
@@ -230,18 +244,24 @@ nonisolated enum WatchPage: Hashable, Sendable {
     }
 
     /// The trip does not work any more: the ways to where it was to go. On board from the stop where they get off, for when they are there; else from where they are,
-    /// or from that stop where it is not known.
+    /// or from the stop they are at by its times where that is not known (`asNow`).
     func findOtherWay() {
-        guard let journey = tripPage?.journey else { return path = [] }
-        let next = journey.goesOn(time),
+        guard let page = tripPage, let journey = page.journey else { return path = [] }
+        let t = time, isBroken = page.now.tone == .trouble,
             own = state.places.first { $0.title == journey.destination }.flatMap { place($0.id) }
         Task {
-            var there = own
+            var there = own, trip = BrokenTrip(journey: journey)
             if there == nil { there = await place(called: journey.rides.last?.to) }
-            if let next, let stop = await place(called: next.stop), stop.spot != there?.spot {
-                there?.from = WatchPlace.Start(name: next.stop, spot: stop.spot, at: next.at, isAboard: next.isAboard)
+            if let next = journey.goesOn(t, isBroken: isBroken) {
+                trip.stops[next.stop] = await place(called: next.stop)?.spot
             }
-            path = there.map { [.ways($0)] } ?? []
+            broken = trip
+            path = there.map { [.ways(trip.place($0, isBroken: isBroken, now: t))] } ?? []
+            // (the others, for when they are further on)
+            for name in trip.names where trip.stops[name] == nil {
+                trip.stops[name] = await place(called: name)?.spot
+            }
+            if broken?.journey == journey { broken = trip }
         }
     }
     private func place(called name: String?) async -> WatchPlace? {

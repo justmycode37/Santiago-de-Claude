@@ -636,7 +636,8 @@
 
         private var ageLine: some View {
             ViewThatFits(in: .horizontal) {
-                Text(verbatim: shown.status).fixedSize()
+                // (none for a stop the engine does not know: its departures have their age all the same)
+                Text(verbatim: shown.status.isEmpty ? shown.asOf : shown.status).fixedSize()
                 Text(verbatim: shown.asOf).minimumScaleFactor(0.75)
             }
             .font(.system(size: 11))

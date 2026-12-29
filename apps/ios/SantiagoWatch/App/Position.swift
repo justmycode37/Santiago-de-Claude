@@ -59,11 +59,12 @@ import Observation
         if state == .missing { say(.asking) }
         look()
     }
-    /// The app is back after a while: where they were then says nothing.
+    /// The app is back after a while, or a page is opened after one that did not need it: where they were then says nothing. A page that needs it looks again.
     func forgetOld() {
         guard let known, !NearFix.isHeld(known, now: Date()) else { return }
         self.known = nil
         if case .at = state { say(.unknown) }
+        if !pages.isEmpty { look() }
     }
 
     private func look() {

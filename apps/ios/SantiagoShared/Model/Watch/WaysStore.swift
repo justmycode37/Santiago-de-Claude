@@ -47,7 +47,7 @@ import Observation
         await asks.keep(place.key) {
             guard let how = ask() else { return 0.5 }
             // (looked at again every few seconds, for they may have walked on)
-            return min(5, (kept[place.key] ?? KeptWays()).nextAsk(time, here: how.from) - time)
+            return min(5, (kept[place.key] ?? KeptWays()).nextAsk(time, here: how.from, when: how.time) - time)
         } ask: { if let how = ask() { await load(place, how) } }
     }
 

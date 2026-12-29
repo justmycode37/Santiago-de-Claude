@@ -163,7 +163,7 @@ nonisolated extension OutsideWays {
     /// - Parameter now: the timetable's time
     init?(_ kept: KeptWays, now: Double) {
         // (as they are from where it was asked: where they go meanwhile the complication does not know, and it says how old it is)
-        let left = kept.left(now, kept.from.map(WatchWhere.at) ?? .missing).filter { $0.off(now) == nil }
+        let left = kept.left(now, kept.from.map { WatchWhere.at($0) } ?? .missing).filter { $0.off(now) == nil }
         guard let at = kept.at, let best = left.first else { return nil }
         let first = OutsideWay(best, now: now)
         // (`next` takes the one that is there first. One that would push before the app's choice, and leaves no later than that, is left out.)
@@ -225,6 +225,15 @@ nonisolated extension OutsideWay {
 
 // MARK: - The next trip
 
+nonisolated extension OutsideJourney {
+    /// The ride of it that was known not to run before it should have left, whoever knew it: as it was remembered, else as this journey itself said it. Asked again later nobody
+    /// could tell it from one they are on (`WatchTripRules.lost`).
+    func lost(before heard: OutsideHeard?, now: Double) -> Int? {
+        heard?.lost.flatMap { ask in rides.firstIndex { $0.ask == ask } }
+            ?? WatchTripRules.lost(self, at: asOf ?? now)
+    }
+}
+
 /// The journeys as the complication says them: of the one that is followed the same as the watch app says by its times (`WatchTrips.shown`).
 nonisolated struct WatchFaceTrips: Equatable, Sendable {
     /// With the newest times that either of the two has heard.
@@ -244,7 +253,7 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
         if let h = heard[OutsideJourney.followed] { trips.took(h) }
         for told in journeys {
             let h = heard[told.id]
-            var j = told.with(h), was = h?.lost.flatMap { ask in told.rides.firstIndex { $0.ask == ask } }
+            var j = told.with(h), was = told.lost(before: h, now: now)
             if told.isFollowed, let mine = trips.followed(now: now), WatchTripRules.isSame(mine, told) {
                 j = mine
                 if let own = trips.own { was = own.lost ?? was } else if let p = trips.phones {
