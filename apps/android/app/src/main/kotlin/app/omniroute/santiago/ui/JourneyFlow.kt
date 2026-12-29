@@ -445,6 +445,14 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val ridesEmpty = remember(parts) { parts.none { it is Part.Ride } }
+    val onJoin =
+        rememberJoinTrip(
+            model,
+            journey,
+            from,
+            to,
+            enabled = !exiting && !ridesEmpty && (model.request?.viaCount ?: 0) == 0,
+        )
     val underDetails = model.stack.getOrNull(model.stack.lastIndex - 1)
     val isSportDetail = underDetails is Panel.Addon && underDetails.sportsTrip != null
     val inCurrentPlan = remember(model.plan, journey) { model.plan?.lists(journey) == true }
@@ -718,6 +726,8 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             }),
         modifier,
         actions,
+        onJoin = onJoin,
+        sharedJourney = !exiting && model.isSharedJourney(journey),
         saved = saved,
         reminded = reminded,
         lessOutside = shownLessOutside,
@@ -750,6 +760,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 (reminded || now < journey.dep && cannotStart == JourneyCannotStartReason.NONE)
         JourneyMoreSheet(
             journey = journey,
+            onJoin = onJoin,
             from = fromName,
             to = toName,
             saved = saved,

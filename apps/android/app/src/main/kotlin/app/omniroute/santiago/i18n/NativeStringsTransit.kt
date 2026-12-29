@@ -12,6 +12,7 @@ internal object NativeStringsTransit {
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
+Travel alone || Allein reisen || Voyager seul || Viaggia da solo
 Explore || Entdecken || Explorer || Esplora
 Favorites || Favoriten || Favoris || Preferiti
 Results || Ergebnisse || Résultats || Risultati

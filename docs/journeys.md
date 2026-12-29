@@ -794,7 +794,7 @@ you are (or a start you pick, when your location is off or is their start) onto 
 to where they get off, also those before they get on, it asks the engine for the latest way there, checks the walk to
 the platform (at least a minute to spare), and goes on with their rides from there.
 
-- **What is offered** (`rankWays()`): the latest departure, then each earlier one that gains at least as much time
+- **What is offered** ([Rust join rules](../engine/rust/crates/rules/src/join.rs)): the latest departure, then each earlier one that gains at least as much time
   together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
   meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
   together costs five minutes or more.

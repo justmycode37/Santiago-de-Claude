@@ -7,7 +7,7 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | | iPhone | Website | Android today |
 | --- | --- | --- | --- |
 | Stops on the way, with time to stay | yes | yes | Shared trips and replanning still need the full stop list (#768) |
-| Join a friend's shared trip from where you are | yes | yes | Pending native joining (#783) |
+| Join a friend's shared trip from where you are | yes | yes | Compare routes from an on-device start. Map overlays and guidance for joined routes remain open (#783). |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
 | Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
 | Widgets for the next trip and saved places | yes | no | Only departures |

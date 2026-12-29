@@ -1756,6 +1756,8 @@ constructor(
     }
 
     /** The last [route] once more, with the shared trip or the options it was for. */
+    fun isSharedJourney(journey: Journey): Boolean = lastShared?.let { matchesShare(journey, it) } == true
+
     fun routeAgain() = route(lastShared, lastCustom)
 
     fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
