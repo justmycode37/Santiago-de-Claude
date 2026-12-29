@@ -12,11 +12,22 @@ import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.EngineFile
+import app.omniroute.santiago.kante.EngineSession
+import app.omniroute.santiago.kante.EngineSides
+import app.omniroute.santiago.kante.EngineTask
+import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.viaOf
+import java.nio.file.Files
 import kante.v1.AlertKind
+import kante.v1.JourneySaid
 import kante.v1.Place
+import kante.v1.RefreshResponse
+import kante.v1.Trip
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -333,5 +344,102 @@ class DepartureReminderTest {
         }
         assertNull(app.keptDeparture(saved.fireMs + 7_200_001L))
         assertNull(app.keptDeparture())
+    }
+
+    @Test
+    fun nextDepartureCheckDelaySchedulesFifteenAndFiveMinuteChecks() {
+        val now = 1_000_000_000L
+        assertEquals(25 * 60_000L, nextDepartureCheckDelayMs(now + 40 * 60_000L, now))
+        assertEquals(5 * 60_000L, nextDepartureCheckDelayMs(now + 10 * 60_000L, now))
+        assertNull(nextDepartureCheckDelayMs(now + 4 * 60_000L, now))
+    }
+
+    @Test
+    fun backgroundRefreshReschedulesDelayedDepartureAndNotifiesOnCancellation() = runBlocking {
+        val folder = Files.createTempDirectory("bell-refresh").toFile()
+        try {
+            val baseJourney = plan()
+            val firstRide = baseJourney.getLegs(1).ride
+            app.toggleReminder(Effect.Reminder(a, baseJourney))
+            val before = requireNotNull(app.keptDeparture())
+            assertTrue(before.heldBytes.isNotEmpty())
+            assertFalse(before.publicTrip)
+
+            val delayS = 180
+            val delayedTrip =
+                Trip.newBuilder()
+                    .setTripId(firstRide.tripId)
+                    .setServiceDate(firstRide.serviceDate)
+                    .addCalls(firstRide.from.toBuilder().setLiveDep(firstRide.from.dep + delayS).setLive(true))
+                    .addCalls(firstRide.to.toBuilder().setLiveArr(firstRide.to.arr + delayS).setLive(true))
+                    .build()
+            val delayedResponse =
+                RefreshResponse.newBuilder()
+                    .setRealtime(true)
+                    .addTrips(delayedTrip)
+                    .addSaid(JourneySaid.newBuilder().setLeave(T + start + delayS))
+                    .build()
+
+            val session =
+                object : EngineSession {
+                    private val tasks = ArrayDeque<EngineTask>()
+                    var reply: RefreshResponse = delayedResponse
+
+                    override fun front(on: Boolean, now: Long) {
+                        tasks += EngineTask.Is(LocalEngine.State.Open)
+                    }
+
+                    override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+                        val answer =
+                            if (method == "CachedRefresh" && alone) {
+                                LocalEngine.Answer.Done(reply.toByteArray(), isLive = true)
+                            } else {
+                                LocalEngine.Answer.None
+                            }
+                        tasks += EngineTask.Said(id, answer)
+                    }
+
+                    override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
+
+                    override fun again(online: Boolean, now: Long) {}
+
+                    override fun memoryIsShort(now: Long) {}
+
+                    override fun prepare(request: ByteArray, wakes: Boolean, now: Long) {}
+
+                    override fun cancel(id: Long, now: Long) {}
+
+                    override fun room(memory: Boolean, storage: Boolean) {}
+
+                    override fun got(id: Long, file: EngineFile, came: Long, now: Long) {}
+
+                    override fun free() {}
+                }
+            val local = LocalEngine(LocalEngine.Parts(folder, { _, _, _ -> session }, { _, _, _ -> error("fetch") }))
+            local.isInFront(true)
+            val deadline = System.currentTimeMillis() + 2_000L
+            while (!local.isReady && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            val client = KanteClient(sides = EngineSides(local))
+
+            val outcome = app.refreshKeptDeparture(client, notifyIfCancelled = true)
+            assertEquals(DepartureRefreshOutcome.RESCHEDULED, outcome)
+            val after = requireNotNull(app.keptDeparture())
+            assertEquals(before.fireMs + delayS * 1_000L, after.fireMs)
+            assertEquals(after.fireMs, alarms.scheduledAlarms.single().triggerAtMs)
+
+            // Now cancel the boarding ride in live data: bell is removed and user is notified.
+            session.reply =
+                RefreshResponse.newBuilder()
+                    .setRealtime(true)
+                    .addTrips(delayedTrip.toBuilder().setCancelled(true))
+                    .build()
+            val cancelledOutcome = app.refreshKeptDeparture(client, notifyIfCancelled = true)
+            assertEquals(DepartureRefreshOutcome.CANCELLED, cancelledOutcome)
+            assertNull(app.keptDeparture())
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+            assertEquals(1, posted.size)
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 }
