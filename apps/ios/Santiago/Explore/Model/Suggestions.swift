@@ -103,6 +103,8 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     var isSure: Bool { if case .check = why { false } else { true } }
     /// The morning it is for, where that was another day as it was chosen. (Over midnight tomorrow's becomes today's: ask `otherDay`.)
     var day: Date?
+    var target: Date?
+    var arriveBy = false
     /// The day it is for, as long as that is not today.
     func otherDay(_ now: Date) -> Date? {
         day.flatMap { SwissTime.calendar.isDate($0, inSameDayAs: now) ? nil : $0 }
@@ -131,32 +133,11 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
                 arriveBy: true,
                 date: at
             ) }
-        case .check: if let at = Self.clock(10, on: from),
-                        at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
-        case .sight:
-            if km < Self.nearKm, let at = Self.clock(Self.firstHour, on: from), at > from { return JourneyTimeQuery(
-                arriveBy: true,
-                date: at
-            ) }
-            // (nobody waits there: further away one gets there later rather than leaving at seven)
-            if km >= Self.nearKm, let at = Self.clock(Self.firstHour - 1, on: from),
-               at > from { return JourneyTimeQuery(date: at) }
+        case .check, .sight:
+            if let target, target > from { return JourneyTimeQuery(arriveBy: arriveBy, date: target) }
         default: break
         }
         return JourneyTimeQuery(date: start)
-    }
-
-    /// The day begins for what lies in the open; what has a door has mostly opened an hour later.
-    static let firstHour = 9
-    /// So near one is there within the hour before.
-    private static let nearKm = 10.0
-    private static func clock(_ hour: Int, on day: Date) -> Date? {
-        SwissTime.calendar.date(
-            bySettingHour: hour,
-            minute: 0,
-            second: 0,
-            of: day
-        )
     }
 }
 
@@ -193,478 +174,183 @@ nonisolated struct ExploreQuestion: Sendable {
     /// A day trip may be somewhat further away: it is worth it for its photo.
     var isFar = false
 
-    /// At most so many, and so many of one kind (where there is no other kind, more).
-    static let most = 4, mostOfAKind = 2, mostOfOneKind = 4
-    /// Of so many near ones the day picks (another day, others).
-    static let pool = 8
+    static let most = 4
 
-    // MARK: The choice
-
-    /// What the season is best for comes first.
-    private var order: [Suggestion.Kind] {
-        let kinds: [Suggestion.Kind] = SportTrip.isSkiSeason(now) ? [.ski, .event, .hike, .trip] : [
-            .hike,
-            .event,
-            .trip,
-            .bike
-        ]
-        return kinds.filter { !last.contains($0) } + kinds.filter(last.contains)
+    struct Season: Decodable, Sendable {
+        let winter: Bool
+        let snow: Int
     }
 
-    /// The best of each kind; second ones only where the other kinds have nothing.
+    // Looking up a photo for each place should not repeat the same question.
+    private static let seasons: [Season?] = (1 ... 12).map { Rules.ask("explore", ["season": $0]) }
+
+    static func season(_ date: Date) -> Season? {
+        seasons[SwissTime.calendar.component(.month, from: date) - 1]
+    }
+
+    static func categories(_ trips: [ExploreData.Trip]) -> [String: String] {
+        let names = Array(Set(trips.map(\.kind)))
+        let sorts: [String] = Rules.ask("explore", ["categories": names]) ?? []
+        return Dictionary(uniqueKeysWithValues: zip(names, sorts))
+    }
+
+    private struct Day: Encodable {
+        let date, month, offset, now, count: Int
+        let hours: [String: [[Int]]]
+        let photos: Set<String>?
+        let kept, last: [String]
+        let beside: [[Double]]
+        let far: Bool
+    }
+
+    private struct Row: Encodable {
+        var id: String, kind: String
+        var lon, lat, km: Double
+        var travel: [Int]?
+        var lifts, length: Int?
+        var category: String?
+        var outside, air, accessible, stops: Bool?
+        var top, minutes, level: Int?
+        var ends: String?
+        var date, start, end: Int?
+        var title: String?
+        var tags: [String]?
+        var preferred: Bool?
+    }
+
+    private struct Request: Encodable {
+        let days: [Day], rows: [Row], stepFree: Bool
+    }
+
+    private struct Idea: Decodable {
+        let id: String
+        let at: Int
+        let arrive, check, sight: Bool
+        let closes, sunset: Int?
+
+        static func clock(_ minute: Int) -> String {
+            String(format: "%02d:%02d", minute / 60 % 24, minute % 60)
+        }
+    }
+
+    /// Give the local rules distances and catalogue entries. The origin stays here.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = order.filter { kinds.contains($0) && (!isPlain || $0 == .trip) }.map(candidates)
-            .filter { !$0.isEmpty }, most = byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind
-        var chosen: [Suggestion] = [], of: [Suggestion.Kind: Int] = [:]
-        for own in [true, false] {
-            let lists = byKind.map { $0.filter { isOwn($0.id) == own } }
-            for turn in 0 ..< most {
-                for list in lists where chosen.count < count && list.indices.contains(turn) && of[
-                    list[turn].kind,
-                    default: 0
-                ] < most {
-                    chosen.append(list[turn])
-                    of[list[turn].kind, default: 0] += 1
+        guard count > 0, let noon = SwissTime.calendar.date(bySettingHour: 12, minute: 0, second: 0, of: now)
+        else { return [] }
+        let wall = OpeningHours.WallClock(now)
+        func minute(_ date: Date) -> Int {
+            let time = OpeningHours.WallClock(date)
+            return (time.dayNumber - wall.dayNumber) * 1440 + time.minutes
+        }
+
+        var rows: [Row] = [], cards: [String: (Idea) -> Suggestion?] = [:], values: [String: String] = [:]
+        func add(_ kind: Suggestion.Kind, _ key: String, _ at: SportPoint, _ name: String,
+                 facts: (inout Row) -> Void, why: @escaping (Idea) -> Suggestion.Why?)
+        {
+            let id = "\(kind.rawValue):\(key)", km = SportGeo.distM(here, at) / 1000
+            guard !without.contains(id) else { return }
+            let way = travel[id]
+            var row = Row(id: id, kind: kind == .bike ? "mtb" : kind.rawValue, lon: at.lon, lat: at.lat, km: km)
+            switch way {
+            case .none?: return
+            case .takes(let minutes, let arrival, _, _)?: row.travel = [minutes, minute(arrival)]
+            case nil: break
+            }
+            facts(&row)
+            rows.append(row)
+            cards[id] = { idea in
+                guard let reason = why(idea) else { return nil }
+                var card = Suggestion(id: id, kind: kind, name: name, why: reason, at: at, km: km, travel: way)
+                if (idea.check || idea.sight), idea.at > wall.minutes {
+                    card.target = SwissTime.calendar.date(
+                        bySettingHour: idea.at / 60,
+                        minute: idea.at % 60,
+                        second: 0,
+                        of: noon
+                    )
+                    card.arriveBy = idea.arrive
+                }
+                return card
+            }
+        }
+
+        if !isPlain && kinds.contains(.ski) {
+            for a in data.ski {
+                let open = openLifts[a.id]
+                guard let door = a.door, open != 0 else { continue }
+                add(.ski, a.id, door, a.name) { $0.lifts = a.lifts }
+                    why: { _ in .lifts(open: open, all: a.lifts) }
+            }
+        }
+        if !isPlain && kinds.contains(.bike) {
+            for a in data.mtb {
+                guard let door = a.door else { continue }
+                add(.bike, a.id, door, a.name) {
+                    $0.lifts = a.lifts
+                    $0.length = a.km
+                } why: { _ in .trails(km: a.km, lifts: a.lifts) }
+            }
+        }
+        if !isPlain && kinds.contains(.hike) {
+            for h in data.hikes {
+                add(.hike, h.id, h.start, h.invitation) {
+                    $0.minutes = h.minutes
+                    $0.top = h.top
+                    $0.level = h.level
+                    $0.accessible = h.isBarrierFree
+                    $0.stops = h.hasStops
+                    $0.ends = [h.from, h.to].sorted().joined(separator: "|")
+                } why: { idea in
+                    guard let sunset = idea.sunset else { return nil }
+                    return .hike(minutes: h.minutes, light: noon + Double(sunset - 720) * 60)
                 }
             }
         }
-        return chosen.filter(\.isSure) + chosen.filter { !$0.isSure }
-    }
-
-    /// Those of a kind to suggest, the best first.
-    private func candidates(_ kind: Suggestion.Kind) -> [Suggestion] {
-        switch kind {
-        case .event: eventsToday
-        case .ski: isBarrierFree ? [] : skiing
-        case .bike: isBarrierFree ? [] : biking
-        case .hike: hiking
-        case .trip: visits
-        }
-    }
-
-    // MARK: Getting there
-
-    /// A guess at how long it takes, door to door: on foot as far as that is quicker, else what trains and buses usually need.
-    static func guess(km: Double) -> Int {
-        Int(min(km * 1.3 / 4.5 * 60, 12 + km * 1.4).rounded())
-    }
-
-    private func km(_ p: SportPoint) -> Double {
-        SportGeo.distM(here, p) / 1000
-    }
-
-    /// How long it takes, as far as known, and when that is; nil: there is no way there.
-    private func reach(_ id: String, _ km: Double) -> (minutes: Int, at: Date)? {
-        switch travel[id] {
-        case .none?: return nil
-        case .takes(let minutes, let arrival, _, _)?: return (minutes, max(arrival, now + Double(minutes) * 60))
-        case nil: return (Self.guess(km: km), now + Double(Self.guess(km: km)) * 60)
-        }
-    }
-
-    private struct Found { var s: Suggestion; var minutes: Int; var score: Double }
-
-    /// A suggestion that is reached in `limit` minutes at most, where `why` finds a reason for the time one gets there.
-    private func found(
-        _ kind: Suggestion.Kind,
-        _ key: String,
-        _ name: String,
-        _ at: SportPoint,
-        limit: Int,
-        why: (Date) -> Suggestion.Why?
-    ) -> Found? {
-        let id = "\(kind.rawValue):\(key)", km = km(at)
-        guard !without.contains(id), let there = reach(id, km), there.minutes <= limit,
-              let why = why(there.at) else { return nil }
-        return Found(
-            s: Suggestion(id: id, kind: kind, name: name, why: why, at: at, km: km, travel: travel[id]),
-            minutes: there.minutes,
-            score: Double(there.minutes)
-        )
-    }
-
-    /// Those kept from earlier today first, then by `score`.
-    private func ranked(_ list: [Found]) -> [Suggestion] {
-        list.sorted { a, b in
-            let x = kept.firstIndex(of: a.s.id) ?? .max, y = kept.firstIndex(of: b.s.id) ?? .max
-            return (x, a.score, a.s.id) < (y, b.score, b.s.id)
-        }.map(\.s)
-    }
-
-    /// (what is shown already stays, whatever photo it has)
-    private func isOwn(_ id: String) -> Bool {
-        own?.contains(id) ?? true || kept.contains(id)
-    }
-
-    /// The nearest few of those with a photo of their own, then of the others.
-    private func ownFirst<T>(
-        _ all: [T],
-        of size: Int = pool,
-        id: (T) -> String,
-        at place: (T) -> SportPoint,
-        _ make: (T) -> Found?
-    ) -> [Suggestion] {
-        [true, false].flatMap { own in ofTheDay(all.filter { isOwn(id($0)) == own }, of: size, at: place, make) }
-    }
-
-    /// The nearest few that hold, in an order that is the day's: every day another one of them comes first, all day the same one.
-    private func ofTheDay<T>(_ all: [T], of size: Int = pool, at place: (T) -> SportPoint,
-                             _ make: (T) -> Found?) -> [Suggestion]
-    {
-        let near = all.map { (item: $0, km: km(place($0))) }.sorted { $0.km < $1.km }
-        var pool: [Found] = [], rest: [Found] = []
-        for x in near where pool.count < size || !kept.isEmpty {
-            // (further than any limit)
-            if x.km > (isFar ? Self.furtherKm : Self.farKm) { break }
-            guard var f = make(x.item) else { continue }
-            if pool.count < size {
-                f.score = Double(Self.lot(f.s.id, day: day))
-                pool.append(f)
-            } else if kept.contains(f.s.id) {
-                rest.append(f)
+        if !isPlain && kinds.contains(.event) {
+            for e in events {
+                guard let start = e.start, e.areaOnly != true, SwissTime.calendar.isDate(start, inSameDayAs: now)
+                else { continue }
+                let end = EventDates.finish(e.when)
+                add(.event, e.id, SportPoint(e.lon, e.lat), e.title) {
+                    $0.date = wall.dayNumber
+                    $0.start = minute(start)
+                    $0.end = end.map(minute)
+                    $0.title = Folding.fold(e.title)
+                    $0.tags = e.tags
+                    $0.preferred = !tags.isDisjoint(with: e.tags)
+                } why: { _ in .event(
+                    start: start,
+                    end: end,
+                    venue: e.venue.components(separatedBy: ", ").first ?? e.venue
+                ) }
             }
         }
-        return ranked(pool + rest)
-    }
-    private static let farKm = 80.0, furtherKm = 110.0
-
-    private var day: Int { OpeningHours.WallClock(now).dayNumber }
-
-    /// A number drawn for a name and a day, the same on every phone (FNV-1a, stirred once more so that a day apart is far apart).
-    static func lot(_ name: String, day: Int) -> UInt32 {
-        var h: UInt32 = "\(day)|\(name)".utf8.reduce(2_166_136_261) { ($0 ^ UInt32($1)) &* 16_777_619 }
-        h = (h ^ (h >> 16)) &* 0x85eb_ca6b
-        h = (h ^ (h >> 13)) &* 0xc2b2_ae35
-        return h ^ (h >> 16)
-    }
-
-    // MARK: Events
-
-    /// What many go to, by the name of the event in the languages they are in.
-    private static let forMany = [
-        "markt",
-        "market",
-        "marché",
-        "mercat",
-        "konzert",
-        "concert",
-        "festival",
-        "ausstellung",
-        "exposition",
-        "exhibition",
-        "mostra",
-        "openair",
-        "umzug"
-    ]
-    /// For somebody in particular.
-    private static let forSome: Set<String> = [
-        "newcomers",
-        "language",
-        "employment",
-        "advice",
-        "health",
-        "women",
-        "lgbtq",
-        "deaf",
-        "blind-low-vision",
-        "adaptive-sport"
-    ]
-
-    /// 0: many would go, 1: anybody could, 2: for somebody in particular, who has not chosen it in "Events for you".
-    func rank(_ e: CommunityEvent) -> Int {
-        if !Set(e.tags).isDisjoint(with: tags) { return 0 }
-        if !Self.forSome.isDisjoint(with: e.tags) { return 2 }
-        return Self.forMany.contains { e.title.localizedStandardContains($0) } ? 0 : 1
-    }
-
-    /// Today's, still to come or on for a good while yet; a series and a venue once.
-    private var eventsToday: [Suggestion] {
-        let calendar = SwissTime.calendar
-        var titles = Set<String>(), pins = Set<String>()
-        let list = events.compactMap { e -> Found? in
-            // (one on certain weekdays only says so in words, holidays and all: it is in the list, not here)
-            guard let start = e.start, e.areaOnly != true, calendar.isDate(start, inSameDayAs: now) else { return nil }
-            // (as its text says: `end` is often only the end of the day)
-            let end = EventDates.finish(e.when)
-            var f = found(.event, e.id, e.title, SportPoint(e.lon, e.lat), limit: 45) { arrival in
-                guard arrival <= start || (end.map { arrival + 45 * 60 <= $0 } ?? false) else { return nil }
-                return .event(start: start, end: end, venue: e.venue.components(separatedBy: ", ").first ?? e.venue)
-            }
-            // (an hour to wait counts as much as six minutes' way)
-            f?.score += max(0, start.timeIntervalSince(now)) / 600 + 1000 * Double(rank(e))
-            return f
-        }
-        let byID = Dictionary(events.map { ("event:\($0.id)", $0) }, uniquingKeysWith: { a, _ in a })
-        return ranked(list).filter { s in
-            guard let e = byID[s.id], !titles.contains(e.title), !pins.contains(e.pinKey) else { return false }
-            titles.insert(e.title)
-            pins.insert(e.pinKey)
-            return true
-        }
-    }
-
-    // MARK: Snow and trails
-
-    /// A large ski area is worth a longer way: so many minutes at most …
-    static func longestWay(toSkiAt lifts: Int) -> Int {
-        lifts >= 12 ? 150 : lifts >= 5 ? 90 : 45
-    }
-    /// … and how good it is, its size against the way (the less the better).
-    static func skiScore(lifts: Int, minutes: Int) -> Double {
-        Double(minutes) - 3 * Double(min(lifts, 20))
-    }
-
-    /// In the season, while the lifts run for two hours yet.
-    private var skiing: [Suggestion] {
-        guard SportTrip.isSkiSeason(now) else { return [] }
-        return ranked(data.ski.compactMap { a in
-            // (one drag lift is a village's own)
-            guard a.lifts >= 2, let door = a.door, openLifts[a.id] != 0 else { return nil }
-            var f = found(.ski, a.id, a.name, door, limit: Self.longestWay(toSkiAt: a.lifts)) { arrival in
-                SportTrip.areLiftHours(arrival + 2 * 3600) || arrival < clock(8, 30) ? .lifts(
-                    open: openLifts[a.id],
-                    all: a.lifts
-                ) : nil
-            }
-            if let there = f?.minutes { f?.score = Self.skiScore(lifts: a.lifts, minutes: there) }
-            return f
-        })
-    }
-
-    /// Out of the ski season, with two hours of light.
-    private var biking: [Suggestion] {
-        guard !SportTrip.isSkiSeason(now), SwissTime.calendar.component(.month, from: now) != 11 else { return [] }
-        return ranked(data.mtb.compactMap { a in
-            guard a.km >= 10, let door = a.door else { return nil }
-            var f = found(.bike, a.id, a.name, door, limit: a.lifts > 0 && a.km >= 40 ? 120 : 60) { arrival in
-                isLight(from: arrival, for: 120, at: door) == nil ? nil : .trails(km: a.km, lifts: a.lifts)
-            }
-            f?.score -= Double(min(a.km, 80)) / 2 + (a.lifts > 0 ? 20 : 0)
-            return f
-        })
-    }
-
-    // MARK: Hikes
-
-    /// How high up the ways are usually free of snow, by month (m). A rule of thumb; no snow report says so.
-    static func snowFree(_ date: Date) -> Int {
-        [1000, 1000, 1000, 1300, 1700, 2200, 3000, 3000, 2800, 2200, 1400, 1100][SwissTime.calendar.component(
-            .month,
-            from: date
-        ) - 1]
-    }
-
-    /// Back at a stop half an hour before sunset, not longer to reach than to walk, nothing difficult; two of one long route count as one, and two
-    /// between the same places (either way round).
-    private var hiking: [Suggestion] {
-        let highest = Self.snowFree(now)
-        let fit = data.hikes.filter { h in
-            h.hasStops && h.top <= highest && h.isBarrierFree == isBarrierFree && h
-                .level < 2 && (isBarrierFree ? 30 ... 300 : 60 ... 300).contains(h.minutes)
-        }
-        var seen = Set<String>()
-        let ends = Dictionary(
-            fit.map { ("hike:" + $0.id, [$0.from, $0.to].sorted().joined(separator: "|")) },
-            uniquingKeysWith: { a, _ in a }
-        )
-        return ownFirst(fit, id: { "hike:" + $0.id }, at: \.start) { h in
-            found(.hike, h.id, h.invitation, h.start, limit: min(90, max(30, h.minutes))) { arrival in
-                isLight(from: arrival, for: h.minutes + 30, at: h.start)
-                    .map { .hike(minutes: h.minutes, light: $0.set) }
-            }
-        }.filter { s in
-            let marks = [String(s.id.prefix { $0 != "." }), ends[s.id] ?? s.id]
-            defer { seen.formUnion(marks) }
-            return seen.isDisjoint(with: marks)
-        }
-    }
-
-    /// The day's light, where it lasts from `from` for so many minutes.
-    private func isLight(from: Date, for minutes: Int, at p: SportPoint) -> Daylight? {
-        guard let light = Daylight(on: now, at: p), from >= light.rise - 1800,
-              from + Double(minutes) * 60 <= light.set else { return nil }
-        return light
-    }
-
-    private func clock(_ hour: Int, _ minute: Int) -> Date {
-        SwissTime.calendar.date(
-            bySettingHour: hour,
-            minute: minute,
-            second: 0,
-            of: now
-        ) ?? now
-    }
-
-    // MARK: Museums, castles, towns
-
-    /// A trip is one from here on (km); a town, a park or a bridge may be nearer.
-    static let tripKm = 8.0, sightKm = 0.3
-    private static let besideM = 300.0
-
-    /// What is much the same for a day out: one of each before a second one of any.
-    enum Sort: CaseIterable, Sendable {
-        case museum, castle, animals, other
-        case town, viewpoint, stroll
-
-        init(_ t: ExploreData.Trip) {
-            self = switch t.kind {
-            case "museum": .museum
-            case "castle": .castle
-            case "zoo", "aquarium": .animals
-            case "town": .town
-            case "viewpoint", "tower": .viewpoint
-            case "park", "bridge", "fountain": .stroll
-            default: .other
+        if kinds.contains(.trip) {
+            for t in data.trips {
+                if let pictured, pictured.contains("trip:" + t.id) == isPlain { continue }
+                add(.trip, t.id, t.at, t.name) {
+                    $0.category = t.kind
+                    $0.outside = t.isOutside
+                    $0.air = t.isOpenAir
+                    $0.top = t.top
+                    $0.accessible = t.wheelchair == "yes"
+                    if !t.isOutside { values[$0.id] = t.hours.isEmpty ? "24/7" : t.hours }
+                } why: { idea in
+                    if idea.check { return .check(kind: t.kind) }
+                    if idea.sight { return .sight(kind: t.kind) }
+                    return .visit(kind: t.kind, from: idea.arrive ? Idea.clock(idea.at) : nil,
+                                  until: idea.closes.map(Idea.clock))
+                }
             }
         }
-
-        var isOutside: Bool { [.town, .viewpoint, .stroll].contains(self) }
-    }
-
-    /// The nearest few of each sort, of which the day picks: one with a door, one in the open, and so on, those of the same sort again only after all others.
-    private var visits: [Suggestion] {
-        let all = Dictionary(grouping: data.trips.filter { t in
-            (!isBarrierFree || t.wheelchair == "yes") && pictured
-                .map { $0.contains("trip:\(t.id)") != isPlain } ?? true && !beside.contains { SportGeo.distM(
-                    $0,
-                    t.at
-                ) < Self.besideM }
-        }, by: Sort.init)
-        let near = all.mapValues { these in
-            ownFirst(these, of: max(3, Self.pool / all.count), id: { "trip:" + $0.id }, at: \.at) { t in
-                km(t.at) < (t.isOutside ? Self.sightKm : Self.tripKm) ? nil
-                    :
-                    found(.trip, t.id, t.name, t.at, limit: Sort(t) == .stroll ? 30 : isFar ? 120 : 90) {
-                        t.isOutside ? outside(
-                            t,
-                            from: $0
-                        ) : inside(t, from: $0)
-                    }
-            }
-        }
-        let day = day,
-            sorts = Sort.allCases.filter { near[$0]?.isEmpty == false }.sorted { Self.lot("\($0)", day: day) < Self.lot(
-                "\($1)",
-                day: day
-            ) }
-        let doors = sorts.filter { !$0.isOutside }, open = sorts.filter(\.isOutside)
-        let mixed = (0 ..< max(doors.count, open.count))
-            .flatMap { i in [doors, open].compactMap { $0.indices.contains(i) ? $0[i] : nil } }
-        // (within a turn those that are surely open first)
-        let list = (0 ..< Self.pool).flatMap { turn in
-            let these = mixed.compactMap { s in near[s].flatMap { $0.indices.contains(turn) ? $0[turn] : nil } }
-            return these.filter(\.isSure) + these.filter { !$0.isSure }
-        }
-        // (the bear pit and the bear park are one way: of two beside each other the first)
-        return (list.filter { kept.contains($0.id) } + list.filter { !kept.contains($0.id) })
-            .reduce(into: []) { all, s in
-                if !all.contains(where: { SportGeo.distM($0.at, s.at) < Self.besideM }) { all.append(s) }
-            }
-    }
-
-    /// Open for an hour once one is there, by its own hours; where these cannot be read, in the middle of the day.
-    private func inside(_ t: ExploreData.Trip, from arrival: Date) -> Suggestion.Why? {
-        switch t.hours.isEmpty ? .open(Visit()) : Visit.ask(t.hours, from: arrival) {
-        // (nobody shuts it)
-        case .open(let v) where t.isOpenAir && v == Visit(): return outside(t, from: arrival)
-        case .open(let v):
-            guard t.isOpenAir else { return .visit(kind: t.kind, from: v.from, until: v.until) }
-            guard let v = byDay(v, from: arrival, at: t.at) else { return nil }
-            return .visit(kind: t.kind, from: v.from, until: v.until)
-        case .closed: return nil
-        case .unknown: return arrival <= clock(15, 0) &&
-            (!t.isOpenAir || isLight(from: arrival, for: 60, at: t.at) != nil) ? .check(kind: t.kind) : nil
-        }
-    }
-
-    /// In the open the visit ends at sunset, where the hours go on; nil: no hour of light is left.
-    private func byDay(_ v: Visit, from arrival: Date, at p: SportPoint) -> Visit? {
-        let opens = v.from.flatMap { t in
-            let c = t.split(separator: ":").compactMap { Int($0) }
-            return c.count == 2 ? clock(c[0], c[1]) : nil
-        }
-        let start = max(arrival, opens ?? arrival)
-        guard let light = isLight(from: start, for: 60, at: p) else { return nil }
-        let dusk = SwissTime.clock(light.set)
-        // ("02:00" is after midnight)
-        return Visit(from: v.from, until: v.until.map { $0 > SwissTime.clock(start) ? min($0, dusk) : dusk } ?? dusk)
-    }
-
-    /// With an hour of daylight, and not up in the snow. That nobody shuts it is all that is known: nothing says "open".
-    private func outside(_ t: ExploreData.Trip, from arrival: Date) -> Suggestion.Why? {
-        guard t.top <= Self.snowFree(now), isLight(
-            from: max(arrival, clock(Suggestion.firstHour, 0)),
-            for: 60,
-            at: t.at
-        ) != nil else { return nil }
-        return .sight(kind: t.kind)
-    }
-}
-
-/// When a place can be visited on a day, by OpenStreetMap's opening hours.
-nonisolated struct Visit: Hashable, Sendable {
-    /// "10:00": it opens later that day; nil: open when one gets there.
-    var from: String?
-    /// "17:00"; nil: all day.
-    var until: String?
-
-    enum Answer: Hashable, Sendable {
-        case open(Visit)
-        /// Shut that day, or within the hour.
-        case closed
-        /// The hours cannot be read, or say nothing of the holiday it is.
-        case unknown
-    }
-
-    static func ask(_ value: String, from arrival: Date) -> Answer {
-        var at = OpeningHours.WallClock(arrival)
-        let hours: String
-        switch SeasonalHours(value, on: at) {
-        case .closed: return .closed
-        case .unknown: return .unknown
-        case .hours(let h): hours = h
-        }
-        guard isSaid(hours, on: at) else { return isShut(hours, on: at) ? .closed : .unknown }
-        guard var state = OpeningHours.openState(hours, now: at), let isOpen = state.open else { return .unknown }
-        var visit = Visit()
-        if !isOpen {
-            guard let opens = time(state.text, after: "Opens ") else { return .closed }
-            visit.from = opens.text
-            // (not hours of standing at the door)
-            guard opens.minutes - at.minutes <= 180 else { return .closed }
-            (at.hour, at.minute) = (opens.minutes / 60, opens.minutes % 60)
-            guard let then = OpeningHours.openState(hours, now: at), then.open == true else { return .unknown }
-            state = then
-        }
-        guard state.text != "Open 24 hours" else { return .open(visit) }
-        guard let closes = time(state.text, after: "Closes ") else { return .unknown }
-        // (after midnight)
-        guard (closes.minutes < at.minutes ? closes.minutes + 1440 : closes.minutes) - at.minutes >= 60
-        else { return .closed }
-        visit.until = closes.text
-        return .open(visit)
-    }
-
-    /// Not on a day that is a holiday, if only in some cantons (26 December), where the hours say nothing of holidays: many places are shut then. Nor on
-    /// 24 December, a holiday nowhere, unless holidays change nothing at the place or it names the day before one.
-    private static func isSaid(_ hours: String, on day: OpeningHours.WallClock) -> Bool {
-        guard let h = OpeningHours.hours(hours),
-              !h.week.allSatisfy({ $0 == [OpeningHours.Span(a: 0, b: 1440)] }) else { return true }
-        if day.month == 12, day.day == 24 { return h.eve != nil || h.holiday == h.week[day.weekday] }
-        return OpeningHours.publicHoliday(day) == .none || h.holiday != nil
-    }
-
-    /// Shut on that weekday anyway.
-    private static func isShut(_ hours: String,
-                               on day: OpeningHours.WallClock) -> Bool
-    {
-        OpeningHours.week(hours)?[day.weekday].isEmpty == true
-    }
-
-    /// The time in "Open · Closes 17:00"; nil where another day is named before it.
-    private static func time(_ text: String, after word: String) -> (text: String, minutes: Int)? {
-        guard let r = text.range(of: word), let m = text[r.upperBound...].wholeMatch(of: #/(\d\d):(\d\d)/#),
-              let h = Int(m.1), let min = Int(m.2) else { return nil }
-        return (String(m.0), h * 60 + min)
+        let weeks = SeasonalHours.weeks(values, on: wall)
+        let hours = weeks.compactMapValues { SeasonalHours.intervals($0, on: wall) }
+        let day = Day(date: wall.dayNumber, month: wall.month, offset: SwissTime.zone.secondsFromGMT(for: noon) / 60,
+                      now: wall.minutes, count: count, hours: hours,
+                      photos: own, kept: kept, last: last.map { $0 == .bike ? "mtb" : $0.rawValue },
+                      beside: beside.map { [$0.lon, $0.lat] }, far: isFar)
+        let request = Request(days: [day], rows: rows, stepFree: isBarrierFree)
+        let ideas: [Idea] = Rules.ask("explore", request) ?? []
+        return ideas.compactMap { cards[$0.id]?($0) }
     }
 }

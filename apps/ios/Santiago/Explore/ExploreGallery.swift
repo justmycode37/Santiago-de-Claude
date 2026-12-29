@@ -103,7 +103,7 @@ final class ExploreGallery {
 
     /// What the page opens with: what the season is best for.
     static func opening(_ now: Date) -> [String] {
-        SportTrip.isSkiSeason(now) ? ["ski", "hike"] : ["hike", "trip"]
+        ExplorePhotos.season(now) == .winter ? ["ski", "hike"] : ["hike", "trip"]
     }
 
     /// Another try for those that could not be had.

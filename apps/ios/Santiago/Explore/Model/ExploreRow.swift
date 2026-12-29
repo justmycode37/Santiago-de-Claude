@@ -26,18 +26,21 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
     var km: Double?
     var place: ExploreData.Trip?
 
-    /// The larger ski areas that can be reached for a day, the best first, as Explore suggests them (`ExploreQuestion.skiScore`; the way is guessed
-    /// from how far it is).
+    private struct Area: Encodable { let lifts: Int, km: Double }
+
+    /// Ski areas for a day, ranked by the same travel estimates as the cover.
     @concurrent
     static func worthADay(in data: ExploreData, here: SportPoint, most: Int = 5) async -> [ExploreRow] {
-        data.ski.compactMap { a -> (row: ExploreRow, score: Double)? in
+        let areas = data.ski.compactMap { a -> (ExploreData.Area, Double)? in
             guard a.lifts >= 5, let door = a.door else { return nil }
-            let km = SportGeo.distM(here, door) / 1000, minutes = ExploreQuestion.guess(km: km)
-            guard minutes <= ExploreQuestion.longestWay(toSkiAt: a.lifts) else { return nil }
-            return (
-                ExploreRow(id: a.id, title: a.name, line: ExploreText.area(a, .ski), km: km),
-                ExploreQuestion.skiScore(lifts: a.lifts, minutes: minutes)
-            )
+            return (a, SportGeo.distM(here, door) / 1000)
+        }
+        let ski = areas.map { Area(lifts: $0.0.lifts, km: $0.1) }
+        let scores: [Int?] = Rules.ask("explore", ["ski": ski]) ?? []
+        return zip(areas, scores).compactMap { pair, score -> (row: ExploreRow, score: Int)? in
+            guard let score else { return nil }
+            let (a, km) = pair
+            return (ExploreRow(id: a.id, title: a.name, line: ExploreText.area(a, .ski), km: km), score)
         }
         .sorted { ($0.score, $0.row.title) < ($1.score, $1.row.title) }.prefix(most).map(\.row)
     }
@@ -69,6 +72,7 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
                 km: $0.door.map(km)
             ) }
         }
+        let categories = list == .trips ? ExploreQuestion.categories(data.trips) : [:]
         let rows: [ExploreRow] = switch list {
         case .ski, .skiDay: areas(.ski)
         case .mtb: areas(.mtb)
@@ -80,7 +84,7 @@ nonisolated struct ExploreRow: Identifiable, Hashable, Sendable {
             data.trips
                 .filter {
                     (!isBarrierFree || $0.wheelchair == "yes") &&
-                        (!words.isEmpty || ExploreQuestion.Sort($0) != .stroll) &&
+                        (!words.isEmpty || categories[$0.kind] != "stroll") &&
                         fits(
                             $0.name,
                             $0.town,
