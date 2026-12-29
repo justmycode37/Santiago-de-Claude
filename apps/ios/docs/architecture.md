@@ -131,6 +131,9 @@ writing, `dev.sh test -only-testing:…` and `test-logic.sh --filter …` run th
 No test runs twice: what the Mac does itself is not done again in the simulator, but for the files marked `LOGIC_TEST, and in the simulator`. A new test
 belongs to the logic when it can; a new tap through the app is worth it only for what no other test sees.
 
+A class with an `isolated deinit` has `@MainActor` written before it, though that is what it is anyway: `mac-tests.sh` builds with `-O`, and Swift 6.3.3
+then forgets it for the tests' module ("deinit is marked isolated, but containing class … is not isolated to an actor").
+
 Why nothing is copied: `git archive` on Windows gives every line CR LF, which Swift reads as one character. A list read line by line was then one
 endless line, and the tests took 12.6 GB instead of 0.4 and never ended.
 

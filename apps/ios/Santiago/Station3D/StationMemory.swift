@@ -2,7 +2,7 @@ import UIKit
 
 /// Lets go of what the 3D stations keep in memory: at once when memory is short, and when the app has been out of sight for a
 /// while. The station on screen stays, all else is read or worked out again when it is asked for.
-final class StationMemory {
+@MainActor final class StationMemory {
     static let shared = StationMemory()
 
     /// The station on screen: an engine id, UIC number, key or name.

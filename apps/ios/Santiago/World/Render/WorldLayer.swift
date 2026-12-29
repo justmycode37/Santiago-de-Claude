@@ -85,7 +85,7 @@ final class SightLayer: MLNCustomStyleLayer {
 
 /// How often the screen takes a new picture just now: not what it could do, but what the system grants (60 in Low Power Mode, on a warm phone, or
 /// as it pleases). It listens only while the map is drawn.
-final class WorldBeat {
+@MainActor final class WorldBeat {
     private var link: CADisplayLink?, asked = 0.0, seconds: Double?
     /// Seconds between the frames the map's camera asks for while it moves by itself; 0: as many as the screen can.
     var pace: () -> Double = { 0 }
@@ -128,7 +128,7 @@ final class WorldBeat {
 }
 
 /// The world in the app's map: what `MapHost` asks of it.
-final class WorldMap: MapWorld {
+@MainActor final class WorldMap: MapWorld {
     let renderer: WorldRenderer
     let identifier = "world"
     private weak var host: MapHost?

@@ -235,6 +235,70 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
     }
 
+    /// Two notices at once stay on a small iPhone's screen with the largest letters, and keep them where they have room.
+    func testTwoNoticesStayOnTheScreen() {
+        let text = "Diese Verbindung ist vorbei und kann nicht mehr gespeichert werden."
+        let both = VStack(spacing: 8) { ForEach(0 ..< 2, id: \.self) { _ in JourneyNoticeBar(text: text) {} } }
+        func height(_ v: some View, _ type: DynamicTypeSize, in room: CGFloat) -> CGFloat {
+            UIHostingController(rootView: v.environment(\.dynamicTypeSize, type))
+                .sizeThatFits(in: CGSize(width: 343, height: room)).height
+        }
+        let whole = height(both, .accessibility5, in: 2000)
+        XCTAssertGreaterThan(whole, 500)
+        XCTAssertLessThanOrEqual(height(RoomyNotices { both }, .accessibility5, in: 500), 500)
+        XCTAssertEqual(height(RoomyNotices { both }, .accessibility5, in: 2000), whole, accuracy: 1)
+    }
+
+    /// The arrow in a saved journey's title never has a line to itself.
+    func testTheArrowOfATitleIsNotAlone() {
+        func plain(_ names: [String], _ width: CGFloat) -> CGFloat {
+            size(Text(verbatim: "\(names[0]) →\u{A0}\(names[1])").font(.headline).lineLimit(4), width: width, .xxxLarge)
+                .height
+        }
+        func title(_ names: [String], _ width: CGFloat) -> CGFloat {
+            size(TwoEnds(names: names).font(.headline), width: width, .xxxLarge).height
+        }
+        let line = size(Text(verbatim: "Bern").font(.headline), .xxxLarge).height
+        // (as wide as the longer name alone: the arrow has no room before it)
+        for names in [["Bern", "Herzogenbuchsee"], ["Thun", "Oberdiessbach"]] {
+            let width = size(Text(verbatim: names[1]).font(.headline), .xxxLarge).width.rounded(.up) + 4
+            XCTAssertGreaterThan(plain(names, width), line * 2.5, "alone on the second of three")
+            XCTAssertLessThan(title(names, width), line * 2.5, "\(names)")
+        }
+        // (where the second name has room beside it all stays as it is)
+        XCTAssertEqual(title(["Bern", "Zürich HB"], 150), plain(["Bern", "Zürich HB"], 150), accuracy: 1)
+        // (both too long for it: smaller letters)
+        let long = ["Niederweningen", "Oberdiessbach"],
+            width = size(Text(verbatim: long[0]).font(.headline), .xxxLarge).width.rounded(.up) + 4
+        XCTAssertLessThan(title(long, width), line * 2.1)
+    }
+
+    /// In the small widget a long destination is not much smaller than its line: with large letters the line gives way first.
+    func testADestinationIsAsLargeAsItsLine() throws {
+        let badge = try XCTUnwrap(BoardShown.sample(now: .now, words: .own).first).badge(.own)
+        func height(_ to: String, _ type: DynamicTypeSize) -> CGFloat {
+            size(BoardGoes(badge: badge, to: to), width: 134, type).height
+        }
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility1] {
+            XCTAssertEqual(height("Zug", type), size(TripBadge(badge: badge), type).height, accuracy: 1, "\(type)")
+        }
+        XCTAssertEqual(height("Rapperswil", .large), size(TripBadge(badge: badge)).height, accuracy: 1)
+        let small = size(TripBadge(badge: badge, isCompact: true), .xxxLarge)
+        XCTAssertEqual(height("Rapperswil", .xxxLarge), small.height, accuracy: 1)
+        let name = size(FittedLine(text: "Rapperswil", size: 16, isTall: true), width: 134 - 5 - small.width, .xxxLarge)
+        XCTAssertGreaterThan(name.height, (small.height - 2) * 0.85)
+        // (a short one is as large as it can be, not only as small as it may be)
+        func picture(_ v: some View) -> Data? {
+            ImageRenderer(content: v.frame(width: 134, alignment: .leading).environment(\.dynamicTypeSize, .xxxLarge))
+                .uiImage?.pngData()
+        }
+        let short = try XCTUnwrap(picture(BoardGoes(badge: badge, to: "Zug")))
+        XCTAssertEqual(short, picture(HStack(spacing: 7) {
+            TripBadge(badge: badge)
+            FittedLine(text: "Zug", size: 16, isTall: true).foregroundStyle(EnvironmentValues().tripInk.ink)
+        }))
+    }
+
     /// An empty search field asks in one word where the whole question would be cut.
     func testWhatASearchFieldAsksIsNeverCut() throws {
         let whole: LocalizedStringKey = "Stop, place or address"
