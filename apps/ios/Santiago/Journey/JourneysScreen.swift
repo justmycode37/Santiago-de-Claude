@@ -123,7 +123,7 @@ struct JourneysScreen: View {
         switch store.phase {
         case .idle: idle
         case .loading where store.all.isEmpty || !(refreshing || isSameTrip):
-            busy
+            if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
@@ -134,8 +134,13 @@ struct JourneysScreen: View {
             }
             onboardHere
         case .failed(let message):
-            SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
+            // (planned by itself once the timetable is there)
+            if let stand = store.failedFor, stand != .offline, stand != .away, app.engine.stand != .ready {
+                EngineNote()
+            } else {
+                SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+                    if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
+                }
             }
             if !store.canRetry { onboardHere }
             if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
@@ -157,7 +162,9 @@ struct JourneysScreen: View {
                     }
                 }
             } else {
-                if store.phase == .loading, !refreshing { busy }
+                if store.phase == .loading, !refreshing {
+                    if let stand = store.waitsFor { EngineProgress(stand: stand) } else { busy }
+                }
                 results.opacity(store.phase == .loading && !refreshing ? 0.5 : 1)
                     .disabled(store.phase == .loading && !refreshing) // (those of the time before are not to be opened)
             }
@@ -491,6 +498,7 @@ extension SheetContext {
         self.init(
             now: now.timeIntervalSince1970,
             stepFree: s.stepFree,
+            fewerStairs: s.fewerStairs,
             lessOutside: s.lessOutside,
             maxWalkMin: Int(s.maxWalkMin),
             origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,

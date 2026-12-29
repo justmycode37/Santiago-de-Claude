@@ -73,6 +73,8 @@ export type EngineSaid =
       message?: string;
       /** Only the server can answer this. */
       elsewhere?: boolean;
+      /** Not ready yet: what everybody loads is still to come. */
+      later?: boolean;
       live: boolean;
     };
 export interface WorkerLike {
@@ -103,6 +105,7 @@ export const engineRpc = (
         const bytes = toBinary(method.input, create(method.input, input)),
           reply = await both.askCached(name, bytes, signal, timeoutMs ?? 15000);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
+        if (reply.later) throw notReady();
         if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
         if (!reply.done || (!reply.live && (method.name === 'Refresh' || context?.get(LIVE_ONLY))))
           throw new ConnectError('No local answer', Code.Unavailable);
@@ -129,6 +132,8 @@ export const engineRpc = (
   };
 };
 
+/** A private question that is worth asking again: nothing is missing that would not come. */
+const notReady = () => new ConnectError('not ready yet', Code.Aborted);
 // These session methods refuse missing data without fetching geographic files.
 const cachedMethod = new Map([
   ['Plan', 'CachedPlan'],
@@ -166,7 +171,11 @@ interface Decision {
   alone: boolean;
 }
 const LATE_META_MS = 3000,
-  OPENING_MS = 15000;
+  OPENING_MS = 15000,
+  /** A trip waits longer for the timetable: 14 MB, once. */
+  TRIP_OPENING_MS = 60000,
+  /** A private question tries sooner than `SOON_AGAIN_MS` where the server only did not answer. */
+  RETRY_OPEN_MS = 5000;
 const LIVE_ONLY = createContextKey(false),
   liveOnly = (o?: CallOptions): CallOptions => ({ ...o, contextValues: createContextValues().set(LIVE_ONLY, true) });
 /** No answer, rather than one that says no: also when it has too much to do. */
@@ -193,6 +202,8 @@ function withLocal(
     started = false,
     ready = false,
     offTill = 0,
+    offAt = 0,
+    isSoon = false,
     brokeAt = -Infinity,
     alone = false,
     downAt: number | undefined,
@@ -209,9 +220,9 @@ function withLocal(
     // (not of the next one what this one ended over)
     for (const [id, { done }] of [...waiting]) done({ ...none(id), elsewhere: true });
   };
-  const over = (ms: number) => {
+  const over = (ms: number, soon = false) => {
     if (worker) worker.onmessage = worker.onerror = null;
-    [ready, worker, offTill] = [false, null, performance.now() + ms];
+    [ready, worker, offTill, offAt, isSoon] = [false, null, performance.now() + ms, performance.now(), soon];
     opening.forEach((wake) => wake());
     noAnswers();
     onOnOff();
@@ -249,7 +260,7 @@ function withLocal(
         noAnswers();
         isAgain ? over(AGAIN_MS) : begin(true);
       } else if (m.type === 'off')
-        over(m.isSoon ? SOON_AGAIN_MS : AGAIN_MS), console.info('Engine in the browser: not used;', m.why);
+        over(m.isSoon ? SOON_AGAIN_MS : AGAIN_MS, m.isSoon), console.info('Engine in the browser: not used;', m.why);
       else if (m.type === 'ready') {
         [ready, isChanging, meta] = [true, false, meta ?? m.meta];
         opening.forEach((wake) => wake());
@@ -289,7 +300,7 @@ function withLocal(
   // until the session opens, and give it its full planning time from then on.
   async function askCached(method: string, request: Uint8Array, signal: AbortSignal | undefined, ms: number) {
     if (!signal?.aborted) {
-      if (offTill && performance.now() > offTill) begin();
+      if (offTill && performance.now() > (isSoon ? Math.min(offTill, offAt + RETRY_OPEN_MS) : offTill)) begin();
       else start();
       if (worker && (!ready || isChanging))
         await new Promise<void>((resolve) => {
@@ -299,13 +310,14 @@ function withLocal(
             opening.delete(wake);
             resolve();
           };
-          const timer = setTimeout(wake, OPENING_MS);
+          const timer = setTimeout(wake, method === 'CachedPlan' ? TRIP_OPENING_MS : OPENING_MS);
           opening.add(wake);
           signal?.addEventListener('abort', wake, { once: true });
         });
     }
     if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
-    if (!worker || !ready || isChanging) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+    if (worker ? !ready || isChanging : isSoon) throw notReady();
+    if (!worker) throw new ConnectError('Local engine unavailable', Code.Unavailable);
     return askHere(method, request, true, signal, ms);
   }
   const transport: Transport = {

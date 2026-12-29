@@ -243,28 +243,6 @@
         }
       }
     },
-    "Change here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Umsteigen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changer"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambiare"
-          }
-        }
-      }
-    },
     "Departures": {
       "localizations": {
         "de": {
@@ -1119,6 +1097,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tram"
+          }
+        }
+      }
+    },
+    "Transfer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare"
           }
         }
       }

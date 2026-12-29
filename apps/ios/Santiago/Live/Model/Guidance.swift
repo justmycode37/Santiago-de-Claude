@@ -50,6 +50,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var replan = false
     /// The stop to get off at is the next: said and felt once per ride (`key`).
     var alight = false
+    /// They are to get off now, as the notice at their stop says (`TripReminders.isGetOff`).
+    var isGetOff = false
     /// By position the stop to get off at is as near as `soonS`, whatever the planned times say (`TripFollower.isClose`).
     var isClose = false
     /// A position of this moment says how far it still is: then `isClose` alone counts. (A train that is late without anybody saying so is not there yet, whatever its times say.)
@@ -79,7 +81,7 @@ nonisolated struct Guidance: Sendable, Equatable {
 
     /// The first line: what to do, or what is wrong.
     var title: String {
-        let place = place ?? "", line = line?.label ?? ""
+        let place = place ?? "", line = line.map(LiveNews.name) ?? ""
         return switch action {
         case .walk: place
             .isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
@@ -108,7 +110,7 @@ nonisolated struct Guidance: Sendable, Equatable {
             ) - now <= Self.soonS } ?? true))
     }
     /// Seconds before the arrival they are told: time to stand up and get to the door, and no stop too early. One moment for all: the buzz, the notification (`TripReminders`), and the
-    /// card, the strip and the Live Activity, which say "Get off now" from then on (`TripNow`).
+    /// Live Activity, which says "Next stop" from then on (`TripNow`). "Get off now" has its own, at the stop (`isGetOff`).
     static let soonS = 90.0
 
     var stopsText: String? {
@@ -118,6 +120,9 @@ nonisolated struct Guidance: Sendable, Equatable {
         toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") }
     }
     var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
+    private var movedSpoken: String? {
+        moved.map { String(localized: "\(Self.sign($0.kind, $0.to)), changed from \($0.from)") }
+    }
     var departureText: String? {
         switch departure {
         case .left(let t): String(localized: "It left at \(Self.clock(t))")
@@ -161,7 +166,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     }
     /// All of it, for VoiceOver.
     var spoken: String {
-        SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
+        let items = details.map { $0 == movedText ? movedSpoken ?? $0 : $0 }
+        return SignedNumber.spoken(([headline] + items + [hurry?.text].compactMap { $0 }).joined(separator: " · "))
     }
 
     static func clock(_ t: Double) -> String {
@@ -192,7 +198,8 @@ nonisolated extension TripFollower {
 
     /// What to do now; nil where there is nothing to say.
     func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
-        let t = hasPosition(now: now) ? track : nil
+        // (who has arrived has, also where no fix comes any more)
+        let t = hasPosition(now: now) || isOffUnseen || arrivedForGood ? track : nil
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
         return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(
@@ -334,8 +341,8 @@ nonisolated extension TripFollower {
     }
 
     /// Waiting where the ride is boarded, or on the way there (`left` m).
-    private func boarding(_ n: Int, step i: Int, left: Double?, now: Double) -> Guidance {
-        let waiting = left.map { $0 < 30 } ?? true, far = left.map { $0 > 400 } ?? false, sign = sign(n),
+    private func boarding(_ n: Int, step i: Int, left: Double?, waiting: Bool, now: Double) -> Guidance {
+        let far = !waiting && left.map { $0 > 400 } ?? false, sign = sign(n),
             stop = trip.rides[n].from.stopName
         var g = Guidance(kind: .gps, action: waiting ? .wait : .walk, key: "\(waiting ? "wait" : "walk")|\(n)", step: i)
         g.place = far ? stop : sign ?? stop
@@ -346,6 +353,12 @@ nonisolated extension TripFollower {
         return g
     }
 
+    /// On a walk they wait once they are where the ride is boarded; or near its end, unless the station has them somewhere else or there are still stairs.
+    private func waits(_ t: TrackState, left: Double, now: Double) -> Bool {
+        if isAtBoarding(t.i) { return true }
+        guard left < 30, !(isStationMatched(t.i, now: now) && stationMatch?.isElsewhere == true) else { return false }
+        return trip.steps[t.i].changesLevel(from: t.kmIn - walkedKm(t.i)) != true
+    }
     private func waitsToBoard(_ i: Int, kmIn: Double, now: Double) -> Bool {
         !movedOff(i, kmIn: kmIn) && (now < trip.steps[i].t0 ?? 0 || !isGone(trip.steps[i].ride!, now: now))
     }
@@ -358,7 +371,13 @@ nonisolated extension TripFollower {
     private func byPosition(_ t: TrackState, now: Double, edges: Edges) -> Guidance {
         let i = t.i, st = trip.steps[i], left = max(0, layout.lens[i] - t.kmIn) * 1000 + t.aside
         if st.kind == .ride {
-            if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(st.ride!, step: i, left: nil, now: now) }
+            if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(
+                st.ride!,
+                step: i,
+                left: nil,
+                waiting: true,
+                now: now
+            ) }
             let km = ridingPlace(t, now: now).kmIn, r = trip.rides[st.ride!], kms = layout.steps[i].stops
             var g = onRide(
                 i,
@@ -401,18 +420,19 @@ nonisolated extension TripFollower {
             ) { cue = String(localized: "Continue straight") }
         }
         // (inside a station: what they look for next is the stairs, the escalator or the lift, and where that goes)
-        let below = stationCue(t, now: now)
-        if let below { cue = below.text }
-        let isGuess = below?.isGuess == true
+        if let next = stationCue(t, now: now) { cue = next }
+        // (below the street, and for a while nobody has seen how far along it they are: no metres are said then, and nobody is hurried)
+        let isGuess = isBelow(t) && !isStationMatched(i, now: now)
         guard !st.isFinal, let n = st.nextRide else {
             var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
             (g.place, g.metres, g.cue) = (st.toName, isGuess ? nil : left, cue)
             return g
         }
-        var g = boarding(n, step: i, left: left, now: now)
-        if left >= 30 {
+        let waiting = waits(t, left: left, now: now)
+        var g = boarding(n, step: i, left: left, waiting: waiting, now: now)
+        if !waiting {
             g.cue = cue
-            if isGuess { g.metres = nil }
+            if isGuess { g.metres = nil; return g }
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
@@ -421,18 +441,30 @@ nonisolated extension TripFollower {
         return g
     }
 
-    /// The next change of floor on a station's way, in the way's own words; `isGuess`: nobody has seen for a while how far along it they are, so no metres are said.
-    private func stationCue(_ t: TrackState, now: Double) -> (text: String, isGuess: Bool)? {
+    /// The next change of floor on a station's way, in the way's own words. The changes are gone through in their order: one lift may follow another at the same place.
+    private func stationCue(_ t: TrackState, now: Double) -> String? {
         let st = trip.steps[t.i]
-        guard st.isStations, st.lines.count == 1, let way = st.parts, let line = st.lines.first else { return nil }
-        let cum = LiveGeo.cumKm(line), km = t.kmIn - walkedKm(t.i)
-        for d in way.directions where d.connector != nil {
-            guard let end = d.coordinates.last, let k = LiveGeo.project(end, onto: line, cum)?.km, k > km + 0.002,
-                  let from = d.from, let to = d.to, from != to else { continue }
-            // (a part of the way that leads over the street has the engine's words, which are English)
-            return (WalkWords.local(d.text), from < 0 && !isStationMatched(t.i, now: now))
+        guard st.isStations, st.lines.count == 1, let way = st.parts else { return nil }
+        let line = way.coordinates, cum = LiveGeo.cumKm(line), km = t.kmIn - walkedKm(t.i),
+            level = isStationMatched(t.i, now: now) ? stationMatch?.level : nil
+        func index(_ p: CLLocationCoordinate2D?, from: Int) -> Int? {
+            guard let p, from < line.count else { return nil }
+            return line.indices[from...]
+                .first { line[$0].latitude == p.latitude && line[$0].longitude == p.longitude }
         }
-        return nil
+        var next: String?, cursor = 0
+        for d in way.directions where d.connector != nil {
+            guard let from = d.from, let to = d.to, from != to, let a = index(d.coordinates.first, from: cursor)
+            else { continue }
+            let b = min(line.count - 1, a + d.coordinates.count - 1)
+            cursor = b
+            // (a lift has no length: they are out of it a few steps on, or where the station has them on its other floor)
+            let isBehind = cum[b] - cum[a] < 0.003 ? km > cum[b] + 0.003 || km > cum[a] - 0.003 && level == to
+                : km > cum[b] - 0.002
+            // (a part of the way that leads over the street has the engine's words, which are English)
+            if isBehind { next = nil } else if next == nil { next = WalkWords.local(d.text) }
+        }
+        return next
     }
 
     /// Seconds for the metres of walk `i` that are left. (Through a station the stairs, escalators and lifts have their time.)
@@ -457,8 +489,8 @@ nonisolated extension TripFollower {
     }
 
     /// Somebody has just measured where they are, and well enough: not a guess, not by the clock in a tunnel.
-    private func isMeasured(_ t: TrackState,
-                            now: Double) -> Bool
+    func isMeasured(_ t: TrackState,
+                    now: Double) -> Bool
     {
         fixAge(now: now) <= T.rideStaleMs && (taken?.accuracy ?? .infinity) <= T.poorAcc && !t
             .snap.guess

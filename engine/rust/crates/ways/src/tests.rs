@@ -297,9 +297,62 @@ fn a_thin_wall_is_gone_round_and_a_door_is_gone_through() {
         w[0][1] + (10. - w[0][0]) / (w[1][0] - w[0][0]) * (w[1][1] - w[0][1])
     };
     assert!(crossing(json!([[10, 0], [10, 7]])) > 7.4);
-    // The graph knows of a door the wall does not show.
+    // Drawn from edge to edge: the graph, which goes through it, knows where its door is. Nowhere else.
     let y = crossing(json!([[10, 0], [10, 12]]));
     assert!((y - 9.).abs() < 0.8, "{y}");
+}
+
+/// Where a line goes through a wall, touching it not counted.
+fn passes(a: Point, b: Point, c: [f64; 2], d: [f64; 2]) -> Option<Point> {
+    let cross = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let (p, q) = ([a[0], a[1]], [b[0], b[1]]);
+    let (s, t) = (cross(c, d, p), cross(c, d, q));
+    (s * t < 0. && cross(p, q, c) * cross(p, q, d) < 0.).then(|| along(a, b, s / (s - t)))
+}
+
+#[test]
+fn a_railing_before_the_stairs_is_not_gone_through() {
+    let rail = [[8., 5.], [11.5, 5.]];
+    let model = json!({
+        "levels":[{"id":0,"z":0},{"id":1,"z":4}],
+        "graph":{"nodes":[[10,0,1],[10,4,0],[12.5,4.3,0],[12.5,13,0]],
+            "edges":[{"a":0,"b":1,"kind":"stairs"},{"a":1,"b":2},{"a":2,"b":3}]},
+        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,14],[0,14],[0,0]]]}],"walls":[{"level":0,"line":rail}]}
+    });
+    let shape = Station::new(&model).unwrap().walk(&node(0), &node(3), &Prefs::default()).unwrap().shape.unwrap();
+    assert!(shape.pts.windows(2).all(|w| passes(w[0], w[1], rail[0], rail[1]).is_none()), "{:?}", shape.pts);
+}
+
+/// The way in the graph leads through a shop: in and out by the doors it knows.
+#[test]
+fn a_shop_is_gone_through_by_its_doors() {
+    let model = json!({
+        "levels":[{"id":0,"z":0}],
+        "graph":{"nodes":[[2,7,0],[6,2.5,0],[14,2.5,0],[18,7,0]],"edges":[{"a":0,"b":1},{"a":1,"b":2},{"a":2,"b":3}]},
+        "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,9],[0,9],[0,0]]]}],
+            "blocks":[{"level":0,"ring":[[6,0],[14,0],[14,9],[6,9]]}]}
+    });
+    let shape = Station::new(&model).unwrap().walk(&node(0), &node(3), &Prefs::default()).unwrap().shape.unwrap();
+    for x in [6., 14.] {
+        let w = shape.pts.windows(2).find(|w| w[0][0] <= x && w[1][0] > x).unwrap();
+        let y = along(w[0], w[1], (x - w[0][0]) / (w[1][0] - w[0][0]))[1];
+        assert!((y - 2.5).abs() < 1., "{x}: {y}");
+    }
+}
+
+#[test]
+fn a_round_that_ends_where_it_began_keeps_its_line() {
+    for (end, far) in [([5., 5.], 9.), ([5.1, 5.1], 9.), ([5., 5.], 6.1), ([5.3, 5.], 6.2)] {
+        let model = json!({
+            "levels":[{"id":0,"z":0}],
+            "graph":{"nodes":[[5,5,0],[far,5,0],[end[0],end[1],0]],"edges":[{"a":0,"b":1},{"a":1,"b":2}]},
+            "floor":{"slabs":[{"level":0,"rings":[[[0,0],[20,0],[20,12],[0,12],[0,0]]]}]}
+        });
+        let r = Station::new(&model).unwrap().walk(&node(0), &node(2), &Prefs::default()).unwrap();
+        let shape = r.shape.unwrap();
+        assert!(shape.pts.iter().flatten().all(|v| v.is_finite()));
+        assert_eq!((shape.pts, shape.segs), (r.pts, vec![0, 1]), "{end:?} {far}");
+    }
 }
 
 #[test]
@@ -341,6 +394,17 @@ fn walked_ways_stay_on_the_floors_of_the_main_stations() {
                         } else {
                             (was, old) = (was + usize::from(free < 1.), old + 1);
                         }
+                    }
+                }
+            }
+            // Through a wall or a railing only where the graph goes through one, or stands at it.
+            for wall in list(&model["floor"]["walls"]) {
+                let line: Vec<[f64; 2]> =
+                    list(&wall["line"]).iter().map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect();
+                let on = |w: &[Point]| w[0][2] == w[1][2] && w[0][2] == number(&wall["level"]);
+                for s in line.windows(2) {
+                    for q in shape.pts.windows(2).filter(|w| on(w)).filter_map(|w| passes(w[0], w[1], s[0], s[1])) {
+                        assert!(beside(q) < 1.3, "{key} {a} {b}: through a wall at {q:?}");
                     }
                 }
             }

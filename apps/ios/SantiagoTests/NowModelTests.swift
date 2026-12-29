@@ -380,6 +380,18 @@ final class NowModelTests: XCTestCase {
         }
     }
 
+    /// The engine on this device is not open yet: asked again, unless it never will be.
+    func testNotReadyYetIsAskedForAgain() {
+        var r = NowRetry()
+        r.miss(KanteError(reason: .notYet, stand: .loading(0.5)), at: 0)
+        XCTAssertFalse(r.isSaid())
+        XCTAssertTrue(r.isDue(2))
+        r = NowRetry()
+        r.miss(KanteError(reason: .private, stand: .outdated), at: 0)
+        XCTAssertTrue(r.isSaid())
+        XCTAssertFalse(r.isDue(100))
+    }
+
     func testThePageWaitsForTheFirstOfThem() {
         var a = NowRetry(), b = NowRetry()
         XCTAssertEqual(NowRetry.pause([a, b], at: 0, most: 15), 15)

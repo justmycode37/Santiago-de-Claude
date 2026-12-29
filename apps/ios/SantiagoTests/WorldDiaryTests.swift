@@ -104,6 +104,56 @@ struct WorldDiaryTests {
         #expect(n.line.contains("10.0 % of 100 frames late · longest 50 ms"))
     }
 
+    /// It is written down ever more seldom, and at once when something happens: the mark is there from the first frame on, and after a fall little is missing.
+    @MainActor @Test func itIsWrittenSeldomAndInTime() {
+        let d = defaults(), watch = WorldWatch(d), feed = feed, from = CACurrentMediaTime() - 1000
+        var written: [Double] = []
+        for i in 0 ... 300 {
+            let t = Double(i)
+            watch.frame(from + t, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: false)
+            let seen = WorldDiary.last(in: d)?.seen ?? -1
+            if seen != written.last { written.append(seen) }
+            #expect(t - seen <= max(8, min(t / 2 + 4, DiaryPace.most + 4)), "after \(t) s")
+        }
+        #expect(written.first == 0 && written.count < 30, "\(written)") // (9, and one more whenever the memory grows)
+        #expect(WorldDiary.last(in: d)?.isOpen == true)
+        // (what the next start begins with does not wait)
+        watch.frame(
+            from + 300,
+            interval: nil,
+            due: 1 / 60,
+            budget: Budget(room: 600),
+            lost: 0,
+            feed: feed,
+            isWhole: false
+        )
+        #expect(WorldDiary.last(in: d)?.room == 600)
+        watch.heated()
+        #expect(WorldDiary.last(in: d) == watch.diary && watch.diary.seen > 900)
+        watch.close()
+        #expect(WorldDiary.last(in: d) == watch.diary && !watch.diary.isOpen)
+        let was = watch.diary
+        watch.heated()
+        #expect(watch.diary == was, "3D is not on the screen")
+    }
+
+    /// Much more memory than was written down is written at once.
+    @Test func muchMemoryIsWrittenAtOnce() {
+        var p = DiaryPace()
+        p.begin()
+        p.wrote(0, memory: 100 << 20)
+        #expect(!p.isDue(2, memory: 163 << 20))
+        #expect(p.isDue(2, memory: 164 << 20))
+        p.wrote(2, memory: 164 << 20)
+        #expect(!p.isDue(4, memory: 170 << 20) && p.isDue(5, memory: 170 << 20))
+        p.wrote(5, memory: 170 << 20)
+        #expect(!p.isDue(10, memory: 170 << 20) && p.isDue(11, memory: 170 << 20))
+        // opened again it begins anew
+        p.begin()
+        p.wrote(20, memory: 170 << 20)
+        #expect(p.isDue(23, memory: 170 << 20))
+    }
+
     /// Late with the least detail, for long: only then.
     @Test func thePhoneIsGivenTime() {
         func run(_ seconds: Double, late: Int, isLeast: Bool) -> Bool {

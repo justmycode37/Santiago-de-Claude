@@ -215,6 +215,11 @@ nonisolated struct WalkWatch: Sendable {
         }
     }
 
+    /// The walks whose way was not known are asked for once more: there may be one by now. Without an answer they stay as they are.
+    mutating func askGuesses(_ t: JourneyTimeline) {
+        for i in t.steps.indices where t.steps[i].isGuess { asked[i] = nil }
+    }
+
     /// Walk `i` got another way, a station's own or one from where the traveller is: nothing to ask again as it stands.
     mutating func took(_ i: Int, in t: JourneyTimeline) {
         asked[i] = Self.state(t, i)
@@ -229,6 +234,8 @@ nonisolated struct WalkWatch: Sendable {
     /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
     mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
         if walk == nil {
+            // (one that was a guess already is asked for again only now and then: `askGuesses`)
+            if t.steps.indices.contains(i), t.steps[i].isGuess { return }
             defer { asked[i] = nil }
             if let ends = routed[i], ends == asked[i]?.ends { return }
             return t.rewalked(i, nil, speed: speed)

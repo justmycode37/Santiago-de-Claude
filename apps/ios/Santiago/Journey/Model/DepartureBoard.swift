@@ -203,7 +203,8 @@ nonisolated struct BoardTurn: Equatable {
 
 /// Loads a stop's board and keeps it a minute (apps/web/src/engine-departures.ts). The call is handed in, so the tests answer it.
 actor DepartureBoardLoader {
-    private let ask: @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
+    typealias Ask = @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
+    private let ask: Ask
     private let now: @Sendable () -> Date
     /// The id the engine knows a station by; nil: it has no such station.
     private var stationOf: [String: String?] = [:]
@@ -256,8 +257,10 @@ actor DepartureBoardLoader {
     }
 
     /// The board of a station ("st:Parentch:1:sloid:7000"), empty where the engine does not know it. `edges`: boarding
-    /// points of `stop`, for which at least a few departures are asked for.
-    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = []) async throws -> [BoardDeparture] {
+    /// points of `stop`, for which at least a few departures are asked for. `other`: asks another way than usual.
+    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = [],
+              by other: Ask? = nil) async throws -> [BoardDeparture]
+    {
         if case .some(.none) = stationOf[station] { return [] }
         var data: Kante_V1_DeparturesResponse?
         for id in (stationOf[station] ?? nil).map({ [$0] }) ?? [
@@ -269,7 +272,7 @@ actor DepartureBoardLoader {
             r.limit = DepartureBoard.limit
             if !edges.isEmpty { r.topUp = UInt32(DepartureBoard.few) }
             do {
-                data = try await ask(r)
+                data = try await (other ?? ask)(r)
                 stationOf[station] = .some(id)
                 break
             } catch { if !Self.isNoStation(error) { throw error } }

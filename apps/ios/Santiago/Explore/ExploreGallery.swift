@@ -53,7 +53,7 @@ final class ExploreGallery {
     @ObservationIgnored nonisolated(unsafe) private let pictures: NSCache<NSString, PhotoPicture> =
         { // (safe from any thread)
             let c = NSCache<NSString, PhotoPicture>()
-            c.totalCostLimit = 32_000_000 // (what is on the screen is held by its card besides)
+            c.totalCostLimit = CacheRoom.here.explore // (what is on the screen is held by its card besides)
             return c
         }()
     /// The last picture of each photo that somebody still holds: in place of the same one in another size, until that is there.

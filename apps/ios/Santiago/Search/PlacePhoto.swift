@@ -8,7 +8,7 @@ nonisolated enum PlaceImages {
 
     private static let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
-        c.totalCostLimit = 40_000_000
+        c.totalCostLimit = CacheRoom.here.places // (what is on the screen is held by its view besides)
         return c
     }()
     private static let refused = RefusedPictures()
@@ -27,6 +27,11 @@ nonisolated enum PlaceImages {
 
     static func cached(_ url: URL, pixels: Int) -> UIImage? {
         cache.object(forKey: key(url, pixels))
+    }
+
+    /// What is not on the screen goes: it is loaded again when it is looked at.
+    static func memoryIsShort() {
+        cache.removeAllObjects()
     }
 
     static func forget() {

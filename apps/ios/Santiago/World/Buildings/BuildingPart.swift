@@ -205,6 +205,8 @@ final class BuildingPart: WorldPart {
         let isOn = frame.zoom >= BuildingChoice.zoom,
             limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
+        // (well beyond: what stands stays a little longer than it comes, and the quality goes up and down)
+        store.far = limits.reach * max(1, world.quality.radius) * 1.5
         let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
         for c in store.cells.values {

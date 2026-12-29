@@ -4,6 +4,7 @@ import { Mode } from './gen/kante/v1/engine_api.js';
 export * from './gen/kante/v1/engine_api.js';
 export type * from './gen/kante/v1/engine_pb.js';
 export const CODE = {
+  Aborted: 10,
   DeadlineExceeded: 4,
   FailedPrecondition: 9,
   Internal: 13,

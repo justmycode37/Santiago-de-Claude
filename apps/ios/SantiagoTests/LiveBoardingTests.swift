@@ -120,6 +120,144 @@ final class LiveBoardingTests: XCTestCase {
         XCTAssertEqual(m.says?.action, .walk)
     }
 
+    /// The station has them on the platform, and their train is moved to another one: what it said was of the old one.
+    func testWhatTheStationSaidOfTheOldPlatformIsOver() {
+        var m = toTrain(leaves: 1200)
+        for i in 0 ..< 60 { m.fix(-120 + 2 * Double(i), -40, noon + 200 + Double(i), acc: 12, speed: 1.3) }
+        m.f.stationAlong(240, step: 0, now: m.now, isThere: true)
+        m.wait(until: m.now + 1)
+        XCTAssertEqual(m.says?.action, .wait)
+        m.live { t in (t.calls[0].quay.label, t.calls[0].quay.pos) = ("7", Kante_V1_Coord(Town.at(0, 120))) }
+        XCTAssertFalse(m.f.isStationMatched(0, now: m.now))
+        m.wait(until: m.now + 1)
+        XCTAssertEqual(m.says?.action, .walk)
+    }
+
+    /// Near the end of the walk by its metres, and by the station's model on another platform or before the stairs: they still walk.
+    func testNearTheEndButElsewhereTheyWalk() {
+        for isElsewhere in [false, true] {
+            var m = toTrain(leaves: 1200)
+            for i in 0 ..< 60 { m.fix(-120 + 2 * Double(i), -40, noon + 200 + Double(i), acc: 12, speed: 1.3) }
+            m.f.stationAlong(m.f.layout.lens[0] * 1000 - 10, step: 0, now: m.now, isElsewhere: isElsewhere)
+            XCTAssertEqual(m.says?.action, isElsewhere ? .walk : .wait)
+        }
+    }
+
+    // MARK: Below ground
+
+    /// Down from the street to a platform three floors below, and the train from there; then the walk up from the next station like it.
+    private func below(egress: Bool = false) -> Traveller {
+        var walk = Town.walk(
+            .access,
+            [Town.at(-200, 0), Town.at(-100, 0), Town.at(-60, 0), Town.at(0, 0)],
+            dep: noon,
+            seconds: 200
+        )
+        walk.walk.levels = [0, 0, -3, -3].map { level in .with { $0.level = level } }
+        var legs = [walk, train(300)]
+        if egress {
+            var up = Town.walk(
+                .egress,
+                [Town.at(9000, 0), Town.at(9060, 0), Town.at(9100, 0), Town.at(9300, 0)],
+                dep: noon + 800,
+                seconds: 250
+            )
+            up.walk.levels = [-3, -3, 0, 0].map { level in .with { $0.level = level } }
+            legs.append(up)
+        }
+        var m = Traveller(legs, to: "B")
+        for i in m.f.trip.steps.indices where m.f.trip.steps[i].isFoot { m.f.trip.steps[i].isStations = true }
+        for i in 0 ..< 120 { m.fix(-200 + 1.3 * Double(i), 0, noon + 100 + Double(i), acc: 10, speed: 1.3) }
+        return m
+    }
+
+    /// Fixes come through the roof, coarse: they stay on the way until the train goes, and are in it then, whether the phone tells its speed, or not, or nothing comes at all.
+    func testTheTrainBelowGroundTakesThemAlong() throws {
+        for (speed, comes) in [(15.0 as Double?, true), (nil, true), (nil, false)] {
+            var m = below()
+            for i in 0 ..< 70 where i % 5 == 0 { m.fix(-40, 45, noon + 225 + Double(i), acc: 45) }
+            XCTAssertEqual(m.f.track?.i, 0)
+            for i in 1 ... 120 {
+                let t = noon + 300 + Double(i)
+                if comes, i % 4 == 0 { m.fix(15 * Double(i), 40, t, acc: speed == nil ? 80 : 45, speed: speed) }
+                else { m.wait(until: t) }
+            }
+            XCTAssertEqual(m.f.progress(now: m.now)?.i, 1, "speed \(speed ?? -1), fixes \(comes)")
+            XCTAssertNotEqual(m.says?.action, .walk)
+        }
+    }
+
+    /// The vehicle's own tracker knows it first.
+    func testTheVehicleTheyAreInTakesThemFromTheWalk() {
+        var m = below()
+        let id = m.f.trip.rides[0].legs[0]
+        m.f.underWay = m.f.step(riding: "\(id.tripID)|\(id.serviceDate)")
+        XCTAssertEqual(m.f.underWay, 1)
+        m.fix(60, 40, noon + 290, acc: 60)
+        XCTAssertEqual(m.f.track?.i, 1)
+        XCTAssertFalse(m.shown.off)
+    }
+
+    /// Off the train at the next station below ground a coarse fix puts them on no walk before it, and holds them on this one.
+    func testAfterTheRideTheNextWalkBelowHoldsThem() throws {
+        var m = below(egress: true)
+        for i in 1 ... 98 { m.fix(90 * Double(i), 30, noon + 300 + 5 * Double(i), acc: 45, speed: 18) }
+        m.f.gotOff(1, .init(id: "x", seq: 2, t: noon + 800, place: nil, sigma: 20), now: noon + 800)
+        XCTAssertEqual(m.f.track?.i, 2)
+        for i in 1 ... 30 { m.fix(8950, 60, noon + 800 + 4 * Double(i), acc: 45) }
+        XCTAssertEqual(m.f.track?.i, 2)
+        XCTAssertEqual(m.f.track?.off, false)
+        // Fixes of 15 m that hop among a few places have them nowhere else …
+        for i in 0 ..< 40 {
+            let (e, n) = [(8960.0, 40.0), (9040, -35), (9075, 30)][i / 4 % 3]
+            m.fix(e, n, noon + 930 + Double(i), acc: 15)
+        }
+        XCTAssertLessThan(try XCTUnwrap(m.f.track).kmIn, 0.06)
+        // … and those that go along the street do, though none is better than that.
+        for i in 0 ..< 40 { m.fix(9110 + 1.3 * Double(i), 6, noon + 975 + Double(i), acc: 17, speed: 1.3) }
+        XCTAssertGreaterThan(try XCTUnwrap(m.f.track).kmIn, 0.11)
+        XCTAssertEqual(m.f.track?.off, false)
+    }
+
+    /// Two lifts one after the other at the same place: in the second nobody is told of the first.
+    func testTheNextOfTwoLiftsIsSaid() {
+        var m = Traveller([Town.walk(.access, [Town.at(0, 0), Town.at(300, 0)], dep: noon, seconds: 230)], to: "Work")
+        m.fix(0, 0, noon)
+        let (a, b) = (Town.at(0, 0), Town.at(60, 0))
+        func lift(_ from: Double, _ to: Double) -> StationWalk.Direction {
+            .init(
+                kind: .stairsUp,
+                text: "Lift to \(Int(to))",
+                coordinates: [b, b],
+                connector: "lift",
+                from: from,
+                to: to
+            )
+        }
+        let walk = StationWalk(
+            coordinates: [a, b, b, b, Town.at(120, 0)],
+            levels: [-2, -2, -1, 0, 0],
+            length: 120,
+            seconds: 200,
+            directions: [
+                .init(kind: .depart, text: "Walk 60 m", coordinates: [a, b]), lift(-2, -1), lift(-1, 0),
+                .init(kind: .walk, text: "Walk 60 m", coordinates: [b, Town.at(120, 0)])
+            ],
+            floors: [],
+            startsAtPlatform: true,
+            endsAtPlatform: false
+        )
+        XCTAssertTrue(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: 0, now: noon + 1, level: -2))
+        func cue(_ metres: Double, _ level: Double) -> String? {
+            m.f.stationAlong(metres, step: 0, now: noon + 2, level: level)
+            return m.f.guidance(now: noon + 2)?.cue
+        }
+        XCTAssertEqual(cue(30, -2), "Lift to -1")
+        XCTAssertEqual(cue(60, -2), "Lift to -1")
+        XCTAssertEqual(cue(60, -1), "Lift to 0")
+        XCTAssertNil(cue(80, 0))
+    }
+
     /// The tram's stop in the street, with the position of one who came up from below: rough, no speed, hopping among a few places.
     func testAtTheTramStopThePositionMayWander() throws {
         var m = Traveller([

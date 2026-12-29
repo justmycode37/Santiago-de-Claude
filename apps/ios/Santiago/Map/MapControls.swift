@@ -41,13 +41,7 @@ struct MapControls: View {
         let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil),
             isOpen = app.map.levels.isListed && shown.contains(.levels)
         VStack(alignment: .trailing, spacing: MapButtons.gap) {
-            GlassEffectContainer(spacing: 6) {
-                VStack(alignment: .trailing, spacing: MapButtons.gap) {
-                    ForEach(shown, id: \.self) { b in
-                        button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
-                    }
-                }
-            }
+            ButtonColumn(shown: shown).equatable()
             // (with glass of its own: what lies in the buttons' would be drawn where the list has ended, too)
             if isOpen { LevelFan(
                 room: listRoom(shown.count),
@@ -67,6 +61,28 @@ struct MapControls: View {
                 if DebugScene.showsLevels { app.map.levels.isListed = true }
             }
         #endif
+    }
+}
+
+/// The buttons that are there. (Of their own: at every step of a finger that pulls the sheet it is worked out how many there is room for, and they are made
+/// again only when that changes.)
+private struct ButtonColumn: View, Equatable {
+    let shown: [MapButtons]
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    nonisolated static func == (a: ButtonColumn, b: ButtonColumn) -> Bool {
+        a.shown == b.shown
+    }
+
+    var body: some View {
+        GlassEffectContainer(spacing: 6) {
+            VStack(alignment: .trailing, spacing: MapButtons.gap) {
+                ForEach(shown, id: \.self) { b in
+                    button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+        }
     }
 
     @ViewBuilder private func button(_ b: MapButtons) -> some View {

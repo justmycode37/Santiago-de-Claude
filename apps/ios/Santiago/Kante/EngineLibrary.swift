@@ -23,6 +23,8 @@ nonisolated protocol EngineSession: AnyObject {
 nonisolated struct EngineFile: Sendable {
     var code: Int, data: Data, etag = "", date: Int64 = 0
     var came: Int64?
+    /// It was not asked for: the phone is in Low Data Mode.
+    var isHeldBack = false
 }
 
 /// What the app is to do (KanteEngine/include/kante_engine.h).
@@ -111,7 +113,7 @@ nonisolated enum EngineTask {
             case KANTE_ROOM: return .room
             case KANTE_SAID: return .said(t.id, .done(data, isLive: t.code == 1))
             case KANTE_SAID_NO: return .said(t.id, .refused(Int(t.code), text))
-            case KANTE_NOT_NOW: return .said(t.id, .none)
+            case KANTE_NOT_NOW: return .said(t.id, t.code == 1 ? .notYet : .none)
             case KANTE_SERVERS: return .said(t.id, .servers)
             case KANTE_STATE: return .state(LocalEngine.State(rawValue: Int(t.code)) ?? .closed)
             case KANTE_TIDY: return .tidy(text)
@@ -175,7 +177,6 @@ extension LocalEngine {
             config.httpCookieAcceptPolicy = .never
             config.waitsForConnectivity = false
             config.timeoutIntervalForResource = 180 // (what only trickles ends)
-            config.allowsConstrainedNetworkAccess = false // (in Low Data Mode the server does it all)
             let session = URLSession(configuration: config), folder = URL.cachesDirectory.appending(path: "Kante")
             let log = Logger(subsystem: "app.omniroute.santiago", category: "Engine")
             return LocalEngine(.init(
@@ -184,6 +185,11 @@ extension LocalEngine {
                 session: { EngineLibrary(folder: folder, noted: $0, $1) },
                 get: { r, began in
                     let (data, response) = try await session.data(for: r, upTo: 64 << 20, began: began)
+                    guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                    return (data, http)
+                },
+                getLarge: { r, part in
+                    let (data, response) = try await session.data(for: r, upTo: 64 << 20, part: part)
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },

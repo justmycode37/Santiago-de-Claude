@@ -207,7 +207,10 @@ final class SightLayer: MLNCustomStyleLayer {
             ] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink(); self?.rides.clear() } },
             center
                 .addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
-                             queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
+                             queue: .main)
+                { [weak self] _ in
+                    MainActor.assumeIsolated { self?.strain(); self?.renderer.watch?.heated() }
+                },
             center.addObserver(
                 forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
                 object: nil,
@@ -464,8 +467,10 @@ final class SightLayer: MLNCustomStyleLayer {
         way.count > 1 ? lines.height(along: way, mode, metres: metres, land: renderer.context.height(at: c)) : nil
     }
 
-    var drives: Double { traffic.share }
-    var takes: Bool { traffic.canDraw && renderer.context.ground?.isThere == true }
+    /// (built is not drawn: it comes into the picture together with the other parts, and until then the map goes on drawing the vehicles)
+    private var draws: Bool { traffic.canDraw && renderer.parts.contains { $0 === traffic } }
+    var drives: Double { draws ? traffic.share : 0 }
+    var takes: Bool { draws && renderer.context.ground?.isThere == true }
     func drive(_ t: Traffic, now: Bool) {
         traffic.drive(t)
         if now, !isCovered, traffic.isNew, renderer.blend > 0 { asksForFrame() }
@@ -473,6 +478,12 @@ final class SightLayer: MLNCustomStyleLayer {
 
     /// (made only while somebody sees the world)
     private let rides = WorldRides()
+    func puts(first ride: RideWay?) {
+        rides.first = ride
+    }
+    func awaits(_ ride: RideWay, near metres: Double) -> Bool {
+        renderer.blend > 0 && ride.mode != .cableway && rides.awaits(ride, near: metres, renderer.context)
+    }
     /// Those on ropes.
     private let hangs = CablewayRides()
     func heights(of ride: RideWay, near metres: Double) -> RideHeights? {
@@ -564,6 +575,9 @@ final class SightLayer: MLNCustomStyleLayer {
         levels.show(floor)
         asksForFrame()
     }
+    func opened(_ station: String, _ floor: Int) -> Double {
+        levels.opened(station, floor)
+    }
 
     func linesMoved() {
         if renderer.blend > 0, !isCovered { asksForFrame() }
@@ -601,7 +615,9 @@ final class SightLayer: MLNCustomStyleLayer {
                         isRound: s.cap == .round,
                         passed: s.passed?.now(renderer?.frame?.time ?? CACurrentMediaTime()),
                         pale: s.passed?.pale ?? 1,
-                        paper: paper
+                        paper: paper,
+                        isEdge: s.isEdge,
+                        piece: s.piece
                     )
                 }
             }

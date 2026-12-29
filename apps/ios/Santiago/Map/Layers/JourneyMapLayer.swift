@@ -246,7 +246,8 @@ final class JourneyMapLayer: MapLayer {
                 strong: Double = 1,
                 order: Double,
                 dash: [Double]? = nil,
-                cap: CGLineCap = .round
+                cap: CGLineCap = .round,
+                isEdge: Bool = false
             ) {
                 shapes += on.pieces(nil).map { s in
                     MapShape(
@@ -267,6 +268,8 @@ final class JourneyMapLayer: MapLayer {
                         flows: true,
                         passed: isFollowed ? MapPassed(lead: lead, line: l) : nil,
                         behind: isPlain ? l.passed : 0,
+                        isEdge: isEdge,
+                        piece: s.piece,
                         order: order
                     )
                 }
@@ -275,7 +278,7 @@ final class JourneyMapLayer: MapLayer {
             case .ride:
                 let bg = l.color?.bg ?? LineColors.plain.bg
                 if JourneyMapParts.edge(bg, dark: false) != nil || JourneyMapParts.edge(bg, dark: true) != nil {
-                    add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1)
+                    add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1, isEdge: true)
                 }
                 add("line", UIColor(hex: bg), .init([(10, 6.5), (17, 8)]), order: 2)
             // walks are dots, fainter below ground and where the way is only a guess

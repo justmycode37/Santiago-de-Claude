@@ -222,6 +222,12 @@
             "own-train": { app, at in await OwnScenes.free(app, at) },
             // the same on the ride of a followed journey, which goes on: "own-ride:0.3" from that share of it on
             "own-ride": { app, share in await OwnScenes.followed(app, share) },
+            // what that costs with as many vehicles round it as the map ever has, and with its own alone; into the file of `-santiago.trace` (some 90 s)
+            "own-ride-meter": { app, share in
+                let meter = Task { await OwnScenes.meter(app) }
+                await OwnScenes.followed(app, share)
+                await meter.value
+            },
         ]
 
         /// As if on a tram that is on its way near Bern station.

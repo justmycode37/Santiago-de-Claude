@@ -27,6 +27,7 @@ struct RideLogTests {
             case .know(let near): tracker.know(near, at: t)
             case .plan(let p): tracker.plan(p)
             case .walks: _ = tracker.walks(at: t)
+            case .steps(let n, let up): tracker.step(n, up: up, at: t)
             case .reset:
                 let plan = tracker.plan
                 tracker = OwnTracker()

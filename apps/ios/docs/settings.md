@@ -106,15 +106,15 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 
 | Host | When | What goes there |
 |---|---|---|
-| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; from 17:00 to 04:00 with the app open and Home set, the exact position with Home for the last way home, every ten minutes and every minute when it is near, and where an open journey goes that arrives in the evening ([now.md](now.md)); the view for live vehicles; stops, trips and trains looked at; a tapped point; the places and rides of a shared journey that is opened |
-| justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
+| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches; journeys between two stops picked in the search, with the settings they are planned with, and their trains; the stops, trips and trains looked at; the view for live vehicles while there is no position; the stops near the phone while the engine on it cannot answer ([now.md](now.md)); files that are the same for everybody ([engine.md](engine.md)) |
+| justmycode37.github.io | always | which files: the whole set of the map's places ([addons.md](addons.md)), station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
 | api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
 | transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
 | | a train's coaches or how full it is are looked at, and ours does not know | `formation`: trip and day. `stationboard`: boarding station and time |
 | commons.wikimedia.org, upload.wikimedia.org, thumb.wikimedia.org, a place's own website | a place's photo; the camera's; Explore's that are not in the app, as they are shown (not in Low Data Mode) | which picture; Explore's tell what is suggested near you, and the app's name and version |
-| photon.komoot.io | our server does not answer | the search and the map's middle to about 100 m; a tapped point to about 1 m |
+| photon.komoot.io | our server does not answer | the search; on a map moved by hand without a position also its middle to about 100 m, or a tapped point to about 1 m |
 | api.openstreetmap.org, www.wikidata.org | places found without our server | which places |
 | liftradar.eu | Lift busyness on; or "Check which lifts are open" tapped in Ski day, for that area | which ski areas |
 | a lift company's website | its piste map is opened | which picture |

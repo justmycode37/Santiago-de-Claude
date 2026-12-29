@@ -428,7 +428,7 @@ impl App {
                 (leg.approximate, leg.step_free, leg.distance_m) = (true, false, (d * 1.35).round() as u32);
                 (leg.geometry, leg.levels) = (wire::path_ll(&[a.pos, b.pos]), vec![pb::Floor { level: None }; 2]);
                 if kind == pb::WalkKind::Direct {
-                    set_walk_time(&mut leg, Some(dep), (d * 1.35 / speed).ceil() as i64);
+                    set_walk_time(&mut leg, Some(dep), (d * 1.35 * self.guess / speed).ceil() as i64);
                 }
                 leg.steps = vec![pb::WalkStep {
                     kind: pb::WalkStepKind::Walk as i32,
@@ -939,7 +939,7 @@ impl App {
         }
         let secs = match self.walk.as_ref() {
             Some(w) => ends::walk_within(w, &a.end, &b.end, profile, Some(max_s as f32))?.secs.ceil() as Secs,
-            None => (d * 1.35 / profile.speed_mps).ceil() as Secs,
+            None => (d * 1.35 * self.guess / profile.speed_mps).ceil() as Secs,
         };
         (secs <= max_s).then_some(secs)
     }

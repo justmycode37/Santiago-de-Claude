@@ -44,8 +44,10 @@ nonisolated struct SearchContext: Sendable {
 
 /// The places of the map's tiles, as the search needs them (`PlacesStore`; a stand-in in the tests).
 protocol SearchTiles: AnyObject {
-    /// Loads the tiles that touch the box.
-    func load(_ box: GeoBox) async
+    /// Loads the tiles that touch the box; `onlyKept`: those on this device already.
+    func load(_ box: GeoBox, onlyKept: Bool) async
+    /// How far the whole set is on this device.
+    var setState: PlaceSet.State { get }
     /// The places loaded so far.
     func searchIndex() async -> BundledPlaces.Index
     /// The kinds of place there are; empty before the tables have come.
@@ -84,12 +86,18 @@ final class SearchSession {
 
     nonisolated enum Message: Equatable, Sendable {
         case searching, noResults, noConnection, unavailable
+        /// The set of places is not on this device yet (`PlaceSet`).
+        case placesComing, placesHeldBack, placesFailed
+        var isOfPlaces: Bool { [.placesComing, .placesHeldBack, .placesFailed].contains(self) }
         var text: String {
             switch self {
             case .searching: return String(localized: "Searching…")
             case .noResults: return String(localized: "No results")
             case .noConnection: return String(localized: "No connection. The search works again once you’re online.")
             case .unavailable: return String(localized: "Search unavailable")
+            case .placesComing: return String(localized: "The places are still loading.")
+            case .placesHeldBack: return String(localized: "The places are not loaded in Low Data Mode.")
+            case .placesFailed: return String(localized: "Places could not be loaded.")
             }
         }
     }
@@ -283,14 +291,31 @@ final class SearchSession {
         try? await SwisstopoSearch.search(remote, web: env.places.web, memory: memory)
     }
 
-    private func loadTiles(_ box: GeoBox) async {
-        await env.tiles?.load(box)
+    private func loadTiles(_ box: GeoBox, onlyKept: Bool) async {
+        await env.tiles?.load(box, onlyKept: onlyKept)
+    }
+    /// Why there may be more places than those found: nil where all are on this device, or those in view were asked for.
+    private func missing(_ c: SearchContext) -> Message? {
+        guard !c.publicMap, let tiles = env.tiles else { return nil }
+        switch tiles.setState {
+        case .coming: return env.isOnline() ? .placesComing : .noConnection
+        case .whole: return nil
+        case .heldBack: return .placesHeldBack
+        case .failed: return .placesFailed
+        }
+    }
+    /// The places have come: what was looked for without them is looked for again.
+    func placesCame() {
+        if text.utf16.count >= 2, results.isEmpty, message?.isOfPlaces == true { start(text) }
     }
     /// The tiles of the map in view (as far as 15 km from its middle, 30 when only the view is searched) and 10 km around it.
     private func loadTiles(_ c: SearchContext, area: Bool) async {
-        guard c.publicMap else { return }
-        async let view: Void = loadTiles(c.view.box.clipped(to: GeoBox(around: c.center, km: area ? 30 : 15)))
-        async let around: Void = loadTiles(GeoBox(around: c.center, km: 10))
+        let kept = !c.publicMap
+        async let view: Void = loadTiles(
+            c.view.box.clipped(to: GeoBox(around: c.center, km: area ? 30 : 15)),
+            onlyKept: kept
+        )
+        async let around: Void = loadTiles(GeoBox(around: c.center, km: 10), onlyKept: kept)
         _ = await (view, around)
     }
 
@@ -329,7 +354,7 @@ final class SearchSession {
         // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
         let near = Task {
             if Task.isCancelled { return }
-            if context.publicMap { await env.tiles?.load(GeoBox(around: context.center, km: 2)) }
+            await loadTiles(GeoBox(around: context.center, km: 2), onlyKept: !context.publicMap)
             a.nearDone = true
         }
         let tiles = Task {
@@ -392,7 +417,7 @@ final class SearchSession {
             offline = !env.isOnline()
         isPartial = final && a.sources.swisstopo == nil && a.sources.kante == nil && !results.isEmpty
         message = !final || !a.tilesDone ? .searching : offline && results
-            .isEmpty ? .noConnection : answered ? .noResults : .unavailable
+            .isEmpty ? .noConnection : answered ? missing(env.context()) ?? .noResults : .unavailable
         if final, offline, results.isEmpty || isPartial { waitsForNetwork = true }
         listed = (q, true)
         answeredText = q
@@ -529,6 +554,8 @@ final class SearchSession {
         var openNow = false
         /// False when the places could not be asked for.
         var answered = false
+        /// Why there may be more than those found.
+        var missing: Message?
         /// What the best ones were chosen from, for choosing again with `better`.
         fileprivate var pool: [SearchResult] = []
         fileprivate var origin: LatLon, view: SearchArea
@@ -565,6 +592,7 @@ final class SearchSession {
                 area: context.view
             )
             a.places = Array(PlaceSearch.nearestFirst(local.kinds, from: origin).prefix(15))
+            a.missing = missing(context)
         }
         return a
     }

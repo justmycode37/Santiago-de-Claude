@@ -118,6 +118,11 @@ nonisolated enum JourneyNotes {
         String(localized: "Step-free access not checked: part of this walk is not mapped")
     }
 
+    /// None of the walk is known (`JourneyStep.isGuess`).
+    static var guessText: String { String(localized: "walk estimated") }
+    /// Its way was not known: whether there are stairs on it neither.
+    static var stairsUnknownText: String { String(localized: "This walk was not checked for stairs") }
+
     /// A change with less time than the timetable's official change time there (seconds between getting off and the
     /// next departure) → "Shorter than the official 6 min change time here"; "" otherwise.
     static func officialShort(waitS: Int?, officialMinS: UInt32?) -> String {

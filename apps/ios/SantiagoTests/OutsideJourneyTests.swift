@@ -260,7 +260,7 @@ struct OutsideJourneyTests {
         ])
         let change = says(36)
         #expect([change.verb, change.place, change.sign, change.untilText, change.badge?.label] == [
-            "Change here",
+            "Transfer",
             "Platform",
             "7",
             "12:43",
@@ -293,6 +293,10 @@ struct OutsideJourneyTests {
 
     @Test func whatIsOffIsSaid() {
         #expect(says(0, journey(second: { $0.trouble = .cancelled })).title == "IC 8 is cancelled")
+        #expect(
+            says(0, journey(first: { $0.label = "10"; $0.category = "B"; $0.trouble = .cancelled })).title ==
+                "Bus 10 is cancelled"
+        )
         #expect(says(0, journey(first: { $0.trouble = .cancelled })).tone == .trouble)
         #expect(says(25, journey(first: { $0.trouble = .cancelled })).tone == .ride, "it has left: they are on it")
         #expect(says(25, journey(first: { $0.trouble = .to })).title == "S3 no longer stops at Bern")
