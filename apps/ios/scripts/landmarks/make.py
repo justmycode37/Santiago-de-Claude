@@ -25,6 +25,8 @@ BRIDGE = (
 
 def module(id):
     p = fr.HERE / 'models' / f'{id}.py'
+    if not p.is_file():
+        raise SystemExit(f'{p} is missing. See apps/ios/docs/landmarks.md to restore archived models.')
     s = importlib.util.spec_from_file_location('model_' + id.replace('-', '_'), p)
     m = importlib.util.module_from_spec(s)
     sys.path.insert(0, str(p.parent))

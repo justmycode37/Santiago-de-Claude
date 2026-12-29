@@ -1,5 +1,17 @@
 # Landmarks: models of the important buildings
 
+The app ships the checked `.slm` files. Their original Python models, including unfinished designs,
+are archived in Git at `60fefa782`. To rebuild an existing landmark, run the following from the
+repository root in a clean checkout before following the instructions below. Restore the whole
+folder because some models import parts of others.
+
+```sh
+git restore --source=60fefa782 -- apps/ios/scripts/landmarks/models
+```
+
+The app build and the kit's size and hash tests use the committed files. Full geometric validation
+with `check.py` also needs the restored Python models. New designs can still use the kit here.
+
 ![The Bundeshaus in the drawn map, light and dark, among its ordinary neighbours](images/landmark-style.jpg)
 
 **The style comes first.** Shapes as close to reality as possible, colours as in our drawn map: whitish in light mode, grey-black in dark mode. No green

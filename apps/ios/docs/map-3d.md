@@ -1,5 +1,22 @@
 # The map in 3D: architecture
 
+## Rebuilding archived map assets
+
+The app reads the committed files in `Santiago/Resources/Data/Map`. The recipes below for bridge
+mouths, funiculars, open tracks, rails, shores, tunnels and walls describe the offline generators
+at `60fefa782`. To reproduce them with their matching helpers in a clean directory, run this from
+the repository root, then follow the instructions in that copy.
+
+```sh
+mkdir ../santiago-map-sources
+git archive 60fefa782 | tar -x -C ../santiago-map-sources
+```
+
+The landmark models have [separate recovery instructions](landmarks.md). Platform tracks and rail
+speeds can still be refreshed here using the committed rails.
+
+## Design
+
 Aim, in the user's words: mountains, buildings and everything "as accurate as possible", above all the important
 buildings (Bundeshaus, ETH, Andreasturm …), "not buggy", no lag while the map loads.
 

@@ -1,5 +1,7 @@
 # The map
 
+For the original offline rail and terrain generators, see [Rebuilding archived map assets](map-3d.md#rebuilding-archived-map-assets).
+
 The ground is swisstopo's vector map in the app's own colours (or its satellite pictures), drawn by
 [MapLibre Native](https://github.com/maplibre/maplibre-native) (Metal, BSD-2, the official Swift package).
 `Map/` is the only place that touches `MLNMapView`. Everything else talks to `app.map` (`MapModel`) and draws through a
