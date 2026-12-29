@@ -17,6 +17,9 @@ struct MapSheetHost: ViewModifier {
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom
             } action: { app.screenHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing
+            } action: { app.screenWidth = $0 }
             .sheet(
                 isPresented: Binding { isShown } set: { if !$0, isShown { app.sheetPulledDown(search) } },
                 onDismiss: {

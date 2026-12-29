@@ -5,7 +5,7 @@
 
     /// The simulator's chip cannot read in the map's pass what is drawn there (`FlatSight`). For pictures and films a second map does it: the same ground without lines and
     /// names, under the first one and with its camera, copied after each of its frames. It is one frame late, and its cost says nothing about a phone.
-    final class SightStandIn: NSObject, MLNMapViewDelegate {
+    @MainActor final class SightStandIn: NSObject, MLNMapViewDelegate {
         private let map: MLNMapView, sight: FlatSight, ground: Int
         private var look = Look(identifier: "stand-in")
         private weak var first: MLNMapView?

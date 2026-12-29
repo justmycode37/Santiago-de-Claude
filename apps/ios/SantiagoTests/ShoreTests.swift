@@ -123,12 +123,14 @@ import Testing
         land: Double = 4,
         water: Double = 5,
         begins: Bool = false,
-        ends: Bool = false
+        ends: Bool = false,
+        isDry: Bool = false
     ) -> ShoreLine {
         ShoreLine(
             points: p.map { .init(at: square($0), level: level, high: high, land: land, water: water) },
             begins: begins,
-            ends: ends
+            ends: ends,
+            isDry: isDry
         )
     }
     /// The way swisstopo's mesh has a quay: the step is some metres wide and goes to and fro. The water is to the south of the line.
@@ -295,6 +297,21 @@ import Testing
             abs(h - l) < 0.25,
             "\(i): \(l) \(h)"
         ) }; last = h }
+    }
+
+    /// A retaining wall is all there sooner than a quay: beyond its end the torn step mostly goes on as high.
+    @Test(arguments: [(true, 0.75), (false, 1.5)]) func aWallComesOutOfTheLand(isDry: Bool, over: Double) throws {
+        let blob = try Self.tile(Self.key, 40) { _ in 406 }, line = Self.line(
+            [SIMD2(20, 0), SIMD2(-20, 0)],
+            begins: true,
+            ends: true,
+            isDry: isDry
+        )
+        let after = try #require(LandSheet(Self.key, LandCut.apply([], shores: [line], to: blob, Self.key)))
+        for i in 2 ... 60 { for side in [-1.0, 1] {
+            let d = Double(i) * 0.1, h = try #require(Self.height(after, SIMD2(side * (20 - d), 0.35)))
+            #expect(abs(h - 406 - 2 * min(1, d / over)) < 0.2, "\(d) m from its end: \(h)")
+        } }
     }
 
     /// Two tiles beside each other, and one of the next level over them, find the same.
@@ -498,6 +515,134 @@ import Testing
         }
     }
 
+    /// A retaining wall beside a track: before it lies the bed, which climbs along it, and behind it a bank that goes on up. The wall is put right, and what is behind it stays a bank: a quay's land is level.
+    @Test func aBankBehindARetainingWallStays() throws {
+        func bed(_ m: SIMD2<Double>) -> Double {
+            406 - 0.03 * m.x
+        }
+        func bank(_ m: SIMD2<Double>) -> Double {
+            bed(m) + 3 + 0.4 * max(0, min(50, m.y) - 0.25)
+        }
+        // (the step is a metre and a half wide, and goes to and fro)
+        func land(_ m: SIMD2<Double>) -> Double {
+            let t = max(
+                0,
+                min(1, (m.y + 1.2 * sin(m.x * 1.3)) / 1.5 + 0.5)
+            ); return bed(m) + (bank(SIMD2(m.x, max(m.y, 0.25))) - bed(m)) * t
+        }
+        let ends = [80.0, 40, 0, -40, -80].map { SIMD2($0, 0) }, blob = try Self.tile(Self.key, 60, land),
+            before = try #require(LandSheet(
+                Self.key,
+                blob
+            ))
+        func made(_ isDry: Bool) throws -> LandSheet {
+            let line = ShoreLine(
+                points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) },
+                begins: false,
+                ends: false,
+                isDry: isDry
+            )
+            return try #require(LandSheet(Self.key, LandCut.apply([], shores: [line], to: blob, Self.key)))
+        }
+        let wall = try made(true), quay = try made(false)
+        var (low, high, torn, level, far) = (0.0, 0.0, 0.0, 0.0, 0.0)
+        for i in -90 ... 90 { for j in -30 ... 30 {
+            let m = SIMD2(Double(i) * 0.5 + 0.13, Double(j) * 0.1 + 0.03)
+            guard let h = Self.height(wall, m), let old = Self.height(before, m),
+                  let q = Self.height(quay, m) else { continue }
+            if m.y < -0.05 { low = max(low, abs(h - bed(m))); torn = max(torn, old - bed(m)) }
+            if m.y > 0.3 { high = max(high, max(bed(m) + 3 - h, h - bank(m))) }
+            if m.y > 1.4, m.y < 1.7 { level = max(level, bank(m) - q); far = max(far, bank(m) - h) }
+        } }
+        #expect(low < 0.05 && high < 0.1 && torn > 1.5, "before it \(low) (was \(torn)), behind it \(high)")
+        #expect(far < 0.3 && level > 0.25, "the bank is lower by \(far), as a quay's land by \(level)")
+        // Its face is masonry as a quay's, and looks to the track; the bed is as light as the slope it has.
+        let mesh = try #require(LandMesh(LandCut.apply(
+            [],
+            shores: [ShoreLine(
+                points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) },
+                begins: false,
+                ends: false,
+                isDry: true
+            )],
+            to: blob,
+            Self.key
+        ))), r = LandGrid.rect(Self.key)
+        #expect(Self.isWhole(mesh))
+        let face = mesh.quays.map { mesh.points[Int($0)] }.filter { $0.wall == 2 }
+        #expect(face.count > 20 && face.allSatisfy { $0.lean.y < -100 })
+        var banks = 0
+        for p in mesh.points where p.wall < 2 && p.x & 0x8000 == 0 {
+            let y = (Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre
+            if y > -2.5, y < 0.1 { #expect(abs(Int(p.lean.x) - 4) < 4 && abs(Int(p.lean.y)) < 4, "\(y) \(p.lean)") }
+            // (the bank's own, not the torn edge's that was there; on the tile's own edge half of the land round a point is not known)
+            if y > 0.6, y < 3, p.x > 0, p.x < 32767 { banks += 1; #expect(
+                abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20,
+                "\(y) \(p.lean)"
+            ) }
+        }
+        #expect(banks > 20)
+    }
+
+    /// The light beside a retaining wall is that of the land some metres round, and how much of it a place has follows from how far it is from the wall: beyond that, beyond the wall's own end and beside a quay all is as it was.
+    @Test func theLightBesideARetainingWallIsCalm() throws {
+        // (restless land with a step in it that goes to and fro)
+        func land(_ m: SIMD2<Double>) -> Double {
+            Self.rough(m) + 0.12 * sin(m.x * 2.1) * cos(m.y * 1.7) + (m.y > -20 ? 2 : 0)
+        }
+        let blob = try Self.tile(Self.key, 90, land), r = LandGrid.rect(Self.key)
+        func points(_ lines: [ShoreLine]) throws -> [(at: SIMD2<Double>, id: SIMD2<UInt16>, p: LandMesh.Point)] {
+            try #require(LandMesh(LandCut.apply([], shores: lines, to: blob, Self.key))).points
+                .filter { $0.x & 0x8000 == 0 && $0.wall < 2 && $0.x > 0 && $0.x < 32767 }.map { p in
+                    (SIMD2(
+                        r.west + Double(p.x) / 32767 * r.width - Self.frame.x,
+                        Self.frame.y - r.north - Double(p.y) / 32767 * r.height
+                    ) / Self.frame.metre, SIMD2(p.x, p.y), p)
+                }
+        }
+        func known(_ all: [(at: SIMD2<Double>, id: SIMD2<UInt16>, p: LandMesh.Point)])
+            -> [SIMD2<UInt16>: SIMD2<Int8>]
+        {
+            Dictionary(all.map { ($0.id, $0.p.lean) }, uniquingKeysWith: { a, _ in a })
+        }
+        let wall = Self.line([SIMD2(80, 0), SIMD2(-20, 0)], level: 408, ends: true, isDry: true)
+        let quay = Self.line([SIMD2(80, -20), SIMD2(-80, -20)])
+        let old = known(try points([])), new = try points([wall]), most = 5 + LandCut.quayLight
+        var (near, far, beyond) = (0, 0, 0)
+        for (at, id, p) in new {
+            if at.x > -10, at.y > 0.5, at.y < 3.5 {
+                near += 1
+                #expect(simd_length(SIMD2(Double(p.lean.x), Double(p.lean.y))) < 12, "\(at) \(p.lean)")
+            }
+            guard let was = old[id] else { continue }
+            if abs(at.y) > most + 0.1 { far += 1; #expect(p.lean == was, "\(at)") }
+            if at.x < -23 { beyond += 1; #expect(p.lean == was, "\(at)") }
+        }
+        #expect(near > 100 && far > 1000 && beyond > 500, "\(near) \(far) \(beyond)")
+        // The water and the land beside a quay have its light, with a retaining wall near by or without.
+        let alone = known(try points([quay]))
+        var beside = 0
+        for (at, id, p) in try points([wall, quay]) where at.y < -10.5 {
+            if let was = alone[id] { beside += 1; #expect(p.lean == was, "\(at)") }
+        }
+        #expect(beside > 500, "\(beside)")
+    }
+
+    /// The app asks for its retaining walls, too, where it makes a tile's land.
+    @Test func aTileAtBernHasARetainingWall() {
+        let place = CLLocationCoordinate2D(latitude: 46.94877, longitude: 7.43472)
+        for level in 15 ... 18 {
+            #expect(LandStore.shores(near: LandGrid.key(level, place)).contains { $0.isDry }, "\(level)")
+        }
+        #expect(LandStore.shores(near: LandGrid.key(14, place)).isEmpty)
+        // (and its quays: the Limmat in Zürich)
+        let quay = LandStore.shores(near: LandGrid.key(
+            15,
+            CLLocationCoordinate2D(latitude: 47.3712, longitude: 8.5428)
+        ))
+        #expect(quay.contains { !$0.isDry })
+    }
+
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
     @Test func cutsComeAfterQuays() throws {
         let blob = try Self.tile(Self.key, 40, Self.rough), line = Self.line([SIMD2(80, 0), SIMD2(-80, 0)])
@@ -630,9 +775,37 @@ import Testing
         }
     }
 
-    /// Another file of the quays: the tiles kept on the disk are made again.
+    /// The app's retaining walls: found where they are, as such, none so close to a quay that it is that one, and few enough bytes.
+    @Test func theAppsRetainingWalls() throws {
+        let index = try #require(ShoreIndex.walls), quays = try #require(ShoreIndex.app), file = index.file
+        #expect(file.walls.count > 100 && index.isDry && !quays.isDry && file.fingerprint == ShoreFile.wallsFingerprint)
+        for w in file.walls {
+            let p = w.points.map { i in SIMD2(
+                LocalFrame.x(Double(file.points[i].at.x) / ShoreFile.unit),
+                LocalFrame.y(Double(file.points[i].at.y) / ShoreFile.unit)
+            ) }, first = file.points[w.points.lowerBound]
+            let c = CLLocationCoordinate2D(
+                latitude: Double(first.at.y) / ShoreFile.unit,
+                longitude: Double(first.at.x) / ShoreFile.unit
+            ), rect = LandGrid.rect(LandGrid.key(17, c)), metre = LocalFrame(c).metre
+            let line = try #require(index.lines(in: rect, level: 17).first { $0.points.contains { simd_distance(
+                $0.at,
+                p[0]
+            ) < 1e-12 } })
+            #expect(line.isDry && line.begins && !w.isClosed)
+            let high = w.points.map { file.points[$0].high }.max() ?? 0
+            var long = 0.0
+            for i in 1 ..< p.count { long += simd_distance(p[i - 1], p[i]) / metre }
+            #expect(high > 1 && long > 20, "\(high) \(long)")
+            let near = quays.lines(in: rect, level: 17).flatMap(\.points)
+                .filter { simd_distance($0.at, p[0]) / metre < 2 }
+            #expect(near.isEmpty, "\(c)")
+        }
+    }
+
+    /// Another file of the quays, or of the retaining walls: the tiles kept on the disk are made again.
     @Test func keptTilesKnowTheirQuays() {
-        func version(_ shores: UInt64) -> Int {
+        func version(_ shores: UInt64, _ walls: UInt64) -> Int {
             LandStore.cacheVersion(
                 day: 1,
                 version: "v",
@@ -640,9 +813,14 @@ import Testing
                 build: "1",
                 cuts: [],
                 tunnels: 5,
-                shores: shores
+                shores: shores,
+                walls: walls
             )
         }
-        #expect(version(1) != version(2) && version(1) == version(1))
+        #expect(version(1, 1) != version(2, 1) && version(1, 1) != version(1, 2) && version(1, 2) != version(2, 1) &&
+            version(
+                1,
+                1
+            ) == version(1, 1))
     }
 }
