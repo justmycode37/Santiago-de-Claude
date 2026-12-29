@@ -464,7 +464,7 @@ class DepartureReminderTest {
             )
             assertEquals(b.rides, requireNotNull(app.keptDeparture()).trip.rides)
             assertEquals(1, alarms.scheduledAlarms.size)
-            assertEquals(1, posted.size)
+            assertEquals("no word of a cancellation", 0, posted.size)
         } finally {
             folder.deleteRecursively()
         }
