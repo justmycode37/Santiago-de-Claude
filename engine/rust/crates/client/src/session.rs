@@ -75,6 +75,9 @@ pub(super) fn cached_method(method: &str) -> Option<&str> {
     }
 }
 
+/// Of `Source::open`, as a `Fault::Failed`: there is no room for what it unpacks.
+pub const FULL: &str = "too little storage is free";
+
 pub enum Fault {
     Failed(String),
     /// It is not to be used any more.
@@ -958,7 +961,7 @@ impl<S: Source> Session<S> {
         self.not_open(why, false);
     }
     fn no_storage(&mut self) {
-        self.is_off("too little storage is free");
+        self.is_off(FULL);
     }
     fn want(&mut self, release: Option<String>) {
         let on_its_way = match &self.opening {
@@ -1011,6 +1014,12 @@ impl<S: Source> Session<S> {
                 Ok(Some(core)) => {
                     self.core = Some(core);
                     self.is_open(release);
+                    return true;
+                }
+                // (the timetable is good, and stays for when there is)
+                Err(Fault::Failed(why)) if why == FULL => {
+                    self.source.forget(&release);
+                    self.no_storage();
                     return true;
                 }
                 _ if base.is_some() => {

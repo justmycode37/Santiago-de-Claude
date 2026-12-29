@@ -548,6 +548,37 @@ pub mod grid {
         items: Arr<T>,
     }
 
+    impl FrozenGrid<u32> {
+        /// Of items that each lie in a box, in the order of their numbers: as `CellGrid::insert_box` of all of them and
+        /// `freeze`. `None`: not in it, as is one that would be in more than `most` cells.
+        pub fn of_boxes(
+            size: f64,
+            most: i64,
+            boxes: impl Iterator<Item = Option<[f64; 4]>>,
+            aside: &crate::flat::Aside,
+        ) -> Self {
+            let mut at: Vec<([i32; 2], u32)> = Vec::new();
+            for (i, b) in boxes.enumerate() {
+                let Some([x0, y0, x1, y1]) = b else { continue };
+                if box_cell_count(size, x0, y0, x1, y1) <= most {
+                    let (a, b, c, d) = span(size, x0, y0, x1, y1);
+                    at.extend((a..=c).flat_map(|x| (b..=d).map(move |y| ([x, y], i as u32))));
+                }
+            }
+            at.sort_unstable();
+            let (mut keys, mut off, mut items) = (aside.pour(0), aside.pour(0), aside.pour(at.len()));
+            let mut last = None;
+            for (c, i) in at {
+                if last.replace(c) != Some(c) {
+                    keys.push(c);
+                    off.push(items.len() as u32);
+                }
+                items.push(i);
+            }
+            off.push(items.len() as u32);
+            FrozenGrid { size, keys: keys.done(), off: off.done(), items: items.done() }
+        }
+    }
     impl<T: Flat> FrozenGrid<T> {
         pub fn size(&self) -> f64 {
             self.size
@@ -598,6 +629,27 @@ mod tests {
         let (x, y) = a.xy();
         assert!(a.dist_m(&LatLon::from_xy(x, y)) < 0.05);
         assert_eq!(compass8(a.bearing_deg(&k2)), "S");
+    }
+
+    #[test]
+    fn a_grid_of_boxes_is_the_one_they_are_put_in() {
+        let mut r = 7u32;
+        let mut next = || {
+            r = r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(r >> 16) / 100. - 300.
+        };
+        let boxes: Vec<[f64; 4]> = (0..300)
+            .map(|i| {
+                let (x, y) = (next(), next());
+                [x, y, x + next().abs() / 20., y + if i == 7 { 9e4 } else { 3. }]
+            })
+            .collect();
+        let (mut one, aside) = (CellGrid::new(10.), crate::flat::Aside::default());
+        for (i, b) in boxes.iter().enumerate().filter(|(_, b)| b[3] - b[1] < 1e4) {
+            one.insert_box(b[0], b[1], b[2], b[3], i as u32);
+        }
+        let (one, all) = (one.freeze(), grid::FrozenGrid::of_boxes(10., 2500, boxes.iter().map(|b| Some(*b)), &aside));
+        assert_eq!(format!("{one:?}"), format!("{all:?}"));
     }
 
     #[test]

@@ -10,3 +10,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# Working memory for phones and browsers (they have it without this): to measure and test it on a computer.
+compact = []

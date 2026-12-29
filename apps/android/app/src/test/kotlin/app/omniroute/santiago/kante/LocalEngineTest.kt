@@ -697,22 +697,18 @@ class LocalEngineTest {
     }
 
     @Test
-    fun allSupportedPhonesCanOpenWithScaledLimits() {
+    fun allSupportedPhonesCanOpenWithScaledThreads() {
         assertFalse(EngineRoom.isIn(isSmall = true, bytes = 0L))
         assertTrue(EngineRoom.isIn(isSmall = false, bytes = 2_000_000_000L))
         assertTrue(EngineRoom.isIn(isSmall = true, bytes = 2_000_000_000L))
         assertTrue(EngineRoom.isIn(isSmall = true, bytes = 4_000_000_000L))
         assertTrue(EngineRoom.isIn(isSmall = false, bytes = 3_700_000_000L))
 
-        assertEquals(75_000, EngineRoom.ways(isSmall = false, bytes = 2_000_000_000L))
-        assertEquals(75_000, EngineRoom.ways(isSmall = true, bytes = 4_000_000_000L))
-        assertEquals(150_000, EngineRoom.ways(isSmall = false, bytes = 3_700_000_000L))
-        assertEquals(0, EngineRoom.ways(isSmall = false, bytes = 7_500_000_000L))
-
         assertEquals(1, EngineRoom.threads(isSmall = true, bytes = 4_000_000_000L, cores = 8))
         assertEquals(1, EngineRoom.threads(isSmall = false, bytes = 2_000_000_000L, cores = 8))
         assertEquals(4, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 8))
         assertEquals(2, EngineRoom.threads(isSmall = false, bytes = 4_000_000_000L, cores = 4))
+        assertEquals(listOf(150_000, 0), listOf(4_000_000_000L, 5_600_000_000L).map(EngineRoom::ways))
     }
 
     @Suppress("DEPRECATION")

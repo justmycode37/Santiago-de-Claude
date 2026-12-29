@@ -38,8 +38,8 @@ enum {
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
 
 /// `folder`: for what it unpacks (100 MB, `<release>/*.kept` and `*.sum`), read by the system where it lies: that takes no memory of the app. `noted`: what
-/// KANTE_NOTE said, or null. `ways`: a question that needs more ways of the map than this is for the server (100,000 take about 100 MB while it is worked
-/// out); 0: 300,000.
+/// KANTE_NOTE said, or null. `ways`: while the disk is too full for the map to lie there too, a question that needs more ways of it than this is for the
+/// server (100,000 take about 100 MB of memory then); 0: 300,000.
 KanteSession *kante_session_new(const char *folder, const uint8_t *noted, size_t len, size_t threads, size_t ways, int64_t now);
 void kante_session_free(KanteSession *);
 /// The app is on the screen; or it is not: then the engine is closed.

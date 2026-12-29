@@ -89,7 +89,7 @@ const F_SLOT: u8 = 16;
 const F_VIA: u8 = 32;
 const F_PASS: u8 = 64;
 const VIA_PAR: u32 = NONE - 2 * MAX_VIA as u32;
-const L: usize = MAX_VIA + 1;
+pub(crate) const L: usize = MAX_VIA + 1;
 
 #[cfg(test)]
 thread_local! {
@@ -148,12 +148,17 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
     const UNMAPPED: u32 = if SENTINEL { 0 } else { NONE };
 
     pub(crate) fn ensure(&mut self, n: usize, anchor: usize, init: T) -> bool {
-        let (want_win, pages, mut reset) = (n.min(WIN), n.div_ceil(Self::PAGE).max(1), false);
+        self.ensure_within(n, anchor, init, WIN)
+    }
+    /// With a window of `win`, a power of two.
+    pub(crate) fn ensure_within(&mut self, n: usize, anchor: usize, init: T, win: usize) -> bool {
+        debug_assert!(win.is_power_of_two() && win >= Self::PAGE);
+        let (want_win, pages, mut reset) = (n.min(win), n.div_ceil(Self::PAGE).max(1), false);
         if self.win.len() != want_win {
             self.win = vec![init; want_win];
             reset = true;
         }
-        self.win_base = if n <= WIN { 0 } else { anchor & !(WIN - 1) };
+        self.win_base = if n <= win { 0 } else { anchor & !(win - 1) };
         if SENTINEL && self.pool.len() < Self::PAGE {
             self.pool.resize(Self::PAGE, init);
             reset = true;
@@ -225,6 +230,9 @@ impl<T: Copy, const PAGE_BITS: u32, const WIN: usize, const KEEP: usize, const S
         let slot = self.mapped.len() + SENTINEL as usize;
         let need = (slot + 1) << PAGE_BITS;
         if self.pool.len() < need {
+            if crate::COMPACT && self.pool.capacity() < need {
+                self.pool.reserve_exact(need - self.pool.len() + (4 << PAGE_BITS));
+            }
             self.pool.resize(need, init);
         }
         let base = (slot << PAGE_BITS) as u32;
@@ -256,37 +264,43 @@ type StopFlags = Paged<u8, 12, { 1 << 17 }, 64, true>;
 type StopSlots = Paged<u32, 10, { 1 << 17 }, 256, true>;
 type PatPos = Paged<u16, 11, { 1 << 17 }, 256, false>;
 
+/// What a search knows of a stop it has come to.
 #[derive(Clone, Copy)]
 struct SlotHot {
-    star_ride: Star,
-    star_ready: Star,
+    /// The soonest so far with the rides of the round, valid with the stamp of it.
+    ride: Secs,
+    ready: Secs,
     bound: Secs,
-    sflags: u8,
+    ride_stamp: u16,
+    ready_stamp: u16,
+    /// Its label with the fewest rides, the others are linked from there.
+    first: Label,
 }
-const EMPTY_HOT: SlotHot =
-    SlotHot { star_ride: Star { v: INF, stamp: 0 }, star_ready: Star { v: INF, stamp: 0 }, bound: INF, sflags: 0 };
+const NO_LABEL: u8 = u8::MAX;
+const EMPTY_HOT: SlotHot = SlotHot {
+    ride: INF,
+    ready: INF,
+    bound: INF,
+    ride_stamp: 0,
+    ready_stamp: 0,
+    first: Label { ride: INF, ready: INF, board: NONE, from: NONE, next: NONE, pos: 0, k: NO_LABEL, sflags: 0 },
+};
 
+/// A stop with `k` rides: when a ride gets there, on what (`board`, `pos`), and when one is ready to board there, from where.
+/// Only where that is sooner than with fewer rides, so that most stops have one or two of the up to [`R`].
 #[derive(Clone, Copy)]
-struct SlotPar {
-    board: [u32; R],
-    from: [StopIdx; R],
-    pos: [u16; R],
-}
-const NO_PAR: SlotPar = SlotPar { board: [NONE; R], from: [NONE; R], pos: [0; R] };
-
-#[derive(Clone, Copy)]
-#[repr(C)]
 struct Label {
     ride: Secs,
     ready: Secs,
+    board: u32,
+    from: StopIdx,
+    next: u32,
+    pos: u16,
+    k: u8,
+    /// Of the stop, only in its first label.
+    sflags: u8,
 }
-const NO_LABEL: Label = Label { ride: INF, ready: INF };
-
-#[derive(Clone, Copy, Default)]
-struct Star {
-    v: Secs,
-    stamp: u32,
-}
+const _: () = assert!(std::mem::size_of::<Label>() == 24 && std::mem::size_of::<SlotHot>() == 40);
 
 #[derive(Clone, Copy)]
 struct Board {
@@ -336,9 +350,10 @@ struct Scratch {
     stop_slot: StopSlots,
     sflags: StopFlags,
     hot: Vec<SlotHot>,
-    lab: Vec<[Label; R]>,
-    par: Vec<SlotPar>,
-    stamp: u32,
+    labels: Vec<Label>,
+    /// Labels that are free again.
+    free: u32,
+    stamp: u16,
     egress: Vec<Secs>,
     queue_pos: PatPos,
     touched: Vec<StopIdx>,
@@ -346,15 +361,43 @@ struct Scratch {
     improved: Vec<(StopIdx, u32)>,
     queue: Vec<PatternIdx>,
     acc_stops: Vec<(StopIdx, u32, Secs, Secs)>,
+    /// Compact: what leaves from the stop that is looked at.
+    here: Vec<Boardable>,
+    due: Vec<(Secs, u32)>,
     boards: Vec<Board>,
     seeds: Vec<Seed>,
-    cont_done: FxHashMap<(TripIdx, i8), u8>,
+    cont_done: FxHashMap<u32, u8>,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
+}
+
+#[inline]
+fn add<T>(v: &mut Vec<T>, x: T) {
+    room(v, 1);
+    v.push(x);
+}
+/// Room for `more`: an eighth at a time where memory is dear (all of it counts once it is written to).
+#[inline]
+fn room<T>(v: &mut Vec<T>, more: usize) {
+    if v.capacity() - v.len() < more {
+        let len = v.len();
+        v.reserve_exact(more.max(if crate::COMPACT { len / 8 } else { len }).max(1024));
+    }
+}
+
+/// Of `more`, which is in order, what may be among the `most` first of all that was added. `last`: none after it is.
+fn add_first<T: Copy + Ord>(all: &mut Vec<T>, last: &mut T, more: impl Iterator<Item = T>, most: usize) {
+    all.extend(more.take_while(|x| x < last).take(most));
+    if all.len() > 2 * most {
+        *last = *all.select_nth_unstable(most - 1).1;
+        all.truncate(most);
+    }
 }
 
 impl Scratch {
     fn ensure(&mut self, n_stops: usize, layers: usize, n_patterns: usize, anchor_stop: usize, anchor_pat: usize) {
         (self.n_stops, self.n_patterns) = (n_stops, n_patterns);
+        debug_assert!(self.labels.is_empty());
+        self.free = NONE;
         self.stop_slot.ensure(n_stops * layers, anchor_stop, NONE);
         self.sflags.ensure(n_stops * layers, anchor_stop, 0);
         self.queue_pos.ensure(n_patterns, anchor_pat, u16::MAX);
@@ -363,28 +406,102 @@ impl Scratch {
     #[inline]
     fn alloc_slot(&mut self, stop: StopIdx) -> u32 {
         let id = self.touched.len() as u32;
-        self.touched.push(stop);
+        add(&mut self.touched, stop);
         *self.stop_slot.get_mut(stop, NONE) = id;
         *self.sflags.get_mut(stop, 0) |= F_SLOT;
-        let idx = id as usize;
-        if idx >= self.hot.len() {
-            self.grow_slots(idx + 1);
-        }
-        (self.hot[idx], self.lab[idx]) = (EMPTY_HOT, [NO_LABEL; R]);
+        room(&mut self.hot, 1);
+        self.hot.push(EMPTY_HOT);
         id
     }
 
-    #[cold]
-    #[inline(never)]
-    fn grow_slots(&mut self, need: usize) {
-        // (all of them are written to, so that each takes memory)
-        let n = if crate::COMPACT { need + need / 4 } else { need.next_power_of_two() }.max(1024);
-        self.hot.reserve_exact(n - self.hot.len());
-        self.lab.reserve_exact(n - self.lab.len());
-        self.par.reserve_exact(n - self.par.len());
-        self.hot.resize(n, EMPTY_HOT);
-        self.lab.resize(n, [NO_LABEL; R]);
-        self.par.resize(n, NO_PAR);
+    /// The label of a slot with `k` rides, if it is still of use.
+    #[inline]
+    fn label(&self, slot: usize, k: usize) -> Option<&Label> {
+        let mut l = &self.hot[slot].first;
+        while (l.k as usize) < k && l.next != NONE {
+            l = &self.labels[l.next as usize];
+        }
+        (l.k as usize == k).then_some(l)
+    }
+
+    /// The soonest with at most `k` rides.
+    #[inline]
+    fn soonest(&self, slot: usize, k: usize, of: impl Fn(&Label) -> Secs) -> Secs {
+        let (mut l, mut best) = (&self.hot[slot].first, INF);
+        while l.k as usize <= k {
+            best = best.min(of(l));
+            if l.next == NONE {
+                break;
+            }
+            l = &self.labels[l.next as usize];
+        }
+        best
+    }
+
+    /// Puts a label where there is room.
+    #[inline]
+    fn keep_label(&mut self, l: Label) -> u32 {
+        let at = self.free;
+        if at == NONE {
+            room(&mut self.labels, 1);
+            self.labels.push(l);
+            return self.labels.len() as u32 - 1;
+        }
+        self.free = std::mem::replace(&mut self.labels[at as usize], l).next;
+        at
+    }
+
+    /// Sets the label with `k` rides. With more rides only what is sooner than `ride` and `ready` stays: rounds go up
+    /// within a batch, so those are of later departures, and no journey is made of them any more.
+    #[inline]
+    fn set_label(&mut self, slot: usize, k: usize, ride: Secs, ready: Secs, set: impl FnOnce(&mut Label)) {
+        let first = self.hot[slot].first;
+        let new = Label { ride: INF, ready: INF, board: NONE, from: NONE, next: NONE, pos: 0, k: k as u8, sflags: 0 };
+        // (NONE: the first one)
+        let mut at = NONE;
+        if first.k as usize > k {
+            let next = if first.k == NO_LABEL { NONE } else { self.keep_label(first) };
+            self.hot[slot].first = Label { next, sflags: first.sflags, ..new };
+        } else if (first.k as usize) < k {
+            let mut before = NONE;
+            at = first.next;
+            while at != NONE && (self.labels[at as usize].k as usize) < k {
+                (before, at) = (at, self.labels[at as usize].next);
+            }
+            if at == NONE || self.labels[at as usize].k as usize != k {
+                at = self.keep_label(Label { next: at, ..new });
+                self.at_mut(slot, before).next = at;
+            }
+        }
+        let l = self.at_mut(slot, at);
+        set(l);
+        let (mut before, mut at) = (at, l.next);
+        while at != NONE {
+            let l = &mut self.labels[at as usize];
+            if l.ride >= ride {
+                l.ride = INF;
+            }
+            if l.ready >= ready {
+                l.ready = INF;
+            }
+            let next = l.next;
+            if l.ride == INF && l.ready == INF {
+                l.next = self.free;
+                self.free = at;
+                self.at_mut(slot, before).next = next;
+            } else {
+                before = at;
+            }
+            at = next;
+        }
+    }
+
+    #[inline]
+    fn at_mut(&mut self, slot: usize, at: u32) -> &mut Label {
+        match at {
+            NONE => &mut self.hot[slot].first,
+            at => &mut self.labels[at as usize],
+        }
     }
 
     fn heap_bytes(&self) -> usize {
@@ -393,13 +510,14 @@ impl Scratch {
             + self.sflags.heap_bytes()
             + self.queue_pos.heap_bytes()
             + self.hot.capacity() * size_of::<SlotHot>()
-            + self.lab.capacity() * size_of::<[Label; R]>()
-            + self.par.capacity() * size_of::<SlotPar>()
+            + self.labels.capacity() * size_of::<Label>()
             + (self.egress.capacity() + self.touched.capacity() + self.queue.capacity()) * 4
             + (self.marked.capacity() + self.improved.capacity()) * 8
             + self.acc_stops.capacity() * size_of::<(StopIdx, u32, Secs, Secs)>()
             + self.boards.capacity() * size_of::<Board>()
             + self.seeds.capacity() * size_of::<Seed>()
+            + self.here.capacity() * size_of::<Boardable>()
+            + self.due.capacity() * 8
     }
 }
 
@@ -465,8 +583,8 @@ struct Engine<'a> {
     places: u8,
     target_best: [Secs; R],
     hits: [StopIdx; R],
-    ride_stamp: u32,
-    ready_stamp: u32,
+    ride_stamp: u16,
+    ready_stamp: u16,
     eve: Cell<bool>,
     nl: usize,
     stays: [Secs; MAX_VIA],
@@ -492,7 +610,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
+    let days = rt.days.set(rt, q.date);
     if q.via.is_empty() {
         SCRATCH.with(|s| run::<1>(rt, &days, q, s))
     } else {
@@ -514,7 +632,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
     debug_assert_eq!(N == 1, vias.is_empty());
     let anchor_stop = q.access.first().or_else(|| q.egress.first()).map_or(0, |&(st, _)| st as usize);
     let anchor_pat = if anchor_stop < tt.stops.len() {
-        days.boardable(anchor_stop as StopIdx).first().map_or(0, |b| b.pattern as usize)
+        days.boardable(rt, anchor_stop as StopIdx).next().map_or(0, |b| b.pattern as usize)
     } else {
         0
     };
@@ -587,18 +705,13 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
     finalize(out)
 }
 
-fn trim_slots<T>(v: &mut Vec<T>) {
-    v.truncate(MAX_KEEP_SLOTS);
-    v.shrink_to_fit();
-}
-
 impl<'a> Engine<'a> {
-    fn next_stamp(&mut self) -> u32 {
+    fn next_stamp(&mut self) -> u16 {
         let s = &mut *self.s;
         s.stamp = s.stamp.wrapping_add(1);
         if s.stamp == 0 {
-            for h in &mut s.hot[..s.touched.len()] {
-                (h.star_ride, h.star_ready) = (Star::default(), Star::default());
+            for h in &mut s.hot {
+                (h.ride_stamp, h.ready_stamp) = (0, 0);
             }
             s.stamp = 1;
         }
@@ -621,7 +734,7 @@ impl<'a> Engine<'a> {
                     let slot = self.s.alloc_slot(st);
                     debug_assert_eq!(slot as usize, self.s.egress.len());
                     self.s.egress.push(secs);
-                    self.s.hot[slot as usize].sflags |= F_EGRESS;
+                    self.s.hot[slot as usize].first.sflags |= F_EGRESS;
                 } else {
                     self.s.egress[slot as usize] = self.s.egress[slot as usize].min(secs);
                 }
@@ -648,12 +761,12 @@ impl<'a> Engine<'a> {
             for &s in v.stops.iter().filter(|&&s| (s as usize) < n) {
                 let vs = (j * n) as u32 + s;
                 let slot = self.egress_slot(vs);
-                self.s.hot[slot].sflags |= f;
+                self.s.hot[slot].first.sflags |= f;
                 *self.s.sflags.get_mut(vs, 0) |= f;
             }
             for &(s, secs) in v.arrive.iter().filter(|&&(s, secs)| (s as usize) < n && secs >= 0) {
                 let slot = self.egress_slot((j * n) as u32 + s);
-                self.s.hot[slot].sflags |= F_EGRESS;
+                self.s.hot[slot].first.sflags |= F_EGRESS;
                 self.s.egress[slot] = self.s.egress[slot].min(secs);
             }
         }
@@ -690,11 +803,11 @@ impl<'a> Engine<'a> {
         s.stop_slot.trim();
         s.sflags.trim();
         s.queue_pos.trim();
-        if s.hot.len() > MAX_KEEP_SLOTS {
-            trim_slots(&mut s.hot);
-            trim_slots(&mut s.lab);
-            trim_slots(&mut s.par);
-        }
+        s.hot.clear();
+        s.hot.shrink_to(MAX_KEEP_SLOTS);
+        s.labels.clear();
+        s.labels.shrink_to(2 * MAX_KEEP_SLOTS);
+        s.free = NONE;
         s.egress.clear();
         s.acc_stops.clear();
         s.marked.clear();
@@ -711,6 +824,8 @@ impl<'a> Engine<'a> {
         if s.cont_done.capacity() > 4096 {
             s.cont_done.shrink_to(1024);
         }
+        s.here.shrink_to(1024);
+        s.due.shrink_to(1024);
         s.kept.set(s.heap_bytes());
     }
 
@@ -740,6 +855,7 @@ impl<'a> Engine<'a> {
     fn rec(&mut self, cur: &mut Cur<'a>) -> u32 {
         if cur.rec == NONE {
             cur.rec = self.s.boards.len() as u32;
+            room(&mut self.s.boards, 1);
             self.s.boards.push(Board {
                 trip: cur.trip,
                 prev: cur.prev,
@@ -762,7 +878,7 @@ impl<'a> Engine<'a> {
     #[inline]
     fn earliest(&self, h: &PatDays, p: PatternIdx, i: usize, t: Secs, before: Secs) -> Option<Cur<'a>> {
         count!(5);
-        let ((pmin, pmax), wraps, mut best_dep, mut best) = ((h.min, h.max), h.wraps(), before, None);
+        let ((pmin, pmax), wraps, mut best_dep, mut best) = ((h.min, h.max), h.wraps, before, None);
         for d in 0..3usize {
             let (shift, date) = (self.days.shift(d as i32 - 1), self.q.date + d as Date - 1);
             if let Some((lv, back)) = self.live.and_then(|lv| self.pat_back(d, p).map(|b| (lv, b))) {
@@ -777,17 +893,17 @@ impl<'a> Engine<'a> {
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
                 let mut first_slot = None;
-                for j in col.first_at(target)..col.trips.len() {
+                for j in col.first_at(target).into_iter().flat_map(|j| col.from(j)) {
                     let sd = col.at(j) + shift;
                     if sd >= best_dep.saturating_add(early) {
                         break;
                     }
-                    let l = lv.trip(date, col.trips[j]);
+                    let l = lv.trip(date, col.trip(j));
                     let Some(ld) = live_dep(l, i, sd) else { continue };
                     if ld >= t {
                         let slot = *first_slot.get_or_insert(j);
                         if ld < best_dep {
-                            (best_dep, best) = (ld, Some((col.trips[j], d, slot, l)));
+                            (best_dep, best) = (ld, Some((col.trip(j), d, slot, l)));
                         }
                     }
                 }
@@ -803,11 +919,10 @@ impl<'a> Engine<'a> {
                 }
                 let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(t, shift);
-                let j = col.first_at(target);
-                if j < col.trips.len() {
+                if let Some(j) = col.first_at(target) {
                     let dep = col.at(j) + shift;
                     if dep < best_dep {
-                        (best_dep, best) = (dep, Some((col.trips[j], d, j, None)));
+                        (best_dep, best) = (dep, Some((col.trip(j), d, j, None)));
                     }
                     if self.live.is_none() && !wraps {
                         break;
@@ -843,16 +958,18 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn prev_dep_ge(&self, h: &PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
-        if c.slot > 0 {
-            return self.days.column(self.tt, h, d, i).at(c.slot as usize - 1) + c.shift >= r;
+        let col = self.days.column(self.tt, h, d, i);
+        if let Some(j) = col.before(c.slot as usize) {
+            return col.at(j) + c.shift >= r;
         }
         for dd in (0..d).rev() {
             let shift = self.days.shift(dd as i32 - 1);
             if h.max + shift < r {
                 return false;
             }
-            if h.m[dd] > 0 {
-                return self.days.column(self.tt, h, dd, i).at(h.m[dd] as usize - 1) + shift >= r;
+            let col = self.days.column(self.tt, h, dd, i);
+            if let Some(j) = col.last() {
+                return col.at(j) + shift >= r;
             }
         }
         false
@@ -870,14 +987,14 @@ impl<'a> Engine<'a> {
             }
             let (col, date) = (self.days.column(self.tt, h, d, i), self.q.date + d as Date - 1);
             let target = sub_shift(slo, shift);
-            for j in col.first_at(target)..col.trips.len() {
+            for j in col.first_at(target).into_iter().flat_map(|j| col.from(j)) {
                 let sd = col.at(j) + shift;
                 if sd > shi {
                     break;
                 }
-                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trips[j])), i, sd) else { continue };
+                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trip(j))), i, sd) else { continue };
                 if ld >= lo && ld <= hi {
-                    f(col.trips[j], d as i8 - 1, ld);
+                    f(col.trip(j), d as i8 - 1, ld);
                 }
             }
         }
@@ -947,11 +1064,11 @@ impl<'a> Engine<'a> {
     ) -> u32 {
         if slot != NONE {
             let (s, si) = (&mut *self.s, slot as usize);
-            let st = &mut s.hot[si].star_ride;
-            if st.stamp != self.ride_stamp {
-                *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ride).min().unwrap(), stamp: self.ride_stamp };
+            if s.hot[si].ride_stamp != self.ride_stamp {
+                s.hot[si].ride = s.soonest(si, k, |l| l.ride);
+                s.hot[si].ride_stamp = self.ride_stamp;
             }
-            if a >= st.v {
+            if a >= s.hot[si].ride {
                 return slot;
             }
         }
@@ -963,15 +1080,15 @@ impl<'a> Engine<'a> {
             slot = self.s.alloc_slot(vs);
         }
         let si = slot as usize;
-        self.s.hot[si].star_ride = Star { v: a, stamp: self.ride_stamp };
+        (self.s.hot[si].ride, self.s.hot[si].ride_stamp) = (a, self.ride_stamp);
         count!(8);
         let rec = self.rec(cur);
         let s = &mut *self.s;
-        (s.lab[si][k].ride, s.par[si].board[k], s.par[si].pos[k]) = (a, rec, pos as u16);
-        let fl = s.hot[si].sflags;
+        s.set_label(si, k, a, INF, |l| (l.ride, l.board, l.pos) = (a, rec, pos as u16));
+        let fl = s.hot[si].first.sflags;
         if fl & F_IMPROVED == 0 {
-            s.hot[si].sflags = fl | F_IMPROVED;
-            s.improved.push((vs, slot));
+            s.hot[si].first.sflags = fl | F_IMPROVED;
+            add(&mut s.improved, (vs, slot));
         }
         if fl & F_EGRESS != 0 {
             let at = a + s.egress[si];
@@ -1072,11 +1189,11 @@ impl<'a> Engine<'a> {
     #[inline]
     fn ready_star(&mut self, k: usize, slot: u32) -> Secs {
         let (s, si) = (&mut *self.s, slot as usize);
-        let st = &mut s.hot[si].star_ready;
-        if st.stamp != self.ready_stamp {
-            *st = Star { v: s.lab[si][..=k].iter().map(|l| l.ready).min().unwrap(), stamp: self.ready_stamp };
+        if s.hot[si].ready_stamp != self.ready_stamp {
+            s.hot[si].ready = s.soonest(si, k, |l| l.ready);
+            s.hot[si].ready_stamp = self.ready_stamp;
         }
-        st.v
+        s.hot[si].ready
     }
 
     #[inline]
@@ -1103,13 +1220,13 @@ impl<'a> Engine<'a> {
             to_slot = self.s.alloc_slot(to);
         }
         let (ti, s) = (to_slot as usize, &mut *self.s);
-        (s.hot[ti].star_ready, s.lab[ti][k].ready, s.par[ti].from[k]) =
-            (Star { v: cand, stamp: self.ready_stamp }, cand, from);
-        let fl = s.hot[ti].sflags;
+        (s.hot[ti].ready, s.hot[ti].ready_stamp) = (cand, self.ready_stamp);
+        s.set_label(ti, k, INF, cand, |l| (l.ready, l.from) = (cand, from));
+        let fl = s.hot[ti].first.sflags;
         if fl & F_MARKED == 0 {
-            s.hot[ti].sflags = fl | F_MARKED;
+            s.hot[ti].first.sflags = fl | F_MARKED;
             *s.sflags.get_mut(to, 0) |= F_MARKED;
-            s.marked.push((to, to_slot));
+            add(&mut s.marked, (to, to_slot));
             s.hot[ti].bound = best;
         }
     }
@@ -1149,7 +1266,7 @@ impl<'a> Engine<'a> {
         i + 1 < n
             && flag & FLAG_NO_PICKUP == 0
             && !cur.skipped(i)
-            && cur.dep(self.times, i) >= self.s.lab[slot as usize][0].ready
+            && cur.dep(self.times, i) >= self.s.label(slot as usize, 0).map_or(INF, |l| l.ready)
     }
 
     fn follow<const N: usize>(&mut self, k: usize, cur: &mut Cur<'a>) {
@@ -1189,7 +1306,8 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let lay = if N == 1 { 0 } else { self.passed(cur.lay, tt.pattern_stops[pb.stops_off as usize]) };
-            let key = (b, day + 8 * lay as i8);
+            // (a trip, a layer and one of the days around that of the search)
+            let key = b << 5 | (lay as u32) << 3 | (day + MAX_DAY as i8) as u32;
             if self.s.cont_done.get(&key).is_some_and(|&done| done as usize <= k) {
                 continue;
             }
@@ -1232,7 +1350,7 @@ impl<'a> Engine<'a> {
     // Scheduled order holds within a service day, not across midnight.
     // Even a slower trip can be the only one that continues beyond the pattern.
     fn needs_alternatives(&self, h: &PatDays, p: PatternIdx) -> bool {
-        h.through || h.wraps() || (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some()))
+        h.through || h.wraps || (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some()))
     }
 
     /// A trip already boarded upstream is still a useful comparison at a
@@ -1289,18 +1407,21 @@ impl<'a> Engine<'a> {
             let start = if day == first.day && i == first.pos as usize && first.slot != NONE {
                 first.slot as usize
             } else {
-                col.first_at(lo)
+                match col.first_at(lo) {
+                    Some(j) => j,
+                    None => continue,
+                }
             };
             let mut reference = *first;
             let mut end = first_end;
             let mut scheduled = false;
-            for j in start..col.trips.len() {
+            for j in col.from(start) {
                 let earliest_dep = col.at(j) + shift - early;
                 let cutoff = before.min(self.target_best[k]);
                 if earliest_dep >= cutoff {
                     break;
                 }
-                let trip = col.trips[j];
+                let trip = col.trip(j);
                 if trip == first.trip && day == first.day {
                     scheduled |= first.live.is_none() && first_end == last;
                     continue;
@@ -1354,12 +1475,12 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = self.days.pat(p);
+        let h = &self.days.pat(self.rt, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
         let check_others = self.needs_alternatives(h, p);
-        let plain = !h.wraps();
+        let plain = !h.wraps;
         count!(3);
         count!(4, n - start);
         let mut i = start;
@@ -1371,7 +1492,7 @@ impl<'a> Engine<'a> {
                 let (s, f) = (stops[i], flags[i]);
                 if f & FLAG_NO_PICKUP == 0 && self.s.sflags.get(s) & F_MARKED != 0 {
                     let si = self.s.stop_slot.get(s) as usize;
-                    let (r, upper) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                    let (r, upper) = (self.s.hot[si].ready, self.s.hot[si].bound);
                     if r < upper {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
                             count!(6);
@@ -1402,7 +1523,7 @@ impl<'a> Engine<'a> {
                 }
                 if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
                     let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
-                    let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                    let (r, bound) = (self.s.hot[si].ready, self.s.hot[si].bound);
                     let upper = bound.min(times[c.base + 2 * i + 1] + c.t0);
                     if check_others {
                         self.ride_alternatives::<1>(k, h, p, i, &c, r..bound);
@@ -1426,12 +1547,12 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = self.days.pat(p);
+        let h = &self.days.pat(self.rt, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
         let check_others = self.needs_alternatives(h, p);
-        let plain = !h.wraps();
+        let plain = !h.wraps;
         let (nl, n_st) = (self.nl, self.s.n_stops as u32);
         let mut curs: [Option<Cur<'a>>; L] = [None; L];
         count!(3);
@@ -1483,7 +1604,7 @@ impl<'a> Engine<'a> {
                     continue;
                 }
                 let si = self.s.stop_slot.get(vs) as usize;
-                let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                let (r, bound) = (self.s.hot[si].ready, self.s.hot[si].bound);
                 let again = j > 0 && self.s.sflags.get(vs - n_st) & F_VIA != 0;
                 if check_others {
                     if let Some(c) = cur.as_mut() {
@@ -1520,6 +1641,58 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The patterns with a departure from `s` between `ready` and `bound`, by day and time, no more than `budget` departures: `false` if there are more.
+    /// (Compact: found pattern by pattern, as `DayData::stop_departures` has them in a list.)
+    fn list_due(
+        &mut self,
+        s: StopIdx,
+        here: &[Boardable],
+        ready: Secs,
+        bound: Secs,
+        mut found: impl FnMut(PatternIdx, u16, &mut PatPos),
+    ) -> bool {
+        let (mut budget, mut due) = (2 * here.len() + 8, std::mem::take(&mut self.s.due));
+        let mut fits = true;
+        for d in 0..3usize {
+            let shift = self.days.shift(d as i32 - 1);
+            let (back, ahead) = match self.live {
+                Some(_) => self.stop_back(d, s).map_or((0, 0), |b| (b, self.bounds[d].early_departure(s))),
+                None => (0, 0),
+            };
+            let (from, to) =
+                (sub_shift(ready.saturating_sub(back), shift).max(0), sub_shift(bound.saturating_add(ahead), shift));
+            due.clear();
+            // Of all of them together one more than there is room for, the first ones: that says that there are more.
+            let (most, mut last) = (budget + 1, (Secs::MAX, u32::MAX));
+            for (n, b) in here.iter().enumerate() {
+                let h = self.days.pat(self.rt, b.pattern);
+                if h.max < from || h.min >= to {
+                    continue;
+                }
+                let col = self.days.column(self.tt, &h, d, b.pos as usize);
+                let Some(first) = col.first_at(from) else { continue };
+                let more = col.from(first).map(|j| (col.at(j), n as u32)).take_while(|x| x.0 < to);
+                add_first(&mut due, &mut last, more, most);
+            }
+            due.sort_unstable();
+            for &(_, n) in &due {
+                if budget == 0 {
+                    fits = false;
+                    break;
+                }
+                budget -= 1;
+                count!(2);
+                let b = here[n as usize];
+                found(b.pattern, b.pos, &mut self.s.queue_pos);
+            }
+            if !fits {
+                break;
+            }
+        }
+        self.s.due = due;
+        fits
+    }
+
     #[inline(never)]
     fn scan_round<const N: usize>(&mut self, k: usize) {
         self.ride_stamp = self.next_stamp();
@@ -1529,7 +1702,7 @@ impl<'a> Engine<'a> {
         let enqueue = |qp: &mut PatPos, queue: &mut Vec<PatternIdx>, p: PatternIdx, pos: u16| {
             let slot = qp.get_mut(p, u16::MAX);
             if *slot == u16::MAX {
-                queue.push(p);
+                add(queue, p);
                 *slot = pos;
             } else if pos < *slot {
                 *slot = pos;
@@ -1537,17 +1710,45 @@ impl<'a> Engine<'a> {
         };
         timed!(
             14,
-            for &(s, slot) in &marked {
+            for (n, &(s, slot)) in marked.iter().enumerate() {
+                if let Some(&(next, slot)) = marked.get(n + 6) {
+                    crate::soon(&tt.stop_pattern_off, next as usize % self.s.n_stops);
+                    crate::soon(&self.s.hot, slot as usize);
+                }
+                if let Some(&(next, _)) = marked.get(n + 3).filter(|_| crate::COMPACT) {
+                    let off = tt.stop_pattern_off[next as usize % self.s.n_stops] as usize;
+                    crate::soon(&tt.stop_patterns, off);
+                    crate::soon(&tt.stop_patterns, off + 8);
+                }
                 let s = if N == 1 { s } else { s % self.s.n_stops as u32 };
-                let (all, si) = (days.boardable(s), slot as usize);
+                let si = slot as usize;
+                if crate::COMPACT {
+                    let bound = self.s.hot[si].bound;
+                    let mut here = std::mem::take(&mut self.s.here);
+                    here.clear();
+                    here.extend(days.boardable(self.rt, s));
+                    let ready = self.s.hot[si].ready;
+                    if bound == INF
+                        || here.len() <= 1
+                        || !self.list_due(s, &here, ready, bound, |p, pos, qp| enqueue(qp, &mut queue, p, pos))
+                    {
+                        for &Boardable { pattern: p, pos, mode } in &here {
+                            if mode & modes != 0 {
+                                enqueue(&mut self.s.queue_pos, &mut queue, p, pos);
+                            }
+                        }
+                    }
+                    self.s.here = here;
+                    continue;
+                }
+                let all = days.boardable_made(s);
                 let bound = self.s.hot[si].bound;
                 let mut listed = bound != INF && all.len() > 1;
                 if listed {
-                    let (ready, mut budget, list) =
-                        (self.s.lab[si][k - 1].ready, 2 * all.len() + 8, tt.stop_patterns(s));
+                    let (ready, mut budget, list) = (self.s.hot[si].ready, 2 * all.len() + 8, tt.stop_patterns(s));
                     'days: for d in 0..3usize {
                         let (day, shift) = (&days.days[d], days.shift(d as i32 - 1));
-                        let Some(deps) = day.stop_departures(tt, s) else {
+                        let Some(deps) = day.stop_departures(s) else {
                             listed = false;
                             break;
                         };
@@ -1594,7 +1795,20 @@ impl<'a> Engine<'a> {
         }
         timed!(
             15,
-            for &p in &queue {
+            for (n, &p) in queue.iter().enumerate() {
+                if let Some(&next) = queue.get(n + 8) {
+                    crate::soon(self.patterns, next as usize);
+                }
+                if let Some(&next) = queue.get(n + 4) {
+                    let pat = &self.patterns[next as usize];
+                    let at = pat.stops_off as usize + *self.s.queue_pos.get_existing_mut(next) as usize;
+                    crate::soon(self.pattern_stops, at);
+                    crate::soon(self.pattern_flags, at);
+                    if crate::COMPACT {
+                        crate::soon(self.trip_times, (pat.trips_off + pat.n_trips / 2) as usize);
+                        crate::soon(self.trip_times, (pat.trips_off + pat.n_trips) as usize - 1);
+                    }
+                }
                 let start = std::mem::replace(self.s.queue_pos.get_existing_mut(p), u16::MAX);
                 if N == 1 {
                     self.scan_pattern(k, p, start as usize);
@@ -1605,7 +1819,7 @@ impl<'a> Engine<'a> {
         );
         for &(st, slot) in &marked {
             *self.s.sflags.get_existing_mut(st) &= !F_MARKED;
-            self.s.hot[slot as usize].sflags &= !F_MARKED;
+            self.s.hot[slot as usize].first.sflags &= !F_MARKED;
         }
         queue.clear();
         self.s.queue = queue;
@@ -1624,15 +1838,19 @@ impl<'a> Engine<'a> {
         self.ready_stamp = self.next_stamp();
         let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let (speed, max_walk) = (self.speed, self.q.max_walk);
-        for &(vs, slot) in &improved {
+        for (n, &(vs, slot)) in improved.iter().enumerate() {
+            if let (Some((off, edges)), Some(&(next, slot))) = (fp_slices.filter(|_| onward), improved.get(n + 4)) {
+                crate::soon(&self.s.hot, slot as usize);
+                crate::soon(edges, off[next as usize % n_stops] as usize);
+            }
             let si = slot as usize;
-            self.s.hot[si].sflags &= !F_IMPROVED;
+            self.s.hot[si].first.sflags &= !F_IMPROVED;
             if !onward {
                 continue;
             }
             let s = if N == 1 { vs } else { vs % n_stops as u32 };
             let off = vs - s;
-            let a = self.s.lab[si][k].ride + self.margin;
+            let a = self.s.hot[si].ride + self.margin;
             if a.saturating_add(self.min_egress) >= self.target_best[k + 1] || self.hopeless(k, vs, a, false, 1) {
                 continue;
             }
@@ -1725,7 +1943,7 @@ impl<'a> Engine<'a> {
         self.ride::<N>(1, &mut cur, sd.pos as usize);
         if self.q.window <= 0 {
             let p = self.trips[sd.trip as usize].pattern;
-            let h = self.days.pat(p);
+            let h = &self.days.pat(self.rt, p);
             if self.needs_alternatives(h, p) {
                 self.ride_alternatives::<N>(1, h, p, sd.pos as usize, &first, sd.tau..INF);
             }
@@ -1736,11 +1954,11 @@ impl<'a> Engine<'a> {
     fn seeds_at(&self, s: StopIdx, a: Secs, walk: Secs, layer: u8, vstart: bool, seeds: &mut Vec<Seed>) {
         let (q, window) = (self.q, self.q.window.max(0));
         let r0 = q.from.saturating_add(walk);
-        for &Boardable { pattern: p, pos, mode } in self.days.boardable(s) {
+        for Boardable { pattern: p, pos, mode } in self.days.boardable(self.rt, s) {
             if mode & q.modes == 0 {
                 continue;
             }
-            let (i, h) = (pos as usize, self.days.pat(p));
+            let (i, h) = (pos as usize, &self.days.pat(self.rt, p));
             if window == 0 {
                 if let Some(first) = self.earliest(h, p, i, r0, INF) {
                     seeds.push(Seed { tau: r0, trip: first.trip, pos, day: first.day, lv: lv(layer, vstart) });
@@ -1761,8 +1979,11 @@ impl<'a> Engine<'a> {
         out: &mut Vec<Journey>,
     ) {
         count!(0);
+        // A journey is made of the rides of its own batch.
+        self.s.boards.clear();
         for &(slot, a) in access {
-            self.s.lab[slot as usize][0].ready = tau.max(self.q.from) + a;
+            let ready = tau.max(self.q.from) + a;
+            self.s.set_label(slot as usize, 0, INF, ready, |l| l.ready = ready);
         }
         self.ride_stamp = self.next_stamp();
         timed!(
@@ -1783,7 +2004,7 @@ impl<'a> Engine<'a> {
             if (s as usize) < n_stops && secs >= 0 {
                 let h = q.access_late.get(n).copied().unwrap_or(0).clamp(0, DAY);
                 let (total, mut slot) = (secs.saturating_add(h), self.s.stop_slot.get(s));
-                if slot != NONE && self.s.hot[slot as usize].sflags & F_ACCESS != 0 {
+                if slot != NONE && self.s.hot[slot as usize].first.sflags & F_ACCESS != 0 {
                     if let Some(entry) = self.s.acc_stops.iter_mut().find(|x| x.0 == s && total < x.2) {
                         (entry.2, entry.3) = (total, h);
                     }
@@ -1791,7 +2012,7 @@ impl<'a> Engine<'a> {
                     if slot == NONE {
                         slot = self.s.alloc_slot(s);
                     }
-                    self.s.hot[slot as usize].sflags |= F_ACCESS;
+                    self.s.hot[slot as usize].first.sflags |= F_ACCESS;
                     *self.s.sflags.get_mut(s, 0) |= F_ACCESS;
                     self.s.acc_stops.push((s, slot, total, h));
                 }
@@ -1893,7 +2114,7 @@ impl<'a> Engine<'a> {
         let (j, o) = ((x - VIA_PAR) as usize / 2, (x - VIA_PAR) as usize % 2);
         let fv = opt_idx(self.vbest[j][k][o].1)?;
         let slot = opt_idx(s.stop_slot.get(fv))? as usize;
-        let a = s.lab[slot][k].ride;
+        let a = s.label(slot, k)?.ride;
         let at = a + s.egress[slot];
         legs.push(Leg::ToVia { via: j as u8, from: fv % s.n_stops as u32, dep: a, arr: at });
         Some((j, slot, at))
@@ -1917,15 +2138,16 @@ impl<'a> Engine<'a> {
             (arr, slot)
         } else {
             let slot = slot_of(vs)?;
-            let a = s.lab[slot][k].ride;
+            let a = s.label(slot, k)?.ride;
             let arr = a + s.egress[slot];
             legs.push(Leg::Egress { from: vs % n_st, dep: a, arr });
             (arr, slot)
         };
         let dep;
         loop {
-            let mut rec = *s.boards.get(s.par[slot].board[k] as usize)?;
-            let mut to_pos = s.par[slot].pos[k] as usize;
+            let l = s.label(slot, k)?;
+            debug_assert!(l.ride != INF);
+            let (mut rec, mut to_pos) = (*s.boards.get(l.board as usize)?, l.pos as usize);
             let (first_dep, board_stop);
             loop {
                 let c = self.inst(rec.trip, rec.day, rec.pos);
@@ -1976,7 +2198,7 @@ impl<'a> Engine<'a> {
                 break;
             }
             k -= 1;
-            let from_vs = opt_idx(s.par[slot_of(off + board_stop)?].from[k])?;
+            let from_vs = opt_idx(s.label(slot_of(off + board_stop)?, k)?.from)?;
             if from_vs >= VIA_PAR {
                 let j = (from_vs - VIA_PAR) as usize / 2;
                 let (on, w) = (first_dep - self.margin - after(j), self.leave_walk(j, board_stop)?);
@@ -1985,7 +2207,7 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let (from, from_slot) = (from_vs % n_st, slot_of(from_vs)?);
-            let t_dep = s.lab[from_slot][k].ride;
+            let t_dep = s.label(from_slot, k)?.ride;
             let (var_m, fix_s, walk) = if from == board_stop {
                 (0, 0, 0)
             } else {
@@ -2031,6 +2253,25 @@ fn finalize(mut v: Vec<Journey>) -> Vec<Journey> {
 
 #[cfg(test)]
 mod tests {
+    /// The first ones of several lists in order, never much more than those kept.
+    #[test]
+    fn the_first_of_many_lists() {
+        for most in [1usize, 2, 9, 40, 5_000] {
+            let list = |n: u32| (0..n % 70).map(move |i| ((i * (n % 7 + 1) + n * 31 % 50) as i32, n));
+            let (mut kept, mut last) = (Vec::new(), (i32::MAX, u32::MAX));
+            for n in 0..200 {
+                super::add_first(&mut kept, &mut last, list(n), most);
+                assert!(kept.len() <= 2 * most);
+            }
+            let mut all: Vec<_> = (0..200).flat_map(list).collect();
+            all.sort_unstable();
+            kept.sort_unstable();
+            all.truncate(most);
+            kept.truncate(most);
+            assert!(kept == all, "{most}");
+        }
+    }
+
     #[test]
     fn the_layer_keys_fit_below_the_via_codes() {
         use super::{layers_fit, L, VIA_PAR};

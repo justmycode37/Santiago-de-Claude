@@ -1053,6 +1053,29 @@ pub mod slope {
         pub fn from_edges(edges: &[EdgeSlope]) -> Self {
             Self::from_dense(0, String::new(), edges)
         }
+        /// Of `len` edges those that have any, by their number.
+        pub fn from_sparse(
+            len: usize,
+            edges: impl Iterator<Item = (u32, EdgeSlope)>,
+            aside: &crate::flat::Aside,
+        ) -> Self {
+            let (mut bits, mut vals, mut sloped) = (vec![0u64; len.div_ceil(64)], aside.pour(0), 0u32);
+            for (e, s) in edges.filter(|(_, s)| !s.is_flat()) {
+                bits[e as usize / 64] |= 1 << (e % 64);
+                vals.push(s);
+                sloped += u32::from(s.up_dm > 0 || s.down_dm > 0);
+            }
+            let rank = bits.iter().scan(0, |n, w: &u64| Some(std::mem::replace(n, *n + w.count_ones())));
+            Slopes {
+                graph: 0,
+                source: String::new(),
+                len: u32::try_from(len).expect("slope edge count exceeds u32::MAX"),
+                sloped,
+                rank: rank.collect::<Vec<u32>>().into(),
+                bits: bits.into(),
+                vals: vals.done(),
+            }
+        }
         #[inline]
         pub fn len(&self) -> usize {
             self.len as usize

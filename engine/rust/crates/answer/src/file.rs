@@ -28,27 +28,6 @@ pub fn put_steps(w: &mut impl Write, v: impl ExactSizeIterator<Item = i32>) -> R
     }
     Ok(())
 }
-/// A column beside one of `len` rows.
-pub fn get_steps(r: &mut impl Read, len: usize, mut each: impl FnMut(usize, i32)) -> Result<()> {
-    let (n, mut last): (usize, i32) = (get(r)?, 0);
-    ensure!(n == len, "columns of different lengths");
-    for i in 0..n {
-        last = last.wrapping_add(get(r)?);
-        each(i, last);
-    }
-    Ok(())
-}
-/// Made at its full size: memory a browser once gave to a page is never given back.
-pub fn get_vec<T>(r: &mut impl Read, of: impl Fn(i32) -> T) -> Result<Vec<T>> {
-    let (n, mut last): (usize, i32) = (get(r)?, 0);
-    ensure!(n as u64 <= LIMIT / size_of::<T>().max(1) as u64, "too long a column");
-    let mut out = Vec::with_capacity(n);
-    for _ in 0..n {
-        last = last.wrapping_add(get(r)?);
-        out.push(of(last));
-    }
-    Ok(out)
-}
 
 pub fn write(release: u64, body: impl FnOnce(&mut Out) -> Result<()>) -> Result<Vec<u8>> {
     let mut data = Vec::new();

@@ -144,19 +144,26 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 
 ## Memory
 
-| Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
+| Measured on a desktop | Browser (95 mixed questions, live data) | Library on a phone's settings (1,260 made-up questions, Linux, 4 threads) |
 | --- | --- | --- |
-| open | 164 MB | 43 MB, and 104 MB in a file that the system reads as it needs it |
-| in a pause | does not shrink | 115 to 190 MB |
-| at most | 390 to 430 MB | 360 to 430 MB |
+| open | 164 MB | 4 MB of its own, and what the system reads from files as it needs it |
+| at most while the timetable is unpacked, once for each release | – | 54 MB, and `base.bin` itself |
+| after all questions | does not shrink | 15 MB (the system counts 20 MB) |
+| at most | 390 to 430 MB | 39 to 67 MB, by kind of question; with a place on the way 73 MB (the system counts up to 69, and 81 MB) |
 
 - `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
   calls it 5 s after the last question.
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
   worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
-- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
+- In a browser a question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
+  In the apps there is no limit: what the opened timetable is made of (`apart`), squares, places, network and doors lie in files without a name (`Aside`), which do not count as the app's own memory.
+  Once something of that finds no room on the disk (`Aside::fell_back`), it stays in memory, and a question that needs more than 300,000 ways is for the server
+  (150,000 on a phone with less than 6 GB). The timetable itself is not unpacked into memory on a phone: with a full disk it is not opened.
+- The allocators of iOS and Android keep large blocks that were freed, and they count as the app's memory. The library has one of its own there
+  that gives them back at once (`kante_core::large::Straight`; examples/memory.rs has it with the feature `straight`).
 - `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
-  the app's own. A browser has nothing of the kind.
+  the app's own. A browser has nothing of the kind. While it is unpacked, each large array goes into that file as soon as it
+  is read (`Arr::settle`). The file is checked from end to end when it is made and once in each run of the app.
 
 ```sh
 node engine/client/questions.mjs http://127.0.0.1:8080 /tmp/questions

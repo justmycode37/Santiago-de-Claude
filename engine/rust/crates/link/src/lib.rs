@@ -1449,20 +1449,22 @@ pub mod doors {
     }
     impl DoorIndex {
         pub fn new(doors: Doors) -> Self {
-            let (mut grid, mut rg) = (IdGrid::new(CELL), IdGrid::new(CELL));
-            for b in 0..doors.buildings.len() as u32 {
+            Self::new_in(doors, &Default::default())
+        }
+        /// `aside`: where its large arrays lie.
+        pub fn new_in(doors: Doors, aside: &kante_core::flat::Aside) -> Self {
+            // (`IdGrid::insert_box`)
+            let wide = |b: [f32; 4]| Some(b.map(f64::from));
+            let houses = (0..doors.buildings.len() as u32).map(|b| {
                 let (origin, packed) = doors.ring_slice(b);
-                grid.insert_box(
-                    b,
-                    pts_aabb(packed.iter().take_while(|&&d| d != RING_BREAK).map(|&d| unpack_pt(origin, d))),
-                );
-            }
-            for (i, r) in doors.rails.iter().enumerate() {
-                rg.insert_box(i as u32, seg_aabb(r[0].xy(), r[1].xy()));
-            }
+                wide(pts_aabb(packed.iter().take_while(|&&d| d != RING_BREAK).map(|&d| unpack_pt(origin, d))))
+            });
+            let grid = FrozenGrid::of_boxes(CELL, 2500, houses, aside);
+            let rails = doors.rails.iter().map(|r| wide(seg_aabb(r[0].xy(), r[1].xy())));
+            let rail_grid = FrozenGrid::of_boxes(CELL, 2500, rails, aside);
             let register_doors =
                 doors.door_flags.iter().filter(|&&f| DoorKind::from_u8(f & 0x0f) == DoorKind::Address).count();
-            DoorIndex { doors, grid: grid.0.freeze(), rail_grid: rg.0.freeze(), register_doors, ground: None }
+            DoorIndex { doors, grid, rail_grid, register_doors, ground: None }
         }
         fn within(&self, g: &FrozenGrid<u32>, bb: [f32; 4]) -> Vec<u32> {
             if let Some(ground) = &self.ground {

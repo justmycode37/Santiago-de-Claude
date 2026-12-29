@@ -33,6 +33,8 @@ struct World {
     /// What it unpacked is there.
     kept: Vec<String>,
     is_base_bad: bool,
+    /// The disk is full before all of the timetable is unpacked.
+    is_disk_full: bool,
     /// Only that of this release is.
     bad_release: Option<&'static str>,
     is_over: bool,
@@ -159,6 +161,9 @@ impl Source for From {
         if base.is_none() && !w.kept.iter().any(|k| k == release) {
             return Ok(None);
         }
+        if base.is_some() && w.is_disk_full {
+            return Err(Fault::Failed(FULL.into()));
+        }
         if w.is_base_bad || w.bad_release == Some(release) {
             return Err(Fault::Failed("bad".into()));
         }
@@ -217,6 +222,7 @@ impl App {
             breaks: false,
             kept: vec![],
             is_base_bad: false,
+            is_disk_full: false,
             bad_release: None,
             is_over: false,
             works: 0,
@@ -1892,6 +1898,21 @@ fn storage_that_was_used_up_meanwhile() {
     a.w().room = (true, false);
     a.run(5_000);
     assert_eq!((a.state.len(), a.w().opened, a.times("base.bin")), (0, 0, 1));
+}
+
+/// The timetable that came is good: it is not dropped, and opens once there is room.
+#[test]
+fn a_disk_that_is_full_while_it_unpacks() {
+    let mut a = App::new(true);
+    a.w().is_disk_full = true;
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!((a.state.len(), a.w().opened, a.dropped.len()), (0, 0, 0));
+    a.w().is_disk_full = false;
+    a.s.front(false, a.t);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!(a.is(), State::Open);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! and A* (`route`, `route_between`) over pooled generation-stamped paged scratch.
 use crate::{
     net::{Arc, CostTable, JunRow, Net, NO_NODE, TRANS_BLOCKED, TRANS_SLACK_S, TRANS_UNIT_S},
-    WalkCost,
+    WalkCost, COMPACT,
 };
 use kante_core::*;
 pub(crate) struct Heap {
@@ -48,8 +48,13 @@ impl Heap {
     }
 }
 cdef!(usize; S_STAMP = 0, S_DIST = 1, S_VAR = 2, S_FIX = 3, S_PARC = 4, S_PNODE = 5, S_MARK = 6, S_H = 7,
-    PAGE = 1 << PAGE_BITS, MAX_PAGES = 2048, KEEP_PAGES = 256, MAX_SOURCES = 1 << 16);
-cdef!(u32; SEED_FWD = u32::MAX, SEED_BACK = u32::MAX - 1, PAGE_BITS = 10);
+    PAGE = 1 << PAGE_BITS, MAX_SOURCES = 1 << 16);
+cdef!(u32; SEED_FWD = u32::MAX, SEED_BACK = u32::MAX - 1);
+/// A page has 32 bytes for each state: 32 KB, or 2 KB.
+const PAGE_BITS: u32 = if COMPACT { 6 } else { 10 };
+/// 64 and 8 MB, or 4 and 1 MB.
+const MAX_PAGES: usize = 2048;
+const KEEP_PAGES: usize = if COMPACT { 512 } else { 256 };
 static ZERO: [u32; 8] = [0; 8];
 pub(crate) struct Pages {
     dir: Vec<u32>,
@@ -105,6 +110,10 @@ impl Pages {
         let slot = self.slot_page.len() as u32;
         self.slot_page.push(p as u32);
         self.slot_used.push(self.gen);
+        if COMPACT && self.pool.capacity() < self.pool.len() + PAGE {
+            // (not twice as much, as a `Vec` would by itself)
+            self.pool.reserve_exact((self.pool.len() / 4).max(16 * PAGE));
+        }
         self.pool.resize(self.pool.len() + PAGE, [0u32; 8]);
         self.dir[p] = slot;
         self.kept.set(self.pool.len() * 32);
@@ -134,27 +143,34 @@ impl std::ops::IndexMut<usize> for Pages {
 }
 struct Scratch {
     net: u64,
-    gen: u32,
-    st: Pages,
+    whole: Whole,
+    small: Small,
     heap: Heap,
     table: CostTable,
+    table_net: u64,
     table_for: Option<(WalkProfile, bool)>,
     targets: Vec<[u32; 4]>,
 }
 impl Scratch {
     fn begin(&mut self, net: &Net, profile: &WalkProfile, walked: bool) {
         if self.net != net.id {
-            self.st.clear();
+            self.whole.st.clear();
+            (self.whole.gen, self.net) = (0, net.id);
+        }
+        self.whole.st.fit(net.ns as usize);
+        if self.whole.gen >= u32::MAX - 2 || self.whole.st.slot_page.len() > MAX_PAGES {
+            self.whole.st.clear();
+            self.whole.gen = 0;
+        }
+        self.whole.gen += 1;
+        self.whole.st.start(self.whole.gen);
+        self.prepare(net, profile, walked);
+    }
+    fn prepare(&mut self, net: &Net, profile: &WalkProfile, walked: bool) {
+        if std::mem::replace(&mut self.table_net, net.id) != net.id {
+            // (which ways are closed is remembered by their numbers in this network)
             self.table.set_time(None);
-            (self.gen, self.net) = (0, net.id);
         }
-        self.st.fit(net.ns as usize);
-        if self.gen >= u32::MAX - 2 || self.st.slot_page.len() > MAX_PAGES {
-            self.st.clear();
-            self.gen = 0;
-        }
-        self.gen += 1;
-        self.st.start(self.gen);
         self.heap.v.clear();
         let key = WalkProfile { at: None, ..*profile };
         if self.table_for != Some((key, walked)) {
@@ -166,17 +182,21 @@ impl Scratch {
 }
 static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(|| Scratch {
     net: u64::MAX,
-    gen: 0,
-    st: Pages {
-        dir: Vec::new(),
-        pool: Vec::new(),
-        slot_page: Vec::new(),
-        slot_used: Vec::new(),
+    whole: Whole {
+        st: Pages {
+            dir: Vec::new(),
+            pool: Vec::new(),
+            slot_page: Vec::new(),
+            slot_used: Vec::new(),
+            gen: 0,
+            kept: Default::default(),
+        },
         gen: 0,
-        kept: Default::default(),
     },
+    small: Small::new(),
     heap: Heap { v: Vec::new() },
     table: CostTable::new(),
+    table_net: u64::MAX,
     table_for: None,
     targets: Vec::new(),
 });
@@ -254,6 +274,16 @@ fn step_arc(
     let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + sg + turn;
     (!nd.is_nan()).then_some((nd, a.len_m * t.var_m[c] + sv_s, a.len_m * t.fix_m[c] + sh * t.fix_c[c]))
 }
+/// Both ways out of a place on a way: the arc, what the rest of it costs, and which of the two it is.
+#[inline]
+fn seeds<'a>(g: &WalkGraph, net: &'a Net, table: &CostTable, from: &Snap) -> [Option<Seed<'a>>; 2] {
+    let (f, ea) = (from.frac.clamp(0.0, 1.0), net.edge_arcs(g, from.edge));
+    [(ea.fwd, 1.0 - f, SEED_FWD), (ea.back, f, SEED_BACK)].map(|(arc, scale, mark)| {
+        let a = (arc != NO_NODE).then(|| &net.arcs[arc as usize]).filter(|a| table.through(a))?;
+        let (gc, var, fix) = table.arc(g, net, a, scale);
+        gc.is_finite().then_some((a, gc, var, fix, mark))
+    })
+}
 #[allow(clippy::too_many_arguments)]
 fn seed_with(
     g: &WalkGraph,
@@ -270,21 +300,10 @@ fn seed_with(
     if from.edge as usize >= g.edges.len() {
         return false;
     }
-    let (f, ea, gen) = (from.frac.clamp(0.0, 1.0), net.edge_arcs(g, from.edge), s.gen);
-    for (arc, scale, mark) in [(ea.fwd, 1.0 - f, SEED_FWD), (ea.back, f, SEED_BACK)] {
-        if arc == NO_NODE {
-            continue;
-        }
-        let a = &net.arcs[arc as usize];
-        if !s.table.through(a) {
-            continue;
-        }
-        let (gc, var, fix) = s.table.arc(g, net, a, scale);
-        if !gc.is_finite() {
-            continue;
-        }
+    let gen = s.whole.gen;
+    for (a, gc, var, fix, mark) in seeds(g, net, &s.table, from).into_iter().flatten() {
         let (gc, var) = (gc + gen0 + turn(mark == SEED_FWD), var + var0);
-        let st = &mut s.st[a.state as usize];
+        let st = &mut s.whole.st[a.state as usize];
         if st[S_STAMP] != gen || gc < f32::from_bits(st[S_DIST]) {
             let hv = h(a.head);
             (st[S_STAMP], st[S_DIST], st[S_VAR], st[S_FIX], st[S_PARC], st[S_PNODE], st[S_H]) =
@@ -319,8 +338,8 @@ pub(crate) fn hours_within(
     }
     SCRATCH.with(|s| {
         s.begin(net, profile, false);
-        let (gen, bound) = (s.gen, search_bound(net, froms, profile, max_time_s, false));
-        let (t, st, heap) = (&s.table, &mut s.st, &mut s.heap);
+        let (gen, bound) = (s.whole.gen, search_bound(net, froms, profile, max_time_s, false));
+        let (t, st, heap) = (&s.table, &mut s.whole.st, &mut s.heap);
         for v in froms
             .iter()
             .filter(|f| (f.0.edge as usize) < g.edges.len())
@@ -394,6 +413,239 @@ pub(crate) fn many_to_many_raw(
 ) -> Vec<Option<(usize, WalkCost, f32)>> {
     many_to_many_mode(g, net, froms, targets, profile, max_time_s, false)
 }
+/// What a search from many places knows of a state: the cost, how far and how long that is, and which place it is from.
+#[derive(Clone, Copy)]
+struct Found {
+    d: f32,
+    var: f32,
+    fix: f32,
+    by: u32,
+}
+/// Where it keeps that. Both kinds find the same.
+trait Known {
+    fn of(s: &mut Scratch) -> (&mut Self, &mut Heap, &CostTable);
+    fn get(&self, state: u32) -> Option<Found>;
+    /// If it is the first or a better one: whether it was.
+    fn put(&mut self, net: &Net, state: u32, head: u32, f: Found) -> bool;
+    fn node_of(&self, net: &Net, state: u32) -> u32;
+    /// A target is at `node`; whether that is new.
+    fn want(&mut self, node: u32) -> bool;
+    /// Whether one was there that had not been reached.
+    fn reached(&mut self, node: u32) -> bool;
+    fn dominated(&mut self, net: &Net, node: u32, d: f32) -> bool;
+}
+/// As the search for one route has it, 32 bytes for a state.
+struct Whole {
+    st: Pages,
+    gen: u32,
+}
+impl Known for Whole {
+    fn of(s: &mut Scratch) -> (&mut Self, &mut Heap, &CostTable) {
+        (&mut s.whole, &mut s.heap, &s.table)
+    }
+    #[inline]
+    fn get(&self, state: u32) -> Option<Found> {
+        let s = &self.st[state as usize];
+        (s[S_STAMP] == self.gen).then(|| Found {
+            d: f32::from_bits(s[S_DIST]),
+            var: f32::from_bits(s[S_VAR]),
+            fix: f32::from_bits(s[S_FIX]),
+            by: s[S_H],
+        })
+    }
+    #[inline]
+    fn put(&mut self, net: &Net, state: u32, head: u32, f: Found) -> bool {
+        let s = &mut self.st[state as usize];
+        let is_better = s[S_STAMP] != self.gen || f.d < f32::from_bits(s[S_DIST]);
+        if is_better {
+            (s[S_STAMP], s[S_DIST], s[S_VAR], s[S_FIX], s[S_H]) =
+                (self.gen, f.d.to_bits(), f.var.to_bits(), f.fix.to_bits(), f.by);
+            if state >= net.n {
+                s[S_MARK] = head;
+            }
+        }
+        is_better
+    }
+    #[inline]
+    fn node_of(&self, net: &Net, state: u32) -> u32 {
+        node_of(&self.st, net.n, state)
+    }
+    #[inline]
+    fn want(&mut self, node: u32) -> bool {
+        std::mem::replace(&mut self.st[node as usize][S_MARK], self.gen) != self.gen
+    }
+    #[inline]
+    fn reached(&mut self, node: u32) -> bool {
+        let is = self.st[node as usize][S_MARK] == self.gen;
+        if is {
+            self.st[node as usize][S_MARK] = 0;
+        }
+        is
+    }
+    #[inline]
+    fn dominated(&mut self, net: &Net, node: u32, d: f32) -> bool {
+        dominated(net, &mut self.st, self.gen, node, d)
+    }
+}
+
+/// An array of which a search touches some: pages of 64, nothing (zeros) where there is none. They lie in blocks, so that nothing is
+/// copied when there are more of them.
+struct Sheets<T> {
+    dir: Vec<u32>,
+    blocks: Vec<Box<[T; SHEETS_BLOCK]>>,
+    pages: Vec<u32>,
+}
+const SHEET: usize = 64;
+const SHEETS_BLOCK: usize = 64 * SHEET;
+impl<T: Copy + Default> Sheets<T> {
+    const fn new() -> Self {
+        Sheets { dir: Vec::new(), blocks: Vec::new(), pages: Vec::new() }
+    }
+    /// Empty again, for `n` of them; `keep` blocks stay for the next search.
+    fn clear(&mut self, n: usize, keep: usize) {
+        for p in self.pages.drain(..) {
+            self.dir[p as usize] = NO_NODE;
+        }
+        self.dir.resize(n.div_ceil(SHEET), NO_NODE);
+        self.blocks.truncate(keep);
+        self.pages.shrink_to(keep.saturating_mul(SHEETS_BLOCK / SHEET));
+    }
+    #[inline]
+    fn get(&self, i: usize) -> T {
+        match self.dir[i / SHEET] {
+            NO_NODE => T::default(),
+            at => self.blocks[at as usize * SHEET / SHEETS_BLOCK][at as usize * SHEET % SHEETS_BLOCK + i % SHEET],
+        }
+    }
+    #[inline]
+    fn at(&mut self, i: usize) -> &mut T {
+        let mut at = self.dir[i / SHEET];
+        if at == NO_NODE {
+            at = self.page(i / SHEET);
+        }
+        &mut self.blocks[at as usize * SHEET / SHEETS_BLOCK][at as usize * SHEET % SHEETS_BLOCK + i % SHEET]
+    }
+    #[cold]
+    #[inline(never)]
+    fn page(&mut self, p: usize) -> u32 {
+        let at = self.pages.len();
+        let (block, from) = (at * SHEET / SHEETS_BLOCK, at * SHEET % SHEETS_BLOCK);
+        if block == self.blocks.len() {
+            let new: Box<[T]> = vec![T::default(); SHEETS_BLOCK].into();
+            self.blocks.push(new.try_into().unwrap_or_else(|_| unreachable!()));
+        }
+        self.blocks[block][from..from + SHEET].fill(T::default());
+        self.pages.push(p as u32);
+        self.dir[p] = at as u32;
+        at as u32
+    }
+    fn bytes(&self) -> usize {
+        self.blocks.len() * size_of::<[T; SHEETS_BLOCK]>()
+    }
+}
+/// 16 bytes for a state: cost, how far, how long, and `SEEN`, `WANTED` and the place it is from.
+struct Small {
+    st: Sheets<[u32; 4]>,
+    /// For each junction what it was first reached with, as `f32::to_bits` with the sign set (0: not yet).
+    first: Sheets<u32>,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_WALK }>,
+}
+cdef!(u32; SEEN = 1 << 31, WANTED = 1 << 30, SIGN = 1 << 31);
+impl Small {
+    const fn new() -> Self {
+        Small { st: Sheets::new(), first: Sheets::new(), kept: kante_core::mem::Kept::new() }
+    }
+    fn begin(&mut self, net: &Net) {
+        self.st.clear(net.ns as usize, usize::MAX);
+        self.first.clear(net.jun.len(), usize::MAX);
+    }
+    /// What a large search needed goes at once.
+    fn end(&mut self) {
+        self.kept.set(self.st.bytes() + self.first.bytes());
+        self.st.clear(0, 8);
+        self.first.clear(0, 4);
+        self.kept.set(self.st.bytes() + self.first.bytes());
+    }
+}
+impl Known for Small {
+    fn of(s: &mut Scratch) -> (&mut Self, &mut Heap, &CostTable) {
+        (&mut s.small, &mut s.heap, &s.table)
+    }
+    #[inline]
+    fn get(&self, state: u32) -> Option<Found> {
+        let [d, var, fix, of] = self.st.get(state as usize);
+        (of & SEEN != 0).then(|| Found {
+            d: f32::from_bits(d),
+            var: f32::from_bits(var),
+            fix: f32::from_bits(fix),
+            by: of & (MAX_SOURCES as u32 - 1),
+        })
+    }
+    #[inline]
+    fn put(&mut self, _: &Net, state: u32, _: u32, f: Found) -> bool {
+        let s = self.st.at(state as usize);
+        let is_better = s[3] & SEEN == 0 || f.d < f32::from_bits(s[0]);
+        if is_better {
+            *s = [f.d.to_bits(), f.var.to_bits(), f.fix.to_bits(), s[3] & WANTED | SEEN | f.by];
+        }
+        is_better
+    }
+    #[inline]
+    fn node_of(&self, net: &Net, state: u32) -> u32 {
+        state.checked_sub(net.n).map_or(state, |i| net.heads[i as usize])
+    }
+    #[inline]
+    fn want(&mut self, node: u32) -> bool {
+        let s = self.st.at(node as usize);
+        s[3] & WANTED == 0 && {
+            s[3] |= WANTED;
+            true
+        }
+    }
+    #[inline]
+    fn reached(&mut self, node: u32) -> bool {
+        self.st.get(node as usize)[3] & WANTED != 0 && {
+            self.st.at(node as usize)[3] &= !WANTED;
+            true
+        }
+    }
+    #[inline]
+    fn dominated(&mut self, net: &Net, node: u32, d: f32) -> bool {
+        let Some(j) = net.jun.of(node) else { return false };
+        let first = self.first.at(j);
+        if *first == 0 {
+            *first = d.to_bits() | SIGN;
+            return false;
+        }
+        net.jun.max[j] != TRANS_BLOCKED && d > f32::from_bits(*first & !SIGN) + net.jun.max[j] as f32 * TRANS_UNIT_S
+    }
+}
+
+/// Searches across a large town are not all made at once on a phone: each needs megabytes, and it has two fast cores.
+struct Turn(bool);
+static LARGE: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+impl Turn {
+    fn wait(is_large: bool) -> Turn {
+        if is_large {
+            // (who has one waits for nobody)
+            let mut n = LARGE.0.lock().unwrap_or_else(|e| e.into_inner());
+            while *n >= 2 {
+                n = LARGE.1.wait(n).unwrap_or_else(|e| e.into_inner());
+            }
+            *n += 1;
+        }
+        Turn(is_large)
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if self.0 {
+            *LARGE.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+            LARGE.1.notify_one();
+        }
+    }
+}
+
 pub(crate) fn many_to_many_mode(
     g: &WalkGraph,
     net: &Net,
@@ -403,26 +655,56 @@ pub(crate) fn many_to_many_mode(
     max_time_s: f32,
     walked: bool,
 ) -> Vec<Option<(usize, WalkCost, f32)>> {
-    let mut out = vec![None; targets.len()];
     if targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 || froms.len() >= MAX_SOURCES {
-        return out;
+        return vec![None; targets.len()];
     }
-    SCRATCH.with(|s| {
-        s.begin(net, profile, walked);
-        let (speed, gen, n, mut any) = (profile.speed_mps.max(0.05), s.gen, net.n, false);
-        for (i, (f, var0, pen)) in froms.iter().enumerate() {
-            any |=
-                seed_with(g, net, s, f, |_| 0.0, |_| i as u32, |_| 0.0, var0 / speed + pen, *var0, NO_NODE - i as u32);
+    if COMPACT && net.has_heads() {
+        let _turn = Turn::wait(net.ns > 150_000 && max_time_s > 900.0);
+        SCRATCH.with(|s| {
+            s.prepare(net, profile, walked);
+            s.small.begin(net);
+            let out = many_to_many_in::<Small>(s, g, net, froms, targets, profile, max_time_s, walked);
+            s.small.end();
+            out
+        })
+    } else {
+        SCRATCH.with(|s| {
+            s.begin(net, profile, walked);
+            many_to_many_in::<Whole>(s, g, net, froms, targets, profile, max_time_s, walked)
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn many_to_many_in<K: Known>(
+    s: &mut Scratch,
+    g: &WalkGraph,
+    net: &Net,
+    froms: &[(Snap, f32, f32)],
+    targets: &[Snap],
+    profile: &WalkProfile,
+    max_time_s: f32,
+    walked: bool,
+) -> Vec<Option<(usize, WalkCost, f32)>> {
+    let mut out = vec![None; targets.len()];
+    let (speed, n) = (profile.speed_mps.max(0.05), net.n);
+    let (mut tends, mut remaining) = (std::mem::take(&mut s.targets), 0u32);
+    let (st, heap, t) = K::of(s);
+    let mut any = false;
+    for (i, (f, var0, pen)) in froms.iter().enumerate().filter(|(_, f)| (f.0.edge as usize) < g.edges.len()) {
+        any = true;
+        for (a, gc, var, fix, _) in seeds(g, net, t, f).into_iter().flatten() {
+            let d = gc + (var0 / speed + pen);
+            if st.put(net, a.state, a.head, Found { d, var: var + var0, fix, by: i as u32 }) {
+                heap.push(d, a.state);
+            }
         }
-        if !any {
-            return;
-        }
-        let (bound, mut tends, mut remaining) =
-            (search_bound(net, froms, profile, max_time_s, walked), std::mem::take(&mut s.targets), 0u32);
+    }
+    if any {
+        let bound = search_bound(net, froms, profile, max_time_s, walked);
         tends.clear();
-        for t in targets {
-            let mut te = if (t.edge as usize) < g.edges.len() {
-                let ea = net.edge_arcs(g, t.edge);
+        for tg in targets {
+            let mut te = if (tg.edge as usize) < g.edges.len() {
+                let ea = net.edge_arcs(g, tg.edge);
                 [ea.ia, ea.ib, ea.fwd, ea.back]
             } else {
                 [NO_NODE; 4]
@@ -430,30 +712,27 @@ pub(crate) fn many_to_many_mode(
             for k in 0..2 {
                 let (node, arc) = (te[k], &mut te[k + 2]);
                 if *arc != NO_NODE
-                    && (!s.table.usable[net.arcs[*arc as usize].cls as usize]
-                        || net.arcs[*arc as usize].head_block & s.table.dir_mask != 0)
+                    && (!t.usable[net.arcs[*arc as usize].cls as usize]
+                        || net.arcs[*arc as usize].head_block & t.dir_mask != 0)
                 {
                     *arc = NO_NODE;
                 }
-                if *arc != NO_NODE && s.st[node as usize][S_MARK] != gen {
-                    (s.st[node as usize][S_MARK], remaining) = (gen, remaining + 1);
+                if *arc != NO_NODE && st.want(node) {
+                    remaining += 1;
                 }
             }
             tends.push(te);
         }
-        let (t, st, heap, mut deadline) = (&s.table, &mut s.st, &mut s.heap, f32::NEG_INFINITY);
+        let mut deadline = f32::NEG_INFINITY;
         while let Some((d, u)) = heap.pop() {
-            let su = st[u as usize];
-            if d > f32::from_bits(su[S_DIST]) {
-                continue;
-            }
+            let Some(su) = st.get(u).filter(|su| d <= su.d) else { continue };
             if d > bound || (remaining == 0 && d > deadline) {
                 break;
             }
-            let v = node_of(st, n, u);
+            let v = st.node_of(net, u);
             net.pass(g, v);
-            if st[v as usize][S_MARK] == gen && (u >= n || u == v) {
-                (st[v as usize][S_MARK], remaining) = (0, remaining - 1);
+            if st.reached(v) {
+                remaining -= 1;
                 let sl = net.jun.of(v).map_or(0.0, |j| {
                     if net.jun.max[j] == TRANS_BLOCKED {
                         f32::INFINITY
@@ -463,23 +742,15 @@ pub(crate) fn many_to_many_mode(
                 });
                 deadline = deadline.max(d + sl);
             }
-            if dominated(net, st, gen, v, d) {
+            if st.dominated(net, v, d) {
                 continue;
             }
-            let ((var, fix), row) =
-                ((f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX])), (u >= n).then(|| net.jun.row(v, u)).flatten());
+            let row = (u >= n).then(|| net.jun.row(v, u)).flatten();
             for (i, a) in net.arcs[net.out(v)].iter().enumerate() {
                 let Some((nd, dvar, dfix)) = step_arc(g, net, t, row, i, a, d, 0.0) else { continue };
-                if nd > bound {
-                    continue;
-                }
-                let sv = &mut st[a.state as usize];
-                if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
-                    (sv[S_STAMP], sv[S_DIST], sv[S_VAR], sv[S_FIX], sv[S_H]) =
-                        (gen, nd.to_bits(), (var + dvar).to_bits(), (fix + dfix).to_bits(), su[S_H]);
-                    if a.state >= n {
-                        sv[S_MARK] = a.head;
-                    }
+                if nd <= bound
+                    && st.put(net, a.state, a.head, Found { d: nd, var: su.var + dvar, fix: su.fix + dfix, by: su.by })
+                {
                     heap.push(nd, a.state);
                 }
             }
@@ -499,19 +770,12 @@ pub(crate) fn many_to_many_mode(
                 }
                 let slot = arc as usize - net.out(node).start;
                 for state in net.states_of(node) {
-                    let sn = &st[state as usize];
-                    let d = f32::from_bits(sn[S_DIST]);
-                    if sn[S_STAMP] != gen || d > bound {
+                    let Some(Found { d, var: v0, fix: f0, by }) = st.get(state).filter(|f| f.d <= bound) else {
                         continue;
-                    }
+                    };
                     let Some(tc) = leave(net, t, state, node, slot) else { continue };
                     if d + tc + gc < best.0 {
-                        best = (
-                            d + tc + gc,
-                            f32::from_bits(sn[S_VAR]) + var,
-                            f32::from_bits(sn[S_FIX]) + fix,
-                            sn[S_H] as usize,
-                        );
+                        best = (d + tc + gc, v0 + var, f0 + fix, by as usize);
                     }
                 }
             }
@@ -527,8 +791,8 @@ pub(crate) fn many_to_many_mode(
                 out[i] = Some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0));
             }
         }
-        s.targets = tends;
-    });
+    }
+    s.targets = tends;
     out
 }
 #[derive(Clone, Copy, Debug)]
@@ -603,8 +867,10 @@ pub(crate) fn route_between(
     }
     SCRATCH.with(|s| {
         s.begin(net, profile, walked);
-        let ((gen, n, speed), frame) =
-            ((s.gen, net.n, profile.speed_mps.max(0.05)), if walked { None } else { heading.and_then(TurnFrame::new) });
+        let ((gen, n, speed), frame) = (
+            (s.whole.gen, net.n, profile.speed_mps.max(0.05)),
+            if walked { None } else { heading.and_then(TurnFrame::new) },
+        );
         let off = |f: &(Snap, f32, f32)| f.1 / speed + f.2;
         let place = |f: &TurnFrame, node: u32| {
             f.place(g.nodes[net.orig_node(node) as usize].lat, g.nodes[net.orig_node(node) as usize].lon)
@@ -670,7 +936,7 @@ pub(crate) fn route_between(
             }
         }
         for f in &fins {
-            s.st[f.0 as usize][S_MARK] = gen;
+            s.whole.st[f.0 as usize][S_MARK] = gen;
         }
         let mut best = (f32::INFINITY, 0u8, 0usize, 0usize, NO_NODE);
         for &(i, f) in &froms {
@@ -705,7 +971,7 @@ pub(crate) fn route_between(
         if !any && !best.0.is_finite() {
             return None;
         }
-        let (t, st, heap) = (&s.table, &mut s.st, &mut s.heap);
+        let (t, st, heap) = (&s.table, &mut s.whole.st, &mut s.heap);
         while let Some((key, u)) = heap.pop() {
             if key >= best.0 || key > cap {
                 break;
@@ -1103,6 +1369,49 @@ mod tests {
     }
     fn over_hill(p: &WalkPath, r: &WalkRouter, hill: u32) -> bool {
         p.geometry.iter().any(|q| q.dist_m(&r.graph().nodes[r.graph().edges[hill as usize].b as usize]) < 1.)
+    }
+    /// What a phone's searches find in 16 bytes for a state is what the others find in 32.
+    #[test]
+    fn small_and_whole_searches_find_the_same() {
+        let mut rng = Rng(77);
+        let mut found = 0;
+        for round in 0..40 {
+            let r = random_city(round as u64 + 100, 14, 11);
+            let (g, net) = (&r.graph, &r.net);
+            assert!(net.has_heads() || net.jun.is_empty());
+            let targets: Vec<Snap> = (0..60).map(|_| rng.pick(g)).collect();
+            let froms: Vec<_> = (0..1 + round % 4).map(|k| (rng.pick(g), 9. * k as f32, 5. * (k % 3) as f32)).collect();
+            for (profile, walked, within) in
+                [(NORMAL, false, 900.), (STEP_FREE, false, 300.), (NORMAL, true, 200.), (STEP_FREE, true, 2000.)]
+            {
+                let (a, b) = super::SCRATCH.with(|s| {
+                    s.begin(net, &profile, walked);
+                    let a =
+                        super::many_to_many_in::<super::Whole>(s, g, net, &froms, &targets, &profile, within, walked);
+                    s.prepare(net, &profile, walked);
+                    s.small.begin(net);
+                    let b =
+                        super::many_to_many_in::<super::Small>(s, g, net, &froms, &targets, &profile, within, walked);
+                    s.small.end();
+                    (a, b)
+                });
+                found += a.iter().flatten().count();
+                assert_eq!(format!("{a:?}"), format!("{b:?}"), "round {round}");
+            }
+        }
+        assert!(found > 2000, "only {found} walks");
+    }
+    #[test]
+    fn sheets_are_empty_after_a_search() {
+        let mut s = super::Sheets::<u32>::new();
+        for keep in [usize::MAX, 1, 0] {
+            s.clear(100_000, usize::MAX);
+            assert!((0..100_000).all(|i| s.get(i) == 0));
+            (0..100_000).step_by(7).for_each(|i| *s.at(i) = i as u32 + 1);
+            assert!((0..100_000).all(|i| s.get(i) == if i % 7 == 0 { i as u32 + 1 } else { 0 }));
+            s.clear(0, keep);
+            assert!(s.blocks.len() <= keep);
+        }
     }
     #[test]
     fn grid_raster_and_snapping() {
@@ -2611,3 +2920,5 @@ mod tests {
         );
     }
 }
+
+type Seed<'a> = (&'a Arc, f32, f32, f32, u32);

@@ -9,6 +9,9 @@ pub use net::{rules, LevelJoin, LevelJoinKind};
 pub use search::{Heading, TURN_BACK_S};
 use serde::Serialize;
 use std::sync::Arc;
+/// Where memory is scarce: searches with less working memory, that find the same.
+pub(crate) const COMPACT: bool =
+    cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android", feature = "compact"));
 pub const WALKINDEX_SCHEMA: &str = "walkindex-v3";
 pub const SNAP_MIN_PIECE_M: f32 = 150.0;
 pub const ISLAND_M: f32 = 1000.0;
@@ -158,7 +161,7 @@ impl WalkRouter {
                 }
             }
         };
-        let grid = index::Grid::build(graph, false);
+        let grid = index::Grid::build(graph, None);
         drop_pages(true);
         let net = net::Net::build(graph);
         drop_pages(true);
@@ -178,15 +181,17 @@ impl WalkRouter {
     }
     /// A part of a network, whose nodes and edges are in the order they have in the whole one. Walks in it are those in
     /// the whole one, unless `ground` notes that something was missing. `marks` and `lifts`: those of the whole one.
-    /// `turns`: what `turns_at` says of each node there.
+    /// `turns`: what `turns_at` says of each node there, one after the other, and where each one's begin and the last ends.
+    /// `aside`: where its large arrays lie.
     pub fn part(
         graph: Arc<WalkGraph>,
         ground: Arc<Ground>,
         marks: &[u8],
         lifts: (f32, Vec<f32>),
-        turns: &[&[u8]],
+        turns: (&[u32], &[u8]),
+        aside: &flat::Aside,
     ) -> Self {
-        let (grid, mut net) = (index::Grid::build(&graph, true), net::Net::build_with(&graph, turns));
+        let (grid, mut net) = (index::Grid::build(&graph, Some(aside)), net::Net::build_with(&graph, turns, aside));
         (net.lift_slack_m, net.lift_reach_m) = (lifts.0, lifts.1.into());
         net.part = Some(net::Part::new(&graph, ground));
         let flags = |bit: u8| index::Crumbs::from_flags(marks.iter().map(|m| m & bit != 0));
@@ -1548,7 +1553,7 @@ pub(crate) mod steps {
 /// Routing network (`Net`, `Junctions`, `CostTable`) and spatial snap grid (`index`).
 pub(crate) mod net {
     use kante_core::{
-        flat::{Arr, Strs},
+        flat::{Arr, Aside, Strs},
         util::build_csr,
         *,
     };
@@ -1912,6 +1917,9 @@ pub(crate) mod net {
         pub flipped: Arr<u32>,
         pub jun: Junctions,
         pub ns: u32,
+        /// For each state beyond the nodes the node it is at: where searches are `COMPACT`.
+        #[serde(skip)]
+        pub heads: Arr<u32>,
         pub hours_str: Strs,
         pub eh_edge: Arr<u32>,
         pub eh_idx: Arr<u32>,
@@ -2137,6 +2145,9 @@ pub(crate) mod net {
                 }
             }
         }
+        pub fn has_heads(&self) -> bool {
+            self.heads.len() == (self.ns - self.n) as usize
+        }
         #[inline]
         pub fn states_of(&self, node: u32) -> std::ops::Range<u32> {
             self.jun.of(node).map_or(node..node + 1, |j| self.jun.base[j]..self.jun.base[j] + self.jun.deg[j] as u32)
@@ -2201,10 +2212,10 @@ pub(crate) mod net {
             self.id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         pub fn build(g: &WalkGraph) -> Net {
-            Net::build_with(g, &[])
+            Net::build_with(g, (&[], &[]), &Aside::default())
         }
         /// `turns`: of each node with all its ways, `node_matrix`, if that is known.
-        pub fn build_with(g: &WalkGraph, turns: &[&[u8]]) -> Net {
+        pub fn build_with(g: &WalkGraph, turns: (&[u32], &[u8]), aside: &Aside) -> Net {
             let n0 = u32::try_from(g.nodes.len())
                 .ok()
                 .filter(|&v| v < NO_NODE)
@@ -2406,10 +2417,10 @@ pub(crate) mod net {
                 arc_off[i] = arc_off[i].checked_add(arc_off[i - 1]).expect("walk routing arc count exceeds u32::MAX");
             }
             let (has_attrs, has_slopes) = (g.attrs.fits(g), g.slopes.len() == g.edges.len());
-            let mut arcs = vec![
-                Arc { head: 0, state: 0, edge_dir: 0, len_m: 0.0, cls: 0, head_block: 0, share: 0 };
-                arc_off[n as usize + 1] as usize
-            ];
+            let mut arcs = aside.room(
+                arc_off[n as usize + 1] as usize,
+                Arc { head: 0, state: 0, edge_dir: 0, len_m: 0.0, cls: 0, head_block: 0, share: 0 },
+            );
             let mut push_arc = |tail: u32, a: Arc| {
                 let slot = &mut arc_off[tail as usize + 1];
                 arcs[*slot as usize] = a;
@@ -2470,8 +2481,8 @@ pub(crate) mod net {
                 n0,
                 n,
                 orig: orig.into(),
-                arc_off: arc_off.into(),
-                arcs: arcs.into(),
+                arc_off: aside.put(arc_off),
+                arcs: arcs.done(),
                 remap_edge: remap_edge.into(),
                 remap_ends: remap_ends.into(),
                 lift_slack_m,
@@ -2486,12 +2497,13 @@ pub(crate) mod net {
                 flipped: flipped.into(),
                 jun: Junctions::default(),
                 ns: n,
+                heads: Default::default(),
                 hours_str,
                 eh_edge: eh_edge.into(),
                 eh_idx: eh_idx.into(),
                 parsed_hours: RwLock::new(FxHashMap::default()),
             };
-            net.build_junctions(g, turns);
+            net.build_junctions(g, turns, aside);
             net.adopt();
             net
         }
@@ -2613,58 +2625,86 @@ pub(crate) mod net {
             }
             Some(cost)
         }
-        fn build_junctions(&mut self, g: &WalkGraph, turns: &[&[u8]]) {
+        fn build_junctions(&mut self, g: &WalkGraph, (turns_off, turns): (&[u32], &[u8]), aside: &Aside) {
+            // (so many at a time, for what is made of them not to be there twice)
+            const NODES: usize = 1 << 16;
+            const ARCS: usize = 1 << 17;
             let on = rules::on();
             if on & (rules::TURNS | rules::CROSS) == 0 {
                 return;
             }
-            let found: Vec<_> = (0..self.n0.min(self.n))
-                .into_par_iter()
-                .filter_map(|u| {
-                    let (deg, known) = (self.out(u).len(), turns.get(u as usize).copied().unwrap_or_default());
-                    // (of another length: some of its ways are not loaded)
-                    let c = if deg >= 3 && known.len() == deg * (deg - 1) / 2 {
-                        std::borrow::Cow::Borrowed(known)
+            let (mut base, mut off, mut degs, mut max, mut cost) =
+                (aside.pour(0), aside.pour(0), aside.pour(0), aside.pour(0), aside.pour(0));
+            let (mut of, mut next) = (aside.room(0, NO_NODE), self.n);
+            let mut heads = aside.pour(0);
+            let nodes = self.n0.min(self.n);
+            for from in (0..nodes).step_by(NODES) {
+                let found: Vec<_> = (from..nodes.min(from + NODES as u32))
+                    .into_par_iter()
+                    .filter_map(|u| {
+                        let (deg, at) = (self.out(u).len(), turns_off.get(u as usize..u as usize + 2));
+                        let known = at.map_or(&[][..], |at| &turns[at[0] as usize..at[1] as usize]);
+                        // (of another length: some of its ways are not loaded)
+                        let c = if deg >= 3 && known.len() == deg * (deg - 1) / 2 {
+                            Cow::Borrowed(known)
+                        } else {
+                            self.node_matrix(g, u, on)?.into()
+                        };
+                        c.iter().any(|&v| v > 0).then_some((u, c))
+                    })
+                    .collect();
+                if of.is_empty() && !found.is_empty() {
+                    of = aside.room(self.n as usize, NO_NODE);
+                }
+                for (u, c) in found {
+                    let deg8 = u8::try_from(self.out(u).len()).unwrap();
+                    of[u as usize] = base.len() as u32;
+                    base.push(next);
+                    off.push(u32::try_from(cost.len()).unwrap());
+                    degs.push(deg8);
+                    max.push(if c.contains(&TRANS_BLOCKED) {
+                        TRANS_BLOCKED
                     } else {
-                        self.node_matrix(g, u, on)?.into()
-                    };
-                    c.iter().any(|&v| v > 0).then_some((u, c))
-                })
-                .collect();
-            if found.is_empty() {
+                        c.iter().copied().max().unwrap_or(0)
+                    });
+                    cost.extend_from_slice(&c);
+                    if crate::COMPACT || cfg!(test) {
+                        (0..deg8).for_each(|_| heads.push(u));
+                    }
+                    next = next.checked_add(deg8 as u32).filter(|&v| v < NO_NODE).unwrap();
+                }
+            }
+            if base.is_empty() {
                 return;
             }
-            let (mut jun, mut next) =
-                (Junctions { of: vec![NO_NODE; self.n as usize].into(), ..Default::default() }, self.n);
-            for (j, (u, c)) in found.into_iter().enumerate() {
-                let deg8 = u8::try_from(self.out(u).len()).unwrap();
-                jun.of[u as usize] = j as u32;
-                jun.base.push(next);
-                jun.off.push(u32::try_from(jun.cost.len()).unwrap());
-                jun.deg.push(deg8);
-                jun.max.push(if c.contains(&TRANS_BLOCKED) {
-                    TRANS_BLOCKED
-                } else {
-                    c.iter().copied().max().unwrap_or(0)
-                });
-                jun.cost.extend_from_slice(&c);
-                next = next.checked_add(deg8 as u32).filter(|&v| v < NO_NODE).unwrap();
+            let jun = Junctions {
+                of: of.done(),
+                base: base.done(),
+                off: off.done(),
+                deg: degs.done(),
+                max: max.done(),
+                cost: cost.done(),
+            };
+            let mut arcs = std::mem::take(&mut self.arcs).into_room();
+            for from in (0..arcs.len()).step_by(ARCS) {
+                let upto = arcs.len().min(from + ARCS);
+                let all: &[Arc] = &arcs;
+                let states: Vec<u32> = (from..upto)
+                    .into_par_iter()
+                    .map(|x| {
+                        let a = &all[x];
+                        let Some(j) = jun.of(a.head).filter(|_| a.edge() != NO_EDGE) else { return a.state };
+                        all[self.out(a.head)]
+                            .iter()
+                            .position(|b| b.edge_dir == a.edge_dir ^ 1)
+                            .map_or(a.state, |k| jun.base[j] + k as u32)
+                    })
+                    .collect();
+                for (a, s) in arcs[from..upto].iter_mut().zip(states) {
+                    a.state = s;
+                }
             }
-            let states: Vec<u32> = (0..self.arcs.len())
-                .into_par_iter()
-                .map(|x| {
-                    let a = &self.arcs[x];
-                    let Some(j) = jun.of(a.head).filter(|_| a.edge() != NO_EDGE) else { return a.state };
-                    self.arcs[self.out(a.head)]
-                        .iter()
-                        .position(|b| b.edge_dir == a.edge_dir ^ 1)
-                        .map_or(a.state, |k| jun.base[j] + k as u32)
-                })
-                .collect();
-            for (a, s) in self.arcs.iter_mut().zip(states) {
-                a.state = s;
-            }
-            (self.ns, self.jun) = (next, jun);
+            (self.arcs, self.ns, self.jun, self.heads) = (arcs.done(), next, jun, heads.done());
         }
         #[inline]
         pub fn out(&self, node: u32) -> std::ops::Range<usize> {
@@ -2819,7 +2859,7 @@ pub(crate) mod net {
         use super::{class_cost, edge_class, lvl0};
         use crate::SnapOptions;
         use kante_core::{
-            flat::Arr,
+            flat::{Arr, Aside},
             geo::{planar, M_PER_DEG_LAT, REF_LAT},
             *,
         };
@@ -2887,7 +2927,8 @@ pub(crate) mod net {
             })
         }
         impl Grid {
-            pub fn build(g: &WalkGraph, part: bool) -> Grid {
+            /// `part`: of a part of the network, and where its large arrays lie.
+            pub fn build(g: &WalkGraph, part: Option<&Aside>) -> Grid {
                 let none = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
                 let mut bb = g
                     .geom
@@ -2917,51 +2958,57 @@ pub(crate) mod net {
                     blocks: Vec::new(),
                 };
                 const CHUNK: usize = 4096;
-                let gr = &grid;
-                let mut chunks: Vec<Vec<u64>> = g
-                    .edges
-                    .par_chunks(CHUNK)
-                    .enumerate()
-                    .map(|(ci, es)| {
-                        let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 2), Vec::new());
-                        for j in 0..es.len() {
-                            let e = (ci * CHUNK + j) as u32;
-                            tmp.clear();
-                            gr.raster(g.edge_geom(e), &mut tmp);
-                            tmp.sort_unstable();
-                            tmp.dedup();
-                            out.extend(tmp.iter().map(|&c| (c as u64) << 32 | e as u64));
-                        }
-                        out
-                    })
-                    .collect();
-                let mut cells = nx as usize * ny as usize;
-                if part {
-                    (grid.blocks, cells) = (vec![u32::MAX; (grid.blocks_x() * (ny / BLOCK + 1)) as usize], 0);
-                    for p in chunks.iter_mut().flatten() {
-                        let (cx, cy) = ((*p >> 32) as i32 % nx, (*p >> 32) as i32 / nx);
-                        let b = grid.block_of(cx, cy);
-                        if grid.blocks[b] == u32::MAX {
-                            grid.blocks[b] = cells as u32;
-                            cells += (BLOCK * BLOCK) as usize;
-                        }
-                        *p = (grid.at(cx, cy).unwrap() as u64) << 32 | (*p & u32::MAX as u64);
+                let raster = |gr: &Grid, first: usize, es: &[WalkEdge]| {
+                    let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 2), Vec::new());
+                    for e in first as u32..(first + es.len()) as u32 {
+                        tmp.clear();
+                        gr.raster(g.edge_geom(e), &mut tmp);
+                        tmp.sort_unstable();
+                        tmp.dedup();
+                        out.extend(tmp.iter().map(|&c| (c as u64) << 32 | e as u64));
                     }
-                }
-                let (mut off, mut items) = (vec![0u32; cells + 1], Vec::new());
+                    out
+                };
+                let (mut cells, none) = (nx as usize * ny as usize, Aside::default());
+                let chunks: Vec<Arr<u64>> = if part.is_none() {
+                    let of = |(i, es): (usize, &[WalkEdge])| raster(&grid, i * CHUNK, es).into();
+                    g.edges.par_chunks(CHUNK).enumerate().map(of).collect()
+                } else {
+                    let mut all = part.unwrap_or(&none).pour(0);
+                    (grid.blocks, cells) = (vec![u32::MAX; (grid.blocks_x() * (ny / BLOCK + 1)) as usize], 0);
+                    for (i, es) in g.edges.chunks(8 * CHUNK).enumerate() {
+                        let of = |(j, es): (usize, &[WalkEdge])| raster(&grid, (i * 8 + j) * CHUNK, es);
+                        let found: Vec<Vec<u64>> = es.par_chunks(CHUNK).enumerate().map(of).collect();
+                        for p in found.into_iter().flatten() {
+                            let (cx, cy) = ((p >> 32) as i32 % nx, (p >> 32) as i32 / nx);
+                            let b = grid.block_of(cx, cy);
+                            if grid.blocks[b] == u32::MAX {
+                                grid.blocks[b] = cells as u32;
+                                cells += (BLOCK * BLOCK) as usize;
+                            }
+                            all.push((grid.at(cx, cy).unwrap() as u64) << 32 | (p & u32::MAX as u64));
+                        }
+                    }
+                    vec![all.done()]
+                };
+                let aside = part.unwrap_or(&none);
+                let mut off = vec![0u32; cells + 1];
                 for &p in chunks.iter().flatten() {
                     off[(p >> 32) as usize + 1] += 1;
                 }
                 for i in 1..off.len() {
                     off[i] += off[i - 1];
                 }
-                items.resize(*off.last().unwrap() as usize, 0u32);
+                let mut items = aside.room(*off.last().unwrap() as usize, 0u32);
                 let mut cur = off.clone();
-                for &p in chunks.iter().flatten() {
-                    let c = (p >> 32) as usize;
-                    (items[cur[c] as usize], cur[c]) = (p as u32, cur[c] + 1);
+                {
+                    let items = &mut items[..];
+                    for &p in chunks.iter().flatten() {
+                        let c = (p >> 32) as usize;
+                        (items[cur[c] as usize], cur[c]) = (p as u32, cur[c] + 1);
+                    }
                 }
-                (grid.off, grid.items) = (off.into(), items.into());
+                (grid.off, grid.items) = (aside.put(off), items.done());
                 grid
             }
             pub fn heap_bytes(&self) -> usize {

@@ -2,7 +2,7 @@
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
 use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
-use kante_core::{ground::Cell, Ground};
+use kante_core::{flat::Aside, ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,9 +25,13 @@ pub const FORMAT: u32 = 2;
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
-/// A question that needs more of the map than this is for the server, before this device has no memory left. Every hundredth trip does,
-/// between two cities mostly.
-const WAYS_AT_MOST: usize = 300_000;
+/// A question that needs more of the map than this is for the server, before a browser has no memory left: every hundredth trip does, between
+/// two cities mostly. In the apps the map lies in files, and there is no limit.
+const WAYS_AT_MOST: usize = if cfg!(target_arch = "wasm32") { 300_000 } else { usize::MAX };
+/// The same where the map has to lie in memory after all, as the disk is full. (A phone with less memory says another number.)
+const WAYS_IN_MEMORY: usize = 300_000;
+/// Whether the whole timetable may lie in memory where it cannot be unpacked into a file. A phone has none for that.
+const BASE_IN_MEMORY: bool = !cfg!(any(target_os = "ios", target_os = "android"));
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
 const SHAPES_AT_REST: usize = 4;
@@ -54,8 +58,10 @@ pub struct Engine {
     stale: bool,
     ways: usize,
     question: u64,
-    /// `WAYS_AT_MOST`, or fewer where there is less memory.
+    /// `WAYS_AT_MOST`.
     pub ways_at_most: usize,
+    /// `WAYS_IN_MEMORY`, or what an app says.
+    pub ways_in_memory: usize,
     ids: ground::Ids,
     places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
@@ -64,6 +70,8 @@ pub struct Engine {
     occupancy: Option<u64>,
     profiles: (Option<u64>, Option<u64>),
     was: Option<BTreeSet<String>>,
+    /// Where the network and the squares lie: on a phone not in this app's own memory.
+    aside: Aside,
     /// Where it may keep what it has unpacked.
     #[cfg(not(target_arch = "wasm32"))]
     folder: Option<std::path::PathBuf>,
@@ -86,25 +94,34 @@ impl Engine {
     /// `None`: they are not there yet, `data` is needed.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn in_folder(folder: &std::path::Path, release: u64, data: Option<&[u8]>) -> Result<Option<Engine>> {
-        let file = folder.join("base.kept");
-        let base = match (base::kept::read(&file, release), data) {
-            (Ok(b), _) => b,
-            (Err(_), None) => return Ok(None),
-            (Err(_), Some(data)) => {
-                let (own, b) = base::read(data)?;
-                ensure!(own == release, "a file of another release");
-                // (a full disk only means that all of it is in memory)
-                match base::kept::write(&file, release, &b) {
-                    Ok(()) => {
-                        drop(b);
-                        base::kept::read(&file, release)?
+        let (file, aside) = (folder.join("base.kept"), Aside::new(Some(folder)));
+        // What has pointers in it (stops, stations, names) lies in a file too.
+        let kept = || {
+            let open = base::kept::open(&file).ok()?;
+            kante_core::flat::apart(&aside, || {
+                let base = base::kept::read(&open, &file, release).ok()?;
+                Some(Self::of(release, base))
+            })
+        };
+        let mut e = match (kept(), data) {
+            (Some(e), _) => e?,
+            (None, None) => return Ok(None),
+            (None, Some(data)) => {
+                let made = base::kept::write(&file, release, data).map(drop);
+                match (made, kept()) {
+                    (Ok(()), Some(e)) => e?,
+                    (made, _) if !BASE_IN_MEMORY => {
+                        return Err(made.err().unwrap_or_else(|| anyhow::anyhow!("what was unpacked cannot be read")));
                     }
-                    Err(_) => b,
+                    // (a full disk only means that all of it is in memory)
+                    _ => {
+                        aside.falls_back();
+                        Self::of(release, base::read_of(data, release)?)?
+                    }
                 }
             }
         };
-        let mut e = Self::of(release, base)?;
-        e.folder = Some(folder.to_owned());
+        (e.folder, e.aside) = (Some(folder.to_owned()), aside);
         kante_core::pool::released();
         Ok(Some(e))
     }
@@ -141,12 +158,14 @@ impl Engine {
             ways: 0,
             question: 0,
             ways_at_most: WAYS_AT_MOST,
+            ways_in_memory: WAYS_IN_MEMORY,
             ids: Default::default(),
             places,
             shapes: Vec::new(),
             occupancy: None,
             profiles: (None, None),
             was: None,
+            aside: Aside::default(),
             #[cfg(not(target_arch = "wasm32"))]
             folder: None,
         };
@@ -187,10 +206,12 @@ impl Engine {
         self.app.doors = None;
         note("tiles");
         let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
-        let part = ground::join(&tiles, &self.ground, &self.lifts)?;
+        let aside = self.aside.strict(self.asks_for() > self.ways_in_memory);
+        let part = ground::join(&tiles, &self.ground, &self.lifts, &aside)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
-        for l in links.iter_mut() {
-            l.snap_edge = u32::MAX;
+        // (without any they stay where they are: in a file, on a phone)
+        if links.iter().any(|l| l.snap_edge != u32::MAX) {
+            links.iter_mut().for_each(|l| l.snap_edge = u32::MAX);
         }
         // What was found of the places asked about before still holds.
         let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
@@ -218,7 +239,8 @@ impl Engine {
         self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
     }
     fn is_too_much(&self) -> bool {
-        self.asks_for() > self.ways_at_most
+        let most = if self.aside.fell_back() { self.ways_in_memory } else { usize::MAX };
+        self.asks_for() > most.min(self.ways_at_most)
     }
 
     /// Whether this square is here: then it will be in the network.
@@ -254,7 +276,7 @@ impl Engine {
                         if !self.is_too_much() && !self.recall(cell) {
                             self.tiles.push(Loaded {
                                 cell,
-                                tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
+                                tile: self.aside.keep(file::read_one::<Tile>(data, self.release)?.unpack()?),
                                 asked: self.question,
                             });
                             self.stale = true;
@@ -263,23 +285,31 @@ impl Engine {
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
                         let n = rest.parse()?;
-                        *lazy.blocks.get_mut(n).context("no such block")? = Some(file::read_one(data, self.release)?);
+                        let (ends, points): kante_shapes::Block = file::read_one(data, self.release)?;
+                        *lazy.blocks.get_mut(n).context("no such block")? =
+                            Some(self.aside.keep((ends.into(), points.into())));
                         self.shapes.push(n);
                     }
                     "footpaths" => {
-                        let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        let read = || anyhow::Ok(file::read(data, self.release, base::get_footpaths)?.1);
+                        #[cfg(target_arch = "wasm32")]
+                        let paths = read()?;
                         #[cfg(not(target_arch = "wasm32"))]
                         let paths = match &self.folder {
                             Some(f) => base::kept::footpaths(
                                 &f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })),
                                 self.release,
-                                paths,
-                            ),
-                            None => paths,
+                                read,
+                            )?,
+                            None => read()?,
                         };
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if !paths.edges.is_empty() && !paths.edges.is_mapped() {
+                            self.aside.falls_back();
+                        }
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
-                    "near" | "search" => self.places.add(name, data, self.release)?,
+                    "near" | "search" => self.places.add(name, data, self.release, &self.aside)?,
                     _ => bail!("no such file"),
                 }
             }
@@ -338,7 +368,12 @@ impl Engine {
                 self.drop_question();
                 return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
             }
-            self.join()?;
+            let joined = self.join();
+            // (there was no room for it on the disk)
+            if self.is_too_much() {
+                continue;
+            }
+            joined?;
             self.ground.take();
             if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
                 self.ground.want("live/profiles".into());
@@ -946,7 +981,7 @@ mod tests {
     #[test]
     fn squares_that_overlap_are_one_map() {
         let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
-        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
+        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts, &Aside::default()).unwrap());
         let whole = of(&[&square(0, 9)]);
         assert_eq!(whole.iter().filter(|l| l.contains("Mo ")).count(), 4);
         let (a, b, c) = (square(0, 5), square(3, 7), square(6, 9));

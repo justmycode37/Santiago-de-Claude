@@ -852,6 +852,7 @@ dependencies = [
  "kante-search",
  "kante-shapes",
  "kante-walk",
+ "libc",
  "prost",
  "rayon",
  "rustc-hash",

@@ -53,20 +53,29 @@ impl Csr<Secs> {
     }
 }
 
-/// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
+/// `conts`: (a pattern, one whose trips run on as its), in order.
 pub(crate) struct Graph {
     id: u64,
     st: Vec<Node>,
     csr: Csr<Secs>,
-    stops: Csr<()>,
-    conts: Csr<()>,
+    conts: Vec<(PatternIdx, PatternIdx)>,
 }
 
 impl Graph {
     pub(crate) fn new(tt: &Timetable) -> Graph {
         let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
-        let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
+        debug_assert!(
+            tt.stops.iter().enumerate().all(|(i, s)| tt.stations[s.station as usize].stops.contains(&(i as StopIdx))),
+            "a stop that its station does not know"
+        );
+        let tidy = |edges: &mut Vec<(Node, Node, Secs)>| {
+            edges.sort_unstable();
+            edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+        };
+        // (most of them come again and again: each part without its doubles before all are together)
+        let mut edges = (0..tt.patterns.len())
             .into_par_iter()
+            .with_max_len(1024)
             .flat_map_iter(|p| {
                 let pat = &tt.patterns[p];
                 let n = pat.n_stops as usize;
@@ -83,8 +92,19 @@ impl Graph {
                     .filter(move |&i| pat.n_trips > 0 && st[stops[i] as usize] != st[stops[i + 1] as usize])
                     .map(move |i| (st[stops[i + 1] as usize], st[stops[i] as usize], w[i]))
             })
-            .collect();
-        let mut conts: Vec<(Node, Node, ())> = Vec::new();
+            .fold(Vec::new, |mut part, edge| {
+                part.push(edge);
+                part
+            })
+            .map(|mut part| {
+                tidy(&mut part);
+                part
+            })
+            .reduce(Vec::new, |mut all, part| {
+                all.extend(part);
+                all
+            });
+        let mut conts = Vec::new();
         for c in &tt.continuations {
             let (pa, pb) = (
                 &tt.patterns[tt.trips[c.from as usize].pattern as usize],
@@ -93,26 +113,23 @@ impl Graph {
             if pa.n_stops == 0 || pb.n_stops < 2 {
                 continue;
             }
-            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern, ()));
+            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern));
             let u = st[tt.pattern_stops[pa.stops_off as usize + pa.n_stops as usize - 1] as usize];
             let v = st[tt.pattern_stops[pb.stops_off as usize] as usize];
             if u != v {
                 edges.push((v, u, 0));
             }
         }
-        edges.par_sort_unstable();
-        edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+        tidy(&mut edges);
         conts.sort_unstable();
         conts.dedup();
-        let mut stops: Vec<(Node, Node, ())> = st.iter().enumerate().map(|(s, &v)| (v, s as Node, ())).collect();
-        stops.sort_unstable();
-        Graph {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-            st,
-            csr: Csr::build(tt.stations.len(), &edges),
-            stops: Csr::build(tt.stations.len(), &stops),
-            conts: Csr::build(tt.patterns.len(), &conts),
-        }
+        conts.shrink_to_fit();
+        Graph { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), st, csr: Csr::build(tt.stations.len(), &edges), conts }
+    }
+
+    /// The patterns with a trip that runs on as one of `p`'s.
+    fn runs_on(&self, p: PatternIdx) -> impl Iterator<Item = PatternIdx> + '_ {
+        self.conts[self.conts.partition_point(|c| c.0 < p)..].iter().take_while(move |c| c.0 == p).map(|c| c.1)
     }
 
     fn nodes(&self) -> usize {
@@ -134,7 +151,7 @@ impl Graph {
                 if allowed(p) {
                     return true;
                 }
-                self.conts.for_each(p, |a, ()| incoming.push(a));
+                incoming.extend(self.runs_on(p));
             }
         }
         let mut seen = rustc_hash::FxHashSet::default();
@@ -143,7 +160,7 @@ impl Graph {
                 return true;
             }
             if seen.insert(p) {
-                self.conts.for_each(p, |a, ()| incoming.push(a));
+                incoming.extend(self.runs_on(p));
             }
         }
         false
@@ -155,13 +172,7 @@ impl Graph {
         }
     }
     pub(crate) fn heap_bytes(&self) -> usize {
-        let own = |c: &Csr<()>| c.off.len() + c.from.len();
-        4 * (self.st.len()
-            + self.csr.off.len()
-            + self.csr.from.len()
-            + self.csr.w.len()
-            + own(&self.stops)
-            + own(&self.conts))
+        4 * (self.st.len() + self.csr.off.len() + self.csr.from.len() + self.csr.w.len() + 2 * self.conts.len())
     }
 }
 
@@ -318,8 +329,10 @@ struct Work {
 }
 
 impl Work {
-    fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
-        let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
+    /// `spread`: for a via search, where what is looked at lies in several layers and is not kept.
+    fn start(&mut self, n_nodes: usize, anchor: usize, spread: bool) -> u32 {
+        let win = if crate::COMPACT && spread { 1 << 12 } else { 1 << 16 };
+        let reset = self.dist.ensure_within(n_nodes, anchor, (INF, 0), win);
         if reset || self.stamp >= u32::MAX - 2 {
             self.dist.fill((INF, 0));
             self.stamp = 2;
@@ -437,7 +450,7 @@ impl<'a> TargetBounds<'a> {
         let anchor = (base + ends.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
         // As in `plan`: what a via search needs is not kept, so that the pool stays as plain ones left it.
         let mut w = if vias.is_empty() { WORK.take() } else { Box::default() };
-        let st = w.start(places as usize + vias.len(), anchor);
+        let st = w.start(places as usize + vias.len(), anchor, !vias.is_empty());
         let walk = vias.last().and_then(|v| {
             Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0))))
         });
@@ -670,7 +683,9 @@ impl RideBounds {
                     if own[v as usize][0] as usize != m {
                         continue;
                     }
-                    g.stops.for_each(v, |s, ()| trips.extend_from_slice(tt.stop_patterns(s)));
+                    for &s in &tt.stations[v as usize].stops {
+                        trips.extend_from_slice(tt.stop_patterns(s));
+                    }
                     while let Some((p, pos)) = trips.pop() {
                         let from = done[p as usize];
                         if pos > from {
@@ -681,7 +696,7 @@ impl RideBounds {
                         }
                         // Also from its first stop: a trip running on as this one passes it.
                         if from == 0 {
-                            g.conts.for_each(p, |a, ()| trips.push((a, tt.patterns[a as usize].n_stops)));
+                            trips.extend(g.runs_on(p).map(|a| (a, tt.patterns[a as usize].n_stops)));
                         }
                     }
                 }

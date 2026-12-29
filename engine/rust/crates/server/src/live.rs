@@ -768,7 +768,7 @@ mod tests {
             }]
             .into(),
             stop_pattern_off: vec![0, 1, 2].into(),
-            stop_patterns: vec![(0, 0), (0, 1)],
+            stop_patterns: vec![(0, 0), (0, 1)].into(),
             ..Default::default()
         };
         tt.set_times(&[36_000, 36_000, 39_600, 39_600]);

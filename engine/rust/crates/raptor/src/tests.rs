@@ -133,8 +133,24 @@ impl Builder {
     }
     fn build(mut self) -> Built {
         let (mut map, mut by_stop) = (vec![0; self.n_trips], vec![Vec::new(); self.tt.stops.len()]);
-        for (p, PPat(line, stops, flags, mut trips)) in std::mem::take(&mut self.pats).into_iter().enumerate() {
+        // As in the timetable: no trip of a pattern overtakes another one, on whichever days they run.
+        let (mut pats, mut more) = (Vec::new(), Vec::new());
+        for PPat(line, stops, flags, mut trips) in std::mem::take(&mut self.pats) {
             trips.sort_by_key(|t| t.times[1]);
+            let mut chains: Vec<Vec<PTrip>> = vec![Vec::new()];
+            for t in trips {
+                let behind =
+                    |c: &Vec<PTrip>| c.last().is_none_or(|l| l.times.iter().zip(&t.times).all(|(a, b)| a <= b));
+                match chains.iter().position(behind) {
+                    Some(c) => chains[c].push(t),
+                    None => chains.push(vec![t]),
+                }
+            }
+            let mut chains = chains.into_iter();
+            pats.push(PPat(line, stops.clone(), flags.clone(), chains.next().unwrap()));
+            more.extend(chains.map(|c| PPat(line, stops.clone(), flags.clone(), c)));
+        }
+        for (p, PPat(line, stops, flags, trips)) in pats.into_iter().chain(more).enumerate() {
             let tt = &mut self.tt;
             tt.patterns.push(Pattern {
                 line,
@@ -2749,6 +2765,10 @@ fn lower_bounds_edge_cases() {
     }
     let mut tt = b.build().tt;
     (tt.stops[y2 as usize].station, tt.stops[z2 as usize].station) = (y, z);
+    for (own, moved) in [(y, y2), (z, z2)] {
+        tt.stations[own as usize].stops.push(moved);
+        tt.stations[moved as usize].stops.clear();
+    }
     let rt = Router::new(Arc::new(tt));
     check_two_ways(&rt, o, d, &footpaths(7, &[(y, z, 0, 600), (y2, z2, 0, 60)]), 0, None, hm(7, 56));
 

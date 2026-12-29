@@ -1,11 +1,15 @@
 //! The engine as a C library, for the apps of the phones: `apps/ios/KanteEngine/include/kante_engine.h` says how it is used.
 //! One session is used by one thread at a time; what it works out in parallel runs on threads of its own.
-use crate::session::{Core, Do, Fault, Rules, Said, Session, Source};
+use crate::session::{Core, Do, Fault, Rules, Said, Session, Source, FULL};
 use crate::{Answer, Engine, FORMAT};
 use kante_answer::status::Code;
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+#[global_allocator]
+static STRAIGHT: kante_core::large::Straight = kante_core::large::Straight;
 
 pub struct Handle {
     engine: Engine,
@@ -123,10 +127,18 @@ pub struct Unpacked {
     threads: usize,
     ways: usize,
 }
+/// (by its number: what went through serde has only the words)
+fn is_full(why: &str) -> bool {
+    #[cfg(unix)]
+    let full = kante_core::large::FULL;
+    #[cfg(not(unix))]
+    let full = [112];
+    full.iter().any(|n| why.contains(&format!("(os error {n})")))
+}
 impl Source for Unpacked {
     type Core = Handle;
     fn open(&mut self, release: &str, base: Option<&[u8]>) -> Result<Option<Handle>, Fault> {
-        caught(|| {
+        let opened = caught(|| {
             anyhow::ensure!(!self.folder.as_os_str().is_empty(), "no folder");
             let folder = self.folder.join(release);
             if base.is_some() {
@@ -138,11 +150,15 @@ impl Source for Unpacked {
             let engine = pool.install(|| Engine::in_folder(&folder, release, base))?;
             Ok(engine.map(|mut engine| {
                 if self.ways > 0 {
-                    engine.ways_at_most = self.ways;
+                    engine.ways_in_memory = self.ways;
                 }
                 Handle { engine, pool, _memory: Memory }
             }))
-        })
+        });
+        match opened {
+            Err(Fault::Failed(why)) if is_full(&why) => Err(Fault::Failed(FULL.into())),
+            opened => opened,
+        }
     }
     fn forget(&mut self, release: &str) {
         for f in std::fs::read_dir(self.folder.join(release)).into_iter().flatten().flatten() {
@@ -391,6 +407,12 @@ mod tests {
         let t = unsafe { kante_rules(question.as_ptr(), question.len()) };
         assert_eq!((t.kind, unsafe { bytes(t.data, t.len) }), (What::Done as i32, &br#"{"is":{"as":"ga"}}"#[..]));
         unsafe { kante_task_free(t) };
+    }
+
+    #[test]
+    fn a_full_disk_is_known_by_its_error() {
+        let full = |n: i32| is_full(&format!("write base: {}", std::io::Error::from_raw_os_error(n)));
+        assert!(kante_core::large::FULL.into_iter().all(full) && !full(2) && !is_full("damaged"));
     }
 
     #[test]
