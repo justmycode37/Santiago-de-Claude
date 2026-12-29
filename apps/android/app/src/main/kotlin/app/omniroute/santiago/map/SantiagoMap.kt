@@ -104,6 +104,7 @@ data class MapCamera(
  */
 @Stable
 class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
+    internal val hills = HillSnapshot()
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
 
     internal fun attach(view: MapSurface) {
@@ -334,7 +335,7 @@ fun SantiagoMap(
                         return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
                     }
                     try {
-                        MapSurface(context, state.snapshot, frame).also {
+                        MapSurface(context, state.snapshot, frame, state.hills).also {
                             surfaceRef.view = it
                             state.attach(it)
                         }

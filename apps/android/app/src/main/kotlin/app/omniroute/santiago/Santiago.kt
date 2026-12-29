@@ -82,6 +82,7 @@ import app.omniroute.santiago.storage.paces
 import app.omniroute.santiago.terrain.TerrainScreen
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.HillMap
 import app.omniroute.santiago.transfers.stationPoint
 import app.omniroute.santiago.ui.*
 import kante.v1.BBox
@@ -1806,7 +1807,7 @@ private fun MapWorkspace(
                     pinDrag = pinDrag,
                     onSurfaceBounds = { controls.sheetBounds = it },
                 ) { current, modifier ->
-                    SheetBody(model, current, follow, modifier)
+                    SheetBody(model, current, follow, modifier, mapState.hills.map)
                 }
             }
         }
@@ -1919,7 +1920,7 @@ private fun Planner.fitArea(box: BBox) {
 }
 
 @Composable
-private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier) {
+private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?, content: Modifier, hillMap: HillMap?) {
     val panel = target.panel
     when (panel) {
         Panel.Menu -> Menu(model, content)
@@ -1928,7 +1929,7 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
         Panel.Time -> Unit // TravelTimeOverlay
         Panel.Results -> ResultsScreen(model, content)
         Panel.Details -> DetailScreen(model, follow, content)
-        Panel.FollowRide -> Guidance(model, follow, content)
+        Panel.FollowRide -> Guidance(model, follow, content, hillMap)
         is Panel.Info -> PlaceSheet(model, panel.place, content)
         is Panel.Board -> Board(model, panel, content)
         is Panel.TripInfo -> TripInfo(model, panel, content)

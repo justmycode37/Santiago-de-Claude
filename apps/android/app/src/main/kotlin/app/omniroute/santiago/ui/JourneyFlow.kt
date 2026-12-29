@@ -1001,7 +1001,7 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
 }
 
 @Composable
-internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier = Modifier) {
+internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier = Modifier, hillMap: HillMap? = null) {
     val context = LocalContext.current
     if (follow == null) {
         LaunchedEffect(Unit) { if (Follow.state.value == null && model.panel == Panel.FollowRide) model.back() }
@@ -1009,6 +1009,7 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
     }
     FollowSheet(
         follow,
+        hillMap = hillMap,
         onStop = {
             Follow.stop(context)
             model.gesture()
