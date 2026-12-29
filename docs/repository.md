@@ -38,14 +38,14 @@ In `data/`:
 
 ## The rules
 
-1. **`main` is the only truth.** Every branch starts from it and goes back into it by a pull request. Nothing is kept only on a branch. `main` is also what people use: the website is published from it, and the hosted engine follows it by itself. So a pull request is merged only when all its checks are green. (`next`, where December's work was gathered, is merged and no longer used.)
+1. **`main` is the only truth.** Every branch starts from it and goes back into it by a pull request. Nothing is kept only on a branch. `main` is also what people use: the website is published from it, and the hosted engine follows it by itself. So a pull request is merged only when its tests have passed (rule 8) and no check on GitHub has failed because of it. (`next`, where December's work was gathered, is merged and no longer used.)
 2. **Branches are short.** A few days, one thing each. Bring `main` in often.
 3. **One engine.** How a journey is found or a delay is counted is written once, in `engine/`. An app asks; it does not work it out itself.
 4. **Native screens.** Each app is built with what its platform gives. They share data and words, not screens.
 5. **Written once.** What two apps need goes to `shared/` or `data/`. Where an app needs a copy in a form of its own, `npm run shared` writes it.
 6. **Done means all three.** A change is finished when the website, the iPhone app and the Android app have it, or when the gap is written down: in the pull request, and in [android-parity.md](android-parity.md) or the [iPhone app's README](../apps/ios/README.md).
 7. **Addresses stay.** Installed apps fetch files from the website by their address. A file may move here, never there.
-8. **One way to test.** While writing, only the tests a change is about. Before a merge that touches the iPhone app or `shared/`, `apps/ios/scripts/mac-tests.sh` and nothing else: no scripts of one's own, no files copied to the Mac. After it `mac-tests.sh main`, which finishes the full set in queue order. Repair any failures before the next merge. [More](../apps/ios/docs/architecture.md#working-on-it)
+8. **Tested on your own machine.** While writing, only the tests a change is about. Before a merge, all the tests of the parts it touches that your own machine can run; what it cannot run is left to GitHub. Nobody needs a certain computer, or a way into somebody else's. The iPhone app's tests need a Mac: if you have one, run `apps/ios/scripts/mac-tests.sh`; if not, say in the pull request that they have not run. Its merge does not wait for GitHub's queue of Macs. What fails there later, or in `mac-tests.sh main`, is repaired before the next merge. [More](../apps/ios/docs/architecture.md#working-on-it)
 9. **Tested together, merged together.** Parts that build on each other become one branch on the newest `main`, get one full test, and are merged once. When `main` itself fails a test, that is repaired before anything else is merged.
 10. **Finish before starting.** Nothing new while a part is open. A part is done when its old code is deleted, in all three apps. What stands still for ten minutes is looked at, and the cause is measured, not guessed.
 

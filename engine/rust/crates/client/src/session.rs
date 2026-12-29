@@ -24,6 +24,11 @@ const FILE_PAUSE: i64 = 20_000;
 const FILE: i64 = 30_000;
 const BASE: i64 = 180_000;
 const FILES_AT_ONCE: usize = 24;
+/// The lines that the vehicles run on are cut in few pieces, which are loaded all or not at all (`Session::all_lines`): so many at a time, and after a
+/// failure not again before.
+const LINES: &str = "shapes/";
+const LINES_AT_ONCE: usize = 4;
+const NO_LINES: i64 = 15_000;
 const ROUNDS: usize = 40;
 /// Nobody asked for so long: it gives back what it can, then all.
 const REST: i64 = 5_000;
@@ -69,6 +74,8 @@ pub trait Core {
     fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), Fault>;
     fn give_up(&mut self);
     fn rest(&mut self) -> Result<(), Fault>;
+    /// How many pieces the lines are cut in: `shapes/0` and so on.
+    fn lines(&self) -> usize;
 }
 
 pub trait Source {
@@ -182,11 +189,20 @@ enum For {
     Base(String),
     File(String),
     Kept(String),
+    /// One of all the lines: only to be kept.
+    Line,
 }
 struct Get {
     id: u64,
     what: For,
     till: i64,
+}
+
+/// All the lines of a release on their way: the next piece, and how many there are.
+struct Lines {
+    release: String,
+    next: usize,
+    all: usize,
 }
 
 struct Live {
@@ -247,6 +263,9 @@ pub struct Session<S: Source> {
     work: Option<Question>,
     /// A trip nobody waits for any more (the server was quicker): what it needs is still loaded when there is nothing else to do, for the time without the server.
     left: Option<Vec<u8>>,
+    lines: Option<Lines>,
+    /// When they did not come last.
+    no_lines: i64,
     /// When it had something to do last; whether it has rested since.
     busy: i64,
     is_rested: bool,
@@ -304,6 +323,8 @@ impl<S: Source> Session<S> {
             line: VecDeque::new(),
             work: None,
             left: None,
+            lines: None,
+            no_lines: NEVER,
             busy: now,
             is_rested: false,
             is_quiet: false,
@@ -502,8 +523,15 @@ impl<S: Source> Session<S> {
                 }
                 _ => {}
             },
+            For::Line => {
+                if status != 200 {
+                    (self.lines, self.no_lines) = (None, now);
+                }
+            }
             For::Kept(_) if self.current_method().and_then(cached_method).is_none() => return,
-            For::File(path) | For::Kept(path) => {
+            what @ (For::File(_) | For::Kept(_)) => {
+                let is_kept = matches!(what, For::Kept(_));
+                let (For::File(path) | For::Kept(path)) = what else { return };
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
                     self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
@@ -522,6 +550,9 @@ impl<S: Source> Session<S> {
                             self.hint();
                         }
                         self.log(&format!("A file did not come ({status})"));
+                        if is_kept && self.work.as_ref().unwrap().files[n].0.starts_with(LINES) {
+                            self.all_lines();
+                        }
                         if !self.goes_without() {
                             self.answer_work(Said::None);
                         }
@@ -539,6 +570,9 @@ impl<S: Source> Session<S> {
         self.now = now;
         for id in self.gets.iter().filter(|g| g.till <= now).map(|g| g.id).collect::<Vec<_>>() {
             self.got(id, 0, Vec::new(), "", 0, now, now);
+        }
+        if self.out.is_empty() {
+            self.next_lines();
         }
         if self.out.is_empty() && self.work_on() {
             self.out.push_back(Do::More);
@@ -624,6 +658,7 @@ impl<S: Source> Session<S> {
     fn close(&mut self) {
         self.answer_all();
         (self.core, self.live, self.wanted, self.opening, self.left) = (None, NO, None, Opening::No, None);
+        self.lines = None;
         // (files still come, to be kept)
         self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
@@ -942,6 +977,28 @@ impl<S: Source> Session<S> {
             self.get(what, path.clone(), String::new(), FILE_PAUSE, FILE);
         }
         !missing.is_empty()
+    }
+
+    /// A question that only takes what is kept misses a piece of the lines. One piece is never fetched for it, as that would tell which one it was: all of
+    /// them are, always in the same order, and the question is answered when it is asked again.
+    fn all_lines(&mut self) {
+        let (Some(core), Some(release)) = (&self.core, &self.release) else { return };
+        if self.lines.is_none() && self.now - self.no_lines >= NO_LINES {
+            self.lines = Some(Lines { release: release.clone(), next: 0, all: core.lines() });
+        }
+    }
+    fn next_lines(&mut self) {
+        let on_their_way = self.gets.iter().filter(|g| g.what == For::Line).count();
+        for _ in on_their_way..LINES_AT_ONCE {
+            let Some(l) = &mut self.lines else { return };
+            if l.next >= l.all || self.release.as_ref() != Some(&l.release) {
+                self.lines = None;
+                return;
+            }
+            l.next += 1;
+            let path = format!("client/{}/{LINES}{}.bin", l.release, l.next - 1);
+            self.get(For::Line, path, String::new(), FILE_PAUSE, FILE);
+        }
     }
 
     /// The server is away, and the map that a trip takes cannot be had: it is asked for without.
