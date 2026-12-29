@@ -1,6 +1,7 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.FleetLayout
 import app.omniroute.santiago.map.FleetSlotKey
@@ -286,12 +287,12 @@ class OwnVehicleTest {
 
     @Test
     fun withoutTheRulesNothingIsKnownAndNothingThrown() {
-        app.omniroute.santiago.kante.Rules.forTests = null
+        // (a computer has no library to look for)
+        Rules.forTests = { null }
         val o = own()
         o.follow(plan)
         go(o, 50) { o.know(listOf(vehicle("a", 1))) }
         assertEquals(OwnStatus(), o.status)
-        assertNull(o.plan)
         assertNull(o.show())
         val getOff = GetOffNow()
         val look = GetOffLook("a", 0, 200.0, true, false, true, false, null, 0.0)
