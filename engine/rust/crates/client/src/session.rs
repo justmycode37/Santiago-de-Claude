@@ -36,7 +36,7 @@ const TRIP: &str = "Plan";
 const PREPARE: &str = "Prepare";
 const NEVER: i64 = i64::MIN / 2;
 
-// A fix, a saved place or the first search result can select a revealing piece of the map.
+/// Questions that only this device answers. What they lack is fetched as for any other, but for a locked phone: that takes what it has.
 pub(super) fn cached_method(method: &str) -> Option<&str> {
     match method {
         "CachedPlan" => Some(TRIP),
@@ -49,7 +49,6 @@ pub(super) fn cached_method(method: &str) -> Option<&str> {
         "CachedDepartures" => Some("Departures"),
         "CachedIdentify" => Some("Identify"),
         "CachedReverse" => Some("Reverse"),
-        PREPARE => Some(PREPARE),
         _ => None,
     }
 }
@@ -397,15 +396,14 @@ impl<S: Source> Session<S> {
             }
         }
         let cached = cached_method(method).is_some();
-        // A private question can wake a kept timetable or wait for one already opening.
-        if cached {
-            if self.state == State::Closed && !self.is_at_it() {
+        if self.state == State::Closed && !((alone || cached) && self.is_at_it()) {
+            self.again(false, now);
+            // (nobody else answers a question of this device: it waits for the timetable, also while it is found out which)
+            if !(cached && (self.is_at_it() || self.is_checking())) {
                 return self.out.push_back(Do::Answer(id, Said::None));
             }
-        } else if self.state == State::Closed && !(alone && self.is_at_it()) {
-            self.again(false, now);
-            return self.out.push_back(Do::Answer(id, Said::None));
-        } else {
+        }
+        if self.visibility != Visibility::Background {
             self.nothing_ahead();
             if now - self.checked > CHECK {
                 self.check();
@@ -428,7 +426,7 @@ impl<S: Source> Session<S> {
         });
     }
 
-    /// Prepare a possible trip using only local data. `wakes` allows reopening a timetable still on the device.
+    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
     pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: i64) {
         self.now = now;
         if self.visibility == Visibility::Background
@@ -438,6 +436,7 @@ impl<S: Source> Session<S> {
             return;
         }
         self.nothing_ahead();
+        self.want_live();
         self.line.push_back(Question::ahead(PREPARE, request, now));
     }
 
@@ -647,7 +646,6 @@ impl<S: Source> Session<S> {
 
     /// It is not to be relied on any more, nor is what it unpacked: a new one, unless that happens again and again.
     fn is_broken(&mut self) {
-        let cached = self.current_method().and_then(cached_method).is_some();
         self.log("It broke");
         let release = self.release.clone();
         self.core = None;
@@ -656,7 +654,7 @@ impl<S: Source> Session<S> {
         self.source.forget(&release);
         if self.now - std::mem::replace(&mut self.broke, self.now) < BREAKS {
             (self.may_open, self.checked) = (false, self.now);
-        } else if !cached {
+        } else {
             self.wanted = Some(release);
         }
     }
@@ -768,8 +766,8 @@ impl<S: Source> Session<S> {
                     self.not_open("the timetable is no good");
                     return true;
                 }
-                _ if self.state == State::Asleep && self.current_method().and_then(cached_method).is_some() => {
-                    // The kept timetable is gone. Stay asleep until an actual question needs it.
+                _ if self.visibility == Visibility::Background => {
+                    // The kept timetable is gone. A locked phone does not load another one.
                     if let Some(q) = self.line.pop_front().filter(|q| !q.ahead) {
                         self.out.push_back(Do::Answer(q.id, Said::None));
                     }
@@ -893,9 +891,7 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                if self.line[n].method != PREPARE {
-                    self.want_live();
-                }
+                self.want_live();
                 let q = &self.line[n];
                 if self.is_live_on_its_way() && !(q.alone && self.now - q.asked >= ALONE) {
                     n += 1;
@@ -930,12 +926,12 @@ impl<S: Source> Session<S> {
     /// Asks for the files that the question still waits for. False: they are all here.
     fn fetch(&mut self) -> bool {
         let Some(q) = &self.work else { return false };
-        let private = cached_method(&q.method).is_some();
+        let kept_only = self.visibility == Visibility::Background;
         let missing: Vec<_> = q.files.iter().filter(|f| f.1.is_none()).map(|f| self.path(&f.0)).collect();
         // (what is still on its way for others does not count)
         for path in missing.iter().take(FILES_AT_ONCE) {
             let what =
-                if private && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
+                if kept_only && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
             if self.gets.iter().any(|g| g.what == what) {
                 continue;
             }
@@ -984,7 +980,6 @@ impl<S: Source> Session<S> {
         let said = match core.ask(&q.method, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
-            Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => {
                 if self.goes_without() {
                     return;

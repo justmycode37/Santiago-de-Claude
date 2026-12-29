@@ -304,67 +304,19 @@ fn release(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn preparing_a_trip_never_downloads_live_data_or_missing_pieces() {
-    use kante_answer::pb::{plan_request::Start, Coord, PlaceRef, PlanRequest};
-    use prost::Message;
-
-    let place = PlaceRef { pos: Some(Coord { lat_e7: 470_123_456, lon_e7: 80_123_456 }), ..Default::default() };
-    let here = PlanRequest { start: Some(Start::From(place.clone())), ..Default::default() }.encode_to_vec();
-    let found = PlanRequest { to: Some(place), ..Default::default() }.encode_to_vec();
+fn preparing_a_trip_loads_what_it_will_need() {
     let mut a = App::open();
     a.asked.clear();
     a.w().wants = vec!["ground/1"];
-    a.s.prepare(here, false, a.t);
+    a.s.prepare(vec![7], false, a.t);
     a.run(100);
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.w().given_up, 1);
+    assert_eq!(a.asked, ["live/now", "client/00000000000000aa/ground/1.bin"]);
+    assert_eq!(a.w().prepared, Some(vec![7]));
     assert!(a.said.is_empty());
-
-    // A search result can also be a personal place, even when it can wake the engine.
-    a.s.prepare(found.clone(), true, a.t);
-    a.run(100);
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.w().given_up, 2);
-
-    // An explicit trip loads the piece. The next search can use it even when live data is old.
-    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    // The trip itself finds it there.
     a.asked.clear();
-    a.run(LIVE);
-    a.s.prepare(found.clone(), true, a.t);
-    a.run(100);
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/1 live");
     assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.w().prepared, Some(found));
-}
-
-#[test]
-fn preparing_a_trip_can_wake_only_with_the_kept_timetable() {
-    let mut a = App::open();
-    a.asked.clear();
-    a.run(SLEEP);
-    a.s.prepare(vec![], true, a.t);
-    a.run(100);
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.w().prepared, Some(vec![]));
-
-    a.run(SLEEP);
-    a.w().kept.clear();
-    a.s.prepare(vec![], true, a.t);
-    a.run(100);
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.is(), State::Asleep);
-    assert_eq!(a.answer("Plan", false).0, "Plan  live");
-    assert_eq!(a.times("base.bin"), 1);
-}
-
-#[test]
-fn preparing_a_trip_does_not_download_a_replacement_if_the_engine_breaks() {
-    let mut a = App::open();
-    a.asked.clear();
-    a.w().breaks = true;
-    a.s.prepare(vec![], true, a.t);
-    a.run(100);
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.is(), State::Closed);
 }
 
 const CACHED: [(&str, &str); 10] = [
@@ -381,59 +333,56 @@ const CACHED: [(&str, &str); 10] = [
 ];
 
 #[test]
-fn private_questions_reopen_kept_files_and_fetch_only_common_live_data() {
+fn a_question_of_this_device_fetches_what_it_lacks() {
     for (method, core) in CACHED {
-        check_cached(method, core);
+        let mut a = App::open();
+        a.asked.clear();
+        a.w().wants = vec!["ground/1", "live/profiles", "occupancy/20451"];
+        assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles,occupancy/20451 live"));
+        let ground = format!("client/{A}/ground/1.bin");
+        assert_eq!(a.asked, ["live/now", ground.as_str(), "live/profiles", "live/occupancy/20451"]);
+        // Once is enough.
+        a.asked.clear();
+        assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles,occupancy/20451 live"));
+        assert!(a.asked.is_empty(), "{:?}", a.asked);
+        // It is never handed to the server, also when it is too large.
+        a.w().wants = vec![kante_search::near::ELSEWHERE];
+        assert_eq!(a.answer(method, true).0, "None");
     }
 }
 
-fn check_cached(method: &str, core: &str) {
-    let mut closed = App::new(true);
-    assert_eq!(closed.answer(method, true).0, "None");
-    assert!(closed.asked.is_empty());
-    let mut a = App::open();
-    a.asked.clear();
-    assert_eq!(a.answer(method, false).0, format!("{core}  live"));
-    a.w().wants = vec![kante_search::near::ELSEWHERE];
-    assert_eq!(a.answer(method, true).0, "None");
-    a.w().wants = vec!["ground/1"];
-    assert_eq!(a.answer(method, true).0, "None");
-    let id = a.ask(method, true);
-    a.s.cancel(id, a.t);
-    a.run(SLEEP + CHECK);
-    assert!(!a.said.contains_key(&id));
-    assert_eq!(a.w().given_up, 2);
-    assert!(a.w().prepared.is_none());
-    assert_eq!(a.is(), State::Asleep);
-    assert_eq!(a.asked, ["live/now"]);
-    a.asked.clear();
-    a.disk.push(format!("client/{A}/ground/1.bin"));
-    a.w().wants.push("live/profiles");
-    assert_eq!(a.answer(method, true).0, format!("{core} ground/1,live/profiles live"));
-    assert_eq!(a.asked, ["live/now", "live/profiles"]);
-    assert_eq!(a.is(), State::Open);
-    a.run(SLEEP + CHECK);
-    a.w().kept.clear();
-    a.asked.clear();
-    assert_eq!(a.answer(method, true).0, "None");
-    assert!(a.asked.is_empty(), "{:?}", a.asked);
-    assert_eq!(a.is(), State::Asleep);
-    a.w().wants.pop();
-    assert_eq!(a.answer(core, false).0, format!("{core} ground/1 live"));
-    a.asked.clear();
-    assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
-    assert!(a.asked.is_empty());
+#[test]
+fn a_question_of_this_device_waits_for_the_first_timetable() {
+    for (method, core) in CACHED {
+        // Right after the start of a new app: not even which timetable it is is known.
+        let mut a = App::new(true);
+        a.w().wants = vec!["ground/1"];
+        a.s.front(true, a.t);
+        assert_eq!(a.answer(method, true).0, format!("{core} ground/1 live"));
+        assert_eq!((a.times("release.json"), a.times("base.bin"), a.times("ground/1")), (1, 1, 1));
+        // There is no server and nothing is kept: it is told so, and does not wait for ever.
+        let mut a = App::new(true);
+        a.w().is_off = true;
+        a.s.front(true, a.t);
+        assert_eq!(a.answer(method, true).0, "None");
+        // Nobody looks at the app.
+        assert_eq!(App::new(true).answer(method, true).0, "None");
+    }
 }
 
 #[test]
-fn cached_questions_do_not_download_a_replacement_if_the_engine_breaks() {
-    for (method, _) in CACHED {
+fn a_question_of_this_device_loads_a_timetable_that_is_gone_or_broke() {
+    for (method, core) in CACHED {
         let mut a = App::open();
-        a.asked.clear();
+        a.run(SLEEP);
+        a.w().kept.clear();
+        assert_eq!(a.answer(method, true).0, format!("{core}  live"));
+        assert_eq!(a.times("base.bin"), 2);
         a.w().breaks = true;
         assert_eq!(a.answer(method, true).0, "None");
-        assert_eq!(a.asked, ["live/now"]);
-        assert_eq!(a.is(), State::Closed);
+        a.w().breaks = false;
+        assert_eq!(a.answer(method, true).0, format!("{core}  live"));
+        assert_eq!(a.times("base.bin"), 3);
     }
 }
 
@@ -532,16 +481,15 @@ fn without_a_server_live_data_is_not_waited_for_long() {
 }
 
 #[test]
-fn a_saved_trip_without_a_map_uses_only_its_known_rides() {
+fn a_saved_trip_whose_map_cannot_be_had_is_told_by_its_rides() {
     let mut a = App::open();
     a.w().is_known = true;
-    a.asked.clear();
+    a.w().says.insert(format!("client/{A}/ground/1.bin"), (503, ""));
     for wants in [vec!["ground/1"], vec![kante_search::near::ELSEWHERE]] {
         a.w().wants = wants;
         assert_eq!(a.answer("CachedPlan", false).0, "roughly live");
         assert_eq!(a.answer("CachedWalk", false).0, "None");
     }
-    assert_eq!(a.asked, ["live/now"]);
 }
 
 #[test]
@@ -679,6 +627,14 @@ fn locked_phone_refreshes_held_rides_without_exposing_them_or_keeping_the_engine
     assert_eq!(a.asked, ["live/now"]);
     assert_eq!(a.is(), State::Closed);
     assert!(a.s.core.is_none());
+    a.asked.clear();
+    // It takes the map that is there, and loads none.
+    a.w().wants = vec!["ground/1"];
+    assert_eq!(a.answer("CachedRefresh", true).0, "None");
+    assert_eq!(a.times("ground"), 0);
+    a.disk.push(format!("client/{A}/ground/1.bin"));
+    assert_eq!(a.answer("CachedRefresh", true).0, "Refresh ground/1 live");
+    a.w().wants.clear();
     a.asked.clear();
     a.w().kept.clear();
     assert_eq!(a.answer("CachedRefresh", true).0, "None");
