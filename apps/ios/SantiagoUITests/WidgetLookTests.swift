@@ -57,7 +57,11 @@ final class WidgetLookTests: XCTestCase {
         keep("lock-widgets")
         let row = board.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Santiago'"))
             .firstMatch
-        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { board.swipeUp(); wait(0.8) }
+        for _ in 0 ..< 6 {
+            if row.exists, row.isHittable { break }
+            board.swipeUp()
+            wait(0.8)
+        }
         try need(row, "Santiago among the Lock Screen's widgets")
         row.tap()
         wait(2)
@@ -132,7 +136,11 @@ final class WidgetLookTests: XCTestCase {
         row.tap()
         wait(2)
         let title = board.staticTexts[kind].firstMatch
-        for _ in 0 ..< 12 where !(title.exists && title.isHittable) { board.swipeLeft(); wait(0.8) }
+        for _ in 0 ..< 12 {
+            if title.exists, title.isHittable { break }
+            board.swipeLeft()
+            wait(0.8)
+        }
         try need(title, kind)
         if size > 0 { board.swipeLeft(); wait(0.8) }
         keep("gallery-\(kind)-\(size)")
@@ -156,8 +164,10 @@ final class WidgetLookTests: XCTestCase {
 
     /// Where on the page widgets are: they are icons there, only larger.
     @MainActor private var widgets: [CGRect] {
-        board.icons.matching(NSPredicate(format: "label CONTAINS 'Santiago'")).allElementsBoundByIndex.map(\.frame)
-            .filter { $0.width > 120 && $0.minX >= 0 && $0.maxX <= board.frame.width }
+        let width = board.frame.width
+        return board.icons.matching(NSPredicate(format: "label CONTAINS 'Santiago'")).allElementsBoundByIndex
+            .map(\.frame)
+            .filter { $0.width > 120 && $0.minX >= 0 && $0.maxX <= width }
     }
     private func wait(_ s: Double) {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: s))
