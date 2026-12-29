@@ -106,6 +106,9 @@ nonisolated struct TripFollower: Sendable {
     /// By the step of a ride: when they were last on it, and whether they have left its platform by their walk (ArrivalPlatform.swift).
     var rodeAt: [Int: Double] = [:], leftPlatform: Set<Int> = []
 
+    /// They have got off the ride of this step (`gotOff`): what is rough or late does not put them back.
+    private(set) var gotOff: (step: Int, off: OwnTracker.GotOff)?
+
     /// The fix last followed: the same one again gets nobody further.
     private var followedAt = 0.0
     private var jump: (km: Double, at: Double, n: Int)?
@@ -232,6 +235,27 @@ nonisolated struct TripFollower: Sendable {
         return follow(now: now)
     }
 
+    /// The vehicle's own tracker knows that they are out of the ride of step `i` at its last stop: below ground the fixes say so late or never. They are on what comes after it.
+    mutating func gotOff(_ i: Int, _ off: OwnTracker.GotOff, now: Double) {
+        guard trip.steps.indices.contains(i), trip.steps[i].kind == .ride, gotOff?.step != i, !arrivedForGood,
+              track.map({ $0.i <= i }) ?? true else { return }
+        gotOff = (i, off)
+        follow(now: now)
+    }
+    /// The step of the ride that this vehicle ends at that stop.
+    func step(leaving id: String, at seq: Int) -> Int? {
+        trip.steps.indices.first { i in
+            trip.steps[i].kind == .ride && ride(i).to.seq == seq && ride(i).legs.last
+                .map { "\($0.tripID)|\($0.serviceDate)" == id } == true
+        }
+    }
+    private func offTheRide(_ s: TripSnap, _ fix: LiveFix) -> TripSnap {
+        guard let i = gotOff?.step, s.i <= i, trip.steps.indices.contains(i + 1), trip.steps[i + 1].kind != .ride,
+              // (in it after all: nobody else goes so fast)
+              fix.accuracy > T.poorAcc || (fix.speed ?? 0) < T.rollSpeed else { return s }
+        return TripSnap(cost: 0, d: 0, i: i + 1, kmIn: 0, km: layout.km0[i + 1])
+    }
+
     /// Looks again at where they are: after a fix, and as time goes by.
     @discardableResult
     mutating func follow(now: Double) -> WalkAsk? {
@@ -259,7 +283,11 @@ nonisolated struct TripFollower: Sendable {
 
     private mutating func followOnce(now: Double, ask: inout WalkAsk?) {
         guard let here = position, let seen = taken, hasPosition(now: now),
-              isLive(now: now) else { track = nil; return }
+              isLive(now: now)
+        else {
+            if !(arrivedForGood && track?.arrived == true && isLive(now: now)) { track = nil }
+            return
+        }
         let steps = trip.steps, clock = timeProgress(now: now), fresh = fixAt > followedAt
         let prev = track.flatMap { !$0.off && $0.version == version ? $0 : nil }
         let ref = prev?.km ?? clock.map { layout.km0[$0.i] + $0.kmIn } ?? 0
@@ -286,6 +314,7 @@ nonisolated struct TripFollower: Sendable {
             if n >= 3 { s = free }
         } else { jump = nil }
         followedAt = fixAt
+        s = offTheRide(s, seen)
         func arrive(_ s: TripSnap) -> TrackState {
             TrackState(
                 snap: TripSnap(cost: s.cost, d: s.d, i: steps.count - 1, kmIn: 0, km: layout.total),
@@ -360,7 +389,9 @@ nonisolated struct TripFollower: Sendable {
                 steps[l].t1.map { now >= $0 || (now >= $0 - 60 && !(s.i == l && layout.lens[l] - s.kmIn < 0.025)) }
             } ==
             true
-        if ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s
+        // (the vehicle still rolls into their stop: they are there once it stands, or they are out of it)
+        let rolls = steps[s.i].kind == .ride && (seen.speed ?? 0) > 1.5
+        if !rolls, ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s
             .km + aside / 1000 < 0.025) || (there && ridden)
         {
             var a = arrive(s)

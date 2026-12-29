@@ -27,6 +27,12 @@ nonisolated struct OwnRide: Sendable {
     private var stillAt = -Double.infinity
     /// What is shown.
     private var place: Double?, speed = 0.0, at: Double?
+    /// Since when it is drawn far ahead of where it is.
+    private var behind: Double?
+    /// They have just got in: the vehicle comes to them, and the dot goes on from where it was (`enter`).
+    private var entry: Entry?
+    /// Metres the dot is ahead of its place in the vehicle, and beside the way, while that lasts.
+    private(set) var ahead = 0.0, aside = (east: 0.0, north: 0.0)
     /// Without a signal: where it is by the last speed and its times.
     private var coast: Coast?
     /// How much later it is than its times say (s), and when that was seen last.
@@ -60,6 +66,18 @@ nonisolated struct OwnRide: Sendable {
                                          arrived: Double?
     }
 
+    /// How the map had both as it became known: the vehicle's middle, and the dot, along the way and beside it (m).
+    struct Entry: Sendable {
+        var body: Double?, dot: Double, east = 0.0, north = 0.0
+        /// Since when it goes on, how far each was behind its place then, and where the dot was last: it never goes back.
+        fileprivate var since: Double? = nil, last = -Double.infinity
+        init(body: Double?, dot: Double, east: Double, north: Double) {
+            (self.body, self.dot, self.east, self.north) = (body, dot, east, north)
+        }
+        /// So long it takes (s), and as far as this the vehicle glides to them (m): from further off, and from ahead of them, it fades.
+        fileprivate static let takesS = 1.2, glides = -60.0 ... 3.0
+    }
+
     enum Tuning {
         /// A fix as accurate as this (m) says where the vehicle is.
         static let good = 65.0
@@ -71,8 +89,8 @@ nonisolated struct OwnRide: Sendable {
         static let sharp = 20.0, beside = (fixes: 3, seconds: 30.0, standing: 75.0, atMost: 150.0)
         /// A rougher one counts from so many times its accuracy on. And so long, and so far (m), somebody goes on foot who is not in it any more.
         static let clear = 4.0, onFoot = (seconds: 75.0, metres: 70.0)
-        /// How far from the middle of the platform a train halts (m), more or less, and how much further off it is to be known at each stop.
-        static let haltsOff = 25.0, walksOff = 6.0
+        /// How far from the middle of the platform a train halts, and how far from its mark any other (m), more or less, and how much further off it is to be known at each stop.
+        static let haltsOff = (rail: 25.0, other: 10.0), walksOff = 6.0
         /// So much doubt (`weigh`), and they are out of it.
         static let doubts = 5.0
         /// So long after a good fix has said that the phone stands still (s) it still does.
@@ -90,7 +108,8 @@ nonisolated struct OwnRide: Sendable {
         at fix: LiveFix,
         place s: Double,
         seat: Double? = nil,
-        shown: Double? = nil
+        shown: Double? = nil,
+        entry: Entry? = nil
     ) {
         (self.id, self.way, self.length, self.run) = (id, way, length, run)
         seatVariance = pow(length / 4, 2)
@@ -107,6 +126,7 @@ nonisolated struct OwnRide: Sendable {
         if let seat { self.seat = room(seat); seatVariance = pow(12, 2) }
         seatDrawn = self.seat
         place = shown
+        self.entry = entry
     }
 
     /// So far beside its way (m) a vehicle goes: over the water nobody has laid a track.
@@ -426,7 +446,8 @@ nonisolated struct OwnRide: Sendable {
         } else { return }
         let seen = f.s - stands(s)
         guard abs(seen) < length / 2 + 40 else { return }
-        let before = seatVariance + pow(Tuning.walksOff, 2), r = pow(Tuning.haltsOff, 2) + pow(f.sigma, 2),
+        let before = seatVariance + pow(Tuning.walksOff, 2),
+            r = pow(way.mode == .rail ? Tuning.haltsOff.rail : Tuning.haltsOff.other, 2) + pow(f.sigma, 2),
             g = before / (before + r)
         seat = room(seat + g * (seen - seat))
         seatVariance = before * (1 - g)
@@ -443,7 +464,7 @@ nonisolated struct OwnRide: Sendable {
 
     /// Moves what is shown on to `now`.
     mutating func show(at now: Double) -> Now {
-        let since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
+        let isFirst = at == nil, since = at.map { now - $0 } ?? 0, dt = min(1, max(0, since))
         // (nobody has seen it for a while: it is where it is)
         if since > 2.5 { place = nil }
         at = max(at ?? now, now)
@@ -458,6 +479,7 @@ nonisolated struct OwnRide: Sendable {
         }
         let b = way.bounds(ofRun: run)
         to.s = min(coast == nil ? b.upperBound : way.end, max(b.lowerBound, to.s))
+        if entry != nil { return enter(to, now) }
         // (the place in the train is put right while it goes, a little of the way at a time: nobody sees that)
         let much = seat - seatDrawn, step = 0.04 * speed * dt
         guard let was = place else {
@@ -467,7 +489,16 @@ nonisolated struct OwnRide: Sendable {
             return Now(s: to.s, v: speed, seat: seatDrawn, jumped: true)
         }
         let gap = to.s - was
-        if gap > max(80, 6 * to.v) || gap < -max(45, 5 * to.v) {
+        // (far behind where it is drawn: it waits there until the train has come, and goes back only where good fixes say so for a while, or rough ones for long)
+        behind = gap < -max(45, 5 * to.v) ? behind ?? now : nil
+        // (nor does it wait as they get in)
+        if !isFirst, let b = behind, now - b < (gap > -300 && weighed.map { $0.accuracy > 25 } ?? true ? 45 : 4) {
+            speed = max(0, speed - 4 * dt)
+            place = was + speed * dt
+            return Now(s: place!, v: speed, seat: seatDrawn)
+        }
+        if gap > max(80, 6 * to.v) || behind != nil {
+            behind = nil
             seatDrawn = seat
             if let m = middle(now), coast == nil { to.s = m.s }
             (place, speed) = (to.s, max(0, to.v))
@@ -484,6 +515,27 @@ nonisolated struct OwnRide: Sendable {
         speed = max(0, speed + min(pull * dt, max(-pull * dt, want - speed)))
         place = was + speed * dt
         return Now(s: place!, v: speed, seat: seatDrawn)
+    }
+
+    /// The first second of it: the vehicle goes to where they are, and never the dot to where the vehicle was drawn.
+    private mutating func enter(_ to: (s: Double, v: Double), _ now: Double) -> Now {
+        // (what `show` has added for a seat that is not drawn yet)
+        let s = to.s - (seat - seatDrawn), isFirst = entry!.since == nil
+        seatDrawn = seat
+        if isFirst {
+            let gap = entry!.body.map { $0 - s }
+            entry!.body = gap.flatMap { Entry.glides.contains($0) ? $0 : nil }
+            entry!.last = entry!.dot
+            entry!.dot -= s + seat
+            entry!.since = now
+        }
+        let e = entry!, u = min(1, max(0, (now - e.since!) / Entry.takesS)), left = 1 - u * u * (3 - 2 * u)
+        let on = s + (e.body ?? 0) * left, dot = s + seat + e.dot * left
+        entry!.last = max(e.last, dot)
+        (place, speed) = (on, max(0, to.v))
+        (ahead, aside) = (max(e.last, dot) - on - seat, (e.east * left, e.north * left))
+        if u >= 1, dot >= e.last { (entry, ahead, aside) = (nil, 0, (0, 0)) }
+        return Now(s: on, v: speed, seat: seat, jumped: isFirst && e.body == nil)
     }
 
     /// Without a signal: on at the speed it had, which goes over into the usual one, and from as late as it was slowly back to what its times say. It halts at the stops.
@@ -574,6 +626,14 @@ nonisolated struct OwnRide: Sendable {
             h.from
         ) }
     } : nil }
+    /// How sure the place in it is (m).
+    var seatSigma: Double { seatVariance.squareRoot() }
+    /// The vehicle still comes to them.
+    var isEntering: Bool { entry != nil }
+    /// Without a signal: the stop it has come to by its times, and when.
+    var coastedTo: (seq: Int, t: Double)? {
+        coast.flatMap { c in c.arrived.flatMap { t in way.pieces.last { abs($0.end - c.s) < 1 }.map { ($0.seq, t) } } }
+    }
     /// …and it is one where nobody knows for sure when it goes on: where a train turns round, or a boat lies at the pier.
     var waitsLong: Bool {
         way.mode == .boat || halt.map { h in

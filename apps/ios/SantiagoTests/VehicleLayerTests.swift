@@ -11,6 +11,9 @@ struct VehicleLayerTests {
         var vehicles: [MapVehicle] = []
         let layout = VehicleLayout()
         var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
+        /// nil: whoever is followed has the others step back.
+        var stepsBack: Bool?
+        var stepsOthersBack: Bool { stepsBack ?? (focusedVehicle != nil) }
         var now: () -> Double = { 0 }
         func engineNow() -> Double {
             now()
@@ -779,6 +782,32 @@ struct VehicleLayerTests {
         #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 0 })
     }
 
+    /// A train in a tunnel is not drawn up on the land while its heights are being made, and once it has been in the picture it stays there; one in the open waits for nothing.
+    @Test(arguments: [true, false]) func aTrainInATunnelComesWithItsHeights(isUnder: Bool) async throws {
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives, world.isMaking) = (40, 1, 1, true)
+        source.layout.tunnels = RailTunnels(trains: isUnder ? [[Self.at(-1000, 60), Self.at(1000, 60)]] : [])
+        host.world = world
+        await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
+        host.heightsChanged()
+        guard isUnder else { #expect(world.driven?.vehicles == 1); return }
+        #expect(
+            world.driven?.vehicles == 0 && layer.isComing,
+            "\(world.driven?.vehicles ?? -1), under \(source.layout.isUnder(source.vehicles[0]))"
+        )
+        world.ways = WayHeights(
+            [Float](repeating: 20, count: 90),
+            under: [Bool](repeating: true, count: 90),
+            version: 1
+        )
+        world.isMaking = false
+        host.heightsChanged()
+        #expect(world.driven?.vehicles == 1 && world.driven?.coaches.first?.rear.z == 20)
+        world.isMaking = true
+        host.heightsChanged()
+        #expect(world.driven?.vehicles == 1)
+    }
+
     /// The one the camera goes along with says how high it stands as it is drawn, body or badge: on its rails, in its tunnel, and not up on the land over that.
     @Test(arguments: [17, 14.5]) func whoIsFollowedSaysHowHighItStands(zoom: Double) async throws {
         await start(["a": Self.hb], mode: .rail, zoom: zoom, pitch: 45)
@@ -1109,6 +1138,7 @@ struct VehicleLayerTests {
             origin: origin,
             artZoom: 17,
             focus: nil,
+            stepsBack: false,
             open: nil,
             stale: false
         )
@@ -1153,6 +1183,18 @@ struct VehicleLayerTests {
         #expect(off("other", other) == 0 && spoken() == ["mine"])
         model.setCamera(zoom: 14.5, duration: 0)
         #expect(await until { host.frame.zoom < 14.6 && spoken().sorted() == ["mine", "other"] })
+    }
+
+    /// Who only sits in one sees the others as without a journey: solid and with their badges, also from near.
+    @Test func besideTheOneTheyAreInTheOthersStay() async {
+        let other = Self.at(60, 60)
+        await start(["mine": Self.hb, "other": other], zoom: 16)
+        (source.focusedVehicle, source.stepsBack) = ("mine", false)
+        layer.themeChanged(host.theme)
+        #expect(off("other", other) == 0 && spoken().sorted() == ["mine", "other"])
+        source.stepsBack = true
+        layer.themeChanged(host.theme)
+        #expect(spoken() == ["mine"])
     }
 
     @Test func outsideTheirZoomTheyAreGoneAtOnce() async {

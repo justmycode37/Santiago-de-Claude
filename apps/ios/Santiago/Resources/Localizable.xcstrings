@@ -19060,6 +19060,28 @@
         }
       }
     },
+    "Get off now: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt aussteigen: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendez maintenant : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi ora: %@"
+          }
+        }
+      }
+    },
     "Get off the %@ at %@ (%@)": {
       "localizations": {
         "de": {
@@ -47016,6 +47038,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La partenza delle %@ da %@ non c’è più."
+          }
+        }
+      }
+    },
+    "The %@ is at your stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist an Ihrem Halt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est à votre arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ è alla tua fermata."
           }
         }
       }

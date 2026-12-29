@@ -462,6 +462,7 @@ All that are asked for are the vehicles' (`WorldMap.drive`). So it is not that f
 
 ### How high a ride is
 One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `RideHeights`): from the open track down the ramp, through the tunnel to the platform and up again. Until it is made, each part asks for its own place, as above.
+A train that comes into the picture in a tunnel is not drawn before its heights are there, for 2 s at most (`MapWorld.awaits`), and is at its platform at once. By its own place it would stand up on the land first: at Zürich HB over other tracks, sinking across the station to its own in half a second.
 - **Which track** (`RideTrack`, once for a way): of the surveyed tracks beside it, every 5 m, those that make one line all the way, with as few changes and no jumps up or down. So a train under a station is not on the
   tracks over it, though they may lie nearer. The engine's ways lie 0.3 m beside the survey in the middle, 1.5 m at most in 99 of 100 places in Bern, Zürich and Zug: they are not moved sideways. To a platform that is not the line's usual one a train goes over the points, in 3D as on the flat map ([map.md](map.md), `TrackNet`).
 - **How high** (`RideProfile`): the survey's height, and on top how far what is drawn lies above or below it: a station's rails, a bridge's deck, the land. That is led along without a step, and no steeper than such vehicles climb

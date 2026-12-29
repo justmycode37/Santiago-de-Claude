@@ -141,7 +141,8 @@ In the background the app gets time only through location updates, so whatever h
   its trip starts. Until then **Now** shows where to go and when to leave below the cards (`LeaveReminders`). A tap opens the trip, the ✕ cancels the reminder.
   With the app out of sight it stays at the time last known.
 - **The last way home**: half an hour before it is time to leave, where "Remind me" was tapped on its line on Now ([now.md](now.md), "The last way home"). A tap plans it.
-- **Get off at the next stop**: 90 seconds before the arrival (`Guidance.soonS`), and **never while the vehicle has still to leave the stop before theirs** (`beforeLastDeparture`): on a short hop it comes as the vehicle leaves that stop.
+- **Two notices for each ride**: one to get ready, one when it is time to get off. Both are a banner with a sound also while the app is open in front.
+- **Get off at the next stop** (the first one): 90 seconds before the arrival (`Guidance.soonS`), and **never while the vehicle has still to leave the stop before theirs** (`beforeLastDeparture`): on a short hop it comes as the vehicle leaves that stop.
   Who sits at the front of a long train stands far past the stop's point. So by position it has left once they are 200 m past it on a train, 100 m on a metro or rack railway, 40 m on a tram or bus, but never more than half way to theirs; or sooner, once they stood
   there and two fixes in a row have them on the move (rolling in is not setting off). Without a fix the time it leaves there says it. The app buzzes, and a notification is booked for the same moment, in case the app cannot, with or without a position. Card, strip and Live Activity say "Get off now" from that second on, too (`Guidance.isSoonOff` is the one that decides).
   Whichever comes first silences the other, over a restart too (`TripFeel.remember`). **While a fix of the last 15 s, good to 50 m, says how far it still is, that alone counts** (`Guidance.isMeasured`, `isClose`), and not the times: a vehicle that is late without a word of it puts the booked one off for as long
@@ -149,8 +150,11 @@ In the background the app gets time only through location updates, so whatever h
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than 90 seconds away: on a nonstop train it is the next stop all along.
   Less than that by the time it is due, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
-  With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
+  With the app on screen the banner comes over it, by where they are, and the app buzzes with it; the one that was booked is taken back. If the app has not said it by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
   the app was ended) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
+- **Get off now** (the second one, `GetOffNow`): as the vehicle comes into their stop, on every ride of the trip. By its true place where a good fix says it (some 8 seconds before it halts, `TripFollower.comesIn`) or where the vehicle they are in is known to stand there
+  (`OwnRide.waits`); else 8 seconds before the arrival as it is expected, booked ahead with iOS, so it comes although the app sleeps or was ended. While a fix has the vehicle far from the stop it waits, and one that came by the times alone too early comes once more when it is there. Who is off the vehicle before anybody has said it is
+  told at once, up to 90 seconds after the arrival. **"You have arrived" never comes without it.** It has an id of its own (`santiago.now.` and the ride's), so one ride has one of each however often it is booked, and it is kept over a restart. The Live Activity gives no alert of its own: nothing is heard twice.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
@@ -258,6 +262,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 | `OwnDetect` | Which vehicle: one number for each one near them, how much likelier it is than none |
 | `OwnFilter`, `OwnRide` | Where it is by the fixes, and what is shown of that from frame to frame; the seat; how late it is |
 | `OwnClock` | The engine's clock without its jumps: each answer has it up to two seconds elsewhere, which is 80 m of a fast train. It goes over into the new one within 40 s, and never back |
+| `OwnStart` | The first seconds: they stood at a stop where a vehicle is due, and go off faster than on foot |
 | `OwnTracker` | From the one to the other, and out of it again |
 | `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
 
@@ -266,13 +271,21 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
   early, and none leaves a stop before its time; what it was held for on the open line does not count against it) and its **stops** (where they stood when it was at one, each time at the same place in it; those it went through; halts elsewhere). The ride of their journey has 3 more, the one they are in 2 more. The one that has at least 4, and 2 more than
   every other, for 4 s, is taken. Rather none than a wrong one: without a journey, until it has stood at a stop with them on their way, it needs 5, and it is not taken where they are more than 12 m beside it or where another one that is late could be theirs (then it has to be 5 clearer than that one, and 3.5 from the second stop on). In the street the place says next to nothing, and it takes a second stop.
   One that would be more than 10 min late is never theirs unless somebody knows of it. They are not taken out of the ride of their journey for one on the next track unless that one is 5 clearer, or left the stop where theirs stood last.
+- **The first metres** (`OwnStart`): who stood at a stop and goes off along the way of a vehicle that is due there, faster than anybody on foot (2.7, then 3.3 m/s after having stood, and 8 m on; an iPhone gives no speed at all while it rests, which counts as standing; without any speed four fixes one after the other, each further away, 40 m or more), is in it at once: the ride of their journey up to
+  2 min before its time and 10 min after, any other only where they came on foot and had waited, 1 min before to 3 min after. Another one has to be 2 clearer than that of their journey to be taken for it, and 2 clearer than any other without one. **It is on trial** until the rule above says so too (for the ride of their journey that needs 20 m and 4 s) and they have gone faster than anybody runs (7 m/s) or
+  farther than the platform: no times are written, any clearer one takes its place at once, and where they stand or walk again before, it goes without them, and may be theirs again. For a minute and a half the others around are still looked at each second.
+  A tram or a bus is not what they set off in harder than 1.45 m/s² for 4 to 7 s after they stood (`OwnStart.isTooHard`): that is a car beside it. Such a start ends the trial, and speaks against it afterwards too.
+- **The vehicle comes to the phone, never the dot to the vehicle**: as they are taken into it, it is drawn from where it was to where they are within 1.2 s (`OwnRide.Entry`), and the dot goes on from where it was, only forwards. The camera goes over as slowly (`FollowGlide`).
 - **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (3 min where the train turns round, and on a ship, 10 min before the stop where their journey gets off, 60 s at that one), or when for
   40 s it is likelier that they are in none. A train that waits on the open line keeps them. The one they got out of is not theirs again for 15 min while they are within 300 m of there (800 m where their journey gets off): it goes on past them. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
+- **By their steps** (`OwnTracker.step`, `StepWatch`): from two minutes before the stop where they get off the phone's step counter and height are read, only where motion is allowed already. Ten steps, later than 5 s after the vehicle came to stand there (18 where only its times say that it does: no fix below ground), or 5 with 2.5 m up or down, and they are out of it. Steps in the moving vehicle, or at a stop before theirs, say nothing.
+- **At a walk** (`OwnDetect.isWalking`), where no steps are counted or they come late: once the vehicle stands at the stop where they get off, 8 s at 0.5 to 2.3 m/s and some metres on are enough too. In the open they are let go 8 to 10 s after they began to walk.
+  That one moment is `OwnTracker.gotOff`: which vehicle, at which stop, when, and where along the platform they sat; the trip goes on to the walk with it (`TripFollower.gotOff`).
 - **In a station with ways of its own** one of the two says where they are, never both: the vehicle while it goes, the station's ways once it stands at a stop or, out of sight, has come to the one where they get off. Then they are out of it (`OwnTracker.walks`), and a vehicle is only looked for again when they go faster than on foot.
 - **Its length** is only a guess for a train: who sits far in front is not thrown out for it.
 - **Two parts of one train** that go the same way at the same time are one until they part.
 - **The train of their journey, or the next one of the line?** Who follows a journey and comes a quarter of an hour behind its train sits in the next one, if somebody has seen that train at a stop within the last 5 minutes (`OwnPlan.isSure`: then at most 5 min late, else 30). While they are in none, the tracker is told of all the vehicles
-  near them, though the map shows only the journey's. Where nobody knows anything of either, the planned one is taken, but as long as that is doubtful its times are not written into the trip.
+  near them, also from further off, where the map has only the journey's; once it is sure of the journey's, only of that one: the others cost it nothing. Where nobody knows anything of either, the planned one is taken, but as long as that is doubtful its times are not written into the trip.
 - **A line that crosses itself** (spirals): after a gap it is the pass that lies in their direction and near where it should be by then; far from there a second fix has to say the same.
 - **Where it is**: a filter of place, speed and change of speed along the way, by the time each fix was taken, moved on to now. What is shown follows that and never goes back; too far off to catch up with, it fades out and in.
 - **Without a signal** (4 s) it goes on at the speed it had, which goes over into its usual one within some minutes, and as late as it was: a train five minutes late is not in time at the end of a tunnel. Its times are called predicted then, not observed. It halts at its stops. The first good fix after a tunnel says where it is, and where fixes that go along its way say for 4 s that it is far from where it was thought to be, it is there.
@@ -284,7 +297,10 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 - **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (what it is behind in the middle of a long way counts the less the further the next stop is, but for what it was held for; it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay (`OwnTracker.times`). A train of their journey that is held at a stop before that keeps them, and goes no earlier than now, as long as good fixes say that the phone stands still; else they are given up 15 s after it should have gone. The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.
 - **Only what is new is worked out**: a vehicle's way is put together while they go and not while they sit still, and one that an answer tells of as before costs nothing (300 vehicles in the optimised tests on a Mac: 0.00 ms sitting still, 7.6 ms the first time they go, 0.16 ms from then on).
-- **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). The box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `VehicleMotion.askable`): with a long second
+- **All the others stay on the map** while a journey is followed, from zoom 14 on as without one (and where Settings has live vehicles on): `LiveVehiclesStore.showsAll`. Asked for is what the map shows, and further off only the journey's own. Of more than 300 their own and the journey's are never left out, their tracks and heights are worked out first, and
+  only while their own one moves in the picture is every frame drawn. The others are paler only beside one that was chosen to be followed on its card.
+  What that costs, on a train at 36 m/s with the camera going along (`own-ride-meter`, optimised build, simulator on a Mac, twice): with 300 vehicles they take 2.4 ms of the main thread in each picture, their own alone 0.2 ms, 60 pictures a second in both; laying all 300 anew, up to 20 times a second, takes 4 ms at once. Taking the answers in costs under 1 ms a second. The 300 are filled up with copies of the vehicles near the train; no phone has been measured.
+- **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). From further off the box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `VehicleMotion.askable`): with a long second
   ride it had been too large, and no vehicle came at all.
 
 **Replayed** (`OwnRideTests`, `OwnTrackerTests`; the same rides every time, with fixes that are 5 to 12 m off, change slowly in that and come 0.3 to 1.5 s late, and an engine that is wrong by 12 s more or less at each stop). Metres between what is drawn and what is true, on
@@ -339,10 +355,10 @@ The train is less exact than the dot: how far from the middle of the platform it
 | A car 9 to 25 m beside the railway, along with a train | 0 of 36 |
 | …with bad fixes | 0 of 36 |
 
-**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and now (29 December 2026).
+**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and of version 18 (29 December 2026).
 The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`; with `OWN_NONE=1` everybody is in a car beside the line. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`). Who changes the rules takes other numbers for the table.
 
-| 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Now |
+| 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Version 18 |
 |---|---|---|
 | Times written though they were not in it: rides, the longest | 63, 380 s | 19, 117 s |
 | Of the time they are shown in the vehicle they sit in, its times are given for (else the engine's stay) | 95 % | 94 % |
@@ -356,6 +372,38 @@ The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios
 | Taken out of theirs though they sat in it | 32 | 32 |
 | Never found: with a journey · without | 81 · 374 | 57 · 364 |
 | Found after, half / 90 % | 36 / 421 s | 39 / 423 s |
+
+Since then the first metres count (`OwnStart`). Others that nothing was tuned on, 33001 to 36000:
+
+| 3000 rides, 1321 with a journey, 1361 without, 318 in none | Version 18 | Now |
+|---|---|---|
+| Found after, with a journey, half / 90 % | 22 / 104 s | 13 / 89 s |
+| Never found: with a journey · without | 53 · 349 | 39 · 353 |
+| In a wrong one for more than 5 s: with a journey · without · in none | 7 · 31 · 2 | 7 · 33 · 2 |
+| The same rides, all on the road beside it: in a wrong one | 22 | 23 |
+| Taken out of theirs though they sat in it | 37 | 46 |
+| Let go later than 90 s after they were 50 m clear of it | 58 of 1221 | 60 of 1224 |
+| The dot off by, half / 95 % | 9 / 47 m | 9 / 50 m |
+| Times written though they were not in it: rides, the longest | 11, 112 s | 9, 112 s |
+| Of the time they are shown in it, its times are given for (not while it is on trial) | 94 % | 92 % |
+
+The same with 6000 more, 40001 to 46000 (all 9000, version 18 → now): never found 1195 → 1171, in a wrong one 104 → 108, taken out of theirs 119 → 141, let go late 153 → 158. Part of the first difference was that one second looks sooner than two: another one than their journey's has to hold for 5.5 s now, not 4. What is left in "taken out" is mostly the trial, which gives up where a vehicle creeps off, and the ride is found again later.
+
+**The departure** (`OwnStartTests`, a hundred of each; from the moment the vehicle moves, half / 90 % of them; their journey is followed and in time):
+
+| | Known after | …and metres | The dot went back | The dot's largest leap |
+|---|---|---|---|---|
+| A tram, version 18 | 15 / 15 s | 108 / 117 m | 18 rides, up to 58 m | 80 m |
+| …now | 6 / 6 s | 16 / 22 m | never | 3 m |
+| …between houses: slow, fixes 14 m off that leap by 20 | 6 / 9 s | 17 / 34 m | never | 4 m |
+| A train in the open, version 18 | 17 / 18 s | 103 / 122 m | 33 rides, up to 51 m | – |
+| …now | 6 / 8 s | 16 / 31 m | never | 6 m |
+| A train below ground, version 18 | 21 / 26 s | 170 / 272 m | 22 rides, up to 61 m | 160 m |
+| …now | 15 / 18 s | 86 / 128 m | never | 91 m, forwards |
+
+Without a journey 89 of 100 trams, 88 trains in the open and some 30 below ground are known in the first minute and a half (37, 59 and none before). **Who stays behind**: nobody who stands or walks there in the open is taken along; below ground, or with fixes that leap, up to 4 of 100, for 15 s at most. Who runs beside it is in it while they run and until they have stood for some seconds: 11 to 20 s in most, 34 s at most (one of 400, a phone whose fixes leap).
+**The train on the next track** that leaves at the same time is not told from theirs by its place: who has got into that one by mistake is shown in the one of their journey until the two part or halt elsewhere, as before (a minute in the replays). A rule that weighed the metres to the side found it out some 10 s sooner and put four more of 1321 rides into a wrong train, one of them for half an hour: it was left out (#851).
+**A car that sets off beside their tram** at the same moment (2 m/s², 7 m beside it, a light after 240 m): replayed a hundred times, 2 are taken for the tram for more than 5 s; in version 18 it was 74, until the end of the replay. In `aCarBesideTheTram`, where half of the phones say no speed at rest, 6 of 200. One that sets off as gently as a tram is still taken for it until the two part.
 
 The times at the next stop are counted where nothing is still to come that nobody can know of, as a halt on the open line.
 
@@ -384,7 +432,8 @@ steep starts (8 % and more over 30 m).
 
 ## Unlike the web
 
-- "Get off" comes again where the train is much later than it said; on the web it comes once.
+- "Get off" comes again where the train is much later than it said; on the web it comes once. The second notice, as the vehicle comes in ("Get off now"), and what is known from the first metres on are the app's alone (#852).
+- While a journey is followed the app shows the other vehicles too.
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes 90 seconds before the arrival too; on the web five minutes.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.

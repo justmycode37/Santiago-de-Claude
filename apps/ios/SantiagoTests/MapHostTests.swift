@@ -899,7 +899,10 @@ struct MapHostTests {
         }
         var drove: () -> Void = {}
         /// What the ways' heights are, when they are known, and the metres that were asked for.
-        var ways: WayHeights?, asked: [Double] = []
+        var ways: WayHeights?, asked: [Double] = [], isMaking = false
+        func awaits(_: RideWay, near _: Double) -> Bool {
+            isMaking
+        }
         func heights(of ride: RideWay,
                      near metres: Double) -> RideHeights?
         {

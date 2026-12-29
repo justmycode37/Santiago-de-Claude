@@ -166,6 +166,7 @@ final class TrackingStore {
         self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
+        reminders.getsOff = { [weak self] in if self?.settings.alightBuzz == true { Haptics.play(.getOff) } }
         app.journeys.pinNamed = { [weak self] in self?.namePins() }
         // (in the vehicle they are in they are where that is drawn)
         camera.here = { [weak self] in
@@ -533,6 +534,11 @@ final class TrackingStore {
     private func update(isNews: Bool = false, isOften: Bool = false) {
         guard follower != nil, let journeyID else { return }
         let now = now, isCorrected = correct(now), isNews = isCorrected || isNews, isOften = isOften && !isCorrected
+        if let off = live.own.gotOff, let step = follower?.step(leaving: off.id, at: off.seq) { follower?.gotOff(
+            step,
+            off,
+            now: now
+        ) }
         guard let f = follower else { return }
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
@@ -583,6 +589,7 @@ final class TrackingStore {
             }
         }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
+        reminders.run(reminders.rules.syncOffs(f, wanted: wantsNotices, stands: live.own.stands, now: now))
         reminders.run(reminders.rules.following(
             f.trip,
             journey: kept?.journey,
@@ -666,6 +673,7 @@ final class TrackingStore {
         reminders.relabel()
         guard let f = follower else { return }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, isBlind: gpsOff, now: now))
+        reminders.run(reminders.rules.syncOffs(f, wanted: wantsNotices, isAnew: true, now: now))
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
         dropLateWays() // (in the language of then, as those under way)

@@ -12,8 +12,10 @@ protocol VehicleSource: AnyObject {
     func engineNow() -> Double
     /// No answer for a while: all are drawn faded.
     var isStale: Bool { get }
-    /// The one that is followed, or that you are on: the others step back, nothing else marks it (up to version 15 a disc in the line's colour lay over it).
+    /// The one that is followed, or that you are on: nothing is drawn round it (up to version 15 a disc in the line's colour lay over it).
     var focusedVehicle: String? { get }
+    /// The others step back from it: where somebody chose to follow it. Who is only on it sees them as ever.
+    var stepsOthersBack: Bool { get }
     /// The one whose card is open: its badge has room first, and says where it goes.
     var openVehicle: String? { get }
     /// Shown however far the map is (a journey's own rides).
@@ -21,6 +23,10 @@ protocol VehicleSource: AnyObject {
     /// The sectors of the platform a train is coming to.
     func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)]
     func vehicleTapped(_ id: String)
+}
+
+extension VehicleSource {
+    var stepsOthersBack: Bool { focusedVehicle != nil }
 }
 
 /// The vehicles (apps/web/src/app/live-vehicles.ts): from zoom 14 a badge each, from 15 each part true to size along its way, with
@@ -36,6 +42,8 @@ final class VehicleLayer: MapLayer {
     private var link: CADisplayLink?
     /// Points a second: the one in the picture that goes the furthest on the screen.
     private var drawnAt = 0.0, fastest = 0.0
+    /// The same of the one that is followed, or that you are on: only for it every frame is drawn, not for whatever else goes by.
+    private var focusedGoes = 0.0
     private var leaving: Task<Void, Never>?
     private var spokenOnes: [String: SpokenVehicle] = [:], spokenOrder = SpokenOrder()
     private var drawnFrame: CFTimeInterval = -1
@@ -66,7 +74,14 @@ final class VehicleLayer: MapLayer {
         surface.observe { [weak self] in
             guard let self else { return }
             layoutChanged(Set(source.vehicles.map(\.id)))
-            _ = (source.isStale, source.focusedVehicle, source.openVehicle, source.showsAtAnyZoom, surface.isCovered)
+            _ = (
+                source.isStale,
+                source.focusedVehicle,
+                source.stepsOthersBack,
+                source.openVehicle,
+                source.showsAtAnyZoom,
+                surface.isCovered
+            )
             wake()
         }
         let center = NotificationCenter.default
@@ -244,13 +259,19 @@ final class VehicleLayer: MapLayer {
             since: now - drawnAt,
             pointsPerSecond: fastest,
             tilted: surface.camera.pitch > 3,
-            free: source.focusedVehicle != nil && fastest > 0 || isComing || isSettling,
+            free: focusedGoes > 0 || isComing || isSettling,
             least: isDriven ? 1 / 30 : 0
         ) else { return }
         draw()
     }
 
     // MARK: Drawing
+
+    /// One in the picture goes so many points a second.
+    private func note(_ id: String, _ points: Double) {
+        fastest = max(fastest, points)
+        if id == source.focusedVehicle { focusedGoes = points }
+    }
 
     private func draw() {
         guard let surface, let ground, let project = surface.projection() else { return }
@@ -287,7 +308,7 @@ final class VehicleLayer: MapLayer {
                     }
             }
         if !surface.isMoving || abs(zoom - artZoom) > 0.7 { artZoom = (zoom * 4).rounded() / 4 }
-        fastest = 0
+        (fastest, focusedGoes) = (0, 0)
         var seen = Set<String>()
         var scene = Scene(
             theme: surface.theme,
@@ -296,6 +317,7 @@ final class VehicleLayer: MapLayer {
             origin: origin,
             artZoom: artZoom,
             focus: source.focusedVehicle,
+            stepsBack: source.stepsOthersBack,
             open: source.openVehicle,
             stale: source.isStale
         )
@@ -334,10 +356,11 @@ final class VehicleLayer: MapLayer {
                 if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder), isExact: false) }
                 guard let p = project.point(s.coordinate, height: scene.height(s, under: isUnder)),
                       picture.contains(p) else { continue }
-                fastest = max(fastest, s.speed * perMetre)
+                note(v.id, s.speed * perMetre)
                 seen.insert(v.id)
                 if behind.contains(v.id), !scene.isMarked(v.id) { glyph(v.id).hide(); continue }
                 let g = glyph(v.id)
+                g.wasDrawn = true
                 g.badge(v, at: p, there: s.strength, scene)
                 isComing = isComing || s.change != nil
             }
@@ -382,6 +405,9 @@ final class VehicleLayer: MapLayer {
             } else if let led, let n = placed.firstIndex(where: { $0.vehicle.id == led }) {
                 placed[n] = source.layout.again(placed[n], decks: decks)
             }
+            if let world = scene.world {
+                world.puts(first: scene.focus.flatMap { id in placed.first { $0.vehicle.id == id }?.ride })
+            }
             if let led, let p = placed.first(where: { $0.vehicle.id == led }) { surface.host.stood(scene.lead(p)) }
             isComing = isComing || source.layout.isEasing
             if surface.isMoving, scene.paints {
@@ -403,11 +429,14 @@ final class VehicleLayer: MapLayer {
                     {
                         isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue
                     }
+                    // (one in a tunnel comes into the picture on its track, not up on the land to sink from there)
+                    if !g.wasDrawn, scene.awaits(p) { g.hide(); isComing = true; continue }
+                    g.wasDrawn = true
                     // (who is that far from the picture is not laid out before it can be there)
                     if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {
                         if g.isIn(picture, origin, speed: p.speed) {
-                            fastest = max(fastest, p.speed * g.perMetre)
+                            note(p.vehicle.id, p.speed * g.perMetre)
                             if scene.fills { give(g) }
                         }
                         continue
@@ -431,7 +460,7 @@ final class VehicleLayer: MapLayer {
                     let isIn = g.isIn(picture, origin, speed: p.speed)
                     if isIn || was { isRoomOld = true }
                     guard isIn else { g.goes(from: picture, origin, speed: p.speed, now: start); continue }
-                    fastest = max(fastest, p.speed * g.perMetre)
+                    note(p.vehicle.id, p.speed * g.perMetre)
                     if scene.fills { give(g) }
                 }
             }
@@ -464,12 +493,14 @@ final class VehicleLayer: MapLayer {
         guard let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return nil }
         if source.layout.isGoing(c.vehicle) { return host.model.carriedPlace(0).map { ($0, nil) } }
         if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
+            let at = c.isEntering ? host.model.carriedPlace(0) ?? at : at
             // (where one sits, not on the rails)
             let sea = scene.world == nil ? nil : scene.heights(p)
                 .map { $0.at(along, now: CACurrentMediaTime()).sea + Self.seatM }
             return (at, sea)
         }
-        return source.layout.middle(of: v, ahead: c.metres).map { ($0, nil) }
+        return ((c.isEntering ? host.model.carriedPlace(0) : nil) ?? source.layout.middle(of: v, ahead: c.metres))
+            .map { ($0, nil) }
     }
 
     /// All that the vehicles are laid out by but themselves: when nothing of it is another, only those are laid out again that have moved.
@@ -498,7 +529,7 @@ final class VehicleLayer: MapLayer {
                 s.theme,
                 s.focus,
                 s.open,
-                [s.stale, s.paints, s.fills, s.world == nil, isMoving],
+                [s.stale, s.paints, s.fills, s.world == nil, isMoving, s.stepsBack],
                 s.ground,
                 s.zero
             )
@@ -657,7 +688,7 @@ final class VehicleLayer: MapLayer {
     /// What a frame's vehicles are drawn with.
     struct Scene {
         var theme: MapTheme, camera: MapCameraFrame, project: MapProjection, origin: CGPoint, artZoom: Double
-        var focus: String?, open: String?, stale: Bool
+        var focus: String?, stepsBack: Bool, open: String?, stale: Bool
         /// The one the traveller is in, and where in it their dot is.
         var carried: MapModel.Carried?
         /// The land they stand on; nil on the flat map.
@@ -734,6 +765,12 @@ final class VehicleLayer: MapLayer {
             ) }
             return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
         }
+        /// Whether a train in a tunnel has no heights yet, and will in a moment.
+        func awaits(_ p: VehicleLayout.Placed) -> Bool {
+            guard let world, let ride = p.ride, p.vehicle.make.rail, p.tunnel.contains(true),
+                  let rear = p.along.first?.0, let front = p.along.last?.1 else { return false }
+            return world.awaits(ride, near: (rear + front) / 2)
+        }
         /// Whether any of it is under the ground: as its heights say, which are what it is drawn by; until they are known, as OpenStreetMap says.
         func isUnder(_ p: VehicleLayout.Placed) -> Bool {
             guard let h = heights(p) else { return p.tunnel.contains(true) }
@@ -748,7 +785,7 @@ final class VehicleLayer: MapLayer {
         }
         var tilted: Bool { camera.pitch > 3 }
         func isAside(_ id: String) -> Bool {
-            focus != nil && focus != id
+            stepsBack && focus != nil && focus != id
         }
         /// How strongly the flat map draws it. (Not fainter without live data: its badge or dot says that, and pale is what is under the ground.)
         func alpha(_ v: MapVehicle, faded: Double) -> Double {
@@ -987,6 +1024,8 @@ final class VehicleGlyph {
         }
     }
 
+    /// It has been in the picture, or could have been.
+    var wasDrawn = false
     /// A mountain is before it.
     func hide() {
         (laidAs, isInPicture, awayUntil) = (nil, false, 0)
