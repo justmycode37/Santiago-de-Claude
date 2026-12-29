@@ -1214,14 +1214,19 @@ impl<S: Source> Session<S> {
         }
     }
     fn paths_now(&self) -> Option<Paths> {
-        let release = self.release.as_ref().filter(|_| self.core.is_some())?;
+        // (also while it sleeps: who was told that they are on their way waits to hear of them)
+        let is_there = self.state != State::Closed && self.visibility == Visibility::Foreground;
+        let release = self.release.as_ref().filter(|_| is_there)?;
         let s = self.set.as_ref().filter(|s| s.release == *release && !s.paths.is_empty())?;
         let is_coming = |n: usize| self.is_on_its_way(release, Some(n)) || s.goes && s.next <= n;
         let mut missing = (0..s.paths.len()).filter(|&n| !s.paths[n]).peekable();
-        if missing.peek().is_none() {
-            return Some(Paths::There);
-        }
-        Some(if missing.all(is_coming) { Paths::Loading } else { Paths::Held })
+        Some(if missing.peek().is_none() {
+            Paths::There
+        } else if missing.all(is_coming) {
+            Paths::Loading
+        } else {
+            Paths::Held
+        })
     }
     fn tell_paths(&mut self) {
         if let Some(p) = self.paths_now().filter(|p| self.paths != Some(*p)) {

@@ -115,10 +115,10 @@ mod tests {
         g.want("footpaths/few".into());
         assert!(g.short());
         assert_eq!(g.take(), ["footpaths/few"]);
+        g.is_all.store(false, Relaxed);
         g.want("shapes/3".into());
         g.want("occupancy/20451".into());
         assert!(!g.short() && g.take().len() == 2);
-        g.is_all.store(false, Relaxed);
         g.set([(0, 0, 1000)]);
         assert!(g.holds(LatLon::from_xy(5., 5.)) && !g.covers(&origin));
         assert_eq!(g.take().len(), 3);
