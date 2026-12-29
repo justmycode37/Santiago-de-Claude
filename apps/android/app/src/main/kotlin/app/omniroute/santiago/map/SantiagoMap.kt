@@ -235,6 +235,7 @@ fun SantiagoMap(
     headingProvider: (() -> Float?)? = null,
     renderAttribution: Boolean = showAttribution,
     sheetHeight: Dp = 0.dp,
+    friend: Journey? = null,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
@@ -272,7 +273,7 @@ fun SantiagoMap(
             satellite,
             origin,
             destination,
-            RouteInput(journey, trip, dark, activeLeg, labels),
+            RouteInput(journey, trip, dark, activeLeg, labels, friend = friend),
             userLocation,
             currentHeading,
             overlay?.line?.vehicles ?: vehicles,

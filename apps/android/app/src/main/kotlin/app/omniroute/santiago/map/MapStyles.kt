@@ -98,7 +98,7 @@ internal class StyleRecovery {
 internal object MapStyles {
     private const val PREPARED_DIR = "santiago-prepared-styles"
     private const val RAW_CACHE_DIR = "swisstopo-styles"
-    private const val CACHE_SCHEMA = "v2"
+    private const val CACHE_SCHEMA = "v3"
     private const val MAX_CACHED_BYTES = 8L * 1024 * 1024
 
     private var http: OkHttpClient? = null
@@ -471,6 +471,9 @@ internal object MapStyles {
            "paint":{"line-width":4,"line-color":["get","color"],"line-dasharray":[1.4,1]}},
           {"id":"road-portal","type":"symbol","source":"$ROAD_PORTALS","minzoom":14,
            "layout":{"icon-image":"santiago-road-portal","icon-padding":1}},
+          {"id":"friend-ride","type":"line","source":"$ROUTE","filter":["==","kind","friend"],
+           "layout":{"line-join":"round"},
+           "paint":{"line-width":4,"line-color":"${if (dark) "#d6e3ff" else "#344d77"}","line-dasharray":[1.4,1]}},
           {"id":"ride-casing","type":"line","source":"$ROUTE",$round,"filter":["in","kind","ride","ride-tunnel"],
            "paint":{"line-color":"$casing","line-width":["interpolate",["linear"],["zoom"],10,5,17,10],"line-opacity":["get","opacity"]}},
           {"id":"ride-line","type":"line","source":"$ROUTE",$round,"filter":["==","kind","ride"],

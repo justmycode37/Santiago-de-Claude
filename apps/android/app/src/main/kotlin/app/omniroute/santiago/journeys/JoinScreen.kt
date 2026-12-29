@@ -32,6 +32,7 @@ import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.search.parseCoordinate
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.system.hasLocation
+import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.ui.PlaceRow as StartRow
 import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.tr
@@ -41,7 +42,41 @@ import kante.v1.Place
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-/** Keep private starts and joined routes out of the ordinary planner, its history and its network retries. */
+/** An ephemeral selection above the original details. Keep it out of the query, history and network retries. */
+internal class JoinPreview(val friend: Journey, val option: JoinOption, val from: Place, val to: Place) {
+    val journey
+        get() = option.journey
+
+    // Two routes can have the same boarding calls and different private walks.
+    var startedAtMs by mutableStateOf<Long?>(null)
+
+    fun guiding(follow: FollowState?) = follow != null && startedAtMs == follow.startedAtMs
+
+    fun shown(follow: FollowState?) = follow?.takeIf { guiding(it) }?.journey ?: journey
+}
+
+/** Matching ride calls alone would also pick a friend's journey with a different walk to the same train. */
+internal fun Journey.sameGuidedRoute(other: Journey?): Boolean {
+    if (this === other) return true
+    if (other == null || !sameAs(other)) return false
+    fun Journey.start() = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk?.from?.pos
+    fun Journey.end() = legsList.lastOrNull()?.takeIf { it.hasWalk() }?.walk?.to?.pos
+    return start() == other.start() && end() == other.end()
+}
+
+internal fun Planner.showJoinPreview(preview: JoinPreview) {
+    joinPreview = preview
+    highlightedLeg = null
+    expand()
+    move(fit = true)
+}
+
+internal fun Planner.closeJoinPreview() {
+    joinPreview = null
+    highlightedLeg = null
+    move(fit = true)
+}
+
 @Composable
 internal fun rememberJoinTrip(
     model: Planner,
@@ -76,9 +111,7 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
     var start by remember {
         mutableStateOf(here?.takeIf { from == null || !from.hasPos() || metres(it.pos, from.pos) > 500 })
     }
-    var selected by remember { mutableStateOf<JoinOption?>(null) }
-    val back: () -> Unit = { if (selected != null) selected = null else close() }
-    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight(.92f).imePadding(),
             color = kj.surface,
@@ -106,71 +139,56 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                             unavailable = true
                         }
                     }
-                    val choice = selected
-                    if (choice != null) {
-                        Column {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { MeetingLabel(choice) }
-                            HorizontalDivider(color = kj.line)
-                            JourneyDetails(
-                                choice.journey,
-                                onBack = back,
-                                onClose = close,
-                                from = origin.displayName(),
-                                to = to.displayName(),
-                                stepFree = prefs.needsStepFree,
-                                transferMarginS = prefs.options().transferMarginS,
-                                lessOutside = prefs.lessOutside,
-                                modifier = Modifier.weight(1f),
-                            )
+                    val rows = options
+                    val visible = rows.orEmpty().filter { more || it.offered }
+                    val first = minOf(friend.dep, visible.minOfOrNull { it.journey.dep } ?: friend.dep)
+                    val last = visible.mapNotNull { it.meeting?.until }.maxOrNull() ?: friend.arr
+                    LazyColumn(
+                        state = list,
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            JoinHeader(close)
+                            KjPillButton(onClick = { start = null }, modifier = Modifier.fillMaxWidth()) {
+                                Text(origin.displayName() + " → " + to.displayName(), Modifier.weight(1f))
+                                Icon(Icons.Rounded.Edit, tr("Change"), Modifier.size(18.dp))
+                            }
                         }
-                    } else {
-                        val rows = options
-                        val visible = rows.orEmpty().filter { more || it.offered }
-                        val first = minOf(friend.dep, visible.minOfOrNull { it.journey.dep } ?: friend.dep)
-                        val last = visible.mapNotNull { it.meeting?.until }.maxOrNull() ?: friend.arr
-                        LazyColumn(
-                            state = list,
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            item {
-                                JoinHeader(close)
-                                KjPillButton(onClick = { start = null }, modifier = Modifier.fillMaxWidth()) {
-                                    Text(origin.displayName() + " → " + to.displayName(), Modifier.weight(1f))
-                                    Icon(Icons.Rounded.Edit, tr("Change"), Modifier.size(18.dp))
-                                }
-                            }
-                            when {
-                                unavailable ->
-                                    item {
-                                        KjNoticeBanner(tr("Journeys unavailable right now."))
-                                        KjPillButton(onClick = { attempt++ }, modifier = Modifier.padding(top = 8.dp)) {
-                                            Text(tr("Try again"))
-                                        }
-                                    }
-                                rows == null ->
-                                    item {
-                                        Text(tr("Searching…"))
-                                        LinearProgressIndicator(
-                                            Modifier.fillMaxWidth().padding(top = 8.dp),
-                                            color = kj.accentInk,
-                                        )
-                                    }
-                                rows.none { it.meeting != null } ->
-                                    item {
-                                        KjNoticeBanner(tr("You can’t catch their trains from here"))
-                                        if (rows.isEmpty())
-                                            Text(tr("No public transport connection found for this trip."))
-                                    }
-                            }
-                            items(visible) { row -> JoinRow(row, friend.dep, first, last) { selected = row } }
-                            if (visible.size < rows.orEmpty().size)
+                        when {
+                            unavailable ->
                                 item {
-                                    KjPillButton(onClick = { more = true }, modifier = Modifier.fillMaxWidth()) {
-                                        Text(tr("More ways to meet"))
+                                    KjNoticeBanner(tr("Journeys unavailable right now."))
+                                    KjPillButton(onClick = { attempt++ }, modifier = Modifier.padding(top = 8.dp)) {
+                                        Text(tr("Try again"))
                                     }
                                 }
+                            rows == null ->
+                                item {
+                                    Text(tr("Searching…"))
+                                    LinearProgressIndicator(
+                                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        color = kj.accentInk,
+                                    )
+                                }
+                            rows.none { it.meeting != null } ->
+                                item {
+                                    KjNoticeBanner(tr("You can’t catch their trains from here"))
+                                    if (rows.isEmpty()) Text(tr("No public transport connection found for this trip."))
+                                }
                         }
+                        items(visible) { row ->
+                            JoinRow(row, friend.dep, first, last) {
+                                close()
+                                model.showJoinPreview(JoinPreview(friend, row, origin, to))
+                            }
+                        }
+                        if (visible.size < rows.orEmpty().size)
+                            item {
+                                KjPillButton(onClick = { more = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(tr("More ways to meet"))
+                                }
+                            }
                     }
                 }
         }
@@ -286,13 +304,13 @@ private fun JoinRow(row: JoinOption, theirs: Int, first: Int, last: Int, open: (
                     drawCircle(kj.brand, 3.dp.toPx(), Offset(at, top))
                 }
             }
-            MeetingLabel(row)
+            JoinMeetingLabel(row)
         }
     }
 }
 
 @Composable
-private fun MeetingLabel(row: JoinOption) {
+internal fun JoinMeetingLabel(row: JoinOption) {
     val kj = kjColors()
     val meeting = row.meeting
     if (meeting == null) Text(tr("Travel alone"), fontWeight = FontWeight.SemiBold)

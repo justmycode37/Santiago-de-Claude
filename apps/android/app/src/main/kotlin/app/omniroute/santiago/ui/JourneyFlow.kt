@@ -118,6 +118,7 @@ private class ResultsExitHolder {
 }
 
 private class DetailExitHolder {
+    var preview: JoinPreview? = null
     var journey: Journey? = null
     var from: Place? = null
     var to: Place? = null
@@ -145,6 +146,7 @@ private class DetailExitHolder {
 
     fun clear() {
         journey = null
+        preview = null
         from = null
         to = null
         fromName = ""
@@ -396,20 +398,26 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val exiting = LocalSheetExiting.current
     val holder = remember { DetailExitHolder() }
     val context = LocalContext.current
-    val journey = if (exiting) holder.journey else model.active
+    val preview = if (exiting) holder.preview else model.joinPreview
+    val journey = if (exiting) holder.journey else preview?.shown(follow) ?: model.active
     if (journey == null) {
         if (!exiting) SideEffect { holder.clear() }
         return
     }
-    val from = if (exiting) holder.from else model.plannedFrom
-    val to = if (exiting) holder.to else model.plannedTo
+    val from = if (exiting) holder.from else preview?.from ?: model.plannedFrom
+    val to = if (exiting) holder.to else preview?.to ?: model.plannedTo
     val settings = model.settings
     val prefs = settings.prefs
     val addons = settings.addons
-    val following = if (exiting) holder.following else follow?.journey?.sameAs(journey) == true
+    val following =
+        when {
+            exiting -> holder.following
+            preview != null -> preview.guiding(follow)
+            else -> follow?.journey?.sameGuidedRoute(journey) == true
+        }
     val record =
-        remember(from, to, journey, model.plan, model.arriveBy, model.travelOptions, exiting) {
-            if (exiting) null else model.shareRecord()
+        remember(from, to, journey, model.plan, model.arriveBy, model.travelOptions, exiting, preview) {
+            if (exiting || preview != null) null else model.shareRecord()
         }
     val now = journeyNow()
     val clock by EngineClock.offsetMs.collectAsState()
@@ -451,11 +459,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             journey,
             from,
             to,
-            enabled = !exiting && !ridesEmpty && (model.request?.viaCount ?: 0) == 0,
+            enabled = !exiting && preview == null && !ridesEmpty && (model.request?.viaCount ?: 0) == 0,
         )
     val underDetails = model.stack.getOrNull(model.stack.lastIndex - 1)
     val isSportDetail = underDetails is Panel.Addon && underDetails.sportsTrip != null
-    val inCurrentPlan = remember(model.plan, journey) { model.plan?.lists(journey) == true }
+    val inCurrentPlan = preview == null && remember(model.plan, journey) { model.plan?.lists(journey) == true }
     val liveViableAlternative =
         remember(
             model.plan,
@@ -484,7 +492,8 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     // Without a plan on screen (details reopened from guidance after another plan was closed) the model's
     // destination, time and ride still describe that other search, so only this journey's own end counts.
     val canReplan =
-        !isSportDetail &&
+        preview == null &&
+            !isSportDetail &&
             when {
                 inCurrentPlan -> model.destination != null || to != null
                 else -> model.plan == null && to != null
@@ -496,7 +505,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             { replanJourneyPreservingConstraints(model, journey, from, to) }
         } else null
 
-    var more by remember(exiting) { mutableStateOf(false) }
+    var more by remember(exiting, preview) { mutableStateOf(false) }
     var replace by remember(from, to, exiting) { mutableStateOf(false) }
     if (!exiting && replace && from != null && to != null) {
         AlertDialog(
@@ -533,14 +542,17 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             !following &&
             (reminded || journey.dep - now > 180L && cannotStart == JourneyCannotStartReason.NONE)
     val liveStation3D = addons["station-3d"] == true
-    val liveFaresEnabled = addons["fares"] == true
+    val liveFaresEnabled = preview == null && addons["fares"] == true
     val liveFromName = from?.displayName() ?: follow?.from.orEmpty()
     val liveToName = to?.displayName() ?: follow?.to.orEmpty()
     val liveCollapsed = model.sheetFraction <= .18f
-    val liveTransferMarginS = model.travelOptions?.transferMarginS ?: 0
+    val liveTransferMarginS =
+        if (preview != null) prefs.options().transferMarginS else model.travelOptions?.transferMarginS ?: 0
+    val senderTiming = preview == null && model.senderTiming
 
     if (!exiting) {
         SideEffect {
+            holder.preview = preview
             holder.journey = journey
             holder.from = from
             holder.to = to
@@ -553,14 +565,14 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             holder.stepFree = prefs.needsStepFree
             holder.collapsed = liveCollapsed
             holder.transferMarginS = liveTransferMarginS
-            holder.senderTiming = model.senderTiming
+            holder.senderTiming = senderTiming
             holder.faresEnabled = liveFaresEnabled
             holder.fareTracking = prefs.fareTracking
             holder.hasFollow = following || (from != null && to != null)
             holder.hasShare = record != null
             holder.hasSave = bookmark != null
             holder.hasReminder = liveCanReminder
-            holder.hasTickets = from != null && to != null
+            holder.hasTickets = preview == null && from != null && to != null
             holder.hasAr = addons["ar"] == true
             holder.hasStation3D = liveStation3D
             holder.alternative = liveViableAlternative
@@ -582,7 +594,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onLeg = { _ -> },
                 onStep = { _, _ -> },
                 onAr = if (holder.hasAr) NoOp else null,
-                onMore = NoOp,
+                onMore = if (preview == null) NoOp else null,
                 onOverview = NoOp,
                 boarding = boarding,
                 onPlatform3D = if (holder.hasStation3D) ({ _, _ -> }) else null,
@@ -601,7 +613,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                         {
                             Follow.stop(context)
                             model.stack.removeAll { it == Panel.FollowRide }
-                            if (!isSportDetail)
+                            if (!isSportDetail && preview == null)
                                 prepareJourneyQueryContext(model, journey, from, to, clearIfNoDestination = true)
                             model.gesture()
                         }
@@ -622,7 +634,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                         { model.send(Effect.Reminder(record, journey)) }
                     } else null,
                 onTickets =
-                    if (from != null && to != null) {
+                    if (preview == null && from != null && to != null) {
                         {
                             model.send(Effect.Browse(ticketUrl(from, to, journey)))
                         }
@@ -639,7 +651,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     if (addons["ar"] == true) {
                         { model.push(Panel.Addon("ar")) }
                     } else null,
-                onMore = { more = true },
+                onMore = if (preview == null) ({ more = true }) else null,
                 onOverview = {
                     model.highlightedLeg = null
                     model.move(fit = true)
@@ -713,7 +725,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val shownStepFree = if (exiting) holder.stepFree else prefs.needsStepFree
     val shownCollapsed = if (exiting) holder.collapsed else liveCollapsed
     val shownTransferMarginS = if (exiting) holder.transferMarginS else liveTransferMarginS
-    val shownSenderTiming = if (exiting) holder.senderTiming else model.senderTiming
+    val shownSenderTiming = if (exiting) holder.senderTiming else senderTiming
     val shownFaresEnabled = if (exiting) holder.faresEnabled else liveFaresEnabled
     val shownFareTracking = if (exiting) holder.fareTracking else prefs.fareTracking
     JourneyDetails(
@@ -727,13 +739,13 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         modifier,
         actions,
         onJoin = onJoin,
-        sharedJourney = !exiting && model.isSharedJourney(journey),
+        sharedJourney = !exiting && preview == null && model.isSharedJourney(journey),
         saved = saved,
         reminded = reminded,
         lessOutside = shownLessOutside,
         from = fromName,
         to = toName,
-        onClose = if (exiting) NoOp else model::closeResults,
+        onClose = if (exiting) NoOp else if (preview != null) model::closeJoinPreview else model::closeResults,
         following = following,
         stepFree = shownStepFree,
         collapsed = shownCollapsed,
@@ -741,16 +753,19 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
         transferMarginS = shownTransferMarginS,
         onOwnTiming = if (shownSenderTiming) (if (exiting) NoOp else ({ model.route() })) else null,
         fare = {
-            app.omniroute.santiago.fares.JourneyFare(
-                journey,
-                from,
-                to,
-                shownFaresEnabled && shownFareTracking,
-                onSuggestions =
-                    if (shownFaresEnabled) {
-                        if (exiting) NoOp else ({ model.push(Panel.Addon("fares")) })
-                    } else null,
-            )
+            if (preview != null) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { JoinMeetingLabel(preview.option) }
+            } else
+                app.omniroute.santiago.fares.JourneyFare(
+                    journey,
+                    from,
+                    to,
+                    shownFaresEnabled && shownFareTracking,
+                    onSuggestions =
+                        if (shownFaresEnabled) {
+                            if (exiting) NoOp else ({ model.push(Panel.Addon("fares")) })
+                        } else null,
+                )
         },
     )
     if (!exiting && more) {
@@ -1032,33 +1047,41 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
             model.move(follow.position, 17.0, follow.bearing?.toDouble())
         },
         onReroute = { model.resumeDirections(follow) },
-        onDetails = {
-            if (model.active?.sameAs(follow.journey) != true) {
-                val j = follow.journey
-                val a = j.legsList.firstOrNull()
-                val b = j.legsList.lastOrNull()
-                model.plannedFrom =
-                    if (a?.hasWalk() == true) coordinatePlace(a.walk.from.pos, follow.from)
-                    else a?.ride?.from?.quay?.asPlace()
-                model.plannedTo =
-                    if (b?.hasWalk() == true) coordinatePlace(b.walk.to.pos, follow.to)
-                    else b?.ride?.to?.quay?.asPlace()
-            }
-            prepareJourneyQueryContext(
-                model,
-                follow.journey,
-                model.plannedFrom,
-                model.plannedTo,
-                clearIfNoDestination = true,
-            )
-            model.details(follow.journey)
-        },
+        onDetails = details@{
+                if (model.joinPreview?.guiding(follow) == true) {
+                    model.gesture()
+                    if (model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Details) model.back()
+                    else model.push(Panel.Details)
+                    model.move(fit = true)
+                    return@details
+                }
+                if (model.active?.sameGuidedRoute(follow.journey) != true) {
+                    val j = follow.journey
+                    val a = j.legsList.firstOrNull()
+                    val b = j.legsList.lastOrNull()
+                    model.plannedFrom =
+                        if (a?.hasWalk() == true) coordinatePlace(a.walk.from.pos, follow.from)
+                        else a?.ride?.from?.quay?.asPlace()
+                    model.plannedTo =
+                        if (b?.hasWalk() == true) coordinatePlace(b.walk.to.pos, follow.to)
+                        else b?.ride?.to?.quay?.asPlace()
+                }
+                prepareJourneyQueryContext(
+                    model,
+                    follow.journey,
+                    model.plannedFrom,
+                    model.plannedTo,
+                    clearIfNoDestination = true,
+                )
+                model.details(follow.journey)
+            },
         onAr = {
             if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar")) else model.push(Panel.Addons)
         },
         modifier = modifier,
         onAcceptOffer = {
             if (Follow.acceptRideOffer(context)) {
+                model.joinPreview = null
                 model.lockPosition = true
                 model.faceForward = true
             } else model.tell("That connection is no longer available.")

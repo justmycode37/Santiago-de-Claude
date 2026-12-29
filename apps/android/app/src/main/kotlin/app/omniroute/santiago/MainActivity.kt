@@ -412,14 +412,16 @@ class MainActivity : ComponentActivity() {
                 runCatching { startActivity(chooser) }.onFailure { model.tell("Sharing is unavailable") }
             }
             is Effect.Follow -> {
-                if (forgetDeparture()) model.reminderRevision++
+                val preview = model.joinPreview?.takeIf { it.journey === effect.journey }
+                if (preview == null && forgetDeparture()) model.reminderRevision++
                 Follow.start(
                     this,
                     effect.journey,
                     effect.from.name,
                     effect.to.name,
-                    model.travelOptions ?: model.settings.prefs.options(),
+                    model.travelOptions?.takeIf { preview == null } ?: model.settings.prefs.options(),
                 )
+                preview?.startedAtMs = Follow.state.value?.startedAtMs
                 model.openGuidance()
             }
             is Effect.Reminder -> {

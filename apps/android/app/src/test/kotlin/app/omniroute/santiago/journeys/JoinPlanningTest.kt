@@ -3,6 +3,7 @@ package app.omniroute.santiago.journeys
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.transfers.encodePath
 import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,9 +69,16 @@ class JoinPlanningTest {
     @Test
     fun boardingEarlierMovesIndicesAndKeepsTheMeetingAtTheirStop() = runBlocking {
         val before = testCall("Earlier", 0, dep = 600).atStart()
+        val path = listOf(start.pos, coord(46.96, 7.42), coord(47.01, 7.43), to.pos)
         val result = join { method, data ->
             when (method) {
-                "GetTrip" -> train(before, board)
+                "GetTrip" ->
+                    train(before, board)
+                        .toBuilder()
+                        .setPath(encodePath(path))
+                        .addAllPathAt(listOf(0, 2, 3))
+                        .addStraightHops(1)
+                        .build()
                 "CachedPlan" -> {
                     val query = PlanRequest.parseFrom(data)
                     assertEquals(start.pos, query.from.pos)
@@ -87,7 +95,7 @@ class JoinPlanningTest {
                     assertEquals(before.quay.id, query.to.quay)
                     walk(0, 180).walk
                 }
-                "Refresh" -> {
+                "CachedRefresh" -> {
                     val held = RefreshRequest.parseFrom(data).journeysList.single()
                     assertEquals(2, held.legsCount)
                     assertEquals(0, held.getLegs(1).ride.fromSeq)
@@ -103,6 +111,10 @@ class JoinPlanningTest {
         assertEquals(1, result.journey.alertsList.single().leg)
         assertEquals(before, result.journey.getLegs(1).ride.from)
         assertEquals(board, result.journey.getLegs(1).ride.intermediateList.single())
+        val ride = result.journey.getLegs(1).ride
+        assertEquals(encodePath(path), ride.path)
+        assertEquals(listOf(0, 2, 3), ride.pathAtList)
+        assertEquals(listOf(1), ride.straightHopsList)
         assertEquals(JoinMeeting("Bern", T + 900, T + 3900, 3000, 0), result.meeting)
     }
 
@@ -121,7 +133,7 @@ class JoinPlanningTest {
                 when (method) {
                     "GetTrip" -> train(board.atStart())
                     "CachedWalk" -> walk(0, 60).walk
-                    "Refresh" -> RefreshResponse.newBuilder().setRealtime(false).addSaid(friend.said).build()
+                    "CachedRefresh" -> RefreshResponse.newBuilder().setRealtime(false).addSaid(friend.said).build()
                     "CachedPlan" -> {
                         val q = PlanRequest.parseFrom(data)
                         if (q.arriveBy) offer()
@@ -168,7 +180,7 @@ class JoinPlanningTest {
                         )
                     }
                 }
-                "Refresh" -> null
+                "CachedRefresh" -> null
                 else -> error("Unexpected method $method")
             }
         }
