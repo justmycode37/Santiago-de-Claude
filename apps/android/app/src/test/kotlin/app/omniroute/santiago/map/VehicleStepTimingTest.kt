@@ -4,11 +4,13 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.kante.lat
-import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.MapTestFixtures.atMetres
+import app.omniroute.santiago.map.MapTestFixtures.encodeHopPath
+import app.omniroute.santiago.map.MapTestFixtures.frameFor
+import app.omniroute.santiago.map.MapTestFixtures.originLat
+import app.omniroute.santiago.map.MapTestFixtures.originLon
+import app.omniroute.santiago.map.MapTestFixtures.tram9Line
 import kante.v1.BBox
-import kante.v1.Coord
 import kante.v1.HopWay
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -19,7 +21,6 @@ import kante.v1.Vehicle
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,18 +58,11 @@ class VehicleStepTimingTest {
         }
     }
 
-    private val originLat = 46.9488
-    private val originLon = 7.4391
-    private val ky = METRES_PER_DEG
-    private val kx = METRES_PER_DEG * cos(Math.toRadians(originLat))
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val work = InlineWork()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nowMs = 10_000L
     private var engineNowS = 100.0
-
-    private val tram9: Line =
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
     @Before
     fun setUp() {
@@ -80,72 +74,6 @@ class VehicleStepTimingTest {
     fun tearDown() {
         scope.cancel()
     }
-
-    private fun atMetres(eastM: Double, northM: Double): Coord = coord(originLat + northM / ky, originLon + eastM / kx)
-
-    private fun encodeHopPath(vararg points: Coord): String {
-        val sb = StringBuilder()
-        var prevLat = 0
-        var prevLon = 0
-        fun writeVarint(delta: Int) {
-            var v = (delta shl 1) xor (delta shr 31)
-            while (v >= 0x20) {
-                sb.append(((0x20 or (v and 0x1f)) + 63).toChar())
-                v = v ushr 5
-            }
-            sb.append((v + 63).toChar())
-        }
-        for (p in points) {
-            val lat5 = (p.lat * 100_000.0).roundToInt()
-            val lon5 = (p.lon * 100_000.0).roundToInt()
-            writeVarint(lat5 - prevLat)
-            writeVarint(lon5 - prevLon)
-            prevLat = lat5
-            prevLon = lon5
-        }
-        return sb.toString()
-    }
-
-    private fun frameFor(vehicles: List<Vehicle>, vehicleTime: Int): MapFrame =
-        MapFrame(
-            dark = false,
-            satellite = false,
-            origin = null,
-            destination = null,
-            route = RouteInput(null, null, false, null, SignText()),
-            userLocation = null,
-            heading = null,
-            vehicles = vehicles,
-            places = emptyList(),
-            selectedPlace = null,
-            platform = null,
-            camera = null,
-            topInset = 0.dp,
-            bottomInset = 0.dp,
-            trails = emptyList(),
-            vehicleTime = vehicleTime,
-            rotateGestures = true,
-            buildings = false,
-            hiking = false,
-            stations3d = false,
-            relief = false,
-            accuracy = null,
-            error = "",
-            onTap = {},
-            onPlace = {},
-            onVehicle = {},
-            onViewport = { _, _ -> },
-            onGesture = {},
-            onFailure = {},
-            onLongPress = {},
-            onMapReady = {},
-            onCameraChanged = { _, _, _, _ -> },
-            onPlatform = { _, _ -> },
-            onPinMove = null,
-            onStationCredits = {},
-            explorer = null,
-            overlay = null,
-        )
 
     private fun createMarkers(): MapMarkers =
         MapMarkers(
@@ -170,7 +98,7 @@ class VehicleStepTimingTest {
             Vehicle.newBuilder()
                 .setTripId("wait-1")
                 .setServiceDate("2026-12-22")
-                .setLine(tram9)
+                .setLine(tram9Line)
                 .setFrom(stop)
                 .setTo(stop)
                 .setPoint(stop)
@@ -237,7 +165,7 @@ class VehicleStepTimingTest {
             Vehicle.newBuilder()
                 .setTripId("idle-1")
                 .setServiceDate("2026-12-22")
-                .setLine(tram9)
+                .setLine(tram9Line)
                 .setFrom(stop)
                 .setTo(stop)
                 .setPoint(stop)
@@ -321,7 +249,7 @@ class VehicleStepTimingTest {
             Vehicle.newBuilder()
                 .setTripId("creep")
                 .setServiceDate("2026-12-22")
-                .setLine(tram9)
+                .setLine(tram9Line)
                 .setFrom(start)
                 .setTo(end)
                 .setDep(0)
@@ -429,7 +357,7 @@ class VehicleStepTimingTest {
 
     @Test
     fun aTramOutsideTheScreenSetsNoPaceWhileTheCameraRests() {
-        val tram = running("out", tram9, centreM = -230.0, speed = 8.0)
+        val tram = running("out", tram9Line, centreM = -230.0, speed = 8.0)
         // The camera moves: whatever it may bring into view is kept in motion.
         val moving = stepOf(listOf(tram), box(100.0), edgeMarginM = -1.0)
         assertTrue(moving.hasVisibleMoving)
@@ -440,12 +368,13 @@ class VehicleStepTimingTest {
         assertTrue("arrival ${resting.nextArrivalMs}", resting.nextArrivalMs in 4_000L..9_000L)
         assertEquals(MAX_ARRIVAL_WAIT_MS, delayOf(resting))
         // Near the edge it is looked at again before it can get there.
-        val near = stepOf(listOf(running("near", tram9, centreM = -150.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
+        val near =
+            stepOf(listOf(running("near", tram9Line, centreM = -150.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
         assertFalse(near.hasVisibleMoving)
         assertTrue("delay ${delayOf(near)}", delayOf(near) in MIN_VEHICLE_STEP_MS until MAX_ARRIVAL_WAIT_MS)
         // Its badge reaches the screen: full pace.
         assertTrue(
-            stepOf(listOf(running("in", tram9, centreM = -110.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
+            stepOf(listOf(running("in", tram9Line, centreM = -110.0, speed = 8.0)), box(100.0), edgeMarginM = 24.0)
                 .hasVisibleMoving,
         )
     }
@@ -453,7 +382,7 @@ class VehicleStepTimingTest {
     @Test
     fun aFastTrainOutsideTheScreenDoesNotHurryASlowTramOnIt() {
         val s3 = Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("3").setOperator("VBZ").build()
-        val slow = running("slow", tram9, centreM = 0.0, speed = 2.0)
+        val slow = running("slow", tram9Line, centreM = 0.0, speed = 2.0)
         val fast = running("fast", s3, centreM = 0.0, speed = 25.0, northM = 240.0)
         val moving = stepOf(listOf(slow, fast), box(100.0), edgeMarginM = -1.0)
         val resting = stepOf(listOf(slow, fast), box(100.0), edgeMarginM = 24.0)
@@ -476,14 +405,14 @@ class VehicleStepTimingTest {
     @Test
     fun whatMovesUnderASheetIsLookedAtTwiceASecond() {
         val open = BBox.newBuilder().setSouthWest(atMetres(-100.0, 20.0)).setNorthEast(atMetres(100.0, 100.0)).build()
-        val under = running("under", tram9, centreM = 0.0, speed = 8.0, northM = -60.0)
+        val under = running("under", tram9Line, centreM = 0.0, speed = 8.0, northM = -60.0)
         val without = stepOf(listOf(under), box(100.0), edgeMarginM = 24.0)
         assertTrue(without.hasVisibleMoving)
         val covered = stepOf(listOf(under), box(100.0), edgeMarginM = 24.0, open = open)
         assertFalse(covered.hasVisibleMoving)
         assertEquals(HIDDEN_STEP_MS, delayOf(covered))
         // One above the sheet as well: its pace.
-        val above = running("above", tram9, centreM = 0.0, speed = 8.0, northM = 60.0)
+        val above = running("above", tram9Line, centreM = 0.0, speed = 8.0, northM = 60.0)
         assertTrue(delayOf(stepOf(listOf(under, above), box(100.0), edgeMarginM = 24.0, open = open)) < 100L)
         // The camera moves: no difference.
         assertTrue(delayOf(stepOf(listOf(under), box(100.0), edgeMarginM = -1.0, open = open)) < 100L)
@@ -534,7 +463,7 @@ class VehicleStepTimingTest {
         nowMs = 10_000L
         engineNowS = 1_000.0
         view.viewportCenterOverride = originLat to originLon
-        view.bind(frameFor(listOf(running("out", tram9, centreM = -230.0, speed = 8.0)), vehicleTime = 1_000))
+        view.bind(frameFor(listOf(running("out", tram9Line, centreM = -230.0, speed = 8.0)), vehicleTime = 1_000))
         work.drain()
         view.stepFleetForTest(originLat, originLon, zoom = zoom, pxPerMetre = pxPerM, visibleBounds = box(100.0))
         val before = view.currentVehicleScene.badgeF[0]

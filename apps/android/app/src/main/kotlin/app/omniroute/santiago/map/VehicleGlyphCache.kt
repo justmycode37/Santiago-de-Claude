@@ -48,6 +48,11 @@ internal object VehicleGlyphCache {
             Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
 
+    // Defer path construction until the first badge, usually during background prewarming.
+    private object BadgeGlyphs {
+        val paths = VehicleGlyphPaths()
+    }
+
     // Reused solely inside synchronized(lock) — zero per-sprite Paint allocations.
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -112,7 +117,12 @@ internal object VehicleGlyphCache {
         return cache.get(key)
     }
 
-    fun badge(key: VehicleBadgeKey, density: Float, allowCreate: Boolean = true): CachedVehicleSprite? {
+    private inline fun getOrRender(
+        key: Any,
+        density: Float,
+        allowCreate: Boolean,
+        render: (Float) -> CachedVehicleSprite,
+    ): CachedVehicleSprite? {
         val bucket = ratioBucket(density)
         ensureBucket(bucket)
         cache.get(key)?.let {
@@ -125,51 +135,18 @@ internal object VehicleGlyphCache {
                 cache.evictAll()
                 cachedBucket = bucket
             }
-            cache.get(key)?.let {
-                return it
-            }
-            renderBadge(key, ratio).also { cache.put(key, it) }
+            cache.get(key) ?: render(ratio).also { cache.put(key, it) }
         }
     }
 
-    fun headsign(key: VehicleHeadsignKey, density: Float, allowCreate: Boolean = true): CachedVehicleSprite? {
-        val bucket = ratioBucket(density)
-        ensureBucket(bucket)
-        cache.get(key)?.let {
-            return it
-        }
-        if (!allowCreate) return null
-        val ratio = bucket / 4f
-        return synchronized(lock) {
-            if (cachedBucket != bucket) {
-                cache.evictAll()
-                cachedBucket = bucket
-            }
-            cache.get(key)?.let {
-                return it
-            }
-            renderHeadsign(key, ratio).also { cache.put(key, it) }
-        }
-    }
+    fun badge(key: VehicleBadgeKey, density: Float, allowCreate: Boolean = true): CachedVehicleSprite? =
+        getOrRender(key, density, allowCreate) { renderBadge(key, it) }
 
-    fun sector(key: VehicleSectorKey, density: Float): CachedVehicleSprite {
-        val bucket = ratioBucket(density)
-        ensureBucket(bucket)
-        cache.get(key)?.let {
-            return it
-        }
-        val ratio = bucket / 4f
-        return synchronized(lock) {
-            if (cachedBucket != bucket) {
-                cache.evictAll()
-                cachedBucket = bucket
-            }
-            cache.get(key)?.let {
-                return it
-            }
-            renderSector(key, ratio).also { cache.put(key, it) }
-        }
-    }
+    fun headsign(key: VehicleHeadsignKey, density: Float, allowCreate: Boolean = true): CachedVehicleSprite? =
+        getOrRender(key, density, allowCreate) { renderHeadsign(key, it) }
+
+    fun sector(key: VehicleSectorKey, density: Float): CachedVehicleSprite =
+        checkNotNull(getOrRender(key, density, allowCreate = true) { renderSector(key, it) })
 
     /** Safe to call from Dispatchers.Default to warm badge bitmaps off the main thread. */
     fun prewarm(
@@ -259,7 +236,7 @@ internal object VehicleGlyphCache {
         val gy = m + (h - g) / 2f
         canvas.translate(gx, gy)
         canvas.scale(g / 24f, g / 24f)
-        VehicleGlyphPaths.draw(canvas, key.glyph, key.fg, glyphStroke, glyphFill)
+        BadgeGlyphs.paths.draw(canvas, key.glyph, key.fg, glyphStroke, glyphFill)
         canvas.restoreToCount(save)
 
         if (hasLabel) {

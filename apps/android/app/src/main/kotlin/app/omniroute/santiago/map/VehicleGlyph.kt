@@ -136,10 +136,10 @@ internal object VehicleGlyphMetrics {
 }
 
 /**
- * Prebuilt 24×24 paths matching src/app/sprites.ts VEHICLE_GLYPH. Must be read only while holding [VehicleGlyphCache]'s
- * raster lock so Skia's internal path caches are never accessed concurrently across threads.
+ * Prebuilt 24×24 paths matching src/app/sprites.ts VEHICLE_GLYPH. Each raster cache owns a set under its own lock so
+ * Skia never accesses a path concurrently during background prewarming.
  */
-internal object VehicleGlyphPaths {
+internal class VehicleGlyphPaths {
     private val railMain =
         Path().apply {
             // M8 2.5h8a4 4 0 0 1 4 4V15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a4 4 0 0 1 4-4z

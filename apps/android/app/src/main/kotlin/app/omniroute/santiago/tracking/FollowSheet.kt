@@ -219,28 +219,63 @@ fun FollowSheet(
                 .fillMaxWidth()
         val scrollState = rememberScrollState()
 
+        val peek = layout.detent == FollowDetentMode.PEEK
+
+        @Composable
+        fun Header() {
+            FollowTopBlock(
+                state = state,
+                headline = headline,
+                status = status,
+                offer = offer,
+                showPeekAction = peek && layout.showPeekAction,
+                compact = peek,
+                tightSpacing = peek || !layout.pinFooter || layout.scrollHeaderWithBody,
+                reducedMotion = reducedMotion,
+                language = language,
+                tr = translator,
+                onStop = onStop,
+                onRecenter = onRecenter,
+                onReroute = onReroute,
+                onAcceptOffer = onAcceptOffer,
+                onDismissOffer = onDismissOffer,
+            )
+        }
+
+        @Composable
+        fun Body() {
+            FollowBodyContent(
+                state = state,
+                headline = headline,
+                parts = parts,
+                reducedMotion = reducedMotion,
+                language = language,
+                tr = translator,
+                accessNotice = accessNotice,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
+
+        @Composable
+        fun Actions() {
+            FollowActionBar(
+                needsReroute = needsReroute,
+                language = language,
+                tr = translator,
+                onStop = onStop,
+                onRecenter = onRecenter,
+                onReroute = onReroute,
+                onDetails = onDetails,
+                onAr = onAr,
+            )
+        }
+
         when {
-            layout.detent == FollowDetentMode.PEEK -> {
+            peek -> {
                 // Collapsed low detent: keep only the visible live header in the accessibility and layout tree
                 // so TalkBack never focuses off-screen controls and no action button is duplicated.
                 Column(frameMod) {
-                    FollowTopBlock(
-                        state = state,
-                        headline = headline,
-                        status = status,
-                        offer = offer,
-                        showPeekAction = layout.showPeekAction,
-                        compact = true,
-                        tightSpacing = true,
-                        reducedMotion = reducedMotion,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onAcceptOffer = onAcceptOffer,
-                        onDismissOffer = onDismissOffer,
-                    )
+                    Header()
                 }
             }
             layout.pinFooter && layout.scrollHeaderWithBody -> {
@@ -251,89 +286,21 @@ fun FollowSheet(
                     Column(
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = fillViewport).verticalScroll(scrollState),
                     ) {
-                        FollowTopBlock(
-                            state = state,
-                            headline = headline,
-                            status = status,
-                            offer = offer,
-                            showPeekAction = false,
-                            compact = false,
-                            tightSpacing = true,
-                            reducedMotion = reducedMotion,
-                            language = language,
-                            tr = translator,
-                            onStop = onStop,
-                            onRecenter = onRecenter,
-                            onReroute = onReroute,
-                            onAcceptOffer = onAcceptOffer,
-                            onDismissOffer = onDismissOffer,
-                        )
-                        FollowBodyContent(
-                            state = state,
-                            headline = headline,
-                            parts = parts,
-                            reducedMotion = reducedMotion,
-                            language = language,
-                            tr = translator,
-                            accessNotice = accessNotice,
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Header()
+                        Body()
                     }
-                    FollowActionBar(
-                        needsReroute = needsReroute,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onDetails = onDetails,
-                        onAr = onAr,
-                    )
+                    Actions()
                 }
             }
             layout.pinFooter -> {
                 Column(if (fillViewport) frameMod.height(maxHeight) else frameMod) {
-                    FollowTopBlock(
-                        state = state,
-                        headline = headline,
-                        status = status,
-                        offer = offer,
-                        showPeekAction = false,
-                        compact = false,
-                        tightSpacing = false,
-                        reducedMotion = reducedMotion,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onAcceptOffer = onAcceptOffer,
-                        onDismissOffer = onDismissOffer,
-                    )
+                    Header()
                     Column(
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = fillViewport).verticalScroll(scrollState),
                     ) {
-                        FollowBodyContent(
-                            state = state,
-                            headline = headline,
-                            parts = parts,
-                            reducedMotion = reducedMotion,
-                            language = language,
-                            tr = translator,
-                            accessNotice = accessNotice,
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        Body()
                     }
-                    FollowActionBar(
-                        needsReroute = needsReroute,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onDetails = onDetails,
-                        onAr = onAr,
-                    )
+                    Actions()
                 }
             }
             else -> {
@@ -341,43 +308,9 @@ fun FollowSheet(
                 Column(
                     modifier = if (boundedHeight) frameMod.verticalScroll(scrollState) else frameMod,
                 ) {
-                    FollowTopBlock(
-                        state = state,
-                        headline = headline,
-                        status = status,
-                        offer = offer,
-                        showPeekAction = false,
-                        compact = false,
-                        tightSpacing = true,
-                        reducedMotion = reducedMotion,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onAcceptOffer = onAcceptOffer,
-                        onDismissOffer = onDismissOffer,
-                    )
-                    FollowBodyContent(
-                        state = state,
-                        headline = headline,
-                        parts = parts,
-                        reducedMotion = reducedMotion,
-                        language = language,
-                        tr = translator,
-                        accessNotice = accessNotice,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    FollowActionBar(
-                        needsReroute = needsReroute,
-                        language = language,
-                        tr = translator,
-                        onStop = onStop,
-                        onRecenter = onRecenter,
-                        onReroute = onReroute,
-                        onDetails = onDetails,
-                        onAr = onAr,
-                    )
+                    Header()
+                    Body()
+                    Actions()
                 }
             }
         }
