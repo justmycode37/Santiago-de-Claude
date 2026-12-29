@@ -43,6 +43,7 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
+import { hasWorkedOut } from '../said.ts';
 
 export interface RoutedWalk {
   /** Out of the station's own model. */
@@ -121,7 +122,13 @@ export async function routeWalk(
   };
   try {
     const platforms =
-      transfer && !!journey.options?.request?.publicTrip && !!from.quay && !!to.quay && !from.gps && !to.gps;
+      transfer &&
+      !!journey.options?.request?.publicTrip &&
+      !hasWorkedOut(journey.conn) &&
+      !!from.quay &&
+      !!to.quay &&
+      !from.gps &&
+      !to.gps;
     const r = KanteJourney.routed(await KANTE.walk(req, platforms));
     if (r) return r;
   } catch {

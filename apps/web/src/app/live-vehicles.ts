@@ -34,7 +34,7 @@ import {
   type LaidOnward,
 } from '../live.ts';
 import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { VehicleLayout, makeOf, mergeAnswer, repaintDue, type Make } from '../live.ts';
+import { VehicleLayout, lengthOf, makeOf, mergeAnswer, repaintDue, type Make } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { RAIL_MODES, RailLay } from './rail-lay.ts';
@@ -66,6 +66,7 @@ import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
+import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import type { Coach, Rect, Rooms, Sought, Tunnels } from './traffic.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
@@ -341,6 +342,8 @@ function linesForView() {
 }
 const journeyTrips = () =>
   journey.dest && journey.conn ? new Set(journey.conn.parts.filter(isRide).flatMap((s) => s.legs.map(vehKey))) : null;
+/** While a journey is followed the others stay on the map too, where Settings has vehicles on it and it is near enough. */
+const showsAll = () => ownOn && document.body.classList.contains('following') && mapWants();
 const journeyRides = (t = journeyTrips()) => (t?.size ? t : null),
   fitsBox = (b: KanteBbox, m: number) => distKm([b[0], b[1]], [b[2], b[3]]) * m <= KANTE_LIVE.MAX_BBOX_KM * 0.95;
 const smallBox = ([lon, lat]: LngLat): KanteBbox => [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
@@ -357,6 +360,8 @@ function journeyView(shown: KanteBbox): KanteBbox {
     ...rides.flatMap((r) => r.stops.flatMap((c) => (c.quay?.pos ? [ll(c.quay.pos)] : []))),
     ...(focusAt ? [focusAt] : []),
   ].reduce(growBox, [Infinity, Infinity, -Infinity, -Infinity] as KanteBbox);
+  const both = growBox(growBox(all, [shown[0], shown[1]]), [shown[2], shown[3]]);
+  if (showsAll() && fitsBox(both, 1.6)) return both;
   return fitsBox(all, 1.6) ? all : fitsBox(shown, 1.35) ? shown : q ? smallBox(ll(q)) : shown;
 }
 const followView = (
@@ -407,9 +412,11 @@ export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
   const { trips, line, one } = activeFilter(),
     shown = boundsBox();
-  const publicView = !trips && !line && !focusKey && publicMap();
+  // (who sits in one looks where they are, and that is asked for nowhere else: as long as it can be answered here)
+  const isPrivate = !!OWN.status?.isGoing && KANTE.isHere(),
+    publicView = !trips && !line && !focusKey && !isPrivate && publicMap();
   const mode = trips
-    ? [...trips].sort().join(',')
+    ? `${showsAll() ? 'all:' : ''}${[...trips].sort().join(',')}`
     : line
       ? `line:${line.key}`
       : one
@@ -481,13 +488,26 @@ function vehSet(data: VehiclesResponse) {
   const c = map.getCenter(),
     kx = Math.cos((c.lat * Math.PI) / 180);
   const near = (v: Vehicle, p = ll(v.point || v.from)) =>
-    focusKey === vehKey(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2;
+    focusKey === vehKey(v) || (all && trips?.has(vehKey(v))) || ownKey() === vehKey(v)
+      ? -1
+      : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2;
   vehAt = Date.now();
+  if (ownOn)
+    OWN.know(
+      (data?.vehicles || []).map((v) => ({ ...v, line: v.line || NO_LINE })),
+      (v) => lengthOf(layout.makes(v as LiveVehicle, ll(v.from))),
+      (v) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(v as unknown as Vehicle)),
+    );
+  const mine = ownKey(),
+    had = vehList.find((v) => vehKey(v) === mine),
+    all = !!trips && showsAll();
   let list = (data?.vehicles || []).filter((v) =>
     ((k) =>
-      trips ? trips.has(k) || k === focusKey : line ? line.match(v.line || NO_LINE) : !onlyKey || k === onlyKey)(
-      vehKey(v),
-    ),
+      trips
+        ? all || trips.has(k) || k === focusKey || k === mine
+        : line
+          ? line.match(v.line || NO_LINE)
+          : !onlyKey || k === onlyKey)(vehKey(v)),
   );
   if (list.length > 300)
     list = list
@@ -508,6 +528,8 @@ function vehSet(data: VehiclesResponse) {
     ),
   );
   vehList = railLay.dress(vehList);
+  // (the one they sit in goes on by their phone, also where an answer leaves it out)
+  if (had && !vehList.some((v) => vehKey(v) === mine)) vehList = [...vehList, had];
   railLook();
   for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, badgesLater, paintLoop]) fn();
 }
@@ -597,7 +619,12 @@ function paintWithMap() {
 }
 const dropOld = () => {
   if (Date.now() - vehAt > 120000 && vehList.length)
-    [() => (vehList = []), () => layout.forget(new Set()), () => vehPopup.remove()].forEach((fn) => fn());
+    // (without a network the one they sit in goes on by their phone)
+    [
+      () => (vehList = vehList.filter((v) => vehKey(v) === ownKey())),
+      () => layout.forget(new Set(vehList.map(vehKey))),
+      () => vehPopup.remove(),
+    ].forEach((fn) => fn());
 };
 function paint() {
   if (!vehList.length && !drawnAny) return;
@@ -1257,6 +1284,17 @@ popupLayer(vehPopup, 'vehicle-popup');
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 export { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform };
 export function start() {
+  if (ownOn) layout.own = ownDrawn;
+  // (it goes on by the phone, however old the answer is)
+  ownMap.isDrawn = (key) => drawnTrips.has(key);
+  ownMap.shown = () =>
+    Object.fromEntries(
+      vehList.flatMap((v) => {
+        const s = layout.shown.get(vehKey(v)),
+          stands = s && sameCoord(s.rec.from, s.rec.to);
+        return s?.rec.nextSeq != null ? [[vehKey(v), [s.rec.nextSeq, stands ? 1 : s.f] as [number, number]]] : [];
+      }),
+    );
   if (look13)
     when3dWanted(
       () =>
@@ -1264,6 +1302,7 @@ export function start() {
           .then((layer) => {
             solid = { layer, tunnels: new layer.Tunnels(), rooms: new layer.Rooms() };
             layout = new layer.MeetingLayout(layout);
+            if (ownOn) layout.own = ownDrawn;
             layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
             layer.start(drive);
           })

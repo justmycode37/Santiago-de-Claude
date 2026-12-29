@@ -127,6 +127,20 @@ const mockOpts = (exports: Record<string, unknown>) =>
 export const fakeModule = (file: string, exports: Record<string, unknown>, base: URL = APP_URL) =>
   mock.module(new URL(file, base).href, mockOpts(exports));
 export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
+/** They sit in no vehicle: for what is not about that (test_own.mts and test_own_ride.mts are). */
+export function noOwnVehicle() {
+  fakeModule('own-vehicle.ts', {
+    OWN: { status: null, know: nothing, follow: nothing, show: () => null },
+    ownMap: {},
+    ownOn: false,
+    ownKey: () => null,
+    ownShown: () => null,
+    ownDrawn: () => null,
+    ownDot: () => null,
+    start: nothing,
+  });
+  fakeModule('own-ride.ts', { correctTimes: () => false, start: nothing });
+}
 /** The next time src/rules.ts loads the shared rules, it gets those made from engine/rust. */
 export const withRules = () =>
   void Object.assign(globalThis, {

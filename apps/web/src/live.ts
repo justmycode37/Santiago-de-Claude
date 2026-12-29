@@ -1299,6 +1299,9 @@ export class VehicleLayout<V extends LayoutVehicle> {
   /** How large and of what a vehicle is: the new look has the real ones. */
   makes: (v: V, at: LngLat) => Make = (v) => makeOf(v.line);
   readonly shown = new Map<string, KanteShownVehicle<V>>();
+  /** The one somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
+  own: (v: V, ms: number) => KanteShownVehicle<V> | null = () => null;
+  protected ownKey = '';
   private held = new Map<string, { back: number; ll: LngLat; u: number; inset: number }>();
   private order = new Map<string, string>();
   private lastMs = NaN;
@@ -1311,11 +1314,14 @@ export class VehicleLayout<V extends LayoutVehicle> {
     for (const k of this.order.keys()) if (k.split('\n').some((x) => !keep.has(x))) this.order.delete(k);
   }
   step(list: V[], tNow: number, ms: number, near?: (p: LngLat) => boolean) {
+    this.ownKey = '';
     for (let i = 0, f = ++this.frame; i < list.length; i++) {
       const v = list[i],
         k = VehicleLayout.key(v),
-        s = this.shown.get(k);
-      if (!s || !near || !((i + f) % 8) || near(s.ll)) this.shown.set(k, KANTE_LIVE.showVehicle(s, v, tNow, ms));
+        s = this.shown.get(k),
+        own = this.own(v, ms);
+      if (own) this.shown.set((this.ownKey = k), own);
+      else if (!s || !near || !((i + f) % 8) || near(s.ll)) this.shown.set(k, KANTE_LIVE.showVehicle(s, v, tNow, ms));
     }
   }
   place(list: V[], ms: number, drawn: (p: LngLat, v: V, make: Make, reachM: number) => boolean | 'near'): Placed<V>[] {
@@ -1334,7 +1340,8 @@ export class VehicleLayout<V extends LayoutVehicle> {
       const dx = q ? (q[0] - p![0]) * kxAt(p![1]) : 0,
         dy = q ? (q[1] - p![1]) * KY : 0,
         l = Math.hypot(dx, dy);
-      const inset = KANTE_LIVE.stopInset(s.rec, s.f, len),
+      // (where the phone has it is where it is: nothing holds it back, and at a stop it stands where it stands)
+      const inset = k === this.ownKey ? 0 : KANTE_LIVE.stopInset(s.rec, s.f, len),
         c = inset ? KANTE_LIVE.bodyAt(s.rec, s.f, 0, s.prev, inset)?.[0] || s.ll : s.ll;
       return [{ i, k, v, s, make, len, inset, body, dir: l > 0 ? [dx / l, dy / l] : [0, 0], c, near: d === 'near' }];
     });
@@ -1424,6 +1431,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
         );
         [back, u] = [Math.max(0, h.back + gone - u * dt), h.back + gone - u * dt <= 0 ? v : u];
       }
+      if (P.k === this.ownKey) [back, u] = [0, P.s.v || 0];
       this.held.set(P.k, { back, ll: P.c, u, inset: P.inset });
       if (P.near) return [];
       const body = back > 0.01 ? KANTE_LIVE.bodyAt(P.s.rec, P.s.f, P.len, P.s.prev, back) : P.body;

@@ -81,7 +81,16 @@ export class MeetingLayout<V extends LayoutVehicle> extends VehicleLayout<V> {
         len = make ? lengthOf(make) : 0,
         d = s && make && drawn(s.ll, v, make, len / 2 + 10);
       if (s && make && d)
-        items.push({ i, k, v, s, make, len, inset: KANTE_LIVE.stopInset(s.rec, s.f, len), near: d === 'near' });
+        items.push({
+          i,
+          k,
+          v,
+          s,
+          make,
+          len,
+          inset: k === this.ownKey ? 0 : KANTE_LIVE.stopInset(s.rec, s.f, len),
+          near: d === 'near',
+        });
     });
     if (clock - this.metAt >= LOOK_S || clock < this.metAt || items.some((P) => !this.lies.has(P.k)))
       this.meet(items, clock);
@@ -111,6 +120,8 @@ export class MeetingLayout<V extends LayoutVehicle> extends VehicleLayout<V> {
         if (left <= 0) u = v;
         if (wait) wait.room += (ahead - u) * dt;
       }
+      // (where the phone has it is where it is)
+      if (P.k === this.ownKey) [back, u] = [0, P.s.v || 0];
       const want = this.asides.get(P.k) ?? 0,
         before = h?.aside ?? want,
         aside = before + clamp(want - before, -GIVE_WAY * dt, GIVE_WAY * dt);

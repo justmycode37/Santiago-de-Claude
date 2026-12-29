@@ -39,6 +39,7 @@ import {
   finish,
   group,
   loadMod,
+  noOwnVehicle,
   nothing,
   pbWalk,
   quayAt,
@@ -246,6 +247,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ],
 ];
 for (const [m, n, e] of stubs) fakeModule(m, stubExports(n, e));
+noOwnVehicle();
 Object.assign(globalThis, {
   requestAnimationFrame: (f: () => void) => f(),
   document: { hidden: false, body: { classList: { contains: () => false } } },

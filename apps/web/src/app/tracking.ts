@@ -62,6 +62,7 @@ import { noteArrival, onArrivalPlatform } from './arrival-platform.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
+import { ownDot, ownMap } from './own-vehicle.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace {
@@ -242,9 +243,11 @@ function snapBoth(
     kx = kxAt(p[1]);
   let best: TripSnap | null = null,
     free: TripSnap | null = null;
+  // (who has got off is on the way from there, however near the line is)
+  const off = tracking.gotOff ? journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff) : -1;
   journey.steps.forEach((st, i) => {
     const cs = stepLine(st);
-    if (!cs.length) return;
+    if (!cs.length || (i <= off && off < journey.steps.length - 1)) return;
     const early = st.type === 'ride' && st.t0 != null && now < st.t0 - 60000 ? 150 : 0;
     const consider = (d: number, kmIn: number, guessAt?: (k: number) => number | undefined, reachOnly?: boolean) => {
       const km = lay.km0[i] + kmIn,
@@ -402,7 +405,7 @@ export function placeUserDot() {
       : t && boarded(t, now) && t.d <= Math.max(30, Math.min(1.5 * userAccuracy, 120))
         ? ((p) => pointAlong(stepLine(journey.steps[p.i]), p.kmIn))(ridingPlace(t, now))
         : null;
-  userMarker.setLngLat(snap || userLngLat);
+  userMarker.setLngLat(ownDot() || snap || userLngLat);
   startPin(userLngLat);
 }
 let hereFor: { t: TrackState; v: number; here: { onRide: boolean; bearing: number | null } } | null = null;
@@ -420,6 +423,9 @@ export function tripHere(): { onRide: boolean; bearing: number | null } | null {
   };
   return (hereFor = { t, v: tracking.geoVersion, here }).here;
 }
+// (the dot goes with the vehicle, frame by frame)
+ownMap.dot = () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null);
+ownMap.moved = (at) => userMarker._map && void userMarker.setLngLat(at);
 export function trackJourney() {
   trackOnce();
   placeUserDot();
@@ -626,6 +632,7 @@ export const strayed = () => ((at) => (at?.astray ? at : null))(lastSure());
 /** The rides a good position has shown you on, or past. */
 const rode = new WeakSet<JourneyRide>(),
   wasOn = (st: JourneyRideStep) => rode.has(st.s) || st.s.legs[0].onboard;
+export const wasOnRide = wasOn;
 /** Without GPS good enough to tell: whether you may be on the ride of step `i`, or have been. It runs, and so did those before it, or you were seen on them. After a good
  *  position had you off the way, or left behind, one of them left later than that, by its live time, and can be walked to from there in time. */
 function mayRide(i: number): boolean {
