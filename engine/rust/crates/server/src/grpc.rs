@@ -1441,6 +1441,56 @@ mod tests {
 
     /// docs/shared-trips.md: with any other timetable than the one it was planned with, a trip is the same trains again or it is said what has changed.
     #[tokio::test]
+    async fn journey_preview_uses_the_current_timetable_without_a_saved_trip() {
+        use axum::{
+            body::{to_bytes, Body},
+            http::Request,
+        };
+        use tower::ServiceExt;
+        let today = time::from_unix(now_unix()).0;
+        let at = time::to_unix(today, 600 * 60);
+        let end = |id: &str| kante_share::End { id: Some(id.into()), ..Default::default() };
+        let trip = kante_share::Trip {
+            from: end("st:st"),
+            to: end("st:c"),
+            rides: Some(format!("st:st|{at}|st:b|1 st:b|{}|st:c|1", at + 1200)),
+            at: at as u32,
+            arrive_by: false,
+            via: vec![],
+        };
+        let path = kante_share::send(&trip).unwrap();
+        let preview = |days, path: String| async move {
+            let s = bern_b_c_then([605, 610, 620, 640], days, |tt| tt.stations[2].name = "C & <D>".into());
+            let req = Request::builder().uri(path).body(Body::empty()).unwrap();
+            crate::preview::routes(s.app).oneshot(req).await.unwrap()
+        };
+        let res = preview([2, 2], path.clone()).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()["referrer-policy"], "no-referrer");
+        let html = |r: axum::response::Response| async {
+            String::from_utf8(to_bytes(r.into_body(), 8192).await.unwrap().to_vec()).unwrap()
+        };
+        let body = html(res).await;
+        assert!(body.contains(r#"property="og:title" content="Bern → C &amp; &lt;D&gt;""#), "{body}");
+        assert!(body.contains("10:05 – 10:40 · 1 → 1"), "{body}");
+        let link = format!("Santiago-de-Claude/#{}", &path[3..]);
+        assert!(body.contains(&link));
+        assert!(body.contains(&format!("{path}.png")) && body.contains("summary_large_image"), "{body}");
+        let picture = preview([2, 2], format!("{path}.png")).await;
+        assert_eq!(
+            (picture.status(), picture.headers()["content-type"].as_bytes()),
+            (StatusCode::OK, &b"image/png"[..])
+        );
+        let png = to_bytes(picture.into_body(), 300_000).await.unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(preview([2, 0], format!("{path}.png")).await.status(), StatusCode::NOT_FOUND);
+        let missing = html(preview([2, 0], path).await).await;
+        assert!(missing.contains("icon-512.png"), "{missing}");
+        assert!(missing.contains(&link) && missing.contains("Check the current timetable"));
+        assert_eq!(preview([2, 2], "/j/j1.bad".into()).await.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn a_wanted_trip_is_put_together_from_its_rides() {
         let today = time::from_unix(now_unix()).0;
         let at = |minutes: i32| time::to_unix(today, minutes * 60) as u32;
