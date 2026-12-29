@@ -59,16 +59,27 @@ enum ReplayApp {
     }
     static let hasSecondNotice = true
 
-    static func along(_ f: inout TripFollower, _ m: Double, step i: Int, now: Double, _ p: StationProgress) {
-        f.stationAlong(m, step: i, now: now, isThere: p.isThere)
+    static func along(_ f: inout TripFollower, _ m: Double, step i: Int, now: Double, _ p: StationProgress,
+                      in model: Station3D.Model)
+    {
+        f.stationAlong(m, step: i, now: now, isThere: p.isThere, isElsewhere: p.isElsewhere, level: level(p, model))
     }
     static func way(_ f: inout TripFollower, _ way: StationProgress.Way, step i: Int, now: Double,
-                    _ p: StationProgress) -> Bool
+                    _ p: StationProgress, in model: Station3D.Model) -> Bool
     {
-        f.stationWay(way, step: i, now: now, isThere: p.isThere)
+        f.stationWay(
+            way, step: i, now: now, isThere: p.isThere, isElsewhere: p.isElsewhere, level: level(p, model)
+        )
+    }
+    private static func level(_ p: StationProgress, _ model: Station3D.Model) -> Double? {
+        p.floor.map(model.levels.number)
+    }
+    /// The vehicle's own tracker knows whether it goes with them (`TrackingStore.rides`).
+    static func rides(_ f: inout TripFollower, _ tracker: OwnTracker, now: Double) {
+        f.underWay = tracker.isUnderWay(at: now) ? tracker.ride.flatMap { f.step(riding: $0.id) } : nil
     }
     /// So near its end the walk is left to GPS and the clock (`TrackingStore.lookInside`).
     static func isTold(_ m: Double, of p: StationProgress) -> Bool {
-        p.length - m > TripReplay.nearEnd
+        p.length - m > TripReplay.nearEnd || p.isThere
     }
 }
