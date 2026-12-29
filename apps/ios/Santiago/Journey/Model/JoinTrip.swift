@@ -121,7 +121,8 @@ nonisolated struct JoinPlanner: Sendable {
                             until: end.expectedArr ?? end.expectedDep ?? 0,
                             transfers: api.transfers,
                             walkM: api.walkM,
-                            checked: answer.map { $0.realtime && $0.said.indices.contains(i) && $0.said[i].leave > 0 } ?? false,
+                            checked: answer
+                                .map { $0.realtime && $0.said.indices.contains(i) && $0.said[i].leave > 0 } ?? false,
                             runs: t.journey.canBeMade
                         )
                         return (way, t.journey, times)
@@ -331,8 +332,14 @@ nonisolated struct JoinPlanner: Sendable {
                           let first = way.legs.first else { return (n, nil) }
                     let dep = first.rideLeg?.from.dep ?? first.walkLeg?.dep ?? 0
                     let meet = stop.own ? call : r.from
-                    let keep = Keep(now: now, dep: dep, at: Self.secs(meet), until: end.expectedArr ?? end.expectedDep ?? 0,
-                                    theirs: theirs, mine: way.legs.compactMap { $0.rideLeg?.tripID })
+                    let keep = Keep(
+                        now: now,
+                        dep: dep,
+                        at: Self.secs(meet),
+                        until: end.expectedArr ?? end.expectedDep ?? 0,
+                        theirs: theirs,
+                        mine: way.legs.compactMap { $0.rideLeg?.tripID }
+                    )
                     guard Rules.ask("join", ["keep": keep], as: Bool.self) == true else { return (n, nil) }
                     var ride = JourneyPlanning.ride(r, of: trip, from: call.seq)
                     (ride.stayOnBoard, ride.onboard, ride.otherWays) = (false, false, [])
@@ -392,7 +399,12 @@ nonisolated struct JoinPlanner: Sendable {
         let ways = await running(asker, found, at: Date(timeIntervalSince1970: now))
         let solos = answer ?? []
         let rank = Rank(now: now, ways: ways.map(\.times), alone: solos.map { j in
-            Solo(dep: j.dep, ride: j.legs.contains { $0.rideLeg != nil }, checked: j.hasSaid, runs: Journey(j).canBeMade)
+            Solo(
+                dep: j.dep,
+                ride: j.legs.contains { $0.rideLeg != nil },
+                checked: j.hasSaid,
+                runs: Journey(j).canBeMade
+            )
         })
         let rows: [Row] = Rules.ask("join", ["rank": rank]) ?? []
         var list: [Journey] = [], meetings: [String: Meeting] = [:]

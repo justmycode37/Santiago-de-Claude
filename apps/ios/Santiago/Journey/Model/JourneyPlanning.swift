@@ -123,7 +123,8 @@ nonisolated extension JourneyPlanning {
         }
         // At a public start, exact asks for the walk from the station's known position to the platform.
         if let fromStation, fromStation.hasPrefix("st:"), dest.hasID,
-           stops.allSatisfy({ $0.place.isPublicStation && $0.place.station != nil }) {
+           stops.allSatisfy({ $0.place.isPublicStation && $0.place.station != nil })
+        {
             r.from = .with { $0.id = fromStation; $0.exact = true }
             r.to.clearPos()
             for i in r.via.indices { r.via[i].place.clearPos() }

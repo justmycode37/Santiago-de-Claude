@@ -94,8 +94,12 @@ final class LiveSessionTests: XCTestCase {
     /// Private plans must reach this session, even when a followed trip is restored.
     private nonisolated final class Device: EngineSession {
         private var tasks: [EngineTask] = []
-        func front(_ on: Bool, _ now: Int64) { tasks.append(.state(on ? .open : .closed)) }
-        func next(_ now: Int64) -> EngineTask { tasks.isEmpty ? .wait(till: -1) : tasks.removeFirst() }
+        func front(_ on: Bool, _ now: Int64) {
+            tasks.append(.state(on ? .open : .closed))
+        }
+        func next(_ now: Int64) -> EngineTask {
+            tasks.isEmpty ? .wait(till: -1) : tasks.removeFirst()
+        }
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
             let answer: Data?
             switch method {
@@ -159,7 +163,9 @@ final class LiveSessionTests: XCTestCase {
         }
         override func startLoading() {
             let privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
-            if let method = request.url?.lastPathComponent, method.hasPrefix("Cached") || privateCalls.contains(method) {
+            if let method = request.url?.lastPathComponent,
+               method.hasPrefix("Cached") || privateCalls.contains(method)
+            {
                 XCTFail("Private journey request reached the wire: \(method)")
             }
             let answer: Data? = switch request.url?.lastPathComponent {

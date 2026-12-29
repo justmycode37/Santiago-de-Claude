@@ -63,7 +63,12 @@ nonisolated struct LastConnection: Sendable {
         let pick = Pick(
             now: Date().kanteSeconds,
             ways: going.map {
-                Way(leave: $0.dep, arrive: $0.arr, changes: $0.transfers, ride: $0.rides.isEmpty ? nil : rides($0).kanteSeconds)
+                Way(
+                    leave: $0.dep,
+                    arrive: $0.arr,
+                    changes: $0.transfers,
+                    ride: $0.rides.isEmpty ? nil : rides($0).kanteSeconds
+                )
             },
             night: ["start": Int(span.lowerBound.kanteSeconds), "end": Int(span.upperBound.kanteSeconds), "page": page]
         )

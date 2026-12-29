@@ -129,7 +129,9 @@ nonisolated struct JourneyTrip: Sendable {
         static var wrong: String { String(localized: "Something went wrong while looking for connections.") }
         static var unavailable: String { String(localized: "Journeys unavailable right now.") }
         static var privateData: String {
-            String(localized: "This trip needs data that is not available on this device. Try choosing two stops in search.")
+            String(
+                localized: "This trip needs data that is not available on this device. Try choosing two stops in search."
+            )
         }
         static var offline: String { String(localized: "No connection. Journeys load once you're back online.") }
         static var stays: String { String(localized: "Couldn’t replan. Your journey stays as it was.") }

@@ -54,10 +54,10 @@ line, which cuts the bends.
 
 | What | Where from |
 | --- | --- |
-| Routes in view | `api3.geo.admin.ch/rest/services/api/MapServer/identify`, layer `ch.astra.wanderland` (SchweizMobil's national, regional and local routes; one feature a stage), without geometry |
+| Routes in a manually chosen view | `api3.geo.admin.ch/rest/services/api/MapServer/identify`, layer `ch.astra.wanderland` (SchweizMobil's national, regional and local routes; one feature a stage), without geometry |
 | Routes by name | `SearchServer?type=featuresearch&features=ch.astra.wanderland` |
 | A route's line | `MapServer/ch.astra.wanderland/<featureId>?geometryFormat=geojson&sr=4326`: its parts joined into one line (`joinParts`) |
-| Heights | `profile.json` (POST, LV95 only: points converted with swisstopo's approximate formulas, `toLv95`, at most 300); a GPX file's own `<ele>` when most points have one and they are not all the same (0 for "unknown"), or when the profile cannot be had |
+| Heights | For public routes, `profile.json` receives up to 300 points converted to LV95. An imported GPX file uses only its own `<ele>` values. |
 | Route map | WMTS `wmts.geo.admin.ch/1.0.0/ch.astra.wanderland/default/current/3857/{z}/{x}/{y}.png` (to z16) |
 
 All answer with `Access-Control-Allow-Origin: *` and are free under the FSDI terms (fair use, credit: the sheet
@@ -71,9 +71,9 @@ own reckoning, so it can differ from a signpost's.
 Imported hikes are in `ext:hiking:hikes` (the add-on's storage): `[{ id, name, stretch, points: [lng, lat, ele?][] }]`,
 each thinned to at most 1,500 points (a kept point without a height takes the nearest one's within half a step, so
 thinning never drops a file's heights), and together at most 2 million characters (about 40 hikes: the device's storage
-is the whole app's); an import past that is refused until you delete one. Nothing is sent anywhere but the heights'
-request for a file without them: their names are marked `translate="no"`, so App language never sends them to its
-translator, and the journey to an imported hike's start is called "Start of hike", without its name. A kept hike that is not whole is left out on its own.
+is the whole app's); an import past that is refused until you delete one. The app never sends the track to the elevation service. It marks imported
+names with `translate="no"` and labels the destination "Start of hike" when planning a journey to it.
+A kept hike that is not whole is left out on its own.
 
 ## GPX files
 

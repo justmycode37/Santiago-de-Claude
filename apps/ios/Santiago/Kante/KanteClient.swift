@@ -294,7 +294,8 @@ nonisolated final class KanteClient: @unchecked Sendable {
     ) async throws -> Res {
         guard let sides else { throw KanteError(reason: .private) }
         let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()
-        return try await sides.cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
+        return try await sides
+            .cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
     }
 
     // MARK: - gRPC-Web
@@ -494,7 +495,7 @@ private nonisolated extension Kante_V1_HeldJourney {
     var canRefreshOnline: Bool {
         guard unknownFields == .init(), legs.contains(where: { !$0.ride.tripID.isEmpty }),
               legs.allSatisfy({ $0.unknownFields == .init() && $0.walk.unknownFields == .init()
-                  && $0.ride.unknownFields == .init() }) else { return false }
+                      && $0.ride.unknownFields == .init() }) else { return false }
         return said.unknownFields == .init() && said.first.unknownFields == .init()
             && said.changes.allSatisfy { $0.unknownFields == .init() }
             && said.rides.allSatisfy {

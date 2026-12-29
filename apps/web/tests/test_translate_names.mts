@@ -737,7 +737,10 @@ if (isEntry(import.meta.url)) {
     'without GPS the walk leads to the via before the next boarding',
   );
   none('timetable guidance');
-  check(shown('.jhead-act').some((line) => line.includes(`${tr('Walk to')} ${VIA}`)), 'the guidance is translated');
+  check(
+    shown('.jhead-act').some((line) => line.includes(`${tr('Walk to')} ${VIA}`)),
+    'the guidance is translated',
+  );
   body.classList.remove('following');
   LOC.onPosition({ coords: { longitude: at(20, 0)[0], latitude: at(20, 0)[1], accuracy: 10 }, timestamp: clock });
   await wait();

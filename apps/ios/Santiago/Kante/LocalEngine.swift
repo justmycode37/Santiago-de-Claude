@@ -93,7 +93,8 @@ actor LocalEngine {
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
     func ask(_ method: String, _ request: Data, alone: Bool,
-             opened: AsyncStream<Void>.Continuation? = nil) async -> Answer {
+             opened: AsyncStream<Void>.Continuation? = nil) async -> Answer
+    {
         defer { opened?.finish() }
         ids += 1
         let id = ids
