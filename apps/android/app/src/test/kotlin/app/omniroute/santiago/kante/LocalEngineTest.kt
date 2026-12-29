@@ -850,6 +850,7 @@ class LocalEngineTest {
         val w = world()
         val e = w.opened()
         e.memoryIsShort()
+        until { w.shorts.get() == 1 }
         w.t += LocalEngine.SHORT_MS + 1
         e.memoryIsShort()
         until { w.shorts.get() == 2 }
