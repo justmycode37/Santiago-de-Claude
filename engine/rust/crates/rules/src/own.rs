@@ -212,6 +212,7 @@ impl Session {
     }
 
     fn status(&mut self, now: f64) -> Value {
+        self.tracker.forget_old(now);
         let t = &self.tracker;
         let ride = t.ride.as_ref();
         let is_going = t.is_going(now);
@@ -321,6 +322,65 @@ mod tests {
         for id in [id, 9002] {
             assert!(ask(id, "forget", json!({})).unwrap().is_null());
         }
+    }
+
+    /// Goes off with the first tram of `plan`, second by second up to `end`, and says what is thought of each.
+    fn drive(id: u32, end: i32, mut each: impl FnMut(i32, &Value)) {
+        ask(id, "plan", at(900.0, json!({ "plan": plan() }))).unwrap();
+        for t in 960..=end {
+            let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+            let status = ask(id, "fix", fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0))).unwrap();
+            each(t, &status);
+        }
+    }
+
+    #[test]
+    fn without_a_map_it_ends_too() {
+        for what in ["status", "times"] {
+            let id = 9004;
+            drive(id, 1050, |_, _| ());
+            assert_eq!(ask(id, "status", at(1100.0, json!({}))).unwrap()["id"], "a|2026-12-29");
+            let late = at(1050.0 + 3700.0, json!({}));
+            let said = ask(id, what, late).unwrap();
+            assert!(if what == "times" { said.is_null() } else { said["id"].is_null() }, "{said}");
+            ask(id, "forget", json!({})).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_fix_after_ages_ends_it_at_once() {
+        let id = 9006;
+        drive(id, 1050, |_, _| ());
+        let began = std::time::Instant::now();
+        let status = ask(id, "fix", fix(1.0e9, 460.0, 5.0)).unwrap();
+        assert!(status["id"].is_null() && began.elapsed().as_secs() < 5, "{status}");
+        ask(id, "forget", json!({})).unwrap();
+    }
+
+    /// The train that goes on under another number is told of long before it does.
+    #[test]
+    fn it_goes_on_as_the_next_one_where_that_begins() {
+        let mut next = plan();
+        let east = |m: f64| offset(ZERO, m, 0.0);
+        next["id"] = "b|2026-12-29".into();
+        next["follows"] = "a|2026-12-29".into();
+        next["hops"] = json!([{"from": east(1800.0), "to": east(2700.0), "dep": 4840, "arr": 4940, "seq": 3, "mode": "tram",
+            "way": {"path": encode(&[east(1800.0), east(2700.0)])}}]);
+        (next["from"], next["to"]) = (2.into(), 3.into());
+        let (id, mut since) = (9005, None);
+        drive(id, 1220, |t, status| {
+            if t == 1050 {
+                let status = ask(id, "plan", at(1050.0, json!({ "plan": next }))).unwrap();
+                assert_eq!(status["id"], "a|2026-12-29", "it is not there yet");
+            }
+            assert!(status["gotOff"].is_null());
+            if status["id"] == "b|2026-12-29" {
+                since = since.or(Some(t));
+            }
+        });
+        // (1800 m on at 1185)
+        assert!(since.is_some_and(|t| (1175..1195).contains(&t)), "{since:?}");
+        ask(id, "forget", json!({})).unwrap();
     }
 
     /// Nothing of a question gets into an error: it may stand in a log.

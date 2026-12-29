@@ -170,9 +170,18 @@ impl Tracker {
         self.plan.as_ref().is_some_and(|p| p.id == id)
     }
 
+    /// The train they are in is to go on as the one of their journey, with them in it.
+    fn goes_on(&self) -> bool {
+        let (Some(ride), Some(p)) = (&self.ride, &self.plan) else { return false };
+        p.follows.as_ref() == Some(&ride.id) && p.id != ride.id
+    }
+
     /// The stop where they want to get off the one they are in.
     fn exit(&self) -> Option<i64> {
         let id = &self.ride.as_ref()?.id;
+        if self.goes_on() {
+            return None;
+        }
         if self.is_planned(id) {
             return self.plan.as_ref()?.to;
         }
@@ -200,6 +209,7 @@ impl Tracker {
 
     /// When it is at its next stops, as far as that is sure: what is not stays as the engine has it. Where they want to get off is the last one, as nobody knows out of sight whether they did.
     pub fn times(&mut self, now: f64) -> Vec<Time> {
+        self.forget_old(now);
         if !self.is_sure(now) {
             return vec![];
         }
@@ -320,24 +330,34 @@ impl Tracker {
         }
         let mut way = Way::new(p.mode());
         way.take(&p.hops);
-        // (the same train under another number: they sit where they sat)
-        let old = self.ride.as_ref().filter(|r| p.follows.as_ref() == Some(&r.id));
-        if let (Some(old), Some(f)) = (old, self.detect.fixes.last()) {
-            let here = old.way.point(old.middle() + old.seat);
-            if let Some(hit) = here.and_then(|here| way.project(here, 0, ANYWHERE)) {
-                let (length, seat) = (old.length, old.seat);
-                let ride = Ride::new(&p.id, way, length, 0, f, hit.s).seated(seat).shown(Some(hit.s - seat), None);
-                self.detect.last = Some((p.id.clone(), f.t()));
-                self.ride = Some(ride);
-                return;
-            }
-        }
         if way.is_empty() {
             self.ways.remove(&p.id);
         } else {
             let known = Known { way: way.into(), length: p.length, is_live: p.is_live, t: f64::INFINITY, told: None };
             self.ways.insert(p.id.clone(), known);
         }
+        self.hand_over();
+    }
+
+    /// The same train under another number: they sit where they sat. Only where the one becomes the other, however early the next one is told of: before that its way is elsewhere.
+    fn hand_over(&mut self) -> bool {
+        let (true, Some(old), Some(p)) = (self.goes_on(), &self.ride, &self.plan) else { return false };
+        if let Some((_, to)) = self.before.as_ref().filter(|b| b.0 == old.id) {
+            let is_far = |at: f64| old.middle() <= at - 60.0;
+            let waits = old.waits().is_some_and(|w| w.seq == *to);
+            if !waits && old.way.halts().find(|h| h.seq == *to).is_some_and(|h| is_far(h.at)) {
+                return false;
+            }
+        }
+        let (Some(next), Some(f)) = (self.ways.get(&p.id), self.detect.fixes.last()) else { return false };
+        let here = old.way.point(old.middle() + old.seat);
+        let Some(hit) = here.and_then(|here| next.way.project(here, 0, ANYWHERE)) else { return false };
+        let (length, seat) = (old.length, old.seat);
+        let ride = Ride::new(&p.id, (*next.way).clone(), length, 0, f, hit.s);
+        self.detect.last = Some((p.id.clone(), f.t()));
+        self.ways.remove(&ride.id);
+        self.ride = Some(ride.seated(seat).shown(Some(hit.s - seat), None));
+        true
     }
 
     fn candidate(&self, id: &str, way: Arc<Way>, length: f64, is_live: bool) -> Candidate {
@@ -356,6 +376,8 @@ impl Tracker {
     }
 
     pub fn take(&mut self, fix: &Fix, map: &Drawn) {
+        // (a phone that was off for hours: nothing is worked out for all that time)
+        self.forget_old(fix.t());
         self.detect.take(fix);
         let go = self.start.take(fix);
         self.here = Some(fix.at);
@@ -377,8 +399,11 @@ impl Tracker {
 
     /// A fix in the one they are in, and whether they still are.
     fn go_along(&mut self, fix: &Fix) {
+        if self.hand_over() {
+            return;
+        }
         let (t, exit) = (fix.t(), self.exit());
-        let is_theirs = self.ride.as_ref().is_some_and(|r| self.is_planned(&r.id));
+        let is_theirs = self.goes_on() || self.ride.as_ref().is_some_and(|r| self.is_planned(&r.id));
         let Some(ride) = &mut self.ride else { return };
         // (before they come to where they get off)
         let is_there = |to: i64| {
@@ -630,13 +655,16 @@ impl Tracker {
 
     /// Moves it on to `now`.
     pub fn show(&mut self, now: f64) -> Option<Now> {
-        let r = self.ride.as_ref()?;
-        // (nobody knows for that long whether they are still in it, but for who follows a journey)
+        self.forget_old(now);
+        self.ride.as_mut().map(|r| r.show(now))
+    }
+
+    /// Nobody knows for that long whether they are still in it, but for who follows a journey. Also where no map asks where it is.
+    pub fn forget_old(&mut self, now: f64) {
+        let Some(r) = &self.ride else { return };
         if now - r.fixed_at > if self.is_planned(&r.id) { 3600.0 } else { 1800.0 } {
             self.leave(now, Out::Forgotten);
-            return None;
         }
-        self.ride.as_mut().map(|r| r.show(now))
     }
 }
 

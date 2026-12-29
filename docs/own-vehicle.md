@@ -42,6 +42,8 @@ The Swift compared with is the one of 29 December 2026 (666c8723d).
 
 What is not the same, and why:
 
+- A train that goes on under another number is taken for the next one only at the stop where the number changes. The Swift does so as soon as the plan names it.
+- A vehicle whose time is over ends with the next question of any kind, even where no map draws it.
 - **That one ride.** A ride that is no longer the plan keeps, in Swift, the hop it was told of before it was one. The same answer then teaches it nothing, and its way lacks the piece it is on
   until something in the answer changes. Rust forgets that hop with the plan.
 - **Left out**, as only the iPhone has the data: tables of how each train type accelerates, tracks beyond a terminus, loops and ropes of funiculars, the side of the road, and where in a station each
