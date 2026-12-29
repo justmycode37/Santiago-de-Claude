@@ -102,6 +102,7 @@ const WORKERS = {
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   models: 'src/app/models-worker.ts',
+  ways: 'src/ways-worker.ts',
   ppocr: 'src/ppocr-worker.ts',
   yolox: 'src/yolox-worker.ts',
 } as const;

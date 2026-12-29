@@ -15,6 +15,8 @@ interface Door {
 }
 
 let there: Rules | undefined, coming: Promise<Rules> | undefined;
+/** Address of the rules WebAssembly file, for workers that run heavy station walks off the main thread. */
+export const rulesUrl = (): string => (typeof __RULES__ === 'string' ? new URL(__RULES__, pageBase()).href : '');
 /** The rules where they are loaded already. */
 export const rulesNow = () => there;
 /** Loads them once; after a failure, and that they take too long is one, the next call tries again. */

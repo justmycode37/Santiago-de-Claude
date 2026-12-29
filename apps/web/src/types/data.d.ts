@@ -220,6 +220,24 @@ interface StationGraph {
   nodes: XYL[];
   edges: StationEdge[];
 }
+interface StationFloorSlab {
+  level: number;
+  rings: XY[][];
+}
+interface StationFloorBlock {
+  level: number;
+  ring: XY[];
+}
+interface StationFloorLine {
+  level: number;
+  line: XY[];
+}
+interface StationFloor {
+  slabs: StationFloorSlab[];
+  blocks: StationFloorBlock[];
+  walls: StationFloorLine[];
+  tracks: StationFloorLine[];
+}
 interface StationModel {
   layoutNote?: string;
   key: string;
@@ -241,6 +259,7 @@ interface StationModel {
   entrances: StationEntrance[];
   pois: StationPoi[];
   graph: StationGraph;
+  floor?: StationFloor;
 }
 declare var STATION_LAYOUT_IDS: string[] | undefined;
 declare var STATION3D_INDEX: Record<string, string>;
