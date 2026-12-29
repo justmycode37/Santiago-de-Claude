@@ -85,6 +85,11 @@ impl Router {
                 board[i >> 6] |= (is_boardable(&tt, p, pos) as u64) << (i & 63);
             }
         }
+        assert!(
+            tt.trips.len() < 1 << 27 && plan::L <= 4,
+            "{} trips: too many for the keys of those that run on",
+            tt.trips.len()
+        );
         assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router {
