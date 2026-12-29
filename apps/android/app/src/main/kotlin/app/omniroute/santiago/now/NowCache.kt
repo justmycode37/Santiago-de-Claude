@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Last answers shown on the Now page, kept on this device so the page renders at once on reopen. Stored only while
@@ -166,15 +167,8 @@ internal class NowCache(private val directory: File) {
         }
     }
 
-    /** Synchronous write helper for deterministic JVM tests. */
-    internal fun flushForTests() {
-        val snapshot: List<Entry>
-        synchronized(lock) {
-            ensureLoadedLocked()
-            snapshot = entries.values.toList()
-        }
-        writeToDisk(directory, file, snapshot)
-    }
+    /** Waits until all that was to be written is on the disk (one after the other: two at once would share a file). */
+    internal fun flushForTests() = runBlocking { ioScope.launch {}.join() }
 
     private fun pruneLocked(now: Int) {
         entries.entries.removeAll { abs(now - it.value.at) >= MAX_AGE_S }
