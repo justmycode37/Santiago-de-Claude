@@ -158,12 +158,13 @@ final class KanteClientTests: XCTestCase {
         XCTAssertEqual(wire.asked, [])
         let answer = try await c.plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
-        XCTAssertEqual(wire.asked.first, "Plan")
-        let count = wire.asked.count
+        // The first successful public request also starts the timetable metadata lookup.
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta"])
         _ = try await c.plan(incoming, linked: true)
-        XCTAssertEqual(Array(wire.asked.dropFirst(count)), ["Plan"])
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan"])
         _ = try? await c.reverse(.with { $0.station = "st:Bern" })
-        XCTAssertTrue(wire.asked.contains("Reverse"))
+        XCTAssertEqual(wire.asked, ["Plan", "GetMeta", "Plan", "Reverse"])
     }
 
     func testPrivateRidesWentOnlineWhenTheLocalEngineWasMissing() async {
@@ -174,7 +175,8 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.cachedTrip(trip, liveOnly: true)
         XCTAssertEqual(wire.asked, [])
         _ = try? await c.trip(trip)
-        XCTAssertEqual(wire.asked, ["GetTrip"], "a public vehicle is still available")
+        await c.ready()
+        XCTAssertEqual(wire.asked, ["GetTrip", "GetMeta"], "a public vehicle is still available")
     }
 
     // MARK: How long it waits

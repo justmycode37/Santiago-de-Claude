@@ -221,17 +221,24 @@ final class SearchStoreTests: XCTestCase {
         app.open(.journeys)
     }
 
-    func testAMovedPinSetsItsPlaceAndPlansAgain() async {
+    func testAMovedPinSetsItsPlaceAndPlansAgain() async throws {
+        let world = LocalEngineTests.World()
+        let answer = Fx.chosen(.with { $0.journeys = [Fx.direct("pin", dep: 10)] }, for: .with { $0.choose = .init() })
+        let data = try answer.serializedData()
+        world.change { $0.replies["CachedPlan"] = .done(data, isLive: false) }
+        let local = await world.opened()
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil, local: local))
         engine.reverses { _ in XCTFail("moved trip pin sent for lookup"); return nil }
         trip()
         let before = app.journeys.tripNumber
         XCTAssertTrue(store.movePin(.to, to: spot))
         XCTAssertEqual(store.moved?.end, .to, "it stands there at once")
-        await eventually { self.app.to?.name == SearchStore.pinName }
+        await store.moveTask?.value
         XCTAssertEqual(app.to?.name, SearchStore.pinName)
         XCTAssertGreaterThan(app.journeys.tripNumber, before, "planned again")
         XCTAssertEqual(app.from?.name, "One")
-        await eventually { self.store.moved == nil }
+        XCTAssertTrue(world.now.asked.contains("CachedPlan"))
+        XCTAssertEqual(app.journeys.phase, .loaded)
         XCTAssertNil(store.moved, "the journeys go there by now")
 
         XCTAssertTrue(store.movePin(.via(0), to: .init(latitude: 46.955, longitude: 7.43)))

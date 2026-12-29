@@ -83,7 +83,7 @@ struct LocalEngineTests {
         }
     }
     /// The server and what was asked of it and of the session.
-    private nonisolated final class World: Sendable {
+    nonisolated final class World: Sendable {
         static let release = "00000000000000aa"
         struct State {
             var isOff = false, etag = "", slowMs = 0, t = 1000.0, restS = 0.0
