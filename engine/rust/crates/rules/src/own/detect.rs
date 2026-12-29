@@ -1,5 +1,8 @@
 //! Which of the vehicles around someone is in. One number says how well each of them explains what the phone has seen since they go along its way, against their being in none of them (the logarithm of how many times likelier it is): its place, its times,
 //! and its stops, each weighed by how wrong it may be. The one that explains it clearly better than all others is theirs. Beside a railway there are roads, on the next track goes another train, and at the other edge of the platform stands a third one.
+// (the root of 2 as the iPhone has it: both are to come to the same)
+#![allow(clippy::approx_constant)]
+
 use super::motion::{erfc, Mode, Motion};
 use super::start::{self, STANDS};
 use super::way::{Halt, Hit, Mark, Way};

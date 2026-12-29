@@ -151,7 +151,7 @@ impl Filter {
                 at - t < 75.0 && (z - s - next.v * (at - t)).abs() < 3.0 * sigma + 20.0 + 6.0 * (at - t).min(12.0)
             });
             self.out.push((at, z));
-            let least = if speed.is_none() { 8.0 } else { ((self.t - self.since) / 3.0).max(6.0).min(DOUBTS) };
+            let least = if speed.is_none() { 8.0 } else { ((self.t - self.since) / 3.0).clamp(6.0, DOUBTS) };
             let first = self.out[0];
             if self.out.len() < 3 || at - first.0 < least - 4.0 {
                 if let Some(v) = speed {
