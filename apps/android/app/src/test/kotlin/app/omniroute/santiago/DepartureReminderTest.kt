@@ -398,12 +398,14 @@ class DepartureReminderTest {
                 object : EngineSession {
                     private val tasks = ArrayDeque<EngineTask>()
                     var reply: RefreshResponse = delayedResponse
+                    var meanwhile: () -> Unit = {}
 
                     override fun front(on: Boolean, now: Long) {
                         tasks += EngineTask.Is(LocalEngine.State.Open)
                     }
 
                     override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
+                        meanwhile()
                         val answer =
                             if (method == "CachedRefresh" && alone) {
                                 LocalEngine.Answer.Done(reply.toByteArray(), isLive = true)
@@ -451,6 +453,17 @@ class DepartureReminderTest {
             assertEquals(DepartureRefreshOutcome.CANCELLED, cancelledOutcome)
             assertNull(app.keptDeparture())
             assertTrue(alarms.scheduledAlarms.isEmpty())
+            assertEquals(1, posted.size)
+
+            // Another reminder is set while the first is being asked about: what comes is not for that one.
+            app.toggleReminder(Effect.Reminder(a, baseJourney))
+            session.meanwhile = { app.toggleReminder(Effect.Reminder(b, baseJourney)) }
+            assertEquals(
+                DepartureRefreshOutcome.UNCHANGED,
+                app.refreshKeptDeparture(client, notifyIfCancelled = true),
+            )
+            assertEquals(b.rides, requireNotNull(app.keptDeparture()).trip.rides)
+            assertEquals(1, alarms.scheduledAlarms.size)
             assertEquals(1, posted.size)
         } finally {
             folder.deleteRecursively()
