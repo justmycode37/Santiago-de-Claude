@@ -13,8 +13,9 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
-        private var _publicRefreshes = 0
-        var publicRefreshes: Int { lock.withLock { _publicRefreshes } }
+        private var _publicBatches: [Int] = []
+        var publicBatches: [Int] { lock.withLock { _publicBatches } }
+        var publicRefreshes: Int { publicBatches.count }
         private var _reversed = 0
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         /// How many places of links were asked for.
@@ -61,7 +62,7 @@ final class JourneyStoreTests: XCTestCase {
                                        })
             let refresh = engine.publicRefresh
             engine.publicRefresh = { journeys in
-                self.lock.withLock { self._publicRefreshes += 1 }
+                self.lock.withLock { self._publicBatches.append(journeys.count) }
                 return try await refresh(journeys)
             }
             return engine
@@ -140,16 +141,17 @@ final class JourneyStoreTests: XCTestCase {
         store.plan(); await store.settled()
     }
 
+    private func station(_ p: AppPlace) -> AppPlace {
+        var s = p
+        s.kind = .stop
+        s.kanteID = "st:" + s.id
+        s.isPublicStation = true
+        return s
+    }
+
     func testAnOnboardOrPrivateRideInheritedThePublicSearchWithTheSameID() async throws {
         let j = Fx.direct("same", dep: 10)
         answer(j)
-        func station(_ p: AppPlace) -> AppPlace {
-            var s = p
-            s.kind = .stop
-            s.kanteID = "st:" + s.id
-            s.isPublicStation = true
-            return s
-        }
         app.from = station(bern)
         app.to = station(zurich)
         await plan()
@@ -358,6 +360,32 @@ final class JourneyStoreTests: XCTestCase {
         $0.serviceDate,
         $0.cancelled
     ) = (r.id, r.date, true) } } }
+
+    func testPublicLeaveReminderLostLiveTimesOffPageAndMustExcludePrivateTripsOnTheSameTrain() async throws {
+        let j = Fx.direct("same", dep: 10)
+        answer(j)
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        let t = try XCTUnwrap(store.timeline)
+        var rules = TripReminders()
+        _ = rules.toggleLeave(t, journey: store.keepable(t), now: engine.now.timeIntervalSince1970)
+        let leave = try XCTUnwrap(rules.leave)
+        store.clear()
+        await store.startAwaiting(leave)
+        store.showOnboard(.init(journey: Journey(j), via: nil))
+        app.path = [.events]
+        engine.trip = cancelled
+        await ask(for: leave)
+        XCTAssertEqual(engine.publicBatches, [1])
+        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
+
+        store.forgetAwaited()
+        let restored = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave))
+        await ask(for: restored)
+        XCTAssertEqual(engine.trips, ["trip-same", "trip-same"])
+        XCTAssertEqual(engine.publicBatches, [1])
+    }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
     func testAJourneyThatIsWaitedForIsKeptUpToDate() async throws {

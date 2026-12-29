@@ -170,6 +170,11 @@ final class LiveSessionTests: XCTestCase {
             return Data(all.dropFirst(5))
         }
         override func startLoading() {
+            if request.url?.host() == "public.engine.test", request.url?.lastPathComponent == "Plan",
+               let r = try? Kante_V1_PlanRequest(serializedBytes: sent), r.stationsOnly, !r.choose.hasWanted
+            {
+                return reply(try? Fx.chosen(.with { $0.journeys = [Self.journey] }, for: r).serializedData())
+            }
             var privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
             if request.url?.host() != "public.engine.test" { privateCalls += ["Refresh", "GetTrip"] }
             if let method = request.url?.lastPathComponent,
@@ -186,6 +191,9 @@ final class LiveSessionTests: XCTestCase {
                 }
             default: nil
             }
+            reply(answer)
+        }
+        private func reply(_ answer: Data?) {
             guard let answer else {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
@@ -375,6 +383,55 @@ final class LiveSessionTests: XCTestCase {
         let answer = try await engine.publicRefresh([held])
         XCTAssertTrue(answer.realtime)
         XCTAssertEqual(answer.trips.first?.cancelled, true)
+    }
+
+    private func publicPlan() async throws {
+        Wire.journey = journey("a", in: 10)
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: client(publicRides: true),
+                       stations: StationWalks { _ in throw KanteError(reason: .off) })
+        app.map.opened()
+        fromHereToZug()
+        func station(_ name: String, _ east: Double) -> AppPlace {
+            var s = AppPlace(id: name, name: name, coordinate: Town.at(east, 0), kind: .stop)
+            s.kanteID = "st:" + name
+            s.isPublicStation = true
+            return s
+        }
+        app.from = station("Bern", 0)
+        app.to = station("Zug", 20_000)
+        app.journeys.plan()
+        await app.journeys.settled()
+        _ = try XCTUnwrap(app.journeys.timelines["a"])
+    }
+
+    func testTrackingLostAPublicDelayWhenLockingClosedTheLocalEngine() async throws {
+        try await publicPlan()
+        let leg = Wire.journey.legs[0].ride, dep = leg.from.dep + 300
+        Wire.trip = .with { r in
+            (r.tripID, r.serviceDate, r.line, r.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
+            r.calls[0].dep = dep
+            r.calls[1].arr += 300
+            for i in 0 ... 1 { r.calls[i].live = true }
+            r.liveInfo.state = .predicted
+        }
+        defer { Wire.trip = nil }
+        let clock = EngineClock()
+        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock),
+                                 reminders: reminders, clock: clock, defaults: defaults)
+        tracking.setHidden(true)
+        await device.isInFront(false)
+        await until("engine closed") { self.device.state == .closed }
+        tracking.start(journeyID: "a")
+        await until("the delay reaches the followed ride") { tracking.trip?.rides[0].from.expectedDep == dep }
+    }
+
+    func testPrivateTrackingCannotInheritThePublicSearchWithTheSameID() async throws {
+        try await publicPlan()
+        list("a", in: 10, walk: 100)
+        restart() // Fails on any public refresh.
+        await rides.open()
+        tracking.start(journeyID: "a")
+        await until("the private ride is asked for locally") { await rides.asked.contains("trip-a") }
     }
 
     func testAnOpenEngineMissNeverRetriesPrivatePointsOnTheServer() async {

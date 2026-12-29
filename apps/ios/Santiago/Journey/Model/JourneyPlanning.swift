@@ -150,10 +150,11 @@ nonisolated extension JourneyPlanning {
     }
 
     /// The journeys of an answer, and its walk.
-    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool) -> [Journey] {
+    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool, publicSearch: Bool) -> [Journey] {
         return (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
             var j = Journey(api)
             j.viaLeftOut = leftOut
+            j.allowsPublicRefresh = publicSearch && !api.legs.contains(where: \.ride.onboard)
             return j
         }
     }
@@ -165,7 +166,8 @@ nonisolated extension JourneyPlanning {
         wanted: String? = nil,
         leftOut: Bool = false
     ) -> PlanResult? {
-        let all = journeys(res, leftOut: leftOut), choice = res.choice
+        let all = journeys(res, leftOut: leftOut, publicSearch: request.stationsOnly && wanted == nil)
+        let choice = res.choice
         func of(_ id: String) -> Journey? {
             all.first { $0.id == id }
         }
@@ -192,7 +194,8 @@ nonisolated extension JourneyPlanning {
         chosen: Journey?
     ) -> (result: PlanResult, moved: [String: String]) {
         var r = old
-        let fresh = journeys(page, leftOut: leftOut), moved = replacements(in: old.list, by: fresh)
+        let fresh = journeys(page, leftOut: leftOut, publicSearch: old.request.stationsOnly && old.wanted == nil)
+        let moved = replacements(in: old.list, by: fresh)
         func of(_ id: String) -> Journey? {
             (fresh + old.list + [old.walk].compactMap { $0 }).first { $0.id == id }
         }

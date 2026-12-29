@@ -47,6 +47,11 @@ nonisolated struct TripReminders: Sendable, Equatable {
         var departs: Double?
         /// The journey as it was when this was set, for its live times: apart from the list and from what is open, which are on another trip soon.
         var kept: KeptJourney?
+        /// Permission belongs to the plan just booked. Restoring a notification always starts private.
+        var allowsPublicRefresh = false
+        private enum CodingKeys: String, CodingKey {
+            case trip, at, body, journey, isAuto, isSnoozed, trouble, troubled, departs, kept
+        }
 
         /// When the notification comes.
         var comes: Double { isSnoozed == true ? at : at - TripReminders.leaveLead }
@@ -247,7 +252,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
             journey: journey,
             isAuto: isAuto,
             departs: Self.departs(t),
-            kept: KeptJourney(t)
+            kept: KeptJourney(t),
+            allowsPublicRefresh: t.journey.allowsPublicRefresh
         )
         return [.book(n)]
     }

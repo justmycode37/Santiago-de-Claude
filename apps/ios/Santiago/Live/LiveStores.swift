@@ -98,7 +98,9 @@ struct LiveStores: ViewModifier {
     /// The reminder whose journey is asked for: a followed one has its times from the tracking.
     private var awaited: TripReminders
         .Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
-    private var awaitedKey: [String]? { awaited.map { [$0.trip, $0.kept?.rides ?? ""] } }
+    private var awaitedKey: [String]? {
+        awaited.map { [$0.trip, $0.kept?.rides ?? "", $0.allowsPublicRefresh ? "public" : "private"] }
+    }
     private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
     private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in
         app.journeys.awaited.flatMap { $0.trip == l.trip && $0.isKnown ? $0.timeline : nil }
