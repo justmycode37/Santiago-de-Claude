@@ -51,7 +51,7 @@ const topFiles = () =>
     ).flatMap(([dir, re]) =>
       fs
         .readdirSync(at(dir))
-        .filter((f) => re.test(f))
+        .filter((f) => f !== 'sport.css' && re.test(f))
         .map((f): [string, string] => [f, dir ? `${dir}/${f}` : f]),
     ),
   );
@@ -817,11 +817,19 @@ function copyDir(from: string, to: string): void {
   for (const e of fs.readdirSync(from, { withFileTypes: true }))
     (e.isDirectory() ? copyDir : copy)(path.join(from, e.name), path.join(to, e.name));
 }
+// Both add-ons use the same panel in sport-area.ts. Keep each stylesheet a single request at its original address.
+export function sportStyles(sport: 'ski' | 'mtb'): string {
+  return readText('styles/sport.css').replaceAll(/\bsport\b/g, sport) + readText(`styles/${sport}.css`);
+}
 export function copyStatic(release: boolean): void {
-  for (const [f, from] of topFiles())
-    if (!(release && notReleased(f)) && !fromNamed(from))
-      if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
-      else copy(at(from), outPath(f));
+  for (const [f, from] of topFiles()) {
+    if ((release && notReleased(f)) || fromNamed(from)) continue;
+    if (f === 'ski.css' || f === 'mtb.css') {
+      const css = sportStyles(f === 'ski.css' ? 'ski' : 'mtb');
+      fs.writeFileSync(outPath(f), release ? minifyCss(css) + '\n' : css);
+    } else if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
+    else copy(at(from), outPath(f));
+  }
   for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));
   ensureDir(outPath('demo'));
   for (const f of DEMO) copy(at(f), outPath(f));

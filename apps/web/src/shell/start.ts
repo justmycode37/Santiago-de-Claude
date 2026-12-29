@@ -1,22 +1,20 @@
 // Starts the new look's frame. Without it there is only a map: if it does not come, the page says so until it does. (In the page's own part, with the
 // look of src/inline/start-guard.ts's message in index.html, so that it needs no other file.)
-import { h, kBtn } from '../app/sheet.ts';
+import { h, kBtn } from '../dom.ts';
 import { load } from '../lazy.ts';
 import { failed } from './failed.ts';
-export { failed };
 import type { BootHandle } from './boot-now.ts';
-let pendingBoot: BootHandle | null = null;
-export const setBootHandle = (b: BootHandle | null) => {
-  pendingBoot = b;
-};
-const frame = () =>
-  load(import.meta.url, () => import('./frame.ts')).then(async (m) => {
-    if (m.needsImmediateTrip()) await m.preloadTrip();
-    const b = pendingBoot;
-    pendingBoot = null;
-    m.start(b);
-  });
-export function startFrame(run: () => Promise<void> = frame, reload = () => location.reload()): Promise<void> {
+export function startFrame(
+  pendingBoot: BootHandle | null = null,
+  run = () =>
+    load(import.meta.url, () => import('./frame.ts')).then(async (m) => {
+      if (m.needsImmediateTrip()) await m.preloadTrip();
+      const boot = pendingBoot;
+      pendingBoot = null;
+      m.start(boot);
+    }),
+  reload = () => location.reload(),
+): Promise<void> {
   let box: HTMLElement | null = null,
     behind: HTMLElement[] = [],
     busy = false;
@@ -33,6 +31,8 @@ export function startFrame(run: () => Promise<void> = frame, reload = () => loca
     const say = failed(e),
       first = !box;
     document.querySelector('.look-still')?.remove();
+    pendingBoot?.consume();
+    pendingBoot = null;
     box ??= h('div', 'start-failure');
     box.setAttribute('role', 'alert');
     const button = kBtn('', null, say.reload ? reload : again, say.button);

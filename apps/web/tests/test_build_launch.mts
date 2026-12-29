@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { makeScripts, published, stationModelFile } from '../scripts/build.mts';
+import { makeScripts, published, sportStyles, stationModelFile } from '../scripts/build.mts';
 import { STATION_INDEX } from '../src/sw/names.ts';
 import { check, finish } from './test-util.mts';
 
@@ -73,6 +73,17 @@ for (const [what, release, config] of [
   check(
     at(LAYOUTS) > -1 && at(LAYOUTS) < at(INDEX) && at(INDEX) < srcs.findIndex((s) => /^main-/.test(s)),
     'loaded before main, layouts first',
+  );
+}
+
+for (const sport of ['ski', 'mtb'] as const) {
+  const css = sportStyles(sport);
+  check(
+    published(`${sport}.css`, new Set()) &&
+      css.includes(`.${sport}-panel.open`) &&
+      css.includes(`var(--${sport}-panel-h,`) &&
+      css.includes(sport === 'ski' ? '.ski-dot.novice' : '.mtb-dot.s0'),
+    `${sport}.css contains both the route panel and the sport's own trail grades`,
   );
 }
 

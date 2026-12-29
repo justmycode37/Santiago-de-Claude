@@ -1,16 +1,23 @@
 // The new look's frame does not load (a poor connection, an update): the page says so until it does.
-//   node --experimental-test-module-mocks apps/web/tests/test_look_start.mts
-import { mock } from 'node:test';
+//   node apps/web/tests/test_look_start.mts
+import { failed } from '../src/shell/failed.ts';
+import type { BootHandle } from '../src/shell/boot-now.ts';
 import { LoadError } from '../src/lazy.ts';
-import { deepEq, eq, finish, group, test } from './test-util.mts';
+import { deepEq, eq, finish, group, loadMod, test, tick } from './test-util.mts';
 class El {
-  cls = '';
   kids: El[] = [];
   text = '';
   click?: () => void;
   inert = false;
   removed = false;
   setAttribute() {}
+  append(child: El | string) {
+    if (typeof child === 'string') this.text += child;
+    else this.kids.push(child);
+  }
+  addEventListener(type: string, run: () => void) {
+    if (type === 'click') this.click = run;
+  }
   focus() {
     focused = this;
   }
@@ -22,18 +29,6 @@ class El {
   }
 }
 let focused: El | null = null;
-const make = (cls: string | null | undefined, kids: unknown[]) =>
-  Object.assign(new El(), {
-    cls: cls ?? '',
-    kids: kids.filter((k) => k instanceof El),
-    text: kids.filter((k) => typeof k === 'string').join(''),
-  });
-mock.module(new URL('../src/app/sheet.ts', import.meta.url).href, {
-  namedExports: {
-    h: (_t: string, cls: string | null, ...kids: unknown[]) => make(cls, kids),
-    kBtn: (cls: string, _l: null, click: () => void, ...kids: unknown[]) => Object.assign(make(cls, kids), { click }),
-  },
-});
 const page = [new El(), Object.assign(new El(), { inert: true })],
   shown: El[] = [],
   still = new El(),
@@ -41,6 +36,7 @@ const page = [new El(), Object.assign(new El(), { inert: true })],
 Object.assign(globalThis, {
   HTMLElement: El,
   document: {
+    createElement: () => new El(),
     querySelector: (q: string) => (q === '.look-still' ? still : null),
     body: {
       get children() {
@@ -52,12 +48,10 @@ Object.assign(globalThis, {
   addEventListener: (t: string, f: () => void) => heard.set(t, f),
   removeEventListener: (t: string) => heard.delete(t),
 });
-interface Start {
-  failed(e: unknown): { text: string; button: string; reload: boolean };
-  startFrame(run: () => Promise<void>, reload: () => void): Promise<void>;
-}
-const { failed, startFrame } = (await import(new URL('../src/shell/start.ts', import.meta.url).href)) as Start;
-const settle = () => new Promise((r) => setTimeout(r, 0));
+// Keep the browser frame and its dependencies outside this Node test's TypeScript program.
+const { startFrame } = (await loadMod('../shell/start.ts')) as {
+  startFrame(boot: BootHandle | null, run: () => Promise<void>, reload: () => void): Promise<void>;
+};
 console.warn = () => {};
 
 group('The frame does not load');
@@ -83,7 +77,14 @@ const run = () => {
   const e = answers[asked++];
   return e ? Promise.reject(e) : Promise.resolve();
 };
-await startFrame(run, () => {
+let consumed = 0;
+const boot = {
+  consume() {
+    consumed++;
+    return { scrollTop: 0, page: 'now' as const, intent: null };
+  },
+};
+await startFrame(boot, run, () => {
   reloads++;
 });
 const [box] = shown,
@@ -91,11 +92,13 @@ const [box] = shown,
 const first = { shown: shown.length, focus: focused === button(), inert: page.map((p) => p.inert) };
 button().click!();
 button().click!();
-await settle();
+await tick();
 const second = { asked, shown: shown.length, there: !box.removed, still: !still.removed };
 heard.get('online')!();
-await settle();
+await tick();
 test('the message stays until the frame is there: its button asks again, once at a time, and so does the network coming back', () => {
+  eq(consumed, 1);
+  eq(button().text, 'Try again');
   deepEq(first, { shown: 1, focus: true, inert: [true, true] });
   deepEq(second, { asked: 2, shown: 1, there: true, still: false });
   deepEq(
@@ -105,7 +108,7 @@ test('the message stays until the frame is there: its button asks again, once at
 });
 shown.length = asked = 0;
 answers[0] = new LoadError('x', 'updated');
-await startFrame(run, () => {
+await startFrame(null, run, () => {
   reloads++;
 });
 shown[0].kids[0].kids[1].click!();

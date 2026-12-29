@@ -8,7 +8,7 @@ interface SimulatedPosition {
   timestamp: number;
   simulated: true;
 }
-interface WalkPaceHooks {
+export interface WalkPaceHooks {
   map: maplibregl.Map;
   position(pos: SimulatedPosition): void;
   restore(): void;
