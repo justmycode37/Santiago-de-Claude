@@ -94,7 +94,14 @@ import Testing
         for name in ["rabe511-6", "dpz"] {
             let make = try #require(fleet.make(name)), long = make.length, n = make.parts.count
             var last: [Float]?, was: (isHere: Bool, whole: Float)?, most: Float = 0, least: Float = 1
-            for head in stride(from: way.from - 30, through: way.to + long + 30, by: 0.5) {
+            // (led straight on beyond its plan, a track may come over another level's: no train goes there)
+            let alien = stride(from: way.from - 30, through: way.to + 30, by: 5).filter { d in
+                !way.plan.contains(d) && s.rails.rail(at: way.at(d), sea: way.sea)
+                    .map { $0.floor != s.floor(of: c.track) } ?? false
+            }
+            let begin = alien.last { $0 < way.plan.lowerBound }.map { $0 + long + 10 } ?? way.from - 30,
+                end = alien.first { $0 > way.plan.upperBound }.map { $0 - 10 } ?? way.to + long + 30
+            for head in stride(from: begin, through: end, by: 0.5) {
                 let train = way.train(make, head: head), isHere = sight.has(train, round: s.frame),
                     seen = sight.seen(train, round: s.frame, on: isHere ? 1 : 0)
                 #expect(seen.count == n, "\(name), \(head)")
