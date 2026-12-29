@@ -26,7 +26,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Task | Native | Details and limits |
 | --- | --- | --- |
 | Plan a trip, time, options, alternatives | Yes. Same walking, accessibility, mode and hill options as the web settings | Now, Explore and Last connection use local rules. Personal previews need the on-device timetable. |
-| Search places, categories, coordinates, Swiss grid | The engine ranks the main results (without the server the [engine in the app](../apps/android/docs/engine.md) does). German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Search ranking is local. |
+| Search places, categories, coordinates, Swiss grid | The engine ranks the main results (without the server the hosted Kante engine does). German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Search ranking is local. |
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | Open Departures from the station toolbar or the model loading error. |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | See background policy. |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | JourneyAlarm opens the saved journey on a notification tap. |
@@ -80,7 +80,7 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a or x86_64. Setti
 
 - Native uses the platform `LocationManager` with no Play services. The visible map prefers the fused provider on Android 12 and later and otherwise GPS and network. Approximate permission is accepted.
 - The service asks for fused, otherwise GPS when precise and network at five seconds or slower. `FixPolicy` rejects stale or out-of-order samples and the visible map drops fixes older than two minutes.
-- Plans from GPS or saved places, including later pages and private walking routes, use the [engine in the app](../apps/android/docs/engine.md). A missing local answer cannot trigger a server retry or a route-specific download. Vehicle lookups around the phone use the same local session. The map itself loads tiles for the visible area.
+- Plans from GPS or saved places, including later pages and private walking routes, use the hosted Kante engine. A missing local answer cannot trigger a server retry or a route-specific download. Vehicle lookups around the phone use the same local session. The map itself loads tiles for the visible area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
 - Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 

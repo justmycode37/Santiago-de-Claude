@@ -13,7 +13,7 @@ flock -n 9 || exit 0
 [[ ! -e $FROM/state/attempt ]] || exit 0
 
 name=$(basename "$(readlink "$FROM/current")")
-data=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f ! -name '*.part*' -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
+data=$(find "$FROM/occupancy/" -type f ! -name '*.part*' -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
 new() { [[ $2 != "$(cat "$STATE/$1" 2>/dev/null)" ]]; }
 # Only a successful switch advances "release". Keep a refusal separate, so a later
 # release can go straight through and a bad one never blocks new forecasts.
@@ -54,11 +54,10 @@ refused() {
 
 # (links are left out: they lead to what is this machine's own; and downloads under way. The dates go along: by them the
 # engine knows its prepared files, and one with another date is a new file there, not a new date on the running release's.)
-copy() { rsync -rt --exclude="*.part*" --exclude=/data/{raw,secrets,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
+copy() { rsync -rt --exclude="*.part*" --exclude=/data/{raw,secrets,state,occupancy} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
 $SSH "$server" begin || refused "$?" begin
 if new data "$data"; then
   copy occupancy occupancy
-  copy profiles profiles
   $SSH "$server" data
   echo "$data" >"$STATE/data"
   rm -f "$STATE/data-refused"

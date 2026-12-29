@@ -1,6 +1,5 @@
 //! What a journey says of itself, by the times known now: when to leave and arrive, what runs late or not at all, which stop
 //! is left out, which platform is another one, and how tight each change is. Facts only: the words are the apps'.
-//! The rules, and why they are so: docs/journeys.md, "What a journey says".
 
 use crate::pb;
 use pb::leg::Kind;
@@ -422,15 +421,7 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
     let mut stays = vec![(legs.len() - 1, stay(was.stay_s))];
     stays.extend(boarded.first().copied().zip(was.first.as_ref().map(|c| stay(c.stay_s))));
     stays.extend(boarded.iter().skip(1).copied().zip(was.changes.iter().map(|c| stay(c.stay_s))));
-    let mut now = say(&legs, dep, arr, &stays);
-    for ((pair, c), previous) in now.rides.windows(2).zip(&mut now.changes).zip(&was.changes) {
-        let (i, j) = (pair[0].last_leg as usize, pair[1].first_leg as usize);
-        let Some(Kind::Walk(w)) = &legs[i + 1].kind else { continue };
-        if j == i + 2 && w.kind() == pb::WalkKind::Transfer {
-            pb::StationWalk::refresh(previous, on(i)?, on(j)?, w.duration_s, c);
-        }
-    }
-    Some(now)
+    Some(say(&legs, dep, arr, &stays))
 }
 
 #[cfg(test)]

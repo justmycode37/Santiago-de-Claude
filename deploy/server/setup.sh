@@ -26,7 +26,7 @@ install -m 644 polkit.rules /etc/polkit-1/rules.d/50-kante.rules
 nft -c -f /etc/kante/net.nft
 systemctl daemon-reload
 systemctl enable --now var-lib-kante.mount
-install -d -o kante-in -g kante-in -m 755 /var/lib/kante /var/lib/kante/{releases,occupancy,profiles}
+install -d -o kante-in -g kante-in -m 755 /var/lib/kante /var/lib/kante/{releases,occupancy}
 install -d -o kante -g kante -m 750 /var/lib/kante/state
 install -d -o root -g kante -m 750 /var/lib/kante/secrets
 systemctl enable kante-back.service kante@current.service

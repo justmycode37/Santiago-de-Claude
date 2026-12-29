@@ -361,16 +361,21 @@ pub mod time {
     }
 }
 
-/// Conservative parser for OSM `opening_hours` and `*:conditional` closing rules.
+/// Local Zurich wall-clock calendar date and minute of day.
 pub mod hours {
     use serde::{Deserialize, Serialize};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
     pub struct WalkTime {
+        pub year: i16,
         pub month: u8,
         pub mday: u8,
         pub wday: u8,
         pub minute: u16,
+    }
+
+    fn is_leap_year(year: i16) -> bool {
+        (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 
     impl WalkTime {
@@ -381,315 +386,26 @@ pub mod hours {
                 .single()
                 .unwrap_or_else(|| chrono_tz::Europe::Zurich.timestamp_opt(0, 0).unwrap());
             WalkTime {
+                year: dt.year() as i16,
                 month: dt.month() as u8,
                 mday: dt.day() as u8,
                 wday: dt.weekday().num_days_from_monday() as u8,
                 minute: (dt.hour() * 60 + dt.minute()) as u16,
             }
         }
-        fn day_before(self) -> WalkTime {
+        pub fn day_before(self) -> WalkTime {
             const LEN: [u8; 13] = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-            let (month, mday) = if self.mday > 1 {
-                (self.month, self.mday - 1)
+            let (year, month, mday) = if self.mday > 1 {
+                (self.year, self.month, self.mday - 1)
+            } else if self.month == 1 {
+                (self.year - 1, 12, 31)
             } else {
-                let m = if self.month == 1 { 12 } else { self.month - 1 };
-                (m, LEN[m as usize])
+                let m = self.month - 1;
+                let d = if m == 2 && is_leap_year(self.year) { 29 } else { LEN[m as usize] };
+                (self.year, m, d)
             };
-            WalkTime { month, mday, wday: (self.wday + 6) % 7, minute: self.minute }
+            WalkTime { year, month, mday, wday: (self.wday + 6) % 7, minute: self.minute }
         }
-        fn ordinal(self) -> u16 {
-            self.month as u16 * 32 + self.mday as u16
-        }
-    }
-
-    #[derive(Clone, Debug, Default, PartialEq)]
-    struct Rule {
-        dates: Vec<(u16, u16)>,
-        wdays: u8,
-        times: Vec<(u16, u16)>,
-        off: bool,
-        additional: bool,
-    }
-
-    impl Rule {
-        fn on(&self, t: WalkTime) -> bool {
-            let o = t.ordinal();
-            (self.wdays == 0 || self.wdays & (1 << t.wday) != 0)
-                && (self.dates.is_empty()
-                    || self.dates.iter().any(|&(a, b)| if a <= b { o >= a && o <= b } else { o >= a || o <= b }))
-        }
-    }
-
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct Hours {
-        sets: Vec<Vec<Rule>>,
-        closed_when: bool,
-    }
-
-    impl Hours {
-        fn set_holds(rules: &[Rule], t: WalkTime) -> bool {
-            if rules.is_empty() {
-                return true;
-            }
-            let ranges = |d: WalkTime| -> Option<Vec<(u16, u16)>> {
-                let mut cur: Option<Vec<(u16, u16)>> = None;
-                for r in rules.iter().filter(|r| r.on(d)) {
-                    let add = if r.off {
-                        Vec::new()
-                    } else if r.times.is_empty() {
-                        vec![(0, 1440)]
-                    } else {
-                        r.times.clone()
-                    };
-                    match (&mut cur, r.additional, r.off) {
-                        (Some(c), true, false) => c.extend(add),
-                        _ => cur = Some(add),
-                    }
-                }
-                cur
-            };
-            let m = t.minute;
-            ranges(t).is_some_and(|v| v.iter().any(|&(a, b)| m >= a && m < b))
-                || ranges(t.day_before())
-                    .is_some_and(|v| v.iter().any(|&(a, b)| b > 1440 && m + 1440 >= a.max(1440) && m + 1440 < b))
-        }
-        pub fn closed_at(&self, t: WalkTime) -> bool {
-            self.sets.iter().any(|s| Self::set_holds(s, t)) == self.closed_when
-        }
-    }
-
-    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    const DAYS: [&str; 7] = ["mo", "tu", "we", "th", "fr", "sa", "su"];
-
-    struct P<'a> {
-        s: &'a [u8],
-        i: usize,
-    }
-
-    impl<'a> P<'a> {
-        fn ws(&mut self) {
-            while self.i < self.s.len() && self.s[self.i] == b' ' {
-                self.i += 1;
-            }
-        }
-        fn eof(&mut self) -> bool {
-            self.ws();
-            self.i >= self.s.len()
-        }
-        fn eat(&mut self, c: u8) -> bool {
-            self.ws();
-            if self.s.get(self.i) == Some(&c) {
-                self.i += 1;
-                true
-            } else {
-                false
-            }
-        }
-        fn word(&mut self) -> Option<String> {
-            self.ws();
-            let st = self.i;
-            while self.i < self.s.len() && self.s[self.i].is_ascii_alphabetic() {
-                self.i += 1;
-            }
-            (self.i > st).then(|| String::from_utf8_lossy(&self.s[st..self.i]).to_ascii_lowercase())
-        }
-        fn num(&mut self) -> Option<u16> {
-            self.ws();
-            let st = self.i;
-            while self.i < self.s.len() && self.s[self.i].is_ascii_digit() {
-                self.i += 1;
-            }
-            if self.i == st || self.i - st > 2 {
-                self.i = st;
-                return None;
-            }
-            std::str::from_utf8(&self.s[st..self.i]).ok()?.parse().ok()
-        }
-        fn peek_word(&mut self) -> Option<String> {
-            let save = self.i;
-            let w = self.word();
-            self.i = save;
-            w
-        }
-        fn peek_month(&mut self) -> bool {
-            self.peek_word().is_some_and(|w| MONTHS.contains(&w.as_str()))
-        }
-        fn peek_day(&mut self) -> bool {
-            self.peek_word().is_some_and(|w| DAYS.contains(&w.as_str()) || w == "ph" || w == "sh")
-        }
-        fn peek_time(&mut self) -> bool {
-            self.ws();
-            let r = &self.s[self.i.min(self.s.len())..];
-            r.len() >= 4
-                && r[0].is_ascii_digit()
-                && (r[1] == b':' || (r[1].is_ascii_digit() && r.get(2) == Some(&b':')))
-        }
-        fn time(&mut self) -> Option<u16> {
-            let h = self.num()?;
-            self.eat(b':').then_some(())?;
-            let m = self.num()?;
-            (h <= 24 && m < 60 && h * 60 + m <= 1440).then_some(h * 60 + m)
-        }
-        fn month_day(&mut self) -> Option<(u16, u16)> {
-            let w = self.word()?;
-            let m = MONTHS.iter().position(|&x| x == w)? as u16 + 1;
-            let save = self.i;
-            match self.num() {
-                Some(d) if (1..=31).contains(&d) && self.s.get(self.i) != Some(&b':') => Some((m, d)),
-                Some(_) => {
-                    self.i = save;
-                    Some((m, 0))
-                }
-                None => Some((m, 0)),
-            }
-        }
-    }
-
-    fn rule(p: &mut P, ph: &mut bool) -> Option<Rule> {
-        let mut r = Rule::default();
-        while p.peek_month() {
-            let (m0, d0) = p.month_day()?;
-            let (m1, d1) = if p.eat(b'-') {
-                if p.peek_month() {
-                    p.month_day()?
-                } else {
-                    (d0 != 0).then_some((m0, p.num()?))?
-                }
-            } else {
-                (m0, d0)
-            };
-            r.dates.push((m0 * 32 + if d0 == 0 { 1 } else { d0 }, m1 * 32 + if d1 == 0 { 31 } else { d1 }));
-            let save = p.i;
-            if !p.eat(b',') {
-                break;
-            }
-            if !p.peek_month() {
-                p.i = save;
-                break;
-            }
-        }
-        while p.peek_day() {
-            let w = p.word()?;
-            if w == "ph" || w == "sh" {
-                *ph = true;
-            } else {
-                let d0 = DAYS.iter().position(|&x| x == w)?;
-                let d1 = if p.eat(b'-') {
-                    let w1 = p.word()?;
-                    DAYS.iter().position(|&x| x == w1)?
-                } else {
-                    d0
-                };
-                let mut d = d0;
-                loop {
-                    r.wdays |= 1 << d;
-                    if d == d1 {
-                        break;
-                    }
-                    d = (d + 1) % 7;
-                }
-            }
-            if !p.eat(b',') {
-                break;
-            }
-            if !p.peek_day() {
-                return None;
-            }
-        }
-        if p.peek_time() {
-            loop {
-                let a = p.time()?;
-                p.eat(b'-').then_some(())?;
-                let mut b = p.time()?;
-                if b <= a {
-                    b += 1440;
-                }
-                r.times.push((a, b));
-                let save = p.i;
-                if !(p.eat(b',') && p.peek_time()) {
-                    p.i = save;
-                    break;
-                }
-            }
-        } else if matches!(p.peek_word().as_deref(), Some("off" | "closed")) {
-            p.word();
-            r.off = true;
-        }
-        Some(r)
-    }
-
-    fn rules(s: &str, closing: bool) -> Option<Vec<Rule>> {
-        let s = s.trim();
-        if s.is_empty() || s.len() > 400 {
-            return None;
-        }
-        let mut out = Vec::new();
-        for part in s.split(';') {
-            let trimmed = part.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if trimmed == "24/7" {
-                out.push(Rule { times: vec![(0, 1440)], ..Rule::default() });
-                continue;
-            }
-            let (mut p, mut additional) = (P { s: part.as_bytes(), i: 0 }, false);
-            loop {
-                let mut ph = false;
-                let mut r = rule(&mut p, &mut ph)?;
-                if (ph && (!r.off || closing)) || (r == Rule::default() && !ph) {
-                    return None;
-                }
-                r.additional = additional;
-                if !ph {
-                    out.push(r);
-                }
-                if p.eof() {
-                    break;
-                }
-                p.eat(b',').then_some(())?;
-                additional = true;
-            }
-        }
-        (!out.is_empty()).then_some(out)
-    }
-
-    pub fn parse_opening_hours(s: &str) -> Option<Hours> {
-        if s.trim() == "24/7" {
-            return Some(Hours { sets: vec![Vec::new()], closed_when: false });
-        }
-        Some(Hours { sets: vec![rules(s, false)?], closed_when: false })
-    }
-
-    pub fn parse_closing_condition(s: &str) -> Option<Hours> {
-        let mut all = Vec::new();
-        for part in split_conditions(s) {
-            let (value, cond) = part.split_once('@')?;
-            match value.trim() {
-                "no" | "private" => {}
-                "yes" | "permissive" | "designated" | "official" => return None,
-                _ => continue,
-            }
-            all.push(rules(cond.trim().trim_start_matches('(').trim_end_matches(')'), true)?);
-        }
-        (!all.is_empty()).then_some(Hours { sets: all, closed_when: true })
-    }
-
-    fn split_conditions(s: &str) -> Vec<&str> {
-        let (mut out, mut depth, mut start) = (Vec::new(), 0i32, 0usize);
-        for (i, c) in s.char_indices() {
-            match c {
-                '(' => depth += 1,
-                ')' => depth -= 1,
-                ';' if depth == 0 => {
-                    out.push(&s[start..i]);
-                    start = i + 1;
-                }
-                _ => {}
-            }
-        }
-        out.push(&s[start..]);
-        out.into_iter().filter(|p| !p.trim().is_empty()).collect()
     }
 }
 
@@ -770,88 +486,13 @@ mod tests {
     }
 
     #[test]
-    fn hours_and_closing_conditions() {
-        use hours::*;
-        let at = |month, mday, wday, h: u16, m: u16| WalkTime { month, mday, wday, minute: h * 60 + m };
-        let open_cases: &[(&str, &[(WalkTime, bool)])] = &[
-            (
-                "Mo-Fr 06:00-22:00; Sa 08:00-20:00",
-                &[
-                    (at(11, 24, 1, 12, 0), false),
-                    (at(11, 24, 1, 23, 0), true),
-                    (at(11, 24, 1, 5, 59), true),
-                    (at(11, 28, 5, 19, 59), false),
-                    (at(11, 28, 5, 20, 5), true),
-                    (at(11, 29, 6, 12, 0), true),
-                ],
-            ),
-            ("Mo-Su 05:00-01:30", &[(at(3, 3, 1, 0, 45), false), (at(3, 3, 1, 2, 0), true)]),
-            ("24/7", &[(at(1, 1, 0, 3, 0), false)]),
-            ("Mo-Fr 8:00-18:00", &[(at(5, 5, 1, 9, 0), false)]),
-            ("06:00-22:00; Dec 25 off", &[(at(12, 25, 4, 12, 0), true), (at(12, 26, 5, 12, 0), false)]),
-            ("Mo-Fr 08:00-12:00,13:30-18:00", &[(at(5, 5, 1, 12, 30), true), (at(5, 5, 1, 14, 0), false)]),
-            ("Mo-Su 06:00-22:00; Su off", &[(at(6, 7, 6, 12, 0), true), (at(6, 6, 5, 12, 0), false)]),
-            ("Mo-Fr 08:00-12:00, Sa 09:00-11:00", &[(at(6, 6, 5, 10, 0), false), (at(6, 7, 6, 10, 0), true)]),
-            ("May-Oct", &[(at(7, 1, 2, 3, 0), false), (at(12, 1, 2, 12, 0), true)]),
-            ("Apr-Oct 07:00-21:00; Nov-Mar 08:00-17:00", &[(at(1, 10, 2, 18, 0), true), (at(7, 10, 2, 18, 0), false)]),
-            ("Dec 21-Mar 31 off; 06:00-22:00", &[(at(1, 5, 0, 12, 0), false)]),
-            ("Mo-Fr 08:00-18:00; PH off", &[(at(12, 25, 4, 12, 0), false)]),
-            ("24/7; Dec PH off", &[(at(12, 10, 3, 12, 0), false)]),
-            ("Mo-Su 06:00-22:00; Jul-Aug PH off", &[(at(7, 15, 2, 12, 0), false)]),
-            (
-                "May-Sep, Mo-Fr 08:00-18:00",
-                &[(at(7, 18, 5, 20, 0), false), (at(12, 2, 2, 12, 0), false), (at(12, 5, 5, 12, 0), true)],
-            ),
-        ];
-        for &(spec, checks) in open_cases {
-            let h = parse_opening_hours(spec).unwrap_or_else(|| panic!("parse {spec}"));
-            for &(t, want) in checks {
-                assert_eq!(h.closed_at(t), want, "{spec} @ {t:?}");
-            }
-        }
-        for s in [
-            "sunrise-sunset",
-            "Mo-Fr 08:00-18:00; PH 10:00-12:00",
-            "week 2-17",
-            "\"on request\"",
-            "Mo-Fr 08:00+",
-            "winter",
-            "",
-        ] {
-            assert!(parse_opening_hours(s).is_none(), "{s}");
-        }
-        let close_cases: &[(&str, &[(WalkTime, bool)])] = &[
-            (
-                "no @ (22:00-06:00)",
-                &[(at(5, 5, 1, 23, 0), true), (at(5, 5, 1, 3, 0), true), (at(5, 5, 1, 12, 0), false)],
-            ),
-            ("no @ (Nov-May)", &[(at(1, 5, 1, 12, 0), true), (at(7, 5, 1, 12, 0), false)]),
-            (
-                "no @ (Dec 21-Mar 31); delivery @ (Mo-Fr 06:00-11:00)",
-                &[(at(2, 1, 1, 12, 0), true), (at(4, 2, 1, 12, 0), false)],
-            ),
-            (
-                "no @ (Mo-Fr 08:00-18:00; Fr 12:00-14:00)",
-                &[(at(5, 8, 4, 9, 0), false), (at(5, 8, 4, 13, 0), true), (at(5, 7, 3, 9, 0), true)],
-            ),
-            (
-                "no @ (Mo 08:00-10:00); no @ (Tu 08:00-10:00)",
-                &[(at(5, 4, 0, 9, 0), true), (at(5, 5, 1, 9, 0), true), (at(5, 6, 2, 9, 0), false)],
-            ),
-        ];
-        for &(spec, checks) in close_cases {
-            let c = parse_closing_condition(spec).unwrap_or_else(|| panic!("parse {spec}"));
-            for &(t, want) in checks {
-                assert_eq!(c.closed_at(t), want, "{spec} @ {t:?}");
-            }
-        }
-        for s in [
-            "no @ (Mo-Fr 08:00-18:00; PH off)",
-            "permissive @ (Sa,Su,PH 08:00-24:00)",
-            "no @ (Nov-May); yes @ (Sa)",
-            "no @ winter",
-        ] {
-            assert!(parse_closing_condition(s).is_none(), "{s}");
-        }
+    fn walk_time_day_before_handles_leap_years() {
+        use hours::WalkTime;
+        let d = |year, month, mday, wday| WalkTime { year, month, mday, wday, minute: 30 };
+        assert_eq!(d(2024, 3, 1, 4).day_before(), d(2024, 2, 29, 3));
+        assert_eq!(d(2025, 3, 1, 5).day_before(), d(2025, 2, 28, 4));
+        assert_eq!(d(2000, 3, 1, 2).day_before(), d(2000, 2, 29, 1));
+        assert_eq!(d(1900, 3, 1, 3).day_before(), d(1900, 2, 28, 2));
+        assert_eq!(d(2026, 1, 1, 3).day_before(), d(2025, 12, 31, 2));
     }
 }

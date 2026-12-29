@@ -115,38 +115,3 @@ fn excluded_egress_matches_search_with_live_extra() {
     // RAPTOR only rides timetable patterns. Revisit the guard if it starts routing live extras.
     assert_eq!(w.rt.plan(&q), plan::plan(&w.rt, &q));
 }
-
-#[test]
-#[ignore]
-fn excluded_egress_bench() {
-    let mut b = Builder::new();
-    let [a, v, y, z] = b.stops(["A", "V", "Y", "Z"]);
-    let rail = b.line("R", Mode::Rail);
-    let rack = b.line("W", Mode::RackRail);
-    let p = b.pattern(rail, &[a, v, y]);
-    b.every(p, 0, 60, 1440, &[0, 300, 600]);
-    b.trip_at(rack, &[y, z], &[7200, 7800]);
-    let w = World::new(b);
-    let vs = [v];
-    let via = [stop_via(&vs, 0)];
-    let modes = Mode::Rail.bit() | Mode::Bus.bit() | Mode::Tram.bit() | Mode::Metro.bit();
-    let q = w.q(0, a, z).via(&via).modes(modes).win(48 * 3600).1;
-    let rides = w.rt.ride_bounds(q.footpaths, q.egress, q.via);
-    let q = Query { rides: Some(&rides), ..q };
-    w.rt.prepare(QD);
-    // Batch the fast path because one call takes less than a clock tick.
-    for (guard, batch) in [(false, 1), (true, 100_000)] {
-        let mut samples = Vec::new();
-        for _ in 0..101 {
-            let t = std::time::Instant::now();
-            for _ in 0..batch {
-                let q = std::hint::black_box(&q);
-                let journeys = if guard { w.rt.plan(q) } else { plan::plan(&w.rt, q) };
-                assert!(journeys.is_empty());
-            }
-            samples.push(t.elapsed() / batch);
-        }
-        samples.sort();
-        eprintln!("egress check {guard} median {:?}, p90 {:?}", samples[50], samples[90]);
-    }
-}

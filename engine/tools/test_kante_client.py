@@ -1,11 +1,11 @@
-"""Offline tests for kante_client.py and forecast_error.py: python3 -I engine/tools/test_kante_client.py"""
+"""Offline tests for kante_client.py: python3 -I engine/tools/test_kante_client.py"""
 
 import io, json, struct, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE / "accuracy")]
-import forecast_error as FE, google.protobuf, kante_client as K  # noqa: E402
+sys.path[:0] = [str(HERE)]
+import google.protobuf, kante_client as K  # noqa: E402
 from kante_client import pb  # noqa: E402
 
 failed = 0
@@ -45,15 +45,6 @@ r = K.message(
     {"from": {"pos": {"lat": 46.9488311, "lon": 7.4391285}}, "to": {"id": "st:1"}, "options": {"stairs": ""}},
 )
 body = frame(0, pb.Meta(valid_to="x").SerializeToString()) + frame(0x80, b"grpc-status: 0\r\n")
-t = FE.from_old_api(
-    {
-        "tripId": "t",
-        "serviceDate": "d",
-        "line": {},
-        "liveInfo": {"state": "timetable"},
-        "calls": [{"seq": 1, "arr": 10, "live": False}],
-    }
-)
 for ok, what in (
     (
         K.encode_path([[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]], 5) == "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
@@ -100,7 +91,6 @@ for ok, what in (
         "trailers-only OK: no answers, no error",
     ),
     ([a.valid_to for a in K.Engine._answers(Answer(body, {}), pb.Meta)] == ["x"], "a message, then the trailers"),
-    (t.line.mode == 0 and t.calls[0].aimed_arr == 10, "forecast_error: an old trip without a mode"),
 ):
     check(ok, what)
 check_err(

@@ -1,7 +1,7 @@
 # Prices
 
 Which ticket or travelcard is cheapest for somebody is worked out once for all three apps, in `engine/rust/crates/fares` (`kante-fares`), from the trips they confirmed. The apps ask it on the device
-through the [door for small rules](../engine/rust/crates/rules/README.md). The [example fares](../shared/example-fares/README.md) say what must come out.
+through the door for small rules. The [example fares](../shared/example-fares/README.md) say what must come out.
 
 It is only functions: trips, profile and time go in, an answer comes out. No network, clock, file or word of text, and nothing of the engine's data. What somebody travelled and which travelcards they
 have never leaves the device: this is never asked of a server. An app without the rules (Android on 32 bits) shows no prices and suggests nothing.

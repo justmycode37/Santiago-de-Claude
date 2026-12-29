@@ -15,7 +15,7 @@ The one place that knows where the engine is and whether it is up.
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
 - **In the browser.** Where the server has the files for it, the same engine runs in a worker and answers first
-  (`apps/web/src/engine-rpc.ts`, [`engine/client/README.md`](../engine/client/README.md)); not with `?engine=server`.
+  (`apps/web/src/engine-rpc.ts`, `engine/client/README.md`); not with `?engine=server`.
 - **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
 - **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
   RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
@@ -97,7 +97,7 @@ iPhone app and the native Android app do so.
   hour, before it answers that there is no journey.
 
 `engine/tools/compare/compare.py fastest` checks all this on random trips against SBB's planner
-([how](../engine/tools/compare/README.md#does-it-find-the-fastest-journey)).
+(how).
 
 ### Walking to the first platform
 
@@ -488,8 +488,8 @@ Update the times?" (the same line to the same stop with other stops between, the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
 not fitted for a minute.
 
-All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
-([example tracks](../engine/rust/crates/rules/src/ride/tests.rs)). They compare the
+All three apps use the Rust ride rules
+(example tracks). They compare the
 fixes of the last two minutes since the last gap of more than 30 s and since you last stood still for 45 s (waiting
 at the stop), each within 60 m:
 
@@ -754,7 +754,7 @@ you are (or a start you pick, when your location is off or is their start) onto 
 to where they get off, also those before they get on, it asks the engine for the latest way there, checks the walk to
 the platform (at least a minute to spare), and goes on with their rides from there.
 
-- **What is offered** ([Rust join rules](../engine/rust/crates/rules/src/join.rs)): the latest departure, then each earlier one that gains at least as much time
+- **What is offered** (Rust join rules): the latest departure, then each earlier one that gains at least as much time
   together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
   meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
   together costs five minutes or more.
