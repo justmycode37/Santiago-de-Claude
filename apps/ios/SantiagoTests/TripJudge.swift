@@ -219,9 +219,16 @@ struct TripJudge {
 
     private mutating func rung(_ r: TripReplay) {
         var left = r.notices.filter(\.isSeen)
+        // (a notice says itself which vehicle it is for, `TripReminders.stopKey`; one that names none of theirs goes by its time)
+        func isOf(_ x: TripReplay.Notice, _ r: TripTruth.Ride) -> Bool {
+            x.id.contains(r.vehicle.replacing("|", with: "@") + ">")
+        }
         for (n, ride) in truth.rides.sorted(by: { $0.key < $1.key }) {
             guard let stands = ride.stands else { continue }
-            let mine = left.filter { $0.t > ride.rolls - 60 && $0.t < max(ride.leaves, stands) + 120 }
+            let mine = left.filter { x in
+                isOf(x, ride) || !truth.rides.values.contains { isOf(x, $0) } && x.t > ride.rolls - 60 &&
+                    x.t < max(ride.leaves, stands) + 120
+            }
             left.removeAll { x in mine.contains { $0.t == x.t && $0.id == x.id } }
             func look(_ some: [TripReplay.Notice], _ right: ClosedRange<Double>, _ k: (Kind, Kind, Kind, Kind)) {
                 guard let first = some.first else { add(k.3, stands, "ride \(n + 1)"); return }

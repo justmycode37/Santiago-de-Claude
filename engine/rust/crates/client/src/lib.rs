@@ -459,6 +459,13 @@ impl Engine {
         let paths = ["footpaths/step-free", "footpaths/few"].map(String::from);
         paths.into_iter().chain((0..lines).map(|n| format!("shapes/{n}"))).collect()
     }
+    /// Its last day is over, by the clock of the device.
+    pub fn is_over(&self) -> bool {
+        Self::ended(&self.app.tt, kante_answer::moment::now_unix())
+    }
+    fn ended(tt: &kante_core::Timetable, now_s: i64) -> bool {
+        now_s >= kante_core::util::time::service_day_start_unix(tt.end_date() + 1)
+    }
     fn trim_shapes(&mut self, kept: usize) {
         if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
             for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
@@ -622,7 +629,7 @@ mod mem {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use super::session::{Core, Do, Fault, Rules, Said, Session, Source, State};
+    use super::session::{Core, Do, Fault, Paths, Rules, Said, Session, Source, State};
     use super::*;
     use wasm_bindgen::prelude::*;
 
@@ -655,6 +662,9 @@ mod web {
         }
         fn set(&self) -> Vec<String> {
             Engine::set(self)
+        }
+        fn is_over(&self) -> bool {
+            Engine::is_over(self)
         }
     }
     pub struct Files;
@@ -707,12 +717,17 @@ mod web {
             Do::Answer(id, said) => {
                 let id = id as f64;
                 match said {
-                    Said::Done { data, live } => Task { id, live, data: Some(data), ..of("done") },
+                    Said::Done { data, live, late } => {
+                        let code = if late { "Late" } else { "" }.into();
+                        Task { id, live, code, data: Some(data), ..of("done") }
+                    }
                     Said::Refused { code, message } => {
                         Task { id, code: format!("{code:?}"), text: message, ..of("refused") }
                     }
                     Said::None => Task { id, ..of("none") },
                     Said::Later => Task { id, code: "Later".into(), ..of("none") },
+                    Said::PathsLater => Task { id, code: "PathsLater".into(), ..of("none") },
+                    Said::PathsHeld => Task { id, code: "PathsHeld".into(), ..of("none") },
                     Said::Servers => Task { id, ..of("servers") },
                 }
             }
@@ -721,6 +736,14 @@ mod web {
                 State::Open => "open",
                 State::Asleep => "asleep",
             }),
+            Do::Paths(p) => {
+                let code = match p {
+                    Paths::Held => "Held",
+                    Paths::Loading => "Loading",
+                    Paths::There => "There",
+                };
+                Task { code: code.into(), ..of("paths") }
+            }
             Do::Tidy(text) => Task { text, ..of("tidy") },
             Do::Quiet => of("quiet"),
             Do::Log(text) => Task { text, ..of("log") },
@@ -842,6 +865,46 @@ mod tests {
         ways.chain(doors).chain(rings).chain(stops).collect()
     }
 
+    /// 30 December 2026 and the days round it, with a stop at either end, where nothing runs.
+    fn two_stops() -> kante_core::Timetable {
+        let mut tt = kante_core::Timetable { start_date: 20_816, n_days: 3, ..Default::default() };
+        for (i, lat) in [469_500_000, 469_550_000].into_iter().enumerate() {
+            let pos = LatLon { lat, lon: 74_400_000 };
+            tt.stations.push(kante_core::Station {
+                gtfs_id: format!("{i}"),
+                name: format!("Stop {i}"),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 1,
+                modes: 1,
+            });
+            tt.stops.push(kante_core::Stop {
+                gtfs_id: format!("{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: kante_core::Precision::Edge,
+                compass: -1,
+                access: kante_core::QuayAccess::Unknown,
+                modes: 1,
+            });
+        }
+        tt.stop_pattern_off = vec![0; 3].into();
+        tt
+    }
+    fn from_stop_to_stop() -> pb::PlanRequest {
+        let at =
+            |lat: i32| pb::PlaceRef { pos: Some(pb::Coord { lat_e7: lat, lon_e7: 74_400_000 }), ..Default::default() };
+        pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(at(469_500_000))),
+            to: Some(at(469_550_000)),
+            time: Some(1_798_614_000),
+            ..Default::default()
+        }
+    }
     fn engine() -> Engine {
         engine_with(Default::default())
     }
@@ -915,43 +978,8 @@ mod tests {
 
     #[test]
     fn an_estimate_wants_no_map_and_takes_a_quarter_longer_on_foot() {
-        // (30 December 2026 and the days round it)
-        let mut tt = kante_core::Timetable { start_date: 20_816, n_days: 3, ..Default::default() };
-        // A stop at either end, where nothing runs.
-        for (i, lat) in [469_500_000, 469_550_000].into_iter().enumerate() {
-            let pos = LatLon { lat, lon: 74_400_000 };
-            tt.stations.push(kante_core::Station {
-                gtfs_id: format!("{i}"),
-                name: format!("Stop {i}"),
-                pos,
-                didok: 0,
-                stops: vec![i as u32],
-                weight: 1,
-                modes: 1,
-            });
-            tt.stops.push(kante_core::Stop {
-                gtfs_id: format!("{i}"),
-                sloid: String::new(),
-                station: i as u32,
-                pos,
-                label: String::new(),
-                sectors: String::new(),
-                precision: kante_core::Precision::Edge,
-                compass: -1,
-                access: kante_core::QuayAccess::Unknown,
-                modes: 1,
-            });
-        }
-        tt.stop_pattern_off = vec![0; 3].into();
-        let mut e = engine_with(tt);
-        let at =
-            |lat: i32| pb::PlaceRef { pos: Some(pb::Coord { lat_e7: lat, lon_e7: 74_400_000 }), ..Default::default() };
-        let mut asked = pb::PlanRequest {
-            start: Some(pb::plan_request::Start::From(at(469_500_000))),
-            to: Some(at(469_550_000)),
-            time: Some(1_798_614_000),
-            ..Default::default()
-        };
+        let mut e = engine_with(two_stops());
+        let mut asked = from_stop_to_stop();
         let of = |a: Answer| match a {
             Answer::Done(m) => pb::PlanResponse::decode(&m[..]).unwrap(),
             Answer::Wants(w) => panic!("it wants {w:?}"),
@@ -968,12 +996,131 @@ mod tests {
         let plain = e.without_map(|app| answers::Plan::asked(app, asked.clone()).and_then(|p| p.whole(app))).unwrap();
         let ratio = walk.duration_s as f32 / direct(&plain).duration_s as f32;
         assert!((ratio - GUESSED).abs() < 0.01, "{ratio}");
+        // What the traveller prefers, the time range and the longest walk hold here, too.
+        let mut ranged = asked.clone();
+        ranged.choose = Some(pb::Choose {
+            window_s: 1800,
+            less_walking: true,
+            flatter: true,
+            strict_walk: true,
+            ..Default::default()
+        });
+        for (longest, is_there) in [(20.0, true), (2.0, false)] {
+            ranged.options = Some(pb::PlanOptions { max_walk_min: Some(longest), ..Default::default() });
+            let a = of(e.estimate(&ranged.encode_to_vec(), true).unwrap());
+            assert!(a.choice.as_ref().unwrap().ranked && a.earlier.is_none() && a.later.is_none());
+            assert_eq!(a.walk_only.is_some(), is_there, "at most {longest} min");
+        }
         // Stairs are not guessed: without the footpaths there is no answer, only what it wants.
         e.ground.take();
         asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
         let Answer::Wants(w) = e.estimate(&asked.encode_to_vec(), true).unwrap() else { panic!("guessed stairs") };
         assert_eq!(w, ["footpaths/step-free"]);
         assert_eq!(e.set(), ["footpaths/step-free", "footpaths/few"]);
+    }
+
+    struct Real(Engine);
+    impl session::Core for Real {
+        fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, session::Fault> {
+            self.0.ask(method, request).map_err(failed)
+        }
+        fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, session::Fault> {
+            self.0.ask_roughly(request).map_err(failed)
+        }
+        fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, session::Fault> {
+            self.0.estimate(request, lines).map_err(failed)
+        }
+        fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), session::Fault> {
+            self.0.add(name, data).map_err(failed)
+        }
+        fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), session::Fault> {
+            self.0.live(data, now_s).map_err(failed)
+        }
+        fn give_up(&mut self) {
+            self.0.give_up();
+        }
+        fn rest(&mut self) -> Result<(), session::Fault> {
+            self.0.rest();
+            Ok(())
+        }
+        fn set(&self) -> Vec<String> {
+            self.0.set()
+        }
+        fn is_over(&self) -> bool {
+            self.0.is_over()
+        }
+    }
+    fn failed(e: anyhow::Error) -> session::Fault {
+        session::Fault::Failed(format!("{e:#}"))
+    }
+    struct Once(Option<Engine>);
+    impl session::Source for Once {
+        type Core = Real;
+        fn open(&mut self, _: &str, _: Option<&[u8]>) -> Result<Option<Real>, session::Fault> {
+            Ok(self.0.take().map(Real))
+        }
+        fn forget(&mut self, _: &str) {}
+    }
+
+    /// A trip without stairs looks for its footpaths just as they come: whichever is told first.
+    #[test]
+    fn footpaths_that_come_while_they_are_looked_for() {
+        use session::{Do, Rules, Said, Session};
+        let paths = || {
+            let none = Footpaths { off: vec![0; 3].into(), ..Default::default() };
+            file::write(1, |w| base::put_footpaths(w, &none)).unwrap()
+        };
+        for is_first in [true, false] {
+            let noted = br#"{"format":FORMAT,"release":"0000000000000001"}"#;
+            let noted = String::from_utf8_lossy(noted).replace("FORMAT", &FORMAT.to_string());
+            let rules = Rules { format: FORMAT, sleeps: true };
+            let source = Once(Some(engine_with(two_stops())));
+            let mut s = Session::new(source, rules, Some(noted.as_bytes()), true, 0);
+            s.front(true, 0);
+            let mut asked = from_stop_to_stop();
+            asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
+            s.ask(1, "CachedPlan", asked.encode_to_vec(), true, 0);
+            let (mut came, mut is_told, mut looked) = (Vec::new(), false, 0);
+            let said = loop {
+                match s.next(0) {
+                    Do::Room => s.room(true, true),
+                    Do::Get { id, kept_only: true, .. } => {
+                        looked += 1;
+                        let mut tell = |s: &mut Session<Once>| {
+                            for id in std::mem::take(&mut came) {
+                                s.got(id, 200, Vec::new(), "", 0, 0, 0);
+                            }
+                        };
+                        if is_told {
+                            s.got(id, 200, paths(), "", 0, 0, 0);
+                            continue;
+                        }
+                        is_told = true;
+                        if is_first {
+                            tell(&mut s);
+                            s.got(id, 0, Vec::new(), "", 0, 0, 0);
+                        } else {
+                            s.got(id, 0, Vec::new(), "", 0, 0, 0);
+                            tell(&mut s);
+                        }
+                    }
+                    Do::Get { id, path, .. } if path.contains("footpaths/") => came.push(id),
+                    Do::Get { id, .. } => s.got(id, 503, Vec::new(), "", 0, 0, 0),
+                    Do::Answer(1, said) => break said,
+                    Do::Wait(_) => panic!("it waits for nothing"),
+                    _ => {}
+                }
+            };
+            assert!(matches!(said, Said::Done { .. }), "{is_first}: {said:?}");
+            assert_eq!(looked, 2);
+        }
+    }
+
+    #[test]
+    fn a_timetable_is_over_after_its_last_day() {
+        // (29 to 31 December 2026, by the clock of Switzerland)
+        let new_year = 1_798_758_000;
+        assert!(!Engine::ended(&two_stops(), new_year - 1) && Engine::ended(&two_stops(), new_year));
     }
 
     #[test]

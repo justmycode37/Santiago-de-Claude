@@ -1,48 +1,6 @@
 import SwiftUI
 import WidgetKit
 
-/// The next journey as it is drawn at one moment: the one that is followed, else the next of those saved (`OutsideJourney`).
-nonisolated struct TripShown: Hashable, Sendable {
-    /// nil: there is none.
-    var now: TripNow?
-    var words: OutsideWords
-    var link: OutsideLink?
-    /// The stop it is about.
-    var stop = OutsideJourney.Stop(name: "")
-    /// Its times are too old to go by.
-    var isOld = false
-    var isRightToLeft = false
-    /// What stands under the time in the Lock Screen's circle, whether that is a stop's name, and the line beside the date.
-    var circle = ""
-    var isStopInCircle = false
-    var line = ""
-    /// Where there is none: what to do about it.
-    var says: String
-
-    /// - Parameters:
-    ///   - now: the timetable's time
-    ///   - isLast: the last picture there is, which may stay: no journey (`OutsideJourney.dates`)
-    init(_ all: [OutsideJourney], words: OutsideWords, isRightToLeft: Bool = false, now: Double, isLast: Bool = false) {
-        let next = OutsideJourney.next(of: all, now: now), j = isLast ? nil : next
-        (self.words, self.isRightToLeft, link) = (words, isRightToLeft, j.map { .journey($0.id) })
-        says = isLast && next != nil ? words.ranOut : words.noJourney
-        self.now = j?.said(words, isRightToLeft: isRightToLeft, now: now)
-        isOld = j?.isOld(now) ?? false
-        if let j { stop = j.stop(now: now) }
-        if let n = self.now { (circle, isStopInCircle, line) = Self.small(n, stop, now: now) }
-    }
-
-    /// The Lock Screen's smallest. In the circle, under the time: the stop where it is the time of getting off (the line is the next ride's then), the day
-    /// where it is another one, else the line. A clock that runs down needs no day. Beside the date: "Tomorrow 07:42 Stettbach".
-    private static func small(_ n: TripNow, _ stop: OutsideJourney.Stop, now: Double) -> (String, Bool, String) {
-        let day = n.day.flatMap { $0.isEmpty ? nil : $0 }
-        let line = [day, n.untilText, n.place].compactMap(\.self).joined(separator: " ")
-        guard n.isThen != true, let badge = n.badge else { return (stop.short, true, line) }
-        if let day, case .time = n.left(now: Date(timeIntervalSince1970: now)) { return (day, false, line) }
-        return (badge.label, false, line)
-    }
-}
-
 private extension TripNow {
     /// Over the clock: "Leave in", "Tomorrow"; on the way what to do there: "Get off".
     func label(_ w: OutsideWords, at: Date?) -> String {
@@ -53,23 +11,12 @@ private extension TripNow {
         default: return verb ?? ""
         }
     }
-    /// "Platform 7" is said, the sign alone would be any number.
-    func spoken(_ w: OutsideWords, isOld: Bool) -> String {
-        if tone == .trouble { return [title, detail].compactMap(\.self).joined(separator: ", ") }
-        let when = clock == .leave ? "\(day ?? "") \(w.leaveAt) \(untilText ?? "")" : [day, untilLabel, untilLate]
-            .compactMap(\.self).joined(separator: " ")
-        return [title, when.trimmingCharacters(in: .whitespaces), [
-            isThen == true ? w.then : nil,
-            badge.map { "\($0.word) \($0.label)" }
-        ].compactMap(\.self).joined(separator: " "), warning ?? detail,
-        "\(w.arrival) \(arrival)", isOld ? asOfText : nil].compactMap(\.self).filter { !$0.isEmpty }
-            .joined(separator: ", ")
-    }
 }
 
 /// The small one: where, how long until then, and with what.
 struct NextTripSmall: View {
     let shown: TripShown
+    @Environment(\.redactionReasons) private var hidden
     @Environment(\.tripInk) private var ink
     @Environment(\.shownAt) private var at
 
@@ -116,7 +63,7 @@ struct NextTripSmall: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: shown.now?.spoken(shown.words, isOld: shown.isOld) ?? shown.says))
+        .accessibilityLabel(Text(verbatim: shown.spoken(isLocked: hidden.contains(.privacy))))
     }
 
     /// "Then S15, 41/42": the platform is one of a step to come, as on the Live Activity.
@@ -151,7 +98,8 @@ struct NextTripSmall: View {
             if let detail = n
                 .detail
             {
-                Text(verbatim: detail).font(.footnote).monospacedDigit().foregroundStyle(ink.quiet).lineLimit(1)
+                Text(verbatim: detail).font(.footnote).monospacedDigit().foregroundStyle(ink.quiet)
+                    .lineLimit(n.day == nil ? 1 : 2)
                     .minimumScaleFactor(0.75).padding(
                         .top,
                         6
@@ -164,6 +112,7 @@ struct NextTripSmall: View {
 /// The wide one: the Live Activity's card, for a journey that is still to come too.
 struct NextTripWide: View {
     let shown: TripShown
+    @Environment(\.redactionReasons) private var hidden
     @Environment(\.tripInk) private var ink
     @Environment(\.shownAt) private var at
 
@@ -213,7 +162,7 @@ struct NextTripWide: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: shown.now?.spoken(shown.words, isOld: shown.isOld) ?? shown.says))
+        .accessibilityLabel(Text(verbatim: shown.spoken(isLocked: hidden.contains(.privacy))))
     }
 
     /// Over the clock what it runs down to.
@@ -267,20 +216,27 @@ private struct NoTrip: View {
 /// The Lock Screen: how long until then in a circle, where and with what in the rectangle.
 struct NextTripCircle: View {
     let shown: TripShown
+    @Environment(\.redactionReasons) private var hidden
     var body: some View {
-        if let n = shown.now, n.tone != .trouble, let until = n.until { LockCircle(
-            until: until,
-            label: shown.circle,
-            words: shown.words,
-            isPrivate: shown.isStopInCircle
-        ) } else {
-            Image(systemName: shown.now == nil ? "bookmark" : "exclamationmark.triangle").font(.title3)
+        Group {
+            if let n = shown.now, n.tone != .trouble, let until = n.until { LockCircle(
+                until: until,
+                label: shown.circle,
+                words: shown.words,
+                isPrivate: shown.isStopInCircle,
+                age: shown.age
+            ) } else {
+                Image(systemName: shown.now == nil ? "bookmark" : "exclamationmark.triangle").font(.title3)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: shown.spoken(isLocked: hidden.contains(.privacy))))
     }
 }
 
 struct NextTripRectangle: View {
     let shown: TripShown
+    @Environment(\.redactionReasons) private var hidden
     @Environment(\.tripInk) private var ink
     @Environment(\.shownAt) private var at
 
@@ -291,8 +247,12 @@ struct NextTripRectangle: View {
                     .tone ==
                     .trouble
                 {
-                    Text(verbatim: n.title).font(.headline).lineLimit(3).minimumScaleFactor(0.7).widgetAccentable()
-                        .privacySensitive()
+                    Text(verbatim: n.title).font(.headline).lineLimit(n.day == nil ? 3 : 2).minimumScaleFactor(0.7)
+                        .widgetAccentable().privacySensitive()
+                    if n.day != nil, let detail = n.detail {
+                        Text(verbatim: detail).font(.system(size: 13)).monospacedDigit().foregroundStyle(ink.quiet)
+                            .lineLimit(1).minimumScaleFactor(0.8).privacySensitive()
+                    }
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         FittedName(name: shown.stop.name, size: 17, isOneLine: true).widgetAccentable()
@@ -325,11 +285,12 @@ struct NextTripRectangle: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: shown.now?.spoken(shown.words, isOld: shown.isOld) ?? shown.says))
+        .accessibilityLabel(Text(verbatim: shown.spoken(isLocked: hidden.contains(.privacy))))
     }
 
-    /// What is next to know: the day, else when it leaves; what stands beside it as a sign is not said.
+    /// What is next to know: that its times are old, the day, else when it leaves; what stands beside it as a sign is not said.
     private func details(_ n: TripNow) -> [String] {
+        if shown.isOld, let age = n.asOfText { return [age] }
         let rest = shown.stop.isThen ? "" : (n.detail ?? "").components(separatedBy: " · ").first ?? "",
             isTime = rest.first?.isNumber == true
         return [[n.day, isTime ? rest : n.day == nil ? n.label(shown.words, at: at) : nil].compactMap(\.self)
@@ -346,12 +307,12 @@ struct NextTripLine: View {
                 .tone ==
                 .trouble
             {
-                Label { Text(verbatim: n.title).privacySensitive() } icon: {
+                Label { Text(verbatim: shown.line).hiddenName() } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
             } else {
-                Label { Text(verbatim: shown.line).privacySensitive() } icon: {
-                    Image(systemName: n.symbol)
+                Label { Text(verbatim: shown.line).hiddenName() } icon: {
+                    Image(systemName: shown.isOld ? "clock.arrow.circlepath" : n.symbol)
                 }
             }
         } else { Label { Text(verbatim: shown.says) } icon: { Image(systemName: "bookmark") } }

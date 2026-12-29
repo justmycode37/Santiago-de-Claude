@@ -9,11 +9,15 @@ actor LocalEngine {
         case done(Data, isLive: Bool), refused(Int, String)
         /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
         case none
-        /// The timetable, or the ways without stairs, are still on their way.
+        /// The timetable is still on its way.
         case notYet
+        /// All that is missing are the ways for few stairs and none.
+        case noWays(Ways)
         /// Only the server can answer this.
         case servers
     }
+    /// The ways for few stairs and none: `held`, they are missing and are not being loaded.
+    enum Ways: Int, Sendable { case held, loading, there }
     /// `asleep`: nobody asked for a while; it has given its memory back, and opens with the next question.
     enum State: Int, Sendable { case closed, open, asleep }
     /// What it is made of; the tests bring their own.
@@ -90,7 +94,7 @@ actor LocalEngine {
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
     /// - Parameter leftAlone: it ended the app too often, and stays closed
     func isInFront(_ on: Bool, leftAlone: Bool = false) {
-        // (it would not look again before half an hour is over, and there may be room now)
+        // (there may be room now: a new one starts at once)
         if on, session != nil, !isReady, watch.withLock({ $0.lacksStorage }), parts.hasStorage() {
             dropSession()
         }
@@ -186,12 +190,17 @@ actor LocalEngine {
             ids += 1
             let id = ids, signal = AsyncStream<Void>.makeStream()
             patient[id] = signal.continuation
-            let timer = Task { if (try? await Task.sleep(for: .seconds(rest))) != nil { signal.continuation.finish() } }
+            let timer = Task {
+                guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
+                signal.continuation.yield()
+                signal.continuation.finish()
+            }
             var events = signal.stream.makeAsyncIterator()
-            _ = await events.next()
+            let isOver = await events.next() != nil
             timer.cancel()
             patient[id] = nil
-            if stand.isComing { break }
+            // (it may have had another cause for a moment, and be on its way again: then there is still time)
+            if isOver { break }
         }
         return stand
     }
@@ -271,8 +280,11 @@ actor LocalEngine {
                 let memory = parts.hasRoom(), storage = parts.hasStorage()
                 see { $0.room(memory: memory, storage: storage) }
                 session.room(memory: memory, storage: storage)
-            case .said(let id, let answer): give(id, answer)
+            case .said(let id, let answer):
+                if case .noWays(let ways) = answer { see { $0.waysAre(ways) } }
+                give(id, answer)
             case .state(let state): now(state)
+            case .ways(let ways): see { $0.waysAre(ways) }
             case .tidy(let release):
                 // (looked up now: a newer release may be on its way)
                 let folder = parts.folder,
@@ -301,13 +313,23 @@ actor LocalEngine {
     // MARK: Files
 
     private func get(_ id: UInt64, _ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) {
-        see { $0.asks(path) }
+        // (one for what is kept here loads nothing: that it is not here is no news)
+        if !diskOnly {
+            latest[path] = id
+            see { $0.asks(path) }
+        }
+        gets += 1
         Task { [weak asks = session] in
+            defer { gets -= 1 }
             let file = await fetched(path, etag, pauseS, diskOnly)
             // (one that ended has no use for it, and a new one counts from the start)
             guard let asks, session === asks else { return }
-            let isLate = EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
-            see { $0.got(path, file) }
+            // (only where it could be kept, not `notKept`: else it would be loaded again and again)
+            let isNews = diskOnly ? file.code == 200 : latest[path] == id
+            if !diskOnly, isNews { latest[path] = nil }
+            let isLate = isNews && EngineWatch.isBase(path) && file.code == 200 && watch.withLock { $0.isLate }
+            // (one from before the app was away may end after it was asked for anew: how that ended says nothing any more)
+            if isNews { see { $0.got(path, file) } }
             tell { $0.got(id, file, $1) }
             // (it had given up waiting for it: now it is kept here)
             if isLate { tell { $0.again(online: true, $1) } }
@@ -329,15 +351,24 @@ actor LocalEngine {
         if EngineWatch.isBase(path) {
             tells = { [weak self] part in Task { [weak self] in await self?.came(path, part) } }
         }
-        // (these the session reads from here alone: where they cannot be kept, they have not come)
+        // (these are only loaded to be kept, and are read from here)
         let isRead = EngineWatch.isWays(path) || path.contains("/shapes/")
+        // (as the timetable: only a line on which nothing comes ends them)
+        if isRead { tells = { _ in } }
+        // (asked for again while it is on its way: the one download answers both)
         let load = coming[path] ?? Task<EngineFile, Never> { [r, tells] in
             defer { coming[path] = nil }
-            return await Self.kept(at, or: r, parts, mustStay: isRead, came: tells)
+            return await Self.kept(at, or: r, parts, came: tells)
         }
         coming[path] = load
         return await load.value
     }
+    /// How many files are asked for.
+    private(set) var gets = 0
+    /// The last request for each path that is on its way.
+    private var latest: [String: UInt64] = [:]
+    /// Nothing more happens by itself: the session waits, and no file is asked for. (What the tests wait for.)
+    var isAtRest: Bool { !isGoing && gets == 0 }
     /// Nothing is on its way for it now.
     var isSettled: Bool { coming.isEmpty }
     private func came(_ path: String, _ part: Double) {
@@ -348,14 +379,14 @@ actor LocalEngine {
     private nonisolated static func isSmall(_ path: String) -> Bool {
         path == EngineWatch.release || path == "live/now"
     }
-    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts, mustStay: Bool,
+    @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts,
                                                      came: (@Sendable (Double) -> Void)?) async -> EngineFile
     {
         if let file = await onDisk(at) { return file }
         let file = await asked(r, parts, came: came)
-        if file.code == 200, !keep(file.data, at: at), mustStay {
+        if file.code == 200, !keep(file.data, at: at) {
             parts.log("A file could not be kept")
-            return EngineFile(code: 0, data: Data())
+            return EngineFile(code: EngineFile.notKept, data: file.data)
         }
         return file
     }

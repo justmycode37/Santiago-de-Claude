@@ -93,8 +93,8 @@ private struct NowPageContent: View {
         }
         .task(id: watch) { if isOnShow { await app.location.keepFixGood(for: "now") } }
         // (it may have opened while another page was on show)
-        .task(id: isOnShow ? app.engine.opened : 0) {
-            if isOnShow { await store.engineOpened(app.engine.opened) }
+        .task(id: isOnShow ? app.engine.news : 0) {
+            if isOnShow { await store.engineOpened(app.engine.news) }
         }
         // (this page is always there: back from a departure's vehicle the map is as it was)
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(
@@ -142,8 +142,8 @@ private struct NowPageContent: View {
                         4
                     )
                 }
-                // (said once, not on each card)
-                if store.here != nil, store.isOnline { EngineLine() }
+                // (said once, not on each card and at each stop)
+                if store.here != nil || nearby.phase == .shown, store.isOnline { EngineLine() }
                 ForEach(store.cards) { c in LeaveCard(
                     card: c,
                     shown: store.shown(c, now: now),

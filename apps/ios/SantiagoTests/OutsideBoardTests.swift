@@ -355,6 +355,24 @@ struct OutsideBoardTests {
         await #expect(throws: (any Error).self) { try await OutsideBoard.whole(bytes(.max), expected: -1) }
     }
 
+    /// One end for all of it: a body that goes on dripping is given up, too.
+    @Test func whatTakesTooLongIsGivenUp() async throws {
+        let start = ContinuousClock.now
+        await #expect(throws: URLError.self) {
+            try await OutsideLine.until(start + .milliseconds(100)) { () async throws -> Int in
+                while true { try await Task.sleep(for: .milliseconds(10)) }
+            }
+        }
+        #expect(start.duration(to: .now) < .seconds(5))
+        #expect(try await OutsideLine.until(.now + .seconds(20)) { 7 } == 7)
+        #expect(start.duration(to: .now) < .seconds(10), "it does not wait for the end")
+        await #expect(throws: OutsideBoardError.unknownStop) {
+            try await OutsideLine.until(.now + .seconds(20)) { () async throws -> Int in
+                throw OutsideBoardError.unknownStop
+            }
+        }
+    }
+
     @Test func aDepartureInOneSentence() {
         var d = departure(5, live: true)
         (d.aimed, d.platform, d.planned) = (Self.t0 + 120, "7", "3")

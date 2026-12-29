@@ -257,7 +257,7 @@ nonisolated extension JourneyTimeline {
 
     /// Metres of a walk; nil where they are not known.
     func walkMetres(_ i: Int) -> Int? {
-        steps[i].lines.isEmpty ? 0 : steps[i].parts?.metres
+        steps[i].lines.isEmpty ? 0 : steps[i].parts?.metres ?? estimatedMetres(i)
     }
     func walkClimb(_ i: Int) -> Int {
         (steps[i].parts?.climb ?? 0) >= 10 ?

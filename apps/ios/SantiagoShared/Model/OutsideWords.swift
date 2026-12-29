@@ -15,6 +15,8 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
     var leaves, isOff, skips, noTime: String
     /// Of a walk. (nil: written by an earlier version.)
     var walkEstimated, stairsUnchecked: String?
+    /// Of a journey, where its names are hidden. (nil: as above.)
+    var journeyOff: String?
 
     /// In the language of whoever asks: the app's own `String(localized:)` in the app (Design/LocalizedControls.swift), the phone's in an extension.
     static var own: OutsideWords {
@@ -50,7 +52,8 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
             skips: String(localized: "\(x) no longer stops at \(y)"),
             noTime: String(localized: "Not enough time to change at \(x)"),
             walkEstimated: String(localized: "walk estimated"),
-            stairsUnchecked: String(localized: "This walk was not checked for stairs")
+            stairsUnchecked: String(localized: "This walk was not checked for stairs"),
+            journeyOff: String(localized: "This journey no longer works")
         )
     }
 

@@ -130,6 +130,7 @@
 				Model/OutsideWay.swift,
 				Model/StopSearch.swift,
 				Model/TripNow.swift,
+				Model/TripShown.swift,
 				TripActivity.swift,
 				Views/BoardViews.swift,
 				Views/NextTripViews.swift,
@@ -688,7 +689,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -814,7 +815,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				COREML_CODEGEN_LANGUAGE = None;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = UJD4RJ822T;
 				ENABLE_NS_ASSERTIONS = NO;

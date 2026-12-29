@@ -51,7 +51,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let rides = 4.0, otherS = 15.0, looksS = 5.0, frame = 0.25
+    private static let otherS = 15.0, looksS = 5.0, frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -129,14 +129,21 @@ struct TripReplay {
             update(t)
         case .near(let all): tracker.know(all, at: t)
         case .steps(let n, let up, let isRaw):
-            guard isRaw else { ReplayApp.step(&tracker, n, up: up, at: t); return }
-            guard ReplayApp.wantsSteps(tracker, at: t) else { steps = nil; return }
-            if steps == nil { steps = n }
-            ReplayApp.step(&tracker, n - steps!, up: up, at: t)
+            let wasIn = tracker.ride != nil
+            if isRaw {
+                guard ReplayApp.wantsSteps(tracker, at: t) else { steps = nil; return }
+                if steps == nil { steps = n }
+            }
+            ReplayApp.step(&tracker, isRaw ? n - steps! : n, up: up, at: t)
+            // (`OwnVehicle.walkedOff`)
+            guard wasIn, tracker.ride == nil, m != nil, !isOver else { return }
+            m!.now = t
+            ReplayApp.rides(&m!.f, tracker, now: t)
+            update(t)
         case .live(let trip): known["\(trip.tripID)|\(trip.serviceDate)"] = trip
         case .walks:
             // (the station's model said so from the phone's motion, which is not in a recording: only where the trip has them on foot now as well)
-            if let i = m?.f.track?.i, m?.f.trip.steps[i].isFoot == true { _ = tracker.walks(at: t) }
+            if let i = m?.f.track?.i, m?.f.trip.steps[i].isFoot == true { _ = tracker.walks(at: t, isProven: true) }
         case .front(let on):
             isHidden = !on
             guard let f = m?.f else { return }
@@ -327,7 +334,7 @@ struct TripReplay {
         if step != walkingAt { (walkingAt, inside, progress, began) = (step, nil, StationProgress(), false) }
         guard let i = step, let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i),
               let model = models[ends.key], !tracker.isUnderWay(at: t), let at = f.activeTrack(now: t), at.i == i,
-              var fix = f.taken, let position = f.position, fix.speed ?? 0 < Self.rides else { return }
+              let fix = f.stationFix(now: t) else { return }
         let st = f.trip.steps[i], inM = (at.kmIn - f.walkedKm(i) - st.stationFromKm) * 1000
         guard let parts = st.parts, st.walks.count <= 1, inM > -Self.nearEnd,
               st.isStations || ends.to.ref != nil else { return }
@@ -340,10 +347,9 @@ struct TripReplay {
             to = .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
             guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { inside = nil; return }
         }
-        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(position))
-        let reading = await motion?(began ? nil : (floor, model.toLocal(position)), t)
+        let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(fix.coordinate))
+        let reading = await motion?(began ? nil : (floor, model.toLocal(fix.coordinate)), t)
         began = true
-        fix.coordinate = position
         let news = progress.look(
             .init(fix: fix, reading: reading, level: floor, from: ends.from, to: to,
                   prefs: .init(walkKmh: 4.7, day: st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
@@ -353,7 +359,7 @@ struct TripReplay {
         )
         if let p = progress.stairs { await climbs?(p, t) }
         guard news != nil else { return }
-        guard tracker.walks(at: t) else { inside = nil; return }
+        guard tracker.walks(at: t, steps: reading.flatMap { $0.counts ? $0.steps : nil }) else { inside = nil; return }
         if progress.floor != nil, let p = progress.last?.point.xy { inside = (model.toCoordinate(p), t) }
         switch news {
         case .on(let metres):
@@ -377,7 +383,7 @@ struct TripReplay {
         (x.dot, x.fix) = (ReplayApp.place(tracker, t) ?? place(t), fix?.coordinate)
         if let fix { (x.accuracy, x.fixAge) = (fix.accuracy, t - fix.time / 1000) }
         if !x.isOver, let f = m?.f, let g = f.guidance(now: t) {
-            let now = TripNow(f, g, now: t)
+            let now = TripNow(f, ReplayApp.card(g, f, reminders, now: t), now: t)
             (x.title, x.action, x.isEstimated, x.metres, x.hurry) = (
                 g.title,
                 g.action,

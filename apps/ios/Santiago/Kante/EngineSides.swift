@@ -11,8 +11,17 @@ nonisolated final class EngineSides: Sendable {
     let aloneBegan: AsyncStream<Void>
     private let tellAlone: AsyncStream<Void>.Continuation
 
-    init(_ local: LocalEngine, clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow }) {
+    /// How long a plan waits until the engine is there (`comesS`), and until the kept timetable is open again.
+    private let comesS: Double, opensS: Double
+
+    init(
+        _ local: LocalEngine,
+        clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow },
+        comesS: Double = EngineSides.comesS,
+        opensS: Double = 60
+    ) {
         (self.local, self.clock) = (local, clock)
+        (self.comesS, self.opensS) = (comesS, opensS)
         (aloneBegan, tellAlone) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -42,7 +51,7 @@ nonisolated final class EngineSides: Sendable {
         if !local.isReady, method != "CachedRefresh" {
             let isPlan = method == "CachedPlan"
             let stand = !waits ? local.stand : await local.comes(
-                within: isPlan ? Self.comesS : seconds,
+                within: isPlan ? comesS : seconds,
                 tries: isPlan ? Self.tries : 1
             )
             try Task.checkCancellation()
@@ -55,10 +64,9 @@ nonisolated final class EngineSides: Sendable {
         switch event {
         case .here(let value, let timetable) where !liveOnly || !timetable: return value
         case .refused(let why): throw why
-        case .notYet:
-            // (a plan waits for nothing else once it is open)
-            let missing = method == "CachedPlan" ? local.ways ?? .waysComing : .loading(nil)
-            throw KanteError(reason: .notYet, stand: local.isReady ? missing : local.stand)
+        case .notYet: throw KanteError(reason: .notYet, stand: local.isReady ? .loading(nil) : local.stand)
+        case .noWays(let ways):
+            throw KanteError(reason: .notYet, stand: local.ways ?? (ways == .held ? .waysFailed : .waysComing))
         default: throw KanteError(reason: .private)
         }
     }
@@ -136,7 +144,7 @@ nonisolated final class EngineSides: Sendable {
             case .here(let value, let isTimetable):
                 name = isTimetable ? "timetable" : "live"
                 answer = (value, isTimetable)
-            case .miss, .notYet: name = "miss"
+            case .miss, .notYet, .noWays: name = "miss"
             case .unavailable: name = "unavailable"
             case .refused(let why):
                 name = "refused"
@@ -159,7 +167,7 @@ nonisolated final class EngineSides: Sendable {
     }
 
     private enum Event<T: Sendable>: Sendable {
-        case here(T, isTimetable: Bool), miss, notYet, unavailable, refused(KanteError)
+        case here(T, isTimetable: Bool), miss, notYet, noWays(LocalEngine.Ways), unavailable, refused(KanteError)
         case there(T), notThere(any Error), timer
     }
 
@@ -176,7 +184,7 @@ nonisolated final class EngineSides: Sendable {
             await local.ask(method, request, alone: isAlone, opened: opening?.continuation)
         }
         if let opening {
-            let ready: Bool? = await Within.seconds(60) {
+            let ready: Bool? = await Within.seconds(opensS) {
                 var events = opening.stream.makeAsyncIterator()
                 _ = await events.next()
                 return true
@@ -188,6 +196,7 @@ nonisolated final class EngineSides: Sendable {
         switch answer {
         case nil, .some(.none): return .miss
         case .notYet: return .notYet
+        case .noWays(let ways): return .noWays(ways)
         case .servers: return .unavailable
         case .refused(let code, let said): return .refused(.status(code, message: said))
         case .done(let data, let isLive):

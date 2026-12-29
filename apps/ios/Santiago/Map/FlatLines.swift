@@ -108,7 +108,7 @@ final class FlatLines {
             metre: metre,
             length: d.lengths[i]
         )) }
-        // (Metal takes 4 KB along with the draw itself, 64 lines; no journey has more, but a buffer would do for one)
+        // (Metal takes 4 KB along with the draw itself, 51 lines; no journey has more, but a buffer would do for one)
         let bytes = looks.count * MemoryLayout<LineLook>.stride
         if bytes > 4096 { long = device.makeBuffer(
             bytes: looks,

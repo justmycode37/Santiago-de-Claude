@@ -160,7 +160,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val holder = remember { ResultsExitHolder() }
     val response = model.plan
     val settings = model.settings
-    val prefs = settings.prefs
+    val prefs = model.routePreferences
     val origin = model.plannedFrom?.displayName() ?: model.onLine
     val destination = model.plannedTo?.displayName().orEmpty()
     val error = model.planError
@@ -363,15 +363,8 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 lessOutside = shownLessOutside,
                 arriveBy = shownArriveBy,
                 stepFree = shownStepFree,
-                onLessOutside =
-                    if (!shownPlannerVisible) {
-                        if (exiting) ({ _: Boolean -> })
-                        else
-                            ({
-                                settings.update(prefs.copy(lessOutside = it))
-                                model.route()
-                            })
-                    } else null,
+                onOptions = if (!shownPlannerVisible && !exiting) ({ model.push(Panel.Options) }) else null,
+                preferences = model.request?.choose,
                 onClose = if (exiting) NoOp else model::closeResults,
                 onOnboard =
                     if (shownCanOnboard) {
@@ -405,7 +398,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val from = if (exiting) holder.from else preview?.from ?: model.plannedFrom
     val to = if (exiting) holder.to else preview?.to ?: model.plannedTo
     val settings = model.settings
-    val prefs = settings.prefs
+    val prefs = model.routePreferences
     val addons = settings.addons
     val following =
         when {

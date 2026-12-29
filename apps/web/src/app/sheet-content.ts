@@ -61,7 +61,6 @@ import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import {
   ACCESS,
-  STEP_FREE_UNKNOWN,
   continuesAs,
   earlyText,
   headwayText,
@@ -69,7 +68,7 @@ import {
   isOff,
   officialShort,
   rowNotes,
-  stepFreeUnknown,
+  stairsUnknown,
   topAlerts,
   walkAlerts,
   walkFeatures,
@@ -814,7 +813,8 @@ const walkClimb = (st: JourneyStep, m = (st.walks || []).reduce((sum, w) => sum 
 export function walkDirections(st: JourneyStep) {
   if (st._dirsV === tracking.geoVersion) return st._dirs!;
   const out = (st.walks || []).flatMap((w) => w?.dirs || []) as JourneyDirection[],
-    lvl = st.floors ? null : levelChange(st);
+    // (of an estimated walk nobody knows where it goes up or down, nor how)
+    lvl = st.floors || st.walks?.some((w) => w?.approx) ? null : levelChange(st);
   if (lvl) {
     const item: JourneyDirection = {
       kind: lvl.to < lvl.from ? 'stairs-down' : 'stairs-up',
@@ -947,7 +947,9 @@ export const optionCount = () =>
   (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 /** "12 min outside", for one who wants to know. */
 export const outsideText = (conn: Journey) =>
-  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(SETTINGS.prefs().lessOutside && outside(conn));
+  ((o) => o && `${Math.round(o.secs / 60)} min outside`)(
+    (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside) && outside(conn),
+  );
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c),
   connEnd = (c: Journey) => endOf(stepsOf(c), c);
@@ -1644,7 +1646,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, legs.at(-1)?.officialMinS)
       : '';
   const k =
-    st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside
+    st.type === 'change' && journey.conn && (journey.query.preferences?.lessOutside ?? SETTINGS.prefs().lessOutside)
       ? journey.conn.parts.filter(isRide).indexOf(st.next)
       : -1;
   const w = k >= 0 ? outside(journey.conn!)?.waits.find((x) => x.ride === k) : null,
@@ -1659,6 +1661,8 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
       ? earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'))
       : '';
   const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
+  const unknown =
+    st.walks && !said.some((a) => a.severity > AlertSeverity.INFO) ? stairsUnknown(st.walks, SETTINGS.prefs()) : null;
   return [
     official ? qLine(!spare || spare.easy, !spare || spare.easy ? 'alert' : null, official) : null,
     wait ? qLine(false, w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', sp(null, wait)) : null,
@@ -1666,11 +1670,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
     ...said.map((a) =>
       qLine(a.severity > AlertSeverity.INFO, a.severity <= AlertSeverity.INFO ? 'info' : 'alert', sp(null, a.text)),
     ),
-    !said.some((a) => a.severity > AlertSeverity.INFO) &&
-    st.walks &&
-    stepFreeUnknown(st.walks, !!SETTINGS.prefs().stepFree)
-      ? qLine(true, 'alert', STEP_FREE_UNKNOWN)
-      : null,
+    unknown ? qLine(true, 'alert', unknown) : null,
   ].filter((x): x is HTMLDivElement => !!x);
 }
 function ladder(st: JourneyChangeStep, i: number) {
@@ -1768,9 +1768,11 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
           feats.stepFree ? tagEl('ok', 'Step-free') : null,
         )
       : null;
-  if (target.name != null) line?.setAttribute('aria-hidden', 'true');
+  // (what is estimated is heard, too: a label would hide it)
+  const isLabelled = target.name == null && !guessed;
+  if (!isLabelled) line?.setAttribute('aria-hidden', 'true');
   const sum = withData(
-    target.name == null
+    isLabelled
       ? kBtn(
           'walk-sum',
           `${lead} ${target.words}${rest}`,
@@ -1782,8 +1784,13 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
           'walk-sum',
           null,
           () => goToStep(i),
-          h('strong', null, `${lead} `, nameSpan(target.name)),
+          h(
+            'strong',
+            null,
+            ...(target.name == null ? [`${lead} ${target.words}`] : [`${lead} `, nameSpan(target.name)]),
+          ),
           kSaid(rest),
+          guessed ? kSaid(' Walk estimated') : null,
           line,
         ),
     'step',

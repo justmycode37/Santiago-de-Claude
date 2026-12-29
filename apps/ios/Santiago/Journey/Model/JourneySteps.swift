@@ -810,6 +810,15 @@ nonisolated struct JourneyTimeline: Sendable {
     /// Where the engine had no way either it takes so much longer than that, and to or from a stop so many seconds more (its GUESSED and ACCESS_BUFFER_S).
     private static let carefulFactor = 1.25, stopS = 30.0
 
+    /// How far a walk is whose way is not known, by what its time was estimated from: the engine's distance, or since its platform moved its straight line's.
+    func estimatedMetres(_ i: Int) -> Int? {
+        let st = steps[i]
+        guard st.isWayUnknown else { return nil }
+        if !st.estimated { return st.walks.reduce(0) { $0 + Int($1.distanceM) } }
+        guard let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
+        return Int((GuidanceMath.distance(a, b) * Self.straightFactor).rounded())
+    }
+
     /// A walk routed again (`leg`), or where there is no way its straight line, timed at `speed` m/s.
     mutating func rewalked(_ i: Int, _ leg: Kante_V1_Walk?, speed: Double) {
         guard steps.indices.contains(i), steps[i].isFoot, let line = steps[i].lines.first, let a = line.first,

@@ -2,6 +2,7 @@ package app.omniroute.santiago.kante
 
 import app.omniroute.santiago.kante.LocalEngine.Answer
 import app.omniroute.santiago.kante.LocalEngine.State
+import app.omniroute.santiago.readable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -279,6 +280,26 @@ class LocalEngineTest {
         val later = refusal { client.cachedPlan(direct) }
         assertEquals(NOT_READY, later.code)
         assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
+        // Only the footpaths without stairs are missing.
+        for ((answer, said) in
+            listOf(Answer.PathsLater to "still loading", Answer.PathsHeld to "could not be loaded")) {
+            w.replies = mapOf("CachedPlan" to answer)
+            val e = refusal { client.cachedPlan(direct) }
+            assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeKeptIsReportedAsSuch() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        // (a file is where its folder should be)
+        File(w.own, RELEASE).apply { parentFile!!.mkdirs() }.writeText("")
+        w.says += EngineTask.Paths(LocalEngine.Paths.Loading)
+        w.wants = listOf("footpaths/few")
+        e.said("Plan")
+        assertEquals(listOf("footpaths/few 507 file"), w.got.toList())
+        assertTrue(e.isReady)
     }
 
     @Test
@@ -677,6 +698,8 @@ class LocalEngineTest {
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
                 Answer.Later -> "later"
+                Answer.PathsLater -> "paths later"
+                Answer.PathsHeld -> "no paths"
                 Answer.Servers -> "the server's"
             }
     }

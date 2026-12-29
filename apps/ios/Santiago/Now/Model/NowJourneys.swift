@@ -27,7 +27,7 @@ nonisolated extension SavedRide {
 
 /// What the card of a saved journey says: its own rides and times, with what is known of them now.
 nonisolated struct SavedSays: Hashable, Sendable {
-    /// `gone`: its first ride has left. `there`: it has arrived.
+    /// `gone`: its first ride has left, not where that one is cancelled or leaves out their stop. `there`: it has arrived.
     enum Stage: Hashable, Sendable { case ahead, gone, there }
     /// What it cannot be made for any more.
     enum Off: Hashable, Sendable {
@@ -49,12 +49,14 @@ nonisolated struct SavedSays: Hashable, Sendable {
         arrive = said.arrive > 0 ? Double(said.arrive) : Double(s.arr)
         isWalk = timeline?.steps.first?.kind == .walk
         rides = timeline.map { t in t.rides.map { SavedRide($0, in: t) } } ?? []
-        stage = arrive <= now ? .there : (rides.first?.dep ?? leave) <= now - NowOption.grace ? .gone : .ahead
+        let stays = timeline?.rides.first?.trouble()?.takesNobody == true
+        stage = arrive <= now ? .there : !stays && (rides.first?.dep ?? leave) <= now - NowOption.grace ? .gone : .ahead
         guard let t = timeline else { written = s.j.description; return }
         guard stage != .there else { return }
         for (i, ride) in t.rides.enumerated() {
             let r = rides[i]
-            if let why = ride.trouble(), (why == .to ? r.arr : r.dep + NowOption.grace) > now {
+            // (without its first ride the whole of it cannot be made, also later on)
+            if let why = ride.trouble(), why.counts(until: r.arr, now: now) || (i == 0 && stays) {
                 off = .ride(why, r)
                 return
             }
@@ -88,7 +90,9 @@ nonisolated struct SavedSays: Hashable, Sendable {
     }
 
     /// When the card says something else by itself.
-    var goes: [Double] { [leave - SavedCard.soonS, (rides.first?.dep ?? leave) + NowOption.grace, arrive] }
+    var goes: [Double] {
+        [leave - SavedCard.soonS, (rides.first?.dep ?? leave) + NowOption.grace] + rides.map(\.arr) + [arrive]
+    }
 
     // MARK: Asking
 

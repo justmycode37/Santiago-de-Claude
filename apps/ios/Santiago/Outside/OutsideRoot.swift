@@ -112,8 +112,7 @@ private struct OutsideTeller: View {
                 initial: true
             ) { _, j in OutsideJourneys.shared.tell(saved: j.saved) }
             .onChange(of: app.path.last) { _, route in
-                // (the widgets ask for it later by themselves: not one that the app picked by where the phone is)
-                guard case .departures(let place) = route, !place.isNearest, let stop = OutsideStop(place),
+                guard let stop = route.flatMap(OutsideStop.init(opened:)),
                       OutsideStore.shared.lastStop != stop else { return }
                 let isRemembered = search.history.isOn()
                 Task {
@@ -190,5 +189,10 @@ extension OutsideStop {
         guard let n = PlatformPack.uic(place.kanteID ?? place.id), Self.isNumber(String(n)) else { return nil }
         self.init(uic: String(n), name: place.name)
         if stations.isEmpty { return nil }
+    }
+    /// The one whose board was opened, which the widgets ask for later by themselves. (Not one that is only listed as near.)
+    init?(opened route: SheetRoute) {
+        guard case .departures(let place) = route, !place.isNearest else { return nil }
+        self.init(place)
     }
 }

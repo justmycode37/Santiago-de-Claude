@@ -235,6 +235,8 @@ struct SettingsScreen: View {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
                 .pickerStyle(.navigationLink)
+            SettingToggle(title: "Less walking", symbol: "figure.walk", isOn: s.lessWalking)
+            SettingToggle(title: "Fewer changes", symbol: "arrow.left.arrow.right", isOn: s.fewerChanges)
             SettingToggle(
                 title: "Less time outside",
                 note: "Prefer journeys with less walking and waiting outdoors.",

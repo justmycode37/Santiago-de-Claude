@@ -41,6 +41,12 @@ nonisolated enum TrackTuning {
     static let poorAcc = 50.0, offPoorMs = 8000.0, offAcc = 150.0
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
+    /// With a forecast, where the vehicle's own tracker sees that they are in none (s): then it counts at the stop as well. A forecast may be wrong, and they may sit in the standing train: only after clearly longer.
+    static let missedWatched = 240.0
+    /// …and where a good fix has them on the way to it, further from the stop than any tram or bus reaches (s): they sit in none that stands there.
+    static let missedAway = 120.0
+    /// A fix as good (m) and as new (ms) as this shows that they have not left with a vehicle, and how fast one goes on foot (m/s); faster than that they ride.
+    static let watchAcc = 30.0, watchMs = 10000.0, onFoot = 0.5 ... 2.3, rides = 3.5
     static let atStopKm = 0.05
     /// So good (m) and so new (ms) a fix has to be for metres to be said.
     static let metresAcc = 40.0, metresMs = 20000.0
@@ -118,6 +124,10 @@ nonisolated struct TripFollower: Sendable {
     private(set) var isOffUnseen = false
     /// The step of the ride that left without them, as the last fix that could tell had it.
     private var leftWithout: Int?
+    /// …and the one that was said to be missed, which may be no more than likely: the notices stay for that.
+    private var saidMissed: Int?
+    /// The vehicle's own tracker has them in the vehicle of one of the rides.
+    private(set) var isTracked = false
 
     /// The fix last followed: the same one again gets nobody further.
     private var followedAt = 0.0
@@ -125,6 +135,13 @@ nonisolated struct TripFollower: Sendable {
     private var outside = 0, belowSince: Double?
     /// The step of the ride whose vehicle goes, by its own tracker (`OwnVehicle`): who is in it is on no walk any more, wherever a fix has them.
     var underWay: Int?
+    /// The step of the ride whose vehicle they are in, going or not, until it stands where they get off; and the tracker looks for it, and has them in none.
+    var carriedOn: Int?, isWatched = false
+    /// The step of the ride they got off at a stop before theirs (`OwnTracker.gotOffEarly`): off the route, until they ride again or are further on their way.
+    private(set) var leftEarly: Int?
+    private var leftEarlyAt: Double?
+    /// The ride they wait for: some metres more or less at the edge of its stop do not have them walk again (`Guidance.waits`).
+    private(set) var waitsFor: String?
     private var jump: (km: Double, at: Double, n: Int)?
     /// How far the vehicle was taken along without fixes.
     private var rodeTo: (fixAt: Double, i: Int, kmIn: Double)?
@@ -302,21 +319,46 @@ nonisolated struct TripFollower: Sendable {
         }
     }
 
+    /// What the vehicle's own tracker knows, before each look at where they are.
+    mutating func hear(_ own: OwnTracker, now: Double) {
+        let step = own.ride.flatMap { self.step(riding: $0.id) }
+        isTracked = step != nil
+        underWay = own.isUnderWay(at: now) ? step : nil
+        carriedOn = own.isAboard(at: now) ? step : nil
+        isWatched = own.ride == nil && own.plan != nil
+        // (each time is told once: what the fixes have said since then counts)
+        if own.ride != nil { leftEarly = nil } else if let off = own.gotOffEarly, off.t != leftEarlyAt {
+            (leftEarly, leftEarlyAt) = (self.step(riding: off.id), off.t)
+        }
+    }
+    /// A good fix of this moment has them on foot or standing, and the tracker in no vehicle: whatever has left has left without them.
+    private func isSeenStaying(now: Double) -> Bool {
+        guard isWatched, carriedOn == nil, let taken else { return false }
+        return fixAge(now: now) <= T.watchMs && taken.accuracy <= T.watchAcc && (taken.speed ?? 0) < T.rides
+    }
+    /// Still to get on: the vehicle has not moved off with them.
+    func waitsToBoard(_ i: Int, kmIn: Double, now: Double) -> Bool {
+        carriedOn != i && !movedOff(i, kmIn: kmIn) &&
+            (now < trip.steps[i].t0 ?? 0 || !isGone(trip.steps[i].ride!, now: now) || isSeenStaying(now: now))
+    }
+
     // MARK: From the walk into the vehicle
 
     /// The ride they are carried by, though the fixes may not have them on its line yet: its own tracker says that it goes, or they are as fast as nobody walks, from its time on.
     private func carrier(_ prev: TripSnap?, _ fix: LiveFix, now: Double) -> Int? {
         guard let prev else { return nil }
+        // (one fix had them on the walk after it, as it was held before the stop: it goes on, and they are in it)
+        if let on = carriedOn, on < prev.i, gotOff.map({ $0.step < on }) ?? true { return on }
         let r = trip.steps[prev.i].kind == .ride ? prev.i : prev.i + 1
         guard trip.steps.indices.contains(r), trip.steps[r].kind == .ride, gotOff.map({ $0.step < r }) ?? true
         else { return nil }
-        if underWay == r { return r }
+        if underWay == r || carriedOn == r { return r }
         guard let v = fix.speed, v >= T.rollSpeed, fix.accuracy <= T.rollAccMoving, fixAge(now: now) <= T.rideStaleMs,
               let t0 = trip.steps[r].t0, now >= t0 - 60 else { return nil }
         return r
     }
     /// Where on it: as far as the fix says, and as it can have got.
-    private func aboard(_ r: Int, _ here: CLLocationCoordinate2D, _ fix: LiveFix, now: Double) -> TripSnap? {
+    private func place(on r: Int, _ here: CLLocationCoordinate2D, _ fix: LiveFix, now: Double) -> TripSnap? {
         guard let q = layout.steps[r].line.project(here),
               underWay == r || q.d <= max(T.poorAcc, fix.accuracy) + 30 else { return nil }
         let most = Self.topSpeed(trip.steps[r], trip.rides) * max(0, now - (trip.steps[r].t0 ?? now) + 60) / 1000
@@ -350,6 +392,7 @@ nonisolated struct TripFollower: Sendable {
     mutating func follow(now: Double) -> WalkAsk? {
         var ask: WalkAsk?
         followOnce(now: now, ask: &ask)
+        waitsFor = track.flatMap { ridesFrom($0, now: now) }.flatMap { step(ofRide: $0) }.flatMap(boardingKey)
         // (with the vehicle and without fixes: never back again)
         if let t = track, trip.steps[t.i].kind == .ride { rodeTo = (fixAt, t.i, ridingPlace(t, now: now).kmIn) }
         if let t = track, !t.off, fixAge(now: now) <= T.rideStaleMs, (taken?.accuracy ?? .infinity) <= T.poorAcc,
@@ -408,8 +451,23 @@ nonisolated struct TripFollower: Sendable {
         followedAt = fixAt
         s = offTheRide(s, seen)
         if arrivedForGood { track = arrival(cost: s.cost, d: s.d); return }
+        // (off the last ride too early, and there all the same: on foot)
+        if let i = leftEarly, rawAcc <= T.watchAcc, (seen.speed ?? 0) < T.rides,
+           !steps[(i + 1)...].contains(where: { $0.kind == .ride }),
+           [destination, layout.end].compactMap(\.self).contains(where: {
+               LiveGeo.distM(seen.coordinate, $0) < max(25, rawAcc)
+           })
+        {
+            (leftEarly, arrivedForGood) = (nil, true)
+            track = arrival(cost: 0, d: 0)
+            return
+        }
         let carrier = carrier(prev?.snap, seen, now: now)
-        if let r = carrier, s.i < r, let on = aboard(r, here, seen, now: now) { s = on }
+        // (in front of it they are past the stop's point while it still rolls in: where they are is where it is)
+        if let r = carrier, s.i < r || s.i > r && carriedOn == r, let on = place(on: r, here, seen, now: now) { s = on }
+        // (off it at a stop before theirs: one clear word, until they ride again or have come to what follows it)
+        if let i = leftEarly, s.i > i && s.d <= T.atStopKm * 1000 || (seen.speed ?? 0) >= T.rides &&
+            rawAcc <= T.watchAcc { leftEarly = nil }
         // (on their way with the ride, or off it: nothing of the walk before it holds them)
         let isTaken = carrier.map { s.i >= $0 } ?? false,
             isLetGo = isTaken || prev.map { hasLetGo($0.i, s, rawAcc, now: now) } == true
@@ -438,7 +496,7 @@ nonisolated struct TripFollower: Sendable {
         // (below ground a fix comes through the roof, and says nothing of where on the way they are)
         let wasBelow = prev.map(isBelow) == true
         if !wasBelow { (outside, belowSince) = (0, nil) } else if belowSince == nil { belowSince = fixAt }
-        let staysBelow = wasBelow && !isLetGo && !hasDeparted(prev!.i, now: now) &&
+        let staysBelow = wasBelow && !isLetGo && (!hasDeparted(prev!.i, now: now) || walksInside(prev!.i, now: now)) &&
             !comesOut(here, seen, prev!, fresh: fresh)
         if staysBelow, !isWaiting { s = prev!.snap }
         // (the ride's line passes by before the stairs to its platform: until they are up there they walk)
@@ -461,8 +519,14 @@ nonisolated struct TripFollower: Sendable {
         let offAt = near > tol ? (was.flatMap { $0.offCount > 0 ? $0.offAt : nil } ?? fixAt) : nil
         var hold = false
         // (from the platform they got off at the engine is asked for the way from where they stand)
-        if onRoute, !isBoarding, !staysBelow { hold = noteWalk(s, fresh: fresh, tol: tol, now: now, ask: &ask) }
-        let off =
+        if onRoute, !isBoarding, !staysBelow, leftEarly == nil { hold = noteWalk(
+            s,
+            fresh: fresh,
+            tol: tol,
+            now: now,
+            ask: &ask
+        ) }
+        let off = leftEarly != nil ||
             ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= T.offPoorMs : offCount >= 2) ||
                 (wasOff && offCount > 0)) && !hold
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
@@ -482,6 +546,10 @@ nonisolated struct TripFollower: Sendable {
         if off {
             if fresh, rawAcc <= T.offAcc { strayed = seen }
             if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
+            // (away from their way as well a ride that they were to get on can leave without them)
+            if fixAge(now: now) <= 20000, rawAcc <= T.offAcc, let r = goneWithout(from: lastOn?.i ?? 0, now: now) {
+                (leftWithout, saidMissed, track!.missed) = (r, r, r)
+            }
             return
         }
         if fresh {
@@ -514,7 +582,10 @@ nonisolated struct TripFollower: Sendable {
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
         // (once the fixes are old nobody can tell any more: it is still gone)
-        if track!.arrived || fixAge(now: now) <= 20000 && rawAcc <= T.offAcc { leftWithout = track!.missed }
+        if track!.arrived || fixAge(now: now) <= 20000 && rawAcc <= T.offAcc {
+            saidMissed = track!.missed
+            leftWithout = saidMissed.flatMap { isSurelyGone($0, now: now) ? $0 : nil }
+        }
         if rawAcc <= T.offAcc { if track!.missed != nil { strayed = seen } else if fresh { strayed = nil } }
     }
 
@@ -530,7 +601,8 @@ nonisolated struct TripFollower: Sendable {
     /// There no fix may come for minutes: they are still on that way. (A quarter of an hour, and nobody knows; and once the ride has left, or they are out of it, the clock does.)
     private func isBelow(now: Double) -> Bool {
         track.map { t in
-            isBelow(t) && !hasDeparted(t.i, now: now) && underWay != t.i + 1 && gotOff.map { $0.step >= t.i } != true
+            (isBelow(t) && !hasDeparted(t.i, now: now) || walksInside(t.i, now: now)) && underWay != t.i + 1 && gotOff
+                .map { $0.step >= t.i } != true
         } == true && fixAge(now: now) < T.belowMs
     }
     /// A fix as good as none is below the roof has them out in the street: on the part of their way that is there, or, three times in a row, somewhere else.
@@ -645,20 +717,67 @@ nonisolated struct TripFollower: Sendable {
 
     /// The ride of step `i` has, as far as anybody could tell last.
     func hasLeftWithout(_ i: Int) -> Bool {
-        leftWithout == i || track?.off == false && track?.missed == i
+        leftWithout == i || isOut(of: i)
+    }
+    /// It was measured leaving, or its time is so long past that it is not just late: no notice is taken back for less.
+    private func isSurelyGone(_ i: Int, now: Double) -> Bool {
+        isGone(trip.steps[i].ride!, now: now) || now >= (trip.steps[i].t0 ?? .infinity) + T.missedTimetable
+    }
+    /// The one that has surely left without them, while no position says anything.
+    func keptMissed(now: Double) -> Int? {
+        leftWithout.flatMap { i in
+            trip.steps.indices.contains(i) && carriedOn != i && now >= (trip.steps[i].t0 ?? .infinity) + T
+                .missedMeasured ? i : nil
+        }
+    }
+    /// What is wrong with a ride for them: that it leaves out the stop where they got on is nothing to who is in it.
+    func trouble(ofRide n: Int) -> RideTrouble? {
+        trip.rides[n].trouble(aboard: riding.contains(n) || carriedOn.map { trip.steps[$0].ride == n } == true)
+    }
+    /// What was known of the same journey before the app was ended.
+    mutating func restore(_ o: TripOutcome) {
+        func step(_ key: String?) -> Int? {
+            key.flatMap { k in trip.rides.firstIndex { $0.legs[0].vehicle == k } }.flatMap { self.step(ofRide: $0) }
+        }
+        (leftWithout, leftEarly) = (step(o.gone), step(o.early))
+        saidMissed = leftWithout
+        riding = Set(trip.rides.indices.filter { o.riding.contains(trip.rides[$0].legs[0].vehicle) })
+    }
+    /// The step of the ride that has surely left without them.
+    var goneRide: Int? { leftWithout }
+    /// They have been on that ride, and are on foot away from it now.
+    private func isOut(of i: Int) -> Bool {
+        if leftEarly == i { return true }
+        guard track?.off == true, carriedOn == nil, trip.steps[i].ride.map(riding.contains) == true, let taken,
+              let v = taken.speed else { return false }
+        return taken.accuracy <= T.watchAcc && T.onFoot.contains(v)
+    }
+    /// The next ride they have not been on, if it was seen leaving and they are not in it.
+    private func goneWithout(from i: Int, now: Double) -> Int? {
+        guard let r = trip.steps.indices.dropFirst(i).first(where: { k in
+            trip.steps[k].ride.map { trip.steps[k].kind == .ride && !riding.contains($0) } == true
+        }), carriedOn != r, let n = trip.steps[r].ride, let t0 = trip.steps[r].t0 else { return nil }
+        return now >= t0 + T.missedMeasured && isGone(n, now: now) ? r : nil
     }
     /// The step of the ride that has left where they should have boarded it. Not as soon as its time is past: once it was measured
     /// leaving, or, still on the way there, after so long that it is not just late.
     private func missedRide(_ t: TrackState, now: Double) -> Int? {
-        if fixAge(now: now) > 20_000 { return nil }
+        if fixAge(now: now) > 20_000 { return keptMissed(now: now) }
         let st = trip.steps[t.i], atStop = st.kind == .ride ? st.ride : st.nextRide ?? trip.viaOnward(t.i)
         let onward = atStop ?? (trip.steps.indices.contains(t.i + 1) ? trip.viaOnward(t.i + 1) : nil)
         guard let n = onward, let r = step(ofRide: n), let t0 = trip.steps[r].t0, now >= t0 + T.missedMeasured,
-              !(t.i == r && movedOff(
+              carriedOn != r, !(t.i == r && movedOff(
                   r,
                   kmIn: t.kmIn
               )) else { return nil }
         if isGone(n, now: now) { return r }
+        // (what has been said stays said while they stand or walk: one late fix does not bring it back)
+        if saidMissed == r, hasForecast(n, now: now), now >= t0 + T.missedAway,
+           (taken?.speed ?? 0) < T.rides { return r }
+        // (by what is said of it now it is well on its way, and they are seen where they are: at the stop they see that too)
+        let isAway = t.i < r && layout.lens[t.i] - t.kmIn > T.atStopKm && trip.rides[n].mode != .rail
+        if isSeenStaying(now: now), hasForecast(n, now: now), now >= t0 + (isAway ? T.missedAway : T.missedWatched),
+           (vehicle(r, now: now)?.km ?? .infinity) > 0.4 { return r }
         if t
             .i == r || (atStop != nil && layout.lens[t.i] - t.kmIn <= T.atStopKm) ||
             (vehicle(r, now: now)?.km ?? .infinity) <= 0.4 { return nil }
@@ -727,10 +846,18 @@ nonisolated struct TripFollower: Sendable {
     /// The blue dot: on the way they surely follow, else where GPS says.
     func shownPosition(now: Double) -> CLLocationCoordinate2D? {
         guard let here = position else { return nil }
-        guard let t = track, !t.off, !t.arrived else { return here }
+        // (off the vehicle below ground, and no fix since: where they got off, and not back where the last one was)
+        let left = gotOff.flatMap { step, off in
+            fixAt / 1000 < off.t && fixAge(now: now) > T.rideStaleMs ?
+                off.place ?? trip.steps[step].arrAt?.coordinate : nil
+        }
+        if let left, let gotOff, !hasWalkedOn(gotOff.step + 1, now: now) { return left }
+        guard let t = track, !t.off, !t.arrived else { return left ?? here }
         let st = trip.steps[t.i]
-        if st.isFoot, st.routed, !t.snap.guess,
-           t.d <= max(12, min(accuracy, 50)) { return layout.steps[t.i].line.point(atKm: t.kmIn) ?? here }
+        if st.isFoot, st.routed, !t.snap.guess, left != nil || t.d <= max(12, min(accuracy, 50)) {
+            return layout.steps[t.i].line.point(atKm: t.kmIn) ?? left ?? here
+        }
+        if let left { return left }
         if isBoarded(t, now: now), t.d <= max(30, min(1.5 * accuracy, 120)) {
             let p = ridingPlace(t, now: now)
             return layout.steps[p.i].line.point(atKm: p.kmIn) ?? here
@@ -872,5 +999,25 @@ nonisolated struct TripFollower: Sendable {
     /// who stayed behind, and the trip never be over.
     func hasRideAhead(now: Double) -> Bool {
         trip.rides.contains { ($0.to.live(arrival: true) ?? 0) > now - 120 }
+    }
+}
+
+/// How it stands with the rides of a followed journey, by vehicle and day: kept on the device with it (`KeptTrip`), so what was known is known after a restart. No place is in it.
+nonisolated struct TripOutcome: Codable, Sendable, Equatable {
+    /// The one that left without them; the one they got off too early; those they have been on.
+    var gone: String?, early: String?, riding: [String] = []
+}
+
+nonisolated extension TripFollower {
+    var outcome: TripOutcome {
+        func key(_ i: Int?) -> String? {
+            i.flatMap { trip.steps.indices.contains($0) ? trip.steps[$0].ride : nil }
+                .map { trip.rides[$0].legs[0].vehicle }
+        }
+        return .init(
+            gone: key(goneRide),
+            early: key(leftEarly),
+            riding: riding.sorted().map { trip.rides[$0].legs[0].vehicle }
+        )
     }
 }

@@ -46,8 +46,14 @@ enum ReplayApp {
         guard let off = tracker.gotOff, let step = f.step(leaving: off.id, at: off.seq) else { return }
         f.gotOff(step, off, now: now)
     }
+    /// The Live Activity says "Get off now" with the notice.
+    static func card(_ g: Guidance, _ f: TripFollower, _ r: TripReminders, now: Double) -> Guidance {
+        var g = g
+        g.isGetOff = r.isGetOff(f, g, now: now)
+        return g
+    }
     static func offs(_ r: inout TripReminders, _ f: TripFollower, _ tracker: OwnTracker, now: Double) -> [NoticeOrder] {
-        r.syncOffs(f, wanted: true, stands: tracker.ride.flatMap { r in r.waits.map { (r.id, $0.seq) } }, now: now)
+        r.syncOffs(f, wanted: true, stands: tracker.stands(at: now), now: now)
     }
     /// A notice to get off is seen with the app in front, too (`ReminderCenter.shown`).
     static func isBanner(_ r: TripReminders, _ id: String) -> Bool {
@@ -74,9 +80,9 @@ enum ReplayApp {
     private static func level(_ p: StationProgress, _ model: Station3D.Model) -> Double? {
         p.floor.map(model.levels.number)
     }
-    /// The vehicle's own tracker knows whether it goes with them (`TrackingStore.rides`).
+    /// The vehicle's own tracker knows whether it goes with them (`TripFollower.hear`).
     static func rides(_ f: inout TripFollower, _ tracker: OwnTracker, now: Double) {
-        f.underWay = tracker.isUnderWay(at: now) ? tracker.ride.flatMap { f.step(riding: $0.id) } : nil
+        f.hear(tracker, now: now)
     }
     /// So near its end the walk is left to GPS and the clock (`TrackingStore.lookInside`).
     static func isTold(_ m: Double, of p: StationProgress) -> Bool {

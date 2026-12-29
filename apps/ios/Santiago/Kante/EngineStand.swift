@@ -51,6 +51,8 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     private var why: EngineStand?
     /// What it is should the session do nothing more: it does not try again each time that the app comes to the front.
     private var otherwise: EngineStand?
+    /// The app has just come to the front, and the session has done nothing for that yet.
+    private var isBack = false
     /// On their way, also while the app is away: the server's word which release there is, and the timetable.
     private var isChecking = false, isBaseComing = false
     /// The session no longer waits for the timetable, which still comes.
@@ -82,11 +84,12 @@ nonisolated struct EngineWatch: Equatable, Sendable {
 
     mutating func front(_ on: Bool, leftAlone: Bool = false) {
         if stand.isLasting { otherwise = stand }
-        (hasJustSaid, why, isOpen, isChecking) = (false, nil, false, false)
+        (hasJustSaid, why, isOpen, isChecking, isBack) = (false, nil, false, false, on)
         stand = leftAlone ? .leftAlone : !on ? .away : isBaseComing ? .loading(nil) : .opening
     }
     /// It is tried again.
     mutating func asks(_ path: String) {
+        isBack = false
         // (in Low Data Mode it is tried again and again: that is still why)
         if Self.isWays(path), ways != .waysHeldBack { ways = .waysComing }
         if path == Self.release {
@@ -105,7 +108,16 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     mutating func loadsWays() {
         if ways != nil { ways = .waysComing }
     }
+    /// The session itself says how they stand. (Why they are not loaded, Low Data Mode or not, it does not know.)
+    mutating func waysAre(_ new: LocalEngine.Ways) {
+        switch new {
+        case .there: ways = nil
+        case .loading: if ways != .waysHeldBack { ways = .waysComing }
+        case .held: if ways != .waysHeldBack { ways = .waysFailed }
+        }
+    }
     mutating func got(_ path: String, _ file: EngineFile) {
+        isBack = false
         if path == Self.release {
             (hasJustSaid, isChecking) = (false, false)
             switch file.code {
@@ -121,7 +133,8 @@ nonisolated struct EngineWatch: Equatable, Sendable {
         } else if Self.isBase(path) {
             let wasLate = isLate
             (isBaseComing, isLate) = (false, false)
-            why = file.code == 200 ? nil : file.isHeldBack ? .heldBack : file.code == 404 ? .nothingThere : .offline
+            why = file.code == 200 || file.code == EngineFile.notKept ? nil : file.isHeldBack ? .heldBack : file
+                .code == 404 ? .nothingThere : .offline
             guard !isOpen, stand.isComing else { return }
             if let why { if wasLate { stand = why } } else { (stand, otherwise) = (.opening, .closed) }
         } else if Self.isWays(path) {
@@ -132,7 +145,7 @@ nonisolated struct EngineWatch: Equatable, Sendable {
         }
     }
     mutating func room(memory: Bool, storage: Bool) {
-        hasJustSaid = false
+        (hasJustSaid, isBack) = (false, false)
         // (what is unpacked already needs no more storage: only a closing says that it was too little)
         why = !memory ? .closed : !storage ? .noStorage : nil
     }
@@ -142,13 +155,22 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     }
     mutating func now(_ state: LocalEngine.State) {
         isOpen = state != .closed
-        if isOpen { (stand, why, otherwise, hasJustSaid, isLate) = (.ready, nil, nil, false, false); return }
+        if isOpen {
+            (stand, why, otherwise, hasJustSaid, isLate, isBack) = (.ready, nil, nil, false, false, false)
+            return
+        }
         guard stand != .away, stand != .leftAlone else { return }
+        // (it was away only for a moment: this is still the closing for that. Should nothing more come, `rests` says what it is)
+        if isBack, why == nil {
+            otherwise = otherwise ?? .closed
+            return
+        }
         // (a slow line: it goes on, and is opened once it is here)
         if isBaseComing, why == nil { return isLate = true }
         // (the server is just being asked whether it has another release: not the last word)
         if isChecking, why == nil || why == .nothingThere { return stand = .opening }
-        stand = why ?? (hasJustSaid ? .outdated : .closed)
+        // (said once more, it is still closed for what it was)
+        stand = why ?? (hasJustSaid ? .outdated : stand.isLasting ? stand : .closed)
         hasJustSaid = false
     }
 

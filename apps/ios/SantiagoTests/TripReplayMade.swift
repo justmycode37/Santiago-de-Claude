@@ -43,7 +43,8 @@ final class MadeTrip {
         _ name: String, id: String, _ category: String, _ mode: Kante_V1_Mode, along pts: [CLLocationCoordinate2D],
         _ stops: [Stop],
         from: Int, to: Int, leaves: Double, cruise: Double = 11, dwell: Double = 22, length: Double = 36,
-        halts: [(at: Double, for: Double)] = [], wrong: Double = 8
+        halts: [(at: Double, for: Double)] = [], slower: [(from: Double, to: Double, cruise: Double)] = [],
+        wrong: Double = 8
     ) -> Run {
         let line = RideLine(pts)
         func real(_ begins: Double) -> RealRide {
@@ -55,7 +56,8 @@ final class MadeTrip {
                 accel: 0.9,
                 brake: 0.9,
                 dwell: dwell,
-                halts: halts
+                halts: halts,
+                slower: slower
             )
         }
         let r = real(leaves - real(0).dep[from])

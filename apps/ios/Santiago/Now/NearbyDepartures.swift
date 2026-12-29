@@ -32,6 +32,8 @@ nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
             symbol: "tram.fill"
         )
     }
+    /// Its departures, opened from where it is listed as near: asked for as the list itself is.
+    @MainActor var board: SheetRoute { .departures(place.asNearest()) }
 }
 
 /// Knows where the stops are (Map/ brings the timetable's stops with their edges).
@@ -77,6 +79,10 @@ final class NearbyDepartures {
         departures: [BoardDeparture],
         raw: Kante_V1_DeparturesResponse?
     )
+    /// Tells who asks for them of the boards of the last time.
+    @ObservationIgnored private let learn: @Sendable ([Kante_V1_DeparturesResponse]) async -> Void
+    /// Those, until somebody asks.
+    @ObservationIgnored private var restoredBoards: [Kante_V1_DeparturesResponse] = []
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let secs: () -> Double
     @ObservationIgnored private let defaults: UserDefaults
@@ -132,6 +138,7 @@ final class NearbyDepartures {
         deletions = NearbyKept.deletions(of: defaults)
         if let ask {
             self.ask = { (try await ask($0), nil) }
+            learn = { _ in }
         } else {
             // (as a stop's own board: one the engine does not know has no departures, and is not asked for again; kept with those of the
             // stops that are opened, so that one of these is there at once then)
@@ -143,6 +150,7 @@ final class NearbyDepartures {
                 let station = stop.place.kanteID ?? stop.id, departures = try await loader.load(station, by: asks)
                 return (departures, await loader.answer(station))
             }
+            learn = { await loader.learn($0) }
         }
     }
 
@@ -157,6 +165,7 @@ final class NearbyDepartures {
         var restored: [Stop] = []
         for entry in snap.entries {
             guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
+            restoredBoards.append(response)
             let board = NearbyBoard(
                 departures: DepartureBoard.board(response),
                 at: savedDate,
@@ -194,7 +203,7 @@ final class NearbyDepartures {
 
     /// What was kept is deleted, or of another place: it goes from the page, too.
     func dropKept() {
-        if deletions != timesDeleted { (deletions, unkept) = (timesDeleted, nil) }
+        if deletions != timesDeleted { (deletions, unkept, restoredBoards) = (timesDeleted, nil, []) }
         let hadKept = isShowingKept || kept.values.contains(where: \.isKept)
         guard hadKept else { return }
         kept = kept.filter { !$0.value.isKept }
@@ -229,6 +238,11 @@ final class NearbyDepartures {
 
     /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
     var backAfter: Double { stops.contains(where: \.retry.isFailing) ? 0 : Self.justS }
+
+    /// The engine on this device has opened: the stops without an answer are looked for again, and it is no more said that they have none.
+    func engineOpened() {
+        for i in stops.indices where stops[i].retry.isFailing { (stops[i].retry, refreshed) = (NowRetry(), nil) }
+    }
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
     func again(_ s: Stop, near c: CLLocationCoordinate2D? = nil, directory: StopDirectory?) async {
@@ -366,6 +380,11 @@ final class NearbyDepartures {
                         _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?)
     {
         var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
+        if !restoredBoards.isEmpty {
+            let boards = restoredBoards
+            restoredBoards = []
+            await learn(boards)
+        }
         await withTaskGroup(of: NowAnswer<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)>
             .self)
         { group in
@@ -505,6 +524,7 @@ struct NearbyDeparturesView: View {
                 }
             }
         }
+        .onChange(of: app.engine.opened) { model.engineOpened() }
         .onChange(of: model.timesDeleted) { _, _ in model.dropKept() }
         .onChange(of: finder.place) { _, place in model.validateKept(place: place, goodFix: app.location.goodFix) }
         .onChange(of: app.location.hasGoodFix) { _, _ in model.validateKept(
@@ -575,18 +595,19 @@ private struct NearbyStopSection: View {
                 now: now
             ) {
             case .loading: NearbySkeleton(rows: 2)
-            // (the page says above that the timetable is on its way)
-            case .unavailable where isOnline && app.engine.stand.isComing: NearbySkeleton(rows: 2)
             case .unavailable:
-                if isOnline {
+                switch NearbyBoard.gap(app.engine.stand, isOnline: isOnline) {
+                // (the page says above that the timetable is on its way, or why there is none; it is asked again as that opens)
+                case .coming: NearbySkeleton(rows: 2)
+                case .saidAbove: EmptyView()
+                case .tryAgain:
                     FlowRows(spacing: 14) {
                         note(Text("Departures unavailable"))
                         Button("Try again", action: again).font(.subheadline.weight(.medium))
                             .foregroundStyle(Palette.accentInk).buttonStyle(PressFade())
                             .padding(.vertical, 8).contentShape(Rectangle().inset(by: -6))
                     }
-                } else {
-                    note(Text("No connection")) // (asked again by itself once it is back)
+                case .noConnection: note(Text("No connection")) // (asked again by itself once it is back)
                 }
             case .none: note(Text("No departures in the next hours."))
             case .departures(let services, let asOf):
@@ -605,7 +626,7 @@ private struct NearbyStopSection: View {
     }
 
     private func openBoard() {
-        app.open(.departures(entry.stop.place))
+        app.open(entry.stop.board)
     }
 
     private func note(_ text: Text) -> some View {

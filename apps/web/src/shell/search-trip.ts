@@ -1,6 +1,6 @@
 // The timetable: the trip's two ends, when and by what, and under them the connections (TimetablePage.swift, JourneysScreen.swift). It draws what the planner
 // has (src/app/state.ts) in place of the app's sheet; a connection opened goes to trip.ts. On a phone a page of its own, on a desktop in the column beside the map.
-import type { Journey, JourneyOptions } from '../engine-journey.ts';
+import { routeDefaults, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
 import { SAVED_JOURNEYS, SAVED_PLACES } from '../saved-places.ts';
@@ -227,29 +227,33 @@ function chips() {
     }),
   );
 }
-/** "Options": how long at each via, less time outside, and the way to the settings of walking (TripOptionsSheet of the iPhone app). */
+/** Trip overrides live with the query and disappear when the trip closes. */
 function openOptions() {
   const vias = viasOf(journey.via),
-    before = !!SETTINGS.prefs().lessOutside,
-    less = attrs(
+    before = journey.query.preferences ?? routeDefaults(),
+    draft = { ...before };
+  const labels = [
+    ['lessWalking', 'Less walking'],
+    ['flatter', 'Flatter routes'],
+    ['fewerChanges', 'Fewer changes'],
+    ['lessOutside', 'Less outside'],
+  ] as const;
+  const choices = labels.map(([key, label]) => {
+    const button = attrs(
       kBtn(
         'look-option',
         null,
         () => {
-          const on = !SETTINGS.prefs().lessOutside;
-          SETTINGS.set({ lessOutside: on });
-          less.setAttribute('aria-checked', String(on));
+          draft[key] = !draft[key];
+          button.setAttribute('aria-checked', String(draft[key]));
         },
-        h(
-          'span',
-          null,
-          h('b', null, 'Less outside'),
-          h('small', null, 'Prefers ways with less waiting and walking in the open'),
-        ),
+        h('span', null, h('b', null, label)),
         h('i'),
       ),
-      { role: 'switch', 'aria-checked': String(!!SETTINGS.prefs().lessOutside) },
+      { role: 'switch', 'aria-checked': String(draft[key]) },
     );
+    return button;
+  });
   const el = openCard('Options', [
     ...vias.map((v, i) =>
       h(
@@ -259,7 +263,7 @@ function openOptions() {
         staySelect(i, 'Minimum stay at the via stop'),
       ),
     ),
-    less,
+    ...choices,
     kBtn(
       'look-option',
       null,
@@ -274,7 +278,11 @@ function openOptions() {
   el.addEventListener('close', () => {
     [lastField, endsBefore] = ['options', ends()];
     queueMicrotask(() => shown && focusBack());
-    if (journey.dest && !!SETTINGS.prefs().lessOutside !== before) applyQuery(journey.query);
+    if (labels.some(([key]) => before[key] !== draft[key])) {
+      const defaults = routeDefaults();
+      const preferences = labels.every(([key]) => defaults[key] === draft[key]) ? undefined : draft;
+      applyQuery({ ...journey.query, preferences });
+    }
   });
 }
 function segments(): HTMLElement | null {
