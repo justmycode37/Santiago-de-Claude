@@ -110,6 +110,8 @@ nonisolated extension StationRouter {
         var toDist: Double
         /// Its line lies on the floors as one walks there: nothing is to be made smoother.
         var isLaid = false
+        /// The graph's own points of a line that is laid, and which of `points` each is beside: the filter's guesses are on the graph.
+        var graph: [(point: XYL, index: Int)] = []
         var same = false
         var relaxed: [Relaxed] = []
         var closed: [ClosureInfo] = []

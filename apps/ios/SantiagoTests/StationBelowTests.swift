@@ -85,6 +85,8 @@ nonisolated struct StationBelowTests {
             }
             guard k % 3 == 0 else { continue }
             func place() -> (k: Int, p: Station3D.XYL) {
+                // (a lift at the very beginning has no length)
+                guard along > 0.01 else { return (0, shown[0]) }
                 var left = along
                 for i in shown.indices.dropLast() {
                     let l = hypot(shown[i + 1].x - shown[i].x, shown[i + 1].y - shown[i].y)
@@ -107,8 +109,8 @@ nonisolated struct StationBelowTests {
             let floor = m.levels.floor(of: now.p.level)
             if floor != was { (was, changed) = (floor, now.t) }
             if now.t - changed > 5, now.kind == "walk", let f = progress.floor, f != floor { s.level += 0.3 }
-            // what they are told to look for next, and what is next
-            if now.kind == "walk", now.t - changed > 5 {
+            // what they are told to look for next, and what is next (out in the street GPS and the engine say it)
+            if now.kind == "walk", !(out != nil && progress.floor == 0), now.t - changed > 5 {
                 let mine = walk.pts.indices.dropLast().min { a, b in
                     func d(_ i: Int) -> Double {
                         R.segDist(now.p.x, now.p.y, walk.pts[i].xy, walk.pts[i + 1].xy) + 30 * abs(walk.pts[i].level - now.p.level)
@@ -163,5 +165,8 @@ nonisolated struct StationBelowTests {
         func mean(_ f: (Score) -> Double) -> String { String(format: "%.1f", all.map(f).reduce(0, +) / Double(max(1, all.count))) }
         print("BELOW \(key) \(ref): \(all.count) walks of \(mean(\.seconds)) s; anew \(mean { Double($0.ways) }) (at most \(all.map(\.ways).max() ?? 0)); next step wrong \(mean { Double($0.wrong) }) times, \(mean(\.wrongS)) s, longest \(Int(all.map(\.longest).max() ?? 0)) s; level wrong \(mean(\.level)) s; back over itself \(mean(\.again)) m; street after \(mean { $0.outAfter ?? 60 }) s; ends right \(all.filter(\.ends).count)")
         #expect(!all.isEmpty)
+        // (with a place this poor some walks go wrong for a while; no way may be worked out again and again)
+        #expect(all.allSatisfy { $0.ways <= 20 }, "\(all.map(\.ways))")
+        #expect(all.filter(\.ends).count * 4 >= all.count * 3)
     }
 }

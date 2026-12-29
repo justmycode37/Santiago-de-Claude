@@ -61,7 +61,7 @@ nonisolated extension TripFollower {
             rail: isRail,
             others: (otherEdges[n] ?? []).filter { $0.key != PlatformPack.platformKey(quay.label) }.map { at($0.coordinate) },
             came: arrival(before: r).map(at),
-            left: s.i == r ? 0 : max(0, layout.lens[s.i] - s.kmIn) * 1000,
+            left: s.i == r ? (hasWalked(to: r) ? 0 : layout.lens[r - 1] * 1000) : max(0, layout.lens[s.i] - s.kmIn) * 1000 + s.d,
             climbs: s.i != r && st.climbs(from: s.kmIn - walkedKm(s.i)),
             onPlatform: match?.isThere == true,
             // (or on another level: in the passage below it a fix looks the same)
@@ -71,10 +71,14 @@ nonisolated extension TripFollower {
         boarding.look(q, ride: n)
     }
 
+    /// The walk to this ride is behind them, and not only passed over because its line comes by where they still stand.
+    private func hasWalked(to r: Int) -> Bool {
+        r == 0 || !trip.steps[r - 1].isFoot || track?.i == r - 1 && layout.lens[r - 1] - (track?.kmIn ?? 0) < 0.03
+    }
     /// The platform of the train they change from, from its end back along its line.
     private func arrival(before r: Int) -> [CLLocationCoordinate2D] {
         guard r > 1, trip.steps[r - 1].kind != .ride, trip.steps[r - 2].kind == .ride, let n = trip.steps[r - 2].ride,
-              ride(r - 2).line.mode == .train, trip.rides[n].to.quay.label != trip.rides[trip.steps[r].ride ?? n].from.quay.label
+              trip.rides[n].to.quay.label != trip.rides[trip.steps[r].ride ?? n].from.quay.label
         else { return [] }
         let line = layout.steps[r - 2].line, end = line.cum.last ?? 0
         return zip(line.points, line.cum).filter { $0.1 > end - T.platformOnKm }.map(\.0).reversed() +

@@ -25,7 +25,9 @@ let walk = await StationWalks.shared.walk(at: "8507000", from: .platform(uic: "8
 ```
 
 Metres, seconds, directions, changes of floor and the line on the map. `nil`: no model, not loaded, or no way; the engine's walk
-stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stops at the station's edge: the caller adds the street.
+stands then. The line is the one somebody walks (`crates/ways/src/shape.rs`): the graph chooses stairs, lifts and doors, and says the time; between them the walk is laid anew on the
+floor of `<key>.solid.js`, 2 to 3 m from walls, openings and platform edges where there is room, with few wide bends and straight into the stairs. Without that file, or where the floor has a gap, it is
+the graph's line. `cargo run --release -p kante-ways --example shapes` writes both for every station. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stops at the station's edge: the caller adds the street.
 
 ## Pieces
 

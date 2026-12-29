@@ -77,7 +77,8 @@ actor IndoorSession {
     private var steps = 0
 
     func reading(for key: String, now: Double) -> StationProgress.Reading? {
-        guard key == model.key, live, !away, isPlaced, let e = filter.last else { return nil }
+        // (placed by the journey is enough: below ground no fix may come for minutes)
+        guard key == model.key, !away, isPlaced, let e = filter.last else { return nil }
         return .init(
             estimate: e,
             height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil },
@@ -155,7 +156,9 @@ actor IndoorSession {
         (fromKey, isPlaced) = (key, true)
         let li = graph.floor(of: level)
         if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 { return }
-        filter.prior(li: li, x: x, y: y, r: 60)
+        // (who got off a train may be anywhere along it)
+        let on = graph.platform(x, y, li: li)
+        if on.isEmpty { filter.prior(li: li, x: x, y: y, r: 60) } else { filter.prior(on: on, li: li, x: x, y: y, r: 60) }
         changed = true
     }
 

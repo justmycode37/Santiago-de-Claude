@@ -856,10 +856,11 @@ final class TrackingStore {
         let step = f.track
             .flatMap { !isHidden && !$0.arrived && $0.missed == nil && f.trip.steps[$0.i].isFoot ? $0.i : nil }
         guard step != walkingAt else { return }
-        (walkingAt, stationPlace) = (step, nil)
+        (walkingAt, stationPlace, told) = (step, nil, nil)
         tasks.cancel("indoor")
-        guard let i = step,
-              let key = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i)?.key else { return }
+        let key = step.flatMap { JourneyStations(f.trip, destination: f.destination).ends(ofWalk: $0)?.key }
+        set(\.stationKey, key)
+        guard let i = step, let key else { return }
         run("indoor") { [weak self] isMine in
             var progress = StationProgress(), model: Station3D.Model?
             while isMine() {
@@ -919,6 +920,7 @@ final class TrackingStore {
                 isShown: st.isStations && st.reroute == nil,
                 isStations: st.isStations,
                 leavesStreet: !st.isStations || st.stationExit != nil,
+                told: told,
                 now: now
             ),
             in: model
@@ -967,6 +969,15 @@ final class TrackingStore {
         if let p = stationPlace,
            now - p.at >= TripFollower.stationHoldS { stationPlace = nil }
     }
+    /// The station they walk through, if its ways are known.
+    private(set) var stationKey: String?
+    private(set) var told: StationProgress.Told?
+    /// They say which level they are on: the way goes on from there.
+    func stands(on level: Double) {
+        told = .init(level: level, n: (told?.n ?? 0) + 1)
+        Task { await IndoorNavigator.shared.session?.here(level: level) }
+    }
+
     /// When they last went another way than the one shown.
     @ObservationIgnored private var ownWayAt: Double?
     /// The walk that is looked at so.

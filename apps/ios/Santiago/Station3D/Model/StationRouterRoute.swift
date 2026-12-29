@@ -253,6 +253,7 @@ nonisolated private extension StationRouter.Route {
             sum += lengths[s] > 0 ? segs[s].len * own / lengths[s] : isLast ? segs[s].len : 0
             along.append((sum * 100).rounded() / 100)
         }
+        graph = points.count == starts.count ? zip(points, starts).map { ($0, $1) } : []
         (points, dists, edges, isLaid) = (shape.pts, along, shape.segs.map { segs[$0].edge }, true)
         for i in steps.indices {
             steps[i].from = starts[min(steps[i].from, segs.count)]

@@ -48,6 +48,9 @@ struct Fix {
 struct State {
     key: String,
     there: bool,
+    /// They have left the platform their last ride brought them to.
+    #[serde(default)]
+    gone: bool,
     fixes: Vec<Seen>,
 }
 
@@ -86,6 +89,8 @@ const FAR_ALONG: f64 = 15_000.;
 /// They have left it once so many metres away, by fixes over so long (ms).
 const AWAY: f64 = 60.;
 const LEAVES: f64 = 8000.;
+/// So far beside the platform their last ride brought them to they have left it.
+const LEFT: f64 = 40.;
 /// So far off two fixes are enough.
 const FAR_OFF: f64 = 100.;
 /// So near its end (m) a walk is over.
@@ -204,7 +209,7 @@ impl State {
             let on = axis.on(at);
             let reach = if q.rail && on.along.abs() > CORE { acc.clamp(12., 20.) } else { (acc + 15.).clamp(25., 40.) };
             // (still where the train let them out: with a walk ahead that is another platform)
-            let came = q.left > END && Axis::through(q.axis[0], &q.came, true).is_some_and(|a| a.on(at).d < on.d);
+            let came = !self.gone && came(q).is_some_and(|a| a.on(at).d < on.d);
             on.d <= reach && !came && (!q.climbs || acc <= CLIMBS) && !nearer(q, axis, on, acc)
         };
         // (the walk is over, by two fixes)
@@ -228,6 +233,11 @@ impl State {
         }
         self.since(LEAVES).is_some_and(|some| some.len() > 2 && some.iter().all(|f| off(f) > AWAY.max(f.acc + 15.)))
     }
+}
+
+/// The platform their last ride brought them to, in metres from where the next one is boarded.
+fn came(q: &Question) -> Option<Axis> {
+    Axis::through(q.axis[0], &q.came, true)
 }
 
 /// Another platform is nearer than this one. Those of trains lie side by side: how far along them nobody knows.
@@ -260,6 +270,9 @@ impl Question {
             // (one more than that long ago says that they go back that far)
             let old = s.fixes.iter().rposition(|f| self.now - f.at > WINDOW).unwrap_or(0);
             s.fixes.drain(..old);
+            // (a short walk may well end at the other edge of the same platform)
+            s.gone |= self.left <= END
+                || s.fixes.last().is_some_and(|f| came(&self).is_none_or(|a| a.on((f.x, f.y)).d > LEFT + f.acc));
             s.there = if self.elsewhere {
                 false
             } else {
