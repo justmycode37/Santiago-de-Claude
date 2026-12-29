@@ -1176,7 +1176,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
         ) { center ->
             try {
                 val response =
-                    model.client.vehicles(
+                    model.client.cachedVehicles(
                         VehiclesRequest.newBuilder().setBbox(vehicleAround(center)).build(),
                     )
                 data = nearbyVehicles(response.vehiclesList, center)

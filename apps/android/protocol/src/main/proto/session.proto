@@ -34,7 +34,8 @@ message SessionSnapshot {
   double tilt = 22;
   double bearing = 23;
   bool sender_timing = 24;
-  optional bool public_ski_day = 25;
+  optional bool public_endpoints = 25;
+  bool public_request = 26;
 }
 
 message SessionPage {

@@ -1,5 +1,6 @@
 package app.omniroute.santiago.kante
 
+import app.omniroute.santiago.journeys.planJourneys
 import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -61,6 +62,27 @@ class KanteClientTest {
             return e
         }
         throw AssertionError("Expected gRPC failure $code")
+    }
+
+    @Test
+    fun privateQueriesDoNotFallBackToHttpWhenTheLocalEngineIsMissing() = runBlocking {
+        val calls = mutableListOf<String>()
+        val client = client { request ->
+            calls += request.url.pathSegments.last()
+            response(request, data(DueResponse.getDefaultInstance()) + ok).build()
+        }
+        val fix = coord(46.9488, 7.4391)
+        val point = PlaceRef.newBuilder().setPos(fix)
+        val plan = PlanRequest.newBuilder().setFrom(point).setTo(point).setPage("later").build()
+        failure(14) { client.planJourneys(plan, cacheOnly = true) }
+        failure(14) { client.cachedWalk(WalkRequest.newBuilder().setFrom(point).build()) }
+        failure(14) { client.cachedRefresh(listOf(HeldJourney.getDefaultInstance())) }
+        failure(14) { client.cachedVehicles(VehiclesRequest.getDefaultInstance()) }
+        failure(14) { client.reverse(ReverseRequest.newBuilder().setPos(fix).build()) }
+        failure(14) { client.identify(IdentifyRequest.newBuilder().setPos(fix).build()) }
+        failure(14) { client.due(DueRequest.newBuilder().setNear(fix).build()) }
+        client.due(DueRequest.newBuilder().setStation("st:1").build())
+        assertEquals(listOf("Due"), calls)
     }
 
     @Test

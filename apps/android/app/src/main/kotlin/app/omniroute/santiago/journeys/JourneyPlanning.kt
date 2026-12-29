@@ -26,10 +26,14 @@ suspend fun KanteClient.planJourneys(
     shared: SharedJourney? = null,
     shown: Choice? = null,
     context: Context? = null,
+    cacheOnly: Boolean = false,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
-        val answer = plan(choosing(request.withoutNames(), lessOutside, shared, shown)).asked(request.viaList)
-        context?.let { stationTransfers(it, this@planJourneys) }?.refine(answer, request.options) ?: answer
+        val query = choosing(request.withoutNames(), lessOutside, shared, shown)
+        val answer = (if (cacheOnly) cachedPlan(query) else plan(query)).asked(request.viaList)
+        context
+            ?.let { stationTransfers(it, if (cacheOnly) null else this@planJourneys) }
+            ?.refine(answer, request.options) ?: answer
     }
 
 /** What a place on the way is called is for the traveller to read: the engine needs only where it is. */

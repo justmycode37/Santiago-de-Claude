@@ -59,7 +59,14 @@ internal suspend fun stationTransfers(
     liveOnly: Boolean = false,
 ): StationTransfers {
     val models = optionalModel { StationCatalog.index(context).byUic }.orEmpty()
-    val streets = client?.let { StreetRequests(liveOnly, request = it::planWalk) }
+    val streets = client?.let { engine ->
+        StreetRequests(liveOnly) { query ->
+            // Only a platform or a model entrance is public. Either end of a journey can be a private point.
+            if ((query.from.hasQuay() || query.from.exact) && (query.to.hasQuay() || query.to.exact))
+                engine.planWalk(query)
+            else engine.cachedWalk(query)
+        }
+    }
     return StationTransfers(models, streets) { key -> StationCatalog.load(context, key).model }
 }
 

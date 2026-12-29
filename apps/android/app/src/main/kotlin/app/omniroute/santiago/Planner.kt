@@ -34,7 +34,6 @@ import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsRepository
 import app.omniroute.santiago.sports.SportsSheetMemory
 import app.omniroute.santiago.sports.SportsTripRequest
-import app.omniroute.santiago.sports.sportsPlan
 import app.omniroute.santiago.sports.usualDay
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationPoint
@@ -400,7 +399,10 @@ constructor(
     var lockPosition by mutableStateOf(false)
     var faceForward by mutableStateOf(false)
     var waitingFor by mutableStateOf<Locate?>(null)
-    private var mapChosen = false
+    private var mapChosen by mutableStateOf(false)
+    val privateViewport: Boolean
+        get() = !mapChosen || (plannedTo != null && !publicRequest)
+
     val explorer = VehicleExplorer()
     val recentSigns = RecentStationSigns()
     private var clearSigns: Job? = null
@@ -479,6 +481,7 @@ constructor(
 
     private var locateTimeout: Job? = null
     private var lastRequest: PlanRequest? = null
+    private var publicRequest by mutableStateOf(false)
     val request
         get() = lastRequest
 
@@ -570,7 +573,7 @@ constructor(
                 .setArriveBy(arriveBy)
                 .setSheetFraction(sheetFraction)
                 .setOnLine(onLine)
-        skiDayAccess?.let(saved::setPublicSkiDay)
+        endpointAccess?.let(saved::setPublicEndpoints)
         origin?.let(saved::setOrigin)
         destination?.let(saved::setDestination)
         onboard?.let(saved::setOnboard)
@@ -590,6 +593,7 @@ constructor(
                 (connection?.second ?: plannedFrom)?.let(saved::setPlannedFrom)
                 (connection?.third ?: plannedTo)?.let(saved::setPlannedTo)
                 lastRequest?.let(saved::setRequest)
+                saved.publicRequest = publicRequest
                 saved.senderTiming = senderTiming
                 plannedPreferences?.let { (options, outside) ->
                     saved.setRoutingPreferences(options).setLessOutside(outside)
@@ -639,7 +643,7 @@ constructor(
         }
         origin = state.origin.takeIf { state.hasOrigin() }
         destination = state.destination.takeIf { state.hasDestination() }
-        skiDay = if (state.hasPublicSkiDay()) SkiEnds(origin, destination, state.publicSkiDay) else null
+        tripEnds = if (state.hasPublicEndpoints()) TripEnds(origin, destination, state.publicEndpoints) else null
         onboard = state.onboard.takeIf { state.hasOnboard() }
         onLine = state.onLine
         time = state.time.takeIf { state.hasTime() }
@@ -650,6 +654,7 @@ constructor(
                 if (state.selection == -1 && result.hasWalkOnly()) result.walkOnly
                 else result.journeysList.getOrNull(state.selection)
             if (selection != null) {
+                publicRequest = state.publicRequest
                 setSchedule(result, state.freshAtMs)
                 active = selection
                 plannedFrom = if (state.hasPlannedFrom()) state.plannedFrom else result.from
@@ -890,6 +895,7 @@ constructor(
         plannedFrom = null
         plannedTo = null
         lastRequest = null
+        publicRequest = false
         travelOptions = null
         plannedPreferences = null
         previousConnection = null
@@ -899,12 +905,12 @@ constructor(
 
     private var outingReturn: OutingReturn? = null
 
-    // Keep the provenance of the two ski-day endpoints through selection, reversal and task restoration.
-    private data class SkiEnds(val from: Place?, val to: Place?, val publicTrip: Boolean)
+    // A derived endpoint (e.g. a ski valley found from GPS) stays private through retries and reversal.
+    private data class TripEnds(val from: Place?, val to: Place?, val publicTrip: Boolean)
 
-    private var skiDay: SkiEnds? = null
-    private val skiDayAccess: Boolean?
-        get() = skiDay?.let {
+    private var tripEnds: TripEnds? = null
+    private val endpointAccess: Boolean?
+        get() = tripEnds?.let {
             when {
                 origin == it.from && destination == it.to || origin == it.to && destination == it.from -> it.publicTrip
                 !it.publicTrip &&
@@ -921,20 +927,19 @@ constructor(
             library.places.none { samePlace(it.place, place) }
 
     private val publicEnds: Boolean
-        get() = skiDayAccess ?: (publicEnd(origin) && publicEnd(destination) && sharedVia == null)
+        get() {
+            if (endpointAccess == false || !publicEnd(origin) || !publicEnd(destination)) return false
+            val via = destination?.let(::viaTo) ?: return true
+            return publicEnd(shareVia(via))
+        }
 
     val publicSportsTrip: Boolean
         get() =
-            publicEnds &&
+            publicRequest &&
+                publicEnds &&
                 lastRequest?.let {
                     it.viaCount == 0 && it.from == origin?.asOriginRef() && it.to == destination?.asRef()
                 } == true
-
-    private val localSports: Boolean
-        get() =
-            skiDayAccess == false ||
-                (origin?.id?.startsWith("sports:") == true || destination?.id?.startsWith("sports:") == true) &&
-                    !publicEnds
 
     fun sportDirections(place: Place) {
         val sport = panel as? Panel.Addon ?: return
@@ -967,7 +972,7 @@ constructor(
         clearWorkspace(keepRouteSession = true)
         outingReturn = previous
         gesture()
-        skiDay = SkiEnds(trip.from, trip.to, trip.publicTrip)
+        tripEnds = TripEnds(trip.from, trip.to, trip.publicTrip)
         origin = trip.from
         destination = trip.to
         onboard = null
@@ -979,6 +984,7 @@ constructor(
         routeSince = networkReturns
         plannedFrom = trip.from
         plannedTo = trip.to
+        publicRequest = trip.publicTrip
         lastRequest = trip.request
         travelOptions = trip.request.options
         plannedPreferences = routingPreferences()
@@ -1047,7 +1053,7 @@ constructor(
     }
 
     fun resetRoute() {
-        skiDay = null
+        tripEnds = null
         resetRouteState(restoreRouteViewport = true, keepRouteSession = false)
     }
 
@@ -1531,6 +1537,9 @@ constructor(
             time = null
             arriveBy = false
         }
+        if (search?.role == null)
+            tripEnds =
+                if (search?.start == true) TripEnds(place, destination, false) else TripEnds(origin, place, false)
         choose(place, search?.start == true, search?.role)
     }
 
@@ -1726,6 +1735,7 @@ constructor(
             if (request.hasOnboard()) state.journey.legsList.getOrNull(state.legIndex)?.ride?.line?.name.orEmpty()
             else ""
         destination = request.to.endpoint(state.to)
+        tripEnds = TripEnds(origin, destination, false)
         time = null
         arriveBy = false
         route(custom = request.options.takeIf { request.hasOptions() })
@@ -1781,7 +1791,7 @@ constructor(
             locate(Locate.PlanStart(fallback))
             return
         }
-        val cacheOnly = localSports
+        val cacheOnly = !publicEnds
         val options = custom ?: settings.prefs.options()
         val request =
             PlanRequest.newBuilder()
@@ -1814,6 +1824,7 @@ constructor(
         if (getApplication<Application>().forgetDeparture(to.name, otherDestinations = true)) reminderRevision++
         travelOptions = options
         plannedPreferences = routingPreferences()
+        publicRequest = !cacheOnly
         lastRequest = request
         showResults(Follow.state.value != null)
         if (time != null) refreshCoverage()
@@ -1823,8 +1834,13 @@ constructor(
             val prefs = settings.prefs
             try {
                 suspend fun load(query: PlanRequest) =
-                    if (cacheOnly) client.sportsPlan(query, false, prefs.lessOutside, context = getApplication())
-                    else client.planJourneys(query, prefs.lessOutside, shared, context = getApplication())
+                    client.planJourneys(
+                        query,
+                        prefs.lessOutside,
+                        shared,
+                        context = getApplication(),
+                        cacheOnly = cacheOnly,
+                    )
                 var result = load(request)
                 var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
                 if (shared != null && chosen == null && shared.rides.isNotBlank()) {
@@ -1880,14 +1896,14 @@ constructor(
         val current = plan ?: return
         val request = lastRequest ?: return
         if (cursor.isEmpty() || loading) return
-        val cacheOnly = localSports
+        val cacheOnly = !publicRequest
         loading = true
         planJob = viewModelScope.launch {
             try {
                 val next =
-                    client.sportsPlan(
+                    client.planJourneys(
                         request.toBuilder().setPage(cursor).build(),
-                        publicTrip = !cacheOnly,
+                        cacheOnly = cacheOnly,
                         lessOutside = settings.prefs.lessOutside,
                         shown = current.choice,
                         context = getApplication(),
@@ -1932,7 +1948,7 @@ constructor(
         timetable = result
         plan = result
         liveReader =
-            PlanLive(client::refresh) { trip, options ->
+            PlanLive(if (publicRequest) client::refresh else client::cachedRefresh) { trip, options ->
                 refineTransfers(getApplication(), trip, options, client)
             }
         liveStaleAt = null
@@ -1944,7 +1960,7 @@ constructor(
      */
     suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         val selected = active ?: return true
-        if (localSports || previousConnection != null && !publicSportsTrip) return true
+        if (previousConnection != null && !publicSportsTrip) return true
         val reader = liveReader ?: return true
         val rows = plan
         val visible = panel
@@ -2200,16 +2216,30 @@ constructor(
         }
     }
 
-    suspend fun vehicles(box: BBox) {
+    suspend fun vehicles(box: BBox, localOnly: Boolean = privateViewport) {
         if (metres(box.southWest, box.northEast) > app.omniroute.santiago.map.VehicleViewport.MAX_M) {
             live = null
             liveError = false
             return
         }
+        val query = VehiclesRequest.newBuilder().setBbox(box).build()
+        if (localOnly) {
+            while (currentCoroutineContext().isActive) {
+                try {
+                    live = client.cachedVehicles(query)
+                    liveError = false
+                } catch (_: IOException) {
+                    live = null
+                    liveError = true
+                }
+                delay(app.omniroute.santiago.live.POOL_FALLBACK_INTERVAL_MS)
+            }
+            return
+        }
         runVehicleFeedLoop(
             online = networkAvailability(getApplication()),
             stream = { client.streamVehicles(StreamVehiclesRequest.newBuilder().setBbox(box).build()) },
-            poll = { client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) },
+            poll = { client.vehicles(query) },
             onSnapshot = { live = it },
             onError = { liveError = it },
         )
