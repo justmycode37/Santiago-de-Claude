@@ -726,9 +726,10 @@ internal class SportsController(
                     ?: wantedHardest?.let { h -> result.indexOfFirst { it.hardest == h }.takeIf { it >= 0 } }
                     ?: 0
             chosen = pick
-            computing = false
             note = if (lostAll) "This area could not be read." else if (result.isEmpty()) noWayNote(a, s, e) else null
             if (fitCamera) boxOfLines(routeLines(sport, result, pick, false))?.let(::fit)
+            // (last: who sees that it is done sees all of it)
+            computing = false
         }
     }
 
