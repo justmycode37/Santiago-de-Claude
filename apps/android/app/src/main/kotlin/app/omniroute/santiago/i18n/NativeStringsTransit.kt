@@ -11,6 +11,12 @@ internal object NativeStringsTransit {
         """
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
+From above || Von oben || Vue d’en haut || Dall’alto
+Platforms {1} || Gleise {1} || Voies {1} || Binari {1}
+Level {1}, {2} || Ebene {1}, {2} || Niveau {1}, {2} || Livello {1}, {2}
+Search for a station || Bahnhof suchen || Rechercher une gare || Cerca una stazione
+No station of that name || Kein Bahnhof mit diesem Namen || Aucune gare de ce nom || Nessuna stazione con questo nome
+Open 3D view: {1} || 3D-Ansicht öffnen: {1} || Ouvrir la vue en 3D : {1} || Apri la vista in 3D: {1}
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
 Travel alone || Allein reisen || Voyager seul || Viaggia da solo
 Explore || Entdecken || Explorer || Esplora

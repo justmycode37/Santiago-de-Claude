@@ -1,0 +1,483 @@
+//! The way of the vehicle someone is on, stop after stop, as one line that is measured in metres: where the phone is becomes one number on it, and so does the vehicle. It is made of the hops that the engine's answers tell
+//! of, or of all of a planned ride at once, and grows as the vehicle goes on. A place on it is the middle of the vehicle: at a stop it stands at the end of a piece.
+use super::hop::{Hop, HopWay, Path};
+use super::motion::{way_share, Mode, Motion};
+use crate::geo::{between, dist_m, off_segment, offset, seg_at, xy, Line, Place};
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Metres that are looked at beyond both ends of a run: half of the longest train.
+pub const BEYOND: f64 = 210.0;
+/// So many pieces that lie behind are kept.
+const MOST: usize = 8;
+pub const ANYWHERE: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
+
+/// From one stop to the next.
+#[derive(Clone)]
+pub struct Piece {
+    /// The stop it leads to, by its number in the trip.
+    pub seq: i64,
+    pub from: Place,
+    pub to: Place,
+    /// Its times, where they are known.
+    pub times: Option<(f64, f64)>,
+    pub way: HopWay,
+    pub on_request: bool,
+    /// Metres of all of it, and where it begins.
+    pub length: f64,
+    pub start: f64,
+    line: Arc<Line>,
+}
+
+impl Piece {
+    pub fn end(&self) -> f64 {
+        self.start + self.length
+    }
+    /// What it is without times counts as time nought, as an answer without them does.
+    pub fn dep(&self) -> f64 {
+        self.times.map_or(0.0, |t| t.0)
+    }
+    pub fn arr(&self) -> f64 {
+        self.times.map_or(0.0, |t| t.1)
+    }
+}
+
+/// A part of the way without a stop where it turns round: a train that does goes back over the tracks it stands on.
+#[derive(Clone)]
+struct Run {
+    pieces: Range<usize>,
+    points: Vec<Place>,
+    at: Vec<f64>,
+    /// Nothing is known of the way from the point before to this one.
+    gaps: BTreeSet<usize>,
+}
+
+/// A place that stays the same when the way before it becomes longer or shorter.
+#[derive(Clone, Copy)]
+pub struct Mark {
+    pub seq: i64,
+    pub share: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Hit {
+    /// Metres along the way, also a little beyond the run's ends; metres to the right of it; and the way's course there.
+    pub s: f64,
+    pub right: f64,
+    pub course: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Halt {
+    pub seq: i64,
+    pub at: f64,
+    pub on_request: bool,
+}
+
+#[derive(Clone)]
+pub struct Way {
+    pub pieces: Vec<Piece>,
+    runs: Vec<Run>,
+    pub mode: Mode,
+}
+
+impl Way {
+    pub fn new(mode: Mode) -> Self {
+        Self { pieces: vec![], runs: vec![], mode }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.pieces.is_empty()
+    }
+    pub fn start(&self) -> f64 {
+        self.pieces.first().map_or(0.0, |p| p.start)
+    }
+    pub fn end(&self) -> f64 {
+        self.pieces.last().map_or(0.0, Piece::end)
+    }
+
+    // What it is made of
+
+    /// Takes the hops an answer tells of. false: they have nothing to do with what was known, and it begins anew with them.
+    pub fn take(&mut self, all: &[Hop]) -> bool {
+        let mut joins = true;
+        for v in all {
+            let mut new = vec![];
+            if v.stands() {
+                new.extend(v.behind.as_ref().and_then(|w| piece(v, v.seq, w, None, v.from, None)));
+            } else {
+                if !self.pieces.iter().any(|p| p.seq < v.seq) {
+                    new.extend(v.behind.as_ref().and_then(|w| piece(v, v.seq - 1, w, None, v.from, None)));
+                }
+                new.extend(piece(v, v.seq, &v.way, Some(v.from), v.to, Some((v.dep, v.arr))));
+            }
+            if let Some(o) = &v.onward {
+                let from = if v.stands() { v.from } else { v.to };
+                new.extend(piece(v, o.seq, &o.way, Some(from), o.to, Some((o.dep, o.arr))));
+            }
+            for p in new {
+                if let Err(p) = self.put(p) {
+                    (self.pieces, joins) = (vec![*p], false);
+                }
+            }
+        }
+        self.lay(None);
+        joins
+    }
+
+    /// Puts one where it belongs. Err: it leads neither on from the last one nor to the first one.
+    fn put(&mut self, p: Piece) -> Result<(), Box<Piece>> {
+        let (Some(first), Some(last)) = (self.pieces.first(), self.pieces.last()) else {
+            self.pieces.push(p);
+            return Ok(());
+        };
+        let near = if self.mode == Mode::Rail { 1000.0 } else { 300.0 };
+        if let Some(k) = self.pieces.iter().position(|x| x.seq == p.seq) {
+            if dist_m(self.pieces[k].to, p.to) >= near {
+                return Err(p.into());
+            }
+            self.pieces[k].renew(p);
+        } else if p.seq > last.seq {
+            if dist_m(last.to, p.from) >= near {
+                return Err(p.into());
+            }
+            self.pieces.push(p);
+        } else if p.seq < first.seq {
+            if dist_m(p.to, first.from) >= near {
+                return Err(p.into());
+            }
+            self.pieces.insert(0, p);
+        }
+        // (a stop it makes after all, between two that were known: the way through it is there already)
+        Ok(())
+    }
+
+    /// Lets go what lies far behind `s`.
+    pub fn forget(&mut self, behind: f64) {
+        let k = self.index(behind);
+        if k > MOST {
+            self.pieces.drain(..k - MOST);
+            self.lay(Some(self.pieces[0].start));
+        }
+    }
+
+    pub fn mark(&self, s: f64) -> Option<Mark> {
+        let p = self.pieces.get(self.index(s))?;
+        Some(Mark { seq: p.seq, share: (s - p.start) / p.length })
+    }
+    pub fn metres(&self, m: Mark) -> Option<f64> {
+        self.pieces.iter().find(|p| p.seq == m.seq).map(|p| p.start + m.share * p.length)
+    }
+
+    /// Measures it, and joins the pieces to runs.
+    fn lay(&mut self, start: Option<f64>) {
+        self.runs.clear();
+        let Some(first) = self.pieces.first() else { return };
+        let mut at = start.unwrap_or(first.start);
+        for p in &mut self.pieces {
+            p.start = at;
+            at += p.length;
+        }
+        let mut from = 0;
+        for k in 1..self.pieces.len() {
+            if turns(&self.pieces[k - 1], &self.pieces[k]) {
+                self.runs.push(self.run(from..k));
+                from = k;
+            }
+        }
+        self.runs.push(self.run(from..self.pieces.len()));
+    }
+
+    fn run(&self, range: Range<usize>) -> Run {
+        let mut r = Run { pieces: range.clone(), points: vec![], at: vec![], gaps: BTreeSet::new() };
+        for k in range.clone() {
+            let (p, n) = (&self.pieces[k], self.pieces[k].line.km());
+            if k > range.start && (p.way.start > 0.001 || self.pieces[k - 1].way.end < 0.999) {
+                r.gaps.insert(r.at.len());
+            }
+            for (at, cum) in p.line.points.iter().zip(&p.line.cum) {
+                let f = p.way.start + if n > 0.0 { cum / n } else { 0.0 } * (p.way.end - p.way.start);
+                r.add(*at, p.start + f * p.length);
+            }
+        }
+        if r.points.len() < 2 {
+            return r;
+        }
+        // Beyond its ends: straight on.
+        let (a, b) = (&self.pieces[range.start], &self.pieces[range.end - 1]);
+        if a.way.start <= 0.0 {
+            let m = r.at[0] - a.start + BEYOND + 5.0;
+            r.points.insert(0, straight(r.points[1], r.points[0], m));
+            r.at.insert(0, r.at[0] - m);
+            r.gaps = r.gaps.iter().map(|g| g + 1).collect();
+        }
+        if b.way.end >= 1.0 {
+            let (n, s) = (r.points.len(), r.at[r.at.len() - 1]);
+            if s < b.end() + BEYOND {
+                let m = b.end() + BEYOND + 5.0 - s;
+                r.add(straight(r.points[n - 2], r.points[n - 1], m), s + m);
+            }
+        }
+        r
+    }
+
+    // Places
+
+    /// The piece a place is on; at a stop the one that leads there.
+    pub fn index(&self, s: f64) -> usize {
+        let last = self.pieces.len().saturating_sub(1);
+        self.pieces.partition_point(|p| p.end() < s).min(last)
+    }
+    pub fn piece(&self, s: f64) -> &Piece {
+        &self.pieces[self.index(s)]
+    }
+    fn run_of(&self, k: usize) -> Option<usize> {
+        self.runs.iter().position(|r| r.pieces.contains(&k))
+    }
+    pub fn run_at(&self, s: f64) -> usize {
+        self.run_of(self.index(s)).unwrap_or(0)
+    }
+    /// The run that leads to a stop.
+    pub fn run_to(&self, seq: i64) -> Option<usize> {
+        self.run_of(self.pieces.iter().position(|p| p.seq == seq)?)
+    }
+    /// The number of the last stop of a run: as more or less of the way is known the run may have another place among them.
+    pub fn stop_of_run(&self, n: usize) -> i64 {
+        self.pieces[self.runs[n].pieces.end - 1].seq
+    }
+    pub fn run_count(&self) -> usize {
+        self.runs.len()
+    }
+    /// Where a run begins and ends (m).
+    pub fn bounds(&self, n: usize) -> (f64, f64) {
+        let r = &self.runs[n].pieces;
+        (self.pieces[r.start].start, self.pieces[r.end - 1].end())
+    }
+
+    /// The nearest place to `p` of a run, of those between two metres.
+    pub fn project(&self, p: Place, run: usize, (from, to): (f64, f64)) -> Option<Hit> {
+        let r = self.runs.get(run).filter(|r| r.points.len() > 1)?;
+        let mut best: Option<(f64, Hit)> = None;
+        let first = if from.is_finite() { seg_at(&r.at, from) } else { 1 };
+        for k in first..r.points.len() {
+            if r.at[k - 1] > to {
+                break;
+            }
+            if r.gaps.contains(&k) {
+                continue;
+            }
+            let (a, b) = (r.points[k - 1], r.points[k]);
+            let Some(off) = off_segment(p, a, b) else { continue };
+            if best.is_none_or(|(d, _)| off.d < d - 1e-9) {
+                let s = (r.at[k - 1] + off.t * (r.at[k] - r.at[k - 1])).max(from).min(to);
+                let right = if off.is_left { -off.d } else { off.d };
+                best = Some((off.d, Hit { s, right, course: crate::geo::bearing(a, b) }));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// All places near `p` that a run comes by, each time the nearest: a line that crosses itself comes by twice.
+    pub fn passes(&self, p: Place, run: usize, (from, to): (f64, f64), within: f64) -> Vec<Hit> {
+        let (mut out, mut from) = (Vec::<Hit>::new(), from.max(self.start() - BEYOND));
+        let to = to.min(self.end() + BEYOND);
+        // (piece by piece: what is nearest in two that follow each other is one place)
+        while from < to {
+            let next = to.min(from + 400.0);
+            if let Some(h) = self.project(p, run, (from, next)).filter(|h| h.right.abs() < within) {
+                match out.last_mut().filter(|was| h.s - was.s < 250.0) {
+                    Some(was) if h.right.abs() < was.right.abs() => *was = h,
+                    Some(_) => {}
+                    None => out.push(h),
+                }
+            }
+            from = next;
+        }
+        out
+    }
+
+    pub fn point(&self, s: f64) -> Option<Place> {
+        self.point_on(s, self.run_at(s))
+    }
+    pub fn point_on(&self, s: f64, run: usize) -> Option<Place> {
+        let r = self.runs.get(run).filter(|r| r.points.len() > 1)?;
+        let k = seg_at(&r.at, s);
+        let u = ((s - r.at[k - 1]) / (r.at[k] - r.at[k - 1])).clamp(0.0, 1.0);
+        Some(between(r.points[k - 1], r.points[k], u))
+    }
+
+    // Times
+
+    /// Where it is by its times.
+    pub fn timed(&self, t: f64) -> Option<f64> {
+        let first = self.pieces.iter().find(|p| p.times.is_some())?;
+        let on = self.pieces.iter().rev().find(|p| p.times.is_some_and(|(dep, _)| dep <= t));
+        let Some(p) = on.filter(|_| t > first.dep()) else { return Some(first.start) };
+        let span = p.arr() - p.dep();
+        let f = if span > 0.0 { way_share(p.way.motion, span, (t - p.dep()) / span) } else { 1.0 };
+        Some(p.start + p.length * f)
+    }
+
+    /// When it is at a place by its times: at a stop from when until when.
+    pub fn when(&self, s: f64) -> Option<(f64, f64)> {
+        let k = self.index(s);
+        let (p, next) = (self.pieces.get(k)?, self.pieces.get(k + 1));
+        let room = (p.length / 4.0).min(3.0);
+        let goes_on = next.and_then(|n| n.times);
+        if s >= p.end() - room && (p.times.is_some() || goes_on.is_some()) {
+            let arr = p.times.map_or(f64::NEG_INFINITY, |t| t.1);
+            let dep = goes_on.map_or(if next.is_none() { f64::INFINITY } else { arr }, |t| t.0);
+            return Some((arr.min(dep), dep));
+        }
+        let (dep, arr) = p.times?;
+        if s <= p.start + room {
+            let came = k.checked_sub(1).and_then(|k| self.pieces[k].times);
+            return Some((came.map_or(f64::NEG_INFINITY, |t| t.1.min(dep)), dep));
+        }
+        let (want, span) = ((s - p.start) / p.length, arr - dep);
+        let (mut a, mut b) = (0.0, 1.0);
+        for _ in 0..20 {
+            let m = (a + b) / 2.0;
+            if way_share(p.way.motion, span, m) < want {
+                a = m;
+            } else {
+                b = m;
+            }
+        }
+        let t = dep + span * (a + b) / 2.0;
+        Some((t, t))
+    }
+
+    /// Seconds it is later at `t` than its times say, being at a place; 0 at a stop where it may stand then.
+    pub fn late(&self, s: f64, t: f64) -> Option<f64> {
+        let (from, to) = self.when(s).filter(|w| *w != ANYWHERE)?;
+        Some(if t > to {
+            t - to
+        } else if t < from {
+            t - from
+        } else {
+            0.0
+        })
+    }
+
+    /// The stops on it, where the vehicle stands with its middle: the start of the first piece, and the end of each.
+    pub fn halts(&self) -> impl Iterator<Item = Halt> + '_ {
+        let first = self.pieces.first().map(|p| Halt { seq: p.seq - 1, at: p.start, on_request: false });
+        first.into_iter().chain(self.pieces.iter().map(|p| Halt { seq: p.seq, at: p.end(), on_request: p.on_request }))
+    }
+}
+
+impl Run {
+    fn add(&mut self, p: Place, s: f64) {
+        if self.at.last().is_none_or(|last| s > last + 0.001) {
+            self.points.push(p);
+            self.at.push(s);
+        }
+    }
+}
+
+fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times: Option<(f64, f64)>) -> Option<Piece> {
+    let mut way = way.clone();
+    let line = match way.path.as_ref().map(|p| p.line()).filter(|l| l.points.len() > 1) {
+        Some(line) => line,
+        None => {
+            let from = from.filter(|f| dist_m(*f, to) > 1.0)?;
+            way = HopWay { motion: way.motion, ..HopWay::default() };
+            Arc::new(Line::new(vec![from, to]))
+        }
+    };
+    if way.end <= way.start || line.km() <= 0.001 {
+        return None;
+    }
+    let length = line.km() * 1000.0 / (way.end - way.start);
+    way.motion = way.motion.or_else(|| Motion::of(v.mode).hop(length, times.map_or(0.0, |(dep, arr)| arr - dep)));
+    let on_request = v.on_request && seq == v.seq;
+    let from = from.unwrap_or(line.points[0]);
+    Some(Piece { seq, from, to, times, way, on_request, length, start: 0.0, line })
+}
+
+impl Piece {
+    /// What an answer tells anew of one that was known.
+    fn renew(&mut self, p: Piece) {
+        self.on_request |= p.on_request;
+        if p.times.is_some() {
+            self.times = p.times;
+            // (how fast it goes hangs on them: else one that has more time now would be there early and wait before the stop)
+            self.way.motion = p.way.motion;
+        }
+        // (all of it is kept as it was: of one known in part more may have come, or a train goes to another platform now)
+        let (a, b) = (&self.way, &p.way);
+        if a.path == b.path {
+            return;
+        }
+        // (of a long one the engine tells only the part around the vehicle, another one each time)
+        if let Some((way, line)) = joined(self, &p) {
+            self.length = line.km() * 1000.0 / (way.end - way.start);
+            (self.way, self.line) = (way, line);
+        } else if b.end - b.start > a.end - a.start + 0.001
+            || b.start <= a.start && b.end >= a.end && b.path.is_some() && a.path.is_none()
+        {
+            if p.times.is_some() {
+                self.from = p.from;
+            }
+            (self.way, self.line, self.length, self.to) = (p.way, p.line, p.length, p.to);
+        }
+    }
+}
+
+/// The two parts of the same way that are known as one: what was known, and what the newer one has before and after that. None: neither has more than the other, or there is too much between them.
+fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
+    let (a, b, la, lb) = (&old.way, &new.way, &old.line, &new.line);
+    let (least, room) = (0.0005, 300.0 / old.length.max(1.0));
+    let has_more = b.start < a.start - least || b.end > a.end + least;
+    let is_part = a.start > 0.0 || a.end < 1.0;
+    let is_all_new = b.start <= a.start && b.end >= a.end;
+    let is_near = b.start < a.end + room && a.start < b.end + room;
+    if a.path.is_none() || b.path.is_none() || !is_part || !has_more || is_all_new || !is_near {
+        return None;
+    }
+    let points = |l: &Line, w: &HopWay, from: f64, to: f64| -> Vec<Place> {
+        let n = l.km();
+        let share = |cum: f64| w.start + if n > 0.0 { cum / n } else { 0.0 } * (w.end - w.start);
+        let some = l.points.iter().zip(&l.cum).filter(|(_, cum)| (share(**cum) > from) && share(**cum) <= to);
+        some.map(|(p, _)| *p).collect()
+    };
+    let (mut out, mut way) = (points(la, a, -1.0, 2.0), a.clone());
+    // (over the last of a part it is less sure which track it is: they change over a little before)
+    if b.end > a.end + least {
+        let c = ((b.start + a.end) / 2.0).max(a.end - 1.5 * room);
+        out = points(la, a, -1.0, c);
+        out.extend(points(lb, b, c, 2.0));
+        way.end = b.end;
+    }
+    if b.start < a.start - least {
+        let c = ((a.start + b.end) / 2.0).min(a.start + 1.5 * room);
+        let mut before = points(lb, b, -1.0, c);
+        before.extend(out.iter().skip(points(la, a, -1.0, c).len()));
+        out = before;
+        way.start = b.start;
+    }
+    if out.len() < 2 {
+        return None;
+    }
+    let path = Path::laid(out);
+    let line = path.line();
+    way.path = Some(Arc::new(path));
+    Some((way, line))
+}
+
+fn turns(a: &Piece, b: &Piece) -> bool {
+    if a.way.end < 1.0 || b.way.start > 0.0 {
+        return false;
+    }
+    let (Some(p), Some(q)) = (a.line.at_km(a.line.km() - 0.03), b.line.at_km(0.03)) else { return false };
+    let (u, v) = (xy(a.line.points[a.line.points.len() - 1], p), xy(q, b.line.points[0]));
+    u.0 * v.0 + u.1 * v.1 < -0.5 * u.0.hypot(u.1) * v.0.hypot(v.1)
+}
+
+/// So many metres on from b as it came from a.
+fn straight(a: Place, b: Place, metres: f64) -> Place {
+    let v = xy(b, a);
+    let l = v.0.hypot(v.1).max(0.001);
+    offset(b, v.0 / l * metres, v.1 / l * metres)
+}

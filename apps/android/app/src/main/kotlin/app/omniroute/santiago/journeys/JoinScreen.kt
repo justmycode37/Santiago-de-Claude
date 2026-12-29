@@ -24,10 +24,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.asPlace
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.isStillLoading
+import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.map.findStops
+import app.omniroute.santiago.readable
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.search.parseCoordinate
 import app.omniroute.santiago.storage.metres
@@ -41,6 +46,7 @@ import kante.v1.Journey
 import kante.v1.Place
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** An ephemeral selection above the original details. Keep it out of the query, history and network retries. */
 internal class JoinPreview(val friend: Journey, val option: JoinOption, val from: Place, val to: Place) {
@@ -52,11 +58,11 @@ internal class JoinPreview(val friend: Journey, val option: JoinOption, val from
 
     fun guiding(follow: FollowState?) = follow != null && startedAtMs == follow.startedAtMs
 
-    fun shown(follow: FollowState?) = follow?.takeIf { guiding(it) }?.journey ?: journey
+    fun shown(follow: FollowState?) = follow?.takeIf { guiding(it) }?.engineJourney ?: journey
 
     fun label(follow: FollowState?): JoinOption? {
         if (follow == null || !guiding(follow)) return option
-        val live = follow.journey
+        val live = follow.engineJourney
         val meeting =
             option.meeting?.let {
                 // The solo comparison was calculated for the original departure only.
@@ -136,20 +142,37 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                 JoinStart(model, here, close) { start = it }
             } else
                 key(origin) {
+                    val local = model.client.sides?.local
+                    val opened = local?.opened?.collectAsStateWithLifecycle()?.value ?: 0
                     var attempt by remember { mutableIntStateOf(0) }
                     var options by remember(attempt) { mutableStateOf<List<JoinOption>?>(null) }
-                    var unavailable by remember(attempt) { mutableStateOf(false) }
+                    var errorText by remember(attempt) { mutableStateOf<String?>(null) }
+                    var failedAt by remember(attempt) { mutableIntStateOf(0) }
+                    var loadingTimetable by remember(attempt) { mutableStateOf(false) }
                     val list = rememberLazyListState()
                     var more by remember { mutableStateOf(false) }
+                    // By itself only when the engine has just been opened: otherwise there is "Try again".
+                    LaunchedEffect(opened, errorText) { if (isStillLoading(errorText) && opened > failedAt) attempt++ }
                     LaunchedEffect(attempt) {
                         try {
-                            val local = model.client.sides?.local?.takeIf { it.isReady } ?: throw IOException()
+                            if (local == null) throw IOException()
                             options =
-                                JoinPlanner(local::ask).routes(friend, origin, to, prefs.options(), prefs.lessOutside)
+                                local.whenReady(onWait = { loadingTimetable = true }) {
+                                    if (!local.isReady) throw KanteException(NOT_READY, "")
+                                    JoinPlanner(local::ask)
+                                        .routes(friend, origin, to, prefs.options(), prefs.lessOutside)
+                                }
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            unavailable = true
+                        } catch (e: Exception) {
+                            failedAt = local?.opened?.value ?: 0
+                            val kante = e as? KanteException
+                            errorText =
+                                when {
+                                    kante?.notReady == true -> kante.readable()
+                                    kante?.closedReason?.readable() != null -> kante.closedReason.readable()
+                                    else -> local?.closedReason?.value?.readable() ?: "Journeys unavailable right now."
+                                }
                         }
                     }
                     val rows = options
@@ -169,16 +192,16 @@ private fun JoinSheet(model: Planner, friend: Journey, from: Place?, to: Place, 
                             }
                         }
                         when {
-                            unavailable ->
+                            errorText != null ->
                                 item {
-                                    KjNoticeBanner(tr("Journeys unavailable right now."))
+                                    KjNoticeBanner(tr(errorText!!))
                                     KjPillButton(onClick = { attempt++ }, modifier = Modifier.padding(top = 8.dp)) {
                                         Text(tr("Try again"))
                                     }
                                 }
                             rows == null ->
                                 item {
-                                    Text(tr("Searching…"))
+                                    Text(tr(if (loadingTimetable) "Loading the timetable…" else "Searching…"))
                                     LinearProgressIndicator(
                                         Modifier.fillMaxWidth().padding(top = 8.dp),
                                         color = kj.accentInk,

@@ -40,17 +40,22 @@ on:
       - "data/stops/platforms.js"
       - ".github/workflows/android.yml"
   workflow_dispatch:
+    inputs:
+      steps:
+        description: 'Only pictures of the app in an emulator, by these steps (apps/android/tools/pictures.py): "tap Skip demo; wait 20; shot start"'
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}${{ inputs.steps && '-pictures' }}
   cancel-in-progress: true
 
 jobs:
   app:
     name: ${{ matrix.name }}
+    if: ${{ !inputs.steps }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -101,6 +106,7 @@ jobs:
         run: |
           unzip -Z1 apps/android/app/build/outputs/apk/release/*.apk > "$RUNNER_TEMP/files"
           grep -Fx lib/arm64-v8a/libkanteengine.so "$RUNNER_TEMP/files"
+          grep -Fx lib/armeabi-v7a/libkanteengine.so "$RUNNER_TEMP/files"
           grep -Fx lib/x86_64/libkanteengine.so "$RUNNER_TEMP/files"
           grep -Fx assets/public-files.json "$RUNNER_TEMP/files"
           grep -Fx assets/public/platforms-native.bin "$RUNNER_TEMP/files"
@@ -114,3 +120,54 @@ jobs:
           name: android-test-results
           path: apps/android/app/build/test-results
           retention-days: 5
+
+  # gh workflow run android.yml --ref <branch> -f steps="…"; gh run download <id> -n android-pictures
+  pictures:
+    name: Android pictures
+    if: ${{ inputs.steps }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STEPS: ${{ inputs.steps }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/android/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci && npm ci --prefix apps/android
+      - run: npm run assets --prefix apps/android
+      # (without the engine: what it is asked for stays empty in the pictures)
+      - name: Build
+        working-directory: apps/android
+        run: bash gradlew --no-daemon :app:assembleDebug -PsantiagoAbi=x86_64
+      - name: Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          image='system-images;android-34;google_apis;x86_64'
+          (yes || true) | sdkmanager --install emulator platform-tools "$image" > /dev/null
+          echo no | avdmanager create avd --force -n phone -k "$image" -d pixel_6
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect > emulator.txt 2>&1 &
+          timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb install -r apps/android/app/build/outputs/apk/debug/*.apk
+          python3 apps/android/tools/pictures.py shots "$STEPS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: |
+            shots
+            emulator.txt
+          retention-days: 3

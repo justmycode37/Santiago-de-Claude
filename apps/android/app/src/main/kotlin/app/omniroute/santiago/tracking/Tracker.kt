@@ -55,6 +55,9 @@ internal class Tracker {
     var track: Track? = null
         private set
 
+    /** The step they have got off from: nothing up to it is where they are any more, however near its line is. */
+    var passed = -1
+
     private var fixAt = 0L
     private var jump: Jump? = null
     private var arrivedFor = false
@@ -127,7 +130,7 @@ internal class Tracker {
         }
         if (reach == null) jump = null
         val poor = fix.acc > POOR_ACC
-        val (best, free) = snapBoth(m, fix.ll, ref, now, reach, if (prev != null) offWeight(fix.acc) else 1.0)
+        val (best, free) = snapBoth(m, fix.ll, ref, now, reach, if (prev != null) offWeight(fix.acc) else 1.0, passed)
         var s =
             best
                 ?: run {
@@ -295,12 +298,20 @@ internal fun timeProgress(m: TripModel, now: Long): TimedPlace? {
  * The snap within reach (best), and the best anywhere on the trip (free). Going backwards, boarding before the vehicle
  * has left and leaving `reach` are penalised, so loops and parallel lines stay right.
  */
-internal fun snapBoth(m: TripModel, p: LL, ref: Double, now: Long, reach: Reach?, dw: Double): Pair<Snap?, Snap?> {
+internal fun snapBoth(
+    m: TripModel,
+    p: LL,
+    ref: Double,
+    now: Long,
+    reach: Reach?,
+    dw: Double,
+    passed: Int = -1,
+): Pair<Snap?, Snap?> {
     var best: Snap? = null
     var free: Snap? = null
     m.steps.forEachIndexed { i, st ->
         val cs = st.line
-        if (cs.isEmpty()) return@forEachIndexed
+        if (cs.isEmpty() || i <= passed) return@forEachIndexed
         val early = if (st is RideStep && st.t0 != null && now < st.t0!! - 60_000) 150.0 else 0.0
         val guesses = (st as? FootStep)?.guessed.orEmpty()
         val wp = (st as? FootStep)?.walkedPoints ?: 0

@@ -24,6 +24,8 @@ internal class StationShared {
     @Volatile var dark = false
     @Volatile var hasRoute = false
     @Volatile var animate = true
+    /** Station key whose glass shell is hidden because one of its levels is currently opened as a pit. */
+    @Volatile var hideKey: String? = null
     @Volatile var shown: List<StationShown> = emptyList()
     @Volatile var walks: List<StationWalk> = emptyList()
 }
@@ -596,7 +598,17 @@ internal class StationScene(private val shared: StationShared) {
         if (!ready) return false
         if (shared.walks.isNotEmpty()) return true
         if (!stationsShow(view)) return false
-        val res = checkStationVisibility(shared.shown, view, now, shared.hasRoute, shared.animate, fades, range)
+        val res =
+            checkStationVisibility(
+                shared.shown,
+                view,
+                now,
+                shared.hasRoute,
+                shared.animate,
+                fades,
+                range,
+                shared.hideKey,
+            )
         if (res and STATION_ARRIVING != 0) more = true
         return res and STATION_VISIBLE != 0
     }
@@ -646,7 +658,11 @@ internal class StationScene(private val shared: StationShared) {
             val dark = shared.dark
             val hasRoute = shared.hasRoute
             val animate = shared.animate
-            for (s in shown) station(s, view, now, dp, width, height, dark, hasRoute, animate)
+            val hideKey = shared.hideKey
+            for (s in shown) {
+                if (hideKey != null && s.mesh.key == hideKey) continue
+                station(s, view, now, dp, width, height, dark, hasRoute, animate)
+            }
         }
         val walks = shared.walks
         // Keep the current path until its flat replacement has been submitted to MapLibre.
@@ -1011,10 +1027,12 @@ internal fun checkStationVisibility(
     animate: Boolean,
     fades: StationFades,
     range: DoubleArray,
+    hideKey: String? = null,
 ): Int {
     var flags = 0
     for (i in shown.indices) {
         val s = shown[i]
+        if (hideKey != null && s.mesh.key == hideKey) continue
         val arrival = if (s.since == 0L) 1f else arrivalFade((now - s.since).coerceAtLeast(0L), animate)
         val arriving = arrival < 1f
         fades.update(view.zoom, view.tilt, hasRoute, arrival)

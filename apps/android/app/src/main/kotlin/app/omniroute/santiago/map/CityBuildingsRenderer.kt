@@ -581,6 +581,12 @@ internal class CityBuildingsRenderer(
     private var farPx = 0.0
     private var radius = 0.0
     private var visibility = 0f
+    val depthNear: Double
+        get() = nearPx
+
+    val depthFar: Double
+        get() = farPx
+
     /** After [plan]: another frame is wanted (cells coming, going, uploading). */
     var more = false
         private set
@@ -1159,7 +1165,14 @@ internal class CityBuildingsRenderer(
     // ---- the buildings ----
 
     /** What [plan] listed, into the bound target ([width] × [height] px, cleared), with depth. */
-    fun draw(view: CityView, masked: Boolean, width: Int, height: Int) {
+    fun draw(
+        view: CityView,
+        masked: Boolean,
+        width: Int,
+        height: Int,
+        nearOverride: Double = nearPx,
+        farOverride: Double = farPx,
+    ) {
         if (drawn.isEmpty()) return
         val look = CityLook.of(shared.theme)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -1193,7 +1206,7 @@ internal class CityBuildingsRenderer(
         for (i in 0 until drawn.size) {
             val g = drawn[i]
             val mesh = g.mesh
-            view.matrix(mesh.originLon, mesh.originLat, mesh.scale, nearPx, farPx, m)
+            view.matrix(mesh.originLon, mesh.originLat, mesh.scale, nearOverride, farOverride, m)
             GLES20.glUniformMatrix4fv(ub[0], 1, false, m, 0)
             GLES20.glUniform1f(ub[1], mesh.scale.toFloat())
             GLES20.glUniform1f(ub[2], lifts[i])

@@ -33,6 +33,8 @@ import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { keepLookSettings } from './shell/look-settings.ts';
 import { setBootHandle, startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
+import * as ownRide from './app/own-ride.ts';
+import * as ownVehicle from './app/own-vehicle.ts';
 import { reloadAction, showToast } from './toast.ts';
 import { buildOf, updateWatcher } from './app-update.ts';
 import { inputs } from './app/search.ts';
@@ -321,6 +323,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     startMapControls,
     () => savedPlaces.start(),
     () => lastWayHome.start(),
+    () => [ownVehicle, ownRide].forEach((m) => m.start()),
     startSubpagesLazy,
     () => nowForget.start(SETTINGS),
   ].forEach((fn) => fn());

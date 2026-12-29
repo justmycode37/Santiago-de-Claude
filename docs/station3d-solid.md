@@ -112,8 +112,9 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
   - **stairs** with closed strings, a balustrade and a handrail on each side; escalators with their handrails;
   - the survey's **pillars** (to the ceiling, or up to the canopy over them) and **platform canopies** (at the height
     of a building or roof of the model over them, else 4.6 m);
-  - the eye, the yellow line on the floor (and the walker of the play-through, and the tube in the model) follow one
-    smoothed copy of the way: on walks averaged over ±2.5 m (OpenStreetMap's corners and zig-zags rounded; stairs,
+  - the eye, the yellow line on the floor (and the walker of the play-through, and the tube in the model) follow the line
+    the shared rules lay over the floors ([walking-routes.md](walking-routes.md)). Until it is there, and where it cannot
+    be had, they follow one smoothed copy of the graph's way: on walks averaged over ±2.5 m (OpenStreetMap's corners and zig-zags rounded; stairs,
     escalators and lifts keep their own line), then moved **into the open**: OpenStreetMap often draws a passage's path
     along one side of it, or a hall's along its wall, so at each point the place square to the way (up to 4 m either
     side, on a floor, not across a wall) with the most room up to 2.8 m round it is taken: the middle of a narrow

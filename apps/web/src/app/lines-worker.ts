@@ -1,10 +1,13 @@
 import { tileLines } from '../live-lines.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { HOP_PRECISION, decodePath } from '../kante-api.ts';
+import { RailDesk, type RailAnswer, type RailAsk } from './rail-desk.ts';
+
 export type LinesAsk =
   | { type: 'keep'; tiles: string[] }
   | { type: 'tiles'; url: string; tiles: string[]; gen: number }
-  | { type: 'lay'; kind: 'road' | 'rail'; path: string; gen: number };
+  | { type: 'lay'; kind: 'road' | 'rail'; path: string; gen: number }
+  | RailAsk;
 export type LinesAnswer =
   | { type: 'tiles'; done: string[]; failed: string[]; gen: number }
   | {
@@ -16,18 +19,33 @@ export type LinesAnswer =
       tunnel: Uint8Array | null;
       complete: boolean;
       gen: number;
-    };
+    }
+  | RailAnswer;
+
 const CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 let [roads, rails] = [new DrawnLines(), new DrawnLines()];
+
 const scope = self as unknown as {
   postMessage(m: LinesAnswer, transfer?: Transferable[]): void;
   onmessage: ((e: MessageEvent<LinesAsk>) => void) | null;
 };
+
+const desk = new RailDesk({
+  post: (m, transfer) => scope.postMessage(m, transfer),
+  fetch: (url) => fetch(url),
+  pause: () => new Promise((done) => setTimeout(done, 0)),
+  now: () => performance.now(),
+});
 scope.onmessage = ({ data: m }) => {
-  if (m.type !== 'lay')
-    return m.type === 'keep'
-      ? void ([roads, rails] = [roads.only(m.tiles), rails.only(m.tiles)])
-      : void takeTiles(m.url, m.tiles, m.gen);
+  if (m.type === 'keep') {
+    [roads, rails] = [roads.only(m.tiles), rails.only(m.tiles)];
+    return;
+  }
+  if (m.type === 'tiles') {
+    void takeTiles(m.url, m.tiles, m.gen);
+    return;
+  }
+  if (m.type !== 'lay') return void desk.take(m);
   const raw = decodePath(m.path, HOP_PRECISION),
     road = m.kind === 'road';
   const res = raw.length < 2 ? null : road ? layRoad(raw, roads) : railTunnels(raw, rails);
@@ -39,6 +57,7 @@ scope.onmessage = ({ data: m }) => {
     [pts?.buffer, cum.buffer, tunnel?.buffer].filter((b): b is ArrayBuffer => !!b),
   );
 };
+
 async function takeTiles(url: string, tiles: string[], gen: number) {
   const done: string[] = [],
     failed: string[] = [],

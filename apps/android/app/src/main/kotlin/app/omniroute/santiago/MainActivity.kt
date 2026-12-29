@@ -38,6 +38,7 @@ import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
+import app.omniroute.santiago.now.NowCache
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
@@ -226,6 +227,7 @@ class MainActivity : ComponentActivity() {
                 Santiago(model, dark)
             }
         }
+        window.decorView.post { EngineInFront.existing()?.firstFrameDrawn() }
     }
 
     private fun activeStyleKey(): StyleKey {
@@ -249,6 +251,9 @@ class MainActivity : ComponentActivity() {
         EngineInFront.of(this)?.started()
         if (Follow.state.value != null) Follow.restore(this)
         if (model.ready) model.library.refreshTrips()
+        // Kept with a position: gone after 12 hours or without the permission, also when Now is never opened again.
+        if (hasLocation()) NowCache.of(this).dropExpired((System.currentTimeMillis() / 1000).toInt())
+        else NowCache.clear(this)
     }
 
     private suspend fun observePositionDemand() {
@@ -310,7 +315,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         Follow.setAppVisible(false)
         if (!isChangingConfigurations) {
-            EngineInFront.of(this)?.stopped()
+            EngineInFront.existing()?.stopped()
             val styleKey = if (model.ready) activeStyleKey() else null
             MemoryTrim.onUiHidden(styleKey)
             backgroundTrimJob?.cancel()
@@ -327,8 +332,7 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
-        // (that it is not on the screen any more says nothing about the memory)
-        if (level != TRIM_MEMORY_UI_HIDDEN) EngineInFront.of(this)?.short()
+        EngineInFront.existing()?.onTrimMemory(level)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -433,7 +437,7 @@ class MainActivity : ComponentActivity() {
                 val current = model.shareRecord() ?: return
                 val active = model.active ?: return
                 if (!effect.matches(current, active) || model.panel != Panel.Details) return
-                model.tell(toggleReminder(Effect.Reminder(current, active)))
+                model.tell(toggleReminder(Effect.Reminder(current, active, model.publicReminder)))
                 model.reminderRevision++
             }
         }

@@ -4,6 +4,8 @@ import app.omniroute.santiago.terrain.CellBuildings
 import app.omniroute.santiago.terrain.Mercator
 import app.omniroute.santiago.terrain.WorldFrame
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -71,6 +73,10 @@ internal object DetailedMesher {
     private const val STATION_MARGIN = 0.5
     /** Faces with unit-normal Z² above this (slope < ~75.5°) count towards a piece's horizontal roof plan. */
     private const val PIECE_ROOF_NZ_SQ = 0.0625
+    /** So much of a building (m²) over an opened level, and it goes: a wall they share is not enough. */
+    private const val CUT_MIN_AREA = 6.0
+    /** Between two looks along a triangle (m). */
+    private const val CUT_STEP = 4.0
     /** Minimum covered and uncovered roof plan area (m²) to split two buildings welded into one piece. */
     private const val SPLIT_MIN_AREA = 36.0
     private const val SPLIT_MIN_SHARE = 0.10
@@ -323,9 +329,34 @@ internal object DetailedMesher {
         }
         if (!anyCandidate) return null
 
+        val triCount = triangles.size / 3
+        val hidden = BooleanArray(pieces)
+        var hiddenCount = 0
+        if (glass.hasCut) {
+            // Over an opened level nothing may stay: the long beams of a hall reach far beyond it, and would lie
+            // across.
+            val over = DoubleArray(pieces)
+            for (f in 0 until triCount) {
+                if (f and 4095 == 0) check()
+                val k = f * 3
+                val a = triangles[k]
+                val p = pieceOf[a]
+                if (!candidate[p] || over[p] >= CUT_MIN_AREA) continue
+                val b = triangles[k + 1]
+                val d = triangles[k + 2]
+                if (z[a] <= FLOOR && z[b] <= FLOOR && z[d] <= FLOOR) continue
+                over[p] += areaOverCut(glass, rx[a], ry[a], rx[b], ry[b], rx[d], ry[d])
+            }
+            for (p in 0 until pieces) {
+                if (over[p] < CUT_MIN_AREA) continue
+                hidden[p] = true
+                hiddenCount++
+                candidate[p] = false
+            }
+        }
+
         val roofArea = DoubleArray(pieces)
         val coveredRoofArea = DoubleArray(pieces)
-        val triCount = triangles.size / 3
         for (f in 0 until triCount) {
             if (f and 4095 == 0) check()
             val k = f * 3
@@ -353,10 +384,8 @@ internal object DetailedMesher {
             coveredRoofArea[p] += planArea * cov
         }
 
-        val hidden = BooleanArray(pieces)
         val split = BooleanArray(pieces)
         val wallOnly = BooleanArray(pieces)
-        var hiddenCount = 0
         var anySplit = false
         var anyWallOnly = false
         for (p in 0 until pieces) {
@@ -367,6 +396,12 @@ internal object DetailedMesher {
                 val uncov = total - cov
                 val share = cov / total
                 if (cov >= SPLIT_MIN_AREA && uncov >= SPLIT_MIN_AREA && share in SPLIT_MIN_SHARE..SPLIT_MAX_SHARE) {
+                    if (glass.hasLevel) {
+                        // The shell that hides the torn edge is away while a level is open.
+                        hidden[p] = true
+                        hiddenCount++
+                        continue
+                    }
                     split[p] = true
                     anySplit = true
                 } else if (share >= 0.5) {
@@ -521,6 +556,32 @@ internal object DetailedMesher {
 
         if (hiddenCount == 0 && dropTri == null) return null
         return GlassFilter(if (hidden.any { it }) hidden else null, dropTri, hiddenCount)
+    }
+
+    /** How many square metres of a triangle, seen from above, lie over a station's opened level. */
+    private fun areaOverCut(
+        glass: GlassLocal,
+        ax: Double,
+        ay: Double,
+        bx: Double,
+        by: Double,
+        cx: Double,
+        cy: Double,
+    ): Double {
+        val area = 0.5 * abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax))
+        if (area <= 1e-6) return 0.0
+        val longest = maxOf(hypot(bx - ax, by - ay), hypot(cx - bx, cy - by), hypot(ax - cx, ay - cy))
+        val n = ceil(longest / CUT_STEP).toInt().coerceIn(1, 64)
+        var hits = 0
+        for (i in 0 until n) {
+            for (j in 0 until n - i) {
+                val u = (i + 1.0 / 3.0) / n
+                val v = (j + 1.0 / 3.0) / n
+                val w = 1.0 - u - v
+                if (glass.isOverCut(ax * w + bx * u + cx * v, ay * w + by * u + cy * v)) hits++
+            }
+        }
+        return area * hits / (n * (n + 1) / 2)
     }
 
     /**

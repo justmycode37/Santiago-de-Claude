@@ -13,6 +13,8 @@ import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { dugTiles } from './dug.mts';
+import { decodeRailData, encodeRailTileRaw, partitionRailLines, RAIL_TILE_Z } from '../src/rail-tracks.ts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
@@ -102,12 +104,13 @@ const WORKERS = {
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   models: 'src/app/models-worker.ts',
+  ways: 'src/ways-worker.ts',
   levels: 'src/app/levels/worker.ts',
   ppocr: 'src/ppocr-worker.ts',
   yolox: 'src/yolox-worker.ts',
 } as const;
 /** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
-const at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\//.test(rel) ? ROOT : WEB, rel),
+const at = (rel: string) => path.join(/^(data|shared|engine|node_modules|apps\/ios)\//.test(rel) ? ROOT : WEB, rel),
   outPath = (rel: string) => path.join(DIST, rel);
 /** The engine's program for the browser (engine/client/build.sh). Personal routes require it even when online. */
 const PROGRAM = 'engine/client/program/kante_client',
@@ -207,6 +210,7 @@ const LOOK_PARTS = [
   'src/app/xray.ts',
   'src/app/model-layer.ts',
   'src/app/map13-trees.ts',
+  'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
@@ -217,7 +221,30 @@ const dirFiles = (rel: string, re: RegExp) =>
         .sort()
         .map((f) => `${rel}/${f}`)
     : [];
-const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string>][] = [
+/** What the iPhone's app carries of the ground, made from surveys by apps/ios/scripts; the website has it in small tiles. */
+const IOS_MAP = 'apps/ios/Santiago/Resources/Data/Map';
+function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
+  const out = new Map<string, string | Uint8Array>();
+  const raw = decodeRailData(new Uint8Array(readBin(files[0])));
+  if (!raw) throw new Error(`${files[0]}: invalid rails.bin`);
+  const parts = partitionRailLines(raw, RAIL_TILE_Z);
+  const keys = [...parts.keys()].sort();
+  out.set('index.json', JSON.stringify({ z: RAIL_TILE_Z, tiles: keys }));
+  out.set('platforms.bin', new Uint8Array(readBin(files[1])));
+  for (const key of keys) {
+    const payload = encodeRailTileRaw(raw, parts.get(key)!);
+    const deflated = zlib.deflateRawSync(payload, { level: 6 });
+    const buf = new Uint8Array(12 + deflated.length);
+    buf.set([0x53, 0x4e, 0x52, 0x54], 0);
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(4, 1, true);
+    dv.setUint32(8, payload.length, true);
+    buf.set(deflated, 12);
+    out.set(`${key}.bin`, buf);
+  }
+  return out;
+}
+const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string | Uint8Array>][] = [
   [
     'stations3d/layouts',
     '__STATION_LAYOUTS__',
@@ -238,6 +265,16 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     '__I18N__',
     () => dirFiles('shared/i18n', /^[a-z]{2}\.json$/),
     (files) => new Map(files.map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))])),
+  ],
+  ['rails', '__RAILS_DIR__', () => ['rails.bin', 'platform-tracks.bin'].map((f) => `${IOS_MAP}/${f}`), railTileFiles],
+  [
+    'dug',
+    '__DUG_DIR__',
+    () => ['shores.bin', 'walls.bin', 'tunnels.bin'].map((f) => `${IOS_MAP}/${f}`),
+    (files) => {
+      const [shores, walls, tunnels] = files.map(readBin);
+      return dugTiles(shores, walls, tunnels);
+    },
   ],
 ];
 const output = (release: boolean) =>

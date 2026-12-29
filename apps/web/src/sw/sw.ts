@@ -49,7 +49,7 @@ const OWN_STORES: [RegExp, Store][] = [
   [/\/app-rest-[0-9a-f]{10}\.css$/, CODE],
   [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS],
-  [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA],
+  [/-[0-9a-f]{10}\/[\w.%-]+\.(?:json|bin)$/, DATA],
   [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [

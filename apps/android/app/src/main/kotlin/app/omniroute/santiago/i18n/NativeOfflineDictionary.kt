@@ -16,6 +16,7 @@ internal object NativeOfflineDictionary {
             NativeStringsExplore.CAMERA_AND_COMMUNITY,
             NativeStringsExplore.OUTDOORS,
             NativeStringsCore.INTRO,
+            NativeStringsPrivacy.PRIVACY,
             NativeStringsTransit.VEHICLES,
             NativeStringsExplore.TERRAIN,
         )

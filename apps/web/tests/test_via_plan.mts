@@ -196,6 +196,7 @@ const REAL = new Set(
     'search-history.ts',
     'store.ts',
     'rules.ts',
+    'rules-door.ts',
   ].map((f) => new URL(f, SRC_URL).href),
 );
 

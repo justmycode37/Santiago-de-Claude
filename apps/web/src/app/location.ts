@@ -20,6 +20,7 @@ import {
 } from '../compass.ts';
 import { flagKey } from '../store.ts';
 import { metresPerPixel, offset } from '../geo.ts';
+import { ownDot } from './own-vehicle.ts';
 import { mk } from '../dom.ts';
 import {
   blockedText,
@@ -211,7 +212,7 @@ registerGeoMapHooks({
     if (!taken && accMarker._map) updateAccuracy();
   },
   onTaken(ll, alreadyCentered) {
-    userMarker.setLngLat(ll);
+    userMarker.setLngLat(ownDot() || ll);
     if (!userMarker._map) accMarker.addTo(map), userMarker.addTo(map);
     updateAccuracy();
     if (!alreadyCentered && !destMarker._map && !startMarker._map) {

@@ -9,6 +9,8 @@ def minutes = (System.currentTimeMillis() / 60000L).longValue() - 29453760L
 def buildNumber = providers.gradleProperty('santiagoCode').getOrElse(minutes.toString()).toInteger()
 def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
 def singleAbi = providers.gradleProperty('santiagoAbi').orNull
+// The vehicle somebody sits in and "Get off now" (docs/own-vehicle.md): off until they have proven themselves.
+def ownVehicle = providers.gradleProperty('santiagoOwnVehicle').getOrElse('false').toBoolean()
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 // The server, the same for all three apps.
@@ -21,10 +23,10 @@ if (otherEngine != null && !(otherEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
 }
 // What a build asks.
 def asks = { build, String engine -> build.buildConfigField 'String', 'ENGINE', "\"${engine}\"" }
-// tools/build-engine.sh builds both release ABIs. Keep 32-bit debug builds available for development.
+// tools/build-engine.sh builds all release ABIs (64-bit and 32-bit ARM). Keep x86 available for debug builds.
 def engineLibraries = file('../engine')
-def supportedAbis = ['arm64-v8a', 'x86_64']
-def allAbis = supportedAbis + ['armeabi-v7a', 'x86']
+def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+def allAbis = supportedAbis + ['x86']
 if (singleAbi != null && !(singleAbi in allAbis)) throw new GradleException('Unsupported ABI')
 def debugAbis = singleAbi == null ? allAbis : [singleAbi]
 def releaseAbis = singleAbi == null ? supportedAbis : [singleAbi]
@@ -44,6 +46,7 @@ android {
         asks(it, server)
         buildConfigField 'String', 'SHARE_SERVER', '"' + server + '"'
         manifestPlaceholders = [shareHost: new URI(server).host, sharePort: new URI(server).port.toString()]
+        buildConfigField 'boolean', 'OWN_VEHICLE', ownVehicle.toString()
         testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         externalNativeBuild {

@@ -25,6 +25,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.inSwitzerland
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.readable
 import app.omniroute.santiago.search.coordinatePlace
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.SavedCard
@@ -44,6 +45,7 @@ import app.omniroute.santiago.ui.tr
 import kante.v1.ChangeLevel
 import kante.v1.Journey
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
@@ -84,6 +86,8 @@ internal fun NowScreen(
     val visible = lifecycle == Lifecycle.State.RESUMED && selected == null && stored == null
     val local = model.client.sides?.local
     val ready = local?.opened?.collectAsStateWithLifecycle()?.value
+    val localState = local?.state?.collectAsStateWithLifecycle()?.value
+    val closedReason = local?.closedReason?.collectAsStateWithLifecycle()?.value ?: LocalEngine.ClosedReason.None
     val recents = if (prefs.searchHistory) library.recents else emptyList()
     val page =
         remember(now, here, riding, library.places, recents, library.trips, pins, all) {
@@ -93,7 +97,12 @@ internal fun NowScreen(
     val home = library.places.firstOrNull { it.role == "home" }
     val work = library.places.firstOrNull { it.role == "work" }
     val origin = here?.let { coordinatePlace(it, "Your location") }
-    val session = NowSession(local, ready, revision, now, visible)
+    val cache = remember(context) { NowCache.of(context) }
+    val keepCache = prefs.searchHistory && context.hasLocation() && precise
+    LaunchedEffect(keepCache) {
+        if (!keepCache) cache.clear() else cache.dropExpired(now)
+    }
+    val session = NowSession(local, ready, closedReason, revision, now, visible, cache, keepCache)
     @Composable
     fun Pin(key: String) {
         val pinned = key in pins
@@ -189,13 +198,32 @@ internal fun NowScreen(
                     }
                 val name = if (target.recent == null) to.displayName() else ""
                 val query = origin?.let { NowQuery(it, to, options, prefs.lessOutside) }
-                val result = query?.let { session.plan(it) }
+                val cacheKey = "target:${target.key}"
+                val result =
+                    if (query != null) {
+                        session.plan(cacheKey, query)
+                    } else {
+                        session.keptOnly(cacheKey, to, options, prefs.lessOutside, evening = null)
+                    }
                 val pick = result?.reading?.selected
                 val status =
                     when {
-                        query == null -> ""
-                        result == null -> tr("Finding a connection…")
-                        result.reading == null -> tr("Journeys unavailable right now.")
+                        query == null && pick == null -> ""
+                        result == null ->
+                            tr(
+                                if (
+                                    local != null &&
+                                        localState != LocalEngine.State.Open &&
+                                        closedReason == LocalEngine.ClosedReason.None
+                                ) {
+                                    "Loading the timetable…"
+                                } else {
+                                    "Finding a connection…"
+                                },
+                            )
+                        result.reading == null && result.notReady -> tr("Loading the timetable…")
+                        result.reading == null ->
+                            tr(result.closedReason.readable() ?: "Journeys unavailable right now.")
                         pick == null -> tr("No connection found right now")
                         else -> journeyText(pick, result, now)
                     }
@@ -217,11 +245,15 @@ internal fun NowScreen(
                     }
                 }
             }
-            if (home != null && origin != null && page.evening != null) {
+            if (home != null && page.evening != null) {
                 item(key = "last") {
                     val evening = remember(page.evening) { Evening.of(page.evening, home = true) } ?: return@item
-                    val query = NowQuery(origin, home.place, options, prefs.lessOutside, evening)
-                    val result = session.plan(query)
+                    val result =
+                        if (origin != null) {
+                            session.plan("last", NowQuery(origin, home.place, options, prefs.lessOutside, evening))
+                        } else {
+                            session.keptOnly("last", home.place, options, prefs.lessOutside, evening)
+                        }
                     val reading = result?.reading
                     val pick = reading?.selected
                     if (pick != null) {
@@ -289,7 +321,13 @@ internal data class NowSnapshot(val answer: NowAnswer, val at: Int, val stale: B
 internal fun NowQuery.refreshed(previous: NowSnapshot?, answer: NowAnswer?, now: Int): NowSnapshot? =
     if (answer != null) NowSnapshot(answer, now) else previous?.takeIf { it.answer.query == this }?.copy(stale = true)
 
-private data class Result(val reading: Reading?, val live: Boolean, val staleAt: Int?)
+private data class Result(
+    val reading: Reading?,
+    val live: Boolean,
+    val staleAt: Int?,
+    val notReady: Boolean = false,
+    val closedReason: LocalEngine.ClosedReason = LocalEngine.ClosedReason.None,
+)
 
 @Composable
 private fun withFreshness(detail: String, at: Int?): String {
@@ -301,16 +339,19 @@ private fun withFreshness(detail: String, at: Int?): String {
 private class NowSession(
     val local: LocalEngine?,
     val opened: Int?,
+    val closedReason: LocalEngine.ClosedReason,
     val revision: Int,
     val now: Int,
     val visible: Boolean,
+    val cache: NowCache,
+    val keepCache: Boolean,
 ) {
     @Composable
-    fun refresh(request: Any, interval: Int, load: suspend () -> Unit): Boolean {
-        var tried by remember(request, revision, opened) { mutableStateOf<Int?>(null) }
+    fun refresh(request: Any, interval: Int, retry: Int = 0, load: suspend () -> Unit): Boolean {
+        var tried by remember(request, revision, opened, retry) { mutableStateOf<Int?>(null) }
         val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
         if (visible && due) {
-            LaunchedEffect(local, opened, request, revision) {
+            LaunchedEffect(local, opened, request, revision, retry) {
                 load()
                 tried = now
             }
@@ -319,22 +360,83 @@ private class NowSession(
     }
 
     @Composable
-    fun plan(query: NowQuery): Result? {
+    fun keptOnly(
+        cacheKey: String,
+        to: kante.v1.Place,
+        options: kante.v1.PlanOptions,
+        lessOutside: Boolean,
+        evening: Evening?,
+    ): Result? {
+        if (!keepCache) return null
+        val kept =
+            remember(cacheKey, to, options, lessOutside, evening, keepCache) {
+                cache.read(cacheKey, to, null, options, lessOutside, evening, now, keepCache)
+            } ?: return null
+        val reading = remember(kept.answer, now) { kept.answer.read(now) } ?: return null
+        return Result(reading, kept.answer.live, kept.at)
+    }
+
+    @Composable
+    fun plan(cacheKey: String, query: NowQuery): Result? {
         var anchor by remember(revision) { mutableStateOf(query.from) }
         val distance = metres(anchor.pos, query.from.pos)
         val threshold = if (query.evening == null) 200 else 500
         val from = if (distance >= threshold) query.from else anchor
         SideEffect { anchor = from }
         val request = query.copy(from = from)
-        var snapshot by remember(request) { mutableStateOf<NowSnapshot?>(null) }
+        var snapshot by
+            remember(request, keepCache) {
+                mutableStateOf(
+                    cache.read(
+                        cacheKey,
+                        request.to,
+                        request.from,
+                        request.options,
+                        request.lessOutside,
+                        request.evening,
+                        now,
+                        keepCache,
+                    ),
+                )
+            }
+        // An answer that comes after "Remember searches" was switched off is not written any more.
+        val keep by rememberUpdatedState(keepCache)
+        var notReady by remember(request, opened, revision) { mutableStateOf(false) }
+        var reason by remember(request, opened, revision) { mutableStateOf(closedReason) }
+        var retries by remember(request, opened, revision) { mutableIntStateOf(0) }
         val answer = snapshot?.answer
         val reading = remember(answer, now) { answer?.read(now) }
         val tried =
-            refresh(request, reading?.refresh ?: 60) {
-                snapshot = request.refreshed(snapshot, request.loadCached(local, now), now)
+            refresh(request, reading?.refresh ?: 60, retry = retries) {
+                when (val outcome = request.loadCachedOutcome(local, now)) {
+                    is NowLoad.Ready -> {
+                        notReady = false
+                        reason = LocalEngine.ClosedReason.None
+                        if (keep) cache.write(cacheKey, request, outcome.answer, now, keep = true)
+                        snapshot = request.refreshed(snapshot, outcome.answer, now)
+                    }
+                    NowLoad.NotReady -> {
+                        notReady = true
+                        reason = LocalEngine.ClosedReason.None
+                        snapshot = request.refreshed(snapshot, null, now)
+                    }
+                    is NowLoad.Unavailable -> {
+                        notReady = false
+                        reason = outcome.reason
+                        snapshot = request.refreshed(snapshot, null, now)
+                    }
+                }
             }
+        if (visible && notReady && local != null && local.state.value == LocalEngine.State.Open && retries < 6) {
+            LaunchedEffect(request, opened, revision, retries) {
+                delay(3_000L)
+                retries++
+            }
+        }
         if (!tried && snapshot == null) return null
-        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at)
+        val effectiveReason = if (reason != LocalEngine.ClosedReason.None) reason else closedReason
+        val waiting = notReady && effectiveReason == LocalEngine.ClosedReason.None
+        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at, waiting, effectiveReason)
     }
 }
 

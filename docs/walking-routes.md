@@ -11,6 +11,10 @@ model the model's own router (`apps/web/src/station-route.ts`) draws the part in
 does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
 for their first route once the page is idle (`warmStations()` in `apps/web/src/app/station-walk.ts`, `StationRoute.warm()`);
 fetched at low priority, and not at all with the data saver on or on a slow connection.
+The graph goes from corner to corner. Once a journey is open, the station's floors (`<key>.solid.js`) are fetched too and
+the shared rules lay the line through the middle of its halls and passages (`apps/web/src/station-shape.ts`, in a worker;
+`engine/rust/crates/ways`, `floor.rs` and `shape.rs`). Times, metres and directions stay the graph's. Where the floors or
+the worker cannot be had, so does the line.
 Such a walk is routed after the frame that draws the journeys, so they are first drawn with the engine's time for
 it; when the model's route differs, the walk's time, and for a first walk the time to leave, change a few frames
 later, in the sheet and in the journey's row of the list alike (every row is routed the same way: `rowSteps()`). (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer

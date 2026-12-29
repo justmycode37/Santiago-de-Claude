@@ -15,6 +15,8 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
 | A station's level open in a pit on the map, with a picker | yes | yes | Only in the 3D stations add-on (#874) |
 | Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
+| The [vehicle you sit in](own-vehicle.md) drawn where the phone is | yes, switched off | yes, switched off | On the main map. 3D terrain still draws it by its times (#889). |
+| Said when somebody got off [before their stop](own-vehicle.md) | no | no | The iPhone says it. #891 |
 | "Open now" as a button on a list of places | yes | no | Only by typing it |
 | Order and symbols for saved places | yes | no | no |
 | Open a GPX file from another app | yes | no | Only inside Hiking |
@@ -34,7 +36,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Map, satellite, live vehicles, tilt | **More** opens map controls. Enabling **Experimental alternative settings** replaces it with the **Satellite**, **Maps** and **Settings** bar. Pull up on Maps for layers. | Live vehicle positions are animated between updates. |
 | 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | The website draws bridges on the main map and can combine parallel carriageways. |
 | 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | The website drapes the main map itself over the terrain. |
-| 3D stations, indoor walk, platform view | The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
+| 3D stations, indoor walk, platform view | The walk goes from corner to corner of the station's graph, not yet through the middle of halls and passages as on the website and the iPhone (#826). The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
 | Scan stop signs, AR camera | Yes, with the AR camera add-on. In 32-bit debug builds it names no stop and no departure (#756) | The gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Local preferences | See settings and history below |
 | Share a trip or place, receive a share | A [trip link](shared-trips.md) can be created offline. On 32-bit phones the app sends text only. | Unknown fragments show an unavailable-link message. |

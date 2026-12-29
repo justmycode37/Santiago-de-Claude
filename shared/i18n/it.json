@@ -169,6 +169,9 @@
 "Next stop:": "Prossima fermata:",
 "· get off": "· scendere",
 "Get off at": "Scendere a",
+"Get off now:": "Scendere ora:",
+"Get off now": "Scendere ora",
+"Keep this page open. With the phone locked it cannot tell you when to get off.": "Lasci aperta questa pagina. Con il telefono bloccato non può dirle quando scendere.",
 "· {1} stops · {2}": "· {1} fermate · {2}",
 "stops ·": "fermate ·",
 "your destination": "la destinazione",
@@ -3749,6 +3752,11 @@
 "The page could not be loaded. Check the connection and try again.": "Impossibile caricare la pagina. Controlla la connessione e riprova.",
 "Tap a platform on the map to see its station in 3D": "Tocca un binario sulla mappa per vedere la stazione in 3D",
 "Tap a vehicle on the map to follow it": "Tocca un veicolo sulla mappa per seguirlo",
+"Not enough free memory for the timetable. Close other apps and try again.": "Memoria libera insufficiente per l’orario. Chiudi altre app e riprova.",
+"Not enough storage space for the timetable. Free up some space and try again.": "Spazio di archiviazione insufficiente per l’orario. Libera un po’ di spazio e riprova.",
+"Update the app to load the timetable.": "Aggiorna l’app per caricare l’orario.",
+"Loading the timetable…": "Caricamento dell’orario…",
+"Not checked for stairs": "Non verificato per le scale",
 "Privacy": "Privacy",
 "Could not open Add-ons. Check your connection and try again.": "Impossibile aprire le estensioni. Controlla la connessione e riprova.",
 "to open Add-ons": "per aprire le estensioni",
@@ -3801,5 +3809,7 @@
 "Which places are in your results, for their photos.": "Quali luoghi sono nei tuoi risultati, per le foto.",
 "A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.": "Un link che apri, ad esempio per un biglietto su sbb.ch, porta a quel sito con il viaggio corrispondente.",
 "Your position comes from your phone or browser, and only after you allow it there.": "La posizione proviene dal telefono o dal browser, e solo dopo che l’hai consentito lì.",
-"English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.": "Italiano, tedesco, francese e inglese fanno parte dell’app. Per le altre lingue, e per i pochi testi che mancano in queste, il testo sullo schermo viene inviato a Google Translate. I nomi di fermate, linee e luoghi restano come scritti sui cartelli."
+"English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.": "Italiano, tedesco, francese e inglese fanno parte dell’app. Per le altre lingue, e per i pochi testi che mancano in queste, il testo sullo schermo viene inviato a Google Translate. I nomi di fermate, linee e luoghi restano come scritti sui cartelli.",
+ "Data Saver is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": "Il risparmio dati è attivo. Per le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta.",
+ "Santiago quit unexpectedly several times, so it does not open the timetable for a few days.": "Santiago si è chiuso più volte in modo inatteso e quindi non apre l’orario per qualche giorno."
 }
