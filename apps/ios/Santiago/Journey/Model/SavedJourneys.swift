@@ -111,6 +111,12 @@ nonisolated struct SavedJourneyLog: Sendable {
         }
     }
 
+    /// A ride of `j` leaves at another minute by now: it is kept as it is.
+    mutating func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
+        guard let i = items.firstIndex(where: { Self.same($0.j, j) }) else { return }
+        (items[i].j, items[i].dep, items[i].arr) = (d.journey, d.dep, d.arr)
+    }
+
     /// Brings a removed one back as it was ("Undo"); false when it is over, saved again meanwhile, or there is no room.
     mutating func restore(_ e: SavedJourney, now: Date) -> Bool {
         let kept = list(now: now)

@@ -46,7 +46,7 @@ What keeps the server's other work and the home network safe:
   it, and it is the first to go when the machine runs out of memory. On the disk everything is in one file,
   `/var/lib/kante.img`, which takes what is used of it and never more than 12 GB; nothing new is taken in when the machine
   has less than 8 GB free.
-- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only the shared journeys and its counts,
+- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only its counts,
   sees no home folder and cannot become root. The releases are another user's, `kante-in`, who takes them in. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
   the machine's other services, the home network or the tailnet.
 - **The building machine's key** does one thing: hand over a release (`server/receive.sh`), from that machine's address

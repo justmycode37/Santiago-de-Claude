@@ -47,6 +47,9 @@ actor LocalEngine {
     nonisolated let states: AsyncStream<State>
     private let tellState: AsyncStream<State>.Continuation
 
+    /// The app has yet to say whether it opens it (`isInFront`): who asks without a server waits for that.
+    private var isSoon = true, isNeeded = false
+    private var pause: Task<Void, Never>?, early: [CheckedContinuation<Void, Never>] = []
     private var session: (any EngineSession)?
     private var isGoing = false, waking: Task<Void, Never>?
     private var waiting: [UInt64: CheckedContinuation<Answer, Never>] = [:], ids: UInt64 = 0
@@ -63,6 +66,16 @@ actor LocalEngine {
             session = parts.session(try? Data(contentsOf: noted), parts.now)
         }
         tell { $0.front(on, $1) }
+        early.forEach { $0.resume() }
+        (isSoon, isNeeded, pause, early) = (false, false, nil, [])
+    }
+    /// Before `isInFront`: so long goes by, unless somebody asks who has no server.
+    func notYet(_ s: Double) async {
+        isSoon = true
+        guard !isNeeded else { return }
+        let pause = Task { _ = try? await Task.sleep(for: .seconds(s)) }
+        self.pause = pause
+        await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
     }
     /// The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     func memoryIsShort() {
@@ -79,6 +92,11 @@ actor LocalEngine {
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
     func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
+        if alone, isSoon {
+            isNeeded = true
+            pause?.cancel()
+            await withCheckedContinuation { early.append($0) }
+        }
         ids += 1
         let id = ids
         return await withTaskCancellationHandler {

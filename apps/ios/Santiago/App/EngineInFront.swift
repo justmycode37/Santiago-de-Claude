@@ -98,8 +98,9 @@ struct EngineInFront: ViewModifier {
             e.write(.standard)
             ends = e
         }
-        guard ends?.isTooOften == false else { return }
-        if inFront, (try? await Task.sleep(for: .seconds(Self.afterS))) == nil { return }
+        guard ends?.isTooOften == false else { return await engine.isInFront(false) }
+        if inFront { await engine.notYet(Self.afterS) }
+        if Task.isCancelled { return }
         if !inFront { mark(false) }
         await engine.isInFront(inFront)
     }

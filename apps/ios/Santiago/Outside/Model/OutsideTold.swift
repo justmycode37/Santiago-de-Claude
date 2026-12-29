@@ -5,30 +5,18 @@ import Foundation
 nonisolated extension OutsideJourney {
     /// As it was saved: its live times the widget asks for itself. nil: it has no ride.
     init?(_ s: SavedJourney) {
-        let written = SavedWritten(s), asks = SavedRide.asks(s.j.rides), isWhole = asks.count == written.rides.count
-        var rides = written.rides.enumerated().map { i, r in
+        let written = SavedWritten(s), asks = s.j.rideKeys, isWhole = asks.count == written.rides.count
+        let rides = written.rides.enumerated().map { i, r in
             Ride(
                 label: r.label,
                 from: r.from,
                 to: r.to,
                 dep: r.dep,
                 arr: r.arr,
-                ask: isWhole ? Ride
-                    .Ask(trip: asks[i].trip, date: asks[i].date, from: asks[i].from, to: asks[i].to) : nil
+                ask: isWhole ? asks[i] : nil
             )
         }
-        if rides.isEmpty {
-            // (of a short link only its sum is known: "14:05 – 15:10 · IC 8 → Tram 6")
-            guard let label = s.j.description?.components(separatedBy: "\n")[0].components(separatedBy: " · ")
-                .dropFirst().first?.components(separatedBy: " → ").first, !s.j.rides.isEmpty else { return nil }
-            rides = [Ride(
-                label: label,
-                from: JourneyEnd.shown(s.j.from.title),
-                to: JourneyEnd.shown(s.j.to.title),
-                dep: Double(s.dep),
-                arr: Double(s.arr)
-            )]
-        }
+        if rides.isEmpty { return nil }
         self.init(
             id: s.id,
             rides: rides,
@@ -62,7 +50,7 @@ nonisolated extension OutsideJourney {
                 planned: q.label.isEmpty ? nil : q.planned,
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
                 trouble: r.trouble().flatMap { Ride.Trouble(rawValue: $0.rawValue) },
-                ask: leg.map { Ride.Ask(trip: $0.tripID, date: $0.serviceDate, from: $0.from.seq, to: $0.to.seq) }
+                ask: leg?.key
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }

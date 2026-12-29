@@ -39,6 +39,7 @@ import {
   loadMod,
   nothing,
   sayer,
+  withRules,
 } from './test-util.mts';
 
 type LngLat = [number, number];
@@ -173,6 +174,7 @@ const REAL = new Set(
     'app/state.ts',
     'layers.ts',
     'engine-journey.ts',
+    'ride-name.ts',
     'shared-journey.ts',
     'kante-api.ts',
     'geo.ts',
@@ -191,6 +193,7 @@ const REAL = new Set(
     'app/via-host.ts',
     'search-history.ts',
     'store.ts',
+    'rules.ts',
   ].map((f) => new URL(f, SRC_URL).href),
 );
 
@@ -199,6 +202,7 @@ let clock = Math.floor(Date.now() / 60000) * 60000,
   metaKnown = true;
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
+let reverseFails = 'refused';
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
 const STATIONS = new Map<string, [number, number]>(),
   bodies: PlanBody[] = [];
@@ -208,6 +212,7 @@ type PlanBody = {
   time?: number;
   arriveBy?: boolean;
   page?: string;
+  choose?: { wanted?: { rides: string } };
 };
 function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?: { case?: string; value?: End } }) {
   const v = b.via?.[0];
@@ -282,6 +287,11 @@ const given: Record<string, Record<string, unknown>> = {
       trip: async () => (tripsAsked++, trip),
       liveTrip: async () => (tripsAsked++, trip),
       refresh: async () => null,
+      reverse: async (id: string) => {
+        const stop = [qQ, qR].find((q) => q.stationId === id);
+        if (stop) return { name: stop.stationName, pos: stop.pos };
+        throw Object.assign(new Error('engine: unknown station'), { reason: reverseFails });
+      },
       uicOf: () => null,
       walk: () => Promise.reject(new Error('down')),
     },
@@ -417,6 +427,8 @@ fakePkg('maplibre-gl', {
 });
 
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
+withRules();
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
 const say = await sayer();
 const S = (await loadMod('app/state.ts', SRC_URL)) as {
   journey: {
@@ -459,6 +471,14 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Pro
   ].map((m) => loadMod(m, SRC_URL)),
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
+interface Sent {
+  from: { id?: string; lat?: number; lon?: number };
+  via: object[];
+  rides: string;
+  at: number;
+}
+const rules = (await loadMod('rules.ts', SRC_URL)).rulesNow(),
+  inLink = (link: string) => rules('share', { read: { link, now: nowSec() } }) as Sent | null;
 const J = EJ.KanteJourney,
   RIDES = EJ.ridesOf,
   LEFT_OUT = EJ.viaLeftOut;
@@ -1074,7 +1094,7 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
         .filter((e) => e.d?.via || e.d?.shared?.via)
         .map((e) => e.k),
     ];
-    if (hash && SJ.readSharedJourney(`#${hash}`)?.via) tags.push('address');
+    if (hash && inLink(hash)?.via.length) tags.push('address');
     return tags.filter(Boolean).join(' ');
   };
   const t16 = fresh();
@@ -1129,29 +1149,6 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
       said.includes(LEFT),
     '17a. link via at dest',
   );
-  fresh();
-  const theirs = fromHere(O, [dep17]),
-    rides17 = RIDES((theirs as unknown as { journeys: object[] }).journeys[0]);
-  const sh17b = {
-    from: { title: 'Start', lngLat: O },
-    to: DEST,
-    mode: 'dep',
-    at: dep17,
-    rides: rides17,
-    via: via(),
-    options: { walkSpeed: 0.9 },
-  };
-  refuseVia = (b) => b.options?.walkSpeed === 0.9;
-  answer = (b: { options?: { walkSpeed?: number } }) => (b.options?.walkSpeed === 0.9 ? theirs : plan([dep17]));
-  await choose(sh17b.from, DEST, SJ.valid(sh17b)!, false, 8);
-  refuseVia = false;
-  check(
-    !!(S.journey.conn as { viaLeftOut?: boolean } | null)?.viaLeftOut &&
-      said.includes(LEFT) &&
-      S.journey.via?.title === 'Pin',
-    '17b. sender pace via left out',
-  );
-
   fresh();
   metaKnown = false;
   said.length = 0;
@@ -1283,11 +1280,12 @@ group('25: the screen stays on only while under way');
 
 group('20-23: links & shared trips');
 {
-  const UNREAD = 'This shared journey could not be read.',
-    YOU = { title: 'Your location', lngLat: O };
+  const UNREAD = 'This shared journey could not be read.';
   const dep = fresh(null) + 600,
-    old = { from: YOU, to: DEST, mode: 'dep', at: dep, rides: '' };
-  const hash = new URL(SJ.sharedJourneyUrl('https://app.test/', old)).hash;
+    here = O.map((x) => x.toFixed(6)).join('~'),
+    there = DEST.lngLat.map((x) => x.toFixed(6)).join('~');
+  // (as the app wrote them before December 2026)
+  const hash = `#r=d${dep.toString(36)}~1abc~Your+location~~${DEST.title}~~~${here}~${there}`;
   const endsNow = () => `${S.searchState.tripStart?.title} > ${S.journey.dest?.title}`;
   const openLink = async (h: string) => {
     if (S.journey.dest) Object.assign(S.journey, { dest: null, conn: null, shared: null });
@@ -1298,7 +1296,7 @@ group('20-23: links & shared trips');
     await settle(4);
   };
   NAV.start();
-  for (const bad of ['#s=Ab3dE6', hash.slice(0, -25), '#r=']) {
+  for (const bad of ['#Jsru3aQDnx', hash.slice(0, -25), '#r=x']) {
     await openLink(bad);
     check(
       said.includes(UNREAD) && !S.journey.dest && !LAYERS.of('plan').isOpen(),
@@ -1309,10 +1307,72 @@ group('20-23: links & shared trips');
   for (const h of [hash, hash.replaceAll('~', '%7E')]) {
     await openLink(h);
     check(
-      !said.includes(UNREAD) && endsNow() === `Shared start > ${DEST.title}`,
-      '21. an old link does not start at "Your location"',
+      !said.includes(UNREAD) &&
+        endsNow() === `Shared start > ${DEST.title}` &&
+        !S.journey.shared &&
+        bodies[0]?.time === dep &&
+        said.some((s) => /^This older link/.test(s)),
+      `21. an old link: its ends (not "Your location"), at its time, and that it says no trains (${endsNow()}, ${said})`,
     );
   }
+
+  // A link of now: letters and digits, one question to the engine for the very rides, and what has changed of them
+  const trip = { from: { id: 'st:q' }, to: { id: 'st:r' }, rides: `st:q|${dep}|st:r|11-0`, at: 0 },
+    link = `#${rules('share', { write: { trip } })}`,
+    theirs = fromHere(Q, [dep - 60, dep + 600]),
+    [found, next] = theirs.journeys,
+    offers = theirs.journeys.map(({ id, dep }) => ({ id, dep }));
+  const text = `${new Date(dep * 1000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`,
+    then = `${new Date(dep * 1000 + 120000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`;
+  for (const [what, choice, says] of [
+    ['as it was', { wanted: found.id, best: found.id }, ''],
+    [
+      'two minutes later by now',
+      { wanted: found.id, best: found.id, changes: [{ stop: 'Bern, Zytglogge', dep, depNow: dep + 120 }] },
+      `Now leaves Bern, Zytglogge at ${then} instead of ${text}`,
+    ],
+    [
+      'of another line by now',
+      { wanted: found.id, best: found.id, changes: [{ stop: 'Bern, Zytglogge', dep, depNow: dep, lineNow: '7' }] },
+      `The ${text} from Bern, Zytglogge is now line 7`,
+    ],
+    [
+      'gone',
+      { best: next.id, changes: [{ stop: 'Bern, Zytglogge', dep }] },
+      `The ${text} from Bern, Zytglogge no longer runs.`,
+    ],
+  ] as const) {
+    answer = { ...theirs, choice: { offers, ...choice } } as never;
+    await openLink(link);
+    const ask = bodies[0];
+    check(
+      bodies.length === 1 &&
+        /^st:q\|\d+\|st:r\|~\d+$/.test(ask.choose!.wanted!.rides) &&
+        Number(ask.choose!.wanted!.rides.split('|')[1]) === Math.floor(dep / 60) * 60 &&
+        endsNow() === 'Bern, Zytglogge > Bern, Kornhausplatz',
+      `21a. a link, ${what}: asked once, by its rides (${bodies.length}, ${endsNow()})`,
+    );
+    const shared = S.journey.shared as { rides: string } | null;
+    if ('wanted' in choice)
+      check(
+        shared?.rides === RIDES(S.journey.conn) && shared!.rides.endsWith('|11-0') && said.join() === says,
+        `21b. ${what}: the shared journey on show, by its full names (${said})`,
+      );
+    else
+      check(
+        !S.journey.conn && !!shared && (S as unknown as { sheet: { msg: string } }).sheet.msg === says,
+        `21b. ${what}: said, and nothing else shown as it (${(S as unknown as { sheet: { msg: string } }).sheet.msg})`,
+      );
+  }
+  reverseFails = 'down';
+  await openLink(
+    `#${rules('share', { write: { trip: { ...trip, to: { id: 'st:x' }, rides: trip.rides.replace('st:r', 'st:x') } } })}`,
+  );
+  reverseFails = 'refused';
+  check(
+    !S.journey.dest && said.some((s) => /could not be loaded/.test(s)),
+    `21c. no connection is not taken for a damaged link (${said})`,
+  );
 
   fresh(null);
   await planFrom(O, [nowSec()], { without: true });
@@ -1327,31 +1387,36 @@ group('20-23: links & shared trips');
     },
   });
   await JA.shareJourney();
-  const got = SJ.readSharedJourney(new URL(sent[0].url).hash),
-    from = got.from.title,
+  const linkIn = (url: string) => inLink(new URL(url).hash.slice(1))!,
+    got = linkIn(sent[0].url),
     leg = (S.journey.conn as { legs: Leg[] }).legs[1].kind.value as { from: { dep: number } };
   check(
-    Math.hypot((got.from.lngLat[0] - Q[0]) * KX, (got.from.lngLat[1] - Q[1]) * KY) < 1 &&
-      got.at === leg.from.dep - 60 &&
-      got.rides === SJ.ridesKey(RIDES(S.journey.conn)),
+    got.from.id === 'st:q' && got.at === Math.floor(leg.from.dep / 60) * 60 - 60 && got.rides.startsWith('st:q|'),
     '22. the stop\u2019s place and a minute before its bus, not where you are',
   );
   const viaAt = async (v: Via) => {
     S.journey.via = v;
     await JA.shareJourney();
     S.journey.via = null;
-    return SJ.readSharedJourney(new URL(sent.pop()!.url).hash).from.title;
+    return linkIn(sent.pop()!.url).from;
   };
   check(
-    (await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 0 })) === 'Shared start',
+    Math.abs((await viaAt({ title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 0 })).lat! - O[1]) < 1e-4,
     '22. a via at that stop keeps the start',
   );
   check(
-    from === 'Bern, Zytglogge' &&
-      sent[0].title === `Bern, Zytglogge to ${DEST.title}` &&
-      JA.shownJourney().from.title === 'Your location',
-    `22. shared from the first stop: ${from}`,
+    sent[0].title === `Bern, Zytglogge to ${DEST.title}` && JA.shownJourney().from.title === 'Your location',
+    `22. shared from the first stop: ${sent[0].title}`,
   );
+  Object.assign(S.journey, {
+    steps: [],
+    conn: { ...S.journey.conn!, legs: [] },
+    query: { mode: 'arr', date: '2026-11-24', time: '10:00' },
+  });
+  await JA.shareJourney();
+  const setsOut = Math.floor((S.journey.conn as unknown as { dep: number }).dep / 60) * 60,
+    foot = linkIn(sent.pop()!.url);
+  check(foot.at === setsOut, `22. on foot: when one sets out, though it was asked to arrive by (${foot.at - setsOut})`);
 
   fresh(null);
   const query = { mode: 'arr', date: '2026-11-24', time: '10:00' },
@@ -2537,9 +2602,7 @@ group('30: the time picked, with another destination and after the trip is close
   }
 }
 
-group(
-  '31: a journey opened again that is not among the first ones now: found at its own time, which is not taken for one picked',
-);
+group('31: a journey opened again: asked for by its rides, once, and its own time is not taken for one picked');
 {
   const now = { mode: 'dep', date: '', time: '' },
     at10 = { mode: 'arr', date: '2026-12-27', time: '10:00' },
@@ -2550,13 +2613,8 @@ group(
     [now, false],
   ] as const) {
     const left = fresh(null);
-    // from its departure on the engine has it, later another one
-    answer = (b: PlanBody) => {
-      const t = Number(b.time ?? nowSec()),
-        p = fromHere(O, [t <= left ? left : nowSec() + 60]);
-      if (t > left) (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = '11-1';
-      return p;
-    };
+    // (the engine puts the one it is asked for beside what leaves at the time)
+    answer = (b: PlanBody) => fromHere(O, b.choose?.wanted ? [left, nowSec() + 60] : [left]);
     await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
     const was = JA.shownJourney()!,
       rides = RIDES(S.journey.conn);
@@ -2564,7 +2622,7 @@ group(
     resetLogs();
     S.journey.query = restore ? { ...query } : SJ.sharedQuery(was);
     await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, restore);
-    check(RIDES(S.journey.conn) === rides, `31a. found again (${rides})`);
+    check(RIDES(S.journey.conn) === rides && bodies.length === 1, `31a. found again (${rides})`);
     if (restore)
       deepEq(S.journey.query, query, `31b. reloaded: ${query.time ? 'the time picked stays' : 'still "Leave now"'}`);
     else check(S.journey.query.time === SJ.sharedQuery(was).time, "31c. a shared link: at its sender's time");
@@ -2573,39 +2631,6 @@ group(
     await settle(2);
     if (restore && !query.time)
       check(!bodies.at(-1)!.time, `31d. the next destination leaves now (${bodies.at(-1)!.time})`);
-  }
-
-  // Its list is that of the time picked, with it: `off` s from the start on it leaves; `saved`: opened at its own time, and found a page on
-  const list = () => (S.journey.options!.list as { dep: number }[]).map((c) => c.dep);
-  for (const [what, off, saved] of [
-    ['it has left', -960, false],
-    ['reached with "Later"', 4 * 3600, false],
-    ['a saved one, a page on', 1200, true],
-  ] as const) {
-    const t0 = fresh(null),
-      dep = t0 + off,
-      first = t0 + 60;
-    const at = (d: number, id: string) => {
-      const p = fromHere(O, [d]);
-      (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = id;
-      return Object.assign(p, { later: 'l1' });
-    };
-    answer = at(dep, 'its');
-    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
-    const was = { ...JA.shownJourney()!, ...(saved && { at: t0 }) },
-      rides = RIDES(S.journey.conn);
-    answer = (b: PlanBody & { page?: string }) =>
-      (saved ? !!b.page : !b.page && Math.abs(Number(b.time ?? t0) - dep) < 60)
-        ? at(dep, 'its')
-        : at(b.page ? t0 + 7200 : first, b.page ? 'next' : 'first');
-    S.journey.query = saved ? SJ.sharedQuery(was) : { ...now };
-    const query = { ...S.journey.query };
-    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, true);
-    deepEq(
-      [RIDES(S.journey.conn), S.journey.query, list()],
-      [rides, query, [dep, first].sort((a, b) => a - b)],
-      `31e. ${what}: once, in the list of the time picked`,
-    );
   }
 }
 

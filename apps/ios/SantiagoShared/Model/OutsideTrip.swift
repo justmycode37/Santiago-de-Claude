@@ -39,18 +39,17 @@ nonisolated enum OutsideTrip {
         return store.heard
     }
 
-    static func request(_ ask: OutsideJourney.Ride.Ask, engine: String) -> URLRequest? {
+    static func request(_ ask: String, engine: String) -> URLRequest? {
         var message = PbWriter()
-        message.string(1, ask.trip)
-        message.string(2, ask.date)
+        message.string(1, ask)
         return OutsideBoard.request("GetTrip", message, engine: engine)
     }
 
-    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12. nil where it does not make the two stops. The same as the app's `SavedRide(trip, ask)`:
-    /// OutsideJourneyTests compares the two.
-    static func ride(_ bytes: ArraySlice<UInt8>, _ ask: OutsideJourney.Ride.Ask) throws -> OutsideJourney.Ride? {
+    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops. The same as
+    /// the app's `SavedRide(trip)`: OutsideJourneyTests compares the two.
+    static func ride(_ bytes: ArraySlice<UInt8>, _ ask: String) throws -> OutsideJourney.Ride? {
         var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false,
-            a: Call?, b: Call?
+            calls: [Call] = [], from: UInt64?, to: UInt64?
         while let f = try r.next() {
             switch f.number {
             case 3:
@@ -66,14 +65,15 @@ nonisolated enum OutsideTrip {
                 }
             case 4: headsign = try f.string()
             case 6:
-                let c = try Call(f.message())
-                if a == nil, c.seq == ask.from { a = c }
-                if b == nil, c.seq == ask.to { b = c }
+                calls.append(try Call(f.message()))
             case 12: cancelled = f.varint != 0
+            case 17: from = f.varint
+            case 18: to = f.varint
             default: break
             }
         }
-        guard let a, let b, let dep = a.dep ?? a.aimedDep, let arr = b.arr ?? b.aimedArr else { return nil }
+        guard let a = calls.first(where: { $0.seq == from }), let b = calls.first(where: { $0.seq == to }),
+              let dep = a.dep ?? a.aimedDep, let arr = b.arr ?? b.aimedArr else { return nil }
         let upper = own.uppercased(), category = LineColors.shownCategory(as: LineMode(engine: mode), upper)
         let number = category == upper && name.uppercased().hasPrefix(upper) ? String(name.dropFirst(upper.count))
             .trimmingCharacters(in: .whitespaces) : name
@@ -101,14 +101,14 @@ nonisolated enum OutsideTrip {
 
     /// StopCall: seq 1, quay 2 (station_name 4, label 5), arr 3, dep 4, aimed_arr 5, aimed_dep 6, planned_label 7, skipped 8, live 10.
     private struct Call {
-        var seq: UInt32 = 0, station = "", label = "", arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?,
+        var seq: UInt64 = 0, station = "", label = "", arr: UInt64?, dep: UInt64?, aimedArr: UInt64?, aimedDep: UInt64?,
             planned = "", skipped = false, live = false
 
         init(_ message: PbReader) throws {
             var r = message
             while let f = try r.next() {
                 switch f.number {
-                case 1: seq = UInt32(clamping: f.varint)
+                case 1: seq = f.varint
                 case 2:
                     var q = try f.message()
                     while let g = try q.next() {

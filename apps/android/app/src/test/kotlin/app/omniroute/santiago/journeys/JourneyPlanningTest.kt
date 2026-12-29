@@ -7,7 +7,6 @@ import kante.v1.OnboardRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
-import kante.v1.SharedJourney
 import kante.v1.WalkKind
 import org.junit.Assert.*
 import org.junit.Test
@@ -94,13 +93,12 @@ class JourneyPlanningTest {
     @Test
     fun asksTheEngineToChoose() {
         val sent = PlanOptions.newBuilder().setMaxWalkMin(4f).build()
-        val share =
-            SharedJourney.newBuilder().setRides("A|20270115|1|4").setCore("B|20270115|1|4").setOptions(sent).build()
-        val asked = choosing(request, true, share).choose
-        assertTrue(asked.lessOutside)
-        assertFalse(asked.asSent)
-        assertEquals(share.rides to share.core, asked.wanted.rides to asked.wanted.core)
-        assertTrue(choosing(request.toBuilder().setOptions(sent).build(), true, share).choose.asSent)
+        val rides = "st:1|1800000000|st:2|IC1"
+        val asked = choosing(request.toBuilder().setOptions(sent).build(), true, rides)
+        assertTrue(asked.choose.lessOutside)
+        assertEquals(rides, asked.choose.wanted.rides)
+        assertEquals("with the receiver's own settings", sent, asked.options)
+        assertFalse(choosing(request, true).choose.hasWanted())
         // A further page: with the choice so far
         val page = request.toBuilder().setPage("l:1").build()
         assertEquals(choice("a", "a"), choosing(page, false, shown = choice("a", "a")).choose.shown)
