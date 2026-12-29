@@ -2946,6 +2946,7 @@
 "Ride cancelled": "Corsa soppressa",
 "Stop skipped": "Fermata non servita",
 "Platform changed": "Binario o corsia cambiati",
+"Platform changed. Check the station signs for the new walking route.": "Il binario è cambiato. Segui i cartelli della stazione per il nuovo percorso a piedi.",
 "The {1} at {2} from {3} is cancelled. Open the app for another way.": "{1} delle {2} da {3}: soppresso. Aprire l’app per un’altra soluzione.",
 "The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} delle {2} da {3}: non ferma più a {4}. Aprire l’app per un’altra soluzione.",
 "The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} delle {2} da {3}: parte dal binario {4}, non {5}.",

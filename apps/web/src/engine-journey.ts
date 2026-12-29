@@ -634,6 +634,8 @@ function requay(steps: JourneyStep[], changed: () => void) {
       st,
       { lines, walks: undefined, floors: undefined, kanteWalk: false },
       !lines.length ? { walkS: 0, walkEst: false, ...(st.type === 'change' ? { walkMin: 0 } : { min: 0 }) } : {},
+      // (how long the new way takes is not known until it is worked out, and stays unknown without a network)
+      st.type === 'change' && { newWay: lines.length > 0, ...(lines.length && { walkEst: true }) },
     );
   });
   if (moved) changed();

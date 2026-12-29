@@ -158,6 +158,7 @@ export function walkFeatures(parts: readonly (Covered | null | undefined)[], ste
 export const stepFreeUnknown = (parts: readonly (Covered | null | undefined)[], stepFreeAsked: boolean) =>
   stepFreeAsked && unchecked(parts);
 export const STEP_FREE_UNKNOWN = 'Step-free access not checked: part of this walk is not mapped';
+export const NEW_WAY_UNKNOWN = 'Platform changed. Check the station signs for the new walking route.';
 export const officialShort = (waitS: number | null, officialMinS: number | null | undefined) =>
   waitS != null && officialMinS != null && officialMinS > 0 && waitS < officialMinS
     ? `Shorter than the official ${Math.ceil(officialMinS / 60)} min change time here`

@@ -117,6 +117,8 @@ interface JourneyFootStep extends JourneyStepBase {
   floors?: KanteFloorChange[] | null;
   walkS?: number;
   walkEst?: boolean;
+  /** A platform changed: the way between the two is another one than planned. */
+  newWay?: boolean;
   kanteWalk?: boolean;
   engineWalks?: JourneyWalk[];
   ends?: [WalkEnd, WalkEnd][];
