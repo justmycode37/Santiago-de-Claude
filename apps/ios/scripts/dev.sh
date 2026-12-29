@@ -220,6 +220,12 @@ case "$cmd" in
       printf '%s %s: ' "$(basename "${x%.*}")" "$k"
       plutil -extract "$k" raw "$a/$x/Info.plist"
     done; done
+    for k in WKApplication WKCompanionAppBundleIdentifier WKRunsIndependentlyOfCompanionApp CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
+      printf 'SantiagoWatch %s: ' "$k"
+      plutil -extract "$k" raw "$a/Watch/SantiagoWatch.app/Info.plist"
+    done
+    # (watches up to Series 8 and the first Ultra run arm64_32)
+    case " $(lipo -archs "$a/Watch/SantiagoWatch.app/SantiagoWatch") " in *" arm64_32 "*" arm64 "* | *" arm64 "*" arm64_32 "*) ;; *) echo "WARNING: the watch app is not built for all watches: $(lipo -archs "$a/Watch/SantiagoWatch.app/SantiagoWatch")" ;; esac
     grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" ||
       echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
     ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
