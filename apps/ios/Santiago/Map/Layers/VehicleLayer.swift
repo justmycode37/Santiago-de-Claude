@@ -1669,7 +1669,7 @@ final class VehicleGlyph {
                 while sides.count <= i { sides.append(wall()) }
                 // (all of it as its model, its roof and its walls, or all of it plain)
                 let isTurned = look?.isTurned == true, isReal = art3[i].top != nil,
-                    walls = isReal ? look.flatMap { VehicleTops.shared.walls($0.car) } : nil
+                    walls = isReal ? kept?.walls[i] ?? look.flatMap { VehicleTops.shared.walls($0.car) } : nil
                 let on = i < n - 1 && !isReal ? 1 + make.gap / length : 1 // (over the joint)
                 var foot = CGPoint(x: p.x + side.dx * near, y: p.y + side.dy * near),
                     way = CGVector(dx: dx * on, dy: dy * on)
@@ -1698,7 +1698,7 @@ final class VehicleGlyph {
                     let turn: CGFloat = isFront && face != nil ? -1 : 1
                     Self.stand(
                         l,
-                        face.map { UIImage(cgImage: $0) } ?? VehicleArt.end(isUnder ? fill : own),
+                        face.map { endArt(isFront, $0) } ?? VehicleArt.end(isUnder ? fill : own),
                         from: CGPoint(x: c.x - side.dx / 2 * turn, y: c.y - side.dy / 2 * turn),
                         CGVector(dx: side.dx * turn, dy: side.dy * turn),
                         lift
@@ -1776,6 +1776,28 @@ final class VehicleGlyph {
         doors: Bool,
         _ s: VehicleLayer.Scene
     ) -> [VehicleArt.Car] {
+        let what = Drawn(
+            seen: seen,
+            fill: fill,
+            metre: (metre * 200).rounded() / 200,
+            width: width,
+            tilted: s.tilted,
+            climbs: climbs,
+            under: under,
+            parts: make.parts,
+            doors: doors ? make.doors : [],
+            looks: make.looks.map(\.car)
+        )
+        if let kept, kept.of == what {
+            // (what is in the picture is not the first to go: `VehicleTops.keep`)
+            let now = CACurrentMediaTime()
+            if now - kept.told > 0.4 {
+                self.kept!.told = now
+                for car in kept.cars { if let top = car.top { VehicleTops.shared.see(top) } }
+            }
+            return kept.cars
+        }
+        kept = nil
         var start = 0.0
         var all = make.parts.enumerated().map { i, length in
             defer { start += length + make.gap }
@@ -1810,7 +1832,11 @@ final class VehicleGlyph {
             if isDrawn { continue }
             if s.art.next() { _ = VehicleArt.image(car) } else { (isThere, isComing) = (false, true) }
         }
-        if isThere { waits = nil; return all }
+        if isThere {
+            waits = nil
+            kept = (what, all, all.map { c in s.tilted ? c.top.flatMap(VehicleTops.shared.walls) : nil }, 0)
+            return all
+        }
         let was = cars.compactMap(\.art)
         if was.count == all.count, zip(was, all).allSatisfy({ $0.top == $1.top }),
            !s.tilted || was.allSatisfy({ $0.top.map { VehicleTops.shared.walls($0) != nil } ?? true }) { return was }
@@ -1820,6 +1846,12 @@ final class VehicleGlyph {
         for i in all.indices { (all[i].top, all[i].metre) = (nil, 0) }
         return all
     }
+    /// What says how its parts are drawn, and what came of it: a vehicle whose pictures are there asks for nothing in its next frames.
+    private struct Drawn: Equatable {
+        var seen: Range<Int>, fill: UInt32, metre: Double, width: CGFloat, tilted: Bool, climbs: Bool?, under: [Bool]
+        var parts: [Double], doors: [Double], looks: [Int]
+    }
+    private var kept: (of: Drawn, cars: [VehicleArt.Car], walls: [VehicleTops.Walls?], told: CFTimeInterval)?
     /// Since when its pictures are being read, and for how long it waits for them unseen.
     private var waits: CFTimeInterval?
     private static let patience = 0.6
@@ -1832,6 +1864,13 @@ final class VehicleGlyph {
 
     /// (made once for each: a picture made anew is another one to the layer)
     private var wallArt: [Int: UIImage] = [:]
+    private var endArt: [Bool: UIImage] = [:]
+    private func endArt(_ isFront: Bool, _ picture: CGImage) -> UIImage {
+        if let u = endArt[isFront], u.cgImage === picture { return u }
+        let u = UIImage(cgImage: picture)
+        endArt[isFront] = u
+        return u
+    }
     private func sideArt(_ i: Int, _ picture: CGImage) {
         if wallArt[i]?.cgImage !== picture { wallArt[i] = UIImage(cgImage: picture) }
     }

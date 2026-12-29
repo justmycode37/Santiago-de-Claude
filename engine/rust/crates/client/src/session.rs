@@ -185,7 +185,9 @@ impl Question {
 #[derive(PartialEq, Clone)]
 enum For {
     Release,
-    Live { had: bool },
+    Live {
+        had: bool,
+    },
     Base(String),
     File(String),
     Kept(String),
