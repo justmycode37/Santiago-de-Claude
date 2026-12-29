@@ -535,7 +535,7 @@ mod tests {
     /// A stop in the street: the one on the other side, and the next bay.
     #[test]
     fn another_stop_that_is_clearly_nearer_is_not_theirs() {
-        let q = |o: Value| json!({"rail": false, "left": 40., "others": [o]});
+        let q = |o: Point| json!({"rail": false, "left": 40., "others": [o]});
         assert_eq!(Phone::new(q(at(0., 20.))).stands(0., 20., 3., 10., Some(0.), 60), None, "across the street");
         assert_eq!(Phone::new(q(at(28., 0.))).stands(28., 2., 3., 10., Some(0.), 60), None, "the next bay");
         assert!(Phone::new(q(at(0., 20.))).stands(0., 5., 3., 10., Some(0.), 60).is_some());
