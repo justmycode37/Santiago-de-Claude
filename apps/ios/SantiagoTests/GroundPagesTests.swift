@@ -25,7 +25,7 @@ import Testing
     ) -> WorldFrame {
         let at = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
         return WorldFrame(
-            MapCamera(middle: at, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: at, zoom: zoom, pitch: pitch, bearing: bearing),
             anchor: LocalFrame(at),
             shift: 0,
             rise: 1,
@@ -102,12 +102,11 @@ import Testing
 
     /// Bern, some points to the east.
     private nonisolated static func view(_ points: Double = 0, zoom: Double = 15, bearing: Double = 0) -> MapCamera {
-        MapCamera(
+        MapCamera.phone(
             middle: .init(latitude: 46.948, longitude: 7.447 + points / (512 * pow(2, zoom)) * 360),
             zoom: zoom,
             pitch: 50,
-            bearing: bearing,
-            size: CGSize(width: 402, height: 874)
+            bearing: bearing
         )
     }
     /// The seconds after which the world comes, asked ten times in each; nil: not within a minute.
@@ -1068,11 +1067,8 @@ import Testing
     }
 
     /// Stale page heights (`old.version != store.version`) refresh by `heightPrepBudget` beyond 8/frame while keeping `Self.looks = 8` as a guaranteed per-frame floor.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func staleHeightsRefreshWithinBudgetBeyondFixedEight() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) func staleHeightsRefreshWithinBudgetBeyondFixedEight() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b1-\(UUID().uuidString)")
@@ -1096,7 +1092,7 @@ import Testing
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let anchor = LocalFrame(bern)
         func step(_ time: Double) async throws {
             let cmd = try #require(queue.makeCommandBuffer())
@@ -1137,11 +1133,8 @@ import Testing
     }
 
     /// Pages copied before the 3D world is visible (`!world.isSeen`) start opaque and use the larger pre-show batch (always >= 1 under budget), while pages copied when visible (`world.isSeen`, including after a #470 far jump) still respect `batchLimit` and fade in smoothly.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func preShowCopiesOpaqueAndLargerBatchWhileSeenStillFades() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) func preShowCopiesOpaqueAndLargerBatchWhileSeenStillFades() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b2-\(UUID().uuidString)")
@@ -1151,7 +1144,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let store = LandStore()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 30, bearing: 90)
         let anchor = LocalFrame(bern)
         let styleHashes = await GroundMaker.resolvedStyleHashes()
 
@@ -1292,11 +1285,8 @@ import Testing
     }
 
     /// When `world.isSeen` flips from `false` to `true` between `GroundPicture.prepare` and `before` (as in `WorldRenderer.draw` on the first visible frame), `before` must check the live `world.isSeen`: pages must fade in rather than popping opaque, and the copy must steer `batchLimit`.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func groundPictureChecksIsSeenInBeforeWhenVisibilityFlipsAfterPrepare() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) func groundPictureChecksIsSeenInBeforeWhenVisibilityFlipsAfterPrepare() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-flip-\(UUID().uuidString)")
@@ -1306,7 +1296,7 @@ import Testing
         let feed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
         let store = LandStore()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 30, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 30, bearing: 90)
         let anchor = LocalFrame(bern)
         let ctx = WorldContext(gpu: gpu, feed: feed)
         ctx.isSeen = false

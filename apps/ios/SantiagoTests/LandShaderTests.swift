@@ -5,10 +5,7 @@ import Testing
 @testable import Santiago
 
 /// What the land's shader makes of steep places close by: a wall of 20 m whose smoothed slope is still that of the flat land beside it, 100 m from the eye, and pictures of the ground to lay over it.
-@MainActor @Suite(.enabled(
-    if: MTLCreateSystemDefaultDevice() != nil,
-    "there is no graphics chip"
-)) struct LandShaderTests {
+@MainActor @Suite(.requiresMetal) struct LandShaderTests {
     private static let pixels = 64, plain = SIMD4<Float>(0.93, 0.93, 0.93, 0), water = SIMD4<Float>(0.55, 0.75, 0.9, 1),
                        black = SIMD4<Float>(
                            0,

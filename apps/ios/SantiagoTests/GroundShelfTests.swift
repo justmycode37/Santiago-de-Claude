@@ -9,7 +9,7 @@ import Testing
 /// The ground's pages of an earlier visit are on the disk, the tiles they were drawn from are not, and there is no network.
 @MainActor @Suite(
     .serialized,
-    .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")
+    .requiresMetal
 ) struct GroundShelfTests {
     /// Seconds that are only used up when something does not come at all: on a busy Mac all takes many times longer.
     private static let long = 120.0
@@ -250,7 +250,7 @@ import Testing
         }
         let folder = try s.folder([key(15)])
         defer { try? FileManager.default.removeItem(at: folder) }
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+        let gpu = try WorldGPU.forTest(),
             feed = TileFeed(
                 folder: folder,
                 fetch: { _ in throw URLError(.notConnectedToInternet) }
@@ -262,13 +262,13 @@ import Testing
             ) }
         maker.styleHashes = await GroundMaker.resolvedStyleHashes()
         #expect(maker.build(gpu))
-        let camera = MapCamera(
-            middle: Self.bern,
-            zoom: 16,
-            pitch: 55,
-            bearing: 80,
-            size: CGSize(width: 402, height: 874)
-        ), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
+        let camera = MapCamera.phone(middle: Self.bern, zoom: 16, pitch: 55, bearing: 80), frame = WorldFrame(
+            camera,
+            anchor: LocalFrame(Self.bern),
+            shift: 540,
+            rise: 1,
+            time: 1
+        )
         func lacks(_ kind: GroundMaker.Kind) -> [Bool] {
             wishes.map { maker.lacks(kind, $0.key, feed) }
         }
@@ -291,7 +291,7 @@ import Testing
     @Test func aWorldThatIsGoneFreesItsMemory() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-gone-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+        let gpu = try WorldGPU.forTest(),
             maker = GroundMaker()
         maker.styleHashes = await GroundMaker.resolvedStyleHashes()
         #expect(maker.build(gpu))
@@ -303,13 +303,13 @@ import Testing
                     feed: feed
                 )
             gone = world
-            let camera = MapCamera(
-                middle: Self.bern,
-                zoom: 14,
-                pitch: 55,
-                bearing: 0,
-                size: CGSize(width: 402, height: 874)
-            ), frame = WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: 1)
+            let camera = MapCamera.phone(middle: Self.bern, zoom: 14, pitch: 55, bearing: 0), frame = WorldFrame(
+                camera,
+                anchor: LocalFrame(Self.bern),
+                shift: 540,
+                rise: 1,
+                time: 1
+            )
             let page = TileKey(
                 14,
                 Int(LocalFrame.x(Self.bern.longitude) * Double(1 << 14)),
@@ -343,13 +343,7 @@ import Testing
             }
             (gone, chip) = (feed, gpu)
             try await part.build(gpu)
-            let camera = MapCamera(
-                middle: Self.bern,
-                zoom: 16,
-                pitch: 55,
-                bearing: 0,
-                size: CGSize(width: 402, height: 874)
-            )
+            let camera = MapCamera.phone(middle: Self.bern, zoom: 16, pitch: 55, bearing: 0)
             for n in 1 ... 3 { _ = part.prepare(
                 WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: Double(n)),
                 world

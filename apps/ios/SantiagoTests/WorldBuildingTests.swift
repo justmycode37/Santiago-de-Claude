@@ -410,10 +410,7 @@ import Testing
     }
 
     /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func whatIsReplacedIsHidden() throws {
+    @MainActor @Test(.requiresMetal) func whatIsReplacedIsHidden() throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
         let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)),
             store = BuildingStore(sets: .built), key = TileKey(
@@ -439,10 +436,7 @@ import Testing
     }
 
     /// The tile is let go of while its corners are read for a station's levels: its memory is nobody else's until that is done.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aCellThatIsReadIsNotGivenAway() async throws {
+    @MainActor @Test(.requiresMetal) func aCellThatIsReadIsNotGivenAway() async throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)),
             made = try #require(try BuildingMesh(
                 BuildingFile(Self.tile()),
@@ -474,10 +468,7 @@ import Testing
     }
 
     /// A frame on its way reads what is said of the houses: what is new goes into a copy.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func whatAFrameReadsIsNotWrittenOver() throws {
+    @MainActor @Test(.requiresMetal) func whatAFrameReadsIsNotWrittenOver() throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)),
             made = try #require(try BuildingMesh(
                 BuildingFile(Self.tile()),
@@ -508,7 +499,7 @@ import Testing
         let set = BuildingSets.built.sets[0], bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         var anchor = WorldAnchor()
         let f = anchor.frame(
-            for: MapCamera(middle: bern, zoom: 14.5, pitch: 58, bearing: 40, size: CGSize(width: 402, height: 874)),
+            for: MapCamera.phone(middle: bern, zoom: 14.5, pitch: 58, bearing: 40),
             scale: 3,
             time: 0,
             step: 0
@@ -665,11 +656,8 @@ import Testing
     }
 
     /// Periodic `choose()` refreshes while standing still (e.g. fading houses) must not blink `BuildingPart.isReady` to `false`, while moving to a new view still waits for `wish()`.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func periodicChooseDoesNotBlinkIsReady() throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @MainActor @Test(.requiresMetal) func periodicChooseDoesNotBlinkIsReady() throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "building-c2-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
@@ -680,13 +668,7 @@ import Testing
         let key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
         #expect(try part.store.put(key, made.blob(), gpu, now: 10.0))
 
-        let cam = MapCamera(
-            middle: Self.cell.middle,
-            zoom: 16.0,
-            pitch: 60,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
-        )
+        let cam = MapCamera.phone(middle: Self.cell.middle, zoom: 16.0, pitch: 60, bearing: 0)
         let anchor = LocalFrame(Self.cell.middle)
         func frame(_ time: Double) -> WorldFrame {
             WorldFrame(
@@ -729,7 +711,7 @@ import Testing
         // Frame 4: jumping to a new view (Bern, where cells are unknown) must clear `isReady` until the next `wish()`.
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let bernFrame = WorldFrame(
-            MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: bern, zoom: 16.0, pitch: 60, bearing: 0),
             anchor: LocalFrame(bern),
             shift: 540,
             rise: 1,
@@ -742,11 +724,8 @@ import Testing
     }
 
     /// Jumping to an unloaded view less than 0.1 s after the last `choose()` (while `choose` is still throttled) must mark `isReady == false` immediately rather than staying `true` until the throttle expires.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func cameraJumpMarksNotReadyImmediatelyBeforeChooseThrottle() throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @MainActor @Test(.requiresMetal) func cameraJumpMarksNotReadyImmediatelyBeforeChooseThrottle() throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "building-jump-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
@@ -757,13 +736,7 @@ import Testing
         let key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
         #expect(try part.store.put(key, made.blob(), gpu, now: 10.0))
 
-        let cam = MapCamera(
-            middle: Self.cell.middle,
-            zoom: 16.0,
-            pitch: 60,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
-        )
+        let cam = MapCamera.phone(middle: Self.cell.middle, zoom: 16.0, pitch: 60, bearing: 0)
         let anchor = LocalFrame(Self.cell.middle)
         func frame(_ time: Double) -> WorldFrame {
             WorldFrame(
@@ -793,7 +766,7 @@ import Testing
         // Jump to Bern only 0.03 s after `choose()` at t = 10.0 (< 0.1 s throttle): `isReady` must drop to `false` on this very frame.
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let bernFrame = WorldFrame(
-            MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: bern, zoom: 16.0, pitch: 60, bearing: 0),
             anchor: LocalFrame(bern),
             shift: 540,
             rise: 1,

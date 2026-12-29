@@ -107,10 +107,7 @@ import Testing
     }
 
     /// The shaders of the land and the trees are text: they have to become programs. (They compare the layout of what they are given with Swift's themselves.)
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theShadersCompile() async throws {
+    @Test(.requiresMetal) func theShadersCompile() async throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
         for s in [LandShader.source, TreeShader.source] { _ = try await gpu.library(GroundShader.source + s) }
     }

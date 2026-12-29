@@ -5,8 +5,29 @@ import Foundation
 import ImageIO
 import Metal
 import simd
+import Testing
 import UniformTypeIdentifiers
 @testable import Santiago
+
+extension Trait where Self == ConditionTrait {
+    nonisolated static var requiresMetal: Self {
+        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")
+    }
+}
+
+extension MapCamera {
+    static func phone(middle: CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double) -> Self {
+        MapCamera(middle: middle, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874))
+    }
+}
+
+extension WorldGPU {
+    /// Each test gets a fresh arena and ring, even when several run on the same device.
+    @MainActor static func forTest() throws -> WorldGPU {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        return try #require(WorldGPU(device))
+    }
+}
 
 /// Draws the world without a map, into a picture, as the map's layer does: for the tests and for looking at it on the Mac.
 @MainActor final class WorldPicture {

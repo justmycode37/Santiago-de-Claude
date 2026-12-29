@@ -154,10 +154,7 @@ struct WorldDiaryTests {
     }
 
     /// The flat map stays until the houses are there, too; then all of it grows out of it.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theWorldComesWhenItIsReady() async throws {
+    @MainActor @Test(.requiresMetal) func theWorldComesWhenItIsReady() async throws {
         let slow = Slow(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
             latitude: 46.6,
             longitude: 7.9
@@ -192,10 +189,7 @@ struct WorldDiaryTests {
     }
 
     /// While the photos are on their way the flat map is all there is, and can be moved. The world comes with those of where the map is then, flat, and grows.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theMapMovesWhileTheWorldWaits() async throws {
+    @MainActor @Test(.requiresMetal) func theMapMovesWhileTheWorldWaits() async throws {
         let feed = TileFeed(
             folder: FileManager.default.temporaryDirectory.appending(path: "diary-\(UUID())"),
             fetch: { _ in try await Task.sleep(for: .seconds(600)); return (Data(), 404) }
@@ -231,10 +225,7 @@ struct WorldDiaryTests {
     }
 
     /// The pictures of the ground come while the flat map is seen still, so the world does not have to wait for its last second.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func thePhotosComeBeforeTheWorldDoes() async throws {
+    @MainActor @Test(.requiresMetal) func thePhotosComeBeforeTheWorldDoes() async throws {
         // (the service answers, but has no picture of this place: a page of nothing is one, too)
         let known = PhotoSource().proof(TileKey(7, 66, 45))
         let feed = TileFeed(
@@ -257,10 +248,7 @@ struct WorldDiaryTests {
     }
 
     /// What takes the most memory is made before anything is seen: the app may go then, too, and must not begin in 3D again and again.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theNetIsThereWhileTheWorldLoads() async throws {
+    @MainActor @Test(.requiresMetal) func theNetIsThereWhileTheWorldLoads() async throws {
         let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
             latitude: 46.6,
             longitude: 7.9
@@ -282,10 +270,7 @@ struct WorldDiaryTests {
     }
 
     /// With Reduce Motion the world fades in as high as it is.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func nothingGrowsWithReduceMotion() async throws {
+    @MainActor @Test(.requiresMetal) func nothingGrowsWithReduceMotion() async throws {
         let made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))) }
         let p = try #require(made), r = p.renderer
         (r.fades, r.context.isCalm) = (true, true)
@@ -299,10 +284,7 @@ struct WorldDiaryTests {
     }
 
     /// The renderer itself opens and closes it.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theWorldKeepsIt() async throws {
+    @MainActor @Test(.requiresMetal) func theWorldKeepsIt() async throws {
         let d = defaults(), made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(
             latitude: 46.6,
             longitude: 7.9

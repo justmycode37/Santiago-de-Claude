@@ -113,64 +113,16 @@ nonisolated struct TunnelFile: Sendable {
 
     /// nil for anything that is not such a file, or is damaged.
     init?(_ file: Data) {
-        guard file.count > 12, file.starts(with: Array("SNTN".utf8)) else { return nil }
-        let head = file.withUnsafeBytes { (
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))),
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
-        ) }
-        guard head.0 == Self.version, head.1 > 48, head.1 < 32 << 20,
-              let raw = try? (file.subdata(in: file.startIndex + 12 ..< file.endIndex) as NSData)
-                  .decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        guard let raw = WorldColumns.unpack(
+            file, tag: "SNTN", version: Self.version, header: 48, limit: 32 << 20
+        ) else { return nil }
         fingerprint = Self.fingerprint(of: file)
-        guard raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil }
+        guard raw.withUnsafeBytes({ read(WorldColumns($0, header: 48)) }) else { return nil }
     }
 
-    /// The columns of the file one after the other, each with its length before it.
-    private struct Columns {
-        private let all: UnsafeRawBufferPointer
-        private var at = 0, end = 0
-        /// Something was not there.
-        private(set) var isBroken = false
-        var isAtTheEnd: Bool { !isBroken && at == end && end == all.count }
-
-        init(_ all: UnsafeRawBufferPointer) {
-            self.all = all
-        }
-
-        mutating func word() -> Int {
-            guard at + 4 <= all.count else { isBroken = true; return 0 }
-            defer { at += 4; end = max(end, at) }
-            return Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
-        }
-        private mutating func number() -> Int {
-            var out = 0, shift = 0
-            while at < end, shift <= 28 {
-                let b = all[at]
-                at += 1
-                out |= Int(b & 127) << shift
-                shift += 7
-                if b < 128 { return out }
-            }
-            isBroken = true
-            return 0
-        }
-        /// The whole next column, of that many numbers.
-        mutating func next(_ n: Int, folded: Bool = false) -> [Int] {
-            guard !isBroken, at == end else { isBroken = true; return [] }
-            let bytes = word()
-            // (each number is a byte at least)
-            guard !isBroken, bytes >= n, bytes <= all.count - at else { isBroken = true; return [] }
-            end = at + bytes
-            var out = [Int](repeating: 0, count: n)
-            for i in 0 ..< n { let v = number(); out[i] = folded ? v >> 1 ^ -(v & 1) : v }
-            isBroken = isBroken || at != end
-            return isBroken ? [] : out
-        }
-    }
-
-    private mutating func read(_ from: Columns) -> Bool {
+    private mutating func read(_ from: WorldColumns) -> Bool {
         var c = from
-        let n = (0 ..< 12).map { _ in c.word() }
+        let n = (0 ..< 12).map { _ in Int(c.word()) }
         guard !c.isBroken, n[0] > 0, n.allSatisfy({ $0 < 1 << 20 }) else { return false }
         let lon = c.next(n[0], folded: true), lat = c.next(n[0], folded: true), sea = c.next(n[0], folded: true)
         let turn = c.next(n[0]), top = c.next(n[0]), left = c.next(n[0]), leftUp = c.next(n[0]), right = c.next(n[0]),

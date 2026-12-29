@@ -280,11 +280,8 @@ import Testing
     }
 
     /// Bern's Baldachin stands on the square, beside all platforms: it stays also where only the square is in view, whichever way one looks.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func theRoofOnTheSquareStaysWithoutAPlatformInView() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+    @Test(.requiresMetal) @MainActor func theRoofOnTheSquareStaysWithoutAPlatformInView() async throws {
+        let gpu = try WorldGPU.forTest(),
             file = try #require(try Self.file), part = StationPart(file: { file })
         let feed = TileFeed(
             folder: FileManager.default.temporaryDirectory.appending(path: "no-world"),
@@ -296,13 +293,14 @@ import Testing
         func look(_ zoom: Double, _ pitch: Double, _ bearing: Double) {
             time += 0.2
             _ = part.prepare(
-                WorldFrame(MapCamera(
-                    middle: square,
-                    zoom: zoom,
-                    pitch: pitch,
-                    bearing: bearing,
-                    size: CGSize(width: 402, height: 874)
-                ), anchor: anchor, shift: 540, rise: 1, scale: 3, time: time),
+                WorldFrame(
+                    MapCamera.phone(middle: square, zoom: zoom, pitch: pitch, bearing: bearing),
+                    anchor: anchor,
+                    shift: 540,
+                    rise: 1,
+                    scale: 3,
+                    time: time
+                ),
                 ctx
             )
         }
@@ -369,11 +367,8 @@ import Testing
     }
 
     /// Free `coming` slots fill in parallel (`3`), in-view stations launch strictly before behind-camera ones, completion continues immediately without waiting 0.1 s, and behind-camera stations are deferred rather than skipped.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func stationsFillAllSlotsInViewFirstAndContinueWithoutWaiting() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func stationsFillAllSlotsInViewFirstAndContinueWithoutWaiting() async throws {
+        let gpu = try WorldGPU.forTest()
         let file = try #require(try Self.file)
         let folder = FileManager.default.temporaryDirectory.appending(path: "station-c1-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -462,11 +457,8 @@ import Testing
     }
 
     /// `StationPart` subtracts the known sizes of in-flight (`coming`) stations from `room` so concurrent launches cannot exceed `limit` and trigger a `full` stall.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func stationsSubtractInFlightSizesFromRoomBudget() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func stationsSubtractInFlightSizesFromRoomBudget() async throws {
+        let gpu = try WorldGPU.forTest()
         let file = try #require(try Self.file)
         let folder = FileManager.default.temporaryDirectory.appending(path: "station-room-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -478,7 +470,7 @@ import Testing
 
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
         let anchor = LocalFrame(zurich)
-        let cam = MapCamera(middle: zurich, zoom: 16.0, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: zurich, zoom: 16.0, pitch: 60, bearing: 180)
         func frame(_ time: Double) -> WorldFrame {
             WorldFrame(
                 cam,
@@ -545,12 +537,11 @@ import Testing
         )
 
         // Frame B (0.2 s later after a 10 m pan so `choose()` runs while `firstRow` is STILL in `coming` and `bytes == 0`): must subtract in-flight `sizes` from `room` and NOT launch a second station.
-        let panned = MapCamera(
+        let panned = MapCamera.phone(
             middle: CLLocationCoordinate2D(latitude: zurich.latitude + 0.0001, longitude: zurich.longitude),
             zoom: 16.0,
             pitch: 60,
-            bearing: 180,
-            size: CGSize(width: 402, height: 874)
+            bearing: 180
         )
         _ = part.prepare(WorldFrame(panned, anchor: anchor, shift: 408, rise: 1, scale: 3, time: t + 1.2), ctx)
         #expect(

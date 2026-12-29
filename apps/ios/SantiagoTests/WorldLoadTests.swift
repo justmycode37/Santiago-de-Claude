@@ -292,10 +292,7 @@ import Testing
     }
 
     /// Low Data Mode applies before LandPart's first request; 429/Retry-After pauses the whole host at once; bare 503 backs off the failing tile and pauses the host only after 3 in a row (2 s, then longer), never reset by local/disk hits.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
+    @Test(.requiresMetal) @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
         // 1. 429 (`TileFeed.Busy`) pauses every source on 3d.geo.admin.ch immediately while vectortiles continues.
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-hostpause-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -401,7 +398,7 @@ import Testing
         }
 
         // 3. WorldContext.lean updates feed.isConstrained immediately (even before the first LandPart.prepare frame).
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let gpu = try WorldGPU.forTest()
         let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: leanFolder) }
         let leanFeed = TileFeed(folder: leanFolder, fetch: { _ in (Data(), 404) })
@@ -414,7 +411,7 @@ import Testing
         let landPart = LandPart(pictures: 8 << 20)
         try await landPart.build(gpu)
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         _ = landPart.prepare(frame, ctx)
         #expect(leanFeed.isConstrained == true)
@@ -605,7 +602,7 @@ import Testing
     @Test func buildingChoiceFiltersAbsentCellsAndRanksMiddleFirst() async throws {
         await WorldIndex.app?.warm()
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180)
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1)
         let corners = BuildingChoice.seen(f, reach: BuildingChoice.reach, low: 150)
         var rawCount = 0
@@ -628,7 +625,7 @@ import Testing
 
         // Verify screen-center cell beats edge cell at similar distance in Bern.
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let bCam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let bCam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let bf = WorldFrame(bCam, anchor: LocalFrame(bern), shift: 540, rise: 1)
         let wishes = BuildingChoice.wishes(
             bf,
@@ -702,7 +699,7 @@ import Testing
             return copy
         })
         #expect(BuildingSource(sets: newerSets).url(missingCell) != nil)
-        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180)
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1)
         let builtWishes = Set(BuildingChoice.wishes(
             f,
@@ -795,7 +792,7 @@ import Testing
     @Test @MainActor func landTreePredictsDescendantsInOnePass() async throws {
         await WorldIndex.app?.warm()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
         // With empty slots, virtual descent immediately requests z6..z10 in one pass.
         var tree = LandTree()
@@ -839,7 +836,7 @@ import Testing
     @Test @MainActor func predictedTerrainRanksBehindNearBuildings() async throws {
         await WorldIndex.app?.warm()
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180)
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1, time: 10)
         var slots: [TileKey: LandSlot] = [:]
         var k = LandGrid.key(9, lauter)
@@ -878,11 +875,8 @@ import Testing
     }
 
     /// `LandStore` persists pre-baked GPU-layout meshes on disk, holds baked children until their parent is in `slots`, opens `LandSheet` off-main, enforces `limit` after warm sheet attach, and renders through `LandTree.choose`.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-gpu-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -953,7 +947,7 @@ import Testing
             "off-main LandSheet memory must be counted in LandStore.bytes"
         )
 
-        let cam = MapCamera(middle: mid, zoom: 10, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: mid, zoom: 10, pitch: 55, bearing: 0)
         let frame = WorldFrame(cam, anchor: LocalFrame(mid), shift: 560, rise: 1, time: 10)
         var tree = LandTree()
         tree.choose(frame, error: 0.5, slots: warm.slots, empty: warm.empty)
@@ -963,11 +957,8 @@ import Testing
     }
 
     /// Corrupt baked `land-gpu` files (NaN header, out-of-range index, out-of-range part) and damaged source tiles alongside a valid baked file never trap and fall back cleanly.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func damagedBakedLandAndSourceFallBackWithoutCrash() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func damagedBakedLandAndSourceFallBackWithoutCrash() async throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-bad-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1074,11 +1065,8 @@ import Testing
     }
 
     /// A two-triangle lake tile has empty sixteenths with `low = +∞, high = -∞` (`LandMesh.init`); `parseBaked` must accept it instead of rejecting and deleting it on every warm visit.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func bakedLandCacheAcceptsTwoTriangleLakeTileWithEmptyParts() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func bakedLandCacheAcceptsTwoTriangleLakeTileWithEmptyParts() async throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-lake-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1162,11 +1150,8 @@ import Testing
     }
 
     /// Calling `LandStore.clear(_:)` keeps overview tiles (z6–z9), so an in-flight off-main `LandSheet` for a retained overview tile must still attach (guarded by slot `serial`, not `generation`).
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func clearKeepsPendingSheetForRetainedOverviewTile() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func clearKeepsPendingSheetForRetainedOverviewTile() async throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-serial-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1215,17 +1200,14 @@ import Testing
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
 
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
+        let gpu = try WorldGPU.forTest()
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cache-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         let pageKey = TileKey(
             14,
@@ -1346,11 +1328,8 @@ import Testing
     }
 
     /// `prepare()` never reads style JSON files or computes bridge/cut fingerprints on the main thread: versions are precomputed off-main in `LandPart.build()` and `BridgeFile.init()`.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
+        let gpu = try WorldGPU.forTest()
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
 
         // 1. Precompute hashes off-main via `resolvedStyleHashes()`.
@@ -1359,7 +1338,7 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-precomp-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         let pageKey = TileKey(
             14,
@@ -1405,12 +1384,9 @@ import Testing
     }
 
     /// Orphaned `early` / `earlySheets` land children purge on `nothing(at:)` and `pruneEarly`, pause at 32 with hysteresis down to 16, and wire end-to-end through `LandPart.prepare` (including skipping prediction on `!due` frames).
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func earlyLandClearsOnMissingParentAndPrune() async throws {
+    @Test(.requiresMetal) @MainActor func earlyLandClearsOnMissingParentAndPrune() async throws {
         await WorldIndex.app?.warm()
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let gpu = try WorldGPU.forTest()
         let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
         let child = LandGrid.child(parent, 0)
         let grand = LandGrid.child(child, 1)
@@ -1484,7 +1460,7 @@ import Testing
         #expect(part.store.isEarlyFull)
 
         let bernFrame = WorldFrame(
-            MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90),
             anchor: LocalFrame(bern),
             shift: 540,
             rise: 1,
@@ -1503,7 +1479,7 @@ import Testing
 
         // Jump to Zürich (`due` frame at t=10.2): `LandPart.prepare` prunes Bern's 32 tiles -> `isEarlyFull` clears!
         let zurichFrame1 = WorldFrame(
-            MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15),
             anchor: LocalFrame(zurich),
             shift: 410,
             rise: 1,
@@ -1517,7 +1493,7 @@ import Testing
 
         // Next `due` frame at Zürich (t=10.4): prediction resumes automatically!
         let zurichFrame2 = WorldFrame(
-            MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15),
             anchor: LocalFrame(zurich),
             shift: 410,
             rise: 1,
@@ -1531,7 +1507,7 @@ import Testing
 
         // Immediate non-`due` frame (t=10.41, < 0.1 s later, same store.version): prediction must NOT run on non-due frames!
         let zurichNonDue = WorldFrame(
-            MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15),
             anchor: LocalFrame(zurich),
             shift: 410,
             rise: 1,
@@ -1546,17 +1522,14 @@ import Testing
     }
 
     /// `GroundMaker` honours `isBusy` (deferring look/ask to the next frame), shares the bridge-free coarse page shelf below `BridgePart.level` even while `decks == nil` (`awaitsDecks`), deletes corrupt LZ4 pages, and clears `cacheMissed` once repacked.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundMakerHonoursIsBusyCoarseDeckShelfAndCorruptLZ4() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundMakerHonoursIsBusyCoarseDeckShelfAndCorruptLZ4() async throws {
+        let gpu = try WorldGPU.forTest()
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-busy-decks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
         let coarseKey = TileKey(
             14,
@@ -1761,11 +1734,8 @@ import Testing
     }
 
     /// Attaching an off-main `LandSheet` to a warm baked tile enforces `LandStore.limit` by evicting older unused tiles.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func warmSheetAttachEnforcesLandStoreLimit() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func warmSheetAttachEnforcesLandStoreLimit() async throws {
+        let gpu = try WorldGPU.forTest()
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-drop-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1878,11 +1848,8 @@ import Testing
     }
 
     /// Streaming land tiles on consecutive frames must not starve `GroundPicture`/`GroundMaker` from asking for `base` and `relief` vector tiles.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func streamingLandNeverStarvesGroundVectorAsks() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func streamingLandNeverStarvesGroundVectorAsks() async throws {
+        let gpu = try WorldGPU.forTest()
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-ground-busy-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1898,7 +1865,7 @@ import Testing
         try await part.build(gpu)
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         // Seed z6..z9 overview so `LandPart` has active wishes on z10..z14, then mutate `store.version` on every frame.
         var k = LandGrid.key(9, bern)
         var chain: [TileKey] = []
@@ -1944,10 +1911,7 @@ import Testing
     }
 
     /// `GroundPicture` copies multiple ready pages in a single blit pass, releases all queued layers when a frame is skipped, and adapts its per-frame copy cap from GPU timing and strain.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureBatchesMultiPageUploadsAndAdaptsToBudget() async throws {
+    @Test(.requiresMetal) @MainActor func groundPictureBatchesMultiPageUploadsAndAdaptsToBudget() async throws {
         // 1. Adaptive cap controller: starts at 2, grows when saturated with GPU < 3 ms & prep < 0.25 ms, shrinks on > 4.5 ms GPU, > 0.35 ms prep, or light mode.
         #expect(GroundPicture.startBatch == 2)
         #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: 1.5, prepMs: 0.12, isLight: false) == 3)
@@ -1981,7 +1945,7 @@ import Testing
         )
 
         // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-multi-blit-\(UUID().uuidString)")
@@ -1997,7 +1961,7 @@ import Testing
         picture.fixedBatchLimit = GroundPicture.startBatch
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
         // First trigger vector tile requests and wait for background workers to render >= 4 pages into `ready` before copying.
         var maxCopiedInOneFrame = 0
@@ -2037,7 +2001,7 @@ import Testing
             "must have taken >= 2 born==nil layers before skipping before() (got \(skippedKeys.count))"
         )
         let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
-        let awayCam = MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874))
+        let awayCam = MapCamera.phone(middle: away, zoom: 15.5, pitch: 55, bearing: 15)
         let awayFrame = WorldFrame(awayCam, anchor: LocalFrame(away), shift: 408, rise: 1, time: 2.0)
         let cmd2 = try #require(queue.makeCommandBuffer())
         gpu.ring.begin(cmd2)
@@ -2055,11 +2019,8 @@ import Testing
     }
 
     /// Cold-start height lookup resolves visible pages without exploding to bogus `z19` pages or spiking `pages.strain` while land overview arrives.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureColdHeightsResolveWithoutZ19StrainExplosion() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureColdHeightsResolveWithoutZ19StrainExplosion() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cold-heights-\(UUID().uuidString)")
@@ -2072,13 +2033,7 @@ import Testing
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
 
         let lauterbrunnen = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(
-            middle: lauterbrunnen,
-            zoom: 14.2,
-            pitch: 60,
-            bearing: 180,
-            size: CGSize(width: 402, height: 874)
-        )
+        let cam = MapCamera.phone(middle: lauterbrunnen, zoom: 14.2, pitch: 60, bearing: 180)
         // Frame 1: before overview land has uploaded (`store.slots` empty) — must stay on the flat plane without exploding to z19 or spiking strain.
         let frame1 = WorldFrame(cam, anchor: LocalFrame(lauterbrunnen), shift: 0, rise: 1, time: 1.0)
         let cmd1 = try #require(queue.makeCommandBuffer())
@@ -2132,11 +2087,8 @@ import Testing
     }
 
     /// Even when frame wall-clock time already exceeds `heightPrepBudget` (e.g. heavy CPU contention or debug builds), `GroundPicture` guarantees forward progress so `known` resolves and the map can rest.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureColdHeightsAlwaysMakeProgressEvenWhenBudgetIsZero() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureColdHeightsAlwaysMakeProgressEvenWhenBudgetIsZero() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory
@@ -2163,7 +2115,7 @@ import Testing
             for _ in 0 ..< 200 where store.version == prev { try await Task.sleep(for: .milliseconds(5)) }
         }
         let hMid = store.height(at: bern) ?? 540
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         var resolved = false
         for step in 1 ... 40 {
             let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: hMid, rise: 1, time: 1.0 + Double(step) * 0.016)
@@ -2187,11 +2139,8 @@ import Testing
     }
 
     /// Warm-start slots published with `sheet == nil` must NOT save stand-ins into `GroundPicture.heights`: once off-main sheets attach, visible pages burst cleanly instead of trickling at 8/frame.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureWarmSheetAttachBurstsNonRealStandInHeights() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureWarmSheetAttachBurstsNonRealStandInHeights() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-warm-burst-\(UUID().uuidString)")
@@ -2250,7 +2199,7 @@ import Testing
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         // Prime pageShelf scan + verify stand-ins do not poison `heights` while `sheet == nil`.
         for step in 1 ... 4 {
             let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: Double(step))
@@ -2287,11 +2236,9 @@ import Testing
     }
 
     /// When a page's middle has no land, `GroundPicture` uses a `(shift - half)…(shift + half)` stand-in so mountain walls are not frustum-culled, and never caches stale stand-ins when `frame.shift` changes.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureMountainStandInAvoidsCullingAndRefreshesOnShiftChange() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureMountainStandInAvoidsCullingAndRefreshesOnShiftChange(
+    ) async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-mtn-standin-\(UUID().uuidString)")
@@ -2312,7 +2259,7 @@ import Testing
 
         // 1. Mountain stand-in: Lauterbrunnen z14.2, 60°, shift 800 m. Compare visible pages against an uncached reference using `shift ± half`.
         let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(middle: laut, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: laut, zoom: 14.2, pitch: 60, bearing: 180)
         let frameLow = WorldFrame(cam, anchor: LocalFrame(laut), shift: 800, rise: 1, time: 1.0)
         for _ in 0 ..< 2 {
             let cmd = try #require(queue.makeCommandBuffer())
@@ -2368,11 +2315,8 @@ import Testing
 
     /// When another z6 root arrives before the land under the camera (`shift == 0`, `store.slots` non-empty, `store.height(at:) == nil`),
     /// stand-ins must NOT be saved in `heights`, must NOT spend `coldDone`, and must burst real heights as soon as the camera's land arrives.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureAnotherRootFirstDoesNotPoisonHeights() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureAnotherRootFirstDoesNotPoisonHeights() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-other-root-\(UUID().uuidString)")
@@ -2394,7 +2338,7 @@ import Testing
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.heightPrepBudget = 1.0
 
-        let cam = MapCamera(middle: zurich, zoom: 15.5, pitch: 60, bearing: 15, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: zurich, zoom: 15.5, pitch: 60, bearing: 15)
         // 1. Prime frames while only the other z6 root is present (`shift == 0`, `store.height(at: zurich) == nil`).
         for step in 1 ... 4 {
             let f = WorldFrame(cam, anchor: LocalFrame(zurich), shift: 0, rise: 1, time: Double(step))
@@ -2433,11 +2377,8 @@ import Testing
     }
 
     /// `GroundPicture.batchLimit` waits until `ring.finished` reaches the frame that actually copied a batch (ignoring earlier stale `ring.gpuTime` and later non-copy frames) and steers by copy-loop time alone.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundPictureWaitsForGPUCompletionBeforeAdaptingBatchLimit() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundPictureWaitsForGPUCompletionBeforeAdaptingBatchLimit() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-batch-ring-\(UUID().uuidString)")
@@ -2454,7 +2395,7 @@ import Testing
         picture.copyPrepBudget = 1.0
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
 
         // Render >= 6 pages into `ready` without calling `before` yet.
@@ -2544,7 +2485,7 @@ import Testing
         // Verify a non-copy frame resets `lastCopyPrepMs` to 0 so unrelated `prepare` work cannot shrink `batchLimit`.
         let away = CLLocationCoordinate2D(latitude: 47.0, longitude: 15.0)
         let awayFrame = WorldFrame(
-            MapCamera(middle: away, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: away, zoom: 15.5, pitch: 55, bearing: 15),
             anchor: LocalFrame(away),
             shift: 408,
             rise: 1,
@@ -2575,11 +2516,8 @@ import Testing
     }
 
     /// On the first frame (`LandPart.prepare`), ground work is not deferred behind `LandPart`'s initial ask and `TileShelf.onIndexReady` flushes `base` + `relief` vector asks as soon as the empty shelf scan completes, without waiting for Frame 2.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func landPartFrameOneFlushesGroundVectorAsksOnShelfReady() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func landPartFrameOneFlushesGroundVectorAsksOnShelfReady() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-frame1-flush-\(UUID().uuidString)")
@@ -2596,7 +2534,7 @@ import Testing
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let frame = WorldFrame(
-            MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90),
             anchor: LocalFrame(bern),
             shift: 540,
             rise: 1,
@@ -3240,11 +3178,8 @@ import Testing
     }
 
     /// Pending shelf scans (`flushPendingScan`) must not dispatch stale wishes if the look/kind switches or if the camera moves during an `isBusy` frame before the scan finishes.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func groundMakerPendingScanInvalidatesOnLookSwitchAndCameraMove() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func groundMakerPendingScanInvalidatesOnLookSwitchAndCameraMove() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-scan-inval-\(UUID().uuidString)")
@@ -3277,7 +3212,7 @@ import Testing
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let bernFrame = WorldFrame(
-            MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90),
             anchor: LocalFrame(bern),
             shift: 540,
             rise: 1,
@@ -3373,11 +3308,8 @@ import Testing
     }
 
     /// `TreePart` waits for `land.isThere` on Frame 1, and once land exists falls back to `frame.shift` when `world.height(at: frame.middle)` is nil so drawn groves never vanish.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func treePartWaitsForLandHeightBeforeQueuingTrees() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func treePartWaitsForLandHeightBeforeQueuingTrees() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "tree-wait-land-\(UUID().uuidString)")
@@ -3396,7 +3328,7 @@ import Testing
         ctx.ground = land
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 16.0, pitch: 60, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 16.0, pitch: 60, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
 
         // Frame 1: before any terrain tile is loaded (`land.isThere == false`), TreePart must NOT queue any `.i3dm` requests.
@@ -3453,11 +3385,8 @@ import Testing
     }
 
     /// `LandPart` must not flag `feed.isGroundBare` while `FlatSight` (`world.sight.counts > 0`) covers the ground with the flat map's picture.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func landPartSuppressesBareGroundFlagWhileFlatSightCoversGround() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func landPartSuppressesBareGroundFlagWhileFlatSightCoversGround() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-sight-bare-\(UUID().uuidString)")
@@ -3471,7 +3400,7 @@ import Testing
         try await land.build(gpu)
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: bern, zoom: 15.5, pitch: 55, bearing: 90)
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
 
         // 1. Without FlatSight (`counts == 0`), bare ground sets `feed.isGroundBare = true`.
@@ -3980,11 +3909,8 @@ import Testing
 
     /// Point 2: `LandPart`'s essential `isClear` column must use `MapCamera.pointsPerMetre` + `WorldRenderer.clear`,
     /// so even when `frame.eye` is raised 600 m above `frame.middle` (steep Alpine slope behind camera), the column still reaches the exact level `WorldRenderer.isClear` requires.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) @MainActor func landPartEssentialColumnMatchesRendererIsClearWithRaisedEye() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @Test(.requiresMetal) @MainActor func landPartEssentialColumnMatchesRendererIsClearWithRaisedEye() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ess-raised-\(UUID().uuidString)")
@@ -3996,7 +3922,7 @@ import Testing
         try await land.build(gpu)
 
         let laut = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
-        let cam = MapCamera(middle: laut, zoom: 16.6, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: laut, zoom: 16.6, pitch: 60, bearing: 180)
         // Raise the eye 600 m above the middle plane (as when high terrain sits under the camera):
         // `WorldRenderer.isClear` uses `MapCamera.pointsPerMetre` (unraised), requiring z14; using `frame.eye` distance stops a level short at z13!
         let raisedFrame = WorldFrame(cam, anchor: LocalFrame(laut), shift: 800, raised: 600, rise: 1, time: 1.0)

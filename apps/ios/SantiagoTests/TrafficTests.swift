@@ -8,7 +8,7 @@ import Testing
 @testable import Santiago
 
 /// The vehicles as the world draws them: hidden where something is in front, and pale there.
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct TrafficTests {
+@Suite(.requiresMetal) struct TrafficTests {
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
 
     /// Coaches of 25 m from west to east, the first beginning at a place.

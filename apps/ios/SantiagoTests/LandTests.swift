@@ -441,13 +441,7 @@ import Testing
     @Test(arguments: 0 ..< 6) func oneTileForEachPlace(_ seed: Int) throws {
         var random = Seeded(state: UInt64(seed) &* 7919 &+ 1)
         let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9)
-        let camera = MapCamera(
-            middle: at,
-            zoom: 12.5,
-            pitch: 60,
-            bearing: Double(seed) * 60,
-            size: CGSize(width: 402, height: 874)
-        )
+        let camera = MapCamera.phone(middle: at, zoom: 12.5, pitch: 60, bearing: Double(seed) * 60)
         let frame = WorldFrame(camera, anchor: LocalFrame(at), shift: 0, rise: 1, time: 100)
         var slots: [TileKey: LandSlot] = [:]
         func add(_ k: TileKey) throws {
@@ -509,7 +503,7 @@ import Testing
                     latitude: start.latitude,
                     longitude: start.longitude + Double(i / 20) * 0.02
                 )
-            let camera = MapCamera(middle: at, zoom: 13, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+            let camera = MapCamera.phone(middle: at, zoom: 13, pitch: 60, bearing: 0)
             tree.choose(
                 WorldFrame(camera, anchor: LocalFrame(anchor), shift: 0, rise: 1, time: 100 + Double(i) / 60),
                 error: 1,
@@ -533,7 +527,7 @@ import Testing
         let ends = [7.9, 7.93].map { CLLocationCoordinate2D(latitude: 46.6, longitude: $0) },
             anchor = LocalFrame(ends[0])
         let frames = ends.map { WorldFrame(
-            MapCamera(middle: $0, zoom: 13.5, pitch: 60, bearing: 90, size: CGSize(width: 402, height: 874)),
+            MapCamera.phone(middle: $0, zoom: 13.5, pitch: 60, bearing: 90),
             anchor: anchor,
             shift: 0,
             rise: 1,
@@ -600,12 +594,11 @@ import Testing
 
     /// Lighter land: under its triangles after a while, and the fine strokes on rock go little by little; then all of it comes back.
     @Test func lighterLandGoesAndComesBySmallSteps() throws {
-        let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9), camera = MapCamera(
+        let at = CLLocationCoordinate2D(latitude: 46.6, longitude: 7.9), camera = MapCamera.phone(
             middle: at,
             zoom: 12.5,
             pitch: 60,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
+            bearing: 0
         )
         var slots: [TileKey: LandSlot] = [:], tree = LandTree(), time = 100.0
         // (every tile the view asks for, with so many triangles that they are too many for lighter land and not for the full one)
@@ -709,13 +702,7 @@ import Testing
     /// Predicted tiles in the `essential` (`WorldRenderer.isClear`) column receive direct priority (`rank < 6000`) while other predicted tiles stay behind near buildings (`rank >= 6000`), without changing the resting tile set or `strain`.
     @Test func landTreeEssentialColumnGetsDirectPriorityWithoutChangingRestingState() throws {
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
-        let camera = MapCamera(
-            middle: zurich,
-            zoom: 15.5,
-            pitch: 55,
-            bearing: 15,
-            size: CGSize(width: 402, height: 874)
-        )
+        let camera = MapCamera.phone(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15)
         let frame = WorldFrame(camera, anchor: LocalFrame(zurich), shift: 408, rise: 1, time: 100)
         let first = TileKey(LandTree.first, 0, 0)
         let blob = try LandMesh(QuantizedMesh(Self.tile(4, low: 400, high: 420) { _, _ in 408 }), first).blob()
