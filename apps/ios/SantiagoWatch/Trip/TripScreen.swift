@@ -144,12 +144,10 @@ private struct TripTime: View {
         let now = page.now, most = 40 * WatchSize.k, size = now.isLoud || now.haste != nil ? most : 34 * WatchSize.k, counts = now.until.map { WatchMinutes.counts($0.timeIntervalSince1970, at) } ?? false
         HStack(alignment: .center, spacing: 6) {
             clock(size).foregroundStyle(page.isStale ? Palette.small : now.haste.map(\.color) ?? (now.isLoud ? Palette.accent : Palette.ink))
-                .layoutPriority(1)
+                .frame(height: most).layoutPriority(1)
             Spacer(minLength: 0)
             TimeNote(label: label, time: counts ? now.untilText : nil, late: now.untilLate)
         }
-        // (the room of its digits, not of its line: with the largest text the rest is taller than they are)
-        .frame(minHeight: 40 * WatchSize.k)
     }
 
     /// "Leaves" of "Leaves 07:53".
@@ -236,6 +234,8 @@ private struct TripEnds: View {
             }
             ScrollView { all(1) }
         }
+        // (the corners leave the button room enough)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     private func all(_ size: CGFloat) -> some View {
@@ -257,7 +257,7 @@ private struct TripEnds: View {
             MainButton(title: isTrouble ? page.words.otherWay ?? model.watchWords.otherWay : page.words.end) {
                 if isTrouble { model.findOtherWay() } else { model.endTrip() }
             }
-            .padding(.top, 14 * size)
+            .padding(.top, 14 * size).padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, WatchSize.side)
