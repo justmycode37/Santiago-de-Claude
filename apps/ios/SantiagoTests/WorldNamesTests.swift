@@ -148,10 +148,7 @@ struct WorldNamesTests {
     private static let valley = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
     private static func frame(zoom: Double, pitch: Double = 60, bearing: Double = 0, time: Double = 0) -> WorldFrame {
         WorldFrame(
-            MapCamera(middle: valley, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(
-                width: 402,
-                height: 874
-            )),
+            MapCamera.phone(middle: valley, zoom: zoom, pitch: pitch, bearing: bearing),
             anchor: LocalFrame(valley),
             shift: 800,
             time: time
@@ -572,10 +569,7 @@ struct WorldNamesTests {
     }
 
     /// The map is zoomed out, or in, and no tile of the new level is there: who is seen stands, a coarser tile says who else there is, and only who is known to have gone goes.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameStandsUntilItIsKnownThatItHasGone() async throws {
+    @Test(.requiresMetal) func aNameStandsUntilItIsKnownThatItHasGone() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device),
             tiles = [Self.key: try Self.blob([Self.quarter(
                 "ABCDE",
@@ -615,10 +609,7 @@ struct WorldNamesTests {
     }
 
     /// Finer land comes: a name goes to its new height softly, as the map's own signs do, also when still finer land comes on its way; with Reduce Motion it is there at once.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameGoesSoftlyToFinerLand() async throws {
+    @Test(.requiresMetal) func aNameGoesSoftlyToFinerLand() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device),
             tiles = [Self.key: try Self.blob([Self.quarter(
                 "ABCDE",
@@ -655,10 +646,7 @@ struct WorldNamesTests {
         }
     }
     /// On a map at rest frames follow until the name is there; in the first of them it is still where it was.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameIsSeenAtItsNewHeight() async throws {
+    @MainActor @Test(.requiresMetal) func aNameIsSeenAtItsNewHeight() async throws {
         let part = NamePart(), ground = Ground()
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
             Self.valley,
@@ -692,10 +680,7 @@ struct WorldNamesTests {
     }
 
     /// Beside a dot a name stands higher or lower than the flat map writes it. When 3D is left it is where that one has it before that one's names come: else it was to be read twice.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameGoesBackToItsPlaceAsTheMapGetsFlat() async throws {
+    @MainActor @Test(.requiresMetal) func aNameGoesBackToItsPlaceAsTheMapGetsFlat() async throws {
         let part = NamePart(),
             made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
                 Self.valley,
@@ -741,10 +726,7 @@ struct WorldNamesTests {
     }
 
     /// Zoomed out faster than new names come: those that are there go, and do not lie in a heap in the middle. What the next answer finds right for there comes back softly.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func namesOfATownDoNotPileUp() async throws {
+    @MainActor @Test(.requiresMetal) func namesOfATownDoNotPileUp() async throws {
         let part = NamePart(),
             made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
                 Self.valley,
@@ -845,10 +827,7 @@ struct WorldNamesTests {
     }
 
     /// The tile of the new level is not there, and the map changes its colours: the name takes them on from the tile it is from.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameThatStandsTakesOnOtherColours() async throws {
+    @Test(.requiresMetal) func aNameThatStandsTakesOnOtherColours() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device),
             tiles = [Self.key: try Self.blob([Self.quarter(
                 "ABCDE",
@@ -865,10 +844,7 @@ struct WorldNamesTests {
     }
 
     /// Other colours have another typeface for summits: until its letters are there the name stays as it was.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameStandsUntilItsNewLettersAreThere() async throws {
+    @Test(.requiresMetal) func aNameStandsUntilItsNewLettersAreThere() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), f = 15.0
         let summit = Thing(
             layer: "mountain_peak",
@@ -888,10 +864,7 @@ struct WorldNamesTests {
     }
 
     /// A picture with room for one name alone: the next one waits until the one before has faded away, and is only then copied to its place.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aPlaceInThePictureIsFreeOnceItsNameHasGone() async throws {
+    @Test(.requiresMetal) func aPlaceInThePictureIsFreeOnceItsNameHasGone() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), f = 15.0,
             tiles = [Self.key: try Self.blob([Self.quarter(
                 "ABCDE",
@@ -912,10 +885,7 @@ struct WorldNamesTests {
     }
 
     /// A name without room for its new look keeps the old one while another goes, whose room it gets then.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameWaitsForTheRoomOfOneThatGoes() async throws {
+    @Test(.requiresMetal) func aNameWaitsForTheRoomOfOneThatGoes() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), f = 15.0, both = [Self.key: try Self.blob([
             Self.quarter("ABCDE", 0, 0),
             Self.quarter("FGHIJ", 0, 250)
@@ -961,10 +931,7 @@ struct WorldNamesTests {
     }
 
     /// Whatever comes first, an old question or the word that all has gone: of what was before nothing is left, and nothing of it is answered.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func anOldQuestionIsNotAnswered() async throws {
+    @Test(.requiresMetal) func anOldQuestionIsNotAnswered() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), f = 15.0,
             tiles = [Self.key: try Self.blob([Self.quarter(
                 "ABCDE",
@@ -1110,10 +1077,7 @@ struct WorldNamesTests {
 
     /// A map that stands still: names come with their letters, take on the dark map's colours right after, stand where the land is, not where the map's middle is,
     /// and stay when memory is short and when another page lies over the map.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func namesComeToAMapAtRest() async throws {
+    @MainActor @Test(.requiresMetal) func namesComeToAMapAtRest() async throws {
         // (one of them on a mountain so high that it is far above the screen, 80 metres in front of the eye)
         let middle = LocalFrame(Self.valley), part = NamePart()
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0), Self.quarter("FGHIJ", 0, 400)])) {
@@ -1147,7 +1111,7 @@ struct WorldNamesTests {
 
     /// The flat map's names stay until the world's own stand, whatever that waits for, and are there again before the world goes.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: [false, true]
     ) func theFlatMapsNamesStayUntilOursStand(isOffline: Bool) async throws {
         let door = Door(), part = NamePart()
@@ -1206,7 +1170,7 @@ struct WorldNamesTests {
 
     /// A map that follows a train through a tunnel: there is always something missing and never a moment of rest, and the names change over all the same. Not before there are any: letters that are slow leave the flat map's.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: [false, true]
     ) func namesChangeOverWhileTheMapMoves(hasLetters: Bool) async throws {
         let door = Door(), part = NamePart()
@@ -1237,10 +1201,7 @@ struct WorldNamesTests {
     }
 
     /// Something else that is loaded, houses for one, is nothing the names wait for.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func namesWaitForNothingButTheirOwn() async throws {
+    @MainActor @Test(.requiresMetal) func namesWaitForNothingButTheirOwn() async throws {
         let part = NamePart(), door = Door(), inner = Self.feed([Self.quarter("ABCDE", 0, 0)], isOffline: true).fetch
         let feed = TileFeed(
             folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"),
@@ -1261,10 +1222,7 @@ struct WorldNamesTests {
     }
 
     /// The flat map moved on a slow network never has all of its tiles: ours go all the same, or both would be seen for good.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func ourNamesGoThoughTheFlatMapIsNeverWhole() async throws {
+    @MainActor @Test(.requiresMetal) func ourNamesGoThoughTheFlatMapIsNeverWhole() async throws {
         let part = NamePart(),
             made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
                 Self.valley,
@@ -1295,10 +1253,7 @@ struct WorldNamesTests {
     }
 
     /// The world hides the flat map before it has names of its own: a frame the flat map had begun before it was asked for is none with all of it.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aFrameBegunBeforeIsNotWaitedFor() async throws {
+    @MainActor @Test(.requiresMetal) func aFrameBegunBeforeIsNotWaitedFor() async throws {
         final class Mute: WorldPart {
             func build(_ gpu: WorldGPU) async throws {}
             func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -1328,10 +1283,7 @@ struct WorldNamesTests {
     }
 
     /// Left behind another page it goes at once. The next time the flat map was under it all along: nothing is waited for.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aWorldThatHidNothingGoesAtOnce() async throws {
+    @MainActor @Test(.requiresMetal) func aWorldThatHidNothingGoesAtOnce() async throws {
         let made = await WorldPicture(feed: Self.feed([])) { $0.add(GridPart(Self.valley, height: 800)) }
         let p = try #require(made), r = p.renderer
         (r.fades, r.flatReturns) = (true, 1e6)
@@ -1351,7 +1303,7 @@ struct WorldNamesTests {
 
     /// Names that are there are those of one place in one map's colours: in another one the flat map's stay until the new ones stand.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: ["dark", "elsewhere", "back"]
     ) func oldNamesDoNotStandForNewOnes(change: String) async throws {
         let part = NamePart(),
@@ -1380,10 +1332,7 @@ struct WorldNamesTests {
     }
 
     /// Without the world's names the flat map's stay, and the map is whole with those.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theFlatMapsNamesStayWhereOursCannotBeBuilt() async throws {
+    @MainActor @Test(.requiresMetal) func theFlatMapsNamesStayWhereOursCannotBeBuilt() async throws {
         final class Broken: WorldPart {
             struct Fault: Error {}
             func build(_ gpu: WorldGPU) async throws {
@@ -1418,10 +1367,7 @@ struct WorldNamesTests {
     }
 
     /// What a world says that is gone by the time it is heard counts for nothing.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aWorldThatIsGoneSaysNothing() async throws {
+    @MainActor @Test(.requiresMetal) func aWorldThatIsGoneSaysNothing() async throws {
         var said = 0
         // (all is built a moment before the task that built it ends, and as long as that holds the world this says nothing: then with another one)
         for _ in 0 ..< 50 {
@@ -1546,7 +1492,7 @@ struct WorldNamesTests {
 
     /// Behind another page the map falls asleep once it is whole: not before its names are the world's, and those come at once there. Else they would change in front of who opens it.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: [false, true]
     ) func theMapIsNotWholeBeforeItsNamesAre(isOffline: Bool) async throws {
         let door = Door(), part = NamePart()
@@ -1595,10 +1541,7 @@ struct WorldNamesTests {
     }
 
     /// The world's big buffers are full: names do not need them, and one that is seen does not go. A frame that asks just as all of it goes gets nothing old, and names come again after that.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func namesComeWhereThereIsNoRoomForMore() async throws {
+    @MainActor @Test(.requiresMetal) func namesComeWhereThereIsNoRoomForMore() async throws {
         let part = NamePart(),
             made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
                 Self.valley,
@@ -1625,10 +1568,7 @@ struct WorldNamesTests {
     }
 
     /// The whole way: tiles and letters are asked for, and the name stands upright at its place, however the map is turned; beside a stop it is moved, and it goes when there is no room.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aNameIsDrawnAtItsPlace() async throws {
+    @MainActor @Test(.requiresMetal) func aNameIsDrawnAtItsPlace() async throws {
         let part = NamePart(),
             made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(
                 Self.valley,

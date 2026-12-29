@@ -20,12 +20,11 @@ import UniformTypeIdentifiers
         (9, 30, 340)
     ]) func everyPlaceIsWhereItWas(_ zoom: Double, _ pitch: Double, _ bearing: Double) {
         func camera(_ east: Double, _ zoom: Double, _ turn: Double) -> MapCamera {
-            MapCamera(
+            MapCamera.phone(
                 middle: .init(latitude: 46.948, longitude: 7.449 + east),
                 zoom: zoom,
                 pitch: pitch,
-                bearing: bearing + turn,
-                size: CGSize(width: 402, height: 874)
+                bearing: bearing + turn
             )
         }
         let was = camera(0, zoom, 0), at = LocalFrame(was.middle), view = FlatView(was), old = WorldFrame(
@@ -208,10 +207,7 @@ import UniformTypeIdentifiers
     }
 
     /// Nothing of the ground, no fine land, no network: it comes as soon as the flat map is whole, flat, grows, and every place has the colour it had.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theWorldComesWithTheFlatMapsPicture() async throws {
+    @Test(.requiresMetal) func theWorldComesWithTheFlatMapsPicture() async throws {
         guard let p = try await world() else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         var covered: [Bool] = []
@@ -262,10 +258,7 @@ import UniformTypeIdentifiers
     }
 
     /// All is there and the flat map is hidden; then the camera is somewhere else at once. The flat map comes back under the world, and goes again.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aLeapIsNotBareForLong() async throws {
+    @Test(.requiresMetal) func aLeapIsNotBareForLong() async throws {
         let gate = Gate()
         guard let p = try await world(photos: gate) else { return }
         let r = p.renderer, draws = p.flat
@@ -311,10 +304,7 @@ import UniformTypeIdentifiers
     }
 
     /// The flat map is hidden, and then other pages of the ground are wanted than are there: its picture lies on the land still, so it does not come back. Far away it does.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theFlatMapStaysAwayWhileItsPictureIsThere() async throws {
+    @Test(.requiresMetal) func theFlatMapStaysAwayWhileItsPictureIsThere() async throws {
         let ground = GridPart(Self.bern), part = Lacking()
         ground.pictures = .few
         guard let p = try await world(parts: [ground, part]) else { return }
@@ -342,7 +332,7 @@ import UniformTypeIdentifiers
 
     /// 3D is left: the flat map, hidden until then, needs some frames to have all of itself again. The world stays until it has, flat as it is, and goes in the end though that never comes.
     @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: [true, false]
     ) func theWorldStaysUntilTheFlatMapIsBack(comesBack: Bool) async throws {
         let gate = Gate()
@@ -400,7 +390,7 @@ import UniformTypeIdentifiers
     /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for. (There is
     /// for all of it: 32 pages of 33, one of them cannot be had.)
     @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: 1 ... 4
     ) func theGroundIsNotCoarserThanItNeedBe(_ run: Int) async throws {
         guard let p = try await world(photos: Gate(lacksOne: true), pictures: 48) else { return }
@@ -422,10 +412,7 @@ import UniformTypeIdentifiers
     }
 
     /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func thePictureOfBeforeIsNotDrawnOut() async throws {
+    @Test(.requiresMetal) func thePictureOfBeforeIsNotDrawnOut() async throws {
         let gate = Gate(lacksOne: true)
         // (room for all pages: with less, all is coarser or not, as the photos come in, and with it which page is lacking)
         guard let p = try await world(photos: gate, pictures: 64) else { return }
@@ -460,10 +447,7 @@ import UniformTypeIdentifiers
     }
 
     /// A frame of the flat map with tiles missing in it does not come into the place of a whole one.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aTornFlatMapIsNotLaidOnTheLand() async throws {
+    @Test(.requiresMetal) func aTornFlatMapIsNotLaidOnTheLand() async throws {
         guard let p = try await world() else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         #expect(await p
@@ -478,10 +462,7 @@ import UniformTypeIdentifiers
 
     /// What comes into view beside the picture has its colours, one after the other as in it, and softer the further out: no point of its edge is drawn out into a line, and
     /// no field stands there that would be another place's.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func besideThePictureNothingIsDrawnOut() async throws {
+    @Test(.requiresMetal) func besideThePictureNothingIsDrawnOut() async throws {
         guard let p = try await world(side: 7) else { return }
         let r = p.renderer
         #expect(await p
@@ -515,10 +496,7 @@ import UniformTypeIdentifiers
     }
 
     /// On tilted land a pixel is some times as long as it is wide in the picture: its softness begins beside the edge and grows without a leap, or there would be a seam along it.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theSoftnessBesideThePictureGrowsWithoutASeam() async throws {
+    @Test(.requiresMetal) func theSoftnessBesideThePictureGrowsWithoutASeam() async throws {
         let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), side = 256, count = 4 * 200
         // (each level of the picture has its number for a colour: what is read is how soft it is)
         let d = MTLTextureDescriptor.texture2DDescriptor(
@@ -586,10 +564,7 @@ import UniformTypeIdentifiers
     }
 
     /// Another look: the old one's picture is not laid on the new one's land, nor is what the map still shows of the old one.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func anotherLookHasAnotherPicture() async throws {
+    @Test(.requiresMetal) func anotherLookHasAnotherPicture() async throws {
         guard let p = try await world() else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         #expect(await p.rest(camera, within: Self.long) { r.blend == 1 })
@@ -606,10 +581,7 @@ import UniformTypeIdentifiers
     }
 
     /// To the flat map and back: 3D waits for a new picture, and does not take the one of the time before.
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func whoComesBackSeesNoOldPicture() async throws {
+    @Test(.requiresMetal) func whoComesBackSeesNoOldPicture() async throws {
         guard let p = try await world() else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80)
         #expect(await p.rest(camera, within: Self.long) { r.blend == 1 })
@@ -625,10 +597,7 @@ import UniformTypeIdentifiers
 
     /// The photos come one by one, over the flat map's picture: in no frame is there a place without either, not even faintly. (Red, blue and white, and all
     /// between, have more of red or of blue in them than the ground without a picture has.)
-    @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func nothingIsBareWhileThePhotosCome() async throws {
+    @Test(.requiresMetal) func nothingIsBareWhileThePhotosCome() async throws {
         let gate = Gate()
         guard let p = try await world(photos: gate) else { return }
         let r = p.renderer, camera = p.camera(46.948, 7.449, 16, 55, 80), bare = GroundPicture.plain(r.context.look)

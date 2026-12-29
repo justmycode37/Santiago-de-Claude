@@ -7,7 +7,7 @@ import Testing
 
 /// Verifies precompiled `.metallib` pack hashing, lookup, runtime text fallback, function parity, release-check audit,
 /// and first-picture-first renderer build scheduling.
-@MainActor @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"))
+@MainActor @Suite(.requiresMetal)
 struct WorldShaderPackTests {
     /// Hash must depend on common text, part source, compile options, and language version.
     @Test func hashDependsOnCommonSourceOptionsAndLanguageVersion() {

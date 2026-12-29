@@ -30,7 +30,6 @@ import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journ
 import * as home from './app/home.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { keepLookSettings } from './shell/look-settings.ts';
-import { setBootHandle, startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
 import { reloadAction, showToast } from './toast.ts';
 import { buildOf, updateWatcher } from './app-update.ts';
@@ -46,7 +45,7 @@ import { registerAppActions } from './app/app-bridge.ts';
 import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
 import { in3D, on3D, set3D } from './app/map13-camera.ts';
 
-export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
+export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD };
 
 declare global {
   interface Window {

@@ -30,7 +30,9 @@ import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -269,6 +271,17 @@ class FollowMarkerAndroidTest {
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
         assertNull(provider.createAccessibilityNodeInfo(MapMarkers.VIRTUAL_VEHICLE_ID))
         assertFalse(view.select(PointF(160f, 160f)))
+    }
+
+    @Test
+    fun followPillsShareOnlyMatchingStylesAndDensityBuckets() {
+        val key = FollowMarkerSprites.PillKey(VehicleGlyph.TRAM, Color.RED, Color.WHITE, "9", dark = false)
+        val pill = FollowMarkerSprites.routeVehicle(key, 2f)
+        assertSame(pill, FollowMarkerSprites.routeVehicle(key.copy(), 2.1f))
+        assertNotSame(pill, FollowMarkerSprites.routeVehicle(key.copy(dark = true), 2f))
+        assertNotSame(pill, FollowMarkerSprites.routeVehicle(key.copy(glyph = VehicleGlyph.BUS), 2f))
+        assertEquals(480, FollowMarkerSprites.routeVehicle(key, 3f).bitmap.density)
+        assertNotSame(pill, FollowMarkerSprites.routeVehicle(key, 2f))
     }
 
     @Test

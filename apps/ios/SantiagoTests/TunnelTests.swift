@@ -799,10 +799,7 @@ struct TunnelTests {
             // From where an eye is that sees most: some hundred metres over it, and looking far.
             for zoom in [14.5, 16] { for bearing in stride(from: 0.0, to: 360, by: 45) {
                 let frame = WorldFrame(
-                    MapCamera(middle: place, zoom: zoom, pitch: 62, bearing: bearing, size: CGSize(
-                        width: 402,
-                        height: 874
-                    )),
+                    MapCamera.phone(middle: place, zoom: zoom, pitch: 62, bearing: bearing),
                     anchor: at,
                     shift: sea,
                     rise: 1
@@ -2136,13 +2133,13 @@ struct TunnelTests {
         func look(_ isOpen: Bool?,
                   zoom: Double = 16.5) -> (runs: [Range<Int>], asked: [TileKey], visited: [Int], places: Int)
         {
-            let camera = MapCamera(
-                middle: f.place,
-                zoom: zoom,
-                pitch: 0,
-                bearing: 0,
-                size: CGSize(width: 402, height: 874)
-            ), frame = WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100)
+            let camera = MapCamera.phone(middle: f.place, zoom: zoom, pitch: 0, bearing: 0), frame = WorldFrame(
+                camera,
+                anchor: LocalFrame(f.place),
+                shift: f.sea,
+                rise: 1,
+                time: 100
+            )
             var asked: [TileKey] = []
             if let isOpen { tree.choose(frame, error: 1, slots: slots, empty: []) { asked.append($0); return isOpen } }
             else { tree.choose(
@@ -2201,7 +2198,7 @@ struct TunnelTests {
             born: 0
         ) }
         func look(_ isOpen: Bool) -> [Range<Int>] {
-            let camera = MapCamera(middle: at, zoom: 16.5, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874))
+            let camera = MapCamera.phone(middle: at, zoom: 16.5, pitch: 0, bearing: 0)
             tree.choose(
                 WorldFrame(camera, anchor: LocalFrame(at), shift: 700, rise: 1, time: 100),
                 error: 1,
@@ -2826,10 +2823,7 @@ struct TunnelTests {
         #expect(i.cells.count == 1 && m.few == TunnelMesh(only, k).indices.count && m.few < m.indices.count && m
             .few % 3 == 0)
         let at = LocalFrame(f.fronts[0].place), frame = WorldFrame(
-            MapCamera(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0, size: CGSize(
-                width: 402,
-                height: 874
-            )),
+            MapCamera.phone(middle: f.fronts[0].place, zoom: 16, pitch: 60, bearing: 0),
             anchor: at,
             shift: 700,
             rise: 1
@@ -4219,10 +4213,7 @@ struct TunnelTests {
     }
 
     /// From above and behind nothing dark is seen where a tube's crown is higher than the land.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aTubeIsNotSeenThroughTheLand() async throws {
+    @MainActor @Test(.requiresMetal) func aTubeIsNotSeenThroughTheLand() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))),
             folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -4268,10 +4259,7 @@ struct TunnelTests {
                 own.y - (r.south - y * r.height)
             ) / own.metre) }
     }
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aMouthIsDrawn() async throws {
+    @MainActor @Test(.requiresMetal) func aMouthIsDrawn() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front()])))),
             folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -4299,10 +4287,7 @@ struct TunnelTests {
 
     /// A gallery is drawn where no tunnel's front is far and wide. And without room for it nothing is made again and again: what is made waits, and comes once there is room.
     /// To and fro over the border of what is far away nothing comes and goes: a square comes some way before the place where it goes.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func nothingFlickersOnTheBorder() async throws {
+    @MainActor @Test(.requiresMetal) func nothingFlickersOnTheBorder() async throws {
         #expect(!TunnelPart.isWithin(4200, 4500, was: false) && TunnelPart.isWithin(4200, 4500, was: true) && TunnelPart
             .isWithin(
                 4000,
@@ -4341,10 +4326,7 @@ struct TunnelTests {
         #expect(!last && changes == 0, "\(changes) changes where it goes")
     }
     /// The tunnels' part is built after the first picture, and may take its time: until its front stands there in full no tile is open for it. The app's own land is, at a front of its own.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theLandWaitsForTheFront() async throws {
+    @MainActor @Test(.requiresMetal) func theLandWaitsForTheFront() async throws {
         let index = try #require(TunnelIndex.app), all = index.file.fronts.map { Self.number(0, index.file, $0) },
             n = all.indices.min { all[$0] < all[$1] }!, f = index.file.fronts[n],
             folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
@@ -4378,10 +4360,7 @@ struct TunnelTests {
         part.shrink()
         #expect(!part.isOpen(tile))
     }
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aGalleryAloneWaitsForRoomAndIsDrawn() async throws {
+    @MainActor @Test(.requiresMetal) func aGalleryAloneWaitsForRoomAndIsDrawn() async throws {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(sea: 120)])))),
             folder = FileManager.default.temporaryDirectory.appending(path: "tunnel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

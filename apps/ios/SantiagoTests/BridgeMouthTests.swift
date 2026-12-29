@@ -237,11 +237,8 @@ struct BridgeMouthTests {
     }
 
     /// In the app they are there as far as parapets are, also on a small phone, on which short bridges themselves are gone long before; and they go with their house.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func theyAreSeenAsFarAsParapets() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+    @MainActor @Test(.requiresMetal) func theyAreSeenAsFarAsParapets() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device,
             queue = try #require(device.makeCommandQueue()), t = BridgeTests.self
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-mouths-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

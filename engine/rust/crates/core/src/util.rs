@@ -306,6 +306,15 @@ pub mod time {
             .then(|| date_from_ymd(digits[0..4].parse().ok()?, digits[4..6].parse().ok()?, digits[6..8].parse().ok()?))
             .flatten()
     }
+    /// Require YYYY-MM-DD for API requests. The feed parser accepts other separators.
+    pub fn parse_date_iso(s: &str) -> Option<Date> {
+        let bytes = s.as_bytes();
+        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+            return None;
+        }
+        // parse_date requires eight ASCII digits, accounting for every remaining byte.
+        parse_date(s)
+    }
     pub fn naive(date: Date) -> NaiveDate {
         epoch() + chrono::Duration::days(date as i64)
     }
@@ -755,6 +764,14 @@ mod tests {
             assert_eq!(normalize(inp), want, "{inp}");
         }
         assert_eq!(normalize("Dvořák Čapek Łódź"), normalize("Dvor\u{30c}a\u{301}k C\u{30c}apek Ło\u{301}dz\u{301}"));
+    }
+
+    #[test]
+    fn iso_date_requires_exact_separators_and_a_real_date() {
+        assert_eq!(time::parse_date_iso("2024-02-29"), time::date_from_ymd(2024, 2, 29));
+        for s in ["2026-02-29", "20241201", "2024/12/01", "2024-1x-01", "2024-12-01 "] {
+            assert_eq!(time::parse_date_iso(s), None, "{s}");
+        }
     }
 
     #[test]

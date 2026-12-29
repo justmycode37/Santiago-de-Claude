@@ -112,16 +112,11 @@ nonisolated struct BridgeFile: Sendable {
 
     /// nil: not such a file, or a damaged one.
     init?(_ file: Data) {
-        guard file.count > 12, file.starts(with: Array("SNBR".utf8)) else { return nil }
-        let head = file.withUnsafeBytes { (
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))),
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
-        ) }
-        guard head.0 == Self.version, head.1 > 8, head.1 < 64 << 20,
-              let raw = try? (file.subdata(in: file.startIndex + 12 ..< file.endIndex) as NSData)
-                  .decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        guard let raw = WorldColumns.unpack(
+            file, tag: "SNBR", version: Self.version, header: 8, limit: 64 << 20
+        ) else { return nil }
         fingerprint = Self.hash(file)
-        let isWhole = raw.withUnsafeBytes { read(Columns($0)) }
+        let isWhole = raw.withUnsafeBytes { read(WorldColumns($0, header: 8)) }
         guard isWhole else { return nil }
     }
 
@@ -141,69 +136,15 @@ nonisolated struct BridgeFile: Sendable {
         return h
     }
 
-    /// The columns of the file one after the other, each with its length before it.
-    private struct Columns {
-        private let all: UnsafeRawBufferPointer
-        private var at = 0, end = 0
-        /// Something was not there.
-        private(set) var isBroken = false
-        /// All is read, and nothing comes after it.
-        var isAtTheEnd: Bool { !isBroken && at == end && end == all.count }
-        init(_ all: UnsafeRawBufferPointer) {
-            (self.all, at, end) = (all, min(8, all.count), min(8, all.count))
-        }
-
-        mutating func next() {
-            isBroken = isBroken || at != end
-            at = end
-            guard at + 4 <= all.count else { isBroken = true; return }
-            let n = Int(word())
-            (at, end) = (end + 4, end + 4 + n)
-            if end > all.count { (isBroken, end) = (true, at) }
-        }
-        private func word() -> UInt32 {
-            UInt32(littleEndian: all.loadUnaligned(fromByteOffset: at, as: UInt32.self))
-        }
-        mutating func word4() -> UInt32 {
-            guard at + 4 <= end else { isBroken = true; return 0 }
-            defer { at += 4 }
-            return word()
-        }
-        mutating func byte() -> UInt8 {
-            guard at < end else { isBroken = true; return 0 }
-            defer { at += 1 }
-            return all[at]
-        }
-        mutating func number() -> Int {
-            var out = 0, shift = 0
-            while true {
-                let b = byte()
-                out |= Int(b & 127) << shift
-                shift += 7
-                if b < 128 { return out }
-                if shift > 28 { isBroken = true; return 0 }
-            }
-        }
-        mutating func step() -> Int {
-            let v = number(); return v >> 1 ^ -(v & 1)
-        }
-        func start() -> (Int, Int) {
-            all.count < 8 ? (0, 0) : (
-                Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: 0, as: UInt32.self))),
-                Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
-            )
-        }
-    }
-
-    private mutating func read(_ from: Columns) -> Bool {
+    private mutating func read(_ from: WorldColumns) -> Bool {
         var c = from
-        let (n, m) = c.start()
+        let n = Int(c.word()), m = Int(c.word())
         guard n > 0, n < 1 << 20, m < n else { return false }
         func ends(_ b: UInt8) -> Ends {
             Ends(first: b & 16 != 0, last: b & 32 != 0)
         }
         /// Ranges one after the other, from how long each is.
-        func ranges(_ n: Int, _ c: inout Columns) -> [Range<Int>]? {
+        func ranges(_ n: Int, _ c: inout WorldColumns) -> [Range<Int>]? {
             var at = 0, out: [Range<Int>] = []
             out.reserveCapacity(n)
             for _ in 0 ..< n { let k = c.number(); guard k > 1 else { return nil }; out.append(at ..< at + k); at += k }
@@ -211,7 +152,7 @@ nonisolated struct BridgeFile: Sendable {
         }
         // (a damaged file may well unpack: what no bridge can have is not calculated with)
         var isRight = true
-        func lines(_ n: Int, _ c: inout Columns) -> [Point] {
+        func lines(_ n: Int, _ c: inout WorldColumns) -> [Point] {
             var out = [Point](repeating: .zero, count: n)
             for axis in 0 ..<
                 3
@@ -220,7 +161,7 @@ nonisolated struct BridgeFile: Sendable {
                     .next(); var v = 0; for i in 0 ..<
                     n
                 {
-                    v += c.step(); isRight = isRight && Self.there[axis]
+                    v += c.signed(); isRight = isRight && Self.there[axis]
                         .contains(v); out[i][axis] = Int32(truncatingIfNeeded: v)
                 }
             }
@@ -235,7 +176,7 @@ nonisolated struct BridgeFile: Sendable {
         c.next()
         let widths = (0 ..< n).map { _ in c.number() }
         c.next()
-        let ids = (0 ..< n).map { _ in c.word4() }
+        let ids = (0 ..< n).map { _ in c.word() }
         c.next()
         let on = (0 ..< n).map { _ in c.number() }
         guard !c.isBroken, on.allSatisfy({ $0 <= m }), widths.allSatisfy({ $0 <= Self.widest }) else { return false }
@@ -274,7 +215,7 @@ nonisolated struct BridgeFile: Sendable {
                 .next(); var v = 0; for i in 0 ..<
                 k
             {
-                v += c.step(); isRight = isRight && (0 ... 2 * Self.widest)
+                v += c.signed(); isRight = isRight && (0 ... 2 * Self.widest)
                     .contains(v); sides[i][side] = Int32(truncatingIfNeeded: v)
             }
         }
@@ -285,7 +226,7 @@ nonisolated struct BridgeFile: Sendable {
     }
 
     /// Reads what holds them: the last columns.
-    private mutating func stands(_ c: inout Columns) -> Bool {
+    private mutating func stands(_ c: inout WorldColumns) -> Bool {
         c.next()
         let count = c.number()
         guard count <= pieces.count + bodies.count else { return false }
@@ -336,7 +277,7 @@ nonisolated struct BridgeFile: Sendable {
             Self.longest
         ) } }
         c.next()
-        for i in 0 ..< at { supports[i].beside = metres(c.step(), Self.widest / 10) }
+        for i in 0 ..< at { supports[i].beside = metres(c.signed(), Self.widest / 10) }
         c.next()
         for i in 0 ..< at { supports[i].long = metres(c.number(), Self.widest / 10) }
         c.next()
@@ -346,7 +287,7 @@ nonisolated struct BridgeFile: Sendable {
         for i in 0 ..<
             at
         {
-            let v = c.step(); isRight = isRight && abs(v) <= 45; supports[i].turn = isRight ? Float(v) * .pi / 90 : 0
+            let v = c.signed(); isRight = isRight && abs(v) <= 45; supports[i].turn = isRight ? Float(v) * .pi / 90 : 0
         }
         c.next()
         for i in 0 ..< at { supports[i].high = metres(c.number(), Self.tallest) }

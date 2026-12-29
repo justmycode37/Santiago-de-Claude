@@ -92,94 +92,7 @@ internal object FollowMarkerSprites {
             textAlign = Paint.Align.LEFT
         }
 
-    // Dedicated 24×24 paths (same geometry as VehicleGlyphPaths, isolated under FollowMarkerSprites.lock).
-    private val railMain =
-        Path().apply {
-            moveTo(8f, 2.5f)
-            lineTo(16f, 2.5f)
-            arcTo(12f, 2.5f, 20f, 10.5f, -90f, 90f, false)
-            lineTo(20f, 15f)
-            arcTo(16f, 13f, 20f, 17f, 0f, 90f, false)
-            lineTo(6f, 17f)
-            arcTo(4f, 13f, 8f, 17f, 90f, 90f, false)
-            lineTo(4f, 6.5f)
-            arcTo(4f, 2.5f, 12f, 10.5f, 180f, 90f, false)
-            close()
-            moveTo(4f, 10f)
-            lineTo(20f, 10f)
-            moveTo(8f, 17f)
-            lineTo(6f, 20f)
-            moveTo(16f, 17f)
-            lineTo(18f, 20f)
-        }
-    private val railTrack =
-        Path().apply {
-            moveTo(3f, 21f)
-            lineTo(21f, 21f)
-        }
-    private val tramMain =
-        Path().apply {
-            addRoundRect(6f, 5.5f, 18f, 17f, 3f, 3f, Path.Direction.CW)
-            moveTo(6f, 11.5f)
-            lineTo(18f, 11.5f)
-            moveTo(9.5f, 20.5f)
-            lineTo(10.5f, 17f)
-            moveTo(14.5f, 20.5f)
-            lineTo(13.5f, 17f)
-            moveTo(12f, 5.5f)
-            lineTo(12f, 3f)
-            moveTo(9f, 3f)
-            lineTo(15f, 3f)
-        }
-    private val busMain =
-        Path().apply {
-            addRoundRect(5f, 3.5f, 19f, 17f, 2.5f, 2.5f, Path.Direction.CW)
-            moveTo(5f, 10.5f)
-            lineTo(19f, 10.5f)
-            moveTo(3f, 6f)
-            lineTo(3f, 9.5f)
-            moveTo(21f, 6f)
-            lineTo(21f, 9.5f)
-        }
-    private val boatMain =
-        Path().apply {
-            moveTo(3f, 18.5f)
-            rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
-            rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
-            rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
-            rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
-            moveTo(5.2f, 15f)
-            lineTo(4.2f, 11f)
-            lineTo(19.8f, 11f)
-            lineTo(18.8f, 15f)
-            moveTo(8f, 11f)
-            lineTo(8f, 6.5f)
-            lineTo(16f, 6.5f)
-            lineTo(16f, 11f)
-            moveTo(12f, 6.5f)
-            lineTo(12f, 4f)
-        }
-    private val cableMain =
-        Path().apply {
-            moveTo(3f, 5.5f)
-            lineTo(21f, 3f)
-            moveTo(12f, 4.3f)
-            lineTo(12f, 8f)
-            addRoundRect(7f, 8f, 17f, 18.5f, 2.5f, 2.5f, Path.Direction.CW)
-            moveTo(7f, 13f)
-            lineTo(17f, 13f)
-        }
-    private val funicularMain =
-        Path().apply {
-            moveTo(3f, 20.5f)
-            lineTo(21f, 9.5f)
-            moveTo(6.5f, 16.6f)
-            lineTo(6.5f, 11f)
-            lineTo(15.5f, 5.5f)
-            lineTo(15.5f, 11.1f)
-            moveTo(6.5f, 13.4f)
-            lineTo(15.5f, 7.9f)
-        }
+    private val glyphPaths = VehicleGlyphPaths()
 
     private val pinPath =
         Path().apply {
@@ -204,15 +117,17 @@ internal object FollowMarkerSprites {
         }
     }
 
-    /** Rasterize `.route-now` once so border, fill and shadow composite cleanly at 0.55 alpha. */
-    fun routeNow(density: Float): Sprite {
+    private inline fun cached(key: Any, density: Float, render: (Float) -> Sprite): Sprite {
         val bucket = ratioBucket(density)
-        synchronized(lock) {
+        return synchronized(lock) {
             ensureBucket(bucket)
-            cache.get("route-now")?.let {
-                return it
-            }
-            val ratio = bucket / 4f
+            cache.get(key) ?: render(bucket / 4f).also { cache.put(key, it) }
+        }
+    }
+
+    /** Rasterize `.route-now` once so border, fill and shadow composite cleanly at 0.55 alpha. */
+    fun routeNow(density: Float): Sprite =
+        cached("route-now", density) { ratio ->
             val totalDp = ROUTE_NOW_DIAMETER_DP + ROUTE_NOW_MARGIN_DP * 2f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -232,21 +147,12 @@ internal object FollowMarkerSprites {
             shapePaint.color = BLUE_YOU
             canvas.drawCircle(c, c, innerR, shapePaint)
 
-            return Sprite(bitmap, px / ratio, px / ratio, ROUTE_NOW_DIAMETER_DP, ROUTE_NOW_DIAMETER_DP).also {
-                cache.put("route-now", it)
-            }
+            Sprite(bitmap, px / ratio, px / ratio, ROUTE_NOW_DIAMETER_DP, ROUTE_NOW_DIAMETER_DP)
         }
-    }
 
     /** Rasterize `.route-veh` rounded pill once per (glyph, bg, fg, label, dark). */
-    fun routeVehicle(key: PillKey, density: Float): Sprite {
-        val bucket = ratioBucket(density)
-        synchronized(lock) {
-            ensureBucket(bucket)
-            cache.get(key)?.let {
-                return it
-            }
-            val ratio = bucket / 4f
+    fun routeVehicle(key: PillKey, density: Float): Sprite =
+        cached(key, density) { ratio ->
             labelPaint.textSize = VEH_FONT_DP
             val hasLabel = key.label.isNotEmpty()
             val textW = if (hasLabel) labelPaint.measureText(key.label) else 0f
@@ -294,7 +200,7 @@ internal object FollowMarkerSprites {
             val gy = m + (contentH - VEH_GLYPH_DP) * 0.5f
             canvas.translate(gx, gy)
             canvas.scale(VEH_GLYPH_DP / 24f, VEH_GLYPH_DP / 24f)
-            drawGlyph(canvas, key.glyph, key.fg)
+            glyphPaths.draw(canvas, key.glyph, key.fg, glyphStroke, glyphFill)
             canvas.restoreToCount(save)
 
             if (hasLabel) {
@@ -308,19 +214,12 @@ internal object FollowMarkerSprites {
                 )
             }
 
-            return Sprite(bitmap, pxW / ratio, pxH / ratio, contentW, contentH).also { cache.put(key, it) }
+            Sprite(bitmap, pxW / ratio, pxH / ratio, contentW, contentH)
         }
-    }
 
     /** Rasterize `.user-dot` white-rimmed blue dot with soft shadow. */
-    fun gpsDot(density: Float): Sprite {
-        val bucket = ratioBucket(density)
-        synchronized(lock) {
-            ensureBucket(bucket)
-            cache.get("gps-dot")?.let {
-                return it
-            }
-            val ratio = bucket / 4f
+    fun gpsDot(density: Float): Sprite =
+        cached("gps-dot", density) { ratio ->
             val totalDp = 32f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -338,19 +237,12 @@ internal object FollowMarkerSprites {
             shapePaint.color = BLUE_YOU
             canvas.drawCircle(c, c, 7.5f, shapePaint)
 
-            return Sprite(bitmap, px / ratio, px / ratio, 22f, 22f).also { cache.put("gps-dot", it) }
+            Sprite(bitmap, px / ratio, px / ratio, 22f, 22f)
         }
-    }
 
     /** Rasterize the 60-degree north-pointing heading cone (the Follow layer turns it on the map). */
-    fun headingCone(density: Float): Sprite {
-        val bucket = ratioBucket(density)
-        synchronized(lock) {
-            ensureBucket(bucket)
-            cache.get("gps-cone")?.let {
-                return it
-            }
-            val ratio = bucket / 4f
+    fun headingCone(density: Float): Sprite =
+        cached("gps-cone", density) { ratio ->
             val totalDp = 114f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
@@ -365,20 +257,12 @@ internal object FollowMarkerSprites {
             canvas.drawArc(-57f, -57f, 57f, 57f, -120f, 60f, true, shapePaint)
             shapePaint.shader = null
 
-            return Sprite(bitmap, px / ratio, px / ratio, totalDp, totalDp).also { cache.put("gps-cone", it) }
+            Sprite(bitmap, px / ratio, px / ratio, totalDp, totalDp)
         }
-    }
 
     /** Rasterize the origin/destination teardrop pin so MapLibre anchors its tip on the map coordinate. */
-    fun tripPin(start: Boolean, dark: Boolean, density: Float): Sprite {
-        val bucket = ratioBucket(density)
-        val cacheKey = "pin:$start:$dark"
-        synchronized(lock) {
-            ensureBucket(bucket)
-            cache.get(cacheKey)?.let {
-                return it
-            }
-            val ratio = bucket / 4f
+    fun tripPin(start: Boolean, dark: Boolean, density: Float): Sprite =
+        cached("pin:$start:$dark", density) { ratio ->
             val totalW = 36f
             val totalH = 44f
             val pxW = ceil(totalW * ratio).toInt().coerceAtLeast(1)
@@ -416,43 +300,8 @@ internal object FollowMarkerSprites {
                 }
             canvas.drawCircle(0f, -21f, 5f, shapePaint)
 
-            return Sprite(bitmap, pxW / ratio, pxH / ratio, 26f, 34f).also { cache.put(cacheKey, it) }
+            Sprite(bitmap, pxW / ratio, pxH / ratio, 26f, 34f)
         }
-    }
-
-    private fun drawGlyph(canvas: Canvas, glyph: VehicleGlyph, fg: Int) {
-        glyphStroke.style = Paint.Style.STROKE
-        glyphStroke.color = fg
-        glyphStroke.strokeCap = Paint.Cap.ROUND
-        glyphStroke.strokeJoin = Paint.Join.ROUND
-        glyphStroke.strokeWidth = 2.2f
-        glyphFill.style = Paint.Style.FILL
-        glyphFill.color = fg
-        when (glyph) {
-            VehicleGlyph.RAIL -> {
-                canvas.drawPath(railMain, glyphStroke)
-                glyphStroke.strokeWidth = 2.4f
-                canvas.drawPath(railTrack, glyphStroke)
-                canvas.drawCircle(8.6f, 13.6f, 1.3f, glyphFill)
-                canvas.drawCircle(15.4f, 13.6f, 1.3f, glyphFill)
-            }
-            VehicleGlyph.TRAM -> {
-                canvas.drawPath(tramMain, glyphStroke)
-                canvas.drawCircle(9.5f, 14.2f, 1.3f, glyphFill)
-                canvas.drawCircle(14.5f, 14.2f, 1.3f, glyphFill)
-            }
-            VehicleGlyph.BUS -> {
-                canvas.drawPath(busMain, glyphStroke)
-                canvas.drawCircle(8.2f, 19f, 1.9f, glyphFill)
-                canvas.drawCircle(15.8f, 19f, 1.9f, glyphFill)
-                canvas.drawCircle(8.6f, 13.8f, 1.3f, glyphFill)
-                canvas.drawCircle(15.4f, 13.8f, 1.3f, glyphFill)
-            }
-            VehicleGlyph.BOAT -> canvas.drawPath(boatMain, glyphStroke)
-            VehicleGlyph.CABLE -> canvas.drawPath(cableMain, glyphStroke)
-            VehicleGlyph.FUNICULAR -> canvas.drawPath(funicularMain, glyphStroke)
-        }
-    }
 }
 
 /**

@@ -1572,7 +1572,7 @@ SPLapp/omniroute/santiago/map/VehicleGlyphMetrics;->rimWidthDp(Z)F
 Lapp/omniroute/santiago/map/VehicleGlyphPaths$WhenMappings;
 SPLapp/omniroute/santiago/map/VehicleGlyphPaths$WhenMappings;-><clinit>()V
 Lapp/omniroute/santiago/map/VehicleGlyphPaths;
-SPLapp/omniroute/santiago/map/VehicleGlyphPaths;-><clinit>()V
+SPLapp/omniroute/santiago/map/VehicleGlyphPaths;-><init>()V
 HSPLapp/omniroute/santiago/map/VehicleGlyphPaths;->draw(Landroid/graphics/Canvas;Lapp/omniroute/santiago/map/VehicleGlyph;ILandroid/graphics/Paint;Landroid/graphics/Paint;)V
 Lapp/omniroute/santiago/map/VehicleHeadsignKey;
 SPLapp/omniroute/santiago/map/VehicleHeadsignKey;-><clinit>()V

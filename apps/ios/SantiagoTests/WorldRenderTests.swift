@@ -74,7 +74,7 @@ import Testing
 }
 
 /// The world drawn into a picture: the shaders compile, and things are where the camera has them.
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldRenderTests {
+@Suite(.requiresMetal) struct WorldRenderTests {
     private func grid(_ picture: (WorldPicture) async throws -> Void) async throws {
         let p =
             await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory
@@ -202,7 +202,7 @@ import Testing
 
     /// The stations and the stops are drawn with the same programs: they are made once.
     @MainActor @Test func theSameProgramIsMadeOnce() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+        let gpu = try WorldGPU.forTest()
         async let a = gpu.library(LineShader.source), b = gpu.library(LineShader.source)
         let (one, two) = try await (a, b)
         #expect(one === two)
@@ -324,12 +324,11 @@ import Testing
             options: nil
         )
         let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "clips")))
-        let place = CLLocationCoordinate2D(latitude: 46.6, longitude: 8), camera = MapCamera(
+        let place = CLLocationCoordinate2D(latitude: 46.6, longitude: 8), camera = MapCamera.phone(
             middle: place,
             zoom: 15.5,
             pitch: pitch,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
+            bearing: 0
         )
         let f = WorldFrame(camera, anchor: LocalFrame(place), shift: 600), eye = SIMD3<Float>(f.eye)
         func at(_ x: Float, _ y: Float, _ height: Float) -> SIMD4<Float> {

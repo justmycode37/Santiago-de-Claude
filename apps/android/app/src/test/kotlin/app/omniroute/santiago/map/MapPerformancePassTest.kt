@@ -3,29 +3,29 @@ package app.omniroute.santiago.map
 import android.content.Context
 import android.graphics.PointF
 import android.os.Looper
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.MapTestFixtures.atMetres
+import app.omniroute.santiago.map.MapTestFixtures.encodeHopPath
+import app.omniroute.santiago.map.MapTestFixtures.frameFor
+import app.omniroute.santiago.map.MapTestFixtures.originLat
+import app.omniroute.santiago.map.MapTestFixtures.originLon
+import app.omniroute.santiago.map.MapTestFixtures.planarProjector
+import app.omniroute.santiago.map.MapTestFixtures.pointVehicle
+import app.omniroute.santiago.map.MapTestFixtures.tram9Line
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.BBox
-import kante.v1.Coord
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
-import kante.v1.Line
-import kante.v1.LiveInfo
 import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Vehicle
 import kante.v1.Walk
 import kante.v1.WalkPoint
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,33 +50,11 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapPerformancePassTest {
 
-    private class ControlledWorkDispatcher : CoroutineDispatcher() {
-        val tasks = ArrayDeque<Runnable>()
-
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            tasks.addLast(block)
-        }
-
-        fun drain() {
-            while (tasks.isNotEmpty()) {
-                tasks.removeFirst().run()
-            }
-        }
-    }
-
-    private val originLat = 46.9488
-    private val originLon = 7.4391
-    private val ky = METRES_PER_DEG
-    private val kx = METRES_PER_DEG * cos(Math.toRadians(originLat))
-
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val workQueue = ControlledWorkDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var nowMs = 10_000L
     private var engineNowS = 100.0
-
-    private val tram9Line: Line =
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
     @Before
     fun setUp() {
@@ -90,67 +68,28 @@ class MapPerformancePassTest {
         scope.cancel()
     }
 
-    private fun atMetres(eastM: Double, northM: Double): Coord = coord(originLat + northM / ky, originLon + eastM / kx)
-
     private fun bbox(delta: Double): BBox =
         BBox.newBuilder()
             .setSouthWest(coord(originLat - delta, originLon - delta))
             .setNorthEast(coord(originLat + delta, originLon + delta))
             .build()
 
-    private fun encodeHopPath(vararg points: Coord): String {
-        val sb = StringBuilder()
-        var prevLat = 0
-        var prevLon = 0
-        fun writeVarint(delta: Int) {
-            var v = (delta shl 1) xor (delta shr 31)
-            while (v >= 0x20) {
-                sb.append(((0x20 or (v and 0x1f)) + 63).toChar())
-                v = v ushr 5
-            }
-            sb.append((v + 63).toChar())
-        }
-        for (p in points) {
-            val lat5 = (p.lat * 100_000.0).roundToInt()
-            val lon5 = (p.lon * 100_000.0).roundToInt()
-            writeVarint(lat5 - prevLat)
-            writeVarint(lon5 - prevLon)
-            prevLat = lat5
-            prevLon = lon5
-        }
-        return sb.toString()
-    }
-
-    private fun pointVehicle(
-        id: String,
-        eastM: Double,
-        northM: Double,
-        headsign: String = "Wabern",
-    ): Vehicle =
-        Vehicle.newBuilder()
-            .setTripId(id)
+    private fun movingTram(): Vehicle {
+        val start = atMetres(-200.0, 0.0)
+        val end = atMetres(200.0, 0.0)
+        return Vehicle.newBuilder()
+            .setTripId("moving-tram")
             .setServiceDate("2026-12-17")
             .setLine(tram9Line)
-            .setHeadsign(headsign)
-            .setPoint(atMetres(eastM, northM))
-            .setHeading(90f)
+            .setFrom(start)
+            .setTo(end)
+            .setDep(0)
+            .setArr(100)
+            .setNextSeq(2)
+            .setFrac(0.20f)
+            .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
             .setLive(LiveState.LIVE_STATE_OBSERVED)
-            .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
             .build()
-
-    private fun planarProjector(
-        pxPerMetre: Float,
-        centerLat: Double = originLat,
-        centerLon: Double = originLon,
-        cx: Float = 320f,
-        cy: Float = 320f,
-    ): (DoubleArray, DoubleArray) -> Unit = { coords, out ->
-        for (i in coords.indices step 2) {
-            val eastM = (coords[i + 1] - centerLon) * kx
-            val northM = (coords[i] - centerLat) * ky
-            out[i] = cx + eastM * pxPerMetre
-            out[i + 1] = cy - northM * pxPerMetre
-        }
     }
 
     private fun walkJourney(): Journey {
@@ -162,63 +101,6 @@ class MapPerformancePassTest {
                 .build()
         return Journey.newBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build()
     }
-
-    private fun frameFor(
-        vehicles: List<Vehicle> = emptyList(),
-        vehicleTime: Int? = null,
-        dark: Boolean = false,
-        satellite: Boolean = false,
-        userLocation: Coord? = null,
-        heading: Float? = null,
-        accuracy: Float? = null,
-        follow: FollowState? = null,
-        camera: MapCamera? = null,
-        topInset: Dp = 0.dp,
-        bottomInset: Dp = 0.dp,
-        covered: Boolean = false,
-        onVehicle: (Vehicle) -> Unit = {},
-    ): MapFrame =
-        MapFrame(
-            covered = covered,
-            dark = dark,
-            satellite = satellite,
-            origin = null,
-            destination = null,
-            route = RouteInput(null, null, dark, null, SignText()),
-            userLocation = userLocation,
-            heading = heading,
-            vehicles = vehicles,
-            places = emptyList(),
-            selectedPlace = null,
-            platform = null,
-            camera = camera,
-            topInset = topInset,
-            bottomInset = bottomInset,
-            trails = emptyList(),
-            vehicleTime = vehicleTime,
-            rotateGestures = true,
-            buildings = false,
-            hiking = false,
-            stations3d = false,
-            relief = false,
-            accuracy = accuracy,
-            error = "",
-            onTap = {},
-            onPlace = {},
-            onVehicle = onVehicle,
-            onViewport = { _, _ -> },
-            onGesture = {},
-            onFailure = {},
-            onLongPress = {},
-            onMapReady = {},
-            onCameraChanged = { _, _, _, _ -> },
-            onPlatform = { _, _ -> },
-            onPinMove = null,
-            onStationCredits = {},
-            explorer = null,
-            overlay = null,
-            follow = follow,
-        )
 
     private fun createMarkers(): MapMarkers =
         MapMarkers(
@@ -518,23 +400,7 @@ class MapPerformancePassTest {
     fun movingVehicleAdvancesOnScheduleUnderFollowAnimationWithoutStalePosition() {
         val view = createMarkers()
         val pxPerM = 2f
-        val start = atMetres(-200.0, 0.0)
-        val end = atMetres(200.0, 0.0)
-        val moving =
-            Vehicle.newBuilder()
-                .setTripId("moving-tram")
-                .setServiceDate("2026-12-17")
-                .setLine(tram9Line)
-                .setFrom(start)
-                .setTo(end)
-                .setDep(0)
-                .setArr(100)
-                .setNextSeq(2)
-                .setFrac(0.20f)
-                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                .setLive(LiveState.LIVE_STATE_OBSERVED)
-                .build()
-        val vehicles = listOf(moving)
+        val vehicles = listOf(movingTram())
         val userPos = coord(originLat, originLon)
         var tappedId: String? = null
 
@@ -641,24 +507,7 @@ class MapPerformancePassTest {
     @Test
     fun vehiclesBehindAFullHeightSheetStepSlowlyAndCatchUpWhenItIsPulledDown() {
         val view = createMarkers()
-        val start = atMetres(-200.0, 0.0)
-        val end = atMetres(200.0, 0.0)
-        val vehicles =
-            listOf(
-                Vehicle.newBuilder()
-                    .setTripId("moving-tram")
-                    .setServiceDate("2026-12-17")
-                    .setLine(tram9Line)
-                    .setFrom(start)
-                    .setTo(end)
-                    .setDep(0)
-                    .setArr(100)
-                    .setNextSeq(2)
-                    .setFrac(0.20f)
-                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                    .setLive(LiveState.LIVE_STATE_OBSERVED)
-                    .build(),
-            )
+        val vehicles = listOf(movingTram())
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20))
@@ -688,24 +537,7 @@ class MapPerformancePassTest {
     @Test
     fun vehiclesBehindAnOpaquePageStandStillAndCatchUpWhenItMoves() {
         val view = createMarkers()
-        val start = atMetres(-200.0, 0.0)
-        val end = atMetres(200.0, 0.0)
-        val vehicles =
-            listOf(
-                Vehicle.newBuilder()
-                    .setTripId("moving-tram")
-                    .setServiceDate("2026-12-17")
-                    .setLine(tram9Line)
-                    .setFrom(start)
-                    .setTo(end)
-                    .setDep(0)
-                    .setArr(100)
-                    .setNextSeq(2)
-                    .setFrac(0.20f)
-                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                    .setLive(LiveState.LIVE_STATE_OBSERVED)
-                    .build(),
-            )
+        val vehicles = listOf(movingTram())
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20))
@@ -733,24 +565,7 @@ class MapPerformancePassTest {
     @Test
     fun themeOrDarkSwitchWhileCoveredSkipsMainThreadStepAndCatchesUpWhenUncovered() {
         val view = createMarkers()
-        val start = atMetres(-200.0, 0.0)
-        val end = atMetres(200.0, 0.0)
-        val vehicles =
-            listOf(
-                Vehicle.newBuilder()
-                    .setTripId("moving-tram")
-                    .setServiceDate("2026-12-17")
-                    .setLine(tram9Line)
-                    .setFrom(start)
-                    .setTo(end)
-                    .setDep(0)
-                    .setArr(100)
-                    .setNextSeq(2)
-                    .setFrac(0.20f)
-                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                    .setLive(LiveState.LIVE_STATE_OBSERVED)
-                    .build(),
-            )
+        val vehicles = listOf(movingTram())
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20, dark = false))
@@ -783,27 +598,11 @@ class MapPerformancePassTest {
     fun batterySaverLetsVehiclesMoveTenTimesASecondAtMost() {
         fun firstDelay(): Long {
             val view = createMarkers()
-            val start = atMetres(-200.0, 0.0)
-            val end = atMetres(200.0, 0.0)
             engineNowS = 20.0
             view.viewportCenterOverride = originLat to originLon
             view.bind(
                 frameFor(
-                    listOf(
-                        Vehicle.newBuilder()
-                            .setTripId("moving-tram")
-                            .setServiceDate("2026-12-17")
-                            .setLine(tram9Line)
-                            .setFrom(start)
-                            .setTo(end)
-                            .setDep(0)
-                            .setArr(100)
-                            .setNextSeq(2)
-                            .setFrac(0.20f)
-                            .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                            .setLive(LiveState.LIVE_STATE_OBSERVED)
-                            .build(),
-                    ),
+                    listOf(movingTram()),
                     vehicleTime = 20,
                 ),
             )

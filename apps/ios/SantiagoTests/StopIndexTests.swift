@@ -87,7 +87,7 @@ struct StopIndexTests {
             zoom: zoom
         )
         var a = WorldAnchor()
-        let c = MapCamera(middle: bern, zoom: zoom, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        let c = MapCamera.phone(middle: bern, zoom: zoom, pitch: 55, bearing: 0)
         _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 500 }
         a.stop()
         let rest = a.rest(c) { _ in height }, now = try #require(rest).zoom

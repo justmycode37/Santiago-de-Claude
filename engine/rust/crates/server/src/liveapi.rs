@@ -179,12 +179,7 @@ pub mod formation {
         })
     }
     fn day_number(s: &str) -> Option<i64> {
-        let b = s.as_bytes();
-        let ok = b.len() == 10
-            && b[4] == b'-'
-            && b[7] == b'-'
-            && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
-        ok.then(|| kante_core::time::parse_date(s).map(i64::from)).flatten()
+        kante_core::time::parse_date_iso(s).map(i64::from)
     }
     fn in_window(day: i64) -> bool {
         let today = crate::moment::now_unix() / 86_400;

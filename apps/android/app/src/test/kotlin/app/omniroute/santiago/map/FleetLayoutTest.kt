@@ -5,9 +5,14 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.map.MapTestFixtures.atMetres
+import app.omniroute.santiago.map.MapTestFixtures.encodeHopPath
+import app.omniroute.santiago.map.MapTestFixtures.hopWay
+import app.omniroute.santiago.map.MapTestFixtures.kx
+import app.omniroute.santiago.map.MapTestFixtures.originLat
+import app.omniroute.santiago.map.MapTestFixtures.originLon
+import app.omniroute.santiago.map.MapTestFixtures.tram9Line
 import app.omniroute.santiago.storage.metres
-import kante.v1.Coord
-import kante.v1.HopWay
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Onward
@@ -18,49 +23,12 @@ import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FleetLayoutTest {
-    private val originLat = 46.9488
-    private val originLon = 7.4391
-    private val ky = METRES_PER_DEG
-    private val kx = METRES_PER_DEG * cos(Math.toRadians(originLat))
-
-    private fun atMetres(eastM: Double, northM: Double): Coord = coord(originLat + northM / ky, originLon + eastM / kx)
-
-    private fun encodeHopPath(vararg points: Coord): String {
-        val sb = StringBuilder()
-        var prevLat = 0
-        var prevLon = 0
-        fun writeVarint(delta: Int) {
-            var v = (delta shl 1) xor (delta shr 31)
-            while (v >= 0x20) {
-                sb.append(((0x20 or (v and 0x1f)) + 63).toChar())
-                v = v ushr 5
-            }
-            sb.append((v + 63).toChar())
-        }
-        for (p in points) {
-            val lat5 = (p.lat * 100_000.0).roundToInt()
-            val lon5 = (p.lon * 100_000.0).roundToInt()
-            writeVarint(lat5 - prevLat)
-            writeVarint(lon5 - prevLon)
-            prevLat = lat5
-            prevLon = lon5
-        }
-        return sb.toString()
-    }
-
-    private fun hopWay(vararg points: Coord): HopWay = HopWay.newBuilder().setPath(encodeHopPath(*points)).build()
-
-    private val tram9Line: Line =
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
-
     private val railLine: Line =
         Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("S").setName("S1").setOperator("BLS").build()
 

@@ -38,56 +38,37 @@ nonisolated struct ShoreFile: Sendable {
 
     /// nil for anything that is not such a file, or is damaged.
     init?(_ file: Data) {
-        guard file.count > 12, file.starts(with: Array("SNSH".utf8)) else { return nil }
-        let head = file.withUnsafeBytes { (
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))),
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
-        ) }
-        guard head.0 == Self.version, head.1 > 8, head.1 < 32 << 20,
-              let raw = try? (file.subdata(in: file.startIndex + 12 ..< file.endIndex) as NSData)
-                  .decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        guard let raw = WorldColumns.unpack(
+            file, tag: "SNSH", version: Self.version, header: 8, limit: 32 << 20
+        ) else { return nil }
         fingerprint = TunnelFile.fingerprint(of: file)
         guard raw.withUnsafeBytes({ read($0) }) else { return nil }
     }
 
     private mutating func read(_ all: UnsafeRawBufferPointer) -> Bool {
-        var at = 0, isWhole = true
-        func word() -> Int {
-            guard at + 4 <= all.count else { isWhole = false; return 0 }
-            defer { at += 4 }
-            return Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
-        }
-        /// The next column: so many numbers, one after the other.
-        func column(_ n: Int, _ body: (Int, Int) -> Void) {
-            let end = at + 4 + word()
-            guard isWhole, end <= all.count else { isWhole = false; return }
-            for i in 0 ..< n {
-                var v = 0, shift = 0, isOpen = true
-                while isOpen {
-                    guard at < end, shift <= 28 else { isWhole = false; return }
-                    let b = all[at]
-                    at += 1
-                    v |= Int(b & 127) << shift
-                    shift += 7
-                    isOpen = b > 127
-                }
-                body(i, v)
-            }
-            isWhole = isWhole && at == end
-        }
-        let n = word(), m = word()
+        var c = WorldColumns(all, header: 8)
+        let n = Int(c.word()), m = Int(c.word())
         // (each number is a byte at least, a point is six of them, and a wall is one more and two points: what is reserved for them is no more than a few times the file)
-        guard isWhole, n > 0, n <= all.count / 13, m <= all.count / 6 else { return false }
+        guard !c.isBroken, n > 0, n <= all.count / 13, m <= all.count / 6 else { return false }
         var from = 0
         walls.reserveCapacity(n)
-        column(n) { _, v in walls.append(Wall(points: from ..< from + v >> 1, isClosed: v & 1 != 0)); from += v >> 1 }
-        guard isWhole, from == m, walls.allSatisfy({ $0.points.count > 1 }) else { return false }
+        c.next()
+        for _ in 0 ..< n {
+            let v = c.number()
+            guard !c.isBroken, v >> 1 > 1 else { return false }
+            let end = from + (v >> 1)
+            walls.append(Wall(points: from ..< end, isClosed: v & 1 != 0))
+            from = end
+        }
+        guard c.columnComplete, from == m else { return false }
         points = [Point](repeating: Point(at: .zero, level: 0), count: m)
+        var isWhole = true
         func steps(_ body: (Int, Int) -> Bool) {
+            c.next()
             var last = 0
-            column(m) { i, v in
-                last += v >> 1 ^ -(v & 1)
-                if !body(i, last) { isWhole = false }
+            for i in 0 ..< m {
+                last += c.signed()
+                guard !c.isBroken, body(i, last) else { isWhole = false; return }
             }
         }
         // (a damaged file may well unpack: what no quay can have is not calculated with)
@@ -101,7 +82,7 @@ nonisolated struct ShoreFile: Sendable {
         steps { i, v in guard (4 ... 600).contains(v) else { return false }; points[i].up = UInt16(v); return true }
         steps { i, v in guard (1 ... 12).contains(v) else { return false }; points[i].behind = UInt8(v); return true }
         steps { i, v in guard (1 ... 16).contains(v) else { return false }; points[i].before = UInt8(v); return true }
-        guard isWhole, at == all.count else { return false }
+        guard isWhole, c.isAtTheEnd else { return false }
         return walls.allSatisfy { w in w.points.dropLast().allSatisfy { points[$0].at != points[$0 + 1].at } }
     }
 

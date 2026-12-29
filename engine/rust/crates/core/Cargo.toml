@@ -3,6 +3,9 @@ name = "kante-core"
 edition.workspace = true
 version.workspace = true
 
+[features]
+test-util = []
+
 [dependencies]
 kante-text.workspace = true
 anyhow.workspace = true

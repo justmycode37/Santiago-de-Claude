@@ -2,7 +2,11 @@ package app.omniroute.santiago.map
 
 import android.graphics.Color
 import android.graphics.PointF
-import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.MapTestFixtures.atMetres
+import app.omniroute.santiago.map.MapTestFixtures.kx
+import app.omniroute.santiago.map.MapTestFixtures.originLat
+import app.omniroute.santiago.map.MapTestFixtures.originLon
+import app.omniroute.santiago.map.MapTestFixtures.planarProjector
 import kante.v1.BBox
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -32,31 +36,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], manifest = Config.NONE)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VehicleDrawingTest {
-    private val originLat = 46.9488
-    private val originLon = 7.4391
-    private val kx = 111_195.0 * cos(Math.toRadians(originLat))
-    private val ky = 111_195.0
-
     @Before
     fun resetCache() {
         VehicleGlyphCache.configure(lowMemory = false)
         VehicleGlyphCache.trim()
     }
-
-    private fun planarProjector(
-        pxPerMetre: Float,
-        cx: Float = 320f,
-        cy: Float = 320f,
-    ): (DoubleArray, DoubleArray) -> Unit = { coords, out ->
-        for (i in coords.indices step 2) {
-            val eastM = (coords[i + 1] - originLon) * kx
-            val northM = (coords[i] - originLat) * ky
-            out[i] = cx + eastM * pxPerMetre
-            out[i + 1] = cy - northM * pxPerMetre
-        }
-    }
-
-    private fun atMetres(eastM: Double, northM: Double) = coord(originLat + northM / ky, originLon + eastM / kx)
 
     private fun vehicle(
         id: String,

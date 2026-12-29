@@ -891,10 +891,10 @@ struct BridgeTests {
 
     /// A landmark's bridge and the plain one are never both there, and never neither: from the very frame on in which the landmark comes or goes the other is drawn, without a new mesh. One nobody told of before is made again in the next frame, without a second's wait.
     @MainActor @Test(
-        .enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"),
+        .requiresMetal,
         arguments: [true, false]
     ) func aLandmarkTakesItsPlaceAtOnce(isKnown: Bool) async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+        let gpu = try WorldGPU.forTest(), device = gpu.device,
             queue = try #require(device.makeCommandQueue())
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-swap-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -915,13 +915,7 @@ struct BridgeTests {
         try await land.build(gpu)
         ctx.ground = land
         try await bridges.build(gpu)
-        let at = Self.frame.place(SIMD2(0, 500)), cam = MapCamera(
-            middle: at,
-            zoom: 14.5,
-            pitch: 60,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
-        )
+        let at = Self.frame.place(SIMD2(0, 500)), cam = MapCamera.phone(middle: at, zoom: 14.5, pitch: 60, bearing: 0)
         var making = 0
         /// The triangles of the bridges in a frame, as it is prepared, and how many meshes are being made then. (Asked for after the graphics chip was done, a mesh as small as this one may be there already.)
         func step(_ time: Double, bridgesToo: Bool = true) async throws -> Int {
@@ -968,11 +962,8 @@ struct BridgeTests {
     }
 
     /// A landmark the bridges are told of only later changes how a short last piece comes to the land: whoever rides there is told, once.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func aLandmarkToldOfLaterIsToldToTheRides() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)),
+    @MainActor @Test(.requiresMetal) func aLandmarkToldOfLaterIsToldToTheRides() async throws {
+        let gpu = try WorldGPU.forTest(),
             folder = FileManager.default.temporaryDirectory.appending(path: "bridge-later-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let data = try Self.file([
@@ -988,13 +979,15 @@ struct BridgeTests {
         ctx.ground = land
         #expect(bridges.version == 0)
         try await bridges.build(gpu)
-        let cam = MapCamera(
-            middle: Self.middle,
-            zoom: 14.5,
-            pitch: 60,
-            bearing: 0,
-            size: CGSize(width: 402, height: 874)
-        ), f = WorldFrame(cam, anchor: LocalFrame(Self.middle), shift: 520, rise: 1, scale: 3, time: 1, step: 0.02)
+        let cam = MapCamera.phone(middle: Self.middle, zoom: 14.5, pitch: 60, bearing: 0), f = WorldFrame(
+            cam,
+            anchor: LocalFrame(Self.middle),
+            shift: 520,
+            rise: 1,
+            scale: 3,
+            time: 1,
+            step: 0.02
+        )
         func told() -> [Int] {
             _ = bridges.prepare(f, ctx); return [
                 ctx.ridesVersion.z,
@@ -1400,11 +1393,8 @@ struct BridgeTests {
     }
 
     /// `BridgePart` builds up to 2 squares concurrently, avoids re-meshing while finer land is still streaming, and re-meshes immediately once the land under those squares settles.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func bridgePartBuildsTwoInParallelAndRemeshesOnceWhenLandSettled() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @MainActor @Test(.requiresMetal) func bridgePartBuildsTwoInParallelAndRemeshesOnceWhenLandSettled() async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-c3-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1440,7 +1430,7 @@ struct BridgeTests {
         try await bridges.build(gpu)
 
         let camAt = Self.frame.place(SIMD2(0, 500))
-        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
+        let cam = MapCamera.phone(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0)
         let anchor = LocalFrame(camAt)
         func step(_ time: Double, runBridges: Bool = true) async throws -> Int {
             feed.deliver()
@@ -1505,51 +1495,85 @@ struct BridgeTests {
         feed.rest()
     }
 
+    /// The same flat terrain through z9 for the mesh queue and eviction tests. Higher tiles
+    /// arrive only when the test puts them into the store, between two known frames.
+    @MainActor private struct BridgeScene {
+        let gpu: WorldGPU
+        let queue: any MTLCommandQueue
+        let context: WorldContext
+        let tileData: Data
+        let land: LandPart
+        let bridges: BridgePart
+        let camera: MapCamera
+        let anchor: LocalFrame
+        let interval: Double
+
+        init(folder: URL, pieces: [Piece], landscape: Bool = false, interval: Double = 0) async throws {
+            let gpu = try WorldGPU.forTest()
+            self.gpu = gpu
+            queue = try #require(gpu.device.makeCommandQueue())
+            let bridgeData = try BridgeTests.file(pieces)
+            let tile = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
+            tileData = tile
+            let feed = TileFeed(folder: folder, fetch: { url in
+                guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
+                let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
+                return level <= 9 ? (tile, 200) : (Data(), 403)
+            })
+            let context = WorldContext(gpu: gpu, feed: feed)
+            self.context = context
+            let land = LandPart(pictures: 24 << 20)
+            self.land = land
+            try await land.build(gpu)
+            context.ground = land
+            let bridges = BridgePart { BridgeFile(bridgeData) }
+            self.bridges = bridges
+            try await bridges.build(gpu)
+
+            let at = BridgeTests.frame.place(SIMD2(0, 500))
+            camera = landscape
+                ? MapCamera(middle: at, zoom: 14, pitch: 60, bearing: 0, size: CGSize(width: 874, height: 402))
+                : MapCamera.phone(middle: at, zoom: 14.5, pitch: 60, bearing: 0)
+            anchor = LocalFrame(at)
+            self.interval = interval
+        }
+
+        @discardableResult
+        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true,
+                  dt: Double? = nil) async throws -> Bool
+        {
+            context.feed.deliver()
+            let cmd = try #require(queue.makeCommandBuffer())
+            gpu.ring.begin(cmd)
+            let f = WorldFrame(camera, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt ?? interval)
+            if runLand { _ = land.prepare(f, context) }
+            let moving = runBridges ? bridges.prepare(f, context) : false
+            cmd.commit()
+            await cmd.completed()
+            return moving
+        }
+
+        func settleLand() async throws {
+            for i in 0 ..< 400 {
+                try await step(1.0 + Double(i) * 0.01, runBridges: false)
+                if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy,
+                   land.lastWishes.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+    }
+
     /// A square already meshing in the background must never be launched a second time concurrently when `land.store.version` bumps while `making < parallel`.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func bridgePartNeverMeshesSameSquareConcurrently() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        let queue = try #require(device.makeCommandQueue())
+    @MainActor @Test(.requiresMetal) func bridgePartNeverMeshesSameSquareConcurrently() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-m1-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
-        let bridgeData = try Self.file([b1])
-        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
-        let feed = TileFeed(folder: folder, fetch: { url in
-            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
-            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
-            return level <= 9 ? (tileData, 200) : (Data(), 403)
-        })
-        let ctx = WorldContext(gpu: gpu, feed: feed)
-        let land = LandPart(pictures: 24 << 20)
-        try await land.build(gpu)
-        ctx.ground = land
-        let bridges = BridgePart { BridgeFile(bridgeData) }
-        try await bridges.build(gpu)
-
-        let camAt = Self.frame.place(SIMD2(0, 500))
-        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
-        let anchor = LocalFrame(camAt)
-        func step(_ time: Double, runBridges: Bool = true) async throws {
-            feed.deliver()
-            let cmd = try #require(queue.makeCommandBuffer())
-            gpu.ring.begin(cmd)
-            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
-            _ = land.prepare(f, ctx)
-            if runBridges { _ = bridges.prepare(f, ctx) }
-            cmd.commit(); await cmd.completed()
-        }
+        let scene = try await BridgeScene(folder: folder, pieces: [b1])
+        let land = scene.land, bridges = scene.bridges, tileData = scene.tileData, gpu = scene.gpu
 
         // Seed settled z6..z9 land over `b1`.
-        for i in 0 ..< 400 {
-            try await step(1.0 + Double(i) * 0.01, runBridges: false)
-            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy,
-               land.lastWishes.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await scene.settleLand()
         #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 9 }))
 
         // Pause the first mesh task in flight (`making == 1`).
@@ -1557,7 +1581,7 @@ struct BridgeTests {
         bridges.beforeMesh = {
             while !release.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(1)) }
         }
-        try await step(10.0, runBridges: true)
+        try await scene.step(10.0, runBridges: true)
         #expect(bridges.numbers.making == 1 && bridges.builds == 1)
 
         // While the square is still meshing, publish an overlapping finer z10 tile directly into `land.store` so `version` bumps and `changed(since:in:)` is true.
@@ -1570,7 +1594,7 @@ struct BridgeTests {
         #expect(land.store.version > vBefore && land.store.slots[z10]?.sheet != nil)
 
         // Next frame at t = 10.02 while square is STILL in flight: must NOT start a second concurrent mesh for the same square.
-        try await step(10.02, runBridges: true)
+        try await scene.step(10.02, runBridges: true)
         #expect(
             bridges.numbers.making == 1 && bridges.builds == 1,
             "must never mesh the same square twice concurrently (making=\(bridges.numbers.making), builds=\(bridges.builds))"
@@ -1580,22 +1604,17 @@ struct BridgeTests {
         release.withLock { $0 = true }
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(bridges.builds == 1)
-        try await step(10.05, runBridges: true)
+        try await scene.step(10.05, runBridges: true)
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(bridges.builds == 2 && bridges.numbers.making == 0)
         // One more frame with no further changes: must not re-mesh a third time.
-        try await step(10.08, runBridges: true)
+        try await scene.step(10.08, runBridges: true)
         #expect(bridges.builds == 2 && bridges.numbers.making == 0)
-        feed.rest()
+        scene.context.feed.rest()
     }
 
     /// Streaming land updates must not wake unrelated settled squares or starve farther squares behind near settled ones.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func bridgePartDoesNotStarveFarSquaresWhileLandStreams() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        let queue = try #require(device.makeCommandQueue())
+    @MainActor @Test(.requiresMetal) func bridgePartDoesNotStarveFarSquaresWhileLandStreams() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-m2-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1609,46 +1628,15 @@ struct BridgeTests {
         }
         let distinctSquares = Set(offsets.map { BridgeIndex.key(Self.frame.place($0), BridgeIndex.level) })
         #expect(distinctSquares.count == 6)
-        let bridgeData = try Self.file(pieces)
-
-        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
-        let feed = TileFeed(folder: folder, fetch: { url in
-            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
-            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
-            return level <= 9 ? (tileData, 200) : (Data(), 403)
-        })
-        let ctx = WorldContext(gpu: gpu, feed: feed)
-        let land = LandPart(pictures: 24 << 20)
-        try await land.build(gpu)
-        ctx.ground = land
-        let bridges = BridgePart { BridgeFile(bridgeData) }
-        try await bridges.build(gpu)
-
-        let camAt = Self.frame.place(SIMD2(0, 500))
-        let cam = MapCamera(middle: camAt, zoom: 14.0, pitch: 60, bearing: 0, size: CGSize(width: 874, height: 402))
-        let anchor = LocalFrame(camAt)
-        func step(_ time: Double, runBridges: Bool = true, dt: Double = 0) async throws -> Bool {
-            feed.deliver()
-            let cmd = try #require(queue.makeCommandBuffer())
-            gpu.ring.begin(cmd)
-            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt)
-            _ = land.prepare(f, ctx)
-            let moving = runBridges ? bridges.prepare(f, ctx) : false
-            cmd.commit(); await cmd.completed()
-            return moving
-        }
+        let scene = try await BridgeScene(folder: folder, pieces: pieces, landscape: true)
+        let land = scene.land, bridges = scene.bridges, tileData = scene.tileData, gpu = scene.gpu
 
         // Seed settled z6..z9 land.
-        for i in 0 ..< 400 {
-            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
-            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy,
-               land.lastWishes.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await scene.settleLand()
         #expect(land.lastWishes.isEmpty && land.store.slots.keys.contains(where: { $0.level == 9 }))
 
         // Frame 1: builds the 2 nearest squares.
-        _ = try await step(10.0, runBridges: true)
+        _ = try await scene.step(10.0, runBridges: true)
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(bridges.builds == 2)
 
@@ -1677,7 +1665,7 @@ struct BridgeTests {
             let v = land.store.version
             land.store.put(dk, b, gpu, now: { 10.05 + Double(round) * 0.02 }) {}
             for _ in 0 ..< 400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
-            _ = try await step(10.05 + Double(round) * 0.02, runBridges: true)
+            _ = try await scene.step(10.05 + Double(round) * 0.02, runBridges: true)
             for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
             if bridges.builds == 6 { break }
         }
@@ -1687,65 +1675,32 @@ struct BridgeTests {
         )
 
         // Let fade finish (7 steps x 0.05 s > 0.3 s fade), then bump a distant tile again: unrelated distant land must NOT wake settled squares (`moving == false`, `builds` unchanged).
-        for i in 0 ..< 8 { _ = try await step(11.0 + Double(i) * 0.05, runBridges: true, dt: 0.05) }
+        for i in 0 ..< 8 { _ = try await scene.step(11.0 + Double(i) * 0.05, runBridges: true, dt: 0.05) }
         let dk = distantTiles[distantIdx]
         let b = try LandMesh(QuantizedMesh(tileData), dk).blob()
         let v = land.store.version
         land.store.put(dk, b, gpu, now: { 11.6 }) {}
         for _ in 0 ..< 400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
-        let woke = try await step(11.6, runBridges: true, dt: 0.05)
+        let woke = try await scene.step(11.6, runBridges: true, dt: 0.05)
         #expect(
             !woke && bridges.builds == 6 && bridges.numbers.making == 0,
             "unrelated distant land tile must not wake settled bridge squares (woke=\(woke), builds=\(bridges.builds))"
         )
-        feed.rest()
+        scene.context.feed.rest()
     }
 
     /// Evicting a tile via `LandStore.shrink`/`drop` must raise the change-ring floor (`version + 1`) without waking immediately, so a later unrelated distant tile cannot mask the eviction via `changed(since:in:) == false`.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func landStoreEvictionRaisesChangeFloorSoDistantTileCannotMaskEviction() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        let queue = try #require(device.makeCommandQueue())
+    @MainActor @Test(.requiresMetal) func landStoreEvictionRaisesChangeFloorSoDistantTileCannotMaskEviction(
+    ) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-evict-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
-        let bridgeData = try Self.file([b1])
-        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
-        let feed = TileFeed(folder: folder, fetch: { url in
-            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
-            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
-            return level <= 9 ? (tileData, 200) : (Data(), 403)
-        })
-        let ctx = WorldContext(gpu: gpu, feed: feed)
-        let land = LandPart(pictures: 24 << 20)
-        try await land.build(gpu)
-        ctx.ground = land
-        let bridges = BridgePart { BridgeFile(bridgeData) }
-        try await bridges.build(gpu)
-
-        let camAt = Self.frame.place(SIMD2(0, 500))
-        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
-        let anchor = LocalFrame(camAt)
-        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true) async throws {
-            feed.deliver()
-            let cmd = try #require(queue.makeCommandBuffer())
-            gpu.ring.begin(cmd)
-            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time)
-            if runLand { _ = land.prepare(f, ctx) }
-            if runBridges { _ = bridges.prepare(f, ctx) }
-            cmd.commit(); await cmd.completed()
-        }
+        let scene = try await BridgeScene(folder: folder, pieces: [b1])
+        let land = scene.land, bridges = scene.bridges, tileData = scene.tileData, gpu = scene.gpu
 
         // Seed settled z6..z9 land + an explicit z10 tile T under b1.
-        for i in 0 ..< 400 {
-            try await step(1.0 + Double(i) * 0.01, runBridges: false)
-            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy,
-               land.lastWishes.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        try await scene.settleLand()
         let b1At = Self.frame.place(SIMD2(0, 1500))
         let tileT = LandGrid.key(10, b1At)
         let blobT = try LandMesh(QuantizedMesh(tileData), tileT).blob()
@@ -1755,7 +1710,7 @@ struct BridgeTests {
         #expect(land.store.slots[tileT]?.sheet != nil)
 
         // Mesh square S on tile T at `version == v0`.
-        try await step(10.0, runBridges: true)
+        try await scene.step(10.0, runBridges: true)
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         let v0 = land.store.version
         #expect(bridges.builds == 1 && land.store.slots[tileT] != nil)
@@ -1769,12 +1724,12 @@ struct BridgeTests {
             land.store.put(z6Far, b, gpu, now: { 10.05 }) {}
             for _ in 0 ..< 400 where land.store.version == v { try await Task.sleep(for: .milliseconds(2)) }
         }
-        try await step(10.1, runLand: false, runBridges: true)
+        try await scene.step(10.1, runLand: false, runBridges: true)
         let vMeshed = land.store.version
         #expect(vMeshed >= v0 && bridges.builds == 1)
 
         // Advance GPU ring past the 8-frame drop guard without using `tileT`, then evict `tileT` via `shrink(to: 0)`: version must NOT bump.
-        for i in 0 ..< 10 { try await step(10.2 + Double(i) * 0.01, runLand: false, runBridges: false) }
+        for i in 0 ..< 10 { try await scene.step(10.2 + Double(i) * 0.01, runLand: false, runBridges: false) }
         land.store.shrink(to: 0, gpu)
         #expect(land.store.slots[tileT] == nil, "shrink(to: 0) must evict tileT")
         #expect(land.store.version == vMeshed, "eviction must not bump store.version and cause an immediate wake-up")
@@ -1794,7 +1749,7 @@ struct BridgeTests {
         )
 
         // BridgePart must re-mesh square S off the evicted tile T instead of falsely catching up to `vMeshed + 1`.
-        try await step(10.5, runLand: false, runBridges: true)
+        try await scene.step(10.5, runLand: false, runBridges: true)
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
         #expect(
             bridges.builds == 2 && bridges.numbers.making == 0,
@@ -1811,50 +1766,20 @@ struct BridgeTests {
             !land.store.changed(since: vMeshed + 1, in: LandGrid.rect(tileT)),
             "after catching up past changeFloor, later distant tiles must skip S again"
         )
-        feed.rest()
+        scene.context.feed.rest()
     }
 
     /// A distant eviction followed by a distant landing must still let an unrelated settled square catch up without scanning,
     /// while > 64 equal-version evictions overflowing the ring must raise `changeFloor` so every older square conservatively re-checks.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func landStoreDistantEvictionSkipsUnrelatedSquaresAndOverflowRaisesFloor() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        let queue = try #require(device.makeCommandQueue())
+    @MainActor @Test(.requiresMetal) func landStoreDistantEvictionSkipsUnrelatedSquaresAndOverflowRaisesFloor(
+    ) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "bridge-ring-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let b1 = Piece(way: 3, id: 1, line: Self.across.line.map { $0 + SIMD3(0, 1500, 0) })
-        let bridgeData = try Self.file([b1])
-        let tileData = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }
-        let feed = TileFeed(folder: folder, fetch: { url in
-            guard url.path.hasSuffix(".terrain") else { return (Data(), url.path.hasSuffix(".json") ? 200 : 404) }
-            let level = url.pathComponents.dropLast(2).last.flatMap(Int.init) ?? 99
-            return level <= 9 ? (tileData, 200) : (Data(), 403)
-        })
-        let ctx = WorldContext(gpu: gpu, feed: feed)
-        let land = LandPart(pictures: 24 << 20)
-        try await land.build(gpu)
-        ctx.ground = land
-        let bridges = BridgePart { BridgeFile(bridgeData) }
-        try await bridges.build(gpu)
+        let scene = try await BridgeScene(folder: folder, pieces: [b1], interval: 0.05)
+        let land = scene.land, bridges = scene.bridges, tileData = scene.tileData, gpu = scene.gpu
 
-        let camAt = Self.frame.place(SIMD2(0, 500))
-        let cam = MapCamera(middle: camAt, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
-        let anchor = LocalFrame(camAt)
-        func step(_ time: Double, runLand: Bool = true, runBridges: Bool = true,
-                  dt: Double = 0.05) async throws -> Bool
-        {
-            feed.deliver()
-            let cmd = try #require(queue.makeCommandBuffer())
-            gpu.ring.begin(cmd)
-            let f = WorldFrame(cam, anchor: anchor, shift: 520, rise: 1, scale: 3, time: time, step: dt)
-            if runLand { _ = land.prepare(f, ctx) }
-            let moving = runBridges ? bridges.prepare(f, ctx) : false
-            cmd.commit(); await cmd.completed()
-            return moving
-        }
         func putTile(_ k: TileKey, at time: Double) async throws {
             guard land.store.slots[k] == nil else { return }
             let blob = try LandMesh(QuantizedMesh(tileData), k).blob()
@@ -1864,15 +1789,10 @@ struct BridgeTests {
         }
 
         // Seed settled z6..z9 land over Bern and build square S (plus let fade finish).
-        for i in 0 ..< 400 {
-            _ = try await step(1.0 + Double(i) * 0.01, runBridges: false)
-            if land.store.slots.keys.contains(where: { $0.level == 9 }), !land.store.isBusy,
-               land.lastWishes.isEmpty { break }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        _ = try await step(10.0, runBridges: true)
+        try await scene.settleLand()
+        _ = try await scene.step(10.0, runBridges: true)
         for _ in 0 ..< 1000 where bridges.numbers.making > 0 { try await Task.sleep(for: .milliseconds(2)) }
-        for i in 0 ..< 8 { _ = try await step(10.05 + Double(i) * 0.05, runLand: true, runBridges: true) }
+        for i in 0 ..< 8 { _ = try await scene.step(10.05 + Double(i) * 0.05, runLand: true, runBridges: true) }
         #expect(bridges.builds == 1)
 
         // (a) Distant eviction + distant landing: put a distant z7 tile `farEvict` in Graubünden (~150 km away), let 10 frames pass while Bern stays used via `land.prepare`, evict `farEvict`, then land another distant tile `farLand`.
@@ -1883,11 +1803,11 @@ struct BridgeTests {
         let b1Rect = LandGrid.rect(LandGrid.key(10, Self.frame.place(SIMD2(0, 1500))))
         #expect(!LandGrid.rect(farEvict).meets(b1Rect))
         try await putTile(farEvict, at: 10.6)
-        _ = try await step(10.7, runLand: true, runBridges: true)
+        _ = try await scene.step(10.7, runLand: true, runBridges: true)
         let vBeforeEvict = land.store.version
 
         // Mark Bern slots used over 10 frames while `farEvict` goes stale, then evict `farEvict` alone via `shrink(to: 0)`.
-        for i in 0 ..< 10 { _ = try await step(10.8 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        for i in 0 ..< 10 { _ = try await scene.step(10.8 + Double(i) * 0.01, runLand: true, runBridges: false) }
         land.store.shrink(to: 0, gpu)
         #expect(land.store.slots[farEvict] == nil && land.store.version == vBeforeEvict)
 
@@ -1905,7 +1825,7 @@ struct BridgeTests {
             !land.store.changed(since: vBeforeEvict, in: b1Rect),
             "distant eviction + distant landing must NOT mark unrelated Bern square changed"
         )
-        let woke = try await step(11.1, runLand: false, runBridges: true)
+        let woke = try await scene.step(11.1, runLand: false, runBridges: true)
         #expect(
             !woke && bridges.builds == 1 && bridges.numbers.making == 0,
             "unrelated square must only catch up without waking or scanning"
@@ -1927,7 +1847,7 @@ struct BridgeTests {
         }
         #expect(z10s.count == 64 && z10s.allSatisfy { land.store.slots[$0] != nil })
         let vPreOverflow = land.store.version
-        for i in 0 ..< 10 { _ = try await step(12.2 + Double(i) * 0.01, runLand: true, runBridges: false) }
+        for i in 0 ..< 10 { _ = try await scene.step(12.2 + Double(i) * 0.01, runLand: true, runBridges: false) }
         land.store.shrink(to: 0, gpu)
         #expect(
             land.store.slots[z7Sub] == nil && land.store.version == vPreOverflow,
@@ -1951,15 +1871,13 @@ struct BridgeTests {
             !land.store.changed(since: vPreOverflow + 1, in: b1Rect),
             "squares at or past changeFloor must skip later distant tiles again"
         )
-        feed.rest()
+        scene.context.feed.rest()
     }
 
     /// `LandPart.isSettled` waits for warm off-main `pendingSheets` on `land-gpu` cache hits, and treats failed (HTTP 500) or host-paused (`TileFeed.Busy`) land wishes as settled so bridges are never stuck waiting forever.
-    @MainActor @Test(.enabled(
-        if: MTLCreateSystemDefaultDevice() != nil,
-        "there is no graphics chip"
-    )) func landPartIsSettledWaitsForWarmPendingSheetsAndAllowsFailedOrPausedTiles() async throws {
-        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
+    @MainActor @Test(.requiresMetal) func landPartIsSettledWaitsForWarmPendingSheetsAndAllowsFailedOrPausedTiles(
+    ) async throws {
+        let gpu = try WorldGPU.forTest(), device = gpu.device
         let queue = try #require(device.makeCommandQueue())
         let root = FileManager.default.temporaryDirectory.appending(path: "bridge-settled-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2041,13 +1959,7 @@ struct BridgeTests {
             let netCtx = WorldContext(gpu: gpu, feed: netFeed)
             let netLand = LandPart(pictures: 24 << 20)
             try await netLand.build(gpu)
-            let cam = MapCamera(
-                middle: Self.middle,
-                zoom: 14.5,
-                pitch: 60,
-                bearing: 0,
-                size: CGSize(width: 402, height: 874)
-            )
+            let cam = MapCamera.phone(middle: Self.middle, zoom: 14.5, pitch: 60, bearing: 0)
             let anchor = LocalFrame(Self.middle)
             let z10Rect = LandGrid.rect(LandGrid.key(10, Self.middle))
 

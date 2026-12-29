@@ -3,17 +3,7 @@ import { SETTINGS } from './settings.ts';
 import type { Fix } from './gps-filter.ts';
 import { defineKey, jsonKey } from './store.ts';
 import { distM } from './geo.ts';
-interface SimulatedPosition {
-  coords: { longitude: number; latitude: number; accuracy: number; speed?: undefined; heading?: undefined };
-  timestamp: number;
-  simulated: true;
-}
-interface WalkPaceHooks {
-  map: maplibregl.Map;
-  position(pos: SimulatedPosition): void;
-  restore(): void;
-  onFix(fn: (f: Fix) => void): unknown;
-}
+import type { WalkPaceHooks } from './walk-pace.ts';
 interface Stretch {
   s: number;
   m: number;

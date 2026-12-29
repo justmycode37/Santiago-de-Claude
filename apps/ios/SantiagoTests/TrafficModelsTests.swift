@@ -8,7 +8,7 @@ import Testing
 @testable import Santiago
 
 /// How the vehicles' models come and go: their memory, the frames that are lost, the files that cannot be read, and one shape that takes the place of another.
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct TrafficModelsTests {
+@Suite(.requiresMetal) struct TrafficModelsTests {
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
     private static let bus = "post-solo"
 

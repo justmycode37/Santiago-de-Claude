@@ -164,10 +164,7 @@ struct WorldDoorTests {
 }
 
 /// The renderer behind another page.
-@MainActor @Suite(.enabled(
-    if: MTLCreateSystemDefaultDevice() != nil,
-    "there is no graphics chip"
-)) struct WorldBehindTests {
+@MainActor @Suite(.requiresMetal) struct WorldBehindTests {
     private var feed: TileFeed { TileFeed(
         folder: FileManager.default.temporaryDirectory.appending(path: "behind-\(UUID())"),
         fetch: { _ in (Data(), 404) }

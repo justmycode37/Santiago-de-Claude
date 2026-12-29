@@ -108,78 +108,22 @@ nonisolated struct CablewayFile: Sendable {
 
     /// nil: not such a file, or a damaged one.
     init?(_ file: Data) {
-        guard file.count > 12, file.starts(with: Array("SNCW".utf8)) else { return nil }
-        let (version, size) = file.withUnsafeBytes { (
-            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)),
-            Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
-        ) }
-        guard version == Self.version, size > 8, size < 8 << 20,
-              let raw = try? (file.subdata(in: file.startIndex + 12 ..< file.endIndex) as NSData)
-                  .decompressed(using: .lzma) as Data, raw.count == size else { return nil }
+        guard let raw = WorldColumns.unpack(
+            file, tag: "SNCW", version: Int(Self.version), header: 8, limit: 8 << 20, using: .lzma
+        ) else { return nil }
         self.init(unpacked: raw)
     }
 
     /// The columns themselves, which `init(_:)` has unpacked.
     init?(unpacked raw: Data) {
-        guard raw.withUnsafeBytes({ read(Columns($0)) }) else { return nil }
+        guard raw.withUnsafeBytes({ read(WorldColumns($0, header: 8)) }) else { return nil }
     }
 
-    /// The columns of the file one after the other, each with its length before it.
-    private struct Columns {
-        private let all: UnsafeRawBufferPointer
-        private var at = 0, end = 0
-        /// Something was not there.
-        private(set) var isBroken = false
-        /// All is read, and nothing comes after it.
-        var isAtTheEnd: Bool { !isBroken && at == end && end == all.count }
-
-        init(_ all: UnsafeRawBufferPointer) {
-            (self.all, end) = (all, min(8, all.count))
-        }
-
-        /// Goes on to the next column; false: the last one was not read to its end, or there is none.
-        mutating func next() {
-            isBroken = isBroken || at != end
-            (at, end) = (end, min(end + 4, all.count))
-            let n = Int(word())
-            guard !isBroken, n <= all.count - at else { isBroken = true; return }
-            end = at + n
-        }
-        mutating func word() -> UInt32 {
-            guard at + 4 <= end else { isBroken = true; return 0 }
-            defer { at += 4 }
-            return UInt32(littleEndian: all.loadUnaligned(fromByteOffset: at, as: UInt32.self))
-        }
-        mutating func byte() -> UInt8 {
-            guard at < end else { isBroken = true; return 0 }
-            defer { at += 1 }
-            return all[at]
-        }
-        mutating func number() -> Int {
-            var out = 0
-            for shift in stride(from: 0, to: 35, by: 7) {
-                let b = byte()
-                out |= Int(b & 127) << shift
-                if b < 128 { return out }
-            }
-            isBroken = true
-            return 0
-        }
-        mutating func signed() -> Int {
-            let v = number(); return v >> 1 ^ -(v & 1)
-        }
-        mutating func rest()
-            -> UnsafeRawBufferPointer
-        {
-            defer { at = end }; return UnsafeRawBufferPointer(rebasing: all[at ..< end])
-        }
-    }
-
-    private mutating func read(_ from: Columns) -> Bool {
+    private mutating func read(_ from: WorldColumns) -> Bool {
         var c = from
         let n = Int(c.word()), m = Int(c.word())
         guard !c.isBroken, n > 0, n < 1 << 14, m >= 2 * n, m < 1 << 18 else { return false }
-        func column<T>(_ n: Int, _ one: (inout Columns) -> T) -> [T] {
+        func column<T>(_ n: Int, _ one: (inout WorldColumns) -> T) -> [T] {
             c.next(); return (0 ..< n).map { _ in one(&c) }
         }
         // Of each line.
