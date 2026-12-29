@@ -186,8 +186,7 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 ## What a deploy does
 
 `deploy.sh` fetches `main`. A change to the engine (`engine/rust`), its API schema (`engine/proto/kante`) or the
-station routing graphs (`data/stations3d`) triggers a build. Each release carries the station index and the graphs
-it names. Meshes and fixtures stay out of the release. The build proceeds in these steps.
+station routing graphs (`data/stations3d`) triggers a build.
 
 1. builds the engine (told its commit, which `GetMeta` then names),
 2. builds the data caches with the new engine, in a new folder under `~/kante-host/releases/` (the building
@@ -197,6 +196,12 @@ it names. Meshes and fixtures stay out of the release. The build proceeds in the
 4. points `~/kante-host/current` at the new folder and restarts the engine,
 5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
+
+During step 2, `kante build` checks each graph named in the checkout's station index with the same reader the
+engine uses for journeys. A missing or invalid graph stops the build and the error names its file. The release
+gets the index and each distinct graph once in `data/stations3d`. Drawing meshes and fixtures stay out.
+The new binary does this even when the deploy started with an older script. At startup the server reads only
+the index and loads graphs as journeys need them.
 
 ### Features
 
