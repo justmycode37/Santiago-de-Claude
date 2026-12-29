@@ -139,6 +139,7 @@ impl Stations {
             alight: Some(End::of(&before.trip_id, &before.service_date, off)?),
             board: Some(End::of(&after.trip_id, &after.service_date, on)?),
             duration_s,
+            spare_s: 0,
         };
         Box::new(walk).apply(c)
     }
@@ -182,7 +183,7 @@ impl End {
 impl pb::StationWalk {
     /// Use only the published walk to decide whether the connection stands.
     /// Apply the same measurement rule on Plan and each subsequent Refresh.
-    fn apply(self: Box<Self>, c: &mut pb::SaidChange) -> Option<()> {
+    fn apply(mut self: Box<Self>, c: &mut pb::SaidChange) -> Option<()> {
         let room = i64::from(c.tight_over_s?) + crate::said::TIGHT_S;
         let timing = Change {
             room_s: room as f64,
@@ -201,7 +202,8 @@ impl pb::StationWalk {
             "missed" => pb::ChangeLevel::Missed,
             _ => return None,
         } as i32;
-        c.spare_s = Some(timing.spare as i32);
+        // The apps still need the published spare for a late arrival at a via.
+        self.spare_s = timing.spare as i32;
         c.station_walk = Some(self);
         Some(())
     }
@@ -210,6 +212,7 @@ impl pb::StationWalk {
         previous: &pb::SaidChange,
         (a, first, a_news): &(pb::RideLeg, &pb::HeldRide, bool),
         (b, second, b_news): &(pb::RideLeg, &pb::HeldRide, bool),
+        published_s: i32,
         c: &mut pb::SaidChange,
     ) -> Option<()> {
         let walk = previous.station_walk.as_ref()?;
@@ -218,7 +221,9 @@ impl pb::StationWalk {
         let day = |t: u32| time::from_unix(t.into()).0;
         let planned = day(first.arr?);
         let (arr, dep) = (first.last_arr.or(first.arr)?, second.last_dep.or(second.dep)?);
-        let last_room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
+        // Last calls are raw forecasts. The assessment keeps them in stop
+        // order, so check both walks against its room when forecasts cross.
+        let last_room = i64::from(previous.tight_over_s?) + crate::said::TIGHT_S;
         // The echoed measurement alone is never evidence of a valid change.
         // A new call without a quay is different from no news of that call.
         if !(1..=86_400).contains(&walk.duration_s)
@@ -227,9 +232,9 @@ impl pb::StationWalk {
             || a.cancelled
             || b.cancelled
             || previous.stay_s != c.stay_s
-            || i64::from(previous.tight_over_s?) + crate::said::TIGHT_S != last_room
+            || i64::from(previous.spare_s?) + i64::from(published_s) != last_room
             || previous.missed_over_s.is_some_and(|s| i64::from(s) != last_room)
-            || i64::from(previous.spare_s?) + i64::from(walk.duration_s) != last_room
+            || i64::from(walk.spare_s) + i64::from(walk.duration_s) != last_room
             || [second.dep?, arr, dep, off.arr?, on.dep?].into_iter().any(|t| day(t) != planned)
             || !alight.still_at(&walk.station_id, first, off, *a_news)
             || !board.still_at(&walk.station_id, second, on, *b_news)
