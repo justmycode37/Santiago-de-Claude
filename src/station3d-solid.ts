@@ -7,6 +7,8 @@ import {
 } from './station-route.ts';
 import { DOOR_IN_M, NOSE_DOOR_M, layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayout } from './train-layout.ts';
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
+import { lookIs13 } from './shell/look.ts';
+import { STATION_COLOURS, neutral, type StationColours } from './station3d-colours.ts';
 import { inRing, lineDist, segDist, SegmentGrid, segT } from './geom2d.ts';
 const {
   Box3, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, CurvePath, CylinderGeometry, DirectionalLight, DoubleSide,
@@ -22,13 +24,11 @@ type Obj = THREE.Object3D;
 type Grp = THREE.Group;
 type Tex = THREE.Texture;
 const MAX_CUT = 40, CUT_R = 14, XRAY_R = 9, ROUTE_Y = 0.55, WALL_H = 2.2, KERB_H = 0.22, RAIL_H = 1.0, SLAB_T = 0.4, ROOM_H = 1.6, RAD = Math.PI / 180;
-const ESC_UP = 0x0f9d8a, ESC_DOWN = 0xe07b00, ESC_BOTH = 0x8a929c, ROUTE = 0xffc928, ROUTE_CASE = 0x14161a, ARROW_M = 9, TUBE_R = 0.5, THIN_R = 0.24, POI_M = 35;
+const ARROW_M = 9, TUBE_R = 0.5, THIN_R = 0.24, POI_M = 35;
 const ARROWHEAD = [0.75, 0.02, 0, -0.45, 0.02, -0.45, -0.2, 0.02, 0, 0.75, 0.02, 0, -0.2, 0.02, 0, -0.45, 0.02, 0.45];
 const FLOOR_ARROW = [0.3, 0.02, 0, -0.18, 0.02, -0.2, -0.08, 0.02, 0, 0.3, 0.02, 0, -0.08, 0.02, 0, -0.18, 0.02, 0.2];
-const PIN = { shop: 0x5b6cff, food: 0xe0533d, service: 0x1f8a4c, toilets: 0x7a5cc4 };
 const POI_NAME: Record<string, string> = { tickets: 'Tickets', toilets: 'Toilets', info: 'Information', 'meeting-point': 'Meeting point', lockers: 'Lockers' };
 const KIND_NAME: Record<string, string> = { escalator: 'Escalator', stairs: 'Stairs', elevator: 'Lift', ramp: 'Ramp', walk: 'Walk', arrive: 'Arrive' };
-const HOLO = 0x52d6ff, HOLO_TARGET = 0xffc928, HOLO_LIGHT = 0x0a7fb5, HOLO_TARGET_LIGHT = 0xc98a00, HOLO_OFF = 0x3ddc84, HOLO_OFF_LIGHT = 0x1f8a4c;
 const PROFILES: Record<'dd' | 'loco' | 'tram' | 'sd' | 'bus', [number, number][]> = {
   dd: [[-1.4, 0.6], [-1.42, 3.35], [-1.3, 4.1], [-0.9, 4.48], [0, 4.6], [0.9, 4.48], [1.3, 4.1], [1.42, 3.35], [1.4, 0.6]],
   loco: [[-1.48, 0.7], [-1.5, 3.0], [-1.32, 3.65], [-0.8, 3.92], [0, 3.98], [0.8, 3.92], [1.32, 3.65], [1.5, 3.0], [1.48, 0.7]],
@@ -36,19 +36,7 @@ const PROFILES: Record<'dd' | 'loco' | 'tram' | 'sd' | 'bus', [number, number][]
   sd: [[-1.3, 0.5], [-1.33, 2.95], [-1.2, 3.5], [-0.62, 3.74], [0, 3.78], [0.62, 3.74], [1.2, 3.5], [1.33, 2.95], [1.3, 0.5]],
   bus: [[-1.27, 0.3], [-1.28, 2.75], [-1.15, 3.05], [0, 3.12], [1.15, 3.05], [1.28, 2.75], [1.27, 0.3]],
 };
-const PALETTES = {
-  dark: {
-    bg: 0x101317, top: 0x5a554c, deep: 0x2d3a4d, edge: 0x0a0c0f, wall: 0x6d7480, kerb: 0x1b2027, glass: 0x9fc2e6, track: 0x1a1d22, rail: 0x6b717a,
-    step: 0xb9b2a5, riser: 0x55524c, room: 0x6b6f86, outline: 0x8a94a3, truss: 0x3d434c, handrail: 0x0d0f12, glassEdge: 0x7f9fc4,
-    povWall: 0x4a4f58, povCeil: 0x3a3d42, povFloor: 0x55524d, under: 0x1d1c1a, bed: 0x23221f, steel: 0x8d939b,
-  },
-  light: {
-    bg: 0xeef1f4, top: 0xe9e2d4, deep: 0x8e9cb0, edge: 0x3a4250, wall: 0xf7f5f0, kerb: 0x6a7180, glass: 0x7fb2e5, track: 0x50545b, rail: 0x9aa0a8,
-    step: 0xf2ece0, riser: 0x9c9384, room: 0xd9dcef, outline: 0x56606e, truss: 0xaeb5bf, handrail: 0x2a2f37, glassEdge: 0x5d8fc4,
-    povWall: 0xe4e1da, povCeil: 0xe2e2df, povFloor: 0xd9d5cd, under: 0x3b3934, bed: 0x4a4843, steel: 0x9aa1aa,
-  },
-};
-type SolidPalette = typeof PALETTES.dark;
+type SolidPalette = StationColours;
 type SolidEnd = StationRouteEndpoint | null | undefined;
 type SolidMode = { kind: 'whole' } | { kind: 'step' } | { kind: 'floor'; id: number };
 type ShopKind = StationSolidPinKind | 'room';
@@ -223,7 +211,7 @@ export async function open(opts: SolidOptions) {
   const model = model0, solid = solid0, av = solid.av || null, SR = StationRoute, b = model.bbox, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
   let S = opts.stretch || 2.2;
   const dark = () => document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
-  const pal = (): SolidPalette => (dark() ? PALETTES.dark : PALETTES.light);
+  const look13 = lookIs13(), colours = STATION_COLOURS[look13 ? 'new' : 'old'], pal = (): SolidPalette => (dark() ? colours.dark : colours.light);
   const levels = solid.levels.slice().sort((a, b2) => a.id - b2.id), levelById = new Map(levels.map((l) => [l.id, l])), zOf = (level: number) => SR.z(model, level);
   const levelOfZ = (z: number) => levels.reduce((best, l) => (Math.abs(l.z - z) < Math.abs(best.z - z) ? l : best), levels[0]).id;
   const bedDepth = (level: number) => solid.trackBedDepths?.[level] ?? 1.1, bedLevels = new Map(levels.map((l) => [Math.round((l.z - bedDepth(l.id)) * 100), l.id]));
@@ -247,7 +235,7 @@ export async function open(opts: SolidOptions) {
   mount.appendChild(renderer.domElement);
   const scene = new Scene(), camera = new PerspectiveCamera(38, 1, 1, 6000);
   const controls = Object.assign(new OrbitControls(camera, renderer.domElement), { enableDamping: true, maxPolarAngle: Math.PI * 0.49, minDistance: 15, maxDistance: 1600 });
-  const hemi = new HemisphereLight(0xffffff, 0x8a8f99, 2.2), sun = new DirectionalLight(0xffffff, 1.4);
+  const hemi = new HemisphereLight(0xffffff, pal().hemi, 2.2), sun = new DirectionalLight(0xffffff, 1.4);
   sun.position.set(-300, 600, 400);
   scene.add(hemi, sun);
   const labelsEl = elDiv('sx-labels'), liftEl = elDiv('sx-lift', true);
@@ -325,8 +313,10 @@ export async function open(opts: SolidOptions) {
     if (rep) t.repeat.set(rep, rep);
     return t;
   }
+  /** In the new look the drawn surfaces are neutral. */
+  const ink = (css: string) => (look13 ? neutral(css) : css);
   const fill = (g: CanvasRenderingContext2D, style: string | CanvasGradient, x: number, y: number, w: number, h: number) => {
-    g.fillStyle = style;
+    g.fillStyle = typeof style === 'string' ? ink(style) : style;
     g.fillRect(x, y, w, h);
   };
   const rects = (g: CanvasRenderingContext2D, ops: [string, number, number, number, number][]) => ops.forEach((op) => fill(g, ...op));
@@ -337,8 +327,8 @@ export async function open(opts: SolidOptions) {
   };
   const grad = (g: CanvasRenderingContext2D, y0: number, y1: number, c0: string, c1: string, w: number, x = 0) => {
     const gr = g.createLinearGradient(0, y0, 0, y1);
-    gr.addColorStop(0, c0);
-    gr.addColorStop(1, c1);
+    gr.addColorStop(0, ink(c0));
+    gr.addColorStop(1, ink(c1));
     fill(g, gr, x, Math.min(y0, y1), w, Math.abs(y1 - y0));
   };
   let world: Grp | null = null, surf: Surfaces | null = null;
@@ -383,7 +373,7 @@ export async function open(opts: SolidOptions) {
         g.fill();
       }
     }, undefined, 1 / 4);
-    const fascia: Record<ShopKind, string> = { shop: '#3f4fb8', food: '#b8432f', service: '#1f7a46', toilets: '#6a4fb0', room: '#8c8a85' };
+    const fascia: Record<ShopKind, string> = look13 ? { shop: '#7a7a7a', food: '#7a7a7a', service: '#7a7a7a', toilets: '#7a7a7a', room: '#8c8c8c' } : { shop: '#3f4fb8', food: '#b8432f', service: '#1f7a46', toilets: '#6a4fb0', room: '#8c8a85' };
     const makeGlow = (glass: boolean) => canvasTex(256, 512, (g) => {
       fill(g, '#000', 0, 0, 256, 512);
       if (glass) grad(g, Y(0.05), Y(0.72), '#6b5a40', '#3a3226', 248, 8);
@@ -500,7 +490,7 @@ export async function open(opts: SolidOptions) {
     skyCol.set(P.bg);
     underCol.set(P.under);
     if (scene.fog instanceof Fog) scene.fog.color.set(P.bg);
-    hemi.groundColor.set(pov ? (dark() ? 0x6a665f : 0xd6d0c6) : 0x8a8f99);
+    hemi.groundColor.set(pov ? pal().hemiPov : pal().hemi);
     [hemi.intensity, sun.intensity] = [pov ? 2.3 : 2.2, pov ? 0.55 : 1.4];
     shared.outline?.dispose();
     shared.outline = lineMat({ color: P.outline, transparent: true, opacity: 0.35 });
@@ -529,7 +519,7 @@ export async function open(opts: SolidOptions) {
     if (pov) shopFronts(P);
     else {
       const roomGs = solid.rooms.filter((r) => onLevel(r.level) && lineIn(r.ring)).map((r) => fillColor(
-        prism(r.ring, r.z * S + 0.02, Math.min(r.height, ROOM_H)), col3(P.room).lerp(col3(r.kind === 'room' ? P.room : PIN[r.kind]), 0.22)));
+        prism(r.ring, r.z * S + 0.02, Math.min(r.height, ROOM_H)), col3(P.room).lerp(col3(r.kind === 'room' ? P.room : P.pins[r.kind]), 0.22)));
       if (roomGs.length) addOutlined(world, merged(roomGs), cutaway(lambert({ vertexColors: true })));
     }
     if (pov) povTracks(P);
@@ -553,7 +543,7 @@ export async function open(opts: SolidOptions) {
       const pins = new InstancedMesh(pinGeo, cutaway(lambert({ color: 0xffffff })), pinList.length), m4 = new Matrix4(), col = col3();
       pinList.forEach((p, i) => {
         pins.setMatrixAt(i, m4.makeTranslation(p.x - cx, p.z * S, -(p.y - cy)));
-        pins.setColorAt(i, col.set(PIN[p.kind] || PIN.shop));
+        pins.setColorAt(i, col.set(P.pins[p.kind] || P.pins.shop));
       });
       world.add(pins);
     }
@@ -566,7 +556,10 @@ export async function open(opts: SolidOptions) {
     addLines(world, fp, cutaway(lineMat({ color: P.outline, transparent: true, opacity: 0.4, depthWrite: false })));
     singlePass(world);
     scene.add(world);
-    if (route) drawRoute();
+    if (route) {
+      buildSmooth();
+      drawRoute();
+    }
   }
   const routeThrough = (r: StationSolidRoom) => !!route && route.points.some((p, i) => {
     if (Math.round(p[2]) !== r.level) return false;
@@ -976,11 +969,11 @@ export async function open(opts: SolidOptions) {
     }
     const escMat = (color: number) => cutaway(lambert({ color, map: textures.chevron, side: DoubleSide }), true), gb = glassBase(P);
     const batches: [Geo[], Mat, boolean?][] = [
-      [esc.up, escMat(ESC_UP)], [esc.down, escMat(ESC_DOWN)], [esc.both, cutaway(lambert({ color: ESC_BOTH, side: DoubleSide }), true)],
+      [esc.up, escMat(P.up)], [esc.down, escMat(P.down)], [esc.both, cutaway(lambert({ color: P.both, side: DoubleSide }), true)],
       [bars, lambert({ color: P.handrail })], [slopes, cutaway(lambert({ color: P.step, map: textures.stripe, side: DoubleSide }), true)],
       [ramps, cutaway(decal(lambert({ color: P.step, side: DoubleSide })), true)], [glass, cutaway(lambert({ ...gb, side: DoubleSide }), true), true],
       [shafts, cutaway(lambert({ ...gb, side: pov ? THREE.FrontSide : DoubleSide })), true],
-      [rings, cutaway(decal(basic({ color: P.glassEdge, side: DoubleSide })))], [ringsOn, decal(basic({ color: ROUTE, side: DoubleSide }))],
+      [rings, cutaway(decal(basic({ color: P.glassEdge, side: DoubleSide })))], [ringsOn, decal(basic({ color: P.route, side: DoubleSide }))],
     ];
     batches.forEach(([gs, mat, plain]) => addMerged(world!, gs, mat, plain));
     if (solidPos.length) addMesh(world!, bufGeo(solidPos).setAttribute('color', f32(solidCol, 3)).setAttribute('aBase', f32(solidBase, 1)),
@@ -1005,7 +998,7 @@ export async function open(opts: SolidOptions) {
     const had = focus;
     setFocus();
     routeGroup = dropGroup(routeGroup);
-    if (!first && (had || focus || route || stale)) build(); else if (route) drawRoute();
+    if (!first && (had || focus || route || stale)) build();
     syncAmbient();
     labelsDirty = true;
     return route;
@@ -1044,6 +1037,7 @@ export async function open(opts: SolidOptions) {
     const inB = (q: Boxed) => inBox4(x, y, q.b) && inRing(x, y, q.ring);
     return c.floors.some((q) => inB(q) && !q.holes.some((h) => inRing(x, y, h))) && !c.shops.some(inB);
   }
+  // (from the route and what build() has just put up: called there only, so a train drawn later costs none of it)
   function buildSmooth() {
     smooth = null;
     if (!route || route.same) return;
@@ -1176,7 +1170,6 @@ export async function open(opts: SolidOptions) {
   }
   function drawRoute() {
     dropGroup(routeGroup);
-    buildSmooth();
     routeGroup = new Group();
     if (pov) {
       floorLine(routeGroup);
@@ -1186,8 +1179,8 @@ export async function open(opts: SolidOptions) {
     }
     const pts = routePoints();
     if (!pts.some((p, i) => i > 0 && p.distanceTo(pts[i - 1]) > 0.01)) return;
-    const caseMat = basic({ color: ROUTE_CASE, side: THREE.BackSide }), coreMat = lambert({ color: ROUTE, emissive: ROUTE, emissiveIntensity: 0.35 });
-    const xrayMat = basic({ color: ROUTE, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false });
+    const P = pal(), caseMat = basic({ color: P.routeCase, side: THREE.BackSide }), coreMat = lambert({ color: P.route, emissive: P.route, emissiveIntensity: 0.35 });
+    const xrayMat = basic({ color: P.route, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false });
     const pieces = route!.steps.filter((s) => s.to > s.from).map((s) => ({ pts: stepWorld(s, pts), thin: s.kind !== 'walk' && s.kind !== 'elevator', walk: s.kind === 'walk' }));
     if (!pieces.length) pieces.push({ pts, thin: false, walk: true });
     for (const pc of pieces) {
@@ -1202,14 +1195,14 @@ export async function open(opts: SolidOptions) {
       const path = curveOf(dp, 0.05);
       if (path.curves.length) addTube(routeGroup, path, Math.max(4, Math.round(path.getLength() / 1.5)), 0.5, 0.78, caseMat, coreMat);
     }
-    for (const [p, color] of [[pts[0], 0x1f8a4c], [pts.at(-1)!, 0xd7263d]] as const)
+    for (const [p, color] of [[pts[0], P.start], [pts.at(-1)!, P.end]] as const)
       addMesh(routeGroup, new CylinderGeometry(1.1, 1.1, 0.5, 20).translate(p.x, p.y, p.z), lambert({ color }));
     const line: V3[] = [], onWalk: number[] = [];
     for (const pc of pieces) if (pc.pts.length > 1) {
       line.push(...pc.pts);
       onWalk.push(...pc.pts.slice(0, -1).map(() => (pc.walk ? 1 : 0)), 0);
     }
-    arrowInstances(routeGroup, line, ARROW_M, TUBE_R * 1.3, ARROWHEAD, basic({ color: ROUTE_CASE, side: DoubleSide }), 0.3, onWalk);
+    arrowInstances(routeGroup, line, ARROW_M, TUBE_R * 1.3, ARROWHEAD, basic({ color: P.onRoute, side: DoubleSide }), 0.3, onWalk);
     singlePass(routeGroup);
     scene.add(routeGroup);
     activeDrawn = -2;
@@ -1223,8 +1216,8 @@ export async function open(opts: SolidOptions) {
       const a = dp[k].clone().setY(dp[k].y + 0.03 - ROUTE_Y), b2 = dp[k + 1].clone().setY(dp[k + 1].y + 0.03 - ROUTE_Y);
       if (hXZ(a, b2) > 0.1) bands.push(band(a, b2, 0.5, 0));
     }
-    addMerged(g, bands, decal(basic({ color: ROUTE, side: DoubleSide }), -3));
-    arrowInstances(g, line, 4, 0.01, FLOOR_ARROW, decal(basic({ color: ROUTE_CASE, side: DoubleSide }), -4), 0.05);
+    addMerged(g, bands, decal(basic({ color: pal().route, side: DoubleSide }), -3));
+    arrowInstances(g, line, 4, 0.01, FLOOR_ARROW, decal(basic({ color: pal().onRoute, side: DoubleSide }), -4), 0.05);
   }
   function drawActive() {
     const i = route ? stepIdx : -1;
@@ -1237,7 +1230,7 @@ export async function open(opts: SolidOptions) {
     const r = s.kind !== 'walk' && s.kind !== 'elevator' ? THIN_R * 1.2 : TUBE_R * 1.25;
     activeGroup = new Group();
     addTube(activeGroup, path, clamp(Math.round(path.getLength() / 1.5), 8, 600), r, r * 1.6,
-      basic({ color: 0xffffff, side: THREE.BackSide }), lambert({ color: ROUTE, emissive: ROUTE, emissiveIntensity: 0.5 }), 10);
+      basic({ color: pal().rim, side: THREE.BackSide }), lambert({ color: pal().route, emissive: pal().route, emissiveIntensity: 0.5 }), 10);
     scene.add(activeGroup);
   }
   const ceilingAbove = (y: number) => Math.min(y - ROUTE_Y + 3.0, Math.min(...levels.map((l) => l.z * S - SLAB_T).filter((ly) => ly > y - ROUTE_Y + 0.3)) - 0.05);
@@ -1338,7 +1331,7 @@ export async function open(opts: SolidOptions) {
         g.fillText(txt, 0, 0);
         g.restore();
       });
-      const win = 'rgba(235,250,255,0.92)', frame = 'rgba(235,250,255,0.75)', doorFill = 'rgba(235,250,255,0.18)';
+      const pane = look13 ? '245,245,247' : '235,250,255', win = `rgba(${pane},0.92)`, frame = `rgba(${pane},0.75)`, doorFill = `rgba(${pane},0.18)`;
       const railDoors = () => [(noseA ? NOSE_DOOR_M : DOOR_IN_M) - 0.9, L - (noseB ? NOSE_DOOR_M : DOOR_IN_M) - 0.5];
       rect(0.3, L - 0.3, 0.62, 0.72, frame);
       if (kind === 'single' || kind === 'tram' || kind === 'bus') {
@@ -1350,16 +1343,16 @@ export async function open(opts: SolidOptions) {
         doors.forEach((d) => rect(d, d + 1.3, single ? 0.55 : 0.45, single ? 2.5 : top, doorFill, frame));
       } else if (kind === 'loco') {
         [0.4, L - 2.6].forEach((x) => rect(x, x + 2.2, 2.3, 3.2, win));
-        for (let x = 4.2; x + 1.2 < L - 4.2; x += 2.2) rect(x, x + 1.2, 2.2, 2.9, 'rgba(235,250,255,0.35)');
-        rect(L / 2 - 1.6, L / 2 + 1.6, 1.4, 1.9, 'rgba(255,70,80,0.95)');
+        for (let x = 4.2; x + 1.2 < L - 4.2; x += 2.2) rect(x, x + 1.2, 2.2, 2.9, `rgba(${pane},0.35)`);
+        rect(L / 2 - 1.6, L / 2 + 1.6, 1.4, 1.9, look13 ? frame : 'rgba(255,70,80,0.95)');
       } else {
         rect(0.3, L - 0.3, 4.02, 4.1, frame);
         railDoors().forEach((d) => rect(d, d + 1.4, 0.75, 2.55, doorFill, frame));
         for (let x = 4.4; x + 1.5 < L - 4.2; x += 1.95) for (const [y0, y1] of [[1.3, 2.15], [2.65, 3.55]]) rect(x, x + 1.5, y0, y1, win);
-        if (kind === 'c1' || kind === 'c12') rect(0.3, kind === 'c1' ? L - 0.3 : L / 2, 3.72, 3.86, 'rgba(255,212,0,1)');
-        if (kind === 'rest') rect(0.3, L - 0.3, 3.72, 3.86, 'rgba(255,70,80,1)');
+        if (kind === 'c1' || kind === 'c12') rect(0.3, kind === 'c1' ? L - 0.3 : L / 2, 3.72, 3.86, look13 ? frame : 'rgba(255,212,0,1)');
+        if (kind === 'rest') rect(0.3, L - 0.3, 3.72, 3.86, look13 ? frame : 'rgba(255,70,80,1)');
         const num = kind === 'c1' ? ['1', '1'] : kind === 'c2' ? ['2', '2'] : kind === 'c12' ? ['1', '2'] : null;
-        num?.forEach((n, i) => text(n, i ? L - 2.9 : 2.9, 3.1, 64, n === '1' ? '#ffd400' : '#ffffff'));
+        num?.forEach((n, i) => text(n, i ? L - 2.9 : 2.9, 3.1, 64, n === '1' && !look13 ? '#ffd400' : '#ffffff'));
       }
     }, 4);
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -1412,10 +1405,10 @@ export async function open(opts: SolidOptions) {
     return layout;
   }
   function makeTrain(input: SolidTrainInput, layout: TrainLayout): SolidTrain {
-    const light = !dark(), group = new Group(), textures: Tex[] = [];
+    const light = !dark(), P = pal(), group = new Group(), textures: Tex[] = [];
     const floorY = zOf(layout.level) * S, y = layout.kind === 'train' ? (zOf(layout.level) - bedDepth(layout.level)) * S + 0.15 : floorY;
     const target = new Set(input.target), mats = new Map<string, THREE.ShaderMaterial>(), edgeMats: { on?: THREE.LineBasicMaterial; off?: THREE.LineBasicMaterial } = {};
-    const onCol = input.role === 'alight' ? (light ? HOLO_OFF_LIGHT : HOLO_OFF) : (light ? HOLO_TARGET_LIGHT : HOLO_TARGET), baseCol = light ? HOLO_LIGHT : HOLO;
+    const onCol = input.role === 'alight' ? P.holoOff : P.holoOn, baseCol = P.holo;
     const edgeMat = (on: boolean) => edgeMats[on ? 'on' : 'off'] ||= lineMat({ color: on ? onCol : baseCol, transparent: true, opacity: light ? 0.9 : 0.85, depthWrite: false });
     const ground: Geo[] = [], zoneGs: Geo[] = [], P3 = (xy: XY, up = 0) => V(xy[0], xy[1], 0, y + up);
     for (const car of layout.cars) {
@@ -1457,7 +1450,7 @@ export async function open(opts: SolidOptions) {
     }
     let zone: THREE.MeshBasicMaterial | null = null;
     if (zoneGs.length) {
-      zone = basic({ color: input.role === 'alight' ? HOLO_OFF : ROUTE, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
+      zone = basic({ color: input.role === 'alight' ? P.zoneOff : P.route, transparent: true, opacity: 0.85, depthWrite: false, side: DoubleSide });
       addMerged(group, zoneGs, zone)!.renderOrder = 8;
     }
     singlePass(group);
@@ -1790,7 +1783,12 @@ export async function open(opts: SolidOptions) {
     if (withFix) replayFix();
   };
   const onScheme = () => {
-    rebuild();
+    if (look13) { // (petrol is another one in the dark)
+      const walks = walker?.visible;
+      [you, walker] = [dropGroup(you), dropGroup(walker)];
+      if (walks) ensureWalker();
+    }
+    rebuild(look13);
     request();
   };
   mq.addEventListener('change', onScheme);
@@ -1850,8 +1848,8 @@ export async function open(opts: SolidOptions) {
       sure: !!u.levelSure, acc, mode: onWay ? 'route' : 'free', step: onWay ? sn!.step : undefined,
       offRouteSec: onWay || !onWayAt ? 0 : Math.round((now - onWayAt) / 1000), follow: following };
     if (!you) {
-      you = puck(0x0a84ff, 0xffffff, 0x0a84ff);
-      accDisc = addMesh(you, flatX(new CircleGeometry(1, 40)), basic({ color: 0x0a84ff, transparent: true, opacity: 0.13, depthWrite: false }), 9);
+      you = puck(pal().you, 0xffffff, pal().you);
+      accDisc = addMesh(you, flatX(new CircleGeometry(1, 40)), basic({ color: pal().you, transparent: true, opacity: pal().youArea, depthWrite: false }), 9);
       scene.add(you);
     }
     youAt = V(xy[0], xy[1], zOf(level), 0.3);
@@ -1911,7 +1909,7 @@ export async function open(opts: SolidOptions) {
     camera.updateProjectionMatrix();
   };
   const ensureWalker = () => {
-    if (!walker) scene.add(walker = puck(ROUTE, ROUTE_CASE, ROUTE_CASE));
+    if (!walker) scene.add(walker = puck(pal().route, pal().walkerRing, pal().routeCase));
     walker.visible = true;
   };
   const settle = () => {
@@ -2159,7 +2157,7 @@ export async function open(opts: SolidOptions) {
       carShow.said = arrow + lvText;
       const c = carShow.canvas.getContext('2d')!;
       fill(c, '#0d0f12', 0, 0, 256, 96);
-      Object.assign(c, { fillStyle: '#ffc928', textBaseline: 'middle', textAlign: 'center', font: '800 58px -apple-system, "Segoe UI", sans-serif' });
+      Object.assign(c, { fillStyle: look13 ? '#ffffff' : '#ffc928', textBaseline: 'middle', textAlign: 'center', font: '800 58px -apple-system, "Segoe UI", sans-serif' });
       c.fillText(arrow, 62, 50);
       c.fillText(lvText, 168, 50);
       carShow.tex.needsUpdate = true;
@@ -2306,10 +2304,10 @@ export async function open(opts: SolidOptions) {
       lambert({ color: P.povWall, map: S2.wall, side: DoubleSide }),
       lambert({ map: S2.shop.shop.map, emissive: 0xffffff, emissiveMap: S2.shop.shop.glow, side: DoubleSide }),
       lambert({ color: P.povCeil }), lambert({ color: P.povWall, side: DoubleSide }),
-      lambert({ vertexColors: true, side: DoubleSide }), lambert({ color: ESC_UP, map: textures.chevron, side: DoubleSide }),
+      lambert({ vertexColors: true, side: DoubleSide }), lambert({ color: P.up, map: textures.chevron, side: DoubleSide }),
       lambert({ ...glass, side: DoubleSide, forceSinglePass: true }), lambert(glass),
-      basic({ color: ROUTE, side: DoubleSide }), basic({ color: ROUTE }),
-      lineMat({ color: P.glassEdge, transparent: true, opacity: 0.7 }), holoMaterial(HOLO, S2.floor, !dark()),
+      basic({ color: P.route, side: DoubleSide }), basic({ color: P.route }),
+      lineMat({ color: P.glassEdge, transparent: true, opacity: 0.7 }), holoMaterial(P.holo, S2.floor, !dark()),
     ];
     warmGeo = new BoxGeometry(0.1, 0.1, 0.1);
     warmGeo.setAttribute('color', f32(new Array(warmGeo.getAttribute('position').count * 3).fill(1), 3));

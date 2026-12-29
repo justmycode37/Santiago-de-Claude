@@ -11,9 +11,11 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var tunnels: [ClosedRange<Double>] = []
     /// What it goes on: over a valley the bridges for that carry it.
     var on = WorldWay.path
+    /// Of a line of one way: metres above the sea of each of its points, where it does not go on the land but through a station's level; not a number: there it does.
+    var heights: [Float] = []
 
     static func == (a: Self, b: Self) -> Bool {
-        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ways.count == b.ways.count
+        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.heights.count == b.heights.count && zip(a.heights, b.heights).allSatisfy { $0.bitPattern == $1.bitPattern } && a.ways.count == b.ways.count
             && zip(a.ways, b.ways).allSatisfy { p, q in p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude } }
     }
 }
@@ -29,6 +31,8 @@ nonisolated struct WorldLines: Sendable {
         var starts = false
         /// The tunnel it is in (`tunnels`).
         var tunnel: Int?
+        /// Metres above the sea, where the line brings that itself (`WorldLine.heights`).
+        var height: Double?
     }
     /// From where to where along the line, metres, and its two portals, whether that part of the line is drawn or not.
     struct Tunnel: Sendable, Equatable { var from: Double, to: Double, line: Int, portals: [Portal] }
@@ -91,30 +95,37 @@ nonisolated struct WorldLines: Sendable {
             // (doubled each time, so that a corner stays where it is while the eye comes nearer)
             return Self.nearest * pow(2, max(0, (log2(d / Self.nearest)).rounded(.down)))
         }
-        func put(_ q: SIMD2<Double>, _ s: Double) {
-            guard s >= from, s <= to, isFirst || s > last + 0.01 else { return }
-            let t = tunnels[first...].firstIndex { s >= $0.from && s <= $0.to }
-            corners.append(Corner(at: q, along: s, line: index, starts: isFirst, tunnel: t))
+        let heights = line.heights.count == way.count ? line.heights : []
+        /// - Parameters:
+        ///   - i: the point it is after, and which share of the way to the next one it is on
+        func put(_ q: SIMD2<Double>, _ s: Double, _ i: Int, _ part: Double) {
+            var h: Double?
+            if !heights.isEmpty, case let a = Double(heights[i]), case let b = Double(heights[min(i + 1, heights.count - 1)]), !a.isNaN, part == 0 || !b.isNaN { h = part == 0 ? a : a + (b - a) * part }
+            // (a lift: one place, and another height)
+            guard s >= from, s <= to, isFirst || s > last + 0.01 || h != nil && corners.last?.height != h else { return }
+            let t = h == nil ? tunnels[first...].firstIndex { s >= $0.from && s <= $0.to } : nil
+            corners.append(Corner(at: q, along: s, line: index, starts: isFirst, tunnel: t, height: h))
             (last, isFirst) = (s, false)
         }
-        for (i, l) in lengths.enumerated() where l > 0 {
+        for (i, l) in lengths.enumerated() {
+            guard l > 0 else { if !heights.isEmpty { put(p[i], done, i, 0) }; continue }
             defer { done += l }
             guard done + l >= from, done <= to else { continue }
             func at(_ s: Double) -> SIMD2<Double> { p[i] + (p[i + 1] - p[i]) * min(1, max(0, (s - done) / l)) }
             /// The corner of the line itself: where the steps would cut it off to the eye.
             var s = done
             let near = step(p[i])
-            if i == 0 || near <= Self.nearest * 2 || Self.bend(p, i) / frame.metre > near * 0.1 { put(p[i], done) }
+            if i == 0 || near <= Self.nearest * 2 || !heights.isEmpty || Self.bend(p, i) / frame.metre > near * 0.1 { put(p[i], done, i, 0) }
             while true {
                 let k = step(at(s)), stop = (s / k + 1e-9).rounded(.down) * k + k, mark = next < fixed.count ? fixed[next] : .infinity
                 s = min(stop, mark)
                 guard s <= done + l else { break }
                 if s == mark { next += 1 }
-                put(at(s), s)
+                put(at(s), s, i, min(1, max(0, (s - done) / l)))
                 if s >= to { return }
             }
         }
-        if let e = p.last { put(e, min(all, to)) }
+        if let e = p.last { put(e, min(all, to), p.count - 1, 0) }
     }
 
     /// How far a corner is off the straight line between its neighbours.

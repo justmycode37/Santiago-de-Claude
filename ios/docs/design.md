@@ -24,7 +24,8 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
-  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
+  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), the compass while the map is turned, and at a
+  station with several levels the one that is shown ("0", "−2"; [world-levels.md](world-levels.md)).
   With the trip's card open they stand in a column at the end under it and move with its height. Where the sheet leaves too little room the layers give way first, then the compass (`MapButtons`).
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
@@ -77,7 +78,13 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 - What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
   is for saving only, never the sign of a kind of place (sights have binoculars).
 - None where the words are enough, and never two beside each other. A line's badge has its number only.
-- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row.
+- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row (so do the icons of the search, `SearchIconView`). No row gives its symbol a
+  width of its own: `RowTests` looks for one.
+- A line of parts ("Bus 107 · Bay T") that may need more than one line is a `PartsText`: no dot is left hanging at the end of a line, and what is short at the end of a part stays with the word before
+  it (`LineOrder.kept`).
+- What has to be there whole is a `wholeText()`: with hyphens the system measures a text otherwise than it draws it, and ends it in "…".
+- A choice with a value beside its name is a `ChoicePicker`: at the accessibility sizes the value stands under the name, in full.
+- A badge in a line's colour has an outline where that is the page's, and with Increase Contrast wherever it stands out less than 3 : 1 (`BadgeEdge`).
 
 ## Glass
 

@@ -23,7 +23,13 @@ final class WorldGPU {
               let behind = state(.less, false), let opened = state(.less, true), let always = state(.always, false) else { return nil }
         (self.device, self.ring, self.nearest, self.tested, self.behind, self.opened, self.always) = (device, ring, nearest, tested, behind, opened, always)
         arena = WorldArena(device)
+        // (a program that asks for it needs one also where nothing is left out)
+        let d = MTLTextureDescriptor()
+        (d.textureType, d.pixelFormat, d.width, d.height, d.arrayLength, d.usage) = (.type2DArray, .r8Unorm, 1, 1, 1, .shaderRead)
+        uncut = device.makeTexture(descriptor: d)
     }
+    /// In the place of `WorldCut.mask` while there is none.
+    let uncut: (any MTLTexture)?
 
     /// What is being made or was, by its text: the stations and the stops are drawn with the same programs. Until all parts are built (`allIsBuilt`).
     private var libraries: [String: Task<any MTLLibrary, any Error>] = [:], pipelines: [Program: Task<any MTLRenderPipelineState, any Error>] = [:]
@@ -233,7 +239,7 @@ final class WorldRing {
 /// Memory for what stays longer than a frame: a few big buffers, handed out in parts. The memory is the processor's and the
 /// graphics chip's at once, so an upload is one copy.
 final class WorldArena {
-    struct Slice {
+    nonisolated struct Slice {
         let block: Int, range: Range<Int>, buffer: any MTLBuffer
         var offset: Int { range.lowerBound }
         var bytes: Int { range.count }

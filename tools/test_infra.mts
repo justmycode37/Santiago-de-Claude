@@ -128,11 +128,73 @@ await testAsync('engine call(), NaN refusal, retry window, lazy load failures & 
         kOld.load();
         assert(reused && (await readyOk(kOld)) && st.sent === b + 1, 'reused & stale startup meta');
       }, 30000);
+      const planEnds = async (vias: number, ms: number) => {
+        const p = reason(kOld.plan({ via: Array.from({ length: vias }, () => ({ stayS: 0 })) })).then((r) => (/too slow/.test(r) ? 'too slow' : r));
+        for (let i = 0, was = st.sent; i < 50 && st.sent === was; i++) await drain();
+        mock.timers.tick(ms - 1);
+        const early = await Promise.race([p, new Promise((go) => setImmediate(go, 'waiting'))]);
+        mock.timers.tick(1);
+        return [early, await p];
+      };
+      await withTimers(['setTimeout'], async () => {
+        st.hang = true;
+        deepEq([await planEnds(0, 15000), await planEnds(1, 15000), await planEnds(2, 30000)], Array(3).fill(['waiting', 'too slow']), 'a plan through several vias may take 30 s');
+        st.hang = false;
+      });
       const bOff = (st.up = false, st.sent), kStartOff = await fresh('started-offline');
       await tick(10);
       st.up = true;
       kStartOff.load();
       assert((await readyOk(kStartOff)) && st.sent === bOff + 2, 'startup offline retried');
+    }));
+});
+
+await testAsync('a time limit that fires late, the page having stood still, leaves a moment to read an answer that has come', async () => {
+  const frame = (f: number, b: Uint8Array) => [f, 0, 0, 0, b.length, ...b];
+  const answer = new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]);
+  let clock = 0, sent = 0, come = () => {}, loaded = () => {}, isHeld = false;
+  const fetchMock = (_: unknown, init?: RequestInit) => new Promise((ok, no) => {
+    sent++;
+    come = () => ok(new Response(answer, { headers: { 'content-type': 'application/grpc-web+proto' } }));
+    init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError')));
+  });
+  const settled = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  const pass = (ms: number, by = ms) => { clock += by; mock.timers.tick(ms); };
+  await withGlobals({ location: { search: '?kante=http://localhost:1' }, window: { APP_CONFIG: {} }, fetch: fetchMock, performance: { now: () => clock } }, () =>
+    withMocks([['lazy.ts', {
+      LoadError: class extends Error {}, reloadNote: () => null,
+      load: (_: string, part: () => Promise<unknown>) => (isHeld ? new Promise<void>((ok) => { loaded = ok; }).then(part) : part()),
+    }, SRC_URL]], async () => {
+      const { KANTE } = await import(new URL('engine.ts?late', SRC_URL).href), { KANTE: held } = await import(new URL('engine.ts?late-client', SRC_URL).href);
+      await import(new URL('engine-rpc.ts', SRC_URL).href);
+      const ask = async (K: typeof KANTE = KANTE) => {
+        const said = { is: 'waiting' }, before = sent;
+        void K.search({ q: 'Bern' }).then(() => { said.is = 'answered'; }, (e: Error) => { said.is = e.message; });
+        await settled();
+        eq(sent - before, isHeld ? 0 : 1);
+        return said;
+      };
+      const after = async (said: { is: string }, ...step: [number, number?]) => { pass(...step); await settled(); return said.is; };
+      await withTimers(['setTimeout'], async () => {
+        const had = await ask(); // 3 s, and the page stands still until 3.5 s
+        const late = await after(had, 3000, 3500);
+        come();
+        await settled();
+        deepEq([late, had.is], ['waiting', 'answered'], 'late, the answer there');
+        const none = await ask();
+        deepEq([await after(none, 3000, 9000), await after(none, 999), await after(none, 1)], ['waiting', 'waiting', 'engine: too slow'], 'late, no answer');
+        const usual = await ask();
+        deepEq([await after(usual, 2999), await after(usual, 1)], ['waiting', 'engine: too slow'], 'on time');
+        isHeld = true;
+        const client = await ask(held); // 3 s and 5 s for its client
+        const stood = await after(client, 8000, 9000);
+        isHeld = false;
+        loaded();
+        await settled();
+        come();
+        await settled();
+        deepEq([stood, client.is], ['waiting', 'answered'], 'the same for its client');
+      });
     }));
 });
 
@@ -230,10 +292,10 @@ test('map-places columnar tiles roundtrip and repository tile integrity', () => 
 group('Repo checks, dev server, bundle hashing & osm_pbf.py');
 test('external host allowlist, i18n dictionaries & bar-targets', () => {
   const ALLOWED = new Set((
-    'kante.omniroute.app vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org unpkg.com routing.openstreetmap.de '
+    'kante.omniroute.app vectortiles.geo.admin.ch tiles.mapterhorn.com 3d.geo.admin.ch translate.googleapis.com upload.wikimedia.org thumb.wikimedia.org unpkg.com routing.openstreetmap.de '
     + 'photon.komoot.io api.openstreetmap.org www.wikidata.org api3.geo.admin.ch wmts.geo.admin.ch transport.opendata.ch liftradar.eu www.w3.org www.openstreetmap.org '
     + 'www.swisstopo.admin.ch mapterhorn.com commons.wikimedia.org creativecommons.org api.panoramax.xyz www.mapillary.com github.com www.sbb.ch www.stadt-zuerich.ch '
-    + 'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch'
+    + 'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
   ).split(' '));
   const srcDir = path.join(ROOT, 'src'), found = new Set<string>();
   const srcFiles = fs.readdirSync(srcDir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|mts)$/.test(f) && !/^gen[\\/]/.test(f));
@@ -320,13 +382,14 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     server.close();
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  const names = (ml: string) => bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', platforms: 'p.js', ppocr: 'o.js' }, {}, ml, new Set())
+  const names = async (ml: string) => (await bundle(false, new Map(), { lines: 'l.js', buildings: 'b.js', models: 'm.js', platforms: 'p.js', ppocr: 'o.js', yolox: 'y.js', engine: 'e.js' }, {}, ml, new Set()))
     .filter((m) => m.file.endsWith('.js')).map((m) => ({
       file: m.file, ml: (typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8')).includes(`${ml}/maplibre-gl.mjs`),
     }));
-  const a = names('maplibre-0000000000'), again = names('maplibre-0000000000'), b = names('maplibre-1111111111');
+  const a = await names('maplibre-0000000000'), again = await names('maplibre-0000000000'), b = await names('maplibre-1111111111');
   const main = (xs: typeof a) => xs.find((f) => /^main-[^/]+\.js$/.test(f.file)), before = new Set(a.map((f) => f.file));
-  assert(main(a)?.ml === true && JSON.stringify(a) === JSON.stringify(again) && main(a)?.file !== main(b)?.file
+  // (which part of the bundle has the library is esbuild's: main.ts itself, or one it shares)
+  assert(a.some((f) => f.ml) && JSON.stringify(a) === JSON.stringify(again) && main(a)?.file !== main(b)?.file
     && b.filter((f) => f.ml).every((f) => !before.has(f.file)) && b.some((f) => !f.ml), 'bundle hashes');
 });
 

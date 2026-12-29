@@ -231,8 +231,16 @@ nonisolated enum LineColors {
     /// The line round a badge that is not filled, on the map's signs (`Palette.card`): the colour the line is drawn in; with Increase Contrast one that stands out from them 3 : 1.
     static func outline(_ c: LineColor, dark: Bool, strong: Bool) -> UInt32 {
         let colour = dark ? c.darkLine : c.line
-        return strong ? onGround(colour, fg: c.fg, ground: dark ? 0x333333 : white, to: dark ? 0xF2F3F5 : ink, enough: 3, target: 3) : colour
+        return strong ? onGround(colour, fg: c.fg, ground: dark ? card : white, to: dark ? 0xF2F3F5 : ink, enough: 3, target: 3) : colour
     }
+
+    /// The line round a filled badge: where its colour is the page's, and with Increase Contrast wherever it stands out from the cards less than 3 : 1.
+    static func edge(_ c: LineColor, dark: Bool, strong: Bool) -> UInt32? {
+        guard strong else { return dark ? c.darkEdge : c.edge }
+        return contrast(c.bg, dark ? card : white) >= 3 ? nil : outline(c, dark: dark, strong: true)
+    }
+    /// The cards on the dark page with Increase Contrast.
+    private static let card: UInt32 = 0x333333
 
     // MARK: - Names
 

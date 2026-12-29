@@ -1,7 +1,7 @@
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import {
-  KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchField, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer,
+  KIND, inField, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchField, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer,
 } from './search.ts';
 import { filled, render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
@@ -308,7 +308,7 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
   if (whenOnline) removeEventListener('online', whenOnline);
   whenOnline = () => {
     whenOnline = null;
-    if (field === searchState.field && document.activeElement === inputs[field] && inputs[field].value.trim() === text) void search(text);
+    if (field === searchState.field && inField(field) && inputs[field].value.trim() === text) void search(text);
   };
   addEventListener('online', whenOnline, { once: true });
 }
@@ -319,7 +319,7 @@ export async function search(text: string) {
     const rows = await searchKante(text).catch(() => null);
     if (stale() || inputs.via.value.trim() !== text) return;
     Object.assign(searchState, { results: (rows || []).filter((r) => r.kanteId?.startsWith('st:')), placeCategory: null, partial: false, expanded: false, last: { field, text } });
-    if (document.activeElement === inputs.via) render(rows ? 'No results' : 'Search unavailable');
+    if (inField('via')) render(rows ? 'No results' : 'Search unavailable');
     return;
   }
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
@@ -359,7 +359,7 @@ export async function search(text: string) {
     }
     searchState.last = { field, text };
     searchState.partial = final && !st.swiss && !kante && searchState.results.length > 0;
-    if (!draw || document.activeElement !== input || !document.hasFocus()) return;
+    if (!draw || !inField(field) || !document.hasFocus()) return;
     const answered = !!(st.swiss || st.online || kante), offline = navigator.onLine === false && !searchState.results.length;
     render(!final || !st.placesReady ? 'Searching…'
       : offline ? 'No connection. The search works again once you’re online.'
@@ -402,7 +402,7 @@ const ahead = {
 const fitsWords = (r: { title: string; subtitle?: string }, words: string[]) =>
   ((own) => words.every((w) => own.some((o) => o.startsWith(w))))(wordsOf(r.title + ' ' + (r.subtitle || '')));
 const currentField = (field: SearchField, text: string) =>
-  searchState.field === field && document.activeElement === inputs[field] && document.hasFocus() && inputs[field].value.trim() === text;
+  searchState.field === field && inField(field) && document.hasFocus() && inputs[field].value.trim() === text;
 const listedFull = (field: SearchField, text: string) => !!ahead.listFor && ahead.listFor.field === field && ahead.listFor.text === text && ahead.listFor.full;
 export function typeAhead(text: string, field: SearchField) {
   clearTimeout(ahead.timer);

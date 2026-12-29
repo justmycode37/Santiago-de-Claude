@@ -23,7 +23,7 @@ nonisolated struct BuildingInfo: BitwiseCopyable, Equatable, Sendable {
     /// The first 32 bits of its number in swisstopo's data.
     var key: UInt32
     /// 1: a station's. 2: under the land or a roof on posts, no shade at its foot. 4: left out, a landmark stands there.
-    /// 8: a roof without walls, drawn as a thin sheet one sees a little through.
+    /// 8: a roof without walls, drawn as a thin sheet one sees a little through. The upper 16 bits: the levels of a station that reach under it (`StandingCell.open`).
     var flags: UInt32
 
     static let station: UInt32 = 1, floats: UInt32 = 2, hidden: UInt32 = 4, canopy: UInt32 = 8

@@ -336,7 +336,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
 }
 
 fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
-    let tt: &Timetable = &rt.tt;
+    let tt = &*rt.tt;
     let vias = &q.via[..q.via.len().min(MAX_VIA)];
     debug_assert_eq!(N == 1, vias.is_empty());
     let anchor_stop = q.access.first().or_else(|| q.egress.first()).map_or(0, |&(st, _)| st as usize);
@@ -532,15 +532,15 @@ impl<'a> Engine<'a> {
                 let lo = t.saturating_sub(back);
                 if pmax + shift < lo { continue; }
                 if pmin + shift >= best_dep.saturating_add(EARLY_SLACK) { break; }
-                let (col, trips) = self.days.column(h, d, i);
+                let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(lo, shift);
-                for j in col.partition_point(|&x| x < target)..col.len() {
-                    let sd = col[j] + shift;
+                for j in col.first_at(target)..col.trips.len() {
+                    let sd = col.at(j) + shift;
                     if sd >= best_dep.saturating_add(EARLY_SLACK) { break; }
-                    let l = lv.trip(date, trips[j]);
+                    let l = lv.trip(date, col.trips[j]);
                     let Some(ld) = live_dep(l, i, sd) else { continue };
                     if ld >= t && ld < best_dep && later(ld, d, j) {
-                        (best_dep, best) = (ld, Some((trips[j], d, j, l)));
+                        (best_dep, best) = (ld, Some((col.trips[j], d, j, l)));
                     }
                 }
             } else {
@@ -549,13 +549,13 @@ impl<'a> Engine<'a> {
                     if self.live.is_none() { break; }
                     continue;
                 }
-                let (col, trips) = self.days.column(h, d, i);
+                let col = self.days.column(self.tt, h, d, i);
                 let target = sub_shift(t, shift);
-                let mut j = col.partition_point(|&x| x < target);
-                while j < col.len() && col[j] + shift < best_dep && !later(col[j] + shift, d, j) { j += 1; }
-                if j < col.len() {
-                    let dep = col[j] + shift;
-                    if dep < best_dep { (best_dep, best) = (dep, Some((trips[j], d, j, None))); }
+                let mut j = col.first_at(target);
+                while j < col.trips.len() && col.at(j) + shift < best_dep && !later(col.at(j) + shift, d, j) { j += 1; }
+                if j < col.trips.len() {
+                    let dep = col.at(j) + shift;
+                    if dep < best_dep { (best_dep, best) = (dep, Some((col.trips[j], d, j, None))); }
                     if self.live.is_none() && !wraps { break; }
                 }
             }
@@ -574,11 +574,11 @@ impl<'a> Engine<'a> {
     #[inline(always)]
     fn prev_dep_ge(&self, h: &PatDays, i: usize, c: &Cur<'a>, r: Secs) -> bool {
         let d = (c.day + 1) as usize;
-        if c.slot > 0 { return self.days.column(h, d, i).0[c.slot as usize - 1] + c.shift >= r; }
+        if c.slot > 0 { return self.days.column(self.tt, h, d, i).at(c.slot as usize - 1) + c.shift >= r; }
         for dd in (0..d).rev() {
             let shift = self.days.shift(dd as i32 - 1);
             if h.max + shift < r { return false; }
-            if let Some(&x) = self.days.column(h, dd, i).0.last() { return x + shift >= r; }
+            if h.m[dd] > 0 { return self.days.column(self.tt, h, dd, i).at(h.m[dd] as usize - 1) + shift >= r; }
         }
         false
     }
@@ -590,13 +590,13 @@ impl<'a> Engine<'a> {
             let (back, ahead, live) = self.pat_back(d, p).map_or((0, 0, None), |b| (b, EARLY_SLACK, self.live));
             let (slo, shi) = (lo.saturating_sub(back), hi.saturating_add(ahead));
             if pmax + shift < slo || pmin + shift > shi { continue; }
-            let ((col, trips), date) = (self.days.column(h, d, i), self.q.date + d as Date - 1);
+            let (col, date) = (self.days.column(self.tt, h, d, i), self.q.date + d as Date - 1);
             let target = sub_shift(slo, shift);
-            for j in col.partition_point(|&x| x < target)..col.len() {
-                let sd = col[j] + shift;
+            for j in col.first_at(target)..col.trips.len() {
+                let sd = col.at(j) + shift;
                 if sd > shi { break; }
-                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, trips[j])), i, sd) else { continue };
-                if ld >= lo && ld <= hi { f(trips[j], d as i8 - 1, ld); }
+                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trips[j])), i, sd) else { continue };
+                if ld >= lo && ld <= hi { f(col.trips[j], d as i8 - 1, ld); }
             }
         }
     }
@@ -1014,10 +1014,10 @@ impl<'a> Engine<'a> {
                 let (ready, mut budget, list) = (self.s.lab[si][k - 1].ready, 2 * all.len() + 8, tt.stop_patterns(s));
                 'days: for d in 0..3usize {
                     let (day, shift) = (&days.days[d], days.shift(d as i32 - 1));
-                    if !day.sd_ok {
+                    let Some(deps) = day.stop_departures(tt, s) else {
                         listed = false;
                         break;
-                    }
+                    };
                     let (lo_t, hi_t) = if has_live {
                         let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, EARLY_SLACK));
                         (ready.saturating_sub(back), bound.saturating_add(ahead))
@@ -1025,7 +1025,6 @@ impl<'a> Engine<'a> {
                         (ready, bound)
                     };
                     if day.t_max.saturating_add(shift) < lo_t || day.t_min.saturating_add(shift) >= hi_t { continue; }
-                    let deps = day.stop_departures(s);
                     let from = ((lo_t as i64 - shift as i64).clamp(0, (MAX_PACKED_TIME - 1) as i64) as u32) << ENT_BITS;
                     for &x in &deps[deps.partition_point(|&x| x < from)..] {
                         if (x >> ENT_BITS) as Secs + shift >= hi_t { break; }

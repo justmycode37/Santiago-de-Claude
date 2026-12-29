@@ -6,6 +6,61 @@ vehicles stand on the land as bodies, go under it in tunnels, as a journey's rid
 in 3D. Road tunnels have an icon at
 each end, flat or tilted.
 
+## Native Android viewer
+
+Tilt the main Android map to see nearby swissBUILDINGS3D roofs and translucent stations.
+The [MapLibre Android renderer](https://maplibre.org/maplibre-style-spec/terrain/) uses
+flat ground. The app falls back to vector extrusions where detailed geometry is
+unavailable. Measured station footprints clear overlapping roofs so platforms
+remain visible through the glass.
+
+The roofs, the stations and the indoor walk are drawn inside MapLibre's own frame by a
+custom layer (`map/CityLayer.kt` on `rendering/MapLayerBridge.kt`), with that frame's
+camera, so they cannot lag behind the map. The layer sits over the route's lines and
+under the names. Extrusions give way only where surveyed cells stand on every side, and
+only after those cells are drawn. Flat, the layer draws nothing. Without OpenGL ES 3 the
+map keeps the extrusions.
+
+The live vehicles and the position marker are drawn in that frame too (`map/MarkerLayer.kt`,
+`rendering/MarkerRenderer.kt`), flat and tilted. They are laid out anew for every frame with
+its camera, so no map source changes while they move, and the map is redrawn only when one
+of them moved by a step. A vehicle's destination is drawn once into a picture in the system's
+font, not with the map's letters. Where the layer host is missing, a view over the map draws
+the same markers.
+
+For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
+under **Maps** on the optional bar. The viewer starts at the current map camera, journey
+or outdoor trail. Back carries the centre, zoom and bearing back to the map. Tap a station
+label to open its departure board.
+
+The viewer drapes swisstopo tiles over Mapterhorn heights at real scale. At zoom 13 and
+closer with buildings enabled, the swissTLM3D base leaves roofs to the meshes. The National
+Map preserves footpaths and place names on trails, at wider scales and with buildings off.
+It is also available from **More**. Satellite uses SWISSIMAGE. Tile services receive the
+viewed tile indices. Routes and the position marker stay on the device.
+
+At a close zoom, the viewer reads the same swissBUILDINGS3D cells as the web renderer
+when **Buildings in 3D** is enabled. On the default relief map the buildings stay standing
+at any tilt, because that map draws none itself. On Map and Satellite they fade out below
+a tilt of 16° and are gone at 3°, where the base map shows them. It decodes the positions and
+triangles locally, groups connected pieces and sets them on the downloaded terrain.
+The viewer prioritizes cells that cover the visible ground and keeps buildings on screen
+while replacements load during a pan. It skips unsupported cells and limits how much it
+uploads each frame. Up to 64 cells can be active at once, subject to memory and triangle
+limits. Slow connections, Android Data Saver and a followed ride reduce the radius and
+cap the selection at 12 cells. Low-memory devices use smaller tile and geometry budgets.
+
+Bridges use the shared `public/bridges` tiles included in the APK. Decks keep the source
+heights where they clear the ground. Ends within 3 m of the ground are treated as landings.
+Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks separate.
+At close zoom it animates live vehicles using the same motion data as the main map.
+Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
+crossings and partially loaded decks fall back to terrain height. The indoor station
+viewer is a separate screen. See
+[Android parity](android-parity.md) for switching to Classic.
+
+The following sections describe the web renderer.
+
 ## Terrain and a fast tilt (`src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
@@ -15,7 +70,9 @@ each end, flat or tilted.
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
   shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
   1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
-  hold up the first map. A tilt before that loads them at once.
+  hold up the first map. A tilt before that loads them at once. While the flat map zooms the source is held (`holdDem()`)
+  and asks for nothing: a flight across the country fetched megabytes of terrain at every zoom it passed. 1.5 s after the
+  map comes to rest, from zoom 12, it goes on.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -65,7 +122,7 @@ each end, flat or tilted.
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
   from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
-- **The local terrain, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `terrain.ts`
+- **The local terrain, fetched ahead:** 1.5 s after the map settles somewhere new (from zoom 12; what is still waiting is dropped when it moves on), `terrain.ts`
   (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
   draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
@@ -168,7 +225,8 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
   through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
   stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
-  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. A route drawn
+  again only because you are further along it keeps the mask: the lines are compared whole (`uncut`), not cut where you are. Its
   heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
   4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
   1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is

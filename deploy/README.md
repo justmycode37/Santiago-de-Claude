@@ -39,6 +39,33 @@ services. `kante-data` names swisstopo's terrain model the first night and build
 tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
 
+## An engine of your own, to test with
+
+On your own Linux machine, or in WSL on Windows (Ubuntu with systemd), as your own user:
+
+```sh
+git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
+KANTE_PORT=8480 ~/kante-host/repo/deploy/deploy.sh --install --test
+```
+
+`--test` leaves out the tunnel and both timers: nothing is public, and it stays as it is until you say otherwise. It has nothing to do
+with the running instance above. The checkout and the data take a few GB, the first build some ten minutes.
+
+```sh
+~/kante-host/repo/deploy/deploy.sh --force                          # the newest main
+KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, as pushed
+~/kante-host/repo/deploy/deploy.sh --refresh-data --now             # new timetable, map and travel times
+```
+
+- **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
+- **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
+  website takes that one from `config.js` (`config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
+  its build ([android/README.md](../android/README.md), Santiago Test).
+- **Live data** needs a key of your own (above); without one there is the timetable only.
+- **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
+  answers by itself (0.8 GB; [`kante/client/README.md`](../kante/client/README.md)).
+- **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
+
 ## What a deploy does
 
 `deploy.sh` fetches `main`. If neither `kante/engine` nor the API schema (`kante/proto/kante`) differs from the running

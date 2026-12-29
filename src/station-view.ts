@@ -1,8 +1,9 @@
 import { developerMode } from './dom.ts';
 import {
-  StationRoute, isRailLayout, loadRailLayout, placeWords, stationJourneyRoute,
+  StationRoute, loadRailLayout, placeWords, stationJourneyRoute,
   type StationRouteEndpoint, type StationRouteResult, type StationRouteStep, type StationRouteStopRef,
 } from './station-route.ts';
+import { isRailLayout } from './station-layout.ts';
 import { load, reloadNote } from './lazy.ts';
 import {
   Station3D, hasSolid, loadScript, loadSolid, readySolid as ready,
@@ -613,7 +614,9 @@ const isStale = (id: number, v: SolidView, st: TrainState, ask?: number) => id !
 function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
   [classNow, aimedKey] = [CLASS_KEY.get(), ''];
   classSeq++;
-  arrivalAt = v.route?.points.length ? [v.route.points.at(-1)![0], v.route.points.at(-1)![1]] : null;
+  // (the nearest door is looked for where the walk comes to the platform, not where the train's middle is: that is further along, past doors)
+  const spot = !!opts.to?.stop && !!opts.to.spot, way = spot ? StationRoute.route(v.model, opts.from!, { ...opts.to!, spot: false } as Station3DEndpoint, prefs()) : v.route;
+  arrivalAt = way?.points.length ? [way.points.at(-1)![0], way.points.at(-1)![1]] : null;
   trainStates = [opts.alight, opts.board].filter((t): t is Station3DTrain => !!t)
     .map((train) => ({ train, shown: null, layout: null, target: [], plan: null, planned: train.mode !== 'train', hidden: false }));
   const al = trainStates.find((x) => x.train.role === 'alight'), bo = trainStates.find((x) => x.train.role === 'board'), pk = StationRoute.platformKey;

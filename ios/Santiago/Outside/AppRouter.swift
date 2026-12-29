@@ -15,6 +15,8 @@ final class AppRouter {
     @ObservationIgnored var file: URL?
     /// The app was started for something: a link, a widget, a shortcut, a file, a place that was shared. (Known before the first screen is there.)
     @ObservationIgnored var wasOpenedFor = false
+    /// To the trip that is followed (`LiveServices.openTracking`).
+    @ObservationIgnored var openFollowed: () -> Void = {}
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -104,6 +106,9 @@ final class AppRouter {
         case .go(.work): goTo(.work, app, search)
         case .go(.saved(let id)):
             if let s = search.saved.list.first(where: { $0.id == id }) { leave(to: s, app, search) } else { search.flash(String(localized: "That place is no longer saved.")) }
+        case .go(.journey(let id)):
+            if id == OutsideJourney.followed { return openFollowed() }
+            if let s = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) { app.journeys.open(saved: s) } else { search.flash(String(localized: "That journey is no longer saved.")) }
         case .go(.recent(let id)):
             if !search.openRecent(id) { search.flash(String(localized: "That trip is no longer in your search history.")) }
         case .go(.search(let q)):

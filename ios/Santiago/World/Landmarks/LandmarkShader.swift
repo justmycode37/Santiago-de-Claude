@@ -63,7 +63,8 @@ enum LandmarkShader {
 
     fragment float4 landmarkFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return landmarkColour(in, w); }
 
-    fragment float4 landmarkFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment float4 landmarkFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return landmarkColour(in, w);
     }

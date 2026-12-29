@@ -8,6 +8,7 @@ struct HikesScreen: View {
     @State private var picksFile = false
     @State private var deleting: Hike?
     @FocusState private var isTyping: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var store: HikeStore { outdoors.hikes }
 
@@ -67,10 +68,10 @@ struct HikesScreen: View {
         .cardEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
         .cardHead {
             VStack(spacing: 0) {
-                SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
+                SheetHeader(Text("Hikes"), subtitle: typeSize.isAccessibilitySize ? nil : Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
                 }
-                HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
+                SheetSearchField("Search hiking routes", text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
         .ownHeader()
@@ -102,34 +103,6 @@ struct HikesScreen: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: 9, leading: 20, bottom: 9, trailing: 20))
-    }
-}
-
-/// The search field on the sheet, as the one of the home screen.
-private struct HikeSearchField: View {
-    @Binding var text: String
-    var isTyping: FocusState<Bool>.Binding
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text("Search hiking routes").foregroundStyle(Color.primary.opacity(0.6)))
-                .accessibilityLabel("Search hiking routes")
-                .focused(isTyping)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-            if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.feltPlain)
-                    .padding(.trailing, -13)
-                    .accessibilityLabel("Clear")
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
-        .background(.fill.tertiary, in: Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { isTyping.wrappedValue = true }
     }
 }
 

@@ -1,0 +1,157 @@
+{
+  "about": "The last walk is longer than the longest one wanted (10 min).",
+  "now": "2027-01-12 13:55",
+  "from": {
+    "name": "Thun",
+    "at": [46.7548515, 7.6296073],
+    "id": "st:Parentch:1:sloid:7100"
+  },
+  "to": {
+    "name": "By the lake of Amsoldingen",
+    "at": [46.7302, 7.589]
+  },
+  "leave": "2027-01-12 14:05",
+  "settings": {
+    "maxWalkMin": 10
+  },
+  "open": 1,
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 12 min",
+        "leaves": "14:07",
+        "arrives": "14:39",
+        "lasts": "32 min",
+        "changes": "Direct",
+        "chain": [
+          "3",
+          "walk 18 (too long)"
+        ],
+        "boards": "14:10",
+        "platform": "Bay L"
+      },
+      {
+        "says": "Leave in 22 min",
+        "leaves": "14:17",
+        "arrives": "14:49",
+        "lasts": "32 min",
+        "changes": "Direct",
+        "chain": [
+          "3",
+          "walk 18 (too long)"
+        ],
+        "boards": "14:20",
+        "platform": "Bay L"
+      },
+      {
+        "leaves": "14:57",
+        "arrives": "15:21",
+        "lasts": "24 min",
+        "changes": "Direct",
+        "chain": [
+          "3",
+          "walk 7"
+        ],
+        "boards": "15:00",
+        "platform": "Bay L"
+      },
+      {
+        "leaves": "15:57",
+        "arrives": "16:21",
+        "lasts": "24 min",
+        "changes": "Direct",
+        "chain": [
+          "3",
+          "walk 7"
+        ],
+        "boards": "16:00",
+        "platform": "Bay L"
+      }
+    ],
+    "first": 1,
+    "opened": {
+      "trip": 1,
+      "leaves": "14:07",
+      "arrives": "14:39",
+      "lasts": "32 min",
+      "changes": "Direct",
+      "says": "Leave in 12 min",
+      "platform": "Bay L",
+      "steps": [
+        {
+          "place": "Thun",
+          "time": "14:07"
+        },
+        {
+          "walk": "to Bay L",
+          "lasts": "2 min",
+          "far": "180 m",
+          "way": [
+            "21 steps up"
+          ]
+        },
+        {
+          "ride": "3",
+          "to": "Allmendingen b.Thun,Wendeplatz",
+          "board": {
+            "time": "14:10",
+            "stop": "Thun, Bahnhof",
+            "platform": "Bay L"
+          },
+          "stops": "9 stops · 11 min",
+          "leave": {
+            "time": "14:21",
+            "stop": "Allmendingen b.Thun,Wendeplatz"
+          },
+          "timetableOnly": true
+        },
+        {
+          "walk": "to By the lake of Amsoldingen",
+          "lasts": "18 min",
+          "far": "1.4 km",
+          "spare": "Longer than your maximum walk — 10 min"
+        },
+        {
+          "place": "By the lake of Amsoldingen",
+          "time": "14:39"
+        }
+      ]
+    }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "trips.0.chain.1",
+      "shows": "walk 18",
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.0.notes",
+      "shows": [
+        "Longer than your maximum walk"
+      ],
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.1.chain.1",
+      "shows": "walk 18",
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.1.notes",
+      "shows": [
+        "Longer than your maximum walk"
+      ],
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.3.spare",
+      "shows": "Longer than your maximum walk",
+      "known": "android-long-walk"
+    }
+  ]
+}

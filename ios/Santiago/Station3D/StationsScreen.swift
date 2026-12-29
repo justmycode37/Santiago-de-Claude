@@ -4,6 +4,7 @@ import SwiftUI
 struct StationsScreen: View {
     @Environment(AppModel.self) private var app
     @State private var query = ""
+    @FocusState private var isTyping: Bool
     @State private var all: [Station3DCatalog.Entry] = []
 
     private var shown: [Station3DCatalog.Entry] {
@@ -24,11 +25,7 @@ struct StationsScreen: View {
         .cardHead {
             VStack(spacing: 6) {
                 SheetHeader(Text("Stations in 3D"), onClose: close)
-                TextField("Search for a station", text: $query)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(Palette.quiet, in: Capsule())
+                SheetSearchField("Search for a station", text: $query, isTyping: $isTyping)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }

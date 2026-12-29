@@ -26,6 +26,12 @@ struct WorldUniforms {
     var sink: Float = 0
     /// Nothing of the ground's picture is on land that looks up less than this, the cosine of its slope (a film's: the map's paths and lines would be grey bands across a cliff), and none of its lines on a lake. 0: all of it is there.
     var bareCliffs: Float = 0
+    /// What is left out while a level of a station is looked at (`WorldCut`): where its picture's corner in the south-west is, metres round the eye, and 1 / how far it goes (0: nothing is left out).
+    var cutAt = SIMD4<Float>()
+    /// How far it has gone from one picture to the next, which these two are, and how far all else steps back.
+    var cutBy = SIMD4<Float>()
+    /// How high the tops of these two are over the eye.
+    var cutUp = SIMD4<Float>()
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -56,6 +62,8 @@ struct WorldSoftness {
 enum WorldShaders {
     /// Metres round the edge of a house in which the light goes over from one side to the other: the style of the whole world. Others have a share of it (`softly`).
     nonisolated static let soft: Float = 0.6
+    /// Where the picture of what is left out is bound, for all of a frame (`WorldCut.mask`).
+    nonisolated static let cut = 30
 
     /// Before the source of each part.
     static let common = """
@@ -67,6 +75,7 @@ enum WorldShaders {
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
         float time, eyeHeight, focal, dark, satellite, shade, rise, forward, sink, bareCliffs;
+        float4 cutAt, cutBy, cutUp;
     };
 
     /// `WorldPlace`: how a tile's own metres get to the eye.
@@ -114,16 +123,44 @@ enum WorldShaders {
     inline float4 softly(float3 colour, float share) { return float4(colour, 1 - saturate(kSoft * share)); }
 
     /// Far things take the colour of the air.
-    inline float3 hazed(constant World& w, float3 colour, float3 p) {
+    inline float3 aired(constant World& w, float3 colour, float3 p) {
         float d = length(p) / w.haze.w;
         return mix(colour, w.haze.rgb, 1 - exp(-d * d));
     }
+    /// So does all that is there besides a level of a station that is looked at.
+    inline float3 hazed(constant World& w, float3 colour, float3 p) { return mix(aired(w, colour, p), w.haze.rgb, w.cutBy.w); }
 
     /// For what comes and goes: drops a share of the pixels, in an even pattern that stands still on the screen.
     inline bool dithered(float4 at, float shown) {
         const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
         uint2 p = uint2(at.xy) & 3;
         return (float(m[p.x + p.y * 4]) + 0.5) / 16 >= shown;
+    }
+
+    /// Whether this pixel is left out, since one looks into a station there (`WorldCut`). While one level goes over into another each pixel is of the one or of the other, and all that is drawn there knows by the
+    /// same pattern of which: so there is never a hole.
+    constexpr sampler cutSampler(filter::linear, address::clamp_to_edge);
+    constant float kCutEdge = 128.0 / 255;
+    /// The level a pixel is of (1…; 0: the station as it is seen from outside).
+    inline int cutLevel(constant World& w, float4 at) { return w.cutAt.z <= 0 ? 0 : int(dithered(at, 1 - w.cutBy.x) ? w.cutBy.z : w.cutBy.y); }
+    inline bool inCut(constant World& w, texture2d_array<float> cut, float2 p, int level) {
+        float2 q = (p - w.cutAt.xy) * w.cutAt.zw;
+        return all(q > 0) && all(q < 1) && cut.sample(cutSampler, q, uint(level)).r > kCutEdge;
+    }
+    /// So is what stands before the level, as the eye has it: from every side and from low down one sees all of its floor.
+    inline bool cutAway(constant World& w, texture2d_array<float> cut, float4 at, float3 p) {
+        int level = cutLevel(w, at);
+        if (level == 0) return false;
+        if (inCut(w, cut, p.xy, level)) return true;
+        float top = level == int(w.cutBy.z) ? w.cutUp.y : w.cutUp.x;
+        return top < -0.5 && p.z > top + 0.1 && p.z < -0.1 && inCut(w, cut, p.xy * (top / p.z), level);
+    }
+    /// A house or a roof the level reaches under goes whole, not in slices. `floors`: a bit for each level it stands on.
+    inline bool cutWhole(constant World& w, float4 at, uint floors) { int level = cutLevel(w, at); return level > 0 && (floors >> (level - 1) & 1); }
+    /// All that hangs over a station's platforms goes with the first level one looks at.
+    inline bool cutOver(constant World& w, texture2d_array<float> cut, float4 at, float3 p) {
+        float2 q = (p.xy - w.cutAt.xy) * w.cutAt.zw;
+        return cutLevel(w, at) > 0 && ((all(q > 0) && all(q < 1)) || cutAway(w, cut, at, p));
     }
 
     // Stations, whether the houses' part draws them or the stations' own.

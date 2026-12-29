@@ -52,6 +52,10 @@ files=(
   "$S/World/Names/NameShader.swift"
   "$S/World/Names/NamePart.swift"
   "$S/World/Names/NameCost.swift"
+  "$S/World/Levels/WorldCut.swift"
+  "$S/World/Levels/LevelShader.swift"
+  "$S/World/Model/Levels/LevelField.swift"
+  "$S/World/Model/Levels/LevelTone.swift"
   "$S/World/Nature/TreeShader.swift"
   "$S/World/Nature/TreePart.swift"
   "$S/World/Traffic/TrafficShader.swift"
@@ -59,7 +63,7 @@ files=(
 )
 for f in "$S"/World/Model/*.swift "$S"/World/Model/Stations/*.swift; do
   case "$(basename "$f")" in
-    TunnelHeights.swift|CablewayRide.swift|Traffic.swift) ;;
+    TunnelHeights.swift|CablewayRide.swift|Traffic.swift|NearStreets.swift) ;;
     *) files+=("$f") ;;
   esac
 done

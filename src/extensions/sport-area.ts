@@ -11,6 +11,8 @@ import { AlertKind, WalkKind, ll, type StopCall } from '../kante-api.ts';
 import { nowMs } from '../now.ts';
 import { hereLately, onceHere } from '../app/location.ts';
 import { overDraped } from '../app/terrain.ts';
+import { AREAS13, areaSigns13, placeProps13, sportLayers13, sportStrength, type SportOver } from '../app/map13-sport.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { currentTheme } from '../theme.ts';
 import { mk } from '../dom.ts';
 import { hideToast, showToast } from '../toast.ts';
@@ -18,7 +20,9 @@ import { attrs, dropMap, mapOn, section, switchRow, type ExtensionContext } from
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 import type { JourneyEnd, JourneyTrip } from './slots.ts';
 import { LAYERS, type Layer } from '../layers.ts';
+import { LoadError } from '../lazy.ts';
 import { planLayer } from '../app/journey-nav.ts';
+import { viasKept, viasOf } from '../shared-journey.ts';
 import type { Fix } from '../gps-filter.ts';
 import {
   askedAt, distM, downAt, inBox, lastStop, loadedThere, pickArea, quayKey, REACH_M, startOn, upMin, valleyStop, viaOnLifts, viaPastStop, viaToTop, type Box, type LngLat as LL,
@@ -33,7 +37,7 @@ export interface BaseLeg { kind: string; name: string; what?: string; m: number;
 export interface BaseRoute { s: number; m: number; legs: BaseLeg[]; hardest: string | number }
 type PaintProp = 'line-opacity' | 'circle-opacity' | 'circle-stroke-opacity' | 'text-opacity';
 export interface SportApi<A extends BaseArea> {
-  areas: () => AreaInfo[]; loaded: Map<string, A>; areasAt: (p: LL, m?: number) => AreaInfo[]; ask: (list: AreaInfo[]) => boolean;
+  areas: () => AreaInfo[]; loaded: Map<string, A>; load: (id: string) => Promise<A | null>; areasAt: (p: LL, m?: number) => AreaInfo[]; ask: (list: AreaInfo[]) => boolean;
   redrawAreas: () => void; replan: (fit: boolean) => void; panelOpen: () => boolean; syncSpeed: () => void; clearMine: () => void; here: () => LL | null;
 }
 export interface SportConfig<A extends BaseArea, R extends BaseRoute> {
@@ -146,7 +150,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const verb = ski ? 'Ski' : 'Ride', byMode = ski ? 'on skis' : 'by bike', mainKind = ski ? 'piste' : 'trail', goHere = `${verb} here`, bodyCls = document.body.classList;
   const spot = ski ? 'a restaurant' : 'a place', onSpot = ski ? 'on the slopes' : 'near a trail', onItsSpot = ski ? 'on its slopes' : 'near its trails';
   const routeLabel = `${capNoun} route`, ROUTE_SRC = `${id}-route`, OVER = `${id}-over-sheet`, PANEL_VAR = `--${id}-panel-h`, underRoute = [...cfg.mainLayersIds, `${id}-lifts`];
-  const layerIds = [...underRoute, ...['route-other', 'route-halo', 'route', 'route-lift', 'places', 'route-end', 'line-names', 'place-names'].map((k) => `${id}-${k}`)];
+  const layerIds = [...underRoute, ...['route-other', 'route-halo', 'route', 'route-lift', 'places', 'route-end', 'line-names', 'place-names', 'area-signs'].map((k) => `${id}-${k}`)], AREAS = `${id}-areas`;
   const dimLayers: (readonly [string, readonly PaintProp[], number])[] = [
     ...cfg.dimLines.map(([lid, o]) => [lid, ['line-opacity'] as const, o] as const), [`${id}-lifts`, ['line-opacity'], 1],
     [`${id}-places`, ['circle-opacity', 'circle-stroke-opacity'], 1], [`${id}-line-names`, ['text-opacity'], 1], [`${id}-place-names`, ['text-opacity'], 1],
@@ -189,7 +193,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     return tapped && !list.includes(tapped) ? [tapped, ...list] : list;
   };
   const sameQ = (q: string) => JSON.stringify(journey.query) === q;
-  const viaKept = (was: JourneyVia | null) => !journey.via || journey.via === was || sameEnds(journey.via, was);
+  const viaKept = (was: JourneyVia | null) => viasKept(journey.via, was);
   const downOn = () => !!s.downTrip && journey.dest === s.downTrip.to && journey.origin?.ll === s.downTrip.valley.ll && sameQ(s.downTrip.query) && viaKept(s.downTrip.on);
   const thereOn = () => !!s.thereTrip && journey.dest?.lngLat === s.thereTrip.pos
     && sameQ(s.thereTrip.query) && sameOrigin(journey.origin, s.thereTrip.origin) && viaKept(s.thereTrip.on);
@@ -208,7 +212,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const featuresOf = (aid: string, a: A): GeoJSON.Feature[] => [
     ...cfg.mainFeatures(a),
     ...a.lifts.map((l, i) => feat({ type: 'LineString', coordinates: l.c }, { t: 'l', a: aid, i, n: l.n || '', ...(cfg.liftClosed ? { x: cfg.liftClosed(aid, i) } : {}) })),
-    ...a.places.map((p, i) => feat({ type: 'Point', coordinates: p.c }, { t: 'h', a: aid, i, n: p.n, ...(cfg.placeProps?.(p) || {}) })),
+    ...a.places.map((p, i) => feat({ type: 'Point', coordinates: p.c }, { t: 'h', a: aid, i, n: p.n, ...(look13 ? placeProps13(p.k) : cfg.placeProps?.(p) || {}) })),
   ];
   const loadArea = (areaId: string): Promise<A | null> => loaded.has(areaId) ? Promise.resolve(loaded.get(areaId)!) : loading.get(areaId) ?? (() => {
     const p = fetch(atUrl(`${id}/${areaId}.json`), { cache: 'no-cache', signal: sig }).then((r) => (r.ok ? r.json() : null))
@@ -229,7 +233,26 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     Object.assign(s, { shownIds: have.join(), areaFC: fc(have.flatMap((x) => featuresOf(x, loaded.get(x)!))) });
     setSrc(id, s.areaFC);
   }
+  const look13 = lookIs13();
+  let strong = '';
+  /** What lies over the add-on's map in the new look, and whether its own sheet is open. */
+  const over13 = (): SportOver => (s.routeFC.features.length ? 'way' : bodyCls.contains('journey-mode') ? 'journey' : 'nothing'), now13 = () => `${over13()} ${isOpen()}`;
+  const step13 = () => { if (look13 && strong !== now13()) dim(); };
+  let signsAt = NaN, signsFC = fc([]);
+  /** The new look's signs of whole areas, from afar. */
+  const signs13 = () => {
+    const z = map.getZoom(), step = Math.floor(z * 2);
+    if (!look13 || step === signsAt || z < AREAS13.from - 0.5 || z >= AREAS13.to) return;
+    signsFC = fc(areaSigns13(areas, z).map(({ area, at }, o) => feat({ type: 'Point', coordinates: at }, { a: area.id, n: shortName(area.n), o })));
+    signsAt = areas.length ? step : NaN;
+    setSrc(AREAS, signsFC);
+  };
   const dim = () => {
+    if (look13) {
+      strong = now13();
+      for (const [lid, p, v] of sportStrength(id, over13(), isOpen())) if (map.getLayer(lid)) map.setPaintProperty(lid, p as PaintProp, v as number);
+      return;
+    }
     const k = s.routeFC.features.length ? .25 : 1;
     for (const [lid, props, o] of dimLayers) if (map.getLayer(lid)) for (const p of props) map.setPaintProperty(lid, p, cfg.dimOverride?.(lid, p, k) ?? k * o);
   };
@@ -237,9 +260,10 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     try {
       if (!map.getSource('route')) return;
       for (const [src, data] of [[id, s.areaFC], [ROUTE_SRC, s.routeFC]] as const) if (!map.getSource(src)) map.addSource(src, { type: 'geojson', data });
+      if (look13 && !map.getSource(AREAS)) map.addSource(AREAS, { type: 'geojson', data: signsFC });
       if (map.getLayer(layerIds[0])) return;
       const route = map.getLayersOrder().find((x) => x.startsWith('route-')), before = overDraped(...layerIds);
-      for (const l of cfg.layers(currentTheme() === 'dark')) map.addLayer(l, underRoute.includes(l.id) && route ? route : before);
+      for (const l of look13 ? sportLayers13(id, cfg.layers(currentTheme() === 'dark'), currentTheme() === 'dark') : cfg.layers(currentTheme() === 'dark')) map.addLayer(l, l.id === layerIds.at(-1) ? undefined : underRoute.includes(l.id) && route ? route : before); // (the areas' signs are on top: names make room for them)
       dim();
     } catch { /* style loading */ }
   }
@@ -296,6 +320,12 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
         ], !!l.n);
       });
     }
+    const [sign] = look13 && over13() !== 'way' && map.getLayer(`${id}-area-signs`) ? map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers: [`${id}-area-signs`] }) : [];
+    const area = sign && areas.find((a) => a.id === sign.properties.a);
+    if (area) take(Math.min(16, map.project((sign.geometry as GeoJSON.Point).coordinates as LL).dist(p)), 16, () => {
+      const [w, so, e, n] = area.b;
+      map.fitBounds([[w, so], [e, n]], { padding: { top: 90, bottom: 170, left: map.getPadding().left ? 0 : 24, right: 24 }, maxZoom: 14 });
+    });
     return best;
   }
   const clearGone = () => {
@@ -459,6 +489,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     }
     const opening = !isOpen();
     s.panel.classList.add('open');
+    step13();
     clearGone();
     hideToast(s.startToast);
     s.layer?.open();
@@ -490,7 +521,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   const canOffer = (q: JourneyTrip['query']) => !cfg.offSeason(q) && q.mode !== 'arr';
   function planDown({ origin, dest: to, query, options: o }: JourneyTrip) {
     const c = nearAreas(origin.ll), stop = valleyStop(o), pos = stop?.quay ? ll(stop.quay.pos) : null;
-    if (!c.length || c.some((a) => inBox(to.lngLat, a.b, MARGIN)) || viaOnLifts(o, journey.via)) return void s.downs.set(o, null);
+    if (!c.length || c.some((a) => inBox(to.lngLat, a.b, MARGIN)) || viasOf(journey.via).some((v) => viaOnLifts(o, v))) return void s.downs.set(o, null);
     if (!stop || !pos || loadMissing(c, o, s.downs)) return;
     const sp = curSpeed();
     const hit = c.map((a) => [a.id, cfg.routeOptions(loaded.get(a.id)!, origin.ll, pos, true, a.id, sp).at(-1)] as const)
@@ -544,9 +575,10 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
       if (isGone() || !tops.length) return void (!isGone() && m.set(o, null));
       t.tops = tops.sort((a, b) => a.s - b.s).slice(0, 3).map((x) => ({ ll: x.ll, area: x.area }));
       await Promise.all(t.tops.map(async (x) => {
-        const v = viaToTop(journey.via, x.ll);
-        [x.stayS, x.dropped] = [v.stayS, !!journey.via && !v.via];
-        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via).catch(() => null), seen = new Set<string>();
+        const vias = viasOf(journey.via), last = vias.at(-1) ?? null, v = viaToTop(last, x.ll); // (the last via is the top itself: stayed at there)
+        [x.stayS, x.dropped] = [v.stayS, !!last && !v.via];
+        if (x.dropped && vias.length > 1) return; // (the engine leaves out only a single one there)
+        const on = await KanteJourney.plans(origin.ll, { lngLat: x.ll }, query, undefined, v.via && journey.via).catch(() => null), seen = new Set<string>();
         x.from = new Map();
         for (const j of on ? [...on.list, ...(on.walk ? [on.walk] : [])] : []) {
           const stop = lastStop(j), q = stop?.quay;
@@ -555,7 +587,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
           if (seen.has(k)) continue;
           seen.add(k);
           if (isGone()) return;
-          const thru = viaPastStop(journey.via, !!x.dropped, pos)
+          const thru = viaPastStop(last, !!x.dropped, pos)
             ? await KanteJourney.plans(origin.ll, { lngLat: pos }, query, undefined, journey.via).catch(() => null) : undefined;
           if (isGone() || thru === null) continue;
           const sec = cfg.timeFromStop(loaded.get(x.area)!, x.area, pos, to.lngLat, sp);
@@ -631,6 +663,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   function hidePanel() {
     const was = isOpen(), focus = document.activeElement;
     s.panel?.classList.remove('open');
+    step13();
     if (was && (!focus || focus === document.body || s.panel!.contains(focus)))
       (s.trigger instanceof HTMLElement && s.trigger.isConnected ? s.trigger : map.getCanvas()).focus({ preventScroll: true });
     if (s.padBefore) map.easeTo({ padding: s.padBefore, duration: 300 });
@@ -669,7 +702,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (isOpen()) syncSpeed();
   }
   const api: SportApi<A> = {
-    areas: () => areas, loaded, areasAt: areasAtHere, ask, panelOpen: isOpen, syncSpeed, clearMine, here: () => s.here,
+    areas: () => areas, loaded, load: loadArea, areasAt: areasAtHere, ask, panelOpen: isOpen, syncSpeed, clearMine, here: () => s.here,
     redrawAreas() {
       s.shownIds = '';
       showAreasInView();
@@ -678,8 +711,13 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   };
   s.layer = ctx.layer(id, { close: hidePanel });
   const removeTap = addMapTap(tap);
-  mapOn(ctx, map, [['styledata', ensure], ['moveend', () => void showAreasInView()]]);
+  mapOn(ctx, map, [['styledata', ensure], ['moveend', () => (signs13(), void showAreasInView())]]);
   ctx.listen(document, 'focusin', (e) => { if (e.target instanceof HTMLInputElement && !s.panel?.contains(e.target)) bodyCls.remove(OVER); });
+  if (look13) {
+    const seen = new MutationObserver(step13);
+    seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    ctx.onDispose(() => seen.disconnect());
+  }
   ctx.onDispose(() => {
     if (s.dest?.trip) dropTrip();
     cfg.onDispose?.();
@@ -692,17 +730,20 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     closeCard();
     s.panel?.remove();
     cfg.track.resetTracker();
-    dropMap(map, layerIds, [id, ROUTE_SRC]);
+    dropMap(map, layerIds, [id, ROUTE_SRC, AREAS]);
     s = freshState();
     loaded.clear();
     loading.clear();
   });
   ensure();
-  const res = await fetch(atUrl(`${id}/areas.json`), { cache: 'no-cache', signal: sig });
-  if (!res.ok) throw new Error(`${id}/areas.json: HTTP ${res.status}`);
-  areas = await res.json();
+  const list = `${id}/areas.json`;
+  areas = await fetch(atUrl(list), { cache: 'no-cache', signal: sig }).then((r) => {
+    if (!r.ok) throw new Error(`${list}: HTTP ${r.status}`);
+    return r.json();
+  }).catch((e) => { throw e instanceof TypeError ? new LoadError(`Could not load ${list}`, 'offline') : e; }); // (fetch's word for no connection)
   await cfg.onInit?.(ctx, api);
   if (sig.aborted) return;
+  signs13();
   showAreasInView();
   ctx.contribute('place.actions', ({ title, lngLat, where }) => {
     if (!nearAreas(lngLat)[0]) return null;
@@ -738,7 +779,7 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (s.gone && top === id) {
       s.gone = false;
       s.layer?.closed();
-    } else if (top === 'hikes' || top === 'places' || top === otherId) giveWay(false);
+    } else if (top === 'hikes' || top === 'skiday' || top === 'places' || top === otherId) giveWay(false);
   }));
   ctx.contribute('journey.planned', ({ req }) => {
     if (req !== s.tripReq) return;

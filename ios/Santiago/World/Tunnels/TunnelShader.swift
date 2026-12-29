@@ -63,7 +63,8 @@ enum TunnelShader {
 
     fragment float4 tunnelFragment(TunnelOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) { return tunnelColour(in, w, g, pages, sight); }
 
-    fragment float4 tunnelFading(TunnelOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 tunnelFading(TunnelOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (dithered(in.at, shown)) discard_fragment();
         return tunnelColour(in, w, g, pages, sight);
     }

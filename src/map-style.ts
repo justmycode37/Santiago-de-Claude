@@ -36,7 +36,7 @@ const darkRoad: HslRemap = (h, s, l) => [s < 0.1 ? 222 : h, s < 0.1 ? 0.16 : s *
 const darkRoadCasing: HslRemap = (h, s, l) => [s < 0.1 ? 222 : h, s < 0.1 ? 0.18 : s * 0.5, 0.1 + (1 - l) * 0.12];
 const darkText: HslRemap = (h, s, l) => [s < 0.1 ? 222 : h, s < 0.1 ? 0.12 : s * 0.7, Math.min(0.86, 0.5 + (1 - l) * 0.4)];
 const darkHalo: HslRemap = () => [222, 0.25, 0.08];
-function remapColors(v: unknown, f: HslRemap): unknown {
+export function remapColors(v: unknown, f: HslRemap): unknown {
   const p = typeof v === 'string' ? parseColor(v) : null;
   if (p) return `rgba(${fromHsl(...f(...toHsl(p[0], p[1], p[2]))).join(',')},${p[3]})`;
   return Array.isArray(v) ? v.map((x) => remapColors(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remapColors(x, f)])) : v;

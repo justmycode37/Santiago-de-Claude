@@ -1,6 +1,7 @@
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
-import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { lineDrawn } from './quick-line.ts';
+import { stopName, stopUic, viasAt, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './trip-ends.ts';
 import { bearingDeg, distKm, pathBearing } from '../geo.ts';
@@ -11,7 +12,7 @@ import { PLATFORMS, startPlatforms } from './platforms.ts';
 import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
-import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
+import { Mode, QuayPrecision, ll, lls, type StopCall } from '../kante-api.ts';
 
 const S3_NEAR_KM = 0.5, RIDE_MODE: Partial<Record<Mode, Station3DTrain['mode']>> = { [Mode.RAIL]: 'train', [Mode.TRAM]: 'tram', [Mode.BUS]: 'bus' };
 const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
@@ -19,7 +20,9 @@ const bearingOf = (a: LngLat | undefined, b: LngLat | undefined) => (a && b && (
 const occ = (n?: number) => (n === 1 || n === 2 || n === 3 ? n : null);
 const s3End = (stop: StopCall, at: JourneyPlatformAt | null | undefined, edge = at?.edge, raw = platformOf(stop),
   ref = raw !== '–' ? raw : edge?.ref || '', pos = at?.ll || (stop.quay?.pos ? ll(stop.quay.pos) : null)) =>
-  ({ ...(ref ? { stop: { uic: stopUic(stop), ref } } : {}), ...(pos ? { ll: pos } : {}), ...(edge?.level != null ? { level: edge.level } : {}) } as Station3DEndpoint);
+  ({ ...(ref ? { stop: { uic: stopUic(stop), ref } } : {}), ...(pos ? { ll: pos } : {}),
+    // (the ride's line on the map ends there, so the walk begins there. Where only the station's own position is known, it says nothing of where on the platform)
+    ...(ref && pos && stop.quay?.precision === QuayPrecision.EDGE ? { spot: true } : {}), ...(edge?.level != null ? { level: edge.level } : {}) } as Station3DEndpoint);
 function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
   const steps = journey.steps, i = steps.indexOf(ride), out = [ride];
   const isTrain = (st: JourneyStep | undefined): st is JourneyRideStep => st?.type === 'ride' && st.s.legs[0]?.line?.mode === Mode.RAIL;
@@ -45,12 +48,14 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null, toUic: alight.uic, toName: alight.name,
   };
 }
+/** The platform as a whole, wherever along it you stand: which coach is best is asked for that. */
+const anywhere = (end: Station3DEndpoint): Station3DEndpoint => (end.stop && end.spot ? { ...end, spot: false } : end);
 function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
   const train = ride ? trainAtRide(ride, role) : null;
   if (!train || (train.mode === 'train' && !train.ref)) return null;
   const steps = journey.steps, i = steps.indexOf(ride!), before = i > 0 ? steps[i - 1] : null, after = i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
   for (const [e, stop, adj, side] of [[train.board, ride!.s.from, before, 'from'], [train.alight, ride!.s.to, after, 'to']] as const)
-    Object.assign(e, ((key, w) => ({ key, walk: w?.key === key ? w[side] : null }))(s3Key(stop), adj && adj.type !== 'ride' ? s3Core(adj, true) : null));
+    Object.assign(e, ((key, w) => ({ key, walk: w?.key === key ? anywhere(w[side]) : null }))(s3Key(stop), adj && adj.type !== 'ride' ? s3Core(adj, true) : null));
   if (role === 'board' && before?.type === 'change' && before.prevRide && !inChain) train.board.via = s3Ride(before.prevRide, 'alight', true);
   const chain = !inChain && train.mode === 'train' ? trainChain(ride!).map((r) => s3Ride(r, 'board', true)) : null;
   train.chain = chain && chain.length > 1 && chain.every(Boolean) ? (chain as Station3DTrain[]) : null;
@@ -64,11 +69,11 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   if (st.type === 'walk' && st.next) {
     const key = s3Key(st.next.from), here = searchState.tripStart || planned || st.via ? null : userLngLat, start = here || st.lines[0]?.[0];
     const to = s3End(st.next.from, st.nextRide?.depAt), far = start && to.ll && distKm(start, to.ll) > S3_NEAR_KM;
-    const from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: st.via ? journey.via?.title || 'Via' : 'the start' }) : null;
+    const from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: st.via ? viasAt(st)[0]?.title || 'Via' : 'the start' }) : null;
     return key && from ? { key, from, to } : null;
   }
   if (st.type === 'walk') {
-    const key = st.from ? s3Key(st.from.to) : null, end = (st.via === 'to' ? journey.via?.lngLat || st.toLL : journey.dest?.lngLat) || st.lines.at(-1)?.at(-1) || null;
+    const key = st.from ? s3Key(st.from.to) : null, end = (st.via === 'to' ? viasAt(st)[0]?.lngLat || st.toLL : journey.dest?.lngLat) || st.lines.at(-1)?.at(-1) || null;
     return key && end ? { key, from: s3End(st.from!.to, st.prevRide?.arrAt), to: { ll: end, label: st.toName } } : null;
   }
   if (st.type !== 'change') return null;
@@ -78,7 +83,8 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   return key && from && to ? { key, from, to } : null;
 }
 export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st?.t0 ? dateValue(st.t0) : undefined });
-export function warmStations(points: LngLat[], date?: string) {
+/** The models are fetched at once, but worked through only after `planned` and its line: each holds the page up for some 100 ms. */
+export function warmStations(points: LngLat[], date?: string, planned: Promise<unknown> = Promise.resolve()) {
   const index = window.STATION3D_INDEX, net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (!index || !Station3D || (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || '')))) return;
   void startPlatforms().then(() => {
@@ -86,6 +92,12 @@ export function warmStations(points: LngLat[], date?: string) {
     const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
     for (const [uic, key] of Object.entries(index))
       if (!keys.has(key) && PLATFORMS.get(uic)?.edges.some((e) => points.some((p) => distKm(p, e.ll) <= S3_NEAR_KM))) keys.add(key);
-    for (const key of keys) Station3D.loadData(key, true).then((m) => m && idle(() => { try { stationRouter()?.warm(m, prefs); } catch { /* route time fallback */ } }));
+    for (const key of keys) Station3D.loadData(key, true).then(async (m) => {
+      if (!m) return;
+      await planned.catch(() => {});
+      await new Promise((done) => setTimeout(done, 0)); // (the line is drawn as the plan arrives)
+      await lineDrawn();
+      idle(() => { try { stationRouter()?.warm(m, prefs); } catch { /* route time fallback */ } });
+    });
   });
 }

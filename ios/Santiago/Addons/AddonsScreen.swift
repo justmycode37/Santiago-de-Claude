@@ -90,17 +90,12 @@ private struct AddonHead<Control: View>: View {
     let addon: Addon
     var large = false
     @ViewBuilder var control: () -> Control
-    @ScaledMetric(relativeTo: .body) private var column = 28.0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            if !typeSize.isAccessibilitySize {
-                if large { Image(systemName: addon.symbol).font(.largeTitle).frame(width: 52).accessibilityHidden(true) } else {
-                    Image(systemName: addon.symbol).font(.title3).foregroundStyle(.primary).frame(width: column).accessibilityHidden(true)
-                }
-            }
+            Image(systemName: addon.symbol).font(large ? .largeTitle : .title3).foregroundStyle(.primary).rowSymbol(width: large ? 52 : 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: addon.name).font(large ? .title2.bold() : .body)
                 // (what it is for, or why it cannot be had here; its page says both)

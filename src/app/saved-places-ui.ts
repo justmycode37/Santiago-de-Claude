@@ -14,7 +14,8 @@ import { nowMs } from '../now.ts';
 import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { MAX_FAVS, MAX_JOURNEYS, SAVED_JOURNEYS, SAVED_PLACES, label, type SavedJourney, type SavedPlace, type SavedRole } from '../saved-places.ts';
-import type { SharedJourney } from '../shared-journey.ts';
+import { viasOf, type SharedJourney } from '../shared-journey.ts';
+import { placeNames } from './via-host.ts';
 import type { HistoryPlace } from '../search-history.ts';
 import { ll } from '../kante-api.ts';
 import { mk } from '../dom.ts';
@@ -80,7 +81,7 @@ function pickOnMap() {
   armMapPick(`Tap the map to set your ${role}`, async (pos) =>
     saveAs(role, { title: (await PlaceSearch.reverse(pos).catch(() => null))?.title || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat: pos }));
 }
-const openRoleSearch = (role: Role) => (setField('to', ''), startSetting(role, 'to'), uncoverSearch(), inputs.to.focus());
+export const setRole = (role: Role) => (setField('to', ''), startSetting(role, 'to'), uncoverSearch(), inputs.to.focus());
 const chip = (ic: SearchIcon, text: HTMLElement, fn: () => void, ghost = false) =>
   tapBtn(ghost ? 'cat-chip saved-chip ghost' : 'cat-chip saved-chip', fn, iconEl('span', 'cat-icon', ic, ghost), text);
 export function shortcuts(field: TripField, home = false) {
@@ -178,13 +179,14 @@ export function renderSettings() {
   setList.replaceChildren(...(['home', 'work'] as const).map((r) => settingsRow(r, saved.find((e) => e.role === r) || null)),
     ...saved.filter((e) => e.role === 'fav').map((e) => settingsRow('fav', e)));
 }
+export const savedResult = asResult;
 export const shortcutOf = (hash: string): Role | null => (/^#go=(home|work)$/.exec(hash)?.[1] as Role) ?? null;
-export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 'to')) : openRoleSearch(role)))(SAVED_PLACES.get(role));
+export const openShortcut = (role: Role) => ((e) => (e ? (startHere(), use(e, 'to')) : setRole(role)))(SAVED_PLACES.get(role));
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)), id = first?.s.from.quay?.stationId;
-  const v = s.via && viaStep(journey.steps, s.via.kanteId), before = !!v?.walk && v.i < journey.steps.indexOf(first!);
-  const viaFirst = !!s.via && ((!!s.via.kanteId && s.via.kanteId === id) || before);
+  const v = s.via && viaStep(journey.steps, s.via.kanteId, viasOf(s.via).length), before = !!v?.walk && v.i < journey.steps.indexOf(first!);
+  const viaFirst = !!s.via && (viasOf(s.via).some((x) => !!x.kanteId && x.kanteId === id) || before);
   const station = first && ll0 && ll0.every(Number.isFinite) && !viaFirst && (s.from.title === 'Your location' || s.from.title === 'Map centre');
   const dep = station ? first.t0! : journeyStart(), { via, ...rest } = s, description = journeyDescription().replace(/^\S+/, fmtTime(dep));
   const from = station ? { title: stopName(first.s.from) || s.from.title, lngLat: ll0, ...(id?.startsWith('st:') && { kanteId: id }) } : s.from;
@@ -220,9 +222,9 @@ export function saveButton(): HTMLButtonElement | null {
 }
 export const refreshSave = () => { if (saveBtn?.isConnected) paintSave(saveBtn); };
 function journeyRow(e: SavedJourney) {
-  const day = words(dayLabel(e.dep * 1000)), rest = name(` · ${e.j.description!.split('\n')[0]}`), via = e.j.via;
-  return listRow(JOURNEY_ICON, [`${e.j.from.title} → ${via ? `${via.title} → ` : ''}${e.j.to.title}`],
-    [day, ...(via?.stayS ? [' · ', words(`Stay ${kDur(via.stayS)}`)] : []), rest],
+  const day = words(dayLabel(e.dep * 1000)), rest = name(` · ${e.j.description!.split('\n')[0]}`), vias = viasOf(e.j.via);
+  return listRow(JOURNEY_ICON, [placeNames([e.j.from, ...vias, e.j.to]).join(' → ')],
+    [day, ...vias.flatMap((v) => (v.stayS ? [' · ', words(`Stay ${kDur(v.stayS)}`)] : [])), rest],
     () => (SAVED_JOURNEYS.list(nowMs()).some((x) => x.id === e.id) ? openSaved(e.j) : render()),
     () => (!SAVED_JOURNEYS.remove(e.id, nowMs()) && showToast(CANT_J), render()), 'Remove from saved journeys');
 }
@@ -236,7 +238,7 @@ export function renderSavedJourneys(field: TripField) {
 }
 export function start() {
   renderSettings();
-  SETTINGS.onClose(() => ((role) => ((setAfterClose = null), role && openRoleSearch(role)))(setAfterClose));
+  SETTINGS.onClose(() => ((role) => ((setAfterClose = null), role && setRole(role)))(setAfterClose));
   SAVED_PLACES.KEY.onChange((elsewhere) => elsewhere && changed());
   inputs.to.addEventListener('blur', () => { showAllJourneys = false; });
   SAVED_JOURNEYS.KEY.onChange((elsewhere) => (saveBtn?.isConnected && paintSave(saveBtn), elsewhere && listEmpty() && render()));

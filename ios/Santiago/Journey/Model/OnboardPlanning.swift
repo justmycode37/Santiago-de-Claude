@@ -35,7 +35,8 @@ nonisolated extension JourneyPlanning {
     }
 
     /// The request from on board `trip`, whose next call is `nextSeq` (left out once its arrival is more than a minute past).
-    static func onboardRequest(_ trip: Kante_V1_Trip, nextSeq: UInt32?, to: JourneyEnd, options: Kante_V1_PlanOptions, via: JourneyVia? = nil, viaByPlace: Bool = true,
+    /// `lastSeq`: the call passed last; what gets off by then is no way on.
+    static func onboardRequest(_ trip: Kante_V1_Trip, lastSeq: UInt32? = nil, nextSeq: UInt32?, to: JourneyEnd, options: Kante_V1_PlanOptions, via: JourneyVia? = nil, viaByPlace: Bool = true,
                                now: Date) -> Kante_V1_PlanRequest {
         var r = request(from: to.coordinate, to: to.coordinate, toKanteID: to.kanteID, at: nil, arriveBy: false, options: options, via: via, viaByPlace: viaByPlace)
         var on = Kante_V1_OnboardRef()
@@ -44,6 +45,7 @@ nonisolated extension JourneyPlanning {
         if let nextSeq, let next = trip.calls.first(where: { $0.seq == nextSeq }), let t = next.expectedArr ?? next.expectedDep,
            Double(t) >= now.timeIntervalSince1970 - 60 { on.nextSeq = nextSeq }
         r.onboard = on
+        if let lastSeq { r.choose.afterSeq = lastSeq }
         return r
     }
 

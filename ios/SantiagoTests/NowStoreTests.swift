@@ -50,10 +50,10 @@ final class NowStoreTests: XCTestCase {
     private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
     }
-    private func newStore(saved: SavedJourneyStore? = nil, looked: @escaping () -> Void = {}) -> NowStore {
+    private func newStore(saved: SavedJourneyStore? = nil, looked: @escaping () -> Void = {}, tell: @escaping (NowKept) -> Void = { _ in }) -> NowStore {
         let answers = answers
         return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now }, secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline })
+                        savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now }, secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline }, tell: tell)
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
@@ -70,6 +70,28 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(o?.line?.category, "IC")
         XCTAssertEqual(o?.quay, .init(kind: .platform, label: "7"))
         XCTAssertEqual(o?.quay?.text, "Platform 7")
+    }
+
+    /// The widget "Saved places" is told when to leave for Home and Work as the cards have it, and lets go of it with them.
+    func testTheWidgetHasWhenToLeaveOnlyWhileTheCardsDo() async throws {
+        var told = NowKept()
+        let s = newStore { told = $0 }
+        s.update()
+        await s.refresh()
+        XCTAssertEqual(Set(told.answers.keys), ["home", "work"])
+        let way = try XCTUnwrap(told.answers["home"]?.options.first.flatMap { OutsideWay($0) })
+        XCTAssertEqual(way.leave, next(s)?.leave)
+        XCTAssertEqual(way.ride?.stop, "Bern")
+        XCTAssertEqual(way.ride?.dep, answers.now.timeIntervalSince1970 + 600)
+        // Home moves: when to leave for where it was says nothing
+        search.saved.setRole(.home, place("Other street", 46.98, 7.47))
+        s.tellOutside()
+        XCTAssertEqual(Set(told.answers.keys), ["work"])
+        app.settings.settings.searchHistory = false
+        NowKept.forget(defaults)
+        s.update()
+        s.tellOutside()
+        XCTAssertTrue(told.answers.isEmpty)
     }
 
     /// A saved journey is asked for by its rides, not planned; the place it goes to, searched for often, has no second card, and has one again once it is deleted.

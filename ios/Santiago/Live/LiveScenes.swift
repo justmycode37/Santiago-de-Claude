@@ -3,7 +3,7 @@ import CoreLocation
 import SwiftUI
 
 /// The scenes of the travelling part for `scripts/dev.sh shot` (App/DebugScene.swift). A real journey is planned ("from>to", nothing:
-/// Bern to Zürich HB; "long": one that is always the same, without the engine) and travelled in a moment, by the clock and with fixes, up
+/// Bern to Zürich HB; "long" and "levels": those that are always the same, without the engine) and travelled in a moment, by the clock and with fixes, up
 /// to the place the scene is about; the blue dot stays where `--loc` puts it.
 enum LiveScenes {
     static weak var tracking: TrackingStore?
@@ -29,6 +29,8 @@ enum LiveScenes {
         "tracking-ride": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         "tracking-alight": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.97) } } },
         "tracking-change": { app, trip in await follow(app, trip.isEmpty ? "Bern>Winterthur, Technikum" : trip) { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, 0.3) } } },
+        // so far on the way from platform 11 to 41/42 of Zürich HB, down over its levels: "tracking-levels:0.45"
+        "tracking-levels": { app, share in await follow(app, "levels") { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, Double(share) ?? 0.45) } } },
         "tracking-missed": { app, trip in
             app.journeys.query = .picked(arriveBy: false, Date().addingTimeInterval(-1500)) // (a train that has really left)
             await follow(app, trip, isLate: true) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } }
@@ -142,6 +144,9 @@ enum LiveScenes {
         if trip == "long" { // (always the same journey: `SceneTrip`)
             (app.from, app.to) = (SceneTrip.thun, SceneTrip.winterthur)
             await app.journeys.pretend(SceneTrip.long(now: AppClock.now), ago: 0)
+        } else if trip == "levels" {
+            (app.from, app.to) = (SceneTrip.bern, SceneTrip.winterthur)
+            await app.journeys.pretend(SceneTrip.levels(now: AppClock.now), ago: 0)
         } else { await DebugScene.plan(app, trip) }
         app.open(.journeys)
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }

@@ -12,8 +12,10 @@
     "proto": "npm run proto:ts && npm run proto:py",
     "proto:ts": "cd kante/proto && buf generate && cd ../.. && node scripts/proto-enums.mts",
     "proto:py": "uv run --no-project --python 3.11 --with grpcio-tools==1.51.3 --with \"setuptools<70\" python -m grpc_tools.protoc -I kante/proto --python_out=kante/tools/pb --pyi_out=kante/tools/pb kante/proto/kante/v1/engine.proto",
+    "shared": "node scripts/shared.mts",
     "search-eval": "node --experimental-test-module-mocks tools/search-eval/eval.mts",
-    "test": "node scripts/parallel.mts test"
+    "test": "node scripts/parallel.mts test",
+    "examples": "node --experimental-test-module-mocks --no-warnings tools/example-trips/make.mts"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.76.0",

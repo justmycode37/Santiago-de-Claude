@@ -25,7 +25,7 @@ struct SavedPlacesScreen: View {
                     Button("Add a place", systemImage: "plus") { search.assignFromPage(.fav) }.foregroundStyle(Palette.accentInk)
                 }
             } header: {
-                Text("Starred places")
+                editable("Starred places", hasButton: !favs.isEmpty)
             } footer: {
                 Text("Kept on this device. Clearing the search history keeps them.")
             }
@@ -40,16 +40,24 @@ struct SavedPlacesScreen: View {
                     }
                     .onDelete { at in at.map { trips[$0] }.forEach { search.removeTrip($0) } }
                 } header: {
-                    Text("Saved journeys")
+                    editable("Saved journeys", hasButton: favs.isEmpty)
                 }
             }
         }
         .navigationTitle(Text("Saved places"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if favs.count + trips.count > 0 { ToolbarItem(placement: .topBarLeading) { EditButton() } } }
         .sheet(item: $edited) { SavedPlaceEditor(place: $0) }
         .searchNotices()
     }
+
+    /// (as "Recent" in the search: beside the screen's title there is no room for it in German)
+    private func editable(_ title: LocalizedStringKey, hasButton: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { Text(title); Spacer(minLength: 0); if hasButton { edit } }
+            VStack(alignment: .leading, spacing: 10) { Text(title); if hasButton { edit.padding(.bottom, 10) } }
+        }
+    }
+    private var edit: some View { EditButton().buttonStyle(.words).font(.body).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle()).padding(.vertical, -10) }
 
     @ViewBuilder private func role(_ role: SavedRole) -> some View {
         // (large text needs the whole width: its button goes below)
@@ -57,8 +65,8 @@ struct SavedPlacesScreen: View {
         if let s = search.saved.get(role) {
             row {
                 RowLabel(title: Text(role.word), subtitle: s.p.title, icon: role.icon)
-                Button("Change") { search.assignFromPage(role) }
-                    .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
+                Button { search.assignFromPage(role) } label: { Text("Change").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.words).foregroundStyle(Palette.accentInk)
                     .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
             }
             .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }.tint(Palette.alertGround) }
@@ -69,8 +77,8 @@ struct SavedPlacesScreen: View {
         } else {
             row {
                 RowLabel(title: Text(role.word), subtitle: "Not set", icon: role.icon)
-                Button("Set") { search.assignFromPage(role) }
-                    .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
+                Button { search.assignFromPage(role) } label: { Text("Set").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.words).foregroundStyle(Palette.accentInk)
                     .accessibilityLabel(role == .home ? Text("Set home") : Text("Set work"))
             }
         }
@@ -118,7 +126,7 @@ struct SavedPlaceEditor: View {
                 } header: {
                     Text("Name")
                 } footer: {
-                    Text(line: [place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    PartsText([place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
                 Section {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: min(cell, 84)), spacing: 8)], spacing: 8) {

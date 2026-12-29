@@ -10,16 +10,18 @@ import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs,
+import { dayLabel, endOf, fmtTime, hasForecast, isOnboard, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs,
   modeOf, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep,
   type JourneyStep, type JourneyWalkStep, type LineLike, type StopTime } from './journey-steps.ts';
+import { viasOf } from '../shared-journey.ts';
+import { viaHost, type ViaHost } from './via-host.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
-import { livePoll, liveStale, rideTrip, sayTripState } from './live-engine.ts';
+import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
-import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
+import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, isOff, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
-import { fmtDist } from '../util.ts';
+import { fmtDist, shownSpan } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, nameSpan, openDirs, openStops, openWays, overSearch, placeSheet,
@@ -31,19 +33,23 @@ import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { trainAtRide } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
+import { loadShelter, outsideShown, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
 import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
-import { rememberMode, setFollowing } from './trip-ends.ts';
+import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
+import { wayBack } from './last-way-home.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, Mode, WalkKind, type ChangeStop, type Line, type OtherWay, type StopCall, type Trip } from '../kante-api.ts';
 import { LAYERS } from '../layers.ts';
+import { TRIP } from '../shell/trip-seam.ts';
 
+/** The new look's page of connections (src/shell/search-trip.ts): it draws in place of the sheet and has rows of its own. Nobody sets this without the switch. */
+export const sheetPage: { draw: (() => boolean) | null; row: ((conn: Journey, now: number) => HTMLElement) | null } = { draw: null, row: null };
 type Kid = Node | string | false | null | undefined;
 type Kids = Kid | Kids[];
 const attrs = <T extends HTMLElement>(el: T, map: Record<string, string>): T => (Object.entries(map).forEach(([k, v]) => el.setAttribute(k, v)), el);
@@ -213,7 +219,7 @@ function ladderBlock(st: JourneyChangeStep, i: number, head: Node, extras: Node[
     }
     const said = c.planned && warn, walk = c.walkS > 0 ? sp('chain-walk lad-walk', kIcon('walk', 14), kDur(c.walkS)) : null;
     const status = sp('lad-spare', ...(c.planned ? [tagEl('strong', 'Planned'), said ? '' : ' ' + spareText(c.spareS)] : [spareText(c.spareS)]));
-    return ladRow(fmtTime(arr), lanes, [dv(c.planned ? 'lad-name plan' : 'lad-name', nameSpan(there)),
+    return ladRow(fmtTime(arr), lanes, [dv(c.planned ? 'lad-name plan' : 'lad-name', nameSpan(there)), c === planned && journey.steps[i] === st ? viaLine(`alight ${i - 1}`, `board ${i + 1}`) : null,
       dv('lad-meta', walk, `${lineLabel(lb)} ${fmtTime(dep)}`, board !== there ? [' from ', nameSpan(board)] : null, ' · ', status), said ? warn : null],
       '', (c.planned ? 'plan' : 'ok') + (walk ? ' walk' : ''));
   };
@@ -243,7 +249,7 @@ type OnboardState =
   | { kind: 'idle' } | { kind: 'busy'; what: 'find' | 'plan' } | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line } | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; via: JourneyVia | null; state: OnboardState; seq: number } | null = null;
-const onboardConns = new WeakSet<Journey>(), planKey = () => journey.options || journey.dest;
+const planKey = () => journey.options || journey.dest;
 const onboardLayer = LAYERS.kind('onboard', { close: () => resetOnboard() });
 const sameRun = (r: typeof run) => !!r && r.key === planKey() && r.dest === journey.dest;
 function current() {
@@ -263,10 +269,11 @@ function setOnboard(r: NonNullable<typeof run>, state: OnboardState) {
 const wanted = (r: NonNullable<typeof run>, seq: number) => run === r && seq === r.seq && sameRun(r);
 export const canOnboard = () => !!journey.dest && !searchState.tripStart && !journey.origin?.query && !journey.query.date && !journey.query.time && !!userLngLat && !isFollowing();
 export const onboardState = (): OnboardState => current()?.state || { kind: 'idle' };
-export const isOnboard = (conn: Journey | null | undefined) => !!conn && onboardConns.has(conn);
 export const chosenOnboard = (): Journey | null => (sameRun(run) && run!.state.kind === 'chosen' ? run!.state.conn : null);
 export const resetOnboard = () => ((r) => r && setOnboard(Object.assign(r, { seq: r.seq + 1 }), { kind: 'idle' }))(current());
-export const walkingOnboard = () => resetOnboard(), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
+/** A journey opened or followed ends the card, its search too (not its own journey, chosen): a reload cannot open the card again, and would drop all above it. */
+export const endOnboard = () => { if (!['idle', 'chosen'].includes(onboardState().kind)) resetOnboard(); };
+export const walkingOnboard = () => (isOnboard(journey.options?.best) ? void startJourney(journey.dest!, true) : resetOnboard()), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 const walkFirst = (pace: RidePace, picks: OnboardPick[]) =>
   !picks.some((p) => p.track) && (pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150)));
 export async function findOnboard() {
@@ -308,8 +315,8 @@ export async function pickOnboard(p: OnboardPick) {
   if (!still()) return drop();
   if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line });
-  onboardConns.add(opts.best);
   r.state = { kind: 'chosen', conn: opts.best, pick: { ...p, trip, at, match } };
+  onboardLayer.closed();
   openJourney(opts.best);
 }
 function walkTarget(st: JourneyStep): { words: string; name?: undefined } | { name: string; words?: undefined } {
@@ -352,17 +359,18 @@ const chainWalk = (m: number, cls = 'chain-walk') => attrs(sp(cls, kIcon('walk',
 const chainMore = (n: number) => attrs(sp('chain-more', `+${n}`), { role: 'img', 'aria-label': `and ${n} more` });
 const chainVia = (title: string) => sp('chain-via', kSaid('Via '), Object.assign(kSaid(title), { translate: false }));
 function buildChain(steps: JourneyStep[], conn: Journey | null, limit = Infinity, showLong = false) {
-  const rides = steps.some((st) => st.type === 'ride'), long = showLong && conn ? KanteJourney.longWalks(conn) : null;
-  const isOver = (st: JourneyStep) => !!long && (st.engineWalks || []).some((w) => long.has(w.kind)), mark = conn?.viaLeftOut ? null : viaMark(steps);
-  const items = steps.flatMap((st, i): (JourneyStep | 'via' | 'via-seated')[] => [
-    ...(mark && mark.i === i && !mark.after ? ['via' as const] : []),
+  const rides = steps.some((st) => st.type === 'ride');
+  const isOver = (st: JourneyStep) => showLong && !!conn && ((ws) => ws.some((w) => KanteJourney.longWalks(conn, ws).has(w.kind)))(st.engineWalks || []), marks = conn?.viaLeftOut ? [] : viasOf(journey.via).flatMap((v) => ((m) => (m ? [{ ...m, title: v.title }] : []))(viaMark(steps, v)));
+  const viasAt = (i: number, after: boolean) => marks.filter((m) => m.i === i && m.after === after);
+  const items = steps.flatMap((st, i): (JourneyStep | typeof marks[number])[] => [
+    ...viasAt(i, false),
     ...(st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3 || isOver(st))) ? [st] : []),
-    ...(mark && mark.i === i && mark.after ? [mark.seated ? 'via-seated' as const : 'via' as const] : []),
+    ...viasAt(i, true),
   ]);
   const cut = items.length > limit + 1 ? items.slice(0, limit) : items;
   return sp('chain', ...cut.flatMap((st, i): Kid[] => [
-    ...(i && st !== 'via-seated' ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : []),
-    st === 'via' || st === 'via-seated' ? chainVia(journey.via!.title)
+    ...(i && !('seated' in st && st.seated) ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : []),
+    'seated' in st ? chainVia(st.title)
       : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st), 'chain-walk' + (isOver(st) ? ' over' : '')),
   ]), cut.length < items.length ? chainMore(items.length - cut.length) : null);
 }
@@ -380,21 +388,21 @@ function stepNav(): HTMLDivElement {
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 let shelterAsked = false;
 function outside(conn: Journey) {
-  if (!shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
+  if (!conn.outside && !shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
     if (!shelterKnown()) return void setTimeout(() => { shelterAsked = false; }, 60000);
     shelterAsked = false;
     if (journey.conn) queueSheet(true);
   });
-  return outsideOf(conn);
+  return outsideShown(conn);
 }
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c), connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const rowSpares = (steps: JourneyStep[]) => steps.flatMap((st, i) => ((s) => (s && (st.type === 'change' || s.level === 'missed') ? [s] : []))(
   st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i)));
-export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.s < 0);
+export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.level === 'missed');
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({ t0: s?.start ?? t0, t1: s?.end ?? t1, own: s?.start != null });
-const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => Math.max(0, s.t1 - s.t0) / 1000;
-export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
+const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => shownSpan(s.t0, s.t1);
+export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && isOff(s));
 /** Both ways on one time scale: theirs above, yours below, side by side from where you meet. */
 function joinArt(m: Meeting, t0: number, t1: number) {
   const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * 1000, a = x(m.mine.t0), b = x(m.at), end = x(m.until), bend = Math.min(b, a + Math.max(0, b - a) - 34);
@@ -413,18 +421,19 @@ function joinRow(m: Meeting): Kid[] {
       sp(null, bold(kDur(m.togetherS)), ' together', m.extraS >= 60 ? ` · +${kDur(m.extraS)}` : null))];
 }
 function optionRow(conn: Journey, now: number) {
+  if (sheetPage.row) return sheetPage.row(conn, now);
   const rides = conn.parts.filter(isRide), first = rides[0], steps = stepsOf(conn);
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000);
   const out = SETTINGS.prefs().lessOutside ? outside(conn) : null, wf = span.own || steps[0]?.type === 'walk';
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000, aboard = isOnboard(conn);
   const late = first ? lateMin(first.from, 'dep') : 0, notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, rowSpares(steps));
-  const cancelled = (notes.cancelled || rideCancelled(conn)) && !aboard, boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
+  const cancelled = notes.cancelled && !aboard, boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
   const boardEl = boarding ? sp('option-board', sp(null, 'Board'), fmtTime(boarding),
     first && hasForecast(first.from, 'dep') && late >= 2 ? kDelay(late) : null, kPlat(quayOf({ s: first }, 'dep'))) : null;
   const row = kBtn('jrow' + ((!aboard && secs < -45) || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openJourney(conn),
     sp('option-times', h('strong', cancelled ? 'late' : '', cancelled ? 'Cancelled' : (aboard ? 'On board' : leavePhrase(secs, wf)) || fmtTime(t0)),
       bold(sm(null, 'Arrive'), ' ', fmtTime(span.t1))),
-    sp('option-route', buildChain(steps, conn, Infinity, true), sp('option-meta', kDur((t1 - t0) / 1000), ' · ', changesText(rides.length))),
+    sp('option-route', buildChain(steps, conn, Infinity, true), sp('option-meta', kDur(shownSpan(t0, t1)), ' · ', changesText(rides.length))),
     ...((m) => (m ? joinRow(m) : []))(meetingOf(conn)),
     boardEl || notes.flag ? sp('option-notes', boardEl,
       notes.flag ? h('strong', notes.flag, kIcon('alert', 15), notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null) : null,
@@ -492,7 +501,7 @@ function listBody() {
   if (ob && !idle) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) return (frag.append(idle ? ob : '', walkCard(o.walk), dv('list-end')), frag);
   const more = (dir: JourneyMoreDir) => Object.assign(
-    kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)),
+    withData(kBtn('more', null, () => loadMoreJourneys(dir), kIcon(dir === 'earlier' ? 'up' : 'down', 16), journey.more === dir ? `Loading ${dir} journeys…` : cap(dir)), 'dir', dir),
     { disabled: !!journey.more });
   if (journey.origin && journey.dest)
     frag.append(...SLOTS.render('journey.optionRows', (row) => row({ origin: journey.origin!, dest: journey.dest!, query: journey.query, options: o })));
@@ -613,7 +622,7 @@ function buildHead(): HTMLDivElement {
       dv('sheet-title', optionCount() > 1 ? withAct(kBtn('round-btn', 'All journeys', showOptions, kIcon('back', 18)), 'all') : null,
         rides.length > 1 || (journey.via && !journey.conn.viaLeftOut) ? legChain() : h('h2', 'trunc stop-name', journey.dest?.title || 'Journey'), sheetActions()),
       dv('jhead-times', bold(`${fmtTime(start)} – ${fmtTime(end)}`),
-        sp(null, `${kDur((end - start) / 1000)} · ${summary}` + (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''))));
+        sp(null, `${kDur(shownSpan(start, end))} · ${summary}` + (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''))));
   }
   const act = dv('jhead-act'), lp = liveParts(now, following), rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!), set = reminders.leaveSet();
   if (lp?.alight && lp.alightKey && journey.conn) buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
@@ -629,8 +638,9 @@ function buildHead(): HTMLDivElement {
     }), kIcon('bell', 18)), 'bell') : null;
   const endEl = (...items: (HTMLElement | null | undefined)[]) => ((g) => (g.length > 1 ? [sp('jhead-end', ...g)] : g))(items.filter((x): x is HTMLElement => !!x));
   if (now > end + 120000) act.append(actSpan('gone', 'This journey has ended'));
+  else if (TRIP.look && !following && rideCancelled(journey.conn)) act.append(actSpan('late', 'Cancelled'));
   else if (lp?.kind === 'off') act.append(actSpan('late', lp.parts), ...endEl(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell));
-  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
+  else if (lp && !(TRIP.look && !following && !lp.alight && now < start) && (lp.kind === 'gps' || (lp.kind === 'est' && (rideNow || following))))
     act.append(actSpan(lp.alight ? 'alight' : '', lp.parts),
       ...endEl(lp.rest && lp.restLevel !== 'ok' ? sp('jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell));
   else {
@@ -638,7 +648,7 @@ function buildHead(): HTMLDivElement {
     act.append(a.text ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay)) : a.quay || bell ? sp(null) : '',
       ...endEl(a.quay && kPlat(a.quay, true), bell));
   }
-  const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  const stale = following || rideNow ? liveStale(now) : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));
     head.classList.add('guidance');
@@ -646,6 +656,7 @@ function buildHead(): HTMLDivElement {
   }
   if (act.childNodes.length) head.append(act);
   if (stale) head.append(dv('jhead-stale', stale));
+  TRIP.look?.head(head, { following, start, end, now, ended: now > end + 120000, trouble: lp?.kind === 'off', arrived: !!tracking.track?.arrived });
   return head;
 }
 // The lock screen says the line as the page shows it, translated: read once the page has it and its translator (a MutationObserver) has been.
@@ -688,10 +699,16 @@ export function renderHead(force?: boolean) {
   if (kind && kind !== 'wait' && kind !== 'step')
     focusOn(node.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], h1, h2, [role="heading"]'), [jHead.closest('section'), jFoot]);
 }
-export const placeRow = (t: number | null | undefined, name: string, kind: 'from' | 'to' | 'via', note?: string) =>
+export const placeRow = (t: number | null | undefined, name: string, kind: 'from' | 'to' | 'via', note?: string | HTMLElement | null) =>
   h('li', 'tl-row tl-place ' + kind, tlTime(bold(fmtTime(t))), tlRail('', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
-    tlName(h('strong', null, name), note ? sm(null, note) : null));
-const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
+    tlName(h('strong', null, name), typeof note === 'string' ? sm(null, note) : note));
+/** "Via · Stay 30 min", under the name of a stop that is on the way anyway. */
+function viaLine(...hosts: ViaHost[]) {
+  const here = journey.conn?.viaLeftOut ? [] : viasOf(journey.via).filter((v) => ((at) => !!at && hosts.includes(at))(hostOf(v))), stay = here.reduce((s, v) => s + v.stayS, 0);
+  return here.length ? sm('tl-via', sp(null, 'Via'), stay ? [' · ', sp(null, `Stay ${kDur(stay)}`)] : null) : null;
+}
+const hostOf = (via: JourneyVia) => viaHost(journey.steps, via, journey.from, journey.dest?.title);
+const viaAt = (via: JourneyVia) => viaStep(journey.steps, via.kanteId, viasOf(via).length);
 function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
   const missed = est ? `Change may be missed — about ${Math.max(1, Math.round(-s / 60))} min short` : `Missed change — ${kDurExact(-s)} too late`;
@@ -763,7 +780,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     : kBtn('walk-sum', null, () => goToStep(i), h('strong', null, `${lead} `, nameSpan(target.name)), kSaid(rest), line), 'step', i);
   const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
   const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);
-  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn).has(kind)
+  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn, st.engineWalks).has(kind)
     ? dv('spare tight', kIcon('alert', 15), sp(null, bold('Longer than your maximum walk'), sm(null, ` — ${SETTINGS.prefs().maxWalkMin} min`))) : null;
   const main = dv('tl-main', sum, st.type === 'change' && !spare!.easy ? spareLine(spare!) : null,
     onward?.level === 'missed' ? spareLine(onward) : null, ...walkNotes(st, spare), overWalk, ...walkExtras(st, i));
@@ -805,7 +822,7 @@ function meetLine(s: JourneyRide): Kid[] {
   const m = meetingOf(journey.conn), i = m ? s.legs.findIndex((l) => l.tripId === m.tripId) : -1;
   return i < 0 ? [] : [qLine(false, 'join', sp(null, 'Together from'), nameSpan(m!.stop), bold(fmtTime(m!.at)))];
 }
-const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
+export const canJoin = () => !!journey.conn && (!journey.join || journey.join.asking) && !journey.via && journey.steps.some((st) => st.type === 'ride') && journeyEnd() > nowMs() && !isFollowing();
 const joinBtn = (cls = 'pill-btn') => kBtn(cls, null, joinTrip, kIcon('join', 18), 'Join this trip');
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category), list = s.stops;
@@ -813,25 +830,26 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const t0 = before ? liveMs(before.at(-1)!.board, 'dep') : st.t0, t1 = after ? liveMs(after[0].alight, 'arr') : st.t1;
   const aboard = isOnboard(journey.conn) && rideSteps()[0] === st, li = lineVars(h('li', 'tl-ride' + (before ? ' from-ladder' : '') + (after ? ' into-ladder' : '')), j);
   if (!before) li.append(tlRow('board', aboard ? tlTime(bold('Now')) : callTime(s.from, 'dep', true), tlRail('ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
-    aboard ? tlName(h('strong', null, 'Already on ', kBadge(j)), sm('tl-cue', 'since ', nameSpan(stopName(s.from)))) : tlName(h('strong', null, slashBreaks(stopName(s.from)))),
+    aboard ? tlName(h('strong', null, 'Already on ', kBadge(j)), sm('tl-cue', 'since ', nameSpan(stopName(s.from))), viaLine(`board ${i}`)) : tlName(h('strong', null, slashBreaks(stopName(s.from))), viaLine(`board ${i}`)),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
-  const trouble = rideTrouble(s, (n) => rideTrip(s, n, true)), headway = headwayText(s);
+  const trouble = rideTrouble(s), headway = headwayText(s);
   const split = trainSplit(s.legs);
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ split: l === split?.next, k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
-  const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
+  const viaKs = viasOf(journey.via).flatMap((v) => ((vs) => (vs && vs.i === i && vs.k && vs.k < list.length - 1 ? [vs.k] : []))(viaAt(v)));
   const shown = turns.filter((t) => t.k >= lo && t.k < hi), goesOn = turns.filter((t) => !shown.includes(t));
   const lineAt = (k: number) => turns.filter((t) => t.k <= k).pop()?.line || j;
   const asLine = <E extends HTMLElement>(row: E, k: number) => (lineAt(k) === j ? row : lineVars(row, lineAt(k)));
+  const partKey = (n: number) => (n ? `${i}.${n}` : i);
   const part = (n: number) => {
-    const a = n ? shown[n - 1].k + 1 : lo, b = n < shown.length ? shown[n].k : hi, key = n ? `${i}.${n}` : i, open = openStops.has(key);
+    const a = n ? shown[n - 1].k + 1 : lo, b = n < shown.length ? shown[n].k : hi, key = partKey(n), open = openStops.has(key);
     const count = b - a + (n < shown.length || !(before || after) ? 1 : 0);
     const from = n ? liveMs(list[shown[n - 1].k], 'dep') : t0, to = n < shown.length ? liveMs(list[shown[n].k], 'arr') : t1;
     const dur = kDur(Math.max(0, ((to || 0) - (from || 0)) / 1000));
     const sum = b > a ? focusExpander(openStops, key, 'stops', `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`) : sp('quiet-line', count ? `Non-stop · ${dur}` : dur);
-    const rows = open ? list.slice(a, b).map((stop, m) => asLine(tlRow('mid' + (a + m === viaK ? ' via' : ''),
+    const rows = open ? list.slice(a, b).map((stop, m) => asLine(tlRow('mid' + (viaKs.includes(a + m) ? ' via' : ''),
       tlTime(sp(null, fmtTime(callAt(stop)))), tlRail('ride', h('i', 'tl-stopdot')),
-      tlName(slashBreaks(stopName(stop))), stop.onRequest ? sm('tl-note', 'On request') : null), a + m)) : [];
+      tlName(slashBreaks(stopName(stop)), viaKs.includes(a + m) ? sm('tl-via', ' Via') : null), stop.onRequest ? sm('tl-note', 'On request') : null), a + m)) : [];
     return { sum, rows };
   };
   const first = part(0), liveTag = hasForecast(s.from, 'dep') || hasForecast(s.to, 'arr') ? null : sp('live-tag', kIcon('clock', 12), 'Timetable');
@@ -844,7 +862,8 @@ function rideBlock(st: JourneyRideStep, i: number) {
         bold(nameSpan(split.destination)), '. ', sp(null, 'Train splits at ', nameSpan(split.at)), '.')) : null,
       warning ? stand : null,
       goesOn.filter((g) => !g.split).map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
-      viaCall ? qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(viaCall)), bold(fmtTime(callAt(viaCall)))) : null,
+      // (said by the row where it goes on as another line there, or by its stop once those are open)
+      ...viaKs.filter((k) => !shown.some((t) => t.k === k) && !(k >= lo && k < hi && openStops.has(partKey(shown.filter((t) => t.k < k).length)))).map((k) => qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(list[k])), bold(fmtTime(callAt(list[k]))))),
       ...meetLine(s),
       boarding && headway ? qLine(false, 'clock', headway) : null, dv('ride-sum', first.sum, liveTag),
       train || (stand && !warning) ? boardingDetails(st, i, !warning && stand, train) : null,
@@ -854,12 +873,12 @@ function rideBlock(st: JourneyRideStep, i: number) {
     const next = part(n + 1), head = attrs(sp('ride-head', slashBreaks(t.to)), { translate: 'no' });
     li.append(
       lineVars(tlRow('turn', callTime(list[t.k], 'arr', true), lineVars(tlRail('ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
-        tlName(h('strong', 'stay-head', sp(null, 'Stay on board')), sp('stay-at', t.split ? 'Train splits at ' : 'at ', bold(nameSpan(stopName(list[t.k])))))), t.line),
+        tlName(h('strong', 'stay-head', sp(null, 'Stay on board')), sp('stay-at', t.split ? 'Train splits at ' : 'at ', bold(nameSpan(stopName(list[t.k])))), viaKs.includes(t.k) ? sm('tl-via', 'Via') : null)), t.line),
       lineVars(tlRow('', tlTime(), tlRail('ride'), dv('tl-main', dv('ride-line follow then', kBadge(t.line, 'lg'), kIcon('go', 14), head), dv('ride-sum', next.sum))), t.line),
       ...next.rows);
   });
   if (!after) li.append(asLine(tlRow('alight', callTime(s.to, 'arr', true), tlRail('ride last', h('i', 'tl-enddot')),
-    tlName(sm('tl-cue', 'Get off at'), h('strong', null, slashBreaks(stopName(s.to)))), kPlat(quayOf(st, 'arr'))), list.length - 1));
+    tlName(sm('tl-cue', 'Get off at'), h('strong', null, slashBreaks(stopName(s.to))), viaLine(`alight ${i}`)), kPlat(quayOf(st, 'arr'))), list.length - 1));
   return li;
 }
 function buildBody() {
@@ -887,28 +906,35 @@ function buildBody() {
     return frag;
   }
   if (optionCount() < 2) {
-    const ob = !isOnboard(journey.conn) || onboardState().kind !== 'chosen' ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
+    const ob = !isOnboard(journey.conn) || !['idle', 'chosen'].includes(onboardState().kind) ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
     if (ob) frag.append(ob);
   }
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
   for (const a of topAlerts(journey.conn)) frag.append(notice(String(a.severity), a.text));
-  const via = journey.conn.viaLeftOut ? null : journey.via, vs = viaAt(), tl = h('ol', 'tl'), conn = journey.conn;
-  if (via && !vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
+  const back = wayBack();
+  if (back?.late) frag.append(notice('', `You arrive after the last way home from there (${fmtTime(back.t)}).`));
+  const conn = journey.conn, vias = (conn.viaLeftOut ? [] : viasOf(journey.via)).map((via) => ({ via, vs: viaAt(via), own: !hostOf(via), va: viaArrival(journey.steps, via.kanteId, via.stayS, undefined, undefined, viasOf(via).length) })), tl = h('ol', 'tl');
+  for (const { via, vs } of vias) if (!vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
   const ends = (at: 'start' | 'end') => SLOTS.render('journey.ends', (rows) => rows({ conn, at, time: at === 'start' ? journeyStart() : journeyEnd() })).flat();
-  tl.append(...ends('start'), journey.steps[0]?.type === 'walk' ? placeRow(journey.steps[0].t0, journey.from, 'from') : '');
-  const va = via && viaArrival(journey.steps, via.kanteId, via.stayS);
+  tl.append(...ends('start'), journey.steps[0]?.type === 'walk' ? placeRow(journey.steps[0].t0, journey.from, 'from', viaLine('start')) : '');
   journey.steps.forEach((st, i) => {
-    const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via?.kanteId;
-    const end = !via || !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
-      : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before' : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
-    const viaRow = () => placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via!.title, 'via', via!.stayS ? `Via · stay at least ${kDur(via!.stayS)}` : 'Via');
+    const viaRows = (at: 'before' | 'after') => vias.filter((v) => v.own).flatMap(({ via, vs, va }) => { // (one on a stop's own row has none)
+      const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via.kanteId;
+      const end = !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
+        : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before' : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
+      return end === at ? [placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via.title, 'via', via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via')] : [];
+    });
     const row = st.type === 'ride' ? rideBlock(st, i)
       : st.type === 'change' && ladderOf(st).length ? ladder(st, i) : st.type === 'walk' || st.type === 'change' ? walkBlock(st, i) : null;
-    tl.append(...[end === 'before' && viaRow(), row, end === 'after' && viaRow()].filter((x): x is HTMLLIElement => !!x));
+    if (row && TRIP.look) row.dataset.at = String(i);
+    tl.append(...viaRows('before'), row ?? '', ...viaRows('after'));
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
-  if (last?.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to'));
-  return (tl.append(...ends('end')), frag.append(tl, dv('sheet-end')), frag);
+  if (last?.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to', viaLine('end')));
+  tl.append(...ends('end'));
+  frag.append(tl);
+  if (back && !back.late) frag.append(qLine(false, 'shelter', sp(null, 'Last way home from there'), bold(`Leave by ${fmtTime(back.t)}`)));
+  return (frag.append(dv('sheet-end')), frag);
 }
 let bodyFor: JourneyOptions | null = null;
 /** What each item of the list on show was built from. The page's own HTML is no measure: the translator has changed it since. */
@@ -951,6 +977,7 @@ function release() {
   if (owed) setTimeout(refreshList);
 }
 function renderBody(): void {
+  if (sheetPage.draw?.()) return jBody.replaceChildren();
   const options = journey.list ? journey.options : null, shown = jBody.querySelector('.sheet-content');
   // A finger down on the list: replacing its row now would lose the tap.
   if (options && pressed && [...(shown?.children || [])].some((el) => builtFrom.get(el)?.options === options)) {
@@ -960,23 +987,25 @@ function renderBody(): void {
   owed = false;
   if (!sheet.focus) jBody.style.paddingBottom = '';
   const sc = sheetDetent === 'full' ? journeyEl : jBody, top = sc.scrollTop, content = shown || dv('sheet-content');
-  if (!options) content.replaceChildren(buildBody());
+  if (!options) (content.replaceChildren(buildBody()), TRIP.look?.body(content));
   else if (!updateItems(content, [...buildBody().children], options) && options === bodyFor && shown) return;
   if (!content.isConnected) jBody.append(content);
   sc.scrollTop = options && options !== bodyFor ? 0 : top;
   if (journey.list) bodyFor = journey.options;
 }
-let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
+let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; via: string | false; bar: HTMLElement; refresh?: () => void } | null = null;
 export function renderFoot() {
   if (!journey.conn || journey.list) {
     jBody.querySelector('.trip-extras')?.remove();
     return ((ticketFoot = null), jFoot.replaceChildren());
   }
-  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version;
+  if (TRIP.look) return ((ticketFoot = null), TRIP.look.foot());
+  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === trackingOn
-    && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return refreshSave();
+    && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.via === via && ticketFoot.bar.isConnected) return refreshSave();
   const ticket = ticketLink(), pricing = fareRow(!!ticket), previous = jBody.querySelector<HTMLElement>('.trip-extras');
   const extras = Object.assign(dv('trip-extras', SLOTS.render('journey.actions', (action) => action()), following ? ticket : null,
+    following && via ? kBtn('pill-btn', null, () => (setDetent('low'), openVia()), via) : null,
     canJoin() && !journey.shared ? joinBtn() : null, kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'), saveButton(), pricing?.row, pricing?.form),
     { id: 'tripExtras', hidden: !previous || previous.hidden || ticketFoot?.following !== following || ticketFoot?.conn !== journey.conn });
   const more = attrs(kBtn('round-btn trip-more', 'More journey options', () => {
@@ -996,7 +1025,7 @@ export function renderFoot() {
   previous?.remove();
   jBody.prepend(extras);
   jFoot.replaceChildren(bar);
-  ticketFoot = { conn: journey.conn, tracking: trackingOn, following, slots, bar, refresh: pricing?.refresh };
+  ticketFoot = { conn: journey.conn, tracking: trackingOn, following, slots, via, bar, refresh: pricing?.refresh };
   const all = focused >= 0 && (!document.activeElement || document.activeElement === document.body) ? bar.querySelectorAll<HTMLElement>('button, a') : [];
   all[turned ? 0 : Math.min(focused, all.length - 1)]?.focus({ preventScroll: true });
 }
@@ -1021,6 +1050,7 @@ export function queueSheet(times?: boolean) {
     for (const fn of [updatePillTimes, renderBar, renderFoot]) fn();
   });
 }
+export { buildBody, buildChain, buildHead, changesText, connSecs, joinRow, leavePhrase, outside, rowConn, rowSpares, setJourneyTab, spanOf, stepsOf, updateItems }; // for the new look's page
 export function start() {
   jBody.addEventListener('pointerdown', (e) => {
     if (e.button) return;

@@ -141,6 +141,15 @@ enum JourneyScenes {
             await one(app, trip)
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .half },
+        // the change over three levels of Zürich HB (`SceneTrip.levels`), only looked at: the map is at the level it ends on
+        "journey-levels": { app, _ in
+            step = StepFocus(step: 1)
+            (app.from, app.to) = (SceneTrip.bern, SceneTrip.winterthur)
+            await app.journeys.pretend(SceneTrip.levels(now: AppClock.now), ago: 0)
+            app.open(.journeys)
+            app.open(.journeyDetail("levels"))
+            app.detent = .half
+        },
         "journey-half": { app, trip in await one(app, trip); app.detent = .half },
         // the strip beside the steps: a change that works at several stops and one with a walk, always the same (`SceneTrip.ladder`). "journey-strip:2" looks at
         // step 2 (1, 3, 5 rides, 2 and 4 changes), "2,open" with everything unfolded; journey-strip-offer: an add-on's way before it, "0,ride" without
@@ -277,6 +286,26 @@ enum SceneTrip {
                 ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("long", at(6), at(131), 125 * 60, 2)
                 $0.legs = [walk(.access, (thun, 0.006), thun, 6, 16), trains[0], walk(.transfer, (bern, 0.001), bern, 36, 39), trains[1],
                            walk(.transfer, (zurich, 0.001), zurich, 99, 103), trains[2]]
+            }]
+        }
+    }
+
+    /// From platform 11 of Zürich HB down to 41/42, by the station's own ids: the way between them is the 3D model's, over three levels (docs/world-levels.md).
+    static func levels(now: Date) -> Kante_V1_PlanResponse {
+        let minute = now.kanteSeconds / 60 * 60, id = Station.id(uic: "8503000") ?? ""
+        func at(_ m: Int) -> UInt32 { minute + UInt32(m * 60) }
+        let from = AppPlace(id: id, name: "Zürich HB", coordinate: .init(latitude: 47.378913, longitude: 8.536575), kind: .stop)
+        let to = AppPlace(id: id, name: "Zürich HB", coordinate: .init(latitude: 47.378823, longitude: 8.53876), kind: .stop)
+        let change = Kante_V1_Leg.with {
+            $0.walk = .with {
+                ($0.kind, $0.dep, $0.arr, $0.durationS, $0.distanceM) = (.transfer, at(66), at(71), 300, 330)
+                ($0.from.pos, $0.to.pos) = (Kante_V1_Coord(from.coordinate), Kante_V1_Coord(to.coordinate))
+            }
+        }
+        return .with {
+            $0.journeys = [.with {
+                ($0.id, $0.dep, $0.arr, $0.durationS, $0.transfers) = ("levels", at(10), at(101), 91 * 60, 1)
+                $0.legs = [train("levels-1", "IC1", (bern, "7", at(10)), (from, "11", at(66))), change, train("levels-2", "S12", (to, "41/42", at(76)), (winterthur, "6", at(101)))]
             }]
         }
     }

@@ -14,8 +14,9 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
         var word: String
         var background: UInt32
         var foreground: UInt32
-        /// An outline where the colour is the background's.
+        /// An outline where the colour is the background's: on a dark card, and on a white one.
         var edge: UInt32?
+        var lightEdge: UInt32?
     }
     /// A part of the trip's line: a ride in its colours, by day and by night, or a way on foot, a change or a wait (without any).
     struct Leg: Codable, Hashable, Sendable {
@@ -78,6 +79,8 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
     var asOfText: String?
     /// One of the steps to come is shown for a moment, not the present one.
     var isAhead = false
+    /// "Tomorrow", "Thu 31 Dec": the day of `untilText`, where that is not today (the widgets).
+    var day: String?
 
     /// It with its times as the phone's clock has them, where that is `ahead` seconds behind the trip's. (What it says as text stays.)
     func onPhone(ahead: Double) -> TripNow {
@@ -130,6 +133,16 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
             let s = parts[...n].joined(separator: " · "), to = s.replacing(#/\S+ → /#, with: "")
             return s == to ? [s] : [s, to]
         }
+    }
+}
+
+nonisolated extension TripNow.Badge {
+    /// - Parameters:
+    ///   - label: what it is called, where that is not what the timetable says
+    ///   - word: "Train" in the app's language, where whoever asks speaks another one
+    init(_ line: ShownLine, label: String? = nil, word: String? = nil) {
+        let c = LineColors.color(for: line)
+        self.init(label: label ?? line.label, symbol: line.mode.symbol, word: word ?? line.mode.word, background: c.bg, foreground: c.fg, edge: c.darkEdge, lightEdge: c.edge)
     }
 }
 

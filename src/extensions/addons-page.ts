@@ -4,7 +4,6 @@ import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { attrs, setIcon, type ExtensionInfo, type KanteUseState } from './host.ts';
-import { LAYERS } from '../layers.ts';
 const [settingsPage, row, rowValue, page, back, onGroup, onHead, getGroup, getHead, kanteNote] = [
   'settingsPage', 'setAddonsBtn', 'setAddonsVal', 'addonsPage', 'addonsBack', 'addonsOn', 'addonsOnHead', 'addonsGet', 'addonsGetHead', 'addonsKante',
 ].map((id) => document.getElementById(id)!);
@@ -84,11 +83,10 @@ function setOpen(open: boolean) {
   if (open) back.focus({ preventScroll: true });
   else if (settingsPage.classList.contains('open')) row.focus({ preventScroll: true });
 }
-const layer = LAYERS.kind('addons', {
-  close: () => { if (pageOpen) setOpen(false); },
-  reopen: () => (settingsPage.classList.contains('open') ? (pageOpen || setOpen(true), true) : false),
-});
-export function start() {
+export function setAddonsOpen(open: boolean) {
+  if (open !== pageOpen) setOpen(open);
+}
+export function start(layer: { open(p?: { h?: string }): void; close(): void }) {
   row.addEventListener('click', () => (pageOpen || setOpen(true), layer.open({ h: 'settings/addons' })));
   back.addEventListener('click', () => layer.close());
   page.addEventListener('keydown', (e) => e.key === 'Escape' && (e.stopPropagation(), layer.close()));

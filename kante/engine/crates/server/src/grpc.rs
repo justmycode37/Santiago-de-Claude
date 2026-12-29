@@ -1,251 +1,24 @@
-//! gRPC / gRPC-Web service (`kante/proto/kante/v1/engine.proto`), wire helpers, validation, and `Finite` codec.
+//! gRPC / gRPC-Web service (`kante/proto/kante/v1/engine.proto`), and its codec.
 
-use crate::moment::Moment;
-use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
-use crate::{formation, identify, liveapi};
+use crate::{formation, liveapi, pb, wire};
 use axum::http::StatusCode;
-use kante_core::geo::{BBox, LatLon};
-use kante_core::{time, *};
+use engine_server::Engine;
+use kante_answer::{answers, Finite};
+use kante_core::time;
 use std::pin::Pin;
 use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
+/// The gRPC service; its messages are `kante_answer::pb`.
+#[allow(clippy::all, clippy::pedantic)]
+mod service_code { tonic::include_proto!("kante.v1"); }
+use service_code::engine_server;
+
 const MAX_REQUEST: usize = 64 * 1024;
-const NIGHT_AFTER_S: i32 = 6 * 3600;
-const TAG_LIMIT: usize = 40;
-const TAG_RADIUS_M: u32 = 1_500;
-const TAG_RADIUS_MAX_M: u32 = 25_000;
-const MAX_TAGS: usize = 24;
 const BUILD_COMMIT: Option<&str> = option_env!("KANTE_COMMIT");
 
-pub mod wire {
-    use crate::pb;
-    use kante_core::geo::LatLon;
-    use kante_core::{HillsPref, Mode, StairsPref};
-
-    const MODES: [(pb::Mode, &str, Mode); 11] = [
-        (pb::Mode::Rail, "rail", Mode::Rail), (pb::Mode::Tram, "tram", Mode::Tram),
-        (pb::Mode::Bus, "bus", Mode::Bus), (pb::Mode::Metro, "metro", Mode::Metro),
-        (pb::Mode::Boat, "boat", Mode::Boat), (pb::Mode::Funicular, "funicular", Mode::Funicular),
-        (pb::Mode::Cableway, "cableway", Mode::Cableway), (pb::Mode::Rack, "rack", Mode::RackRail),
-        (pb::Mode::Lift, "lift", Mode::Lift), (pb::Mode::OnDemand, "ondemand", Mode::OnDemand),
-        (pb::Mode::Other, "other", Mode::Other),
-    ];
-    const STAIRS: [(pb::Stairs, &str, StairsPref); 3] = [
-        (pb::Stairs::Ok, "ok", StairsPref::Ok),
-        (pb::Stairs::Avoid, "avoid", StairsPref::Avoid),
-        (pb::Stairs::Never, "never", StairsPref::Never),
-    ];
-    const HILLS: [(pb::Hills, &str, HillsPref); 3] = [
-        (pb::Hills::Ignore, "ignore", HillsPref::Ignore),
-        (pb::Hills::Normal, "normal", HillsPref::Normal),
-        (pb::Hills::Avoid, "avoid", HillsPref::Avoid),
-    ];
-
-    #[derive(Clone, Debug)]
-    pub struct PlanOptions {
-        pub walk_speed: f32,
-        pub stairs: StairsPref,
-        pub escalators: bool,
-        pub wheelchair: bool,
-        pub hills: HillsPref,
-        pub flatter_changes: bool,
-        pub transfer_margin_s: i32,
-        pub max_walk_min: f32,
-        pub modes: u16,
-        pub max_transfers: Option<u8>,
-    }
-    impl Default for PlanOptions {
-        fn default() -> Self {
-            Self {
-                walk_speed: 1.3, stairs: StairsPref::Ok, escalators: true, wheelchair: false, hills: HillsPref::Normal,
-                flatter_changes: true, transfer_margin_s: 0, max_walk_min: 20.0, modes: u16::MAX, max_transfers: None,
-            }
-        }
-    }
-
-    #[derive(Clone, Debug, Default)]
-    pub struct PlaceRef {
-        pub id: Option<String>,
-        pub lat: Option<f64>,
-        pub lon: Option<f64>,
-        pub name: Option<String>,
-        pub quay: Option<String>,
-        pub exact: bool,
-        pub heading: Option<f32>,
-    }
-
-    #[derive(Clone, Debug)]
-    pub struct WalkOut {
-        pub walk: pb::Walk,
-        pub unsure_end: bool,
-        pub drawn_s: Option<i64>,
-    }
-
-    pub fn ts(t: i64) -> u32 { t.clamp(0, i64::from(u32::MAX)) as u32 }
-    pub fn secs(s: i64) -> i32 { s.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32 }
-    pub fn e7(deg: f64) -> i32 { (deg * 1e7).round() as i32 }
-    pub fn coord(p: [f64; 2]) -> pb::Coord { ll(p[1], p[0]) }
-    pub fn ll(lat: f64, lon: f64) -> pb::Coord { pb::Coord { lat_e7: e7(lat), lon_e7: e7(lon) } }
-    pub fn ll_of(p: LatLon) -> pb::Coord { pb::Coord { lat_e7: p.lat, lon_e7: p.lon } }
-
-    impl pb::Coord {
-        pub fn lat(self) -> f64 { f64::from(self.lat_e7) / 1e7 }
-        pub fn lon(self) -> f64 { f64::from(self.lon_e7) / 1e7 }
-        pub fn lat_lon(self) -> LatLon { LatLon { lat: self.lat_e7, lon: self.lon_e7 } }
-    }
-
-    pub fn polyline(pts: impl IntoIterator<Item = (i32, i32)>) -> String { kante_core::geo::polyline::encode(pts) }
-    #[cfg(test)]
-    pub fn path(v: &[[f64; 2]]) -> String { polyline(v.iter().map(|&[lon, lat]| (e7(lat), e7(lon)))) }
-    pub fn path_ll(v: &[LatLon]) -> String { polyline(v.iter().map(|p| (p.lat, p.lon))) }
-    pub fn mode(s: &str) -> pb::Mode { MODES.iter().find(|x| x.1 == s).map_or(pb::Mode::Unspecified, |x| x.0) }
-    pub fn mode_word(m: pb::Mode) -> Option<&'static str> { MODES.iter().find(|x| x.0 == m).map(|x| x.1) }
-
-    pub fn hop_way(path: Option<String>, straight: bool, s: Option<[f32; 2]>, m: Option<[f32; 3]>, len: Option<f32>) -> Option<pb::HopWay> {
-        (path.is_some() || straight || s.is_some() || m.is_some()).then(|| pb::HopWay {
-            path, straight, span: s.map(|[start, end]| pb::Span { start, end }),
-            motion: m.map(|[accel, brake, cruise]| pb::Motion { accel, brake, cruise, len_m: len.unwrap_or(0.0) }),
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn stop_call(
-        seq: u16, quay: pb::Quay, aimed_arr: Option<i64>, aimed_dep: Option<i64>,
-        arr_delay_s: Option<i32>, dep_delay_s: Option<i32>, planned_label: Option<String>,
-        skipped: bool, on_request: bool, live: bool, occupancy: Option<(u8, u8)>,
-    ) -> pb::StopCall {
-        pb::StopCall {
-            seq: seq.into(), quay: Some(quay),
-            arr: aimed_arr.map(|a| ts(a + arr_delay_s.unwrap_or(0) as i64)),
-            dep: aimed_dep.map(|d| ts(d + dep_delay_s.unwrap_or(0) as i64)),
-            aimed_arr: aimed_arr.filter(|_| !live || arr_delay_s.is_some()).map(ts),
-            aimed_dep: aimed_dep.filter(|_| !live || dep_delay_s.is_some()).map(ts),
-            planned_label, skipped, on_request, live,
-            occupancy: occupancy.map(|(first, second)| pb::Occupancy { first: first.into(), second: second.into() }),
-        }
-    }
-
-    pub fn reach_via(s: &str) -> i32 {
-        (match s {
-            "station" => pb::ReachVia::Station, "point" => pb::ReachVia::Point,
-            "door" => pb::ReachVia::Door, "line" => pb::ReachVia::Line, _ => pb::ReachVia::Unspecified,
-        }) as i32
-    }
-
-    impl From<kante_search::PoiInfo> for pb::PoiInfo {
-        fn from(i: kante_search::PoiInfo) -> Self {
-            pb::PoiInfo {
-                cuisine: i.cuisine, diet: i.diet, opening_hours: i.opening_hours, website: i.website, phone: i.phone,
-                image: i.image, wikidata: i.wikidata, brand_wikidata: i.brand_wikidata, stars: i.stars, wheelchair: i.wheelchair, logo: i.logo,
-            }
-        }
-    }
-
-    impl From<pb::PlanOptions> for PlanOptions {
-        fn from(o: pb::PlanOptions) -> Self {
-            let d = PlanOptions::default();
-            let mask = o.modes().fold(0u16, |a, m| a | MODES.iter().find(|x| x.0 == m).map_or(0, |x| x.2.bit()));
-            PlanOptions {
-                walk_speed: o.walk_speed.unwrap_or(d.walk_speed),
-                stairs: STAIRS.iter().find(|x| x.0 == o.stairs()).map_or(d.stairs, |x| x.2),
-                escalators: o.escalators.unwrap_or(d.escalators),
-                wheelchair: o.wheelchair.unwrap_or(d.wheelchair),
-                hills: HILLS.iter().find(|x| x.0 == o.hills()).map_or(d.hills, |x| x.2),
-                flatter_changes: o.flatter_changes.unwrap_or(d.flatter_changes),
-                transfer_margin_s: o.transfer_margin_s.unwrap_or(d.transfer_margin_s),
-                max_walk_min: o.max_walk_min.unwrap_or(d.max_walk_min),
-                modes: if mask == 0 { u16::MAX } else { mask },
-                max_transfers: o.max_transfers.map(|n| n.min(u8::MAX as u32) as u8),
-            }
-        }
-    }
-
-    pub fn options(o: Option<&pb::PlanOptions>) -> PlanOptions { o.cloned().map(Into::into).unwrap_or_default() }
-
-    impl From<pb::PlaceRef> for PlaceRef {
-        fn from(r: pb::PlaceRef) -> Self {
-            PlaceRef { id: r.id, lat: r.pos.map(pb::Coord::lat), lon: r.pos.map(pb::Coord::lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
-        }
-    }
-
-    fn number(v: f32) -> serde_json::Value {
-        if v.fract() == 0.0 && v.abs() < 1e9 { (v as i64).into() } else { v.to_string().parse::<f64>().map_or(serde_json::Value::Null, Into::into) }
-    }
-
-    fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Value> {
-        let mut m = serde_json::Map::new();
-        let mut put = |k: &str, v: Option<serde_json::Value>| if let Some(v) = v { m.insert(k.to_string(), v); };
-        put("walkSpeed", o.walk_speed.map(number));
-        put("stairs", STAIRS.iter().find(|x| x.0 == o.stairs()).map(|x| x.1.into()));
-        put("escalators", o.escalators.map(Into::into));
-        put("wheelchair", o.wheelchair.map(Into::into));
-        put("hills", HILLS.iter().find(|x| x.0 == o.hills()).map(|x| x.1.into()));
-        put("flatterChanges", o.flatter_changes.map(Into::into));
-        put("transferMarginS", o.transfer_margin_s.map(Into::into));
-        put("maxWalkMin", o.max_walk_min.map(number));
-        let modes: Vec<&str> = o.modes().filter_map(mode_word).collect();
-        put("modes", (!modes.is_empty()).then(|| modes.into()));
-        put("maxTransfers", o.max_transfers.map(|n| (n.min(u8::MAX as u32) as u8).into()));
-        m
-    }
-
-    fn options_of(m: &serde_json::Map<String, serde_json::Value>) -> pb::PlanOptions {
-        let f = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);
-        let b = |k: &str| m.get(k).and_then(serde_json::Value::as_bool);
-        let s = |k: &str| m.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
-        let modes = m.get("modes").and_then(serde_json::Value::as_array).into_iter().flatten()
-            .filter_map(|v| v.as_str()).map(|x| mode(x) as i32).filter(|&x| x != 0).collect();
-        pb::PlanOptions {
-            walk_speed: f("walkSpeed").map(|v| v as f32),
-            stairs: STAIRS.iter().find(|x| x.1 == s("stairs")).map_or(pb::Stairs::Unspecified, |x| x.0) as i32,
-            escalators: b("escalators"), wheelchair: b("wheelchair"),
-            hills: HILLS.iter().find(|x| x.1 == s("hills")).map_or(pb::Hills::Unspecified, |x| x.0) as i32,
-            flatter_changes: b("flatterChanges"), transfer_margin_s: f("transferMarginS").map(|v| v as i32),
-            max_walk_min: f("maxWalkMin").map(|v| v as f32), modes, max_transfers: f("maxTransfers").map(|v| v.max(0.0) as u32),
-        }
-    }
-
-    impl From<crate::shares::Shared> for pb::SharedJourney {
-        fn from(s: crate::shares::Shared) -> Self {
-            let end = |e: crate::shares::End| Some(pb::ShareEnd { title: e.title, subtitle: e.subtitle, pos: Some(coord(e.lng_lat)), kante_id: e.kante_id });
-            let mode = match s.mode.as_str() { "dep" => pb::TimeMode::Depart, "arr" => pb::TimeMode::Arrive, _ => pb::TimeMode::Unspecified };
-            pb::SharedJourney {
-                from: end(s.from), to: end(s.to), mode: mode as i32, at: ts(s.at),
-                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_of), core: s.core,
-                via: s.via.and_then(end), via_stay_s: s.via_stay_s.unwrap_or(0),
-            }
-        }
-    }
-
-    impl TryFrom<pb::SharedJourney> for crate::shares::Shared {
-        type Error = String;
-        fn try_from(s: pb::SharedJourney) -> Result<Self, String> {
-            let end = |e: Option<pb::ShareEnd>, name: &str| -> Result<crate::shares::End, String> {
-                let e = e.ok_or_else(|| format!("{name} is required"))?;
-                let p = e.pos.ok_or_else(|| format!("{name}.pos is required"))?;
-                Ok(crate::shares::End { title: e.title, subtitle: e.subtitle, lng_lat: [p.lon(), p.lat()], kante_id: e.kante_id })
-            };
-            let mode = match s.mode() { pb::TimeMode::Depart => "dep", pb::TimeMode::Arrive => "arr", pb::TimeMode::Unspecified => "" };
-            Ok(crate::shares::Shared {
-                from: end(s.from, "from")?, to: end(s.to, "to")?, mode: mode.into(), at: i64::from(s.at),
-                rides: s.rides, description: s.description, options: s.options.as_ref().map(options_json), core: s.core,
-                via: s.via.map(|v| end(Some(v), "via")).transpose()?, via_stay_s: (s.via_stay_s > 0).then_some(s.via_stay_s),
-            })
-        }
-    }
-}
-
-fn valid_lat(lat: f64) -> bool { lat.is_finite() && (-85.0..=85.0).contains(&lat) }
-fn coord_of(c: pb::Coord) -> Option<LatLon> {
-    let (lat, lon) = (c.lat(), c.lon());
-    (valid_lat(lat) && lon.is_finite() && (-180.0..=180.0).contains(&lon)).then(|| LatLon::from_deg(lat, lon))
-}
-fn middle(b: &BBox) -> LatLon {
-    LatLon { lat: ((b.min.lat as i64 + b.max.lat as i64) / 2) as i32, lon: ((b.min.lon as i64 + b.max.lon as i64) / 2) as i32 }
-}
 fn release() -> Option<String> {
     static RELEASE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     RELEASE.get_or_init(|| std::env::current_exe().ok()?.parent()?.file_name()?.to_str().map(str::to_string)).clone()
@@ -253,7 +26,7 @@ fn release() -> Option<String> {
 
 pub fn features(app: &App) -> Vec<&'static str> {
     let mut f = vec![
-        "match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up", "via", "via_place",
+        "match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up", "via", "via_place", "choose",
     ];
     let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
     let has = |name: &str| sources.iter().any(|s| s == name);
@@ -268,160 +41,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     f
 }
 
-pub fn onboard_of(app: &App, ob: &pb::OnboardRef) -> Result<(TripIdx, time::Date), Status> {
-    let s = ob.service_date.as_bytes();
-    let well_formed = match s.len() {
-        8 => s.iter().all(u8::is_ascii_digit),
-        10 => s.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }),
-        _ => false,
-    };
-    let date = time::parse_date(&ob.service_date).filter(|_| well_formed).ok_or_else(|| Status::invalid_argument("serviceDate must be YYYY-MM-DD"))?;
-    Moment::try_from(i64::from(date) * 86_400 + 43_200).map_err(|e| Status::invalid_argument(e.to_string()))?;
-    let trip = app.router.find_trip(&ob.trip_id).ok_or_else(|| Status::not_found("unknown trip"))?;
-    if !app.tt.trip_active(trip, date) { return Err(Status::not_found("the trip does not run on that date")); }
-    Ok((trip, date))
-}
-
-fn bbox_of(b: Option<pb::BBox>) -> Result<BBox, Status> {
-    let Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) = b else {
-        return Err(Status::invalid_argument("bbox must be west,south,east,north"));
-    };
-    let (w, s, e, n) = (sw.lon(), sw.lat(), ne.lon(), ne.lat());
-    if w > e || s > n || ![w, s, e, n].iter().all(|x| x.is_finite()) || !valid_lat(s) || !valid_lat(n) || w < -180.0 || e > 180.0 {
-        return Err(Status::invalid_argument("bbox must be west,south,east,north"));
-    }
-    Ok(BBox::from_deg(s, w, n, e))
-}
-
-fn vehicle_box(b: Option<pb::BBox>) -> Result<BBox, Status> {
-    let bbox = bbox_of(b)?;
-    (bbox.min.dist_m(&bbox.max) <= 120_000.0).then_some(bbox).ok_or_else(|| Status::invalid_argument("bbox too large"))
-}
-
-fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usize) -> Vec<pb::Place> {
-    let q = text::normalize(q);
-    if q.is_empty() { return vec![]; }
-    let tokens: Vec<&str> = q.split(' ').collect();
-    let mut hits: Vec<(f32, u32)> = app.station_norm.iter().enumerate()
-        .filter(|(_, name)| tokens.iter().all(|t| name.split(' ').any(|w| w.starts_with(t))))
-        .map(|(i, name)| {
-            let st = &app.tt.stations[i];
-            let mut score = (st.weight as f32 + 1.0).ln() + if name == &q { 6.0 } else if name.starts_with(&q) { 3.0 } else { 0.0 };
-            if let Some(n) = near { score += 3.0 / (1.0 + st.pos.dist_m(&n) / 3000.0); }
-            (score, i as u32)
-        }).collect();
-    hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-    hits.truncate(limit);
-    hits.into_iter().map(|(_, i)| {
-        let mut p = app.station_place(i);
-        p.dist_m = near.map(|n| n.dist_m(&app.tt.stations[i as usize].pos) as u32);
-        p
-    }).collect()
-}
-
-fn board_of(app: &App, station: Option<&str>, quay: Option<&str>) -> Result<(StationIdx, Vec<StopIdx>), Status> {
-    if let Some(q) = quay {
-        let stops = app.quays_of(q);
-        let first = *stops.first().ok_or_else(|| Status::invalid_argument("unknown quay"))?;
-        Ok((app.stop_station(first), stops))
-    } else if let Some(id) = station {
-        let st = app.station_ids.get(id).copied().or_else(|| liveapi::station_of(app, id)).ok_or_else(|| Status::invalid_argument("unknown station"))?;
-        Ok((st, app.tt.stations[st as usize].stops.clone()))
-    } else {
-        Err(Status::invalid_argument("station or quay is required"))
-    }
-}
-
-fn board(app: &App, is_station: bool, time: Option<Moment>, limit: Option<usize>, top_up: Option<usize>, (station, stops): (StationIdx, Vec<StopIdx>)) -> pb::DeparturesResponse {
-    let (tt, at) = (&app.tt, time.unwrap_or_else(Moment::now));
-    let ((date, secs), live_arc, limit) = (at.service_time(), app.live_view(), limit.unwrap_or(40).clamp(1, 200));
-    let live = live_arc.as_deref();
-    let mut departures: Vec<pb::Departure> = app.router.departures(&stops, date, secs, limit, live).iter().map(|e| {
-        let (t, tl) = (&tt.trips[e.trip as usize], live.and_then(|l| l.trip(e.date, e.trip)));
-        let actual = tl.map(|l| l.quay_at(e.pos as usize)).filter(|&q| q != NONE && q != e.stop);
-        let (number, next) = (tt.str(t.short_name), tt.pattern_stops(t.pattern).get(e.pos as usize + 1).copied());
-        pb::Departure {
-            line: Some(app.line_badge(e.trip)), headsign: tt.str(t.headsign).to_string(),
-            number: (!number.is_empty()).then(|| number.to_string()), trip_id: tt.trip_gtfs_id(e.trip).to_string(),
-            service_date: time::fmt_date(e.date), seq: e.pos.into(),
-            dep: wire::ts(time::to_unix(date, if tl.is_some() { e.live_dep } else { e.dep })),
-            aimed_dep: Some(wire::ts(time::to_unix(date, e.dep))), live: tl.is_some(), cancelled: e.cancelled,
-            quay_id: tt.stops[actual.unwrap_or(e.stop) as usize].gtfs_id.clone(),
-            planned_label: actual.map(|_| tt.stops[e.stop as usize].label.clone()),
-            towards: next.map(|n| app.stop_name(n).to_string()),
-            bearing: next.map(|n| tt.stops[e.stop as usize].pos.bearing_deg(&tt.stops[n as usize].pos).round()),
-            headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(u32::from(t.headway_s)),
-        }
-    }).collect();
-    if let Some(l) = live.filter(|l| !l.extras().is_empty()) {
-        let from = time::to_unix(date, secs);
-        let until = if departures.len() >= limit { departures.last().map_or(from, |d| i64::from(d.dep)) } else { from + 7200 };
-        departures.extend(liveapi::extra_departures(app, l, &stops, from, until));
-        departures.sort_by_key(|d| d.dep);
-    }
-    let quays: Vec<pb::Quay> = tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect();
-    let mut top_ups = Vec::new();
-    if let (Some(n), true) = (top_up.map(|n| n.clamp(1, 10)), is_station) {
-        let key = |d: &pb::Departure| (d.trip_id.clone(), d.service_date.clone(), d.seq);
-        let have: std::collections::HashSet<_> = departures.iter().map(key).collect();
-        for q in &quays {
-            if departures.iter().filter(|d| !d.cancelled && d.quay_id == q.id).count() >= n {
-                continue;
-            }
-            if let Ok(here) = board_of(app, None, Some(&q.id)) {
-                let own = board(app, false, Some(at), Some(n), None, here).departures.into_iter().filter(|d| !have.contains(&key(d))).collect();
-                top_ups.push(pb::QuayDepartures { quay_id: q.id.clone(), departures: own });
-            }
-        }
-    }
-    pb::DeparturesResponse { station: Some(app.station_place(station)), quays, departures, realtime: live.is_some(), top_ups }
-}
-
-fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::Trip, Status> {
-    let (tt, now, live_arc) = (&app.tt, t.unwrap_or_else(Moment::now).unix(), app.live_view());
-    let date = time::parse_date(date).ok_or_else(|| Status::invalid_argument("date must be YYYY-MM-DD"))?;
-    let (trip_id, service_date, line, headsign, number, calls, run, live, cancelled, headway_s, extra) = if id.starts_with("extra:") {
-        let x = live_arc.as_deref().and_then(|l| l.extra(&id)).filter(|x| x.date == date)
-            .ok_or_else(|| Status::not_found("unknown or expired extra journey"))?;
-        let run = liveapi::Run::of_extra(x);
-        let calls = run.calls.iter().enumerate().map(|(i, c)| {
-            let xc = &x.calls[i];
-            wire::stop_call(
-                i as u16, app.quay(c.stop), c.arr.map(|a| xc.aimed_arr.unwrap_or(a)), c.dep.map(|d| xc.aimed_dep.unwrap_or(d)),
-                c.arr.zip(xc.aimed_arr).map(|(a, s)| (a - s) as i32), c.dep.zip(xc.aimed_dep).map(|(d, s)| (d - s) as i32),
-                None, c.skipped, false, true, None,
-            )
-        }).collect::<Vec<_>>();
-        let live = if x.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
-        (x.id.clone(), time::fmt_date(x.date), liveapi::extra_badge(x), x.headsign.clone(), None, calls, run, live, x.cancelled, None, true)
-    } else {
-        let trip = app.router.find_trip(&id).ok_or_else(|| Status::not_found("unknown trip"))?;
-        if !tt.trip_active(trip, date) {
-            return Err(Status::not_found("the trip does not run on that date"));
-        }
-        let tl = live_arc.as_deref().and_then(|l| l.trip(date, trip));
-        let (run, tr) = (liveapi::Run::of_trip(app, trip, date, tl), &tt.trips[trip as usize]);
-        let calls: Vec<_> = (0..tt.pattern_stops(tr.pattern).len()).map(|pos| app.stop_call(trip, date, pos, tl)).collect();
-        let number = tt.str(tr.short_name);
-        (
-            id, time::fmt_date(date), app.line_badge(trip), tt.str(tr.headsign).to_string(),
-            (!number.is_empty()).then(|| number.to_string()), calls, run, App::live_state_pb(tl),
-            tl.is_some_and(|l| l.cancelled), (tr.flags & TRIP_FREQUENCY != 0).then_some(u32::from(tr.headway_s)), false,
-        )
-    };
-    let geometry = wire::polyline(calls.iter().filter_map(|c| c.quay.as_ref()?.pos).map(|p| (p.lat_e7, p.lon_e7)));
-    let (path, path_at, straight_hops) = liveapi::run_path(app, &run, 0, calls.len().saturating_sub(1)).unwrap_or_default();
-    Ok(pb::Trip {
-        trip_id, service_date, line: Some(line), headsign, number, calls, geometry, path, path_at, straight_hops,
-        live: live as i32, cancelled, headway_s, live_info: Some(liveapi::live_info(&run.facts, liveapi::feed_age(app), now)),
-        position: liveapi::position(app, &run, now), extra,
-    })
-}
-
 pub struct Service { app: Arc<App>, shares: Arc<Shares> }
 
-pub fn service(app: Arc<App>, shares: Arc<Shares>) -> pb::engine_server::EngineServer<Service> {
-    pb::engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
+pub fn service(app: Arc<App>, shares: Arc<Shares>) -> engine_server::EngineServer<Service> {
+    engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
 }
 
 pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
@@ -435,58 +58,24 @@ pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
     }
 }
 
-fn at(t: u32) -> Result<Moment, Status> { Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string())) }
-fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> { t.map(at).transpose() }
-async fn heavy_ok<T: Send + 'static>(slots: &Arc<tokio::sync::Semaphore>, f: impl FnOnce() -> T + Send + 'static) -> Result<Response<T>, Status> {
-    liveapi::run_heavy(slots, f).await.map(Response::new).ok_or_else(|| Status::unavailable("try again"))
-}
-async fn heavy_res<T: Send + 'static>(slots: &Arc<tokio::sync::Semaphore>, f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<Response<T>, Status> {
-    liveapi::run_heavy(slots, f).await.ok_or_else(|| Status::internal("the request failed"))?.map(Response::new).map_err(Status::invalid_argument)
-}
-
-fn in_timetable(tt: &Timetable, t: Moment) -> Result<(), Status> {
-    let (day, secs) = t.service_time();
-    if day < tt.start_date || day > tt.end_date() + 1 || (day == tt.end_date() + 1 && secs >= NIGHT_AFTER_S) {
-        let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
-        return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
+fn refused(s: kante_answer::Status) -> Status {
+    use kante_answer::status::Code;
+    match s.code {
+        Code::InvalidArgument => Status::invalid_argument(s.message),
+        Code::NotFound => Status::not_found(s.message),
+        Code::OutOfRange => Status::out_of_range(s.message),
     }
-    Ok(())
 }
-
-pub trait Finite { fn finite(&mut self) {} }
-fn finite(v: &mut Option<f32>) { if v.is_some_and(|v| !v.is_finite()) { *v = None; } }
-impl<T: Finite> Finite for Option<T> { fn finite(&mut self) { if let Some(t) = self { t.finite(); } } }
-macro_rules! impl_finite {
-    (none: $($t:ident),*) => { $(impl Finite for pb::$t {})* };
-    ($($t:ident { $(f: [$($f:ident),*])? $(n: [$($n:ident),*])? })*) => {
-        $(impl Finite for pb::$t {
-            fn finite(&mut self) {
-                $($(finite(&mut self.$f);)*)?
-                $($(self.$n.finite();)*)?
-            }
-        })*
-    };
+/// Does the work once it is its turn, on a thread that may take its time.
+async fn heavy_ok<T: Send + 'static>(slots: &Arc<tokio::sync::Semaphore>, app: &App, f: impl FnOnce(&kante_answer::App) -> T + Send + 'static) -> Result<Response<T>, Status> {
+    let app = app.data.clone();
+    liveapi::run_heavy(slots, move || f(&app)).await.map(Response::new).ok_or_else(|| Status::unavailable("try again"))
 }
-impl_finite!(
-    none: MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest,
-    FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest
-);
-impl_finite! {
-    PlanOptions { f: [walk_speed, max_walk_min] }
-    PlaceRef { f: [heading] }
-    WalkRequest { f: [limit_s] n: [from, to, options] }
-    ReachRequest { n: [from, options] }
-    DueRequest { f: [radius] }
-    IdentifyRequest { f: [bearing, radius] }
-    SharedJourney { n: [options] }
-}
-impl Finite for pb::PlanRequest {
-    fn finite(&mut self) {
-        if let Some(pb::plan_request::Start::From(f)) = &mut self.start { f.finite(); }
-        self.to.finite();
-        for v in &mut self.via { v.place.finite(); }
-        self.options.finite();
-    }
+async fn heavy_res<T: Send + 'static>(
+    slots: &Arc<tokio::sync::Semaphore>, app: &App, f: impl FnOnce(&kante_answer::App) -> Result<T, kante_answer::Status> + Send + 'static,
+) -> Result<Response<T>, Status> {
+    let app = app.data.clone();
+    liveapi::run_heavy(slots, move || f(&app)).await.ok_or_else(|| Status::internal("the request failed"))?.map(Response::new).map_err(refused)
 }
 
 pub struct Codec<T, U>(tonic_prost::ProstCodec<T, U>);
@@ -542,105 +131,42 @@ impl Engine for Service {
     }
 
     async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
-        let r = r.into_inner();
-        let (within, near) = (r.within.map(|b| bbox_of(Some(b))).transpose()?, r.near.and_then(coord_of));
-        if !r.tags.is_empty() {
-            let idx = self.app.search.as_ref().filter(|s| s.has_tags())
-                .ok_or_else(|| Status::invalid_argument("this engine's search index has no places by kind (no \"search-tags\" in its features)"))?;
-            if r.tags.len() > MAX_TAGS { return Err(Status::invalid_argument(format!("at most {MAX_TAGS} tags"))); }
-            let tags: Vec<&str> = r.tags.iter().map(String::as_str).map(str::trim).collect();
-            if let Some(t) = tags.iter().find(|t| t.len() > 80 || t.split_once(':').is_none_or(|(k, v)| k.is_empty() || v.is_empty())) {
-                return Err(Status::invalid_argument(format!("a tag is key:value (\"amenity:pharmacy\"), not {t:?}")));
-            }
-            let from = near.or_else(|| within.as_ref().map(middle)).ok_or_else(|| Status::invalid_argument("a search by tags needs near or within"))?;
-            let (limit, radius, named) = (
-                r.limit.map_or(10, |n| n as usize).clamp(1, TAG_LIMIT),
-                r.radius_m.unwrap_or(TAG_RADIUS_M).clamp(1, TAG_RADIUS_MAX_M) as f32,
-                r.named.unwrap_or(0).min(TAG_LIMIT as u32) as usize,
-            );
-            let results = idx.search_tags_named(&tags, &r.q, from, within, radius, limit, named).iter().map(|h| self.app.hit_place(h, near)).collect();
-            return Ok(Response::new(pb::SearchResponse { results }));
-        }
-        let limit = r.limit.map_or(10, |n| n as usize).clamp(1, 30);
-        let results = match (&self.app.search, within) {
-            (Some(idx), Some(b)) => idx.search_within(&r.q, Some(near.unwrap_or_else(|| middle(&b))), Some(b), limit).iter()
-                .filter(|h| b.contains(&h.pos)).map(|h| self.app.hit_place(h, near)).collect(),
-            (Some(idx), None) => idx.search(&r.q, near, limit).iter().map(|h| self.app.hit_place(h, near)).collect(),
-            (None, within) => {
-                let mut res = fallback_station_search(&self.app, &r.q, near, if within.is_some() { 150 } else { limit });
-                if let Some(b) = within {
-                    res.retain(|pl| pl.pos.is_some_and(|p| b.contains(&p.lat_lon())));
-                    res.truncate(limit);
-                }
-                res
-            }
-        };
-        Ok(Response::new(pb::SearchResponse { results }))
+        answers::search(&self.app, r.into_inner()).map(Response::new).map_err(refused)
     }
 
     async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
-        let pos = r.into_inner().pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        if coord_of(pos).is_none() { return Err(Status::invalid_argument("pos is not a coordinate")); }
-        let (mut end, dist) = self.app.pinned(pos.lat(), pos.lon(), None).map_err(Status::invalid_argument)?;
-        end.place.dist_m = dist;
-        Ok(Response::new(end.place))
+        answers::reverse(&self.app, r.into_inner()).map(Response::new).map_err(refused)
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
-        let req = r.into_inner();
-        let stays: u64 = req.via.iter().map(|v| u64::from(v.stay_s)).sum();
-        if req.via.len() > kante_raptor::MAX_VIA
-            || req.via.iter().any(|v| v.place.is_none() && !v.station.starts_with("st:"))
-            || stays > u64::from(crate::plan::MAX_VIA_STAY_S)
-        {
-            return Err(Status::invalid_argument(format!(
-                "via: at most {} places (a place, or a station st:…), stayed at for at most {} s together",
-                kante_raptor::MAX_VIA, crate::plan::MAX_VIA_STAY_S
-            )));
-        }
-        let time = at_opt(req.time)?;
-        let page = req.page.as_deref().map(crate::plan::Page::parse).transpose().map_err(Status::invalid_argument)?;
-        if let Some(pb::plan_request::Start::Onboard(ob)) = &req.start {
-            onboard_of(&self.app, ob)?;
-        } else if page.is_none() {
-            in_timetable(&self.app.tt, time.unwrap_or_else(Moment::now))?;
-        }
-        let a = self.app.clone();
-        heavy_res(&self.app.plan_slots, move || a.plan(&req, time, page)).await
+        let plan = Arc::new(answers::Plan::asked(&self.app, r.into_inner()).map_err(refused)?);
+        let (a, b) = (plan.clone(), plan.clone());
+        // (if it fails, the list is only shorter)
+        let besides = async {
+            if !plan.has_second() { return Ok(Vec::new()); }
+            Ok(heavy_ok(&self.app.plan_slots, &self.app, move |app| b.second(app)).await.map(Response::into_inner).unwrap_or_default())
+        };
+        let (res, besides) = tokio::try_join!(heavy_res(&self.app.plan_slots, &self.app, move |app| a.trips(app)), besides)?;
+        Ok(Response::new(plan.answer(res.into_inner(), besides)))
     }
 
     async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
-        let req = r.into_inner();
-        let (time, a) = (at_opt(req.time)?, self.app.clone());
-        heavy_res(&self.app.plan_slots, move || a.walk_direct(&req, time)).await
+        let work = answers::plan_walk(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_res(&self.app.plan_slots, &self.app, work).await
     }
 
     async fn reach(&self, r: Request<pb::ReachRequest>) -> Result<Response<pb::ReachResponse>, Status> {
-        let r = r.into_inner();
-        let (from, options): (wire::PlaceRef, wire::PlanOptions) = (r.from.map(Into::into).unwrap_or_default(), wire::options(r.options.as_ref()));
-        let a = self.app.clone();
-        heavy_res(&self.app.plan_slots, move || {
-            let (profile, ep) = (crate::plan::profile_from(&options), a.resolve(&from)?);
-            let reach = a.reach(&ep, &profile, (options.max_walk_min.clamp(1.0, 90.0) * 60.0) as time::Secs, false);
-            let stops = reach.stops.iter().map(|&(s, secs)| pb::ReachStop {
-                quay_id: a.tt.stops[s as usize].gtfs_id.clone(), secs, via: wire::reach_via(reach.via.get(&s).copied().unwrap_or("")),
-            }).collect();
-            Ok(pb::ReachResponse { stops })
-        }).await
+        let work = answers::reach(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_res(&self.app.plan_slots, &self.app, work).await
     }
 
     async fn departures(&self, r: Request<pb::DeparturesRequest>) -> Result<Response<pb::DeparturesResponse>, Status> {
-        use pb::departures_request::At;
-        let r = r.into_inner();
-        let (station, quay) = match r.at { Some(At::Station(s)) => (Some(s), None), Some(At::Quay(q)) => (None, Some(q)), None => (None, None) };
-        let (time, limit, top_up) = (at_opt(r.time)?, r.limit.map(|n| n as usize), r.top_up.map(|n| n as usize));
-        let (at_st, a, is_station) = (board_of(&self.app, station.as_deref(), quay.as_deref())?, self.app.clone(), station.is_some());
-        heavy_ok(&self.app.due_slots, move || board(&a, is_station, time, limit, top_up, at_st)).await
+        let work = answers::departures(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.due_slots, &self.app, work).await
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
-        let r = r.into_inner();
-        trip_of(&self.app, r.id, &r.date, at_opt(r.t)?).map(Response::new)
+        answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -655,16 +181,15 @@ impl Engine for Service {
     }
 
     async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
-        let r = r.into_inner();
-        let (bbox, t, a) = (vehicle_box(r.bbox)?, at_opt(r.t)?.unwrap_or_else(Moment::now).unix(), self.app.clone());
-        heavy_ok(&self.app.heavy, move || liveapi::vehicles(&a, &bbox, t)).await
+        let work = answers::vehicles(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.heavy, &self.app, work).await
     }
 
     type StreamVehiclesStream = VehicleStream;
 
     async fn stream_vehicles(&self, r: Request<pb::StreamVehiclesRequest>) -> Result<Response<VehicleStream>, Status> {
         use futures_util::StreamExt;
-        let bbox = vehicle_box(r.into_inner().bbox)?;
+        let bbox = answers::vehicle_box(r.into_inner().bbox).map_err(refused)?;
         let slot = liveapi::StreamSlot::take(&self.app).ok_or_else(|| Status::resource_exhausted("too many open streams; ask Vehicles"))?;
         let mut res = Response::new(Box::pin(liveapi::stream(self.app.clone(), bbox, slot).map(Ok)) as VehicleStream);
         res.metadata_mut().insert("x-accel-buffering", tonic::metadata::MetadataValue::from_static("no"));
@@ -672,51 +197,18 @@ impl Engine for Service {
     }
 
     async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
-        use pb::due_request::At;
-        let r = r.into_inner();
-        let t = at_opt(r.t)?.unwrap_or_else(Moment::now).unix();
-        let stops = match r.at {
-            Some(At::Quay(q)) => Some(self.app.quays_of(&q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))?,
-            Some(At::Station(id)) => self.app.tt.stations[liveapi::station_of(&self.app, &id).ok_or_else(|| Status::invalid_argument("unknown station"))? as usize].stops.clone(),
-            Some(At::Near(c)) => {
-                let here = coord_of(c).ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
-                let rad = r.radius.filter(|x| x.is_finite()).unwrap_or(150.0).clamp(10.0, 400.0);
-                let mut v = Vec::new();
-                self.app.stop_grid.around(here, rad, |s| if self.app.tt.stops[s as usize].pos.dist_m(&here) <= rad { v.push(s); });
-                v
-            }
-            None => return Err(Status::invalid_argument("quay, station or lat+lon is required")),
-        };
-        let to = r.to.as_deref().map(|id| liveapi::station_of(&self.app, id).ok_or_else(|| Status::invalid_argument("unknown station in to"))).transpose()?;
-        let q = liveapi::DueQuery {
-            stops, t, before: r.before.map_or(120, i64::from).clamp(0, 3600),
-            after: r.after.map_or(900, i64::from).clamp(0, 7200), limit: r.limit.map_or(30, |n| n as usize).clamp(1, 200), to,
-        };
-        let a = self.app.clone();
-        heavy_ok(&self.app.due_slots, move || liveapi::due(&a, &q)).await
+        let work = answers::due(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.due_slots, &self.app, work).await
     }
 
     async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
-        let r = r.into_inner();
-        let pos = coord_of(r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?).ok_or_else(|| Status::invalid_argument("lat/lon out of range"))?;
-        if r.line.len() > 40 || r.headsign.len() > 200 { return Err(Status::invalid_argument("line or headsign too long")); }
-        let stops = r.quay.as_deref().map(|q| Some(self.app.quays_of(q)).filter(|s| !s.is_empty()).ok_or_else(|| Status::invalid_argument("unknown quay"))).transpose()?;
-        let q = identify::IdentifyQuery {
-            pos, t: at_opt(r.t)?.unwrap_or_else(Moment::now).unix(), line: r.line, headsign: r.headsign,
-            bearing: r.bearing.filter(|b| b.is_finite()).map(|b| b.rem_euclid(360.0)),
-            radius: r.radius.filter(|x| x.is_finite()).unwrap_or(120.0).clamp(20.0, 400.0), stops,
-        };
-        let a = self.app.clone();
-        heavy_ok(&self.app.heavy, move || identify::identify(&a, &q)).await
+        let work = answers::identify(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.heavy, &self.app, work).await
     }
 
     async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
-        let r = r.into_inner();
-        let (dep, arr) = (at(r.dep)?.unix(), at_opt(r.arr)?.map(Moment::unix));
-        let from = liveapi::station_of(&self.app, &r.from).ok_or_else(|| Status::invalid_argument("unknown station"))?;
-        let to = r.to.as_deref().map(|t| liveapi::station_of(&self.app, t).ok_or_else(|| Status::invalid_argument("unknown station"))).transpose()?;
-        let a = self.app.clone();
-        heavy_ok(&self.app.due_slots, move || liveapi::match_trip(&a, &liveapi::MatchQuery { from, dep, to, arr, line: &r.line, number: &r.number })).await
+        let work = answers::match_trip(&self.app, r.into_inner()).map_err(refused)?;
+        heavy_ok(&self.app.due_slots, &self.app, work).await
     }
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
@@ -734,7 +226,9 @@ impl Engine for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::moment::now_unix;
+    use kante_answer::{answers::onboard_of, moment::Moment};
+    use kante_core::*;
+    use kante_answer::moment::now_unix;
     use kante_core::geo::LatLon;
     use kante_core::time::{self, Date};
 
@@ -750,9 +244,9 @@ mod tests {
             stop_pattern_off: vec![0, 0].into(), ..Timetable::default()
         };
         edit(&mut tt);
-        let mut app = App::bare(tt);
+        let mut app = kante_answer::App::bare(tt);
         for fp in [&mut app.fp_normal, &mut app.fp_step_free, &mut app.fp_few] { fp.off = vec![0; app.tt.stops.len() + 1].into(); }
-        Service { app: Arc::new(app), shares: Shares::open(std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id())), String::new()) }
+        Service { app: Arc::new(App::of(app, Default::default())), shares: Shares::open(std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id())), String::new()) }
     }
     fn refused_for_time<T>(r: Result<Response<T>, Status>) -> bool {
         r.err().is_some_and(|s| s.code() == tonic::Code::InvalidArgument && s.message().contains("time out of range"))
@@ -873,7 +367,7 @@ mod tests {
         });
         let today = time::from_unix(now_unix()).0;
         let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));
-        let checked = |trip: &str, date: &str| onboard_of(&s.app, &pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: None }).map_err(|e| e.code());
+        let checked = |trip: &str, date: &str| onboard_of(&s.app, &pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: None }).map_err(|e| refused(e).code());
         assert_eq!((checked("t1", &day).ok(), checked("t1", &ymd).ok()), (Some((0, today)), Some((0, today))));
         for (trip, d) in [("t1", time::fmt_date(today + 1)), ("t1", time::fmt_date(today - 1)), ("nope", day.clone())] {
             assert_eq!(checked(trip, &d).err(), Some(tonic::Code::NotFound));
@@ -928,100 +422,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn every_float_a_request_can_carry_is_made_finite() {
-        use prost::Message;
-        use prost_types::{field_descriptor_proto::Type, DescriptorProto};
-        use std::collections::HashMap;
-
-        let options = pb::PlanOptions { walk_speed: Some(f32::INFINITY), max_walk_min: Some(f32::NAN), transfer_margin_s: Some(60), ..Default::default() };
-        let pl = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
-        let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(pl.clone())), to: Some(pl), options: Some(options), ..Default::default() };
-        r.finite();
-        let (opt, d) = (wire::options(r.options.as_ref()), wire::PlanOptions::default());
-        assert_eq!((opt.walk_speed, opt.max_walk_min, opt.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
-        let from_h = match &r.start { Some(pb::plan_request::Start::From(f)) => f.heading, _ => None };
-        assert_eq!((from_h, r.to.unwrap().heading), (None, None));
-        let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };
-        due.finite();
-        assert_eq!(due.radius, None);
-
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
-        let fds = protox::compile([root.join("kante/v1/engine.proto")], [&root]).unwrap();
-        let file = fds.file.iter().find(|f| f.name() == "kante/v1/engine.proto").unwrap();
-        fn index<'a>(prefix: &str, ms: &'a [DescriptorProto], out: &mut HashMap<String, &'a DescriptorProto>) {
-            for m in ms {
-                let name = format!("{prefix}.{}", m.name());
-                index(&name, &m.nested_type, out);
-                out.insert(name, m);
-            }
-        }
-        let mut messages = HashMap::new();
-        index(&format!(".{}", file.package()), &file.message_type, &mut messages);
-
-        type Path = Vec<(u32, Type, String)>;
-        fn floats(messages: &HashMap<String, &DescriptorProto>, name: &str, way: &mut Path, seen: &mut Vec<String>, out: &mut Vec<Path>) {
-            seen.push(name.to_string());
-            for f in &messages[name].field {
-                way.push((f.number() as u32, f.r#type(), f.name().to_string()));
-                match f.r#type() {
-                    Type::Float | Type::Double => out.push(way.clone()),
-                    Type::Message if !seen.iter().any(|s| s == f.type_name()) => floats(messages, f.type_name(), way, seen, out),
-                    _ => {}
-                }
-                way.pop();
-            }
-            seen.pop();
-        }
-        fn varint(mut v: u64, out: &mut Vec<u8>) {
-            while v >= 0x80 {
-                out.push(v as u8 | 0x80);
-                v >>= 7;
-            }
-            out.push(v as u8);
-        }
-        fn nan_request(path: &Path) -> (Vec<u8>, Vec<u8>) {
-            let (n, ty, _) = path.last().unwrap();
-            let nan = if *ty == Type::Float { f32::NAN.to_le_bytes().to_vec() } else { f64::NAN.to_le_bytes().to_vec() };
-            let mut bytes = Vec::new();
-            varint(u64::from(n << 3 | if *ty == Type::Float { 5 } else { 1 }), &mut bytes);
-            bytes.extend(&nan);
-            for (n, _, _) in path.iter().rev().skip(1) {
-                let mut outer = Vec::new();
-                varint(u64::from(n << 3 | 2), &mut outer);
-                varint(bytes.len() as u64, &mut outer);
-                outer.extend(bytes);
-                bytes = outer;
-            }
-            (bytes, nan)
-        }
-        fn decoded<M: Message + Default + Finite>(bytes: &[u8]) -> Vec<u8> {
-            let mut m = M::decode(bytes).unwrap();
-            m.finite();
-            m.encode_to_vec()
-        }
-        type Decode = fn(&[u8]) -> Vec<u8>;
-        macro_rules! decoders { ($($t:ident),*) => { HashMap::<&str, Decode>::from([$((stringify!($t), decoded::<pb::$t> as Decode)),*]) }; }
-        let by_type = decoders!(
-            MetaRequest, SearchRequest, ReverseRequest, PlanRequest, WalkRequest, ReachRequest, DeparturesRequest, TripRequest,
-            FormationRequest, VehiclesRequest, StreamVehiclesRequest, DueRequest, IdentifyRequest, MatchRequest, SharedJourney, GetShareRequest
-        );
-        let mut checked = 0;
-        for method in &file.service[0].method {
-            let input = method.input_type();
-            let short = input.rsplit('.').next().unwrap();
-            let decode = by_type.get(short).unwrap_or_else(|| panic!("{}'s request {short}: add it to this test", method.name()));
-            let mut paths = Vec::new();
-            floats(&messages, input, &mut Vec::new(), &mut Vec::new(), &mut paths);
-            for path in paths {
-                let (bytes, nan) = nan_request(&path);
-                assert!(!decode(&bytes).windows(nan.len()).any(|w| w == nan), "{short}.{}", path.iter().map(|p| p.2.as_str()).collect::<Vec<_>>().join("."));
-                checked += 1;
-            }
-        }
-        assert!(checked >= 17, "only {checked} floats found in the requests");
     }
 
     #[tokio::test]

@@ -9,6 +9,8 @@ struct MapControls: View {
     @State private var isTurned = false
     /// Where they begin on the screen.
     @State private var top: CGFloat = 0
+    /// How far from the screen's other side they end.
+    @State private var end: CGFloat = 0
 
     private var room: CGFloat? {
         guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
@@ -16,18 +18,24 @@ struct MapControls: View {
     }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned)
+        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil), isOpen = app.map.levels.isListed && shown.contains(.levels)
         GlassEffectContainer(spacing: 6) {
-            VStack(spacing: MapButtons.gap) {
+            VStack(alignment: .trailing, spacing: MapButtons.gap) {
                 ForEach(shown, id: \.self) { b in
                     button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
                 }
+                if isOpen { LevelFan(room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) }, width: end - 12).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
             }
         }
-        .frame(width: MapButtons.size, alignment: .top)
+        .frame(width: MapButtons.size, alignment: .topTrailing)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { end = $0 }
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
         .animation(.easeOut(duration: 0.2), value: shown)
+        .animation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05), value: isOpen)
+        #if DEBUG
+        .onChange(of: app.map.levels.station?.key, initial: true) { if DebugScene.showsLevels { app.map.levels.isListed = true } }
+        #endif
     }
 
     @ViewBuilder private func button(_ b: MapButtons) -> some View {
@@ -35,6 +43,7 @@ struct MapControls: View {
         case .locate: LocateButton()
         case .layers: RoundGlassButton("square.3.layers.3d", label: "Map layers") { app.showMapLayers = true }
         case .compass: MapCompass(map: app.map)
+        case .levels: LevelButton()
         }
     }
 }

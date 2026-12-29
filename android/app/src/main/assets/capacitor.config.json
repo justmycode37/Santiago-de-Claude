@@ -1,0 +1,15 @@
+{
+	"appId": "app.omniroute.santiago",
+	"appName": "Santiago",
+	"webDir": "www",
+	"server": {
+		"androidScheme": "https",
+		"hostname": "localhost"
+	},
+	"android": {
+		"allowMixedContent": false,
+		"captureInput": false,
+		"webContentsDebuggingEnabled": false
+	},
+	"loggingBehavior": "none"
+}

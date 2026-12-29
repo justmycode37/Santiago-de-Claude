@@ -38,7 +38,8 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     init(_ client: KanteClient) { self.client = client }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    var isAvailable: Bool { client.baseURL != nil && lock.withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true } }
+    /// (the engine in the app goes on while the server rests)
+    var isAvailable: Bool { client.baseURL != nil && (client.sides?.local.isReady == true || lock.withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true }) }
     var knownMeta: Kante_V1_Meta? { client.knownMeta }
     func ready() async -> Kante_V1_Meta? { await client.ready() }
     /// The device is online again: the engine is asked again at once.

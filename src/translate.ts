@@ -1,6 +1,7 @@
 import { jsonKey, textKey } from './store.ts';
 import { LANGUAGE } from './storage-names.ts';
 import { mk } from './dom.ts';
+import { NUM, phrases, unitsOnly } from './phrases.ts';
 
 const KEY = textKey(LANGUAGE), CACHE_MAX = 4000, ENDPOINT = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=';
 const CACHE_KEY = jsonKey<{ lang: string; items: [string, string][] } | null>('app-translations', {
@@ -39,7 +40,6 @@ const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name 
   + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
   + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small';
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
-const NUM = /(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu, UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 const FIXES: Record<string, [RegExp, string][]> = {
   de: [
@@ -50,7 +50,6 @@ const FIXES: Record<string, [RegExp, string][]> = {
   it: [[/\bBaia\b/g, 'Corsia'], [/\bbaia\b/g, 'corsia'], [/\bpiattaforma\b/g, 'binario'], [/\bPiattaforma\b/g, 'Binario']],
 };
 const tagOf = (c: string) => TAGS[c] || c, worth = (s: string) => s.length < 4500 && /\p{L}/u.test(s), skipped = (el: Element | null) => !el || !!el.closest(SKIP);
-const unitsOnly = (m: string) => !/\p{L}/u.test(m.replace(/\{\d+\}/g, '').replace(UNITS, '')) || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(m);
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function fromTag(t: string | null) {
   if (!t) return null;
@@ -60,11 +59,13 @@ function fromTag(t: string | null) {
 }
 
 interface Shown { src: string; shown: string; gen: number }
+/** With ?look=13 (docs/look-13.md) what has no words of its own is put together from those there are. */
+const isNew = document.documentElement.dataset?.look !== undefined;
 declare const __I18N__: string | undefined;
 const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
 let lang = fromTag(KEY.get()) || 'en', gen = 0, flushTimer = 0, saveTimer = 0, retryTimer = 0, failed = false, listIn: string | null = null, pickerOpen = false, closeTimer = 0;
 let observer: MutationObserver | null = null, ownLoading: Promise<void> | null = null, ownFailed = false, kept: (() => void)[] = [];
-let own = new Map<string, string>(), cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
+let own = new Map<string, string>(), composed: ReturnType<typeof phrases> | null = null, ownSaid: Set<string> | null = null, cache = new Map<string, string>(), waiting = new Map<string, ((t: string) => void)[]>(), queue: string[] = [];
 const texts = new WeakMap<Text, Shown>(), attrs = new WeakMap<Element, Record<string, Shown>>(), namers = new Map<string, Intl.DisplayNames | null>();
 const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
 
@@ -141,6 +142,11 @@ function translate(src: string, cb: (t: string) => void, keep = false) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!, nums: string[] = [], masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
   if (unitsOnly(masked)) return;
   const done = (t: string) => cb(lead + t + trail);
+  if (isNew && ownLoading) return void ownLoading.then(() => translate(src, cb, keep));
+  const whole = isNew && own.size ? (composed ??= phrases(own, lang))(core) : null;
+  if (whole !== null) return done(whole);
+  // (a text the app read back from its own page, as the names of the map's layers are, is said already)
+  if (isNew && own.size && (ownSaid ??= new Set(own.values())).has(core)) return done(core);
   ask(masked, (t) => {
     const out = !nums.length ? t : nums.every((_, i) => t.split(`{${i + 1}}`).length === 2) ? t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m) : null;
     if (out != null) done(out);
@@ -148,7 +154,7 @@ function translate(src: string, cb: (t: string) => void, keep = false) {
   }, keep);
 }
 function loadOwn() {
-  [own, ownLoading, ownFailed] = [new Map(), null, false];
+  [own, composed, ownSaid, ownLoading, ownFailed] = [new Map(), null, null, null, false];
   if (!OWN.has(lang)) return;
   const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';
   // (gone, after a deploy: asking again does not bring it, so Google translates; any other failure is tried again in retry())
@@ -159,7 +165,9 @@ function loadOwn() {
   }).catch(() => null)
     .then((o: Record<string, string> | null) => {
       if (lang !== want || ownLoading !== p) return;
-      [own, ownLoading, ownFailed] = [new Map(Object.entries(o || {})), null, !o];
+      // (a word the new look has as the iPhone app says it, with "look:" before its key; the old look keeps its own)
+      const all = Object.entries(o || {}), isLook = ([k]: [string, string]) => k.startsWith('look:');
+      [own, composed, ownSaid, ownLoading, ownFailed] = [new Map([...all.filter((e) => !isLook(e)), ...(isNew ? all.filter(isLook).map(([k, t]): [string, string] => [k.slice(5), t]) : [])]), null, null, null, !o];
       if (ownFailed) setFailed(true);
       else kept.splice(0).forEach((again) => again());
     });
@@ -368,8 +376,17 @@ const appLang = {
   source: (el: Element, name: string): string => ((v, r) => (r && r.shown === v ? r.src : v))(el.getAttribute(name) ?? '', attrs.get(el)?.[name]),
   pick: (offered: readonly string[], fallback = 'en'): string => ((b) => (offered.includes(b) ? b : fallback))(tagOf(lang).split('-')[0]),
 };
+const prevPicker = window.APP_LANG?.picker;
+if (prevPicker) {
+  if (prevPicker.onOpen) pickerLayer.onOpen = prevPicker.onOpen;
+  if (prevPicker.onClose) pickerLayer.onClose = prevPicker.onClose;
+}
 window.APP_LANG = appLang;
 declare global { var APP_LANG: typeof appLang | undefined; }
 export {};
 showValue();
 if (lang !== 'en') apply();
+if ((window as unknown as { __openLangPicker?: boolean }).__openLangPicker) {
+  delete (window as unknown as { __openLangPicker?: boolean }).__openLangPicker;
+  togglePicker(true);
+}

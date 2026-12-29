@@ -4,12 +4,12 @@ import vm from 'node:vm';
 import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import { PlaceKind } from '../src/gen/kante/v1/engine_api.js';
-import { CoverKind, Mode, WalkKind, pathOf, type RideLeg, type Walk } from '../src/kante-api.ts';
+import { CoverKind, Mode, StopCover, WalkKind, pathOf, type RideLeg, type Walk } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
 import { sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
-import { outside, outsideOf, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
+import { outside, outsideOf, outsideShown, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
 import { changedElsewhere, defineKey, flagKey, jsonKey, resetKeys, storedList, textKey, useBackend, type Backend } from '../src/store.ts';
 import { DEFAULTS, SETTINGS_KEY, settingsCopy } from '../src/settings-store.ts';
 import * as H from '../src/search-history.ts';
@@ -412,6 +412,10 @@ test('outsideOf walks/waits/refuge/changes, pickLessOutside, shelter.js & cache 
     && String(q.get('15:A:1:2')) === 'under,' && String(q.get('8500015')) === 'roof,' && shelterOf('').size === 0
     && String(shelterOf('7 0:1x30,y').get('7:0:1')) === 'open,30' && String(shelterOf('7 y').get('7')) === 'open,' && all.size === pts && all.size > 15000
     && Math.abs(before.secs - 3720) <= 1 && outside(j) === after && after !== before && after.secs < 600 && after.waits[0].cover === 'roof' && after.waits[0].refuge, 'outside');
+  const said = create(PB.OutsideSchema, { secs: 61, waits: [{ ride: 1, secs: 200, cover: StopCover.UNDERGROUND, refugeS: 40, refuge: true }, { ride: 2, secs: 5, cover: StopCover.OPEN }] });
+  const { secs, waits } = outsideShown({ ...j, outside: said });
+  eq([secs, waits.map((x) => [x.ride, x.secs, x.cover, x.refugeS, x.refuge])], [61, [[1, 200, 'under', 40, true], [2, 5, 'open', null, false]]]);
+  assert(outsideShown(j) === after, 'no word of the engine');
 });
 
 group('Store, settings, history, saved places & journeys');

@@ -1,14 +1,26 @@
 // DOM/page UI tests: history layers stack, map-bar pointer gestures, satellite reveal
 // transitions, and tilejson first-tile/style preloading.
 //   node tools/test_page_ui.mts
+import fs from 'node:fs';
 import nodeAssert from 'node:assert/strict';
 import type { Map as LibreMap, StyleSpecification } from 'maplibre-gl';
-import { LAYERS, addressOf, arrive, isMark, planHistory, sharedDepth, type HistoryMark, type LayerEntry } from '../src/layers.ts';
+import { LAYERS_OF_13, LAYERS_OF_OLD } from '../src/shell/look.ts';
+import { LAYERS, addressOf, arrive, isMark, markIn, planHistory, sharedDepth, type HistoryMark, type LayerEntry } from '../src/layers.ts';
 import { renderSatellite } from '../src/map-style.ts';
 import { firstTiles, styleFiles } from '../src/tilejson.ts';
+import { pictureShift, readPicture, type MapPicture } from '../src/map-picture-format.ts';
 import { assert, deepEq, eq, fakeClassList, finish, group, test, testAsync, tick, withGlobals } from './test-util.mts';
 
 group('History layers & stack');
+test('what a tab kept from the other look opens without the layers only that one has', () => {
+  const [home, plan, follow] = ['home', 'plan', 'follow'].map((k): LayerEntry => ({ k, id: k })), kinds = (m: HistoryMark | null) => m && [m.pos, m.floor, ...m.layers.map((l) => l.k)].join(' ');
+  const kept = { pos: 3, floor: 2, layers: [home, plan, follow] }, whole = { pos: 1, floor: 0, layers: [plan] };
+  assert(kinds(markIn(kept, new Set(LAYERS_OF_OLD))) === '3 1 plan follow' && markIn(whole, new Set(LAYERS_OF_OLD)) === whole && markIn({ pos: 0 }, new Set()) === null);
+  assert(kinds(markIn({ pos: 1, floor: 1, layers: [{ k: 'page', id: 'p' }, plan, follow, { k: 'trip-away', id: 'a' }] }, new Set(LAYERS_OF_13))) === '1 0 plan follow');
+  // Every layer the new look's shell makes is in the list
+  const dir = new URL('../src/shell/', import.meta.url), made = fs.readdirSync(dir).flatMap((f) => [...fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/LAYERS\.kind\('([^']+)'/g)].map((m) => m[1]));
+  assert(made.length > 5 && made.every((k) => (LAYERS_OF_13 as readonly string[]).includes(k)), made.join());
+});
 test('planHistory, arrive, Back/Forward/reload/links, fuzzing, LAYERS stack & addressOf', () => {
   const REOPEN = new Set(['home', 'plan', 'trip', 'settings', 'event', 'follow']);
   class Page {
@@ -415,6 +427,17 @@ test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', ()
     && styleFiles(style, { from: 6, to: 6, pixelRatio: 1, sprite: true }).includes('https://example.ch/fonts/Frutiger Neue Condensed Bold,Arial Unicode MS Regular/0-255.pbf')
     && styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: false }).every((u) => u.includes('/fonts/'))
     && styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0] === 'https://example.ch/sprite/sprite.json');
+});
+
+test('the kept picture of the map: what is not one is not read; where it goes when the map opens somewhere else', () => {
+  const pic: MapPicture = { centre: [7.4391, 46.94554], at: [195, 186], zoom: 15, w: 390, h: 844, theme: 'light', view: 'map', image: 'data:image/webp;base64,AAAA' };
+  deepEq(readPicture(JSON.stringify(pic)), pic);
+  for (const bad of [null, '', '{', 'null', '[]', JSON.stringify({ ...pic, centre: [7] }), JSON.stringify({ ...pic, at: undefined }), JSON.stringify({ ...pic, zoom: '15' }),
+    JSON.stringify({ ...pic, image: 'https://example.ch/a.webp' }), JSON.stringify({ ...pic, image: 'data:image/svg+xml;base64,AAAA' })]) eq(readPicture(bad), null, String(bad));
+  const same = pictureShift(pic, [7.4391, 46.949])!, east = pictureShift(pic, [7.4401, 46.949])!;
+  assert(Math.abs(same[0]) <= 1 && Math.abs(same[1]) <= 1, `opened where it was taken: not moved (${same})`);
+  assert(east[0] < -40 && east[0] > -52 && east[1] === same[1], `opened 76 m further east: the picture moves west (${east})`);
+  eq(pictureShift(pic, [7.45, 46.949]), null, 'most of it would be off the screen: none');
 });
 
 finish('page_ui');

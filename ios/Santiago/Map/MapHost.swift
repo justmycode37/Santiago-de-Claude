@@ -1324,7 +1324,7 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
-        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) {
+        if isOutOfSight(a) {
             a.goes(behind: true, at: 0)
             hides = true
             // (the room it was given is another's)
@@ -1357,6 +1357,7 @@ final class MapHost: NSObject {
     /// How high the ground under a marker is, above the map's plane.
     private func height(_ a: PlacedMarker) -> Double {
         guard frame.pitch > 0, let world else { return 0 }
+        if let own = a.marker.height ?? (a.marker.band == .user ? model.levels.height(at: a.seenAt) : nil) { return world.up(own) }
         let c = a.seenAt, version = world.landVersion
         // (looked up once for each state of the land: there are hundreds, in each frame)
         let stays = a.land?.at.latitude == c.latitude && a.land?.at.longitude == c.longitude
@@ -1382,7 +1383,8 @@ final class MapHost: NSObject {
 
     /// Looks at a few signs, for so many seconds; → whether all have had their turn. In a second or less it has gone round.
     @discardableResult private func hideBehindLand(for seconds: Double) -> Bool {
-        guard let world, frame.pitch > 0 else {
+        let isInStation = model.levels.level != nil
+        guard world != nil, frame.pitch > 0 || isInStation else {
             if hides { for s in surfaces { for a in s.markers.values where a.isBehind { goes(a, behind: false) } } }
             (hides, round) = (false, [])
             return true
@@ -1390,13 +1392,26 @@ final class MapHost: NSObject {
         let until = CACurrentMediaTime() + seconds
         while CACurrentMediaTime() < until {
             guard let a = round.popLast() else {
-                round = surfaces.flatMap { $0.markers.values.filter { ($0.view != nil || $0.isBehind) && ($0.marker.goesBehindLand || $0.isBehind) } }
+                round = surfaces.flatMap { $0.markers.values.filter { ($0.view != nil || $0.isBehind) && ($0.marker.goesBehindLand || isInStation || $0.isBehind) } }
                 return true
             }
-            let behind = a.marker.goesBehindLand && world.isHidden(a.seenAt, above: Self.stands)
+            let behind = isOutOfSight(a)
             if behind != a.isBehind { goes(a, behind: behind) }
         }
         return false
+    }
+
+    /// A mountain stands before it; or a level of a station is looked at, and it stands over that.
+    private func isOutOfSight(_ a: PlacedMarker) -> Bool {
+        if a.marker.height == nil, a.marker.band != .user, model.levels.level != nil, model.levels.hides(a.seenAt, land: world?.land(at: a.seenAt), eye: world?.eye) { return true }
+        return frame.pitch > 0 && a.marker.goesBehindLand && world?.isHidden(a.seenAt, above: Self.stands) == true
+    }
+
+    /// Another level of a station is shown, or none any more.
+    func levelChanged() {
+        placeMarkers()
+        hideSoon()
+        for s in surfaces { s.layer?.heightsChanged() }
     }
 
     private func goes(_ a: PlacedMarker, behind: Bool) {
@@ -1856,6 +1871,8 @@ final class MapHost: NSObject {
     private func place(under p: CGPoint) -> CLLocationCoordinate2D { (frame.pitch > 0 ? world?.place(under: p) : nil) ?? view.coordinate(at: p) }
 
     @objc private func tapped() {
+        // (an open list goes first, as a menu does)
+        if model.levels.isListed { model.levels.isListed = false; return }
         let p = tap.location(in: view), c = place(under: p)
         if let pick = model.pickPoint { pick(c); Haptics.answer(.select); return }
         if let hit = hit(at: p) {

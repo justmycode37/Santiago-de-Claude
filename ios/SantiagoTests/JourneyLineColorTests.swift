@@ -101,6 +101,17 @@ final class JourneyLineColorTests: XCTestCase {
         XCTAssertNotNil(black.darkEdge, "Bern's S8 is outlined on the dark theme only")
     }
 
+    func testAFilledBadgeStandsOutFromItsCard() {
+        for bg: UInt32 in [0xFFFFFF, 0x000000, 0xFFD34B, 0xFFCC00, 0x344D77, 0xE3000F, 0x808080, 0x176B87] {
+            let c = LineColors.colorsOf(bg: bg)
+            XCTAssertEqual(LineColors.edge(c, dark: false, strong: false), c.edge)
+            XCTAssertEqual(LineColors.edge(c, dark: true, strong: false), c.darkEdge)
+            for (dark, ground) in [(false, 0xFFFFFF as UInt32), (true, 0x333333)] {
+                XCTAssertGreaterThanOrEqual(LineColors.contrast(LineColors.edge(c, dark: dark, strong: true) ?? bg, ground), 3, "\(String(bg, radix: 16)) \(dark)")
+            }
+        }
+    }
+
     func testTheOutlineOfABadgeStandsOutWithIncreaseContrast() {
         for bg: UInt32 in [0xFFFFFF, 0x000000, 0xFFD34B, 0xFFCC00, 0x344D77, 0xE3000F, 0x808080, 0x176B87] {
             let c = LineColors.colorsOf(bg: bg)

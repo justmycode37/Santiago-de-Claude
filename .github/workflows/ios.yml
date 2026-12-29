@@ -4,10 +4,10 @@ name: iOS
 on:
   push:
     branches: [native-ios-dev]
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
   pull_request:
     branches: [native-ios-dev, main]
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "shared/**", ".github/workflows/ios.yml"]
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:

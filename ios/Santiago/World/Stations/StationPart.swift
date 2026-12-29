@@ -131,7 +131,7 @@ final class StationPart: WorldPart, WorldRails {
 
     // MARK: Which
 
-    private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
+    private struct Draw { var station: Standing, span: Range<Int>, shown: Float, isCut = false }
     private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
     private var picks: [(row: Int, unseen: Int, away: Double)] = []
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, arrived = false, tight = 1.0, landSeen = -1
@@ -160,12 +160,13 @@ final class StationPart: WorldPart, WorldRails {
                 guard f.level != nil || changes, sees(frame, s, s.mesh.pieces[i]) else { moving = moving || changes; continue }
                 isSeen = true
                 moving = moving || changes
+                let b = box(frame, s, s.mesh.pieces[i].low, s.mesh.pieces[i].high), isCut = world.isCut(b.low, b.high)
                 func add(_ l: StationLevel, _ shown: Float) {
                     let span = s.mesh.pieces[i].spans[l.rawValue]
                     guard !span.isEmpty else { return }
                     triangles += span.count / 3
                     // (pieces beside each other at the same level are one draw)
-                    if let last = draws.last, last.station === s, last.shown == shown, last.span.upperBound == span.lowerBound { draws[draws.count - 1].span = last.span.lowerBound..<span.upperBound } else { draws.append(Draw(station: s, span: span, shown: shown)) }
+                    if let last = draws.last, last.station === s, last.shown == shown, last.isCut == isCut, last.span.upperBound == span.lowerBound { draws[draws.count - 1].span = last.span.lowerBound..<span.upperBound } else { draws.append(Draw(station: s, span: span, shown: shown, isCut: isCut)) }
                 }
                 if let l = f.level { add(l, changes ? t : 1) }
                 if changes, let l = f.before { add(l, t - 1) }
@@ -475,7 +476,7 @@ final class StationPart: WorldPart, WorldRails {
     private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, fading: Bool) {
         guard let pipeline else { return }
         var isSet = false
-        for d in draws where (d.shown != 1) == fading {
+        for d in draws where (d.shown != 1 || d.isCut) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d.station, d.shown)
             e.drawIndexedPrimitives(type: .triangle, indexCount: d.span.count, indexType: .uint32, indexBuffer: d.station.slice.buffer, indexBufferOffset: d.station.slice.offset + d.station.mesh.indices + d.span.lowerBound * 4)

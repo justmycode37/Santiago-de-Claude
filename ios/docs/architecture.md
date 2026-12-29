@@ -11,7 +11,7 @@ same features, words, numbers and thresholds, shown the way an Apple app would s
 | `Santiago/App` | Entry point, `AppModel`, the frame (`Shell/`: pages, tabs, strip, side menu, [layout.md](layout.md)), `DebugScene` |
 | `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
 | `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
-| `Santiago/Kante` | The engine client; `Generated/` comes from `kante/proto` |
+| `Santiago/Kante` | The engine: its client (`Generated/` comes from `kante/proto`) and [the engine in the app](engine.md) |
 | `Santiago/Map` | The map (MapLibre), its model, the layer protocol, the base layers |
 | `Santiago/<Feature>` | `Model/` (pure logic, `nonisolated`, no UI, tested), a store (`@Observable`), screens, its map layers |
 | `SantiagoTests`, `SantiagoUITests` | Swift Testing / XCTest unit tests; UI tests that walk through the app |

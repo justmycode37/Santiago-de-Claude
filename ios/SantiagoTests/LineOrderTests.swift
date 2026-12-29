@@ -44,6 +44,11 @@ struct LineOrderTests {
     @Test(arguments: ["IC 1 · Platform 7", "Platform 7 → 5", "A\nB · C"])
     func aLineFromLeftToRightStaysAsItIs(_ line: String) { #expect(LineOrder.line(line, isRightToLeft: false) == line) }
 
+    /// "~" stands for the space that does not break. The one after a dot always may, or a line would begin with the dot.
+    @Test(arguments: [("Bus 107 · Bay T", "Bus~107 · Bay~T"), ("Leave in 5 min", "Leave in 5~min"), ("Witikonerstrasse 405", "Witikonerstrasse~405"),
+                      ("Bern · IC 1", "Bern · IC~1"), ("Bern · IC", "Bern · IC"), ("there 07:23", "there 07:23"), ("IC 1\u{A0}· Platform 7", "IC~1~· Platform~7"), ("", "")])
+    func whatIsShortAtTheEndStaysWithTheWordBefore(_ line: String, _ kept: String) { #expect(LineOrder.kept(line).replacing("\u{A0}", with: "~") == kept) }
+
     @Test func theArrowOfDirectionsTurnsTheWayTheLineIsRead() {
         #expect(AppSymbol.directions(isRightToLeft: false) == "arrow.turn.up.right")
         #expect(AppSymbol.directions(isRightToLeft: true) == "arrow.turn.up.left")

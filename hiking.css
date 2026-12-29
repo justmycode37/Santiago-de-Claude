@@ -27,6 +27,10 @@
 .kj .hk-hi, .kj .hk-lo { position: absolute; right: calc(100% + 8px); white-space: nowrap; color: var(--ink-3); font-size: 11px; line-height: 14px; pointer-events: none; }
 .kj .hk-hi { top: -2px; }
 .kj .hk-lo { bottom: 0; }
+.kj .hk-now { margin: 4px 16px 0; font-size: 14px; line-height: 19px; color: var(--ink-2); }
+/* where you are on the height profile: the map's own dot, smaller */
+.kj .hk-here { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2.5px solid #fff; border-radius: 50%; background: var(--you); box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
+.kj .hk-now[hidden], .kj .hk-here[hidden] { display: none; }
 .kj .ps-action[hidden], .kj .ps-btn[hidden] { display: none; }
 /* a route's sign, as on the signposts (Swiss hiking signage handbook, Tab. 4): white number, black-weight italic,
    on the hiking green (Pantone 368 C), square-cornered */

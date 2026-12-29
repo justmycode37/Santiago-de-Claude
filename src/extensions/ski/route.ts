@@ -1,6 +1,6 @@
 import {
   addWalkJoins, askedAt, beside, buildLegs, cosLat, dedupPoints, dijkstra, distM, downAt, inBox, JOIN_M, lengthM, liftRide,
-  makeVertices, mergeLegs, pickRouteOptions, REACH_M, RIDE_DOWN, SKI_DIFFICULTIES, SKI_PACE, sortAreas, spatialGrid, swissParts,
+  makeVertices, mergeLegs, pickRouteOptions, REACH_M, RIDE_DOWN, SKI_DIFFICULTIES, SKI_PACE, sortAreas, spatialGrid, STATION_M, swissParts,
   valleyStop, viaOnLifts, type Box, type LngLat, type SkiArea, type SkiDifficulty, type SkiLift, type SkiPiste, type SkiPlace,
 } from '../sport-core.ts';
 export {
@@ -20,9 +20,13 @@ export const DEFAULT_PREFS: Prefs = { kmh: 25, max: 'advanced' };
 const diffOf = (p: SkiPiste): SkiDifficulty => p.d || (p.w ? 'easy' : 'intermediate');
 export const takes = (p: SkiPiste, max: SkiDifficulty) => SKI_DIFFICULTIES.indexOf(diffOf(p)) <= SKI_DIFFICULTIES.indexOf(max);
 export const STALE_MS = 12 * 3_600_000, RADAR_TTL = 3_600_000, RETRY_MS = 5 * 60_000;
+/** When a resort's report is from: `updated_at`, else (Davos, Engelberg: null) when LiftRadar read it (`own` false: not the resort's time). */
+export const reportTime = (d: { updated_at?: unknown; fetched_at?: unknown }) => ({ at: (d.updated_at ?? d.fetched_at) as string, own: d.updated_at != null });
 export const isFresh = (updated: unknown, now = Date.now()) => typeof updated === 'string' && now - Date.parse(updated) < STALE_MS;
 export const keepUntil = (now: number, updated: string[] | null) =>
   (updated ? Math.min(now + RADAR_TTL, ...updated.map((u) => Date.parse(u) + STALE_MS)) : now + RETRY_MS);
+/** Said in its name in OpenStreetMap ("Reusch - Oldenegg - Hors-service"): never ridden, and no station to go to. */
+export const outOfService = (l: SkiLift) => /hors[ -]service|au(ss|ß)er betrieb|stillgelegt|ehemalig|fuori servizio|dismess[ao]/i.test(l.n || '');
 interface Edge { to: number; s: number; m: number; f: number; c: LngLat[] }
 function graph(area: SkiArea, to: LngLat, prefs: Prefs) {
   const { pts, owner, vertex } = makeVertices(), out: Edge[][] = [], nl = area.lifts.length;
@@ -30,7 +34,7 @@ function graph(area: SkiArea, to: LngLat, prefs: Prefs) {
   const goneOn = new Set(area.lifts.filter((l) => l.j).map((l) => [l.n, l.k, l.c[0]].join()));
   area.lifts.forEach((l, f) => {
     const wait = prefs.waits?.[f] ?? 120;
-    if (l.c.length < 2 || wait === Infinity) return;
+    if (l.c.length < 2 || wait === Infinity || outOfService(l)) return;
     const a = vtx(l.c[0], f), b = vtx(l.c.at(-1)!, f), m = lengthM(l.c), ride = liftRide(l, m);
     out[a].push({ to: b, s: ride + (l.j ? 0 : wait), m, f, c: l.c });
     if (RIDE_DOWN.has(l.k) && !prefs.skisDown)
@@ -82,6 +86,27 @@ export function skiTimes(area: SkiArea, froms: LngLat[], to: LngLat, prefs: Pref
     return s;
   });
 }
+/** How much of the area each start gets to on skis and lifts: its runs in km, its lifts, and the km skied from there with no lift (a valley: about none). */
+export function skiReach(area: SkiArea, froms: LngLat[], prefs: Prefs): { km: number; lifts: number[]; downKm: number }[] {
+  const { pts, out, nl, S, within } = graph(area, area.b.slice(0, 2) as LngLat, prefs), n = pts.length, FOOT = n + 2;
+  // At the top of a gondola or cable car, the next lift can be a short walk through the village away (Unterterzen, Weglosen, Betten).
+  for (const l of area.lifts) if (RIDE_DOWN.has(l.k) && l.c.length > 1) {
+    const top = l.c.at(-1)!;
+    within(top, 1, (i) => within(top, REACH_M, (j, m) => out[i].push({ to: FOOT + j, s: m, m, f: -1, c: [pts[i], pts[j]] })));
+  }
+  const reached = (allow?: (e: Edge) => boolean) => ((best) => {
+    const lifts = new Set<number>();
+    let m = 0;
+    for (let v = 0; v < n; v++) if (Math.min(best[v], best[FOOT + v]) < Infinity)
+      for (const e of out[v]) if (e.f >= nl) m += e.m; else if (e.f >= 0) lifts.add(e.f);
+    return { km: m / 1000, lifts: [...lifts] };
+  })(dijkstra(out, S, -1, allow).best);
+  return froms.map((from) => {
+    out[S] = [];
+    within(from, STATION_M, (i, m) => out[S].push({ to: i, s: m, m, f: -1, c: [from, pts[i]] }));
+    return { ...reached(), downKm: reached((e) => e.f < 0 || e.f >= nl).km };
+  });
+}
 export const areasAt = <A extends { id: string; b: Box }>(list: A[], loaded: Map<string, SkiArea>, p: LngLat, m = 0): A[] =>
   ((k) => sortAreas(list, p, m, (a) => ((d) => Math.min(Infinity, ...(d ? [...d.lifts, ...d.pistes] : [])
     .flatMap((w) => w.c.map((c) => ((c[0] - p[0]) * k) ** 2 + (c[1] - p[1]) ** 2))))(loaded.get(a.id))))(cosLat(p[1]));
@@ -112,13 +137,13 @@ export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  if (!maps[ids[0]]) return null; // a practice lift (Bünda) is not on the big neighbour's painting
   let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
   const k = cosLat(p[1]);
-  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+  for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, p)) continue;
-    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
-    const d = ((avg(0) - p[0]) * k) ** 2 + (avg(1) - p[1]) ** 2;
+    const d = Math.min(...m.p.map((q) => ((q[0] - p[0]) * k) ** 2 + (q[1] - p[1]) ** 2));
     if (d < bd) [bd, best] = [d, { id, m }];
   }
   return best ?? first;
@@ -142,6 +167,8 @@ const ROMAN: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4' };
 const words = (name: string) => new Set(name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/^[^•]{1,5}•/, '').split(/[^a-z0-9]+/).filter((w) => w && !GENERIC.has(w)).map((w) => (/^\d+$/.test(w) ? String(+w) : ROMAN[w] ?? w)));
 const numbers = (ws: Set<string>) => [...ws].filter((w) => /^\d+$/.test(w)).sort().join();
+/** The share of words two names have in common (Dice). */
+const alike = (a: Set<string>, b: Set<string>) => 2 * [...a].filter((x) => b.has(x)).length / (a.size + b.size);
 export function matchLifts(ours: SkiLift[], theirs: RadarLift[]): number[] {
   const tw = theirs.map((t) => words(t.name)), pairs: { i: number; j: number; key: number[] }[] = [];
   ours.forEach((o, i) => {
@@ -150,7 +177,7 @@ export function matchLifts(ours: SkiLift[], theirs: RadarLift[]): number[] {
     tw.forEach((w, j) => {
       const tn = numbers(w);
       if (on && tn && on !== tn) return;
-      const both = [...ow].filter((x) => w.has(x)).length, dice = 2 * both / (ow.size + w.size);
+      const both = [...ow].filter((x) => w.has(x)).length, dice = alike(ow, w);
       const kind = +!!KINDS[theirs[j].type]?.includes(o.k), a = CLASS[o.k], b = CLASS[theirs[j].type];
       if (dice >= .6 && !(a && b && a !== b)) pairs.push({ i, j, key: [both / Math.min(ow.size, w.size), kind, dice] });
     });
@@ -158,6 +185,15 @@ export function matchLifts(ours: SkiLift[], theirs: RadarLift[]): number[] {
   pairs.sort((a, b) => b.key[0] - a.key[0] || b.key[1] - a.key[1] || b.key[2] - a.key[2]);
   const out = ours.map(() => -1), used = new Set<number>();
   for (const { i, j } of pairs) if (out[i] < 0 && !used.has(j)) used.add((out[i] = j));
+  // "Zermatt - Furi (Matterhorn-Express)": our Matterhorn Express 1, which stands beside our cable car Zermatt - Furi (2 to 4 go on from there).
+  theirs.forEach((t, j) => {
+    const [, ends, own] = used.has(j) ? [] : /^(.+?)\s*\(([^)]+)\)/.exec(t.name) ?? [];
+    if (!own) return;
+    const route = words(ends), brand = words(own), no = numbers(brand);
+    const i = ours.findIndex((o, k) => out[k] < 0 && o.n && !o.j && KINDS[t.type]?.includes(o.k) && alike(words(o.n), brand) >= .6 && (!no || no === numbers(words(o.n)))
+      && ours.some((q) => q !== o && q.n && alike(words(q.n), route) === 1 && [0, -1].every((e) => distM(q.c.at(e)!, o.c.at(e)!) <= REACH_M)));
+    if (i >= 0) used.add((out[i] = j));
+  });
   for (let again = true; again;) {
     again = false;
     ours.forEach((o, i) => {

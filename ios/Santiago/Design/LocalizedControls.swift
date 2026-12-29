@@ -29,7 +29,7 @@ nonisolated extension LineOrder {
 
 nonisolated extension Text {
     /// A line of parts ("IC 1 · Platform 7"): in Arabic and Hebrew too in the order it was put together (SantiagoShared/Model/LineOrder.swift).
-    init(line: String) { self.init(verbatim: LineOrder.line(line)) }
+    init(line: String) { self.init(verbatim: LineOrder.line(LineOrder.kept(line))) }
 }
 
 nonisolated extension Label where Title == Text, Icon == Image {

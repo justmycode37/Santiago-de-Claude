@@ -62,7 +62,7 @@ struct SportWayScreen: View {
             GradeDot(ink: r.usesWays ? sport.ink(r.hardest) : r.liftCount > 0 ? .lift : .walk).frame(width: dot)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: SportText.minutes(r.seconds)).font(isOn == nil ? .title2.bold() : .headline).monospacedDigit().contentTransition(.numericText())
-                Text(verbatim: SportText.label(r, sport)).font(.subheadline).foregroundStyle(.secondary)
+                PartsText(SportText.label(r, sport)).font(.subheadline).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 8)
@@ -144,7 +144,7 @@ struct SportStepRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: step.title)
-                Text(line: step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                PartsText(step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
         }

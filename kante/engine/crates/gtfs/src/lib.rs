@@ -1231,7 +1231,7 @@ fn run_import(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             feed_version, start_date: cal.start, n_days: cal.n_days, agencies, lines, stations, stops, patterns: pats,
             pattern_stops: pattern_stops.into(), pattern_flags: pattern_flags.into(), trips: trips.into(), trip_times: Default::default(), times: Default::default(),
             strings: strings.into(), service_words: cal.words as u32, service_bits: cal.bits.into(), stop_pattern_off: counts.into(), stop_patterns,
-            continuations: continuations.into(), official_transfers: official,
+            continuations: continuations.into(), official_transfers: official, ids: None,
         };
         tt.set_times(&times);
         Ok(tt)

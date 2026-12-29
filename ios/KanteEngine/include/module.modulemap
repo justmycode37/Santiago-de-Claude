@@ -1,0 +1,4 @@
+module KanteEngine {
+  header "kante_engine.h"
+  export *
+}

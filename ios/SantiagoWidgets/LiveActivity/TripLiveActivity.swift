@@ -34,17 +34,14 @@ private struct TripBanner: View {
     let isStale: Bool
 
     @Environment(\.activityFamily) private var family
-    @Environment(\.isActivityFullscreen) private var isFullscreen
-    @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
-        let ground = now.ground(isDimmed: isDimmed, isFullscreen: isFullscreen)
         Group {
-            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(now: now, words: words, isStale: isStale, isFullscreen: isFullscreen) }
+            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(now: now, words: words, isStale: isStale) }
         }
         // (iOS lets the wallpaper through its own tint)
-        .background(ground)
-        .activityBackgroundTint(ground)
-        .activitySystemActionForegroundColor(now.isNow == true || isDimmed ? .white : Palette.ink)
+        .background(TripGround.color)
+        .activityBackgroundTint(TripGround.color)
+        .activitySystemActionForegroundColor(.white)
     }
 }

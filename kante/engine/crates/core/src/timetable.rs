@@ -2,9 +2,11 @@
 
 use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
+use crate::trip_ids::TripIds;
 use crate::time::{Date, Secs};
 use crate::util::Fnv;
 use serde::{Deserialize, Serialize};
+use std::{borrow::Cow, sync::Arc};
 
 pub type StopIdx = u32;
 pub type StationIdx = u32;
@@ -118,6 +120,8 @@ pub struct Timetable {
     pub strings: Strs, pub service_words: u32, pub service_bits: Arr<u64>,
     pub stop_pattern_off: Arr<u32>, pub stop_patterns: Vec<(PatternIdx, u16)>,
     pub continuations: Arr<Continuation>, pub official_transfers: Vec<OfficialTransfer>,
+    /// The trips' ids in short, where they are not among the `strings` (in a browser).
+    #[serde(skip)] pub ids: Option<Arc<TripIds>>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +134,18 @@ impl DayIndex {
 }
 
 impl Timetable {
+    /// Of all that live data is matched to: two timetables with the same one number their trips and stops alike.
+    pub fn trips_fingerprint(&self) -> u64 {
+        let mut h = Fnv(self.stops_fingerprint());
+        h.bytes(self.feed_version.as_bytes());
+        h.mix(self.start_date as u64);
+        for &s in &self.pattern_stops { h.mix(s as u64); }
+        for (i, t) in self.trips.iter().enumerate() {
+            h.mix(((t.pattern as u64) << 32) | t.service as u64);
+            h.bytes(self.trip_gtfs_id(i as TripIdx).as_bytes());
+        }
+        h.0
+    }
     pub fn stops_fingerprint(&self) -> u64 {
         let mut h = Fnv::new();
         h.mix(self.stops.len() as u64);
@@ -213,7 +229,9 @@ impl Timetable {
     pub fn official_transfer(&self, from: StopIdx, to: StopIdx) -> Option<u16> {
         self.official_transfers.binary_search_by(|o| (o.from, o.to).cmp(&(from, to))).ok().map(|i| self.official_transfers[i].secs)
     }
-    pub fn trip_gtfs_id(&self, t: TripIdx) -> &str { self.str(self.trips[t as usize].gtfs_id) }
+    pub fn trip_gtfs_id(&self, t: TripIdx) -> Cow<'_, str> {
+        match &self.ids { Some(ids) => ids.id(t).into(), None => self.str(self.trips[t as usize].gtfs_id).into() }
+    }
 }
 
 crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);

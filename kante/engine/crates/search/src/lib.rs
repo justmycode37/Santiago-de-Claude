@@ -82,6 +82,8 @@ impl PoiInfoInterner {
 macro_rules! consts { ($($k:ident: $t:ty = $v:expr),* $(,)?) => { $(const $k: $t = $v;)* }; }
 pub(crate) use consts;
 macro_rules! push_row { ($($v:expr => $x:expr),* $(,)?) => { $($v.push($x);)* }; }
+pub mod near;
+pub mod shards;
 consts! {
     KIND_STATION: u8 = 0, KIND_POI: u8 = 1, KIND_STREET: u8 = 2, CLS_SHIFT: u32 = 30, CLS_NAME: u32 = 0, CLS_ALT: u32 = 1, CLS_LOC: u32 = 2,
     MINOR: u32 = 1 << 29, ID_MASK: u32 = MINOR - 1, SOLE: u32 = 1 << 31, KEYWORD: u32 = 1 << 30, POST_MASK: u32 = !(SOLE | KEYWORD),
@@ -581,6 +583,55 @@ mod build {
             addrs.len() - (n_osm - n_twins), n_osm - n_twins));
         (by_loc, by_pc)
     }
+    pub(super) fn index_words(ix: &mut SearchIndex, fwd: Vec<u32>, fwd_off: Vec<u32>, n_name_of: &[u8]) {
+        let n_vocab = ix.vocab.len();
+        let ncount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).map(|&e| (e & ID_MASK) as usize));
+        let lcount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT == CLS_LOC).map(|&e| (e & ID_MASK) as usize));
+        let (mut npost, mut lpost, mut nc, mut lc) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize], ncount.clone(), lcount.clone());
+        for (di, &n_name) in n_name_of.iter().enumerate() {
+            for &e in &fwd[fwd_off[di] as usize..fwd_off[di + 1] as usize] {
+                let (id, cls) = ((e & ID_MASK) as usize, e >> CLS_SHIFT);
+                if cls == CLS_LOC { (lpost[lc[id] as usize], lc[id]) = (di as u32, lc[id] + 1); }
+                else {
+                    let v = di as u32 | if cls == CLS_NAME && n_name == 1 { SOLE } else { 0 } | if cls == CLS_ALT && e & MINOR != 0 { KEYWORD } else { 0 };
+                    (npost[nc[id] as usize], nc[id]) = (v, nc[id] + 1);
+                }
+            }
+        }
+        let mut heavy = Vec::new();
+        for l in 1..=HEAVY_MAX_LEN {
+            let mut i = 0;
+            while i < n_vocab {
+                let t = ix.vocab.get(i);
+                if t.len() < l { i += 1; } else {
+                    let (p, mut j) = (&t[..l], i + 1);
+                    while j < n_vocab && ix.vocab.get(j).starts_with(p) { j += 1; }
+                    let range = &npost[ncount[i] as usize..ncount[j] as usize];
+                    if range.len() > HEAVY_MIN {
+                        let mut v: Vec<u32> = range.iter().filter(|&&d| l >= KEYWORD_MIN_PREFIX || d & KEYWORD == 0).map(|&d| d & POST_MASK).collect();
+                        keep_smallest(&mut v, HEAVY_TOP * 4);
+                        v.sort_unstable();
+                        v.dedup();
+                        v.truncate(HEAVY_TOP);
+                        heavy.push((p.to_vec(), v));
+                    }
+                    i = j;
+                }
+            }
+        }
+        heavy.sort();
+        (ix.heavy_keys, ix.heavy_off) = (Pool::new(), vec![0].into());
+        for (k, v) in &heavy {
+            ix.heavy.extend_from_slice(v);
+            push_row!(ix.heavy_keys => k, ix.heavy_off => ix.heavy.len() as u32);
+        }
+        drop(heavy);
+        let mut rev: Vec<u32> = (0..n_vocab as u32).collect();
+        rev.par_sort_unstable_by(|&a, &b| ix.vocab.get(a as usize).iter().rev().cmp(ix.vocab.get(b as usize).iter().rev()));
+        (ix.vocab_rev, ix.npost_off, ix.npost, ix.lpost_off, ix.lpost, ix.fwd_off, ix.fwd) =
+            (rev.into(), ncount.into(), npost.into(), lcount.into(), lpost.into(), fwd_off.into(), fwd.into());
+    }
+
     pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
         let t0 = Instant::now();
         let mut ix = SearchIndex {
@@ -862,51 +913,7 @@ mod build {
         drop(vocab);
         fwd.par_iter_mut().for_each(|e| *e = new_id[(*e & ID_MASK) as usize] | (*e & !ID_MASK));
         drop(new_id);
-        let ncount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT != CLS_LOC).map(|&e| (e & ID_MASK) as usize));
-        let lcount = csr_off(n_vocab, fwd.iter().filter(|&&e| e >> CLS_SHIFT == CLS_LOC).map(|&e| (e & ID_MASK) as usize));
-        let (mut npost, mut lpost, mut nc, mut lc) = (vec![0u32; ncount[n_vocab] as usize], vec![0u32; lcount[n_vocab] as usize], ncount.clone(), lcount.clone());
-        for (di, &n_name) in n_name_of.iter().enumerate() {
-            for &e in &fwd[fwd_off[di] as usize..fwd_off[di + 1] as usize] {
-                let (id, cls) = ((e & ID_MASK) as usize, e >> CLS_SHIFT);
-                if cls == CLS_LOC { (lpost[lc[id] as usize], lc[id]) = (di as u32, lc[id] + 1); }
-                else {
-                    let v = di as u32 | if cls == CLS_NAME && n_name == 1 { SOLE } else { 0 } | if cls == CLS_ALT && e & MINOR != 0 { KEYWORD } else { 0 };
-                    (npost[nc[id] as usize], nc[id]) = (v, nc[id] + 1);
-                }
-            }
-        }
-        let mut heavy = Vec::new();
-        for l in 1..=HEAVY_MAX_LEN {
-            let mut i = 0;
-            while i < n_vocab {
-                let t = ix.vocab.get(i);
-                if t.len() < l { i += 1; } else {
-                    let (p, mut j) = (&t[..l], i + 1);
-                    while j < n_vocab && ix.vocab.get(j).starts_with(p) { j += 1; }
-                    let range = &npost[ncount[i] as usize..ncount[j] as usize];
-                    if range.len() > HEAVY_MIN {
-                        let mut v: Vec<u32> = range.iter().filter(|&&d| l >= KEYWORD_MIN_PREFIX || d & KEYWORD == 0).map(|&d| d & POST_MASK).collect();
-                        keep_smallest(&mut v, HEAVY_TOP * 4);
-                        v.sort_unstable();
-                        v.dedup();
-                        v.truncate(HEAVY_TOP);
-                        heavy.push((p.to_vec(), v));
-                    }
-                    i = j;
-                }
-            }
-        }
-        heavy.sort();
-        (ix.heavy_keys, ix.heavy_off) = (Pool::new(), vec![0].into());
-        for (k, v) in &heavy {
-            ix.heavy.extend_from_slice(v);
-            push_row!(ix.heavy_keys => k, ix.heavy_off => ix.heavy.len() as u32);
-        }
-        drop(heavy);
-        let mut rev: Vec<u32> = (0..n_vocab as u32).collect();
-        rev.par_sort_unstable_by(|&a, &b| ix.vocab.get(a as usize).iter().rev().cmp(ix.vocab.get(b as usize).iter().rev()));
-        (ix.vocab_rev, ix.npost_off, ix.npost, ix.lpost_off, ix.lpost, ix.fwd_off, ix.fwd) =
-            (rev.into(), ncount.into(), npost.into(), lcount.into(), lpost.into(), fwd_off.into(), fwd.into());
+        index_words(&mut ix, fwd, fwd_off, &n_name_of);
         let mut st_sorted: Vec<u32> = (0..tt.stations.len() as u32).filter(|&i| ix.st_doc[i as usize] != NONE).collect();
         st_sorted.sort_by(|&a, &b| ix.st_ids[a as usize].cmp(&ix.st_ids[b as usize]));
         (ix.st_sorted, ix.h_dpos) = (st_sorted.into(), Arr::with_capacity(houses.len()));
@@ -931,7 +938,7 @@ mod build {
             push_row!(ix.sp_lat => p.lat, ix.sp_lon => p.lon, ix.sp_street => street);
         }
         drop(sp);
-        ix.dgrid = Grid::build(&(0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect::<Vec<_>>(), 45_000, 65_700);
+        ix.dgrid = Grid::build(&(0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect::<Vec<_>>(), DOC_CELL.0, DOC_CELL.1);
         log(format!("build: index assembled in {:.1}s", t0.elapsed().as_secs_f32()));
         ix
     }
@@ -1036,6 +1043,9 @@ fn keep_smallest(v: &mut Vec<u32>, k: usize) -> bool {
 #[derive(Default)] struct Buf { cand: Vec<u32>, streets: Vec<Res>, tmp: Vec<u32> }
 #[derive(Default)] struct Scratch { toks: text::Toks, specs: Vec<Spec>, buf: Buf, res: Vec<Res> }
 thread_local! { static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default()); }
+/// The kinds of place that do not give a point its name.
+const NOT_PLACES: [&str; 10] = ["place", "natural", "waterway", "landuse", "highway", "boundary", "information", "power", "barrier", "route"];
+const DOC_CELL: (i32, i32) = (45_000, 65_700);
 #[derive(Clone, Copy)] struct Near(LocalFrame);
 impl Near {
     fn new(p: LatLon) -> Near { Near(LocalFrame::new(p)) }
@@ -1170,7 +1180,6 @@ impl SearchIndex {
     }
     fn place_at(&self, pos: LatLon, max_m: f32) -> Option<(u32, f32)> {
         if !self.more.present { return None; }
-        const SKIP: [&str; 10] = ["place", "natural", "waterway", "landuse", "highway", "boundary", "information", "power", "barrier", "route"];
         let nr = Near::new(pos);
         self.dgrid.for_rings(pos, 1, None::<(u32, f32)>, |best, d| {
             let di = d as usize;
@@ -1178,7 +1187,7 @@ impl SearchIndex {
             let dist = nr.dist(self.lat[di], self.lon[di]);
             if dist > max_m || best.is_some_and(|b| b.1 <= dist) { return; }
             let key = self.more.tag.get(self.ext[di] as usize).map_or("", |&t| self.tag_name(t)).split(':').next().unwrap_or("");
-            if !key.is_empty() && !SKIP.contains(&key) { *best = Some((d, dist)); }
+            if !key.is_empty() && !NOT_PLACES.contains(&key) { *best = Some((d, dist)); }
         }, |_, _| false)
     }
     pub fn search(&self, query: &str, near: Option<LatLon>, limit: usize) -> Vec<Hit> { self.search_within(query, near, None, limit) }

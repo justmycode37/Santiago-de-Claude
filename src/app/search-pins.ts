@@ -1,5 +1,6 @@
+import { likely } from './ahead.ts';
 import * as maplibregl from 'maplibre-gl';
-import { COLLAPSED_COUNT, KIND, form, inputs, isPlaceResult, list, type FieldSearch, type SearchField, type SearchResult, type TripField } from './search.ts';
+import { COLLAPSED_COUNT, KIND, form, inField, inputs, isPlaceResult, list, searchPage, type FieldSearch, type SearchField, type SearchResult, type TripField } from './search.ts';
 import { blurSearch, choose, closeSearch, openPlaceResult, openPlaceSheet } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
@@ -81,7 +82,7 @@ async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, 
   }
   if (id !== req) return;
   found = { text, groups, box: foundBox, busy: false, at: Date.now() };
-  if (inputs.to.value.trim() === text && asked() && document.activeElement === inputs.to) render();
+  if (inputs.to.value.trim() === text && asked() && inField('to')) render();
 }
 export function lineRows(): HTMLElement[] {
   if (!found || found.busy || found.text !== inputs.to.value.trim() || !asked()) return [];
@@ -238,9 +239,10 @@ export function render(emptyText = 'No results') {
   });
   clearTimeout(sayTimer);
   const input = inputs[searchState.field], text = input.value.trim();
-  if (!text || emptyText === 'Searching…' || document.activeElement !== input) return;
+  if (!text || emptyText === 'Searching…' || !inField(searchState.field)) return;
+  likely(searchState.field, searchState.results[0]);
   sayTimer = setTimeout(() => {
-    if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
+    if (input.value.trim() !== text || !inField(searchState.field) || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length, count = `${n} ${n === 1 ? 'result' : 'results'}`;
     announce(!n ? emptyText : searchState.partial && searchState.results.length ? [`${count}.`, partialNote()] : count);
   }, 900);
@@ -249,8 +251,9 @@ function draw(emptyText: string) {
   list.innerHTML = '';
   const field = searchState.field, text = inputs[field].value.trim();
   if (!text) {
-    if (field === 'via') return void list.classList.remove('open');
-    if (document.activeElement === inputs[field])
+    if (field === 'via' && !searchPage.rows) return void list.classList.remove('open');
+    if (inField(field) && searchPage.rows) list.append(...searchPage.rows(field)); // (they draw the shortcuts and the history as well)
+    else if (inField(field) && field !== 'via')
       ([renderShortcuts, renderSavedJourneys, renderHistory].forEach((fn) => fn(field)), field === 'to' && !journey.dest && !settingRole() && renderCategories());
     return void (!list.children.length && list.classList.remove('open'));
   }

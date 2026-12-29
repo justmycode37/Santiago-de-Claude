@@ -8,10 +8,13 @@ import * as MTB from '../src/extensions/mtb/route.ts';
 import type { Difficulty, History as MtbHistory, Kept, Kind as MtbKind, MtbArea, Prefs as MtbPrefs, Stretch, Tracker as MtbTracker, Trail } from '../src/extensions/mtb/route.ts';
 import * as SKI from '../src/extensions/ski/route.ts';
 import type { AreaMaps, PisteMap, RadarLift, RadarResort } from '../src/extensions/ski/route.ts';
+import * as DAY from '../src/extensions/ski/day.ts';
 import * as SC from '../src/extensions/sport-core.ts';
 import type { History as SkiHistory, LngLat as ExtLL, SkiArea, SkiLift as Lift, Tracker as SkiTracker } from '../src/extensions/sport-core.ts';
 import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
+import * as HP from '../src/extensions/hiking/progress.ts';
+import { cumKm, offset, pointAtKm } from '../src/geo.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 import { SRC_URL, anyProxy, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
@@ -196,6 +199,40 @@ await testAsync('host lifecycle: new/existing device, install/toggle/uninstall, 
   const pOn = hap.isOn('pa1') && attached === 1 && ap.log[0] === 'activate';
   await hap.uninstall('pa1');
   assert(uOk && gOn && gOff && gRe && gUn && dOk && fBad && fOk && sOk && wOk && kOk && tOk && qOk && pOk && pFail && pWait && pOn && !attached);
+});
+
+await testAsync('back online: an add-on that failed for lack of a connection starts by itself, no other does', async () => {
+  const { LoadError } = await loadMod('../lazy.ts', EXT_URL), why: Record<string, Error | null> = {}, tries: Record<string, number> = {};
+  const add = (id: string) => mkAddon(id, {}, async (ctx) => {
+    tries[id] = (tries[id] || 0) + 1;
+    await settle();
+    if (why[id]) throw why[id];
+    ctx.contribute('search.categories', chip(id));
+  }).manifest;
+  const ids = ['o1', 'o2', 'o3', 'o4', 'o5'], lost = new LoadError('areas.json', 'offline');
+  Object.assign(why, { o1: lost, o2: lost, o3: lost, o4: new TypeError('a bug'), o5: null });
+  await silent(async () => {
+    const { h } = await startH(ids.map(add), { existing: true }), seen = () => ids.map((id) => h.get(id)!.status);
+    eq(seen(), ['failed', 'failed', 'failed', 'failed', 'on']);
+    await h.online();
+    eq([seen()[0], tries.o1, tries.o4, tries.o5], ['failed', 2, 1, 1], 'still no answer: one more try, not a loop');
+    await Promise.all([h.setEnabled('o2', false), h.uninstall('o3')]);
+    Object.assign(why, { o1: null, o2: null, o3: null, o4: null });
+    await h.online();
+    eq([seen(), tries], [['on', 'off', 'available', 'failed', 'on'], { o1: 3, o2: 2, o3: 2, o4: 1, o5: 1 }], 'switched off, removed or broken: left alone');
+    await h.online();
+    eq([tries.o1, chipsOf('o1')], [3, 1], 'on: not started twice');
+    await h.setEnabled('o1', false);
+    why.o1 = lost;
+    const starting = h.setEnabled('o1', true);
+    await Promise.resolve();
+    const again = h.online(); // (the connection comes back while the start that fails for lack of it is still under way)
+    await tick();
+    why.o1 = null;
+    await Promise.all([starting, again]);
+    eq(h.get('o1')!.status, 'on', 'back while it was starting');
+    for (const id of ids) await h.uninstall(id);
+  });
 });
 
 await testAsync('links, SLOTS render/onChange/emit/forget, and start-time.ts', async () => {
@@ -508,7 +545,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
   const bent: PisteMap = { ...flat, p: flat.p.map((q, i) => (i === 4 ? [q[0], q[1], q[2] + 40, q[3]] : q)) }, half = SKI.mapPixel(bent, [8.01, 46.005]);
   const col: PisteMap = { ...flat, p: [0, 1, 2, 3, 4].map((i) => [8 + i * 0.005, 46 + i * 0.003, 100 + i * 200, 100 + i * 150]) };
   const mvMap: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + 0.01, ...q] as [number, number, number, number]) };
-  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], l: { url: 'l' } }, ids, ll));
+  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], w: [flat, mvMap], l: { url: 'l' } }, ids, ll));
   const big = { id: 'big', b: [7.99, 46, 8.03, 46.03] as [number, number, number, number] }, small = { id: 'small', b: [8, 46, 8.01, 46.01] as [number, number, number, number] };
   const at = (loaded: [string, SkiArea][], ll: ExtLL = [8.005, 46.005], m = 0) => SKI.areasAt([big, small], new Map(loaded), ll, m).map((a) => a.id).join();
   const bigD: SkiArea = { ...area(), b: big.b, pistes: [{ d: 'easy', c: [[8.005, 46.006], [8.005, 46.004]] }], lifts: [] };
@@ -572,7 +609,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     valley(trip(rPart('B', 'Village')), trip(rPart('FUN', 'Foot'), rPart('IR', 'City'))), valley(trip(wlk), trip(rPart('B', 'Village'), rPart('GB', 'Up'))),
     hm(SC.downAt({ date: '', time: '' }, d13('11:00') + 20_000, 840)), hm(SC.downAt({ date: '', time: '' }, d13('23:50'), 900)),
     hm(SC.downAt({ date: '2026-12-14', time: '09:00' }, d13('23:50'), 600)), hm(SC.downAt({ date: '', time: '08:00' }, d13('11:00'), 600)),
-    pickM(['x', 'z'], [8.012, 46.005]), pickM(['x', 'z'], [7.99, 46.005]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
+    pickM(['x', 'z'], [8.012, 46.005]), pickM(['w'], [8.012, 46.005]), pickM(['w'], [8.02, 46.019]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
     pickM(['z', 'x'], [9, 47]), pickM(['l', 'x'], [9, 47]), pickM(['l', 'x'], [8, 46.005]), pickM(['y'], [8, 46.005]), pickM(['y', 'l'], [9, 47]), pickM(['y', 'x'], [8, 46.005]),
     at([['big', bigD], ['small', smD]]), at([]), at([['small', smD]]), at([], [8.0105, 46.005], 0.001), at([], [9, 47]), at([], [8.0312, 46.005], 0.001),
     pickA([B, A], [], S, inB), pickA([B, A], [], inB, V), pickA([A], [B], inB, V), pickA([A], [B], null, V),
@@ -582,9 +619,58 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     on([B], S, inB, inB), on([A], S, [9, 47], null), on([A], null, [9, 47], V), on([A], null, null, V), on([A], null, V, null)],
   [{ '2026-12-12': { novice: { s: 10, m: 50, top: 20 } } }, 40, 36, 80, 5, 'Valley', 'Foot', null,
     '2026-12-13 11:15', '2026-12-14 00:05', '2026-12-14 09:10', '2026-12-13 11:10',
-    'z:moved', 'x', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
+    'x', 'w:moved', 'w', 'x', 'x', 'z', 'l', 'x', null, null, null, 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
     'A top way', 'B top none', null, 'A your position way', 'A,B/', 'A,B/', 'A/B', 'B/A', 'B/A null', 'A,B/ A top way',
     'A your position way', null, 'A top way', 'A', 'B,A', 'outside', 'on', 'outside', 'on', '-']);
+});
+
+test('Ski day: which valley station, and which journey there', () => {
+  const real = (id: string) => JSON.parse(fs.readFileSync(`ski/${id}.json`, 'utf8')) as SkiArea, names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
+  const adel = names('adelboden-lenk', 99), foot = (id: string, re: RegExp) => real(id).lifts.find((l) => re.test(l.n || ''))!.c[0];
+  assert(adel[0] === 'Oey-Bergläger' && !adel.some((n) => /Tschenten/.test(n)) && names('adelboden-lenk').length <= DAY.MAX_PLANS, `Adelboden: ${adel}`);
+  // (a village's walk between two lifts, and a side that reaches 39% of the area, are not cut off)
+  assert(names('flumserberg').some((n) => /Unterterzen/.test(n)) && names('hoch-ybrig').some((n) => /Weglosen/.test(n)), 'stations a short walk from the next lift');
+  const chable = foot('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon', /^Châble/);
+  const v4 = DAY.valleys(real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }));
+  assert(SC.distM(v4[0].ll, chable) < 300, `4 Vallées: ${v4.map((v) => v.name)}`);
+  // (no stop near any lift, as in Braunwald, up a funicular: all are compared)
+  assert(DAY.valleys(real('braunwald'), () => ({ m: DAY.STOP_M + 1, train: false })).length > 0, 'an area with no stop near');
+
+  const T = (n: string, km: number, dep: number, arr: number, changes = 0) => ({ v: { lift: 0, name: n, ll: [8, 46] as ExtLL, km, lifts: [] }, trip: { dep: dep * 60_000, arr: arr * 60_000, changes } });
+  const order = (l: ReturnType<typeof T>[], soonest?: boolean) => DAY.rankTrips(l, soonest).map((x) => x.v.name).join();
+  eq([order([T('far', 80, 0, 90), T('near', 80, 60, 90)]), order([T('small', 20, 61, 90), T('big', 80, 60, 90)]), order([T('small', 20, 75, 90), T('big', 80, 60, 90)]),
+    order([T('two', 80, 61, 90, 2), T('one', 80, 60, 90, 1)]), order([T('late', 80, 60, 120), T('soon', 80, 50, 100)], true), order([])],
+  ['near,far', 'big,small', 'small,big', 'one,two', 'soon,late', '']);
+  const j = (dep: number, arr: number) => ({ dep, arr, transfers: 1 }), pick = (...a: Parameters<typeof DAY.pickTrip>) => ((x) => x && [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j])(DAY.pickTrip(...a));
+  eq([pick([j(100, 200), j(150, 260), j(250, 310)], null, 0, 300), pick([j(100, 200)], null, 120, 300), pick([j(100, 200)], 50, 0, 300),
+    pick([j(100, 200), j(150, 190)], null, 0, 500, true), pick([j(100, 200)], 60, 0, 500, true), pick([j(600, 700)], null, 0, 500, true)],
+  [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false], null]);
+  // (closed only when no gondola there is open: Le Châble has two)
+  const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'), says = (o: boolean | null) => v4a.lifts.map((_, i) => (i === v4[0].lift ? false : i === other ? o : null));
+  eq([true, false, null].map((o) => DAY.shutAt(v4a, v4[0], says(o))), [false, true, true]);
+  // (a lift named as out of service is no station, nor is the short unnamed chair lift beside it, which leads to the runs only by it)
+  const g3 = real('glacier-3000'), reusch = g3.lifts.filter((l) => /Reusch/.test(l.n || ''));
+  assert(reusch.length === 1 && names('glacier-3000', 99).some((n) => /Col du Pillon/.test(n)) && !DAY.valleys(g3, () => null, 99).some((v) => SC.distM(v.ll, reusch[0].c[0]) < SC.REACH_M), 'Reusch, hors service');
+  for (const n of ['Reusch - Hors service', 'Sessellift (ausser Betrieb)', 'Lift außer Betrieb', 'stillgelegte Gondel', 'Funivia fuori servizio'])
+    eq(DAY.valleys({ ...g3, lifts: g3.lifts.map((l) => ({ ...l, n })) }, () => null), [], n);
+  // (from Verbier, its own gondola too, and still five at most)
+  const verbier = [7.2283, 46.0966] as ExtLL, from = (start?: ExtLL) => DAY.valleys(v4a, (p) => ({ m: 50, train: SC.distM(p, chable) < 300 }), DAY.MAX_PLANS, start), near = (v: { ll: ExtLL }) => SC.distM(v.ll, verbier) <= DAY.NEAR_M;
+  assert(!from().some(near) && /Médran/.test(from(verbier).find(near)?.name ?? '') && from(verbier).length === DAY.MAX_PLANS && from(verbier)[0].name === v4[0].name && from([6.1423, 46.2102]).map((v) => v.lift).join() === from().map((v) => v.lift).join(), `from Verbier: ${from(verbier).map((v) => v.name)}`);
+});
+
+test('Ski day: the search finds an area by its name, however typed, and by its villages', () => {
+  const areas = JSON.parse(fs.readFileSync('ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
+  const P = new Function('window', `${fs.readFileSync('platforms.js', 'utf8')};return window.PLATFORM_DATA`)({}) as { stops: Record<string, [string, string, [number, number][]]> };
+  const stops = Object.values(P.stops).map(([n, , e]) => ({ n: DAY.plain(n), at: e.map(([x, y]) => [x / 1e5, y / 1e5] as ExtLL) })), find = (q: string, s = stops) => DAY.findAreas(areas, q, s).map((a) => a.id);
+  for (const [q, ...want] of [
+    ['Davos', 'parsenn', 'jakobshorn', 'rinerhorn', 'pischa'], ['Klosters', 'parsenn', 'madrisa'], ['St. Moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'], ['st moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'],
+    ['Saas-Fee', 'saas-fee'], ['Crans Montana', 'crans-montana'], ['Hoch Ybrig', 'hoch-ybrig'], ['Hochybrig', 'hoch-ybrig'], ['Bettmeralp', 'aletsch-arena'], ['Riederalp', 'aletsch-arena'],
+    ['Engadin', 'corviglia-corvatsch-furtschellas', 'diavolezza-lagalb', 'scuol-motta-naluns', 'st-moritz-zuoz'], ['Pontresina', 'diavolezza-lagalb'],
+  ]) {
+    const got = find(q);
+    assert(want.every((id) => got.includes(id)), `${q}: ${got}`);
+  }
+  eq([find('Interlaken'), find('au').includes('arosa-lenzerheide'), find('Saas-Fee')[0], find('Saas-Fee', []), find('Grächen', []).length], [[], false, 'saas-fee', ['saas-fee'], 1]);
 });
 
 await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async () => {
@@ -625,12 +711,15 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
 
 await testAsync('a ski route from where you are waits for a new position in place of an old one', async () => {
   const here = [7.75, 46.02], dest = { title: 'Hut', ll: [7.76, 46.03] }, area = { n: 'Zermatt', b: [7.7, 46, 7.8, 46.1], lifts: [], places: [] }, any = anyProxy();
-  let lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
+  let down = true, lately: number[] | null = here, go: (() => void) | null = null, tap = nothing;
   const from: number[][] = [], parts: Record<string, (x: object) => unknown> = {};
   const all = (names: string) => stubExports(names.split(' '));
   await withGlobals({
     document: { baseURI: 'http://localhost/', body: any, documentElement: any, activeElement: null }, ResizeObserver: any, getComputedStyle: any, innerHeight: 800, requestAnimationFrame: nothing, HTMLElement: class {}, HTMLInputElement: class {},
-    fetch: async (url: string) => ({ ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) }),
+    fetch: async (url: string) => {
+      if (down) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => (url.endsWith('areas.json') ? [{ id: 'z', n: area.n, b: area.b }] : area) };
+    },
   }, () => withMocks([
     ['map.ts', { map: any }], ['platforms.ts', all('addMapTap platformPopup')], ['pill.ts', all('startJourney')], ['terrain.ts', all('overDraped')], ['journey-nav.ts', all('planLayer')],
     ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }], ['trip-ends.ts', all('sameEnds showDestinationJourney')],
@@ -641,12 +730,15 @@ await testAsync('a ski route from where you are waits for a new position in plac
     ['toast.ts', all('hideToast showToast'), SRC_URL], ['layers.ts', all('LAYERS'), SRC_URL], ['extensions/host.ts', all('attrs dropMap mapOn section switchRow'), SRC_URL],
   ], async () => {
     const { activateSportArea } = await loadMod('sport-area.ts?here', EXT_URL);
-    await activateSportArea({
+    const start = () => activateSportArea({
       signal: { aborted: false }, storage: { get: () => null }, layer: () => any, listen: nothing, onDispose: nothing, contribute: (slot: string, fn: (x: object) => unknown) => { parts[slot] = fn; },
     }, new Proxy({
       id: 'ski', mainLayersIds: [], dimLines: [], presets: [{ kmh: 20, name: 'Easy' }], defaultSpeed: { kmh: 20 }, track: any, areasAt: (list: object[]) => list, beforePlan: undefined,
       routeOptions: (_: object, p: number[]) => (from.push(p), []),
     } as Record<string, unknown>, { get: (o, k) => (k in o ? o[k as string] : any) }));
+    eq(await start().then(() => null, (e: { failure?: string }) => e.failure), 'offline', 'no connection for the list of areas: the host is told so');
+    down = false;
+    await start();
     parts['place.actions']({ title: dest.title, lngLat: dest.ll, where: 'popup' });
     tap();
     await settle();
@@ -688,6 +780,15 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
   SKI.keepUntil(noon, []), SKI.keepUntil(noon, null)],
   [[0, 1, 2, 3, -1, -1], 0, -1, 0, -1, 0, -1, 0, [2, 2, 2], -1, ['adelboden'], ['zermatt', 'near'],
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
+  // (a lift by its brand, beside one of the same two ends: the first Matterhorn Express, not the ones further up; the old cable car stays closed, the station does not)
+  const real = (JSON.parse(fs.readFileSync('ski/zermatt-breuil-cervinia.json', 'utf8')) as SkiArea), furi = [theirs[0], { ...theirs[1], status: 'closed' }], m = SKI.matchLifts(real.lifts, furi);
+  const nth = (n: string) => real.lifts.findIndex((l) => l.n === n), open = m.map((j) => (j < 0 ? null : furi[j].status === 'open')), old = nth('Zermatt - Furi');
+  eq([['Matterhorn Express 1', 'Matterhorn Express 2', 'Matterhorn Express 3', 'Matterhorn Express 4', 'Zermatt - Furi'].map((n) => m[nth(n)]), DAY.shutAt(real, { lift: old, name: '', ll: real.lifts[old].c[0], km: 1, lifts: [] }, open)],
+    [[0, -1, -1, -1, 1], false], 'Zermatt - Furi');
+  // (no time of its own, as Davos and Engelberg: when it was read)
+  const readAt = '2026-12-12T09:40:00+01:00', none = SKI.reportTime({ updated_at: null, fetched_at: readAt });
+  eq([none, SKI.isFresh(none.at, noon), SKI.reportTime({ updated_at: '2026-12-12T08:00:00+01:00', fetched_at: readAt }), SKI.isFresh(SKI.reportTime({ updated_at: '2026-12-10T08:00:00+01:00', fetched_at: readAt }).at, noon), SKI.isFresh(SKI.reportTime({}).at, noon)],
+    [{ at: readAt, own: false }, true, { at: '2026-12-12T08:00:00+01:00', own: true }, false, false], 'reportTime');
   eq(['06:00', '08:30', '21:30'].map((hm) => SKI.waitS('gondola', new Date(`2027-01-12T${hm}:00Z`))), [120, tue('08:30') * 60, 120], 'no estimate at night: the usual wait');
   assert(!tue('06:00') && !tue('17:00') && sat('08:30') > tue('08:30') && tue('08:30') > tue('11:30') && tue('08:30') > tue('08:30', 'drag_lift')
     && at('2027-02-13T08:30:00Z', 'cable_car') <= 25 && SKI.isFresh('2026-12-12T09:40:00+01:00', noon)
@@ -909,6 +1010,109 @@ test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thin
     [[-1, 0], [0, 0], [0, 0], [1, 0], [1, 0], [2, 0]], [0, 1, 1, 2, 2, 3], 0, { up: 0, down: 0 }, { up: 250, down: 50 }, 120, 150, '2 h 30 min', '2 h', '5 min']);
 });
 
+/** Trails in kilometres east and north of 8, 47. */
+const hikeLine = (...xy: [number, number][]): HP.Line => {
+  const corners = xy.map(([x, y]) => offset([8, 47], x * 1000, y * 1000)), at = cumKm(corners), n = Math.round(at.at(-1)! / 0.02);
+  const pts = Array.from({ length: n + 1 }, (_, i) => pointAtKm(corners, at, (at.at(-1)! * i) / n));
+  return { pts, cum: cumKm(pts) };
+};
+/** Walks `kms` one after the other at 4 km/h, a fix every 10 s and a few metres off; `gapS`: how long the phone was away before. */
+const hikeWalk = (line: HP.Line, kms: [from: number, to: number, gapS?: number][], walk: HP.Walk | null = null) => {
+  let t = walk?.seen ?? 1e12, i = 0;
+  const seen: (HP.Progress | null)[] = [];
+  for (const [from, to, gapS = 10] of kms) {
+    t += (gapS - 10) * 1000;
+    const n = Math.max(1, Math.round(Math.abs(to - from) / (4 / 360)));
+    for (let k = 0; k <= n; k++) {
+      const ll = offset(pointAtKm(line.pts, line.cum, from + ((to - from) * k) / n), 6 * Math.sin(++i), 6 * Math.cos(i * 1.7));
+      walk = HP.follow(line, walk, { ll, acc: 10, t: t += 10_000 });
+      seen.push(walk && HP.progressOf(line, walk));
+    }
+  }
+  return { walk: walk!, seen, last: seen.at(-1) };
+};
+const hikeSays = (p: HP.Progress | null | undefined) => (p ? `${p.left.toFixed(1)} left, ${p.dir > 0 ? 'to the end' : 'to the start'}${p.arrived ? ', there' : ''}` : 'unsure');
+const LOOP = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0]); // 8 km
+const BACK = hikeLine([0, 0], [4, 0], [0, 0]); // 4 km there, 4 km back
+const ZIGZAG = hikeLine([-0.5, 0], [0.15, 0], [0.15, 0.015], [0, 0.015], [0, 0.03], [0.15, 0.03], [0.15, 0.045], [0, 0.045], [0, 0.06], [0.5, 0.06]); // legs 150 m long, 15 m apart
+const HAIRPIN = hikeLine([0, 0], [1, 0], [1, 0.03], [0, 0.03], [0, 0.06], [1, 0.06]); // 3 legs 30 m apart
+test('a hike: what is left on a loop, there and back, and between hairpins', () => {
+  const run = (line: HP.Line, ...kms: [number, number, number?][]) => hikeSays(hikeWalk(line, kms).last);
+  eq([run(LOOP, [0, 0]), run(LOOP, [0, 3]), run(LOOP, [0, 8]), run(LOOP, [8, 7]), run(LOOP, [5, 6]), run(LOOP, [6, 5])],
+    ['8.0 left, to the end', '5.0 left, to the end', '0.0 left, to the end, there', '7.0 left, to the start', '2.0 left, to the end', '5.0 left, to the start']);
+  eq([run(BACK, [0, 0]), run(BACK, [0, 3]), run(BACK, [0, 5]), run(BACK, [0, 8]), run(BACK, [2, 2]), run(BACK, [2, 2.2]), run(BACK, [6, 6.2])],
+    ['8.0 left, to the end', '5.0 left, to the end', '3.0 left, to the end', '0.0 left, to the end, there', 'unsure', '5.8 left, to the end', '1.8 left, to the end']);
+  // At the far end of the trail, then back the way you came.
+  const { seen: back } = hikeWalk(LOOP, [[4, 8], [8, 8], [8, 7.8]]), there = back.findIndex((p) => p?.arrived);
+  assert(there > 0 && back.slice(there).every((p) => !p || p.arrived || p.dir < 0 || p.left < 0.15) && hikeSays(back.at(-1)) === '7.8 left, to the start');
+  // Halfway, both ways have the same way left, but not the same climb: not said before you move.
+  eq([run(LOOP, [4, 4]), run(LOOP, [4, 4.2]), run(LOOP, [4, 3.8])], ['unsure', '3.8 left, to the end', '3.8 left, to the start']);
+  // Turned round before the far end: what is left is the way back, not the way on.
+  eq([run(BACK, [0, 3], [3, 2]), run(HAIRPIN, [0, 1.56]), run(HAIRPIN, [0, 2.56])], ['2.0 left, to the start', '1.5 left, to the end', '0.5 left, to the end']);
+  // Never a wrong number on the way.
+  for (const [line, to] of [[LOOP, 8], [BACK, 8], [HAIRPIN, 3.06], [ZIGZAG, 1.66]] as const) {
+    const { seen } = hikeWalk(line, [[0, to]]);
+    const off = seen.filter((p, k) => p && Math.abs(line.cum.at(-1)! - (to * k) / (seen.length - 1) - p.left) > 0.12).length;
+    assert(!off && seen.filter(Boolean).length > seen.length * 0.9, `${off} wrong, ${seen.filter(Boolean).length} of ${seen.length} shown`);
+  }
+});
+test('a hike: the phone back out of the pocket, breaks, and off the trail', () => {
+  // Away for 45 min: 3 km on, past the far end; or for 5 min only: 300 m on, still before it.
+  eq([[1, 4, 2700], [2.8, 5.8, 2700], [3.4, 3.7, 270]].map(([a, b, s]) => hikeSays(hikeWalk(BACK, [[0, a], [b, b, s]]).last)),
+    ['4.0 left, to the end', '2.2 left, to the end', '4.3 left, to the end']);
+  // Ten minutes later at a place passed both ways: 100 m on after a rest, or already on the way back? Not said until you walk on.
+  eq([hikeWalk(BACK, [[0, 3.5], [3.6, 3.6, 600]]), hikeWalk(BACK, [[0, 3.5], [3.6, 3.8, 600]]), hikeWalk(BACK, [[0, 3.5], [4.4, 4.6, 600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.2 left, to the end', '3.4 left, to the end']);
+  // With a steady GPS: an hour later at the very place it was last seen at, on the way back by now? But a rest seen all along is no time to have walked in.
+  const still = (walk: HP.Walk, s: number) => HP.follow(BACK, walk, { ll: walk.at.ll, acc: 10, t: walk.t + s * 1000 })!;
+  const { walk: hutUp } = hikeWalk(BACK, [[0, 3.5]]), rested = Array.from({ length: 60 }).reduce<HP.Walk>((w) => still(w, 10), hutUp);
+  eq([hikeSays(HP.progressOf(BACK, still(hutUp, 3600))), hikeSays(HP.progressOf(BACK, rested))], ['unsure', '4.5 left, to the end']);
+  assert(hikeWalk(BACK, [[3.5, 3.7]], rested).seen.every((p) => p && p.left > 4.2));
+  // An hour on a bench by the trail changes nothing.
+  const bench = hikeWalk(LOOP, [[0, 3], ...Array.from({ length: 180 }, (): [number, number] => [3, 3])]);
+  assert(bench.seen.slice(-300).every((p) => p && Math.abs(p.left - 5) < 0.05 && p.dir > 0));
+  const { walk } = hikeWalk(LOOP, [[0, 3]]), at = (km: number, side: number) => offset(pointAtKm(LOOP.pts, LOOP.cum, km), side, 0);
+  const hut = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 300_000 })!;
+  assert(Math.abs(hut.off! - 200) < 15 && hikeSays(HP.progressOf(LOOP, hut)) === '5.0 left, to the end');
+  eq([hikeSays(hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).last), hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).walk.off], ['4.8 left, to the end', undefined]);
+  // Out of the pocket beside the trail: not where it was last seen.
+  const seenOff = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 30_000 })!, later = HP.follow(LOOP, seenOff, { ll: at(3.2, 200), acc: 10, t: walk.t + 900_000 })!;
+  eq([hut, seenOff, later].map((w) => w.unseen > 0), [true, false, true]);
+  // A quarter of an hour beside the trail, seen all along, then back on it 90 m earlier: not on the way back.
+  const beside = Array.from({ length: 90 }).reduce<HP.Walk>((w) => HP.follow(BACK, w, { ll: offset(hutUp.at.ll, 0, 70), acc: 10, t: w.seen + 10_000 })!, hutUp);
+  const again = hikeWalk(BACK, [[3.41, 3.6]], beside);
+  assert(beside.off! > 60 && again.walk.off == null && hikeSays(again.last) === '4.4 left, to the end' && again.seen.every((p) => !p || p.left > 4.2));
+  // Opened at a loop's start, then in the pocket: walked the other way, or fast the signed way? Not said until you walk on.
+  eq([hikeWalk(LOOP, [[0, 0], [5, 5, 3600]]), hikeWalk(LOOP, [[0, 0], [5, 4.8, 3600]]), hikeWalk(LOOP, [[0, 0], [3, 3.2, 3600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.8 left, to the start', '4.8 left, to the end']);
+  // ... also where the loop ends 20 m from its start, or is a small one at the far end.
+  const open = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.02]), summit = hikeLine([0, 0], [4, 0], [4.3, 0.3], [4.6, 0], [4.3, -0.3], [4, 0], [0, 0]);
+  eq([hikeWalk(open, [[0, 0], [5, 5, 3600]]), hikeWalk(summit, [[0, 0], [5, 5, 3600]])].map((r) => hikeSays(r.last)), ['unsure', 'unsure']);
+  // ... or 70 m from it; there, going on to the start (or, the other way round, to the end) is not setting off again.
+  const wide = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0.07]), whole = wide.cum.at(-1)!;
+  eq([hikeWalk(wide, [[0, 0], [5, 5, 3600]]), hikeWalk(wide, [[0, 0], [5, 4.8, 3600]])].map((r) => hikeSays(r.last)), ['unsure', '4.8 left, to the start']);
+  for (const [from, to, y] of [[whole - 1, whole, [70, 0]], [1, 0, [0, 70]]] as const) {
+    let { walk: w } = hikeWalk(wide, [[from, to]]);
+    for (let i = 0; i <= 12; i++) w = HP.follow(wide, w, { ll: offset([8, 47], 0, y[0] + (y[1] - y[0]) * Math.min(1, i / 7)), acc: 10, t: w.seen + 10_000 })!;
+    assert(HP.progressOf(wide, w)?.arrived, hikeSays(HP.progressOf(wide, w)));
+  }
+  // Too coarse to use, or never on the trail: nothing.
+  eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
+});
+test('a hike: its heights are where they were measured', () => {
+  // 1 km straight in 2 points, then 1 km of bends in 598 that the thinned line cuts short.
+  const pts: HK.HikePoint[] = [[8, 47], ...Array.from({ length: 598 }, (_, i): HK.HikePoint => [...offset([8, 47], i % 2 ? 1.5 : 0, 1000 + i * 0.7), 500 + i] as HK.HikePoint)];
+  const kms = HK.profileKms(pts, [0, 500, 1000, 1000 + 597 * 0.7]), whole = HK.hikeKm(pts), own = HK.ownKms(pts);
+  assert(Math.abs(kms[1] - 0.5) < 0.02 && Math.abs(kms[2] - 1) < 0.02 && Math.abs(kms[3] - whole) < 1e-9 && whole > 1.9, `${kms} of ${whole}`);
+  assert(own.length === HK.ownHeights(pts).length && Math.abs(own[0] - 1) < 0.01 && Math.abs(own.at(-1)! - whole) < 1e-9);
+});
+test('a hike: the heights ahead, either way', () => {
+  const hs = [500, 700, 600, 900], kms = [0, 1, 3, 4];
+  const say = (km: number, dir: 1 | -1) => HP.heightsAhead(hs, kms, { km, dir });
+  eq([say(0, 1), say(2, 1), say(2, -1), say(4, 1), say(4, -1), HK.climb(say(2, 1))],
+    [[500, 700, 600, 900], [650, 600, 900], [650, 700, 500], [900], [900, 600, 700, 500], { up: 300, down: 50 }]);
+});
+
 const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
 if (spawnSync(python, ['-c', 'import osmium'], { stdio: 'ignore' }).status === 0) {
   group('Python build_mtb.py & build_ski.py');
@@ -1051,9 +1255,7 @@ for i, ns, t in [(100, [1, 2], aw(TB, 'Zw', '5:40')), (101, [2, 3], aw(TB, 'Zw',
 for i, ws, kw in [(400, [301, 302, 303], D(piste_type=DH, name='Rel', piste_ref='7', piste_difficulty='easy')),
     (401, [303], D(piste_type=DH, name='Other')), (402, [304], D(piste_type='nordic', name='Loipe'))]: rel(i, ws, route='piste', **kw)
 w.close()
-r = build_ski.Read()
-r.apply_file(sys.argv[1], locations=True)
-r.finish()
+r = build_ski.read([sys.argv[1]])
 build_ski.chain_lifts(r.lifts)
 print(json.dumps({'lifts': r.lifts, 'pistes': r.pistes, 'places': r.places}))
 `);

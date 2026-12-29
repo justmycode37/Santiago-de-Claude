@@ -58,7 +58,9 @@ struct LiveStores: ViewModifier {
             }
             // (the phone's clock is off, or right again: the widgets go by it too)
             .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in
-                if OutsideStore.shared.tell(clockError: AppClock.shared.phoneError) { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.departures) }
+                if OutsideStore.shared.tell(clockError: AppClock.shared.phoneError) {
+                    for kind in [OutsideKind.departures, OutsideKind.places, OutsideKind.nextTrip] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+                }
             }
             // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
             .onChange(of: app.clockEra) { _, _ in

@@ -74,16 +74,17 @@ struct AppLinkTests {
     }
 
     @Test func everyLinkIsReadAsItWasWritten() {
-        for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .search(""), .search("Zürich HB & Café +1 #7")] {
+        for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .journey(OutsideJourney.followed), .journey(UUID().uuidString), .search(""), .search("Zürich HB & Café +1 #7")] {
             #expect(AppLink(l.url) == .go(l), "\(l.url)")
         }
+        for bad in ["#go=journey", "#go=journey&id=", "#go=journey&id=a b", "#go=journey&id=" + String(repeating: "a", count: 41)] { #expect(OutsideLink(hash: bad) == nil, "\(bad)") }
         #expect(OutsideLink(hash: OutsideLink.search(String(repeating: "a", count: 500)).hash) == .search(String(repeating: "a", count: 120)))
     }
 
     @Test func whatWaitsForThePosition() {
         func needs(_ l: AppLink, home: Bool = true) -> Bool { l.needsPosition(hasHome: home, hasWork: false) }
         #expect(needs(.go(.home)) && !needs(.go(.home), home: false) && !needs(.go(.work)))
-        #expect(needs(.go(.departures)) && needs(.go(.saved("a"))) && !needs(.go(.board("8507000"))) && !needs(.go(.search("a"))))
+        #expect(needs(.go(.departures)) && needs(.go(.saved("a"))) && !needs(.go(.board("8507000"))) && !needs(.go(.journey("a"))) && !needs(.go(.search("a"))))
         #expect(needs(.share(.init(text: "geo:47.37,8.54"))) && !needs(.share(.init(text: "Kramgasse 49, Bern"))))
     }
 

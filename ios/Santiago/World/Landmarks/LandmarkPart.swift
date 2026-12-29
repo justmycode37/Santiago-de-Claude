@@ -12,6 +12,8 @@ final class LandmarkPart: WorldPart {
     private final class Standing {
         let entry: LandmarkIndex.Entry, frame: LocalFrame, stretch: SIMD2<Double>
         var model: Model?, fade = BuildingFade()
+        /// The station whose levels were looked for under it, and which are.
+        var opened: (id: Int, floors: UInt32) = (0, 0)
         var isLoading = false, isBroken = false, away = 0.0
         /// When there last was no room for it.
         var full = -Double.infinity
@@ -21,7 +23,7 @@ final class LandmarkPart: WorldPart {
     struct Placing { var middle: SIMD4<Float>, scale: SIMD4<Float> }
     /// `Material` in the shader.
     private struct Tone { var colour: SIMD4<Float>, gloss: Float, course: Float, a: Float = 0, b: Float = 0 }
-    private struct Draw { var it: Standing, mesh: Mesh, shown: Float }
+    private struct Draw { var it: Standing, mesh: Mesh, shown: Float, isCut: Bool }
 
     private let files: Files
     private var list: [Standing] = [], materials: [LandmarkIndex.Material] = []
@@ -111,10 +113,14 @@ final class LandmarkPart: WorldPart {
             if !changes, best == model.meshes.count - 1, l == best { keep(s, world) { $0 == best } }
             moving = moving || changes
             guard frame.sees(low: low, high: high) else { continue }
+            // (the station's hall goes whole when a level under it is looked at)
+            if let o = world.opening, s.opened.id != o.id, let place = model.place { open(s, place, o) }
+            let isCut = world.isCut(low, high), left = isCut && s.opened.id == world.opening?.id ? world.cut?.shown(s.opened.floors) : 1
+            guard let left else { continue }
             let t = Float(s.fade.share(now))
             func draw(_ l: BuildingLevel?, _ shown: Float) {
                 guard let l, l.rawValue < model.meshes.count, let m = model.meshes[l.rawValue] else { return }
-                draws.append(Draw(it: s, mesh: m, shown: shown))
+                draws.append(Draw(it: s, mesh: m, shown: left == 1 ? shown : left, isCut: isCut))
                 world.triangles += m.count / 3
                 world.calls += 1
             }
@@ -123,6 +129,17 @@ final class LandmarkPart: WorldPart {
         }
         return moving
     }
+
+    private func open(_ s: Standing, _ place: Footprint, _ o: WorldOpening) {
+        s.opened = (o.id, 0)
+        Task { [weak self] in
+            let floors = await Self.floors(place, o)
+            guard s.opened.id == o.id else { return }
+            s.opened.floors = floors
+            self?.world?.feed.arrived()
+        }
+    }
+    @concurrent private nonisolated static func floors(_ place: Footprint, _ o: WorldOpening) async -> UInt32 { place.floors(by: o) }
 
     private static func name(_ l: Int) -> BuildingLevel { BuildingLevel(rawValue: min(l, 2)) ?? .far }
 
@@ -179,7 +196,7 @@ final class LandmarkPart: WorldPart {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid || pass == .fading, let solid, let fading, let tones else { return }
         var isSet = false
-        for d in draws where (d.shown != 1) == (pass == .fading) {
+        for d in draws where (d.shown != 1 || d.isCut) == (pass == .fading) {
             guard let f = d.it.model?.file else { continue }
             if !isSet {
                 e.setRenderPipelineState(pass == .solid ? solid : fading)

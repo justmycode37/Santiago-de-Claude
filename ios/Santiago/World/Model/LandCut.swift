@@ -452,6 +452,8 @@ private nonisolated struct Cutter: ~Copyable {
 
     /// Metres: closer than that is the same point, or on the line.
     static let same = 0.02, line = 0.005
+    /// The lean of a step's face, as the light has it: as steep as `LandShader` needs to take none of the ground's picture there (it lay below a gallery as a pale blue patch, the lake's).
+    static let steep = 0.94
     var isEmpty: Bool { pieces.count == 0 }
     /// Whether nothing of the land is another one yet.
     var isAsItWas: Bool { !corners.all.contains(where: \.isChanged) }
@@ -868,7 +870,7 @@ private nonisolated struct Cutter: ~Copyable {
         }
         // (a step before the wall's face is seen: beside a gallery)
         guard foot.inside < 0 else { return }
-        faces.append(SIMD2(out.x, -out.y) * 0.8)
+        faces.append(SIMD2(out.x, -out.y) * Self.steep)
         look(low, high)
         func isBeside(_ i: Int32) -> Bool {
             let e = spots[i] - a, before = simd_dot(e, out), along = simd_dot(e, way)

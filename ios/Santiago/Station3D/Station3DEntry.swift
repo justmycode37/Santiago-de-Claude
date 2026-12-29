@@ -76,7 +76,6 @@ struct StationCardAction: View {
 /// go of stations when memory is short (`StationMemory`).
 private struct StationsAhead: ViewModifier {
     let app: AppModel
-    @Environment(Addons.self) private var addons
 
     func body(content: Content) -> some View {
         content
@@ -86,10 +85,12 @@ private struct StationsAhead: ViewModifier {
             }
             .onChange(of: app.station3D?.stationID, initial: true) { StationMemory.shared.shown = $1 }
             .task(id: app.journeys.selected?.id) {
-                guard addons.isEnabled(.station3D), app.journeys.selected != nil else { return }
+                // (also without the add-on: the map shows their levels)
+                guard app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
                 guard !Task.isCancelled else { return }
-                for key in app.plannedStationViews.keys { await Station3DLoader.shared.preload(key) }
+                let boarded = (app.journeys.timeline?.rides ?? []).flatMap { [$0.from.uic, $0.to.uic] }.compactMap { StationLevels.key(uic: $0) }
+                for key in app.plannedStationViews.keys.union(boarded) { await Station3DLoader.shared.preload(key) }
             }
     }
 }

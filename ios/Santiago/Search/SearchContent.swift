@@ -107,7 +107,7 @@ struct SavedTripRow: View {
     }
 
     private var remove: some View {
-        Button("Remove from saved journeys", systemImage: "bookmark.slash.fill", role: .destructive) { search.removeTrip(trip) }
+        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { search.removeTrip(trip) }
     }
 }
 
@@ -121,7 +121,7 @@ private struct HistorySections: View {
         let frequent = search.history.frequent(3, except: recent, filter: filter)
         if !recent.isEmpty {
             LargeHeading("Recent") {
-                if search.assigning == nil { Button("Edit") { search.page = .history }.buttonStyle(.borderless) }
+                if search.assigning == nil { Button { search.page = .history } label: { Text("Edit").wordsReach() }.buttonStyle(.borderless) }
             }
             .sheetRow(separator: .hidden)
             ForEach(recent) { HistoryRow(entry: $0).sheetRow() }

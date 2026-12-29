@@ -388,4 +388,32 @@ test('pinch-twist, geo & geom2d', () => {
     && g.closest(10, 28, 3) === 1 && g.closest(10, 15, 3) === -1 && g.closest(10, 2, 3, 7) === -1 && g.tags[g.closest(10, 28, 3, 7)] === 8
     && g.near(10, 1, 2, (i) => g.dist(i, 10, 1) < 2) && g.seg(1).join() === '0,30,20,30' && g.size === 2);
 });
+test('projectOnto: the nearest point of every segment, the first of equals, not before `from`', () => {
+  let seed = 5;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, O: LngLat = [7.44, 46.95], clamp = (t: number, lo: number) => Math.max(lo, Math.min(1, t));
+  const plain = (pts: LngLat[], cum: number[], p: LngLat, from: number) => {
+    let best: { km: number; d: number; i: number } | null = null;
+    const kx = G.kxAt(p[1]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      if (cum[i + 1] < from) continue;
+      const [ax, ay] = [(pts[i][0] - p[0]) * kx, (pts[i][1] - p[1]) * G.M_PER_DEG], [dx, dy] = [(pts[i + 1][0] - pts[i][0]) * kx, (pts[i + 1][1] - pts[i][1]) * G.M_PER_DEG];
+      const l2 = dx * dx + dy * dy, span = cum[i + 1] - cum[i], t = clamp(l2 ? -(ax * dx + ay * dy) / l2 : 0, from > cum[i] && span > 0 ? (from - cum[i]) / span : 0), d = Math.hypot(ax + dx * t, ay + dy * t);
+      if (!best || d < best.d - 1e-9) best = { km: Math.max(from, cum[i] + t * span), d, i };
+    }
+    return best;
+  };
+  for (let n = 0; n < 2000; n++) {
+    const way: LngLat[] = [O];
+    for (let i = 0, k = 1 + Math.floor(rnd() * 150); i < k; i++) way.push(rnd() < 0.15 ? way.at(-1)! : G.offset(way.at(-1)!, (rnd() - 0.4) * 80, (rnd() - 0.5) * 80));
+    if (n % 4 === 0) way.push(...way.slice().reverse()); // there and back: every point twice
+    const cum = G.cumKm(way), p = G.offset(way[Math.floor(rnd() * way.length)], (rnd() - 0.5) * 100, (rnd() - 0.5) * 100), from = n % 3 ? cum.at(-1)! * rnd() * 1.1 : -Infinity;
+    const want = plain(way, cum, p, from);
+    eq([G.projectOnto(way, cum, p, from), G.projectOnto(way, cum, p, from, G.boxesOf(way))], [want, want]);
+  }
+  // Each piece nearer than the last by less than counts
+  for (const step of [0.67e-9, 0.7e-9]) {
+    const p: LngLat = [7.44, 46.95], creep = Array.from({ length: 1501 }, (_, i): LngLat => [p[0] + (1 + (1500 - i) * step) / G.kxAt(p[1]), p[1]]), cum = G.cumKm(creep);
+    eq(G.projectOnto(creep, cum, p, undefined, G.boxesOf(creep)), G.projectOnto(creep, cum, p));
+  }
+});
 finish('map_geometry');

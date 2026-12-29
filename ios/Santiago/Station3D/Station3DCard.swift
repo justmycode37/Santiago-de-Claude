@@ -132,7 +132,7 @@ private struct Station3DGuide: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
                         ForEach(Array(changes.enumerated()), id: \.offset) { _, s in
-                            Label { Text(StationSay.change(s)) } icon: { StepGlyph(name: StationSay.symbol(s), size: glyph) }
+                            Label { Text(StationSay.change(s, in: store.model?.levels ?? [])) } icon: { StepGlyph(name: StationSay.symbol(s), size: glyph) }
                                 .font(.subheadline).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
                         }
                     }

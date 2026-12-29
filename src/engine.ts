@@ -1,14 +1,17 @@
-// Lazy-loaded gRPC-Web client wrapper for the Kante routing/live-transit engine.
+// Lazy-loaded gRPC-Web client wrapper for the Kante routing/live-transit engine: the server, and once it is loaded the
+// one in the browser, too (engine-rpc.ts, engine-worker.ts).
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
   BBox, Coord, DeparturesRequestSchema, DueRequestSchema, Meta, PlanRequestSchema,
   SearchRequestSchema, SharedJourneySchema, VehiclesResponse, WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
-import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
+import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
+import { defineKey, flagKey } from './store.ts';
+import { BROWSER_ENGINE } from './storage-names.ts';
 export interface KanteWalkDir { kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down'; text: string; coords: LngLat[]; connector?: string; from?: number; to?: number }
 export interface KanteFloorChange { at: LngLat; from: number; to: number; connector?: string }
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
@@ -16,7 +19,7 @@ export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored
 export type KanteFailure = 'off' | 'down' | 'refused';
 export interface KanteError extends Error { reason: KanteFailure; code?: Code }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
-const DEFAULT_URL = 'https://kante.omniroute.app', RETRY_MS = 30000, LOAD_ANYWAY_MS = 4000, LOAD_MS = 5000;
+const DEFAULT_URL = 'https://kante.omniroute.app', RETRY_MS = 30000, LOAD_ANYWAY_MS = 4000, LOAD_MS = 5000, LATE_MS = 100, UNREAD_MS = 1000;
 const NO = new Set<Code>([CODE.InvalidArgument, CODE.NotFound, CODE.FailedPrecondition, CODE.OutOfRange]);
 const isLocalUrl = (u: string | null | undefined) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(u || '');
 const originOf = (u: string | null | undefined) => {
@@ -33,8 +36,10 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
   return o && configured && o === originOf(configured) ? { url: configured, fromLink: false } : { url: configured, fromLink: false, ignored: q };
 }
 const g = globalThis as {
-  location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown };
-  scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void) => void;
+  Worker?: new (url: string) => WorkerLike; caches?: unknown; WebAssembly?: unknown; document?: { baseURI: string; visibilityState?: string };
+  navigator?: { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
+  location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown; kanteInBrowser?: unknown };
+  scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void, capture?: boolean) => void;
 };
 const { url, fromLink, ignored } = g.location ? engineUrl(g.location.search, g.APP_CONFIG) : { url: null, fromLink: false, ignored: undefined };
 const BASE = url || '', META_URL = BASE + '/kante.v1.Engine/GetMeta', cameAt = new WeakMap<Headers, number>();
@@ -59,43 +64,84 @@ const send: typeof fetch = (input, init) => {
   signal?.aborted ? ctl.abort(signal.reason) : signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true });
   return res;
 };
-let rpcP: Promise<EngineRpc> | null = null, want!: () => void;
+declare const __ENGINE_WORKER__: string | undefined;
+declare const __KANTE_WASM__: string | undefined;
+/** What was to be got ready before there was anybody to do it. */
+let likely: KanteAsk<typeof PlanRequestSchema> | null = null;
+let rpcP: Promise<EngineRpc> | null = null, local: EngineRpc['local'] = null, want!: () => void;
+const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, g.document!.baseURI).href;
+/** The timetable of the whole country is not for a phone with little memory, nor for a connection that is paid by the byte. */
+const roomForLocal = ({ deviceMemory = 8, connection: c } = g.navigator ?? {}) => deviceMemory >= 4 && !c?.saveData && !/^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '');
+/** How often a page ended unasked with the engine open and in sight, as on a phone without memory for it, and since when; `OPEN`: this tab's has it open. Only where the browser does not tell how much memory there is. */
+const ENDED = defineKey<{ times: number; at: number }>(BROWSER_ENGINE, { parse: (raw) => JSON.parse(raw), serialize: JSON.stringify, default: () => ({ times: 0, at: 0 }) }), OPEN = flagKey(BROWSER_ENGINE, { area: 'session' });
+const ENDED_AT_MOST = 2, LEFT_ALONE_MS = 7 * 86400e3;
+function endedTooOften(): boolean {
+  if (g.navigator?.deviceMemory != null) return false;
+  let e = ENDED.get();
+  if (Date.now() - e.at > LEFT_ALONE_MS) e = { times: 0, at: Date.now() };
+  if (OPEN.get()) (ENDED.set(e = { ...e, times: e.times + 1 }), OPEN.remove());
+  return e.times >= ENDED_AT_MOST;
+}
+function noteEnds() {
+  const note = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
+  note();
+  g.addEventListener?.('visibilitychange', note, true);
+  g.addEventListener?.('pagehide', () => OPEN.set(false));
+}
+/** Wherever there is room for it; `?engine=browser` and `?engine=server` decide for a visit, `kanteInBrowser: false` in config.js for all. */
+const localAsked = () => ((q) => q === 'browser' || (q !== 'server' && g.APP_CONFIG?.kanteInBrowser !== false && roomForLocal() && !endedTooOften()))(new URLSearchParams(g.location?.search).get('engine'));
+const localWorker = () => (typeof __ENGINE_WORKER__ === 'string' && typeof __KANTE_WASM__ === 'string' && __KANTE_WASM__ && g.Worker && g.caches && g.WebAssembly
+  && localAsked() ? () => new g.Worker!(onPage(__ENGINE_WORKER__!)) : null);
 const wanted = new Promise<void>((r) => { want = r; });
 function client(now = true): Promise<EngineRpc> {
   if (now) want();
   return rpcP ??= wanted.then(() => load(import.meta.url, () => import('./engine-rpc.ts'))).then(
-    (m) => m.engineRpc(BASE || 'http://localhost', send),
+    (m) => {
+      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()), () => void (meta || ready()), () => OPEN.set(false));
+      // Not before the page has what it starts with
+      if ((local = rpc.local)) {
+        if (likely) KANTE.prepare(likely);
+        setTimeout(() => (local!.start(), noteEnds()), LOCAL_AFTER_MS);
+      }
+      return rpc;
+    },
     (e) => {
       rpcP = null;
       throw e;
     });
 }
 if (BASE) setTimeout(() => client().catch(() => {}), LOAD_ANYWAY_MS);
+/** Calls `up` after `ms`; returns what stops it. Fired late, the page had stood still, and an answer that came meanwhile is not read yet: it gets a moment. */
+function limit(ms: number, up: () => void): () => void {
+  const due = performance.now() + ms;
+  let timer = setTimeout(() => { if (performance.now() - due > LATE_MS) timer = setTimeout(up, UNREAD_MS); else up(); }, ms);
+  return () => clearTimeout(timer);
+}
 type Got = { rpc: EngineRpc } | { failure: 'offline' | 'slow' | 'gone' | 'aborted'; error?: unknown };
 async function clientWithin(now: boolean, ms: number, signal?: AbortSignal): Promise<Got> {
   if (!now) await wanted;
-  let timer: ReturnType<typeof setTimeout> | undefined, onAbort = () => {};
+  let stop = () => {}, onAbort = () => {};
   try {
     return await new Promise<Got>((done) => {
-      timer = setTimeout(() => done({ failure: 'slow' }), ms);
+      stop = limit(ms, () => done({ failure: 'slow' }));
       onAbort = () => done({ failure: 'aborted' });
       if (signal?.aborted) onAbort();
       signal?.addEventListener('abort', onAbort, { once: true });
       client().then((rpc) => done({ rpc }), (error) => done({ failure: error instanceof LoadError && error.failure === 'offline' ? 'offline' : 'gone', error }));
     });
   } finally {
-    clearTimeout(timer);
+    stop();
     signal?.removeEventListener('abort', onAbort);
   }
 }
 let updateChecked = false, downAt: number | null = null, downGen = 0, metaBusy = false, meta: Meta | null = null, metaP: Promise<Meta | null> | null = null;
 let features = new Set<string>();
-const metaListeners = new Set<(meta: Meta) => void>();
+const metaListeners = new Set<(meta: Meta) => void>(), aloneListeners = new Set<() => void>();
 const setDown = (at: number | null) => ((downAt = at), ++downGen);
 g.addEventListener?.('online', () => { if (downAt != null) setDown(null); });
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 const waited = () => downAt != null && (Date.now() - downAt < 0 || Date.now() - downAt >= RETRY_MS);
-const available = () => !!BASE && (downAt == null || waited());
+const available = () => !!BASE && (downAt == null || waited() || !!local?.ready());
 const unsent = (err: RpcFailure) => err.code === CODE.Internal && err.rawMessage.startsWith('serialize binary');
 function retrying(): () => void {
   if (!waited()) return () => {};
@@ -114,7 +160,8 @@ function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack
     : got.failure === 'gone' ? reloadNote(got.error, 'to reach the engine') || 'its client could not be loaded' : 'its client did not load';
   return fail('down', 'engine: ' + why, CODE.Unavailable);
 }
-const answered = () => (setDown(null), void (!meta && !metaBusy && setTimeout(ready, 0)));
+/** (what the engine said another time is asked for again once it answers) */
+const answered = () => (setDown(null), void ((!meta || (local?.metaKept() && !local.alone())) && !metaBusy && setTimeout(ready, 0, true)));
 function mapError(rpc: EngineRpc, e: unknown, extraRefused?: Code): KanteError {
   const err = rpc.errorOf(e);
   if (unsent(err)) return fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, CODE.InvalidArgument);
@@ -138,7 +185,7 @@ async function call<T extends object>(
   { timeout = 8000, pinned = false, quiet = false, early: isEarly = false }: CallOptions = {},
 ): Promise<T> {
   const { rpc, giveBack, era } = (await openRpc(!isEarly, timeout + LOAD_MS, quiet))!;
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  const ctl = new AbortController(), stop = limit(timeout, () => ctl.abort());
   let came = NaN;
   try {
     let data: T;
@@ -150,7 +197,7 @@ async function call<T extends object>(
   } catch (e) {
     finishErr(e, quiet, giveBack);
     throw e;
-  } finally { clearTimeout(timer); }
+  } finally { stop(); }
 }
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
@@ -187,6 +234,8 @@ const uicOf = (id: string | null | undefined) => (id && /^st:Parentch:1:sloid:(\
 const stationIdOf = (uic: string | number) => (+uic > 8500000 && +uic < 8600000 ? 'st:Parentch:1:sloid:' + (+uic - 8500000) : null);
 export const KANTE = {
   base: BASE, fromLink, ignored, RETRY_MS, available, uicOf, stationIdOf, streamVehicles,
+  /** The server does not answer: what is shown is made here, by the timetable, without delays. */
+  timetableOnly: () => !!local?.alone(), onTimetableOnly: (fn: () => void) => void aloneListeners.add(fn),
   ok: () => !!meta, ready: (force?: boolean) => ready(force), load: () => { if (BASE) client().catch(() => {}); },
   has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
@@ -198,7 +247,10 @@ export const KANTE = {
   trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) => call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
-  plan: (req: KanteAsk<typeof PlanRequestSchema>) => call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o), { timeout: 15000 }),
+  plan: (req: KanteAsk<typeof PlanRequestSchema>) => call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o),
+    { timeout: (req.via?.length ?? 0) > 1 ? 30000 : 15000 }), // through several vias across the country: 12 s seen
+  /** Only of use to the engine in the browser; nothing is asked of the server. */
+  prepare: (req: KanteAsk<typeof PlanRequestSchema>) => (local ? local.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }) : void (likely = req)),
   walk: (req: KanteAsk<typeof WalkRequestSchema>) => call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) => call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>) => call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),

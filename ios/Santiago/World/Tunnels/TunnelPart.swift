@@ -38,7 +38,7 @@ final class TunnelPart: WorldPart {
         var isGone = false, isMaking = false, isEmpty = false, used = 0
         init(_ f: LocalFrame) { frame = f }
     }
-    private struct Draw { var it: Standing, shown: Float, first: Int, count: Int }
+    private struct Draw { var it: Standing, shown: Float, first: Int, count: Int, isCut: Bool }
 
     private let open: @Sendable () -> TunnelIndex?
     private(set) var index: TunnelIndex?
@@ -132,7 +132,7 @@ final class TunnelPart: WorldPart {
             // (in one call once all of it is there)
             let parts = shown.fronts == shown.others ? [(0, count, shown.fronts)] : [(0, plain, shown.fronts), (plain, count, shown.others)]
             for (first, end, shown) in parts where shown > 0 && end > first {
-                draws.append(Draw(it: s, shown: Float(shown), first: first, count: end - first))
+                draws.append(Draw(it: s, shown: Float(shown), first: first, count: end - first, isCut: world.isCut(low, high)))
                 world.triangles += (end - first) / 3
                 world.calls += 1
             }
@@ -264,7 +264,7 @@ final class TunnelPart: WorldPart {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid || pass == .fading, let solid, let fading else { return }
         var isSet = false
-        for d in draws where (d.shown < 1) == (pass == .fading) {
+        for d in draws where (d.shown < 1 || d.isCut) == (pass == .fading) {
             guard let slice = d.it.slice else { continue }
             if !isSet { e.setRenderPipelineState(pass == .solid ? solid : fading); isSet = true }
             var place = frame.place(d.it.frame, height: d.it.base), shown = d.shown

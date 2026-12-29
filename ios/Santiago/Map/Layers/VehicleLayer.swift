@@ -265,7 +265,8 @@ final class VehicleLayer: MapLayer {
             traffic.begin(round: zero ?? camera.center)
             scene.zero = traffic.zero
         }
-        isComing = false
+        (isComing, sight) = (false, scene.fills ? surface.host.model.levels.sight(from: scene.world?.eye) : nil)
+        let plan = scene.fills ? nil : surface.host.model.levels.sight(from: nil)
         scene.ground = ground3D &+ (scene.world?.standVersion ?? 0) &* 4096
         let look = Look(scene, isMoving: surface.isMoving)
         scene.isStill = !surface.isMoving && look == self.look
@@ -323,12 +324,14 @@ final class VehicleLayer: MapLayer {
                     seen.insert(p.vehicle.id)
                     let g = glyph(p.vehicle.id)
                     if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
+                    // (on the plan of a level only what runs there)
+                    if let plan, !plan.sees(p.middle, isUnder: scene.isUnder(p)) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
                     // (who is that far from the picture is not laid out before it can be there)
                     if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {
                         if g.isIn(picture, origin, speed: p.speed) {
                             fastest = max(fastest, p.speed * g.perMetre)
-                            if scene.fills { traffic.add(g.coaches) }
+                            if scene.fills { give(g) }
                         }
                         continue
                     }
@@ -349,7 +352,7 @@ final class VehicleLayer: MapLayer {
                     if isIn || was { isRoomOld = true }
                     guard isIn else { g.goes(from: picture, origin, speed: p.speed, now: start); continue }
                     fastest = max(fastest, p.speed * g.perMetre)
-                    if scene.fills { traffic.add(g.coaches) }
+                    if scene.fills { give(g) }
                 }
             }
         }
@@ -393,6 +396,16 @@ final class VehicleLayer: MapLayer {
         bodies.opacity = Float(1 - now)
         // (what neither drew has to be laid out again, or put away)
         if [now, was].contains(where: { $0 == 0 || $0 == 1 }) { DispatchQueue.main.async { [weak self] in self?.heightsChanged() } }
+    }
+
+    /// The level of a station that is looked at.
+    private var sight: LevelSight?
+    /// Hands a vehicle to the world. Where one looks at a level of a station, only what of it is on that one; with none of it there its badge goes, too.
+    private func give(_ g: VehicleGlyph) {
+        guard let sight, !g.coaches.isEmpty else { traffic.add(g.coaches); return }
+        let seen = sight.seen(g.coaches, round: traffic.zero)
+        traffic.add(seen)
+        if seen.isEmpty { g.hide() }
     }
 
     /// The world has none of them any more.
@@ -633,7 +646,8 @@ final class VehicleLayer: MapLayer {
         return spokenOrder.take(far).compactMap { seen[$0] }.map { v in
             let e = was[v.id] ?? SpokenVehicle(v.id, of: self, in: container)
             e.accessibilityContainer = container
-            e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")
+            let line = "\(v.line.mode.word) \(v.line.label)"
+            e.accessibilityLabel = v.headsign.isEmpty ? line : String(localized: "\(line) to \(v.headsign)")
             e.accessibilityValue = v.live ? nil : String(localized: "No live data for this trip")
             spokenOnes[v.id] = e
             return e

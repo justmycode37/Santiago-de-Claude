@@ -48,7 +48,15 @@ else document.addEventListener('DOMContentLoaded', () => {
   geo.start();
 });
 
-window.EARLY_STYLE = noMap ? new Promise(() => {}) : fetchStyleWithTiles(STYLE_URL);
+// The new look's page Now lies over the map (but on the desktop: src/shell/pages.ts): keep network/CPU clear for CSS + main.js until first paint.
+const overMap = !!html.dataset.look && innerWidth < 1000 && !noMap && !html.dataset.onboarding && !askedFor(location.hash, location.search, history.state);
+const afterPaint = (fn: () => void) => {
+  const go = () => requestAnimationFrame(() => setTimeout(fn, 0));
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go, { once: true }) : go();
+};
+window.EARLY_STYLE = noMap ? new Promise(() => {}) : overMap
+  ? new Promise((res, rej) => afterPaint(() => fetchStyleWithTiles(STYLE_URL).then(res, rej)))
+  : fetchStyleWithTiles(STYLE_URL);
 window.EARLY_STYLE.catch(() => {});
 let satellite = false, saved: LngLat | null = null;
 try {
@@ -73,7 +81,7 @@ const mapLibreLoaded = () => new Promise<void>((done) => {
 });
 const pixelRatio = Math.min(window.devicePixelRatio || 1, 2), dark = html.dataset.theme === 'dark';
 const shared = !/AppleWebKit\//.test(navigator.userAgent) || /(Chrome|Chromium)\//.test(navigator.userAgent);
-const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+const mapFiles: Promise<boolean> = overMap || navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
   const view = firstView();
   const tiles = view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : [];
   return prefetch([...tiles, ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared })])
@@ -81,8 +89,19 @@ const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise
 }).catch(() => false);
 const scriptRun = new Promise<void>((done) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', () => done(), { once: true }) : done()));
 void Promise.all([mapFiles, scriptRun]).then(([ahead]) => {
-  if (!ahead || window.EARLY_PLATFORMS !== undefined) return;
-  window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority: 'low' } as RequestInit);
-  window.EARLY_PLATFORMS.catch(() => {});
-  if (typeof __PLATFORMS_WORKER__ === 'string') fetch(__PLATFORMS_WORKER__, { priority: 'low' } as RequestInit).then((r) => r.arrayBuffer()).catch(() => {});
+  if (window.EARLY_PLATFORMS !== undefined) return;
+  if (ahead) platformsAhead('low');
+  else if (overMap && !navigator.serviceWorker?.controller) {
+    const idle = () => {
+      if (window.EARLY_PLATFORMS !== undefined) return;
+      const run = () => { if (window.EARLY_PLATFORMS === undefined) platformsAhead('low'); };
+      'requestIdleCallback' in window ? requestIdleCallback(run, { timeout: 2500 }) : setTimeout(run, 1500);
+    };
+    document.readyState === 'complete' ? idle() : addEventListener('load', idle, { once: true });
+  }
 });
+function platformsAhead(priority: 'low' | 'auto') {
+  window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority } as RequestInit);
+  window.EARLY_PLATFORMS.catch(() => {});
+  if (typeof __PLATFORMS_WORKER__ === 'string') fetch(__PLATFORMS_WORKER__, { priority } as RequestInit).then((r) => r.arrayBuffer()).catch(() => {});
+}

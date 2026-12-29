@@ -129,7 +129,7 @@ private struct StopBoardRow: View {
         .accessibilityLabel(Text(verbatim: spoken))
     }
 
-    private var towards: some View { Text(verbatim: row.departure.towards).lineLimit(size.isAccessibilitySize ? 3 : 1) }
+    private var towards: some View { Text(verbatim: row.departure.towards).lineLimit(size.isAccessibilitySize ? 3 : size >= .xxLarge ? 2 : 1).multilineTextAlignment(.leading) }
 
     private func platform(_ p: String) -> some View {
         let changed = row.insteadOf != nil

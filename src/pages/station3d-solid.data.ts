@@ -1,4 +1,5 @@
-import { isRailLayout, loadRailLayout } from '../station-route.ts';
+import { isRailLayout } from '../station-layout.ts';
+import { loadRailLayout } from '../station-route.ts';
 // data scripts, then the module
 (() => {
   const key = new URLSearchParams(location.search).get('key') || 'zurich';

@@ -2,13 +2,6 @@ import Foundation
 
 // The followed journey for the Live Activity, in words (src/app/trip-reminders.ts `syncOngoing`, `chipText`).
 
-nonisolated extension TripNow.Badge {
-    init(_ line: ShownLine) {
-        let c = LineColors.color(for: line)
-        self.init(label: line.label, symbol: line.mode.symbol, word: line.mode.word, background: c.bg, foreground: c.fg, edge: c.darkEdge)
-    }
-}
-
 nonisolated extension Guidance {
     /// The step's sign, on the card over the map and on the Live Activity.
     func symbol(isSoonOff: Bool) -> String {
@@ -41,7 +34,7 @@ nonisolated extension TripNow {
         case .arrived, .ended: (verb, place) = (g.title, f.trip.destination)
         case .offRoute, .missed, .cancelled, .skipped, .noTime:
             let off = g.action == .cancelled || g.action == .skipped ? g.step.flatMap { f.trip.steps[$0].ride }.map { f.trip.rides[$0].from } : nil
-            badge = g.line.map(Badge.init)
+            badge = g.line.map { Badge($0) }
             detail = g.departureText ?? g.metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") } ?? off.flatMap { c in Self.join([c.live(arrival: false).map(Guidance.clock), c.stopName]) }
         }
         // (the sign says which platform it is now)
@@ -49,7 +42,7 @@ nonisolated extension TripNow {
         haste = g.hurry.map { $0.level == .late ? .late : .tight }
         warningLevel = g.moved == nil && g.hurry?.level != .late ? .tight : .late
         // (the line stays, so that they know which one to look for; where it goes does not)
-        if let stale, tone != .arrived, tone != .trouble { (detail, isThen, badge) = (stale, nil, g.line.map(Badge.init)) }
+        if let stale, tone != .arrived, tone != .trouble { (detail, isThen, badge) = (stale, nil, g.line.map { Badge($0) }) }
     }
 
     /// On the way to a ride, or waiting for it.
@@ -89,7 +82,7 @@ nonisolated extension TripNow {
             count(to: t, .arrival, late: g.late)
             if tone == .getOff, t - now <= Self.nowS { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
         }
-        badge = g.line.map(Badge.init)
+        badge = g.line.map { Badge($0) }
         detail = g.nextStop.map { String(localized: "Next stop \($0)") } ?? g.towardText
         guard let i = g.step, f.trip.steps.indices.contains(i + 1) else { return }
         let after = f.trip.steps[i + 1], own = QuayInfo(f.trip.rides[f.trip.steps[i].ride!], arrival: true)

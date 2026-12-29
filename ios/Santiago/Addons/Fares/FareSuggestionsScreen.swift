@@ -25,7 +25,7 @@ struct FareSuggestionsScreen: View {
                         Text("On \(route.dayCount) of the last 30 days").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
-                    Link("Check monthly or yearly point-to-point and regional travelcard prices on SBB", destination: url).font(.subheadline)
+                    Link(destination: url) { Text("Check monthly or yearly point-to-point and regional travelcard prices on SBB").multilineTextAlignment(.leading).wordsReach() }.font(.subheadline)
                 } header: { Text("Your usual route") }
             }
             Section {
@@ -257,11 +257,11 @@ struct FareProfileScreen: View {
                     }
                 }
                 if draft.age == 64 {
-                    Picker("Eligible for the GA Senior rate?", selection: Binding(get: { draft.seniorEligibility }, set: { Haptics.play(.select); draft.seniorEligibility = $0 })) {
+                    ChoicePicker(selection: Binding(get: { draft.seniorEligibility }, set: { Haptics.play(.select); draft.seniorEligibility = $0 }), chosen: Text(draft.seniorEligibility.map { $0 ? "Yes" : "No" } ?? "Select eligibility")) {
                         Text("Select eligibility").tag(Bool?.none)
                         Text("Yes").tag(Bool?.some(true))
                         Text("No").tag(Bool?.some(false))
-                    }
+                    } title: { Text("Eligible for the GA Senior rate?") }
                 }
                 Toggle("All routes are within the GA validity area", isOn: flag(\.covered))
             } footer: {

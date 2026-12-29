@@ -148,7 +148,7 @@ struct TripPartRows: View {
             ForEach(part.steps) { s in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: s.title).font(.subheadline)
-                    Text(line: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                    PartsText([s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(.top, 3)
                 .accessibilityElement(children: .combine)
@@ -257,7 +257,7 @@ private struct WalkStep: View {
                     Text(verbatim: item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     if !item.meta.isEmpty || item.stepFree {
                         WrapLayout(spacing: 12, lineSpacing: 3) {
-                            if !item.meta.isEmpty { Text(line: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                            if !item.meta.isEmpty { PartsText(item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                             if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                         }
                     }
@@ -435,7 +435,7 @@ private struct LadderStep: View {
             }
             .font(s.planned ? .body : .subheadline)
             if let via = s.via { ViaLine(text: via) }
-            Text(line: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
+            PartsText([s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
         }
@@ -487,7 +487,7 @@ private struct RideStep: View {
             .accessibilityElement(children: .combine)
         case .stop(let time, let name, let platform):
             RailRow(above: above, below: own, ring: ring, isFirst: true) { RailTime(time) } mark: {} content: {
-                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform, via: item.boardVia) }
+                Button { toggle(item.step, $focus) } label: { StopLine(name: name, platform: platform, via: item.boardVia).wordsReach() }
                     .buttonStyle(PressFade())
                     .accessibilityHint("Shows it on the map")
             }
@@ -534,13 +534,7 @@ private struct RideStep: View {
         if let ways = item.otherWays { OtherWays(ways: ways, key: "ways-\(item.step)", open: $open) }
     }
 
-    private func lineTo(_ line: ShownLine, _ headsign: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            LineBadge(line, icon: true)
-            Image(systemName: "arrow.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityLabel("to")
-            Text(verbatim: headsign).font(.body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        }
-    }
+    private func lineTo(_ line: ShownLine, _ headsign: String) -> some View { LineTo(line: line, headsign: headsign) }
 
     private func standCard(_ s: RideItem.Stand) -> some View {
         Button { Haptics.play(.select); focus = focus == StepFocus(step: item.step, platform: true) ? nil : StepFocus(step: item.step, platform: true) } label: {
@@ -581,8 +575,8 @@ private struct RideStep: View {
     // MARK: The stops
 
     @ViewBuilder private func summary(_ part: RideItem.Part, _ n: Int) -> some View {
-        if part.stops.isEmpty { Text(verbatim: part.summary).font(.subheadline).foregroundStyle(.secondary) }
-        else { Expander(key: "stops-\(item.step)-\(n)", text: Text(verbatim: part.summary), open: $open) }
+        if part.stops.isEmpty { PartsText(part.summary).font(.subheadline).foregroundStyle(.secondary) }
+        else { Expander(key: "stops-\(item.step)-\(n)", text: Text(line: part.summary), open: $open) }
     }
 
     @ViewBuilder private func stops(_ part: RideItem.Part, _ n: Int, _ rail: Rail) -> some View {
@@ -637,6 +631,24 @@ private struct RideStep: View {
     }
 }
 
+/// "IC 8 → Romanshorn"; with very large text where it goes stands under the badge, with the card's whole width.
+struct LineTo: View {
+    let line: ShownLine
+    let headsign: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                LineBadge(line, icon: true)
+                Image(systemName: "arrow.forward").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityLabel("to")
+            }
+            Text(verbatim: headsign).font(.body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private extension View {
     /// The neutral card a ride stands on.
     func rideCard() -> some View {
@@ -673,7 +685,7 @@ private struct StopLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 title.lineLimit(1)
                 Spacer(minLength: 4)
-                PlatformSign(platform: platform)
+                PlatformSign(platform: platform).layoutPriority(1) // (in one piece: without it "Pl." and "5" stood under each other)
             }
             VStack(alignment: .leading, spacing: 4) {
                 title.fixedSize(horizontal: false, vertical: true)
@@ -718,7 +730,7 @@ private struct OtherWays: View {
                         if let line = w.line { LineBadge(line, compact: true) } else { Image(systemName: "figure.walk").foregroundStyle(.secondary) }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: w.title).fontWeight(.semibold).monospacedDigit()
-                            Text(line: w.details.joined(separator: " · ")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            PartsText(w.details.joined(separator: " · ")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .accessibilityElement(children: .combine)

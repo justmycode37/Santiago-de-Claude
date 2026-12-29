@@ -761,7 +761,11 @@ pub mod doors {
         (p, q, [p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0])
     }
     #[derive(serde::Serialize, serde::Deserialize)]
-    pub struct DoorIndex { pub doors: Doors, grid: FrozenGrid<u32>, rail_grid: FrozenGrid<u32>, pub register_doors: usize }
+    pub struct DoorIndex {
+        pub doors: Doors, grid: FrozenGrid<u32>, rail_grid: FrozenGrid<u32>, pub register_doors: usize,
+        /// `None`: all houses are loaded.
+        #[serde(skip)] pub ground: Option<std::sync::Arc<kante_core::Ground>>,
+    }
     impl DoorIndex {
         pub fn new(doors: Doors) -> Self {
             let (mut grid, mut rg) = (IdGrid::new(CELL), IdGrid::new(CELL));
@@ -771,23 +775,27 @@ pub mod doors {
             }
             for (i, r) in doors.rails.iter().enumerate() { rg.insert_box(i as u32, seg_aabb(r[0].xy(), r[1].xy())); }
             let register_doors = doors.door_flags.iter().filter(|&&f| DoorKind::from_u8(f & 0x0f) == DoorKind::Address).count();
-            DoorIndex { doors, grid: grid.0.freeze(), rail_grid: rg.0.freeze(), register_doors }
+            DoorIndex { doors, grid: grid.0.freeze(), rail_grid: rg.0.freeze(), register_doors, ground: None }
+        }
+        fn within(&self, g: &FrozenGrid<u32>, bb: [f32; 4]) -> Vec<u32> {
+            if let Some(ground) = &self.ground { ground.covers(&kante_core::BBox { min: LatLon::from_xy(bb[0], bb[1]), max: LatLon::from_xy(bb[2], bb[3]) }); }
+            in_box(g, bb)
         }
         pub fn crosses_track(&self, a: LatLon, b: LatLon) -> bool {
             let (p, q, bb) = seg_box(a, b);
-            in_box(&self.rail_grid, bb).into_iter().any(|s| planar::hit(p, q, self.doors.rails[s as usize][0].xy(), self.doors.rails[s as usize][1].xy()).is_some())
+            self.within(&self.rail_grid, bb).into_iter().any(|s| planar::hit(p, q, self.doors.rails[s as usize][0].xy(), self.doors.rails[s as usize][1].xy()).is_some())
         }
         pub fn fits(&self, g: &WalkGraph) -> bool { self.doors.graph == graph_fingerprint(g) }
         pub fn rings_of(&self, b: u32) -> Vec<Vec<(f32, f32)>> { self.doors.rings_of(b).iter().map(|r| r.iter().map(LatLon::xy).collect()).collect() }
         pub fn buildings_at(&self, p: LatLon) -> Vec<u32> {
             let (q, mut rs) = (p.xy(), RingScratch::default());
-            in_box(&self.grid, [q.0, q.1, q.0, q.1]).into_iter().filter(|&b| {
+            self.within(&self.grid, [q.0, q.1, q.0, q.1]).into_iter().filter(|&b| {
                 let (origin, packed) = self.doors.ring_slice(b);
                 let (nr, [bx0, by0, bx1, by1]) = rs.decode(origin, packed);
                 nr > 0 && q.0 >= bx0 && q.0 <= bx1 && q.1 >= by0 && q.1 <= by1 && planar::in_rings(q, &rs.rings[..nr])
             }).collect()
         }
-        pub fn buildings_near(&self, a: LatLon, b: LatLon) -> Vec<u32> { in_box(&self.grid, seg_box(a, b).2) }
+        pub fn buildings_near(&self, a: LatLon, b: LatLon) -> Vec<u32> { self.within(&self.grid, seg_box(a, b).2) }
         pub fn through(&self, a: LatLon, b: LatLon, arcade_m: f32) -> bool { self.through_except(a, b, arcade_m, u32::MAX) }
         pub fn leaves(&self, a: LatLon, q: LatLon, b: u32) -> bool {
             let ((p, q), (origin, packed), mut rs) = ((a.xy(), q.xy()), self.doors.ring_slice(b), RingScratch::default());
@@ -800,7 +808,7 @@ pub mod doors {
             let len = planar::dist(p, q);
             if len < 0.4 { return false; }
             let (limit, mut rs) = ((1.0 - arcade_m / len).max(0.0), RingScratch::default());
-            in_box(&self.grid, bb).into_iter().filter(|&bi| bi != skip).any(|bi| {
+            self.within(&self.grid, bb).into_iter().filter(|&bi| bi != skip).any(|bi| {
                 let (origin, packed) = self.doors.ring_slice(bi);
                 let (nr, aabb) = rs.decode(origin, packed);
                 nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.th)
@@ -957,7 +965,9 @@ pub mod ends {
                     let inside_m = pos.dist_m(&door.pos);
                     let inside_wall = inside_m > 0.4 && (ix.through_except(pos, door.pos, 0.0, b) || ix.leaves(pos, door.pos, b));
                     let inside_pen = if inside_wall { (line_weight_m(inside_m, false, true) - inside_m) / speed } else { 0.0 };
-                    for a in d.attach_of(di).iter().filter(|a| router.usable(a.edge, profile)) {
+                    for a in d.attach_of(di) {
+                        if let Some(ground) = ix.ground.as_ref().filter(|_| a.edge == u32::MAX) { ground.covers(&kante_core::BBox::around(door.pos, a.dist_m() + 1.0)); }
+                        if !router.usable(a.edge, profile) { continue; }
                         let (snap, wall) = (Snap { dist_m: a.dist_m(), ..router.snap_at(a.edge, a.frac()) }, a.through() || inside_wall);
                         let crosses = a.crosses().filter(|_| kante_walk::rules::is_on(kante_walk::rules::LINES));
                         let pen_s = kind_m / speed + line_pen(g, a.edge, a.dist_m(), a.through(), crosses, speed) + inside_pen;

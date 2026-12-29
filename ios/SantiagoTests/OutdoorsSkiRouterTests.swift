@@ -137,6 +137,7 @@ final class OutdoorsAreasTests: XCTestCase {
         let areas = try SportParsing.areas(Data(#"[{"id":"x-1","n":"4 Vallées – Verbier/La Tzoumaz","b":[7,46,7.1,46.1]},{"id":"../x","n":"Bad","b":[7,46,7.1,46.1]},{"id":"y","n":"Bad","b":[7,46]}]"#.utf8))
         XCTAssertEqual(areas.map(\.id), ["x-1"])
         XCTAssertEqual(areas[0].shortName, "4 Vallées – Verbier")
+        XCTAssertEqual(SportAreaInfo.short("Zermatt - Breuil-Cervinia/Valtournenche"), "Zermatt – Breuil-Cervinia")
         let ski = try SportParsing.area(Data(#"""
         {"n":"A/B","b":[7,46,7.1,46.1],"lifts":[{"n":"G","k":"gondola","c":[[7,46],[7,46.01]],"s":300,"j":1},{"k":"platter","c":[[7,46]]}],
          "pistes":[{"n":"","r":"5","d":"easy","c":[[7,46.01],[7,46]],"w":1},{"d":"odd","c":[[7,46.01],[7,46]]},{"c":[[7,146],[7,46]]}],"places":[{"n":"Hut","k":"restaurant","c":[7,46]}]}

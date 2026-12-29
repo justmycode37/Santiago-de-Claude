@@ -1,10 +1,10 @@
-// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (19 scenarios).
+// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks tools/test_via_plan.mts
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay } from '../src/kante-api.ts';
-import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { APP_URL, SRC_URL, check, deepEq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
+import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type RideLeg } from '../src/kante-api.ts';
+import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, StopCallSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { APP_URL, SRC_URL, check, deepEq, eq, fakeClassList, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
 
 type LngLat = [number, number];
 const O: LngLat = [7.4405, 46.9485], KX = 111195 * Math.cos(O[1] * Math.PI / 180), KY = 111195;
@@ -30,16 +30,22 @@ class FEl {
   dataset: Record<string, string> = {};
   classList = fakeClassList();
   private on = new Map<string, ((e?: unknown) => void)[]>();
-  setAttribute = nothing;
+  attrs: Record<string, string> = {};
+  setAttribute = (k: string, v: string) => { this.attrs[k] = v; };
   removeAttribute = nothing;
-  remove = nothing;
+  remove = () => void (this.at && (this.at.rows = this.at.rows.filter((k) => k !== this)));
+  at: FEl | null = null;
   focus = nothing;
   blur = nothing;
   add = nothing;
   getAttribute = () => null;
   querySelector = () => new FEl();
   querySelectorAll = () => [];
-  closest = () => new FEl();
+  closest = () => this.row ??= new FEl();
+  row: FEl | null = null;
+  rows: FEl[] = [];
+  before = (...k: FEl[]) => { this.rows.push(...k); k.forEach((x) => (x.at = this)); };
+  cloneNode = () => new FEl();
   getBoundingClientRect = () => ({ top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 });
   addEventListener = (k: string, f: (e?: unknown) => void) => this.on.set(k, [...(this.on.get(k) || []), f]);
   fire = (k: string) => (this.on.get(k) || []).forEach((f) => f({}));
@@ -56,7 +62,7 @@ const page = {
   createElement: () => new FEl(), createElementNS: () => new FEl(), createTextNode: (t: string) => Object.assign(new FEl(), { textContent: t }),
 };
 const hist = {
-  entries: [{ state: null as unknown, url: '/' }], i: 0, go: nothing,
+  entries: [{ state: null as unknown, url: '/' }], i: 0, go: nothing as (n: number) => void,
   get state() { return structuredClone(this.entries[this.i].state); },
   pushState(s: unknown, _t: string, url: string) {
     this.entries.splice(++this.i, Infinity, { state: structuredClone(s), url });
@@ -82,9 +88,9 @@ const any: unknown = new Proxy(function () {}, {
   apply: () => undefined, construct: () => any as object, set: () => true,
 });
 const REAL = new Set([
-  'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
-  'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts',
+  'choose-here.ts', 'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
+  'app/location.ts', 'app/geo-core.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts', 'app/via-host.ts', 'search-history.ts', 'store.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
@@ -103,8 +109,9 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
   return ends.some((e) => (vs ? st(e) === vs : !!vll && !!ll(e) && Math.hypot((vll[0] - ll(e)![0]) * KX, (vll[1] - ll(e)![1]) * KY) < 10));
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
-const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
-let joined: object | null = null, vehiclesAsked = 0, onboard = 'idle';
+const mkMarker = () => { const m = { on: false, setLngLat: () => ({ addTo: () => { m.on = true; } }), remove: () => { m.on = false; }, _map: null }; return m; };
+const viaPins = [mkMarker(), mkMarker(), mkMarker()], pinsOn = () => viaPins.map((m) => m.on);
+let joined: object | null = null, vehiclesAsked = 0, tripsAsked = 0, around: { vehicles: object[] } | null = null, onboard = 'idle', cardsEnded = 0, trip: object | null = null, gone = false; // (`gone`: every ride was measured leaving)
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: { onMeta: nothing,
@@ -117,14 +124,14 @@ const given: Record<string, Record<string, unknown>> = {
         return typeof answer === 'function' ? answer(b as never) : answer;
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null, available: () => true,
-      vehicles: async () => (vehiclesAsked++, null), trip: async () => null, uicOf: () => null, walk: () => Promise.reject(new Error('down')),
+      vehicles: async () => (vehiclesAsked++, around), trip: async () => (tripsAsked++, trip), uicOf: () => null, walk: () => Promise.reject(new Error('down')),
     },
   },
   '../outside.ts': { loadShelter: async () => null, outside: () => ({ cost: 0 }), pickLessOutside: (_l: unknown, best: unknown) => best },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': { KANTE_LIVE: { glide: () => null,
-    liveInfoOf: () => null, advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
-    bboxOf: nothing, journeyLike: () => ({ name: '' }), liveText: () => ({ text: '' }), depMeasured: () => false,
+    liveInfoOf: () => (gone ? { observedSeq: 9 } : null), advance: () => null, rideKm: () => null, runOrWait: () => ({ text: '', level: 'ok' }),
+    bboxOf: nothing, journeyLike: () => ({ name: '' }), isLive: () => false, liveDep: (c: { dep?: number }) => c.dep ?? null, liveText: () => ({ text: '' }), depMeasured: () => false,
   } },
   'map.ts': {
     map: {
@@ -133,17 +140,21 @@ const given: Record<string, Record<string, unknown>> = {
     },
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
-  'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
-  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), isOnboard: () => false, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
-  'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
-  'live-engine.ts': { rideTrip: () => null },
+  'sheet.ts': { kBadge: (l: { name: string }) => Object.assign(new FEl(), { textContent: l.name }), sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false, nameSpan: (t: string) => Object.assign(new FEl(), { textContent: t }), h: (_t: string, _c: string | null, ...k: FEl[]) => Object.assign(new FEl(), { children: k }) },
+  'sheet-content.ts': { endOnboard: () => { cardsEnded++; }, renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
+  // (as the real one: test_walkrefine.mts holds it to that)
+  'routing.ts': { endJourney: (keep?: boolean) => {
+    S.journey.dest = undefined;
+    if (!keep) Object.assign(S.journey, { via: null, query: { mode: 'dep', date: '', time: '' } }) && (S.searchState.tripStart = null);
+  } },
+  'live-engine.ts': { rideTrip: () => (gone ? {} : null), rideOn: (...a: unknown[]) => LIVE.rideOn(...a) },
   'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform', splitPlatform: () => ({}) },
   'vehicle-follow.ts': { followsRide: () => false, vehicleFollowing: () => false },
   'platforms.ts': { engineFailure: () => null, platformKey: () => '' },
   'search.ts': {
     inputs: { from: new FEl(), to: new FEl(), via: new FEl() }, toks: { via: new FEl(), from: new FEl(), to: new FEl() },
-    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarker: mkMarker(),
+    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarkers: viaPins,
     FIELDS: [], list: new FEl(), wrap: new FEl(), form: new FEl(),
   },
   '../join-trip.ts': { joinPlans: async () => joined, meetingOf: () => null },
@@ -151,7 +162,7 @@ const given: Record<string, Record<string, unknown>> = {
   '../now.ts': { nowMs: () => Date.now(), toNow: (t: number) => t, engineNow: () => Date.now() / 1000 },
 };
 const wanted = new Map<string, Set<string>>();
-for (const href of REAL)
+for (const href of [...REAL, new URL('live-engine.ts', APP_URL).href])
   for (const m of fs.readFileSync(new URL(href), 'utf8').matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+\.ts)'/gm)) {
     const to = !m[1] ? new URL(m[3], href).href : '';
     if (!to || REAL.has(to)) continue;
@@ -176,17 +187,19 @@ fakePkg('maplibre-gl', { Marker, LngLatBounds: class { extend = () => this; } })
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
 const S = await loadMod('app/state.ts', SRC_URL) as {
   journey: {
-    dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t1?: number | null }[];
+    dest?: { title: string; lngLat: LngLat }; via: Via | null; steps: { type: string; got?: { at: number; ll: LngLat }; t0?: number | null; t1?: number | null }[];
     conn: object | null; list: boolean; req: number; query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null; options: { earlier: boolean; list?: object[] } | null; shared: object | null; join: object | null; from: string;
   };
-  tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
+  sheet: { msg: string };
+  tracking: { track: { off: boolean; missed?: object | null } | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA] = await Promise.all([
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Promise.all([
   'layers.ts', 'app/pill.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts', 'app/location.ts',
-  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts',
+  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts', 'app/journey-steps.ts', 'app/tracking.ts',
 ].map((m) => loadMod(m, SRC_URL)));
+const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
 const J = EJ.KanteJourney, RIDES = EJ.ridesOf, LEFT_OUT = EJ.viaLeftOut;
 const LEFT = 'Pin is too close to the start or destination to route through it. Planned without it this time.';
 const settle = async (n = 1) => {
@@ -237,11 +250,11 @@ const plan = (deps: number[], from = false, toG = STRAIGHT, more: { earlier?: st
     return { id: `j${d}`, dep: d, arr: busDep + 300, durationS: busDep + 300 - d, transfers: 0, walkS: 300, walkM: 400, legs };
   }),
 } as MessageInitShape<typeof PlanResponseSchema>);
-const fromHere = (from: LngLat, deps: number[]) => {
+const fromHere = (from: LngLat, deps: number[], on: Leg[] = []) => {
   const g = [from, at(400, 0), Q], gS = Math.round(lengthM(g) / 1.3);
   return create(PlanResponseSchema, { journeys: deps.map((d) => ({
     id: `p${d}`, dep: d, arr: d + gS + 360, durationS: gS + 360, transfers: 0, walkS: gS, walkM: 300,
-    legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360)],
+    legs: [walkLeg(WalkKind.ACCESS, g, d, gS, qQ), ride('11-0', qQ, d + gS + 60, qR, d + gS + 360), ...on],
   })) } as MessageInitShape<typeof PlanResponseSchema>);
 };
 // The phone answers with where it last was, unless `phone.lost`; `asked`: how often it was asked
@@ -253,15 +266,15 @@ const geolocation = {
   },
 };
 Object.defineProperty(navigator, 'geolocation', { configurable: true, value: geolocation });
-const fix = async (e: number, n: number, atMs?: number) => {
+const fix = async (e: number, n: number, atMs?: number, accuracy = 10) => {
   phone.at = at(e, n);
   if (atMs != null) clock = atMs;
-  LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy: 10 }, timestamp: clock });
+  LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy }, timestamp: clock });
   await settle();
 };
-async function planFrom(from: LngLat, deps: number[], opts: { keepQuery?: boolean; fromVia?: boolean; toG?: LngLat[]; earlier?: string; without?: boolean } = {}) {
+async function planFrom(from: LngLat, deps: number[], opts: { keepQuery?: boolean; fromVia?: boolean; toG?: LngLat[]; earlier?: string; without?: boolean; on?: Leg[] } = {}) {
   S.journey.origin = { ll: from, label: 'Map centre' };
-  answer = opts.without ? fromHere(from, deps) : plan(deps, opts.fromVia, opts.toG, opts.earlier ? { earlier: opts.earlier } : {});
+  answer = opts.without ? fromHere(from, deps, opts.on) : plan(deps, opts.fromVia, opts.toG, opts.earlier ? { earlier: opts.earlier } : {});
   resetLogs();
   await PILL.startJourney(S.journey.dest!, opts.keepQuery ?? true, S.journey.origin);
   await settle();
@@ -956,6 +969,688 @@ group('26: a "Leave now" list whose departures have all left');
   deepEq([await back(), fromE(), phone.asked, S.journey.origin?.label], [1, 900, 1, 'Your location'], '26e. a new position is asked for once, and planned from');
   const old = await lockedHere(true);
   deepEq([await back(), S.journey.options === old, S.journey.list, phone.asked], [0, true, true, 2], '26e. none comes, precise or coarse: the old list stays');
+}
+
+group('27: The camera leaves for the journey only once the home sheet has kept its view');
+{
+  const map = given['map.ts'].map as { fitBounds: () => void }, list = page.body.classList, order: string[] = [], add = list.add;
+  fresh(null);
+  list.remove('journey-mode');
+  list.add = (...c: string[]) => (add.apply(list, c as never), void (c.includes('journey-mode') && queueMicrotask(() => order.push('home')))); // as its MutationObserver hears of it
+  map.fitBounds = () => void order.push('camera');
+  answer = fromHere(O, [nowSec() + 60]);
+  await PILL.startJourney(DEST, false, { ll: O, label: 'Map centre' });
+  await settle();
+  [list.add, map.fitBounds] = [add, nothing];
+  deepEq(order.slice(0, 2), ['home', 'camera'], '27. a jump ends within its call: Back would return to the route, not to where the map was');
+}
+
+group('28: A via added on board: on from the vehicle, not from the middle of its line');
+{
+  const FAR = quay('far', at(400, -1600), 'Bern, Rosengarten'), W: Via = { title: 'Rosengarten', lngLat: at(400, -1600), stayS: 0, kanteId: 'st:far' };
+  type Start = { start: { case: string; value: { tripId?: string; nextSeq?: number } } };
+  const start = () => (bodies.at(-1) as unknown as Start | undefined)?.start, following = (on: boolean) => page.body.classList[on ? 'add' : 'remove']('following');
+  const onward = (dep: number) => {
+    const leg = ride('11-0', qQ, dep, FAR, dep + 900);
+    if (leg.kind.case === 'ride') Object.assign(leg.kind.value, { onboard: true, to: { ...leg.kind.value.to, seq: 3 } });
+    return create(PlanResponseSchema, { journeys: [{ id: 'on', dep, arr: dep + 900, durationS: 900, transfers: 0, walkS: 0, walkM: 0, legs: [leg] }] } as MessageInitShape<typeof PlanResponseSchema>);
+  };
+  /** A trip with bus 11, at its start; when the bus leaves (s). */
+  const begin = async (on: (t: number) => Leg[] = () => []) => {
+    const t = fresh(null);
+    Object.assign(S.journey, { join: null, shared: null });
+    PILL.tripCache.clear();
+    await fix(0, 0);
+    await planFrom(O, [t], { without: true, on: on(t) });
+    const dep = t + Math.round(lengthM([O, at(400, 0), Q]) / 1.3) + 60, call = (seq: number, q: Quay, at: number) => ({ seq, quay: q, arr: at, dep: at, aimedArr: at, aimedDep: at });
+    trip = create(TripSchema, { tripId: '11-0', serviceDate: '2026-11-24', calls: [call(1, qQ, dep), call(2, qR, dep + 300), call(3, FAR, dep + 900)] } as MessageInitShape<typeof TripSchema>);
+    return dep;
+  };
+  /** On bus 11, `m` metres past the stop it was boarded at. */
+  const board = async (m: number) => {
+    const dep = await begin();
+    await fix(400, -100, (dep - 5) * 1000);
+    for (let d = 0; d <= m; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
+    PILL.updateProgress();
+    answer = onward(dep);
+    resetLogs(true);
+    return S.journey.conn;
+  };
+  const add = async (v: Via | null) => (TE.setVia(v), await settle(4));
+
+  await board(250);
+  await add(W);
+  deepEq([start()?.case, start()?.value.tripId, start()?.value.nextSeq, stays(bodies.at(-1))], ['onboard', '11-0', 2, '[0]'], '28a. planned from on board, to its next stop');
+  check(!!S.journey.conn && !S.journey.list && S.journey.via === W, '28a. the way on is shown');
+  await add({ ...W, stayS: 600 });
+  deepEq([start()?.case, stays(bodies.at(-1))], ['onboard', '[600]'], '28b. a stay chosen then: still from on board');
+
+  await board(250);
+  TE.setVia(W);
+  await add({ ...W, stayS: 600 });
+  deepEq([start()?.case, stays(bodies.at(-1)), S.journey.via?.stayS], ['onboard', '[600]', 600], '28c. changed before the plan is there: still from on board');
+
+  let conn = await board(250);
+  answer = () => { throw Object.assign(new Error('down'), { reason: 'down' }); };
+  await add(W);
+  check(S.journey.conn === conn && !S.journey.via && !entryVia() && said.join().includes('Couldn’t replan'), '28d. no answer: the journey stays, without the via');
+  conn = await board(250);
+  answer = create(PlanResponseSchema, {});
+  await add(W);
+  check(S.journey.conn === conn && !S.journey.via, '28e. no way on through it: the journey stays');
+  conn = await board(250);
+  trip = null;
+  await add(W);
+  check(S.journey.conn === conn && !S.journey.via && !bodies.length, '28f. its trip unknown: the journey stays');
+
+  await board(50);
+  await add(W);
+  check(start()?.case === 'from', '28g. still at the stop: from where you are');
+  await board(500);
+  await add(W);
+  check(start()?.case === 'from', '28h. where you get off: from where you are');
+
+  for (const on of [true, false]) {
+    await board(250);
+    following(on);
+    clock += 100000;
+    await add(W);
+    check((start()?.case === 'onboard') === on, `28i. no GPS for 100 s, ${on ? 'following: by the live times' : 'not following: not taken as on board'}`);
+  }
+
+  await board(250);
+  following(true);
+  clock += 100000;
+  for (let k = 0; k < 4; k++) await fix(900, -300, clock + 5000, 300);
+  await add(W);
+  check(start()?.case === 'onboard', '28j. following with GPS too coarse to tell: by the live times');
+
+  /** At the stop as bus 11 leaves; when that is (s). */
+  const atStop = async () => (await board(0), following(true), S.journey.steps.find((s) => s.type === 'ride')!.t0! / 1000);
+  /** So many fixes ten seconds apart. */
+  const fixes = async (n: number, e: number, north: number, acc: number) => { for (let k = 0; k < n; k++) await fix(e, north, clock + 10000, acc); };
+  /** What a via and "Replan" plan from now, the bus still being under way. */
+  const goesOn = async () => {
+    check(clock < STEPS.journeyEnd(), '28j. (the bus is under way)');
+    const on = TRACK.aboardNow()?.leg.tripId ?? null;
+    await replan(onward(nowSec()));
+    return [on, start()?.case];
+  };
+  let dep = await atStop();
+  for (let k = 1; k <= 10; k++) await fix(400 + 50 * k, 0, (dep + 10 * k) * 1000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  await fixes(1, 900, 0, 250);
+  eq(TRACK.aboardNow()?.leg.tripId, undefined, '28j. it left without them and they walk away: the first coarse position');
+  await fixes(4, 900, 0, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. and those after it');
+
+  dep = await atStop();
+  gone = true;
+  await fix(400, -100, (dep + 100) * 1000);
+  check(!!S.tracking.track?.missed, '28j. (missed)');
+  await fixes(6, 900, -100, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. it left without them and they wait on at the stop');
+  gone = false;
+
+  await board(250);
+  following(true);
+  eq(TRACK.aboardNow()?.leg.tripId, '11-0', '28j. (on it)');
+  for (let k = 1; k <= 10; k++) await fix(400 + 50 * k, -350, clock + 10000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  await fixes(5, 900, -350, 250);
+  deepEq(await goesOn(), [null, 'from'], '28j. they got off early');
+
+  dep = await atStop();
+  clock = (dep + 30) * 1000;
+  await fixes(6, 900, -300, 250);
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. on it with coarse positions alone');
+
+  await atStop();
+  clock += 100000;
+  check(!LOC.gpsOn(), '28j. (no position)');
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. on it without any position');
+
+  await board(250);
+  following(true);
+  for (let k = 1; k <= 4; k++) await fix(400 + 50 * k, -350, clock + 5000);
+  check(!!S.tracking.track?.off, '28j. (off the way)');
+  for (let k = 0; k < 3; k++) await fix(400, -420, clock + 5000);
+  await fixes(4, 900, -420, 250);
+  deepEq(await goesOn(), ['11-0', 'onboard'], '28j. a good position had them on it again');
+
+  // Off the way, or left behind, and then no position at all
+  type Bus = { t0: number; s: { legs: { cancelled?: boolean }[]; live: object[]; from: { dep: number; skipped?: boolean }; to: { arr: number; skipped?: boolean } } };
+  const buses = () => S.journey.steps.filter((s) => s.type === 'ride') as unknown as Bus[], bus = () => buses()[0];
+  /** `s` seconds after bus 11 was to leave, without a position: the vehicle a via ("via") or "Replan" goes on from, else the stop or, in metres east and north, the place. */
+  const onFrom = async (dep: number, s: number, by: 'via' | 'replan', lost = true) => {
+    clock = (dep + s) * 1000;
+    check(!LOC.gpsOn(), '28z. (no position)');
+    phone.lost = lost;
+    const on = TRACK.aboardNow()?.leg.tripId;
+    answer = onward(nowSec());
+    if (by === 'via') await add(W);
+    else await replan();
+    phone.lost = false;
+    const { origin } = S.journey;
+    return start()?.case === 'onboard' ? (on === '11-0' ? 'bus' : on!) : origin!.label === 'Your location' ? [Math.round((origin!.ll[0] - O[0]) * KX), Math.round((origin!.ll[1] - O[1]) * KY)] : origin!.label;
+  };
+  const waited = async () => {
+    const dep = await atStop();
+    gone = true;
+    await fix(400, -100, (dep + 100) * 1000);
+    gone = false;
+    return dep;
+  };
+  const walkedOff = async () => {
+    const dep = await atStop();
+    for (let k = 1; k <= 12; k++) await fix(400 + 50 * k, 0, (dep + 10 * k) * 1000);
+    return dep;
+  };
+  const gotOffEarly = async () => {
+    await board(250);
+    following(true);
+    for (let k = 1; k <= 8; k++) await fix(400 + 50 * k, -350, clock + 10000);
+    return bus().t0 / 1000;
+  };
+  /** Off the way at a place, last seen there so long before the bus leaves (s). */
+  const offBefore = (e: number, n: number, before: number, on?: (t: number) => Leg[]) => async () => {
+    const dep = await begin(on);
+    following(true);
+    for (let k = 0; k <= 8; k++) await fix((400 * k) / 30, 0, (dep - 440 + 10 * k) * 1000);
+    for (let k = 3; k >= 0; k--) await fix(e, n, (dep - before - 10 * k) * 1000);
+    check(!!S.tracking.track?.off, '28z. (off the way)');
+    return dep;
+  };
+  const later = (by: number) => {
+    const { s } = bus();
+    [s.from.dep, s.to.arr] = [s.from.dep + by, s.to.arr + by];
+    STEPS.applyLiveTimes(S.journey.steps);
+  };
+  /** Bus 12 goes on from where bus 11 ends, 155 s later. */
+  const next = (t: number) => ride('12-0', qR, t + 900, FAR, t + 1200), two = offBefore(600, 100, 180, (t) => [next(t)]);
+  const three = offBefore(600, 100, 180, (t) => [next(t), ride('13-0', FAR, t + 1300, quay('end', at(400, -2600), 'Bern, Ende'), t + 1600)]);
+  /** With bus 12 after it: last seen at the stop of bus 11 before it leaves, or on it. */
+  const seenAt = (on: boolean) => async () => {
+    const dep = await begin((t) => [next(t)]);
+    following(true);
+    for (const s of [-20, -5]) await fix(400, -100, (dep + s) * 1000);
+    if (on) for (let d = 0; d <= 250; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
+    return dep;
+  };
+  const seenOn = async () => (await board(250), following(true), bus().t0 / 1000);
+  /** Off bus 11 at its end, then seen on bus 12, 250 m on. */
+  const seenOnNext = async () => {
+    const dep = await seenAt(true)();
+    for (let d = 300; d <= 500; d += 50) await fix(400, -100 - d, (dep + d / 5) * 1000);
+    for (const s of [420, 450]) await fix(400, -600, (dep + s) * 1000);
+    for (let d = 50; d <= 250; d += 50) await fix(400, -600 - d, (dep + 455 + d / 5) * 1000);
+    return dep;
+  };
+  const then = (go: () => Promise<number>, change: () => void) => async () => ((dep) => (change(), dep))(await go());
+  const off = (n: number) => () => { buses()[n].s.legs[0].cancelled = true; }, typed = () => { S.searchState.tripStart = { title: 'Start', lngLat: O }; };
+  const near = offBefore(600, 100, 180), slow = async () => ((prefs.walkKmh = 0.6 * 3.6), near());
+  const cases: [string, () => Promise<number>, number, string | number[]][] = [
+    ['left behind at the stop', waited, 235, [400, -100]], ['and once its ride is over', waited, 700, [400, -100]],
+    ['left behind and walked away', walkedOff, 235, [1000, 0]], ['and once its ride is over', walkedOff, 700, [1000, 0]],
+    ['got off early', gotOffEarly, 235, [800, -350]], ['and once its ride is over', gotOffEarly, 700, [800, -350]],
+    ['off the way, but the stop could be reached (283 m in 180 s)', near, 60, 'bus'], ['and got off it there', near, 700, 'Bern, Kornhausplatz'],
+    ['not at the pace set', slow, 60, [600, 100]], ['there 40 s after it left', offBefore(600, 100, 170), 60, 'bus'], ['or 80 s', offBefore(600, 100, 130), 60, [600, 100]],
+    ['too far', offBefore(1600, 100, 180), 60, [1600, 100]],
+    ['off the way after it left', offBefore(600, 100, -20), 280, [600, 100]],
+    ['it was late and had not left', async () => ((dep) => (later(240), dep))(await offBefore(600, 100, -20)()), 280, 'bus'],
+    ['it is cancelled', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 60, [600, 100]],
+    ['and once its ride would be over', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 700, [600, 100]],
+    ['it leaves out the stop', async () => ((dep) => ((bus().s.from.skipped = true), dep))(await near()), 700, [600, 100]],
+    ['a ride after one that could be reached counts', two, 600, '12-0'],
+    ['but not one that does not run', async () => ((dep) => ((buses()[1].s.legs[0].cancelled = true), dep))(await two()), 600, 'Bern, Kornhausplatz'],
+    ['a start typed, and got off it', then(seenOn, typed), 700, 'Bern, Kornhausplatz'],
+    ['a start typed, and it is cancelled with them on it', then(seenOn, () => (typed(), off(0)())), 150, [400, -350]], ['and once its ride would be over', then(seenOn, () => (typed(), off(0)())), 700, [400, -350]],
+    ['it leaves out the stop where they get off: the last one before', then(seenOn, () => { bus().s.to.skipped = true; }), 700, 'Bern, Zytglogge'],
+    ['last seen at the stop of one that is cancelled: not on the one after it', then(seenAt(false), off(0)), 600, [400, -100]],
+    ['nor where that was heard before the signal went', then(seenAt(false), () => { Object.assign(buses()[0].s.live[0], { trip: { cancelled: true } }); }), 600, [400, -100]],
+    ['nor where it leaves out their stop', then(seenAt(false), () => { bus().s.from.skipped = true; }), 600, [400, -100]],
+    ['seen on it, they may be on the one after it', then(seenAt(true), off(0)), 600, '12-0'],
+    ['on the one after it', seenOnNext, 620, '12-0'], ['that one is cancelled with them on it: not back at the end of the first', then(seenOnNext, off(1)), 620, [400, -850]],
+    ['the second of three is cancelled: not on the third', then(three, off(1)), 955, 'Bern, Kornhausplatz'], ['on the third', three, 955, '13-0'],
+    ['in a tunnel on board', async () => (await board(250), following(true), bus().t0 / 1000), 150, 'bus'],
+    ['no position since the start', async () => ((dep) => (following(true), dep))(await begin()), 60, 'bus'],
+    ['on it again by a good position', async () => (await gotOffEarly(), await fix(400, -420, clock + 5000), await fix(400, -425, clock + 5000), bus().t0 / 1000), 270, 'bus'],
+  ];
+  for (const [what, go, s, want] of cases) for (const by of ['via', 'replan'] as const) {
+    deepEq(await onFrom(await go(), s, by), want, `28z. ${by}: ${what}`);
+    prefs.walkKmh = 4.68;
+  }
+  dep = await walkedOff();
+  clock = (dep + 240) * 1000;
+  LOC.onPosition({ coords: { longitude: at(5000, 5000)[0], latitude: at(5000, 5000)[1], accuracy: 2000 }, timestamp: clock });
+  deepEq(await onFrom(dep, 241, 'replan'), [1000, 0], '28z. not from a rough guess since');
+  dep = await walkedOff();
+  phone.at = at(300, -50);
+  deepEq(await onFrom(dep, 700, 'replan', false), [300, -50], '28z. a new position that comes is better');
+  dep = await walkedOff();
+  answer = fromHere(at(1000, 0), [dep + 240]);
+  clock = (dep + 240) * 1000;
+  phone.lost = true;
+  LL.replan();
+  await settle(4);
+  deepEq([S.journey.origin?.label, S.journey.conn !== null], ['Your location', true], '28z. (planned from there)');
+  eq(await onFrom(bus().t0 / 1000, 700, 'replan'), 'Bern, Kornhausplatz', '28z. a second time without a position: from where that plan led');
+  dep = await waited();
+  for (let k = 1; k <= 4; k++) await fix(400, -400, (dep + 100 + 10 * k) * 1000, 200);
+  check(LOC.gpsOn() && !S.tracking.track?.off && !S.tracking.track?.missed, '28z. (a coarse track along its line)');
+  deepEq(await goesOn(), [null, 'from'], '28z. left behind, coarse positions along its line do not put them on it');
+  await seenOn();
+  clock += 100000;
+  const askedFor = phone.asked;
+  await replan(onward(nowSec()));
+  deepEq([start()?.case, phone.asked], ['onboard', askedFor], '28z. in a tunnel on board no position is waited for');
+  dep = await offBefore(1600, 100, 180)();
+  clock = (dep - 60) * 1000;
+  await planFrom(O, [nowSec()], { without: true });
+  eq(await onFrom(bus().t0 / 1000, 60, 'replan'), 'bus', '28z. another plan knows nothing of it');
+
+  const down = () => { throw Object.assign(new Error('down'), { reason: 'down' }); }, picked = { title: 'Start', lngLat: O };
+  const pick = () => (Object.assign(S.journey, { query: { mode: 'dep', date: '2020-01-01', time: '08:00' } }), (S.searchState.tripStart = picked));
+  const state = () => [S.searchState.tripStart?.title ?? null, S.journey.query.time];
+  await board(50);
+  following(true);
+  pick();
+  await add(W);
+  deepEq([start()?.case, ...state()], ['from', null, ''], '28k. following, not on a vehicle: from here and now, not the start and time picked');
+  conn = await board(50);
+  following(true);
+  pick();
+  answer = down;
+  await add(W);
+  deepEq([S.journey.conn === conn, S.journey.via, ...state()], [true, null, 'Start', '08:00'], '28l. no answer there: the journey stays, with its start and time');
+  conn = await board(50);
+  following(true);
+  pick();
+  clock = STEPS.journeyStart() - 600000;
+  await add(W);
+  deepEq(state(), ['Start', '08:00'], '28m. followed before it starts: the start and time picked stay');
+
+  hist.go = (n: number) => void ((hist.i += n), setImmediate(pop));
+  pop(); // (a step back asked for before now never came)
+  await board(250);
+  following(true);
+  await add(W);
+  conn = S.journey.conn;
+  check(entryVia()?.title === W.title && STEPS.isOnboard(conn) && JA.shownJourney()!.at < (conn as unknown as { dep: number }).dep, '28n. a reload looks for it from before it left its last stop');
+  PILL.updateProgress();
+  answer = down;
+  TE.dropVia();
+  await settle(4);
+  check(S.journey.conn === conn && S.journey.via === W && entryVia()?.title === W.title, '28o. removed, but no answer: the journey stays with its via');
+
+  await board(250);
+  following(true);
+  clock = STEPS.journeyEnd() - 2000;
+  check(!LOC.gpsOn(), '28p. (no GPS there)');
+  await add(W);
+  check(start()?.case === 'from', '28p. some metres before you get off: from where you are');
+
+  const open = () => ['searching', 'via-edit'].filter((c) => page.body.classList.contains(c)).join();
+  await board(250);
+  TE.openVia();
+  const adding = open();
+  page.body.classList.remove('searching');
+  await add(W);
+  TE.openVia();
+  deepEq([adding, open()], ['searching', 'via-edit'], '28r. the fields stay after the search only for a via there is');
+  page.body.classList.remove('via-edit');
+
+  await board(250);
+  following(true);
+  pick();
+  clock = STEPS.journeyEnd() + 100000;
+  TE.setVia(W);
+  await add({ ...W, stayS: 600 }); // (changed before the first plan is there)
+  deepEq([start()?.case, S.journey.origin?.label, ...state()], ['from', 'Bern, Kornhausplatz', null, ''], '28q. off the vehicle without GPS: from the stop you got off at, not the start picked');
+  following(false);
+
+  conn = await board(250);
+  await replan();
+  deepEq([start()?.case, start()?.value.tripId, start()?.value.nextSeq, S.journey.origin?.label, S.journey.conn === conn], ['onboard', '11-0', 2, 'Bern, Zytglogge', false], '28s. Replan on board: on from the vehicle');
+  conn = await board(250);
+  await replan(create(PlanResponseSchema, {}));
+  check(S.journey.conn === conn && said.join().includes('Couldn’t replan'), '28t. no way on: the journey stays');
+  await board(50);
+  await replan(create(PlanResponseSchema, {}));
+  check(start()?.case === 'from' && !!S.journey.conn && said.join().includes('Couldn’t replan'), '28u. on foot: from where you are; no journeys: it stays');
+  await board(250);
+  (S.journey.steps.find((s) => s.type === 'ride') as unknown as { s: { legs: { cancelled?: boolean }[] } }).s.legs[0].cancelled = true;
+  await replan();
+  check(start()?.case === 'from', '28v. it is cancelled: from where you are');
+
+  // "Already on board?" and "Update route" leave the trip's own start, which the vehicle has long left
+  const layer = (k: string) => (histLayers() as { k: string; d?: { from?: { title: string; lngLat?: LngLat } | null; origin?: { label: string } } }[]).find((l) => l.k === k)?.d;
+  await board(250);
+  await replan();
+  S.journey.origin = { ll: O, label: 'Your location' };
+  S.searchState.tripStart = picked;
+  cardsEnded = 0;
+  NAV.tripOpened();
+  await settle(2);
+  deepEq([cardsEnded, layer('trip')?.from?.title, layer('plan')?.origin?.label, layer('plan')?.from], [1, 'Bern, Zytglogge', 'Bern, Zytglogge', null], '28w. a reload finds a journey from on board: from the stop passed last; the card ends as it opens');
+  check(Math.abs(layer('trip')!.from!.lngLat![1] - Q[1]) < 1e-6, '28w. where that stop is');
+  NAV.followOpened();
+  await settle(2);
+  check(cardsEnded === 2 && histLayers().some((l) => l.k === 'follow'), '28x. and as it is followed');
+  S.journey.list = true;
+  NAV.tripClosed();
+  await settle(2);
+  deepEq([layer('plan')?.from?.title, layer('plan')?.origin?.label], ['Start', 'Your location'], '28y. back at the list: the trip has its own start');
+  S.journey.list = false;
+  S.searchState.tripStart = null;
+}
+
+group('29: Several vias');
+{
+  await stepHist(-hist.i); // (group 28 left its trip to join open)
+  const A = at(200, 0), Z = at(400, -1100), qS = quay('s', at(400, -1000), 'Bern, Breitenrain'), qT = quay('t', at(400, -2000), 'Bern, Wankdorf'), qU = quay('u', at(400, -3000), 'Bern, Papiermühle');
+  const lunch: Via = { title: 'Lunch', lngLat: A, stayS: 900 }, shop: Via = { title: 'Shop', lngLat: Z, stayS: 1800 }, stop: Via = { title: 'Bern, Wankdorf', lngLat: at(400, -2000), stayS: 0, kanteId: 'st:t' };
+  const legs = (t: number) => [
+    walkLeg(WalkKind.TO_VIA, [O, A], t, 150), walkLeg(WalkKind.FROM_VIA, [A, Q], t + 1050, 154, qQ), ride('A', qQ, t + 1260, qS, t + 1560),
+    walkLeg(WalkKind.TO_VIA, [at(400, -1000), Z], t + 1560, 80), walkLeg(WalkKind.FROM_VIA, [Z, at(400, -1000)], t + 3440, 80, qS),
+    ((l) => (Object.assign(l.kind.value!, { intermediate: [{ seq: 2, quay: qT, arr: t + 3900, dep: t + 3900 }], to: { ...(l.kind.value as { to: object }).to, seq: 3 } }), l))(ride('B', qS, t + 3600, qU, t + 4200)),
+  ];
+  const through = (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'm', dep: t, arr: t + 4200, durationS: 4200, transfers: 1, walkS: 464, walkM: 600, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const all = SJ.chainVias([lunch, shop, stop]) as Via, titles = (v: Via | null | undefined) => (SJ.viasOf(v) as Via[]).map((x) => x.title).join(), home = { title: 'Home', lngLat: at(400, -3010) };
+  const rows = () => (given['search.ts'].inputs as { via: FEl }).via.closest().rows;
+  const planned = async (v: Via, plan = through) => {
+    const t = fresh(v);
+    Object.assign(S.journey, { dest: home, join: null, shared: null, origin: { ll: O, label: 'Map centre' } });
+    page.body.classList.remove('following');
+    answer = plan(t);
+    resetLogs(true);
+    await PILL.startJourney(home, true, S.journey.origin);
+    await settle(2);
+    return t;
+  };
+  const t = await planned(all), steps = S.journey.steps as unknown as { type: string; via?: string; toName: string; t0: number }[];
+  const where = () => (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(steps, v.kanteId, SJ.viasOf(v).length));
+  deepEq([stays(bodies.at(-1)), where()], ['[900,1800,0]', [{ i: 0, walk: 'to' }, { i: 3, walk: 'to' }, { i: 5, k: 1 }]], '29a. each found where the journey has it');
+  deepEq([steps[0].toName, steps[3].toName, steps[1].t0, steps[4].t0], ['Lunch', 'Shop', (t + 1050) * 1000, (t + 3440) * 1000], '29b. each walk with its own via and stay');
+  deepEq(pinsOn(), [true, true, true], '29b2. on foot and ridden through: a pin each');
+  deepEq([titles(entryVia()), titles(JA.shownJourney()!.via)], ['Lunch,Shop,Bern, Wankdorf', 'Lunch,Shop,Bern, Wankdorf'], '29c. kept for a reload, a link and a saved journey');
+  await backAndForth();
+  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Lunch,Shop,Bern, Wankdorf', '[900,1800,0]'], '29d. a reload plans through all');
+
+  const t29 = await planned(all);
+  await walkThere(t29);
+  await fix(200, 0, (t29 + 1100) * 1000);
+  await fix(320, 0, (t29 + 1140) * 1000);
+  await replan(through(nowSec()));
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29e. Replan asks about the one you have been to');
+  await clickBtn('Yes');
+  deepEq([titles(S.journey.via), stays(bodies.at(-1)), titles(entryVia())], ['Shop,Bern, Wankdorf', '[1800,0]', 'Shop,Bern, Wankdorf'], '29f. Yes: on through the others only');
+
+  await planned(all);
+  const conn = S.journey.conn;
+  answer = () => { throw Object.assign(new Error('down'), { reason: 'down' }); };
+  TE.dropVia(false, 1);
+  deepEq([S.journey.conn === conn, where()], [true, [{ i: 3, walk: 'to' }, { i: 5, k: 1 }]], '29g. the first gone, the journey on show still has the others in their places');
+
+  for (const [message, want] of [['two via places in a row are within walking distance of each other: give them as one via', 'Two via stops in a row'], ['a via station or place is an end of the journey', 'A via stop is too close']]) {
+    const refused = Object.assign(new Error(`engine: ${message}`), { reason: 'refused', code: 3 });
+    fresh(all);
+    S.journey.dest = home;
+    answer = () => { throw refused; };
+    resetLogs();
+    await PILL.startJourney(home, true, { ll: O, label: 'Map centre' });
+    await settle(2);
+    deepEq([S.sheet.msg.startsWith(want), bodies.length, titles(S.journey.via)], [true, 1, 'Lunch,Shop,Bern, Wankdorf'], `29h. refused (${want}): said, and none left out`);
+  }
+
+  fresh(null);
+  S.journey.dest = home;
+  answer = through(nowSec());
+  TE.putVia({ ...lunch });
+  await settle(2);
+  deepEq([rows().length, TE.pointOf('via')?.title], [0, 'Lunch'], '29i. one via: in its field, as ever');
+  TE.putVia({ ...shop }, true);
+  await settle(2);
+  const press = async (row: number, child: number) => (rows()[row].children[child].fire('click'), await settle(2));
+  deepEq([rows().length, TE.pointOf('via'), titles(S.journey.via)], [2, null, 'Lunch,Shop'], '29j. a second: a row each');
+  await press(1, 0);
+  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Shop,Lunch', '[1800,900]'], '29k. moved up, its stay with it');
+  await press(0, 0);
+  eq(titles(S.journey.via), 'Lunch,Shop');
+  TE.putVia({ ...stop }, true);
+  TE.putVia({ ...lunch }, true);
+  eq(titles(S.journey.via), 'Lunch,Shop,Bern, Wankdorf');
+  await press(1, 2);
+  eq(titles(S.journey.via), 'Lunch,Bern, Wankdorf');
+  await press(0, 2);
+  deepEq([titles(S.journey.via), TE.pointOf('via')?.title, stays(bodies.at(-1))], ['Bern, Wankdorf', 'Bern, Wankdorf', '[0]'], '29l. removed down to one: back in its field');
+
+  const t30 = await planned(all);
+  await walkThere(t30);
+  await fix(200, 0, (t30 + 400) * 1000);
+  await replan(through(nowSec()));
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29m. Replan while at a via, its stay not over: asks, as the engine would refuse it');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[1800,0]');
+
+  const t31 = await planned(SJ.chainVias([lunch]) as Via);
+  await walkThere(t31);
+  await fix(200, 0, (t31 + 1100) * 1000);
+  await fix(320, 0, (t31 + 1140) * 1000);
+  answer = through(nowSec());
+  resetLogs(true);
+  TE.putVia({ ...shop }, true);
+  await settle(2);
+  deepEq([titles(S.journey.via), stays(bodies.at(-1)), said.join().includes('Lunch is behind you')], ['Shop', '[1800]', true], '29n. another via, one behind you: that one is off the trip, and said so');
+  TE.putVia({ ...stop }, true);
+  await settle(2);
+  eq(titles(S.journey.via), 'Shop,Bern, Wankdorf', '29n. and the next one is added');
+
+  const t35 = await planned(SJ.chainVias([lunch, stop]) as Via, (t) => trip((x) => legs(x).filter((_, i) => i !== 3 && i !== 4))(t));
+  TE.dropVia(false, 1);
+  const built = STEPS.buildSteps(S.journey.conn, 'Home');
+  deepEq([t35 > 0, STEPS.viaStep(built, 'st:t', 1)?.k, built[0].toName], [true, 1, 'Lunch'], '29t. the first gone, built again: the other keeps its own place');
+
+  const near: Via = { ...shop, lngLat: at(320, 0) }, t36 = await planned(SJ.chainVias([lunch, near, stop]) as Via);
+  await walkThere(t36);
+  await fix(200, 0, (t36 + 1100) * 1000);
+  await fix(320, 0, (t36 + 1140) * 1000);
+  await replan(through(nowSec()));
+  await clickBtn('Yes');
+  check(shown() && said.at(-1)!.includes('Shop?') && !bodies.length, '29u. at the second, the first behind you: asks about both');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[0]');
+
+  // Two stations with a stay each at one change; and a place, then a station walked to from it
+  const qM = quay('m', at(400, -1000), 'Bern, Markt'), qX = quay('x', at(400, -1200), 'Bern, Kreuz'), M: Via = { title: 'Markt', lngLat: at(400, -1000), stayS: 1200, kanteId: 'st:m' }, X: Via = { title: 'Kreuz', lngLat: at(400, -1200), stayS: 1200, kanteId: 'st:x' };
+  type AnyStep = Parameters<typeof STEPS.spareOf>[0];
+  const t32 = await planned(SJ.chainVias([M, X]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TRANSFER, [at(400, -1000), at(400, -1200)], t + 1860, 160, qX), ride('B', qX, t + 660 + 1200 + 160 + 1200 + 180, qU, t + 4200)]));
+  const ch = S.journey.steps.findIndex((st: { type: string }) => st.type === 'change'), spare = () => Math.round(STEPS.spareOf(S.journey.steps[ch] as unknown as AnyStep).s);
+  const second = () => Math.round((STEPS.viaArrival(S.journey.steps, 'st:x', 1200, { i: ch, kmIn: 0 }, clock, 1)!.t - t32 * 1000) / 1000);
+  clock = (t32 + 300) * 1000;
+  deepEq([ch, spare(), second()], [2, 180, 660 + 1200 + 160], '29o. two stays at one change: each at its own stop');
+  deepEq(pinsOn(), [false, false, false], '29o. got off at and boarded at: those stops have their marks on the map, no pins beside them');
+  await fix(400, -1000, (t32 + 665) * 1000);
+  await fix(400, -1000, (t32 + 660 + 600) * 1000);
+  deepEq([(S.tracking.track as { i: number } | null)?.i, spare(), second()], [ch, 180, 660 + 1200 + 160], '29o. waiting at the first: still on time');
+
+  const t33 = await planned(SJ.chainVias([lunch, { ...X, lngLat: at(400, -100), kanteId: 'st:q' }]) as Via, trip((t) => [walkLeg(WalkKind.TO_VIA, [O, A], t, 150), walkLeg(WalkKind.FROM_VIA, [A, Q], t + 1050, 154, qQ),
+    ride('A', qQ, t + 1050 + 154 + 1200 + 60, qU, t + 4200)]));
+  clock = (t33 - 60) * 1000;
+  eq(Math.round(STEPS.viaSpareOf(S.journey.steps, 1)!.s), 60, '29p. a stay at the stop walked to from a place counts too');
+
+  const cafe: Via = { title: 'Café', lngLat: at(400, -1300), stayS: 600 }, toCafe = [at(400, -1000), at(400, -1300)], back = [...toCafe].reverse();
+  const t34 = await planned(SJ.chainVias([M, cafe]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TO_VIA, toCafe, t + 660 + 1200, 240), walkLeg(WalkKind.FROM_VIA, back, t + 660 + 1200 + 240 + 600, 240, qM), ride('B', qM, t + 660 + 1200 + 240 + 600 + 240 + 60, qU, t + 4200)]));
+  clock = (t34 - 60) * 1000;
+  const to = S.journey.steps[2] as unknown as { t0: number };
+  deepEq([(to.t0 - t34 * 1000) / 1000, Math.round(STEPS.viaSpareOf(S.journey.steps, 3)!.s)], [660 + 1200, 60], '29r. a stay where the ride ends comes before the walk to the next via');
+
+  // Out and back: the same station again at the end, with a walk only then
+  const again = await planned(SJ.chainVias([{ ...M, stayS: 300 }, { ...stop, stayS: 300 }, { ...M, stayS: 300 }]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    ride('B', qM, t + 1080, qT, t + 1380), ride('C', qT, t + 1800, qM, t + 2100), walkLeg(WalkKind.FROM_VIA, toCafe, t + 2400, 240)]));
+  const kinds = S.journey.steps.map((st: { type: string }) => st.type).join();
+  deepEq([again > 0, kinds, (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(S.journey.steps, v.kanteId, SJ.viasOf(v).length)?.i)], [true, 'walk,ride,change,ride,change,ride,walk,arrive', [2, 4, 6]], '29s. a station gone through twice: each visit in its place');
+
+  const ends = { title: 'Start', lngLat: O };
+  await planned(all);
+  S.searchState.tripStart = ends;
+  page.body.classList.add('plan-open');
+  resetLogs();
+  page.getElementById('tripBtn').fire('click');
+  await settle(3);
+  deepEq([S.journey.dest?.title, titles(S.journey.via), stays(bodies.at(-1))], ['Start', 'Bern, Wankdorf,Shop,Lunch', '[0,1800,900]'], '29q. ⇅ turns the vias round');
+}
+
+group('30: the time picked, with another destination and after the trip is closed');
+{
+  const morning = { mode: 'arr', date: '2026-12-27', time: '09:00' }, now = { mode: 'dep', date: '', time: '' }, { endJourney } = given['routing.ts'] as { endJourney(keep?: boolean): void };
+  const asked = () => (({ arriveBy, time }) => [!!arriveBy, time])(bodies.at(-1)!), at9 = [true, Date.parse('2026-12-27T08:00:00Z') / 1000];
+  const plannedAt9 = async () => {
+    fresh();
+    await showDest(DEST);
+    S.journey.query = { ...morning };
+  };
+  const other = { title: 'Zentrum Paul Klee', lngLat: at(900, 500) };
+  await plannedAt9();
+  await showDest(other);
+  deepEq([S.journey.query, asked()], [morning, at9], '30a. a station or address as the new destination keeps it');
+  await plannedAt9();
+  endJourney(true);
+  check(!S.journey.dest && S.journey.via?.title === 'Pin', "30b. a place's card or a category takes the destination away, the rest of the plan stays");
+  await showDest(other);
+  deepEq([S.journey.query, asked(), S.journey.via?.title], [morning, at9, 'Pin'], '30c. Directions to the place: at the time picked');
+  for (const card of [false, true]) {
+    await plannedAt9();
+    if (card) endJourney(true);
+    endJourney();
+    await showDest(other);
+    deepEq([S.journey.query, asked()[0]], [now, false], `30d. closed${card ? " with the place's card open" : ''}: the next trip leaves now`);
+  }
+}
+
+group('31: a journey opened again that is not among the first ones now: found at its own time, which is not taken for one picked');
+{
+  const now = { mode: 'dep', date: '', time: '' }, at10 = { mode: 'arr', date: '2026-12-27', time: '10:00' }, other = { title: 'Zentrum Paul Klee', lngLat: at(900, 500) };
+  for (const [query, restore] of [[now, true], [at10, true], [now, false]] as const) {
+    const left = fresh(null);
+    // from its departure on the engine has it, later another one
+    answer = (b: PlanBody) => {
+      const t = Number(b.time ?? nowSec()), p = fromHere(O, [t <= left ? left : nowSec() + 60]);
+      if (t > left) (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = '11-1';
+      return p;
+    };
+    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    const was = JA.shownJourney()!, rides = RIDES(S.journey.conn);
+    clock += 16 * 60000;
+    resetLogs();
+    S.journey.query = restore ? { ...query } : SJ.sharedQuery(was);
+    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, restore);
+    check(RIDES(S.journey.conn) === rides, `31a. found again (${rides})`);
+    if (restore) deepEq(S.journey.query, query, `31b. reloaded: ${query.time ? 'the time picked stays' : 'still "Leave now"'}`);
+    else check(S.journey.query.time === SJ.sharedQuery(was).time, "31c. a shared link: at its sender's time");
+    resetLogs();
+    TE.showDestinationJourney(other);
+    await settle(2);
+    if (restore && !query.time) check(!bodies.at(-1)!.time, `31d. the next destination leaves now (${bodies.at(-1)!.time})`);
+  }
+
+  // Its list is that of the time picked, with it: `off` s from the start on it leaves; `saved`: opened at its own time, and found a page on
+  const list = () => (S.journey.options!.list as { dep: number }[]).map((c) => c.dep);
+  for (const [what, off, saved] of [['it has left', -960, false], ['reached with "Later"', 4 * 3600, false], ['a saved one, a page on', 1200, true]] as const) {
+    const t0 = fresh(null), dep = t0 + off, first = t0 + 60;
+    const at = (d: number, id: string) => {
+      const p = fromHere(O, [d]);
+      (p.journeys[0].legs[1].kind.value as { tripId: string }).tripId = id;
+      return Object.assign(p, { later: 'l1' });
+    };
+    answer = at(dep, 'its');
+    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    const was = { ...JA.shownJourney()!, ...(saved && { at: t0 }) }, rides = RIDES(S.journey.conn);
+    answer = (b: PlanBody & { page?: string }) => ((saved ? !!b.page : !b.page && Math.abs(Number(b.time ?? t0) - dep) < 60) ? at(dep, 'its') : at(b.page ? t0 + 7200 : first, b.page ? 'next' : 'first'));
+    S.journey.query = saved ? SJ.sharedQuery(was) : { ...now };
+    const query = { ...S.journey.query };
+    await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was, true);
+    deepEq([RIDES(S.journey.conn), S.journey.query, list()], [rides, query, [dep, first].sort((a, b) => a - b)], `31e. ${what}: once, in the list of the time picked`);
+  }
+}
+
+group('32: on another vehicle of the planned line (docs/journeys.md "Another vehicle than planned"): the ride goes by its times');
+{
+  const qA = quay('a', at(400, -100), 'Bern, Zytglogge'), qB = quay('b', at(400, -700), 'Bern, Markt'), qC = quay('c', at(400, -1300), 'Bern, Kreuz'), qE = quay('e', at(900, -1300), 'Bern, Ende');
+  const leg = (id: string, dep: number, line = '12') => {
+    const l = ride(id, qA, dep, qC, dep + 120), r = l.kind.value as RideLeg;
+    r.line!.name = line;
+    r.to!.seq = 3;
+    r.intermediate = [create(StopCallSchema, { seq: 2, quay: qB, arr: dep + 60, dep: dep + 60 })];
+    return l;
+  };
+  // (the ridden one comes from a stop before, by its own numbers)
+  const tripOf = (id: string, dep: number, line = '12', stops = [qA, qB, qC]) => create(TripSchema, { tripId: id, serviceDate: '2026-11-24', line: { name: line, category: 'B', mode: Mode.BUS }, headsign: 'y',
+    calls: [quay('z', at(400, 500), 'Bern, Zoo'), ...stops].map((q, k) => ({ seq: 4 + k, quay: q, arr: dep + 60 * (k - 1), dep: dep + 60 * (k - 1), aimedArr: dep + 60 * (k - 1), aimedDep: dep + 60 * (k - 1) })) });
+  const end = () => STEPS.journeyEnd() / 1000, rideStep = () => S.journey.steps.find((st) => st.type === 'ride') as unknown as { t1: number; s: { legs: { tripId: string }[]; stops: { arr?: number }[] } };
+  /** Planned `late` s after the one they ride, 10 m/s to the south. */
+  const go = async (late: number, on: (t: number) => Leg[], ridden: (t: number) => object, best: (t: number) => object | null = () => null) => {
+    const t = fresh(null) + 1200;
+    answer = create(PlanResponseSchema, { journeys: [{ id: 'j', dep: t + late - 300, arr: t + late + 120, durationS: 420, legs: [walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA), leg('12-plan', t + late), ...on(t + late)] }] } as MessageInitShape<typeof PlanResponseSchema>);
+    await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    trip = ridden(t);
+    around = { vehicles: [{ tripId: (trip as { tripId: string }).tripId, serviceDate: '2026-11-24', from: coord(at(400, -100)), to: coord(at(400, -1300)) }] };
+    answer = best(t);
+    resetLogs(true);
+    [vehiclesAsked, tripsAsked] = [0, 0];
+    for (let k = 0; k <= 100; k += 4) (await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3));
+    return t;
+  };
+  for (const [late, which] of [[600, 'an earlier'], [-400, 'a later']] as const) {
+    const t = await go(late, () => [], (t0) => tripOf('12-own', t0));
+    deepEq([end() - t, rideStep().t1 / 1000 - t, rideStep().s.legs[0].tripId], [120, 120, '12-own'], `32a. on ${which} one: its own arrival, in the card and in the steps`);
+    deepEq(said, [`Looks like you're on ${which} 12`], '32b. said once, nothing is asked');
+    eq(TRACK.aboardNow()?.leg.tripId, '12-own', '32c. Replan goes on from the vehicle they are on');
+    check(tripsAsked === 1 && !bodies.length, `32d. its trip was asked for once (${tripsAsked}), nothing was planned (${bodies.length})`);
+  }
+  {
+    // What was asked of the planned one comes only now
+    const t = await go(600, () => [], (t0) => tripOf('12-own', t0)), st = rideStep(), own = trip;
+    let answered = (_: object) => {};
+    trip = new Promise<object>((r) => (answered = r));
+    st.s.legs[0].tripId = '12-plan';
+    const polled = LIVE.livePoll();
+    st.s.legs[0].tripId = '12-plan-2';
+    LIVE.rideOn(st.s, own, clock);
+    const late = tripOf('12-plan', t + 3000);
+    answered(late);
+    await polled;
+    deepEq([st.t1 / 1000 - t, st.s.legs[0].tripId], [120, '12-own'], '32i. an answer for the planned one is not for the one they are on');
+  }
+  // A change after it: an earlier connection is offered, one that is no earlier is not
+  const change = (t: number) => [ride('20', qC, t + 420, qE, t + 900)], early = (arr: number) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'on', dep: t, arr: t + arr, durationS: arr,
+    legs: [((l) => (Object.assign(l.kind.value as RideLeg, { from: { seq: 5, quay: qA, dep: t }, to: { seq: 7, quay: qC, arr: t + 120 }, onboard: true }), l))(leg('12-own', t)), ride('20-b', qC, t + 180, qE, t + arr)] }] } as MessageInitShape<typeof PlanResponseSchema>);
+  const texts = (x?: FEl): string => (x ? [x.textContent, ...(x.children || []).map((c) => texts(c))].join(' ') : '');
+  const note = () => page.body.children.findLast((x) => texts(x).includes('Update route'));
+  for (const [arr, offered] of [[660, true], [1500, false]] as const) {
+    const t = await go(600, change, (t0) => tripOf('12-own', t0), early(arr));
+    deepEq([rideStep().t1 / 1000 - t, bodies.length], [120, 1], '32e. the times are its own, and the way on is planned once');
+    eq(!!note() && !note()!.hidden, offered, `32f. ${offered ? 'an earlier connection is offered' : 'no news, no question'}`);
+    if (offered) check(texts(note()).includes(`Update the route? Arrive ${STEPS.fmtTime((t + arr) * 1000)} (14 min earlier)`), `32g. ${texts(note())}`);
+  }
+  {
+    // Past their stop on it: "Still on 12?", also where that gets there later
+    const long = (t: number) => tripOf('12-own', t, '12', [qA, qB, qC, quay('g', at(400, -1900), 'Bern, Gurten')]);
+    const t = await go(600, change, long, (t0) => create(PlanResponseSchema, { journeys: [{ id: 'on', dep: t0, arr: t0 + 1700, durationS: 1700,
+      legs: [((l) => (Object.assign(l.kind.value as RideLeg, { from: { seq: 5, quay: qA, dep: t0 }, to: { seq: 8, quay: quay('g', at(400, -1900), 'Bern, Gurten'), arr: t0 + 180 }, onboard: true }), l))(leg('12-own', t0))] }] } as MessageInitShape<typeof PlanResponseSchema>));
+    around = { vehicles: [{ tripId: '12-own', serviceDate: '2026-11-24', from: coord(at(400, -1300)), to: coord(at(400, -1900)) }] };
+    for (let k = 104; k <= 176; k += 4) (await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3));
+    check(!!note() && !note()!.hidden && texts(note()).includes('from here?'), `32j. ${texts(note())}`);
+  }
+  // Another line, or other stops: the ride stays the planned one's
+  for (const [what, ridden] of [['another line', (t: number) => tripOf('11-own', t, '11')], ['a stop left out', (t: number) => tripOf('12-own', t, '12', [qA, qC])]] as const) {
+    await go(600, () => [], ridden);
+    eq(rideStep().s.legs[0].tripId, '12-plan', `32h. ${what}: left as planned`);
+  }
+  [around, trip] = [null, null];
 }
 
 finish('via_plan');

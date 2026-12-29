@@ -14,6 +14,11 @@ struct MapOverlayTests {
         #expect(MapButtons.shown(room: height(2) - 1, isTurned: false) == [.locate])
         #expect(MapButtons.shown(room: height(1), isTurned: true) == [.locate])
         #expect(MapButtons.shown(room: height(1) - 1, isTurned: true).isEmpty)
+        // at a station with several levels theirs comes last, and goes only before the way to oneself
+        #expect(MapButtons.shown(room: nil, isTurned: true, hasLevels: true) == [.locate, .layers, .compass, .levels])
+        #expect(MapButtons.shown(room: height(3), isTurned: true, hasLevels: true) == [.locate, .compass, .levels])
+        #expect(MapButtons.shown(room: height(2), isTurned: true, hasLevels: true) == [.locate, .levels])
+        #expect(MapButtons.shown(room: height(1), isTurned: false, hasLevels: true) == [.locate])
         #expect(MapButtons.shown(room: -200, isTurned: false).isEmpty) // (the sheet lies over where they stand)
     }
 

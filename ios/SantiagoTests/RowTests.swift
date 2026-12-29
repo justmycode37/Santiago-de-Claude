@@ -47,5 +47,81 @@ final class RowTests: XCTestCase {
                 if type.isAccessibilitySize { XCTAssertEqual(row, 0) } else { XCTAssertGreaterThanOrEqual(row, size(image, type).width - 2, "\(symbol) \(type)") }
             }
         }
+        for type in DynamicTypeSize.allCases {
+            let found = size(HStack(spacing: 0) { SearchIconView(icon: SearchIcon(symbol: "tram.fill")) }, type).width
+            if type.isAccessibilitySize { XCTAssertEqual(found, 0) } else { XCTAssertGreaterThanOrEqual(found, 30) }
+        }
+    }
+
+    /// No row has a symbol column of its own, as wide as at the normal text size whatever the letters are: `rowSymbol()` is there for it.
+    func testNoRowHasAFixedSymbolColumn() throws {
+        // (the card on Now, which has its symbol over the words with very large text)
+        let allowed = ["NowPage.swift: Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)",
+                       "SavedJourneyCard.swift: Image(systemName: \"bookmark\").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)"]
+        let folder = RepoFiles.root.appendingPathComponent("ios/Santiago"), files = try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+        var found: [String] = [], read = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            read += 1
+            for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") where line.contains("Image(") && line.contains(#/Image\((systemName|symbol): .*\.frame\(width: [0-9]+\)\.accessibilityHidden\(true\)/#) {
+                found.append("\(url.lastPathComponent): \(line.trimmingCharacters(in: .whitespaces))")
+            }
+        }
+        XCTAssertGreaterThan(read, 200)
+        XCTAssertEqual(found.sorted(), allowed)
+    }
+
+    /// The filled button at a page's foot says all of its name with large text: on two lines where one is too short.
+    func testTheMainButtonsNameIsNotCut() {
+        for name in ["Das nächste Fahrzeug in Ihre Richtung verfolgen", "Anderen Weg suchen"] as [LocalizedStringKey] {
+            let bar = { (title: LocalizedStringKey) in FootBar(title: title, stacks: true) { RoundGlassButton("ellipsis", label: "More") {} } }
+            for type in [DynamicTypeSize.xxxLarge, .accessibility2] {
+                let one = size(bar("Los"), width: 375, type).height, all = size(bar(name), width: 375, type).height
+                let free = size(Text(name).font(.body.weight(.semibold)), type).width * 0.6
+                if free > 375 - 40 - 60 { XCTAssertGreaterThan(all, one + 10, "\(type)") } else { XCTAssertGreaterThanOrEqual(all, one) }
+            }
+            // (beside others on a small iPhone it is not small print either)
+            XCTAssertGreaterThan(size(bar(name), width: 220, .large).height, size(bar("Los"), width: 220, .large).height + 3)
+        }
+    }
+
+    /// What is chosen is read in full with very large text, under the title.
+    func testAChoiceIsReadInFull() {
+        let row = { (chosen: String) in
+            ChoicePicker(selection: .constant(0), chosen: Text(verbatim: chosen)) { Text(verbatim: chosen).tag(0) } title: { Text(verbatim: "Abo") }
+        }
+        let short = size(row("GA"), width: 300, .accessibility5).height
+        XCTAssertGreaterThan(size(row("Halbtax-Abonnement für Jugendliche"), width: 300, .accessibility5).height, short + 50)
+        XCTAssertGreaterThanOrEqual(short, size(Text(verbatim: "Abo"), .accessibility5).height + size(Text(verbatim: "GA"), .accessibility5).height, "under the title")
+    }
+
+    /// With very large text where a ride goes to has the card's width: no name of one word in pieces beside the badge.
+    func testWhereARideGoesHasTheWholeWidth() {
+        let line = Town.ride("IC 8", Town.stop(1, "a", "Bern", Town.at(0, 0), at: 1_800_000_000), Town.stop(2, "b", "Thun", Town.at(0, 0), at: 1_800_000_900), mode: .rail).ride.line
+        let word = size(Text(verbatim: "Romanshorn").font(.body.weight(.medium)), .accessibility5)
+        let one = size(LineTo(line: ShownLine(line, to: "Bern"), headsign: "Bern"), width: word.width + 10, .accessibility5).height
+        XCTAssertEqual(size(LineTo(line: ShownLine(line, to: "Romanshorn"), headsign: "Romanshorn"), width: word.width + 10, .accessibility5).height, one, accuracy: 1)
+    }
+
+    /// A text that has to be there whole is drawn as wide as it was measured, not beyond its card.
+    func testAWholeTextStaysInItsWidth() throws {
+        let text = "Votre position permet d’afficher les arrêts proches et d’y faire commencer les trajets. Vous pouvez aussi saisir un départ vous-même."
+        for width in stride(from: 200, through: 300, by: 10) as StrideThrough<CGFloat> {
+            let words = Text(verbatim: text).font(.system(size: 15)).foregroundStyle(.black).wholeText()
+            let picture = try XCTUnwrap(ImageRenderer(content: words.frame(width: width, alignment: .leading).padding(40).background(.white)).cgImage)
+            XCTAssertEqual(CGFloat(picture.width), width + 80, accuracy: 1)
+            XCTAssertFalse(try hasInk(picture, from: Int(width) + 42), "\(width)")
+            XCTAssertTrue(try hasInk(picture, from: Int(width) - 20), "\(width)")
+        }
+    }
+
+    private func hasInk(_ picture: CGImage, from x: Int) throws -> Bool {
+        let w = picture.width, h = picture.height
+        var grey = [UInt8](repeating: 255, count: w * h)
+        let drawn = grey.withUnsafeMutableBytes { b in
+            CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+                .draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h)) != nil
+        }
+        XCTAssertTrue(drawn)
+        return (0..<h).contains { y in (x..<w).contains { grey[y * w + $0] < 200 } }
     }
 }

@@ -126,6 +126,8 @@ nonisolated struct WorldFrame: Sendable {
     }
     /// A height above the sea in the world.
     func up(_ height: Double) -> Double { (height - shift) * rise }
+    /// Where the eye is, and how high above the sea; nil: the map lies as good as flat.
+    var eyePlace: (place: CLLocationCoordinate2D, height: Double)? { rise > 0.01 ? (anchor.place(SIMD2(eye.x, eye.y)), shift + eye.z / rise) : nil }
 
     /// Points from the top left; nil behind the camera.
     func point(_ p: SIMD3<Double>) -> CGPoint? {

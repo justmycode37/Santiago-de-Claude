@@ -116,7 +116,7 @@ final class WorldMap: MapWorld {
     private let path = NWPathMonitor()
     private var isOffline = false, network: WorldDoor.Path?
     private let door: WorldDoor
-    private let names = NamePart(), lines = LinePart(), traffic = TrafficPart()
+    private let names = NamePart(), lines = LinePart(), traffic = TrafficPart(), levels = LevelPart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -181,7 +181,7 @@ final class WorldMap: MapWorld {
         mayFetch()
         if !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
         r.context.isCalm = UIAccessibility.isReduceMotionEnabled
-        WorldParts.add(to: r)
+        WorldParts.add(to: r, levels: levels)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
         r.add(lines)
         r.add(traffic)
@@ -287,6 +287,9 @@ final class WorldMap: MapWorld {
     }
 
     var standVersion: Int { landVersion &* 1024 &+ (renderer.context.rails?.railsVersion ?? 0) &* 2 &+ (renderer.context.decks == nil ? 0 : 1) &+ CablewayRopes.shared.version &* 512 }
+    var eye: (place: CLLocationCoordinate2D, height: Double)? {
+        renderer.blend > 0 ? renderer.frame?.eyePlace : nil
+    }
     func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
 
     /// (each who asks keeps a copy of its own: it remembers the portals)
@@ -364,7 +367,7 @@ final class WorldMap: MapWorld {
     func leap() { renderer.leap() }
     func away(from shot: MapShot, pace: SIMD2<Double>) -> Double {
         guard renderer.blend > 0, let host else { return 0 }
-        return WorldAnchor.back(shot, height: Double(host.view.bounds.height), view: renderer.camera?.fieldOfView ?? MapCamera.view, plane: renderer.plane(at: shot.center), pace: pace) { renderer.context.height(at: $0) }
+        return WorldAnchor.back(shot, height: Double(host.view.bounds.height), view: renderer.camera?.fieldOfView ?? MapCamera.view, plane: renderer.plane(at: shot.center), pace: pace) { renderer.context.foot(at: $0) }
     }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
@@ -372,6 +375,13 @@ final class WorldMap: MapWorld {
     func themeChanged(_ t: MapTheme) {
         renderer.context.look = WorldLook(t)
         draw(t)
+    }
+
+    var heights: WorldHeights? { renderer.context.ground?.heights }
+    func look(into scene: LevelScene?, floor: Int?) {
+        levels.stand(scene)
+        levels.show(floor)
+        asksForFrame()
     }
 
     func shapesChanged() {
@@ -402,7 +412,7 @@ final class WorldMap: MapWorld {
             if case .line(let all) = s.geometry {
                 var way = all
                 if s.on == .rope, let ropes, case let path = EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), let hung = hangs.way(path, ropes) { way = hung; journeys.formUnion(hangs.lines(path)) }
-                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, on: s.on))]
+                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, on: s.on, heights: way.count == s.heights.count ? s.heights : []))]
             }
             let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
             guard s.on == .rope, ropes != nil else { return [line(WorldLine(ways: ways))] }

@@ -87,6 +87,40 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that
   has you on it. Where the company publishes only a PDF or a map page, the button opens that in a new tab.
 
+## Ski day (`src/extensions/ski/day.ts`, `day-sheet.ts`)
+
+**Ski day**, in the search's Nearby row (the `search.categories` extension point): pick a ski area, and a sheet says
+which valley station to go to, when to leave, which lifts are open and the last way home. It starts from the trip's
+start, else from you; the day is today before 08:00, else tomorrow; at the lift by 09:00. All three can be changed there.
+
+- **The search** (`findAreas`): by the area's name, hyphens, dots, spaces and accents aside ("St Moritz", "Hochybrig");
+  then, from 3 letters, the areas with a stop in their box (about 1 km round) whose name starts with what is typed:
+  Davos finds Parsenn and Jakobshorn. Only what no stop there is named after is listed by hand (`ALSO`: the Engadin's
+  four areas, and Pontresina for Diavolezza-Lagalb). Other valleys and regions (Goms, Val d'Anniviers) find nothing.
+- **Which station** (`valleys`): the feet of lifts with a stop within 800 m (all, where
+  none has one: Braunwald, up its funicular), those that reach at least a quarter of
+  the runs that the best one reaches (`skiReach`: every run and lift you can get to on skis and lifts, with up to
+  300 m on foot at the top of a gondola or cable car, as in Oberterzen). So a small part on its own never wins by a
+  minute: Tschentenalp reaches 6 km, Oey 88. Feet a run leads on down from (mid stations) are left out, and lifts
+  out of service (below). At most 5 are planned to, one request each: gondolas and cable cars, then chairs, then drag
+  lifts; those by a railway stop first; then the longest. When none of the 5 is within 1.5 km of the start, the last
+  gives way to the first in that order that is (in Verbier, the Médran gondola).
+- **The best one** (`rankTrips`): the one you can leave last for and still be there in time; of those within 10
+  minutes of it, one that reaches clearly more, then one with fewer changes. Too late for today, **Plan from now**
+  takes the one you are at first. A lift known to be closed on the day planned comes last,
+  unless one as big beside it is known to be open (Zermatt: the old cable car to Furi and the Matterhorn Express).
+- **Which lifts are open**: from LiftRadar, as below. With Lift busyness off, nothing is asked until you tap **Check
+  which lifts are open**; the same once an hour per area holds. Where LiftRadar has no resort it says that it is not
+  known; for another day, that today's status says nothing about that day.
+- **The last way home**: `lastConnection` (`src/last-connection.ts`), from the station picked to where you started,
+  one request.
+- **Show the journey** and the **Last way home** row open the very journey the sheet speaks of, from the same start; Back
+  leads by the list of journeys to the sheet. Times are the journeys' own (`connStart`), so the walk to the platform counts.
+
+Limits: only lifts in the ski data count. Railways that take skiers up (the Parsennbahn from Davos, the Gornergrat)
+are not in it, so for Parsenn it offers Klosters only. Where two lifts leave from one place (Le Châble), it is named
+after the longer one.
+
 ## Your speed, measured (`src/extensions/mtb/route.ts`)
 
 Off until switched on: **Track my skiing speed** in Settings › Add-ons › Ski areas (`ext:ski:track`). While it is on
@@ -131,10 +165,13 @@ data), so what is real and what is guessed are kept apart:
   it asks (sooner only after a read that failed, or once a resort's status turns 12 hours old). An area's resorts are
   those LiftRadar links to it or places in its box (2 km round); their lifts are matched to ours by name: the words
   two names share (Dice ≥ 0.6, the lift's kind and ref left out), never a drag lift to a chair, a carpet or a
-  funicular, never two names whose numbers differ (Plateau Rosa 3 and 1; I is 1). Only `open` and `closed` count;
+  funicular, never two names whose numbers differ (Plateau Rosa 3 and 1; I is 1). One left over that LiftRadar names by its
+  ends and its own name, "Zermatt - Furi (Matterhorn-Express)", is ours of that own name beside our lift of those ends
+  (both ends within 300 m: Matterhorn Express 1, not 2 to 4). Only `open` and `closed` count;
   `unknown`, `preparation` and the like leave the lift as if LiftRadar did not have it. A read that fails is tried
   again at the first ask 5 minutes or more later (not at every pan of the map); a resort that cannot be read leaves
-  the area's others, and has them all read again at the first ask 5 minutes or more later. A resort's status more than 12 hours old
+  the area's others, and has them all read again at the first ask 5 minutes or more later. For a resort that gives no time of its own (`updated_at` null: Davos,
+  Klosters and Engelberg in December 2026), the time LiftRadar read it counts, and is shown as "read 09:41". A resort's status more than 12 hours old
   is not used (LiftRadar went a day without a read in December 2026): its lifts get the estimated wait only, and are
   no longer drawn closed; an area's read is kept no longer than its oldest status is fresh. In December 2026, 83 of
   our 232 areas had a resort, and 710 of their 1,049 named lifts a match.
@@ -159,7 +196,8 @@ Dijkstra over a graph built per request (under 40 ms for the largest area):
   which also go down. Time: `aerialway:duration` where mapped, else the length at a typical line speed (chair 4 m/s,
   gondola 5.5, cable car 8, drag lifts 2.8), plus 2 minutes' wait (with Lift busyness on: the estimated wait, and
   closed lifts left out); none for a piece that goes on from another piece of the same lift (`j`), as from a station
-  on the way.
+  on the way. A lift whose name says it is out of service is never ridden (`outOfService`: "Reusch - Oldenegg -
+  Hors-service", the only one in December 2026; German and Italian too).
 - **On foot** (1 m/s): between vertices of different runs and lifts within 40 m (OpenStreetMap seldom joins a run to
   the lift station it ends at), and from the start and to the end, up to 300 m. One such walk at a time: a walk from a
   vertex leads to a copy of the next one with no walks of its own, so a route never hops on foot from vertex to vertex
@@ -215,8 +253,8 @@ swisstopo's official cableways (swissTLM3D) and terrain:
 ## The piste maps (`ski/maps.json`)
 
 By hand, per area id of `ski/areas.json`: a map, a list of them (an area's panels, or the maps of its parts), or a
-link only. A map: the picture's address on the lift company's or the resort's own site (linked to, never copied into
-the repository: the maps are their artwork; not a PDF, not a signed address), its size in px, and control points
+link only. A map: the picture's address on the lift company's, the resort's or Switzerland Tourism's site (linked to,
+never copied into the repository: the maps are the lift companies' artwork; not a PDF, not a signed address), its size in px, and control points
 `[lon, lat, x, y]` (`src/extensions/ski/route.ts`). A link only, `{ "url": … }`: the operator's PDF or map page,
 opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is the flattest surface
 through the control points (an affine fit plus a cone at each point, a linear radial basis): exact at the points,
@@ -225,11 +263,11 @@ December 2026: half stray under 0.4 % of the picture's width; the worst, 7 %, ar
 inverse-distance fit before it bent them twice as much). You get a dot only within 1.5 km of a control point and on
 the picture (further, a perspective painting may not show the place: the dot landed in its sky); an area can reach
 beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
-the maps of the areas you are in (their box, plus `REACH_M`, 300 m north–south) the button opens one that has you on
-its picture, of several the one whose points' centre is nearest; else the first map of the best area, the one with
-the nearest lift or run (while its file loads: a box that has you without the margin, then the smallest), and none if
-it has none: not a neighbour's (`pickMap`). Over every lift vertex of `ski/` (December 2026): no area got another's
-map or link.
+the areas you are in (their box, plus `REACH_M`, 300 m north–south), the one with the nearest lift or run first (while
+its file loads: a box that has you without the margin, then the smallest), the button opens the first that has you on
+a picture, of its panels the one with the nearest control point; else the first map of the best area. If the best area
+is not in the list, no map, not a neighbour's: Davos's Bündalift is not on Parsenn's (`pickMap`). Over every lift vertex and every fourth run vertex of the areas in the list
+(December 2026): no area got another's map or link.
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
 in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
@@ -241,23 +279,33 @@ within 6 % of the picture's width (median); a link: its address only.
 the candidate points, and `fit` prints each point's left-out error and draws (`--overlay`) where every lift lands,
 each of its vertices, and names the lifts whose middle strays over 2 % of the width off the line between their ends
 (a painted lift is straight); aim for at least 8 points and a median within 5 %. A lift that strays needs a point
-nearer it: one of its own vertices, read at the same share of the way along the painted line.
+nearer it: one of its own vertices, read at the same share of the way along the painted line, or at the share of
+the run's points beside it: two points close on the ground but far apart on the picture make the dot jump back.
+Then draw the runs the same way (`mapPixel` over the `pistes` of `ski/<id>.json`): you are on them more than on the
+lifts, and a run far from any lift (a valley run, the back of a summit) can land in the painted sky though every lift
+fits. Pin those with the run's own vertices, at its hairpins and its end.
 
 Where a picture may come from: one JPG, PNG or WebP of the winter map from the lift company, the resort's tourism
 office or their own CDN (a CDN's resized or converted copy counts; so does the painting behind their live map, if
-runs and lifts are painted on it). Not third-party copies (skimap.org, bergfex, onthesnow…), not stitched tiles, not
+runs and lifts are painted on it); else from Switzerland Tourism's snow report (`snow.myswitzerland.com/schneebericht/`,
+an area's page, "Pistenplan"), which has most resorts' maps: `static.stnet.ch/wispo/images/<area>/picture-<n>/<n>-o.jpg`,
+and one too big for `check` through its own resizer, `img.myswitzerland.com/ext/w_3000,c_limit,q_80/<that address>`.
+Compare its lifts with ours first: some are years old (Obersaxen's is from 2012, with lifts that are gone). Not
+third-party copies (skimap.org, bergfex, onthesnow…), not stitched tiles, not
 a signed address. `check` asks for 1200 to 4500 px wide, at most 12 MP and about 4 MB (8 MB at most), the same size
 whatever the browser accepts (a CDN can send WebP to one and JPEG to another), and nothing that refuses a foreign
 page. Without one, an area of 5 lifts or more gets a link to the operator's PDF or map page where there is one; a smaller one gets none.
 
-December 2026: 98 of the 232 areas, 56 with a map and 42 with a link only (of the 90 areas of 5 lifts or more, 85: 43 maps).
-Most of the links are resorts that show their map only as a PDF or as a live map drawn over a bare painting (SIS,
-infosnow, intermaps): Laax, Davos, Engelberg, Adelboden-Lenk, Andermatt-Sedrun, Crans-Montana, Mürren, the Jungfrau
-areas. Glacier 3000, Eggli and Wispile are on Gstaad's map, with Schönried's. Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
-How accurate, as that left-out median: 0.4 to 4.7 % of the picture's width (Zermatt 53 px of 3262; Arosa Lenzerheide
+December 2026: 98 of the 232 areas, 92 with a map and 6 with a link only (of the 90 areas of 5 lifts or more, 85: 79 maps).
+The links are those with no picture that is big enough and shows today's lifts: Hoch-Ybrig, Obersaxen Mundaun (both
+out of date), Sattel-Hochstuckli, Les Pléiades, Bannalp (too small) and Braunwald (no runs on it). Glacier 3000, Eggli and
+Wispile are on Gstaad's map, with Schönried's; Adelboden-Lenk's has Engstligenalp and Betelberg, the Jungfrau's both
+Grindelwald areas, Andermatt's Disentis. Of the 98 areas of 2 to 4 lifts, 13 have a map (most others publish none, or one under 1200 px).
+How accurate, as that left-out median: 0.2 to 4.7 % of the picture's width (Zermatt 53 px of 3262; Arosa Lenzerheide
 1.1 % on 55 points: the painting bends the valley a lot, so it takes many). Points were added on lifts that strayed
 off their painted line; those `fit` still names are painted curved, or bend on the ground too. Near a control point it is closer: enough to tell which
-lift or run you are on, not which turn. Some pictures are older than this season (Arosa Lenzerheide 2020/21, Scuol
-2020, Belalp 2023/24: the newer ones are PDFs or too big); the lifts on them were compared with the current map.
-The addresses are the operators' own, and break when they upload a new edition: `node tools/test_extensions.mts` does not
+lift or run you are on, not which turn. Some pictures are older than this season (Ischgl-Samnaun 2016, Davos 2017/18, Arosa Lenzerheide 2020/21, Scuol
+2020, Wildhaus 2020, Kandersteg 2021, Belalp 2023/24, Laax before 2024/25: a
+newer one, where there is one, is a PDF or too big); the lifts on them were compared with ours.
+The addresses are the operators' own or Switzerland Tourism's, and break when a new edition is uploaded: `node tools/test_extensions.mts` does not
 fetch them, `python3 tools/build_ski.py pistemap check <url>` does.

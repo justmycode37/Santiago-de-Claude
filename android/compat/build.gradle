@@ -1,0 +1,29 @@
+// Build only the compatibility activity's bridge from the pinned npm sources.
+// This keeps the Android plugins and existing https://localhost storage available.
+plugins {
+    id 'com.android.library'
+}
+def capacitor = rootProject.file('node_modules/@capacitor/android/capacitor/src/main')
+android {
+    namespace = 'com.getcapacitor.android'
+    compileSdk = 37
+    defaultConfig { minSdk = 26 }
+    sourceSets {
+        main {
+            manifest.srcFile new File(capacitor, 'AndroidManifest.xml')
+            java.srcDir new File(capacitor, 'java')
+            res.srcDir new File(capacitor, 'res')
+            assets.srcDir new File(capacitor, 'assets')
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    api 'androidx.appcompat:appcompat:1.7.1'
+    api 'androidx.coordinatorlayout:coordinatorlayout:1.3.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'org.apache.cordova:framework:10.1.1'
+}

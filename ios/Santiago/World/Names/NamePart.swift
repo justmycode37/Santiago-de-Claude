@@ -146,7 +146,7 @@ final class NamePart: WorldPart {
     private func seen(_ frame: WorldFrame, _ world: WorldContext) -> NameTurn.Seen {
         let look = world.look, style = look.satellite ? "ground-satellite" : look.isDark ? "ground-dark" : "ground-light"
         return NameTurn.Seen(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
-                             style: style, version: version, land: world.ground?.version ?? 0)
+                             style: style, version: version, land: world.ground?.version ?? 0, level: world.levelSight.map { $0.floor + 1 } ?? 0)
     }
 
     /// The pictures of new names go into the one they are all in, between the frames: nothing is written to where one on its way reads.
@@ -188,7 +188,7 @@ final class NamePart: WorldPart {
         let heights = world.ground?.heights
         let question = NameQuestion(NameMaker.Ask(frame: frame, style: now.style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
                                                                                 signs: signs, labels: labels, reserved: reserved, land: { heights?($0) }, shownAt: drawn?.at ?? frame.time,
-                                                                                generation: generation, isCalm: world.isCalm))
+                                                                                generation: generation, isCalm: world.isCalm, sight: world.levelSight))
         let work = Task.detached(priority: .medium) { await question.take(to: maker) }
         Task { [weak self, weak world] in
             let a = await work.value
@@ -333,6 +333,8 @@ nonisolated struct NameTurn {
     struct Seen: Equatable {
         var latitude: Double, longitude: Double, zoom: Double, pitch: Double, bearing: Double, shift: Double
         var style: String, version: Int, land: Int
+        /// Which level of a station is looked at, from 1 on.
+        var level = 0
 
         /// The names of the one are, but for a few at the edge, those of the other: the same colours, less than half a screen between them.
         func isLike(_ o: Seen) -> Bool {
@@ -481,6 +483,8 @@ actor NameMaker {
         var generation = 0
         /// Reduce Motion: a name is at its new height at once.
         var isCalm = false
+        /// A level of a station is looked at: over it no street has its name.
+        var sight: LevelSight?
     }
     struct Answer: Sendable {
         var tiles: [WorldNames.Wish], keys: Set<TileKey>
@@ -572,6 +576,8 @@ actor NameMaker {
                 found.append(n)
             }
         }
+
+        if let l = a.sight { found.removeAll { n in l.hides(n.at, land: a.land(n.at) ?? f.shift) } }
 
         // How large each is, and where it goes.
         if pictures.count > 1000 { let stay = Set(standing.values.map(\.key)); pictures = pictures.filter { stay.contains($0.key) } }

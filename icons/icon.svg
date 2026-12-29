@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#344d77"/>
+  <rect width="512" height="512" rx="112" fill="#151719"/>
   <g id="glyph">
-    <path d="M256 422 157.5 280.5A120 120 0 1 1 354.5 280.5Z" fill="#fff"/>
-    <circle cx="256" cy="212" r="50" fill="#ffd34b"/>
+    <g transform="scale(5.12)">
+      <path fill="white" fill-rule="evenodd" d="M20 26H44C59 26 65 31 73 41L81 52C86 59 84 64 75 64H20Q14 64 14 58V56Q14 50 20 50H32A4 4 0 0 0 32 42H20Q14 42 14 36V32Q14 26 20 26ZM44 40V46Q44 50 48 50H64Q68 50 65 46L62 42Q57 35 48 35Q44 35 44 40Z"/>
+      <rect x="14" y="70" width="70" height="6" rx="3" fill="white"/>
+    </g>
   </g>
 </svg>

@@ -7,10 +7,10 @@ in one place, so all of them behave the same.
 
 | Part | Where |
 |---|---|
-| The links the app gives out (`santiago://open#go=home`, `work`, `departures`, `board&id=8507000`, `saved&id=`, `recent&id=`, `search&q=`) | `SantiagoShared/Model/OutsideLink` |
+| The links the app gives out (`santiago://open#go=home`, `work`, `departures`, `board&id=8507000`, `saved&id=`, `journey&id=`, `recent&id=`, `search&q=`) | `SantiagoShared/Model/OutsideLink` |
 | Every address the app takes: those, a shared journey, a shared place, `geo:`, and the add-ons' pages (`#event/<id>`, `#hikes`, `#hike/<id>`, `#skiday/<area>`, also with a day: `/2027-01-16`; while the add-on is off the add-ons open, and the link goes on once it is switched on), and Settings (`#settings`, `/language`, `/addons`) | `Santiago/Outside/Model/AppLink` |
 | Carrying it out: waits for the sheet and the question about your position, closes whatever covers the sheet (`AppModel.uncover`) | `Santiago/Outside/AppRouter` |
-| What the app tells the outside: words, saved places, last stop | `Santiago/Outside/OutsideRoot`, `SantiagoShared/Model/OutsideStore` |
+| What the app tells the outside: words, saved places, last stop; saved and followed journeys; when to leave | `Santiago/Outside/OutsideRoot`, `SantiagoShared/Model/OutsideStore`; `Santiago/Outside/OutsideJourneys` |
 | The icon's menu | `QuickActions`, `Model/IconShortcuts` |
 | Siri, Shortcuts, Spotlight, the Action button | `SantiagoShared/Intents`, `Santiago/Outside/Intents` |
 | Widgets and controls | `SantiagoWidgets`; their views are in `SantiagoShared/Views`, so that the app can draw them for pictures |
@@ -36,11 +36,32 @@ then show empty shapes, write nothing, and ask again after 5 minutes; the app ha
 key of its own, as two widgets may write at the same moment.
 
 **What it remembers.** The stop opened last and the widgets' boards go with "Clear search history". With "Remember searches" off they are
-kept only while a departures widget is placed. On a locked iPhone the names of starred places and of the stop opened last are hidden where
+kept only while a departures widget is placed. On a locked iPhone the names of starred places, of the stop opened last and of a journey's stops are hidden where
 iOS hides private content; Spotlight's list (an index of its own) cannot be read then.
 
 **Language.** The app can speak another language than the iPhone. It writes the words the extensions show into the group
 (`OutsideWords`, `ShareWords`). Names in the widget gallery, in Shortcuts and what Siri says follow the iPhone.
+
+**The widgets** are one family with the Live Activity ([live.md](live.md)): where, and how long until then, are the two large things, always at the same
+places; under them the line's badge and what follows, in grey. No heading names the app, and there is at most one icon. Three kinds, each with one question:
+
+| Kind (`OutsideKind`) | Says | Sizes |
+|---|---|---|
+| `departures` | what leaves next from a stop; the large minutes are of the first that runs, which is the strong row under them | small, medium, large, Lock Screen |
+| `next-trip` | the followed trip, else the next saved journey: when to set out, then where to get on, change and get off | small, medium, Lock Screen |
+| `places` ("Saved places") | when to leave for Home, Work or a chosen place, where that is known; else the place | small, medium, Lock Screen |
+
+A `kind` and its settings never change: widgets that are placed would vanish. Their pieces are in `SantiagoShared/Views/WidgetBits`. iOS draws all pictures
+of a timeline ahead, so a view takes the time from `\.shownAt`, never from `.now`; only `WidgetClock` runs by itself. In one colour (tinted, clear, Lock Screen)
+what is filled becomes an outline and a changed platform gets a sign (`TripInk.isPlain`).
+
+**Next trip.** The app writes the followed trip and the next saved journeys into the group whenever they change (six at most, the followed one to the minute). The widget
+asks for their live times itself (`OutsideTrip`, by trip and day, without who asks or where they are): every quarter of an hour from an hour before and on the way, before that
+once or twice. Where it knows nothing newer than half an hour it says as of when. What is over is never shown.
+
+**When to leave.** The widget does not know where you are or where your places are, so it cannot ask. It shows the Now page's last answer for Home and Work, with its
+age, until its connections have left or three hours have passed; then the place alone. That answer goes with the search history, and when Home or Work moves.
+`OutsideWaysSource` is the only place that says where the answers come from.
 
 **Departures.** The widget asks the engine itself (`OutsideBoard`, a small reader of its messages; the app's client is too large for an
 extension). One answer holds many departures, from which the timeline is made. It asks again after 20 to 30 minutes, later at night and
@@ -64,4 +85,5 @@ it is next opened; after 15 minutes it only deletes it.
 - **A text:** in the extensions through `OutsideWords` or `ShareWords`; then `scripts/build-string-catalog.mjs`, which also writes the
   extensions' own small catalogs.
 
-Pictures: `scripts/dev.sh shot outside-widgets out.png` (also `outside-lock`, `outside-share`, `outside-siri`, `outside-open:<link>`).
+Pictures: `scripts/dev.sh shot outside-widgets out.png` (also `outside-lock`, `outside-empty`, `outside-share`, `outside-siri`, `outside-open:<link>`). They are drawn in the
+app. `SantiagoUITests/WidgetLookTests` puts the real ones on the simulator's Home Screen, photographs them and fails on an empty one.

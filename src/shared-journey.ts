@@ -4,7 +4,16 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { sameEnds } from './geo.ts';
 export { sameEnds };
 export interface JourneyDest { title: string; subtitle?: string; lngLat: LngLat; origin?: string; kanteId?: string; own?: JourneyDest }
-export interface JourneyVia extends JourneyDest { stayS: number }
+/** `next`: the via after it, so that whatever passes a via on passes them all. */
+export interface JourneyVia extends JourneyDest { stayS: number; next?: JourneyVia }
+/** As many as the engine takes (MAX_VIA), and the longest they may be stayed at together. */
+export const MAX_VIAS = 3, MAX_STAY_S = 43200;
+/** This via and those after it, each with its own `next`. */
+export const viasOf = (via: JourneyVia | null | undefined): JourneyVia[] => (via ? [via, ...viasOf(via.next)] : []);
+export const chainVias = (vias: readonly JourneyVia[]) =>
+  vias.reduceRight<JourneyVia | null>((next, { next: _, ...v }) => (next ? { ...v, next } : v), null);
+/** No via in `now` that `was` did not have. */
+export const viasKept = (now: JourneyVia | null, was: JourneyVia | null) => viasOf(now).every((v) => viasOf(was).some((w) => v === w || sameEnds(v, w)));
 export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
 export interface SharedJourney {
   from: JourneyDest; to: JourneyDest; mode: 'dep' | 'arr'; at: number;
@@ -59,12 +68,12 @@ const stId = (id: string | undefined) => (id?.startsWith('st:') ? id : '');
 export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   const { from, to, via } = shared, put = <T extends JourneyDest>(e: T): T => ({ ...e, lngLat: e.lngLat.map((n) => Number(coord(n))) as LngLat });
   const sent = put(from), bare = { ...sent, kanteId: undefined };
-  const fromId = stId(from.kanteId) && [to, via].some((e) => !!e && !sameEnds(put(e), sent) && sameEnds(put(e), bare)) ? [enc(from.kanteId)] : [];
+  const vias = viasOf(via), fromId = stId(from.kanteId) && [to, ...vias].some((e) => !!e && !sameEnds(put(e), sent) && sameEnds(put(e), bare)) ? [enc(from.kanteId)] : [];
   const fields = [
     (shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
     enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(stId(to.kanteId)),
     ...fromId, ...[...from.lngLat, ...to.lngLat].map(coord),
-    ...(via ? [enc(via.title), enc(stId(via.kanteId)), via.stayS.toString(36), ...via.lngLat.map(coord)] : []),
+    ...vias.flatMap((v) => [enc(v.title), enc(stId(v.kanteId)), v.stayS.toString(36), ...v.lngLat.map(coord)]),
   ];
   return Object.assign(new URL(page), { search: '', hash: 'r=' + fields.join(SEP) }).href;
 }
@@ -72,26 +81,30 @@ const validEnd = (end: JourneyDest | null) => !!end && typeof end.title === 'str
   && Array.isArray(end.lngLat) && end.lngLat.length === 2 && end.lngLat.every(Number.isFinite) && Math.abs(end.lngLat[0]) <= 180 && Math.abs(end.lngLat[1]) <= 90
   && (end.subtitle === undefined || typeof end.subtitle === 'string') && (end.kanteId === undefined || typeof end.kanteId === 'string');
 export function valid(s: SharedJourney): SharedJourney | null {
+  const vias = viasOf(s.via);
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string') || (s.core !== undefined && typeof s.core !== 'string')
     || (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options)))
-    || (s.via !== undefined && !(validEnd(s.via) && Number.isInteger(s.via.stayS) && s.via.stayS >= 0 && s.via.stayS <= 43200))) return null;
+    || (s.via !== undefined && !(validEnd(s.via) && vias.length <= MAX_VIAS && vias.every((v) => validEnd(v) && Number.isInteger(v.stayS) && v.stayS >= 0)
+      && vias.reduce((sum, v) => sum + v.stayS, 0) <= MAX_STAY_S))) return null;
   return {
     from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined, options: s.options,
-    core: s.core || undefined, ...(s.via ? { via: { ...endpoint(s.via), kanteId: s.via.kanteId, stayS: s.via.stayS } } : {}),
+    core: s.core || undefined, ...(s.via ? { via: chainVias(vias.map((v) => ({ ...endpoint(v), stayS: v.stayS })))! } : {}),
   };
 }
 function readShort(body: string): SharedJourney | null {
-  const f = (body.includes(SEP) ? body : body.replace(/%7E/gi, SEP)).split(SEP), fromId = f.length === 12 || f.length === 17 ? dec(f.splice(7, 1)[0]) : undefined;
-  if ((fromId !== undefined && !fromId.startsWith('st:')) || (f.length !== 11 && f.length !== 16)
-    || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1]) || (f[13] && !/^[0-9a-z]+$/.test(f[13]))) return null;
-  const [flng, flat, tlng, tlat, , , , vlng, vlat] = f.slice(7).map((c) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN));
+  const f = (body.includes(SEP) ? body : body.replace(/%7E/gi, SEP)).split(SEP), fromId = f.length > 11 && f.length % 5 === 2 ? dec(f.splice(7, 1)[0]) : undefined;
+  if ((fromId !== undefined && !fromId.startsWith('st:')) || f.length < 11 || f.length % 5 !== 1
+    || !/^[da][0-9a-z]+$/.test(f[0]) || !/^[0-9a-z]*$/.test(f[1])) return null;
+  const num = (c: string) => (/^-?\d+(\.\d+)?$/.test(c) ? Number(c) : NaN), [flng, flat, tlng, tlat] = f.slice(7).map(num);
+  const vias = Array.from({ length: (f.length - 11) / 5 }, (_, i): JourneyVia => (([title, id, stay, lng, lat]) => (
+    { title: dec(title), kanteId: dec(id) || undefined, stayS: /^[0-9a-z]+$/.test(stay) ? parseInt(stay, 36) : NaN, lngLat: [num(lng), num(lat)] }))(f.slice(11 + 5 * i)));
   return valid({
     from: { title: dec(f[2]), subtitle: dec(f[3]) || undefined, kanteId: fromId, lngLat: [flng, flat] },
     to: { title: dec(f[4]), subtitle: dec(f[5]) || undefined, kanteId: dec(f[6]) || undefined, lngLat: [tlng, tlat] },
     mode: f[0][0] === 'a' ? 'arr' : 'dep', at: parseInt(f[0].slice(1), 36), rides: f[1],
-    ...(f.length === 16 ? { via: { title: dec(f[11]), kanteId: dec(f[12]) || undefined, stayS: parseInt(f[13], 36), lngLat: [vlng, vlat] } } : {}),
+    ...(vias.length ? { via: chainVias(vias)! } : {}),
   });
 }
 export function readSharedJourney(hash: string): SharedJourney | null {

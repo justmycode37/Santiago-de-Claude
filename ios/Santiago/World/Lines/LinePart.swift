@@ -112,6 +112,7 @@ final class LinePart: WorldPart {
         while c.found.count < all.count {
             for i in c.found.count..<min(all.count, c.found.count + 16) {
                 let k = all[i], p = WorldLines.place(k.at)
+                if let h = k.height { c.found.append((h, 0.2)); continue }
                 // (a bridge over a tunnel is not the tunnel's)
                 c.found.append(k.tunnel == nil ? world.way(at: p, toward: c.lines.toward(i), on: c.on[k.line]) : world.height(at: p).map { ($0, world.before(at: p)) })
             }

@@ -1,16 +1,19 @@
 import { MAP_BOUNDS, map } from './map.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { journeyRailParts, stepFeatures, type JourneyStep } from './journey-steps.ts';
 import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
 import { DrawnLines, FILL_KM, railPortals, rideTunnelParts, type TileLine } from '../live-lines.ts';
-import { journey } from './state.ts';
+import { journey, searchState } from './state.ts';
+import { viasOf } from '../shared-journey.ts';
 import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
+import { endQuickLine, handOver } from './quick-line.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
   kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'friend';
-  under?: boolean; band?: number; step: number; done?: boolean; color?: string; end?: boolean; img?: string; sort?: number; approx?: boolean;
+  under?: boolean; band?: number; step: number; done?: boolean; color?: string; end?: boolean; img?: string; sort?: number; approx?: boolean; pinned?: boolean;
 }
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 type Expr = maplibregl.ExpressionSpecification;
@@ -22,7 +25,11 @@ export const ROUTE_FC: GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Po
 export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'jBody', 'jFoot', 'jHandle'].map((id) => document.getElementById(id)!);
 export const WALK = '#FFD34B';
 const WALK_EDGE = '#14161A', DEPTH_BANDS = [1, 2, 3, 4, 5, 6, 7, 8], AWAY: [number, number] = [0, 1e5], BASE_SOURCE = 'base_v1.0.0';
+const PINNED_M = 150, AT_STATION_M = 700; // (a station's pin may be far from the platform)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
+const look13 = lookIs13();
+/** Widths at zoom 10 and 17; the new look's are JourneyMapLayer.swift's, where a walk is dots without an edge (map13-route.ts). */
+const W: Record<'edge' | 'ride' | 'walk' | 'walkEdge', [number, number]> = look13 ? { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] } : { edge: [12, 13], ride: [7, 8], walk: [3.5, 8], walkEdge: [5, 10.5] };
 const S = { tilted: false, listening: false, active: false, hasDepth: false, timer: 0, lastPaths: [] as LngLat[][], lastCoverage: '', lastManager: undefined as unknown };
 const chunks = new WeakMap<LngLat[], Chunk[]>(), tracksByTile = new WeakMap<object, { lines: TileLine[]; index: DrawnLines }>();
 const setP = (...a: Parameters<typeof map.setPaintProperty>) => map.setPaintProperty(...a);
@@ -58,16 +65,16 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
       { id: 'route-veil', type: 'background', paint: { 'background-color': dark ? '#141a24' : '#f6f8fa', 'background-opacity-transition': { duration: 180 },
         'background-opacity': interp(8, veil(dark ? 0.38 : 0.44), 12, veil(dark ? 0.58 : 0.6), 14, veil(dark ? 0.78 : 0.7), 15.5, veil(dark ? 0.8 : 0.68), 16.6, 0) } },
       ln('route-friend', kind('friend'), { 'line-color': dark ? '#8997A8' : '#717784', 'line-width': zoomW(4, 6), 'line-dasharray': [1.6, 1.4] }),
-      ...pair('route-ride-casing', kind('ride'), edge, 12, 13, 0.5),
-      ln('route-ride', surf(kind('ride')), { 'line-color': ink, 'line-width': zoomW(7, 8), 'line-opacity': op4 }, round),
-      ln('route-ride-tunnel', und(kind('ride')), { 'line-color': ink, 'line-width': wOr0(7, 8, true), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(0.32, 0.76) }, join),
+      ...pair('route-ride-casing', kind('ride'), edge, ...W.edge, 0.5),
+      ln('route-ride', surf(kind('ride')), { 'line-color': ink, 'line-width': zoomW(...W.ride), 'line-opacity': op4 }, round),
+      ln('route-ride-tunnel', und(kind('ride')), { 'line-color': ink, 'line-width': wOr0(...W.ride, true), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(0.32, 0.76) }, join),
       ...DEPTH_BANDS.map((band) => ln('route-depth-' + band, eq('band', band), { 'line-width': wOr0(4, 9, true), 'line-translate-anchor': 'viewport',
         'line-color': ['case', ['get', 'under'], dark ? '#8997A8' : '#384151', '#717784'], 'line-translate-transition': { duration: 0 },
         'line-translate': depthOffset(band, map.getPitch()), 'line-opacity': routeOpacity(0.15, 0.45) }, round, 15)),
-      ...pair('route-walk-casing', walkRouted, WALK_EDGE, 5, 10.5, 0.3, 0.75),
-      ln('route-walk', surf(walkRouted), { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-opacity': op4 }, round),
-      ln('route-walk-tunnel', und(walkRouted), { 'line-color': '#FFE199', 'line-width': wOr0(3.5, 8, true), 'line-dasharray': [2.5, 0.85], 'line-opacity': op4 }, join),
-      ln('route-walk-approx', ['all', kind('walk'), ['has', 'approx']], { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-dasharray': [1, 1.2], 'line-opacity': op4 }),
+      ...pair('route-walk-casing', walkRouted, WALK_EDGE, ...W.walkEdge, 0.3, 0.75),
+      ln('route-walk', surf(walkRouted), { 'line-color': WALK, 'line-width': zoomW(...W.walk), 'line-opacity': op4 }, round),
+      ln('route-walk-tunnel', und(walkRouted), { 'line-color': '#FFE199', 'line-width': wOr0(...W.walk, true), 'line-dasharray': [2.5, 0.85], 'line-opacity': op4 }, join),
+      ln('route-walk-approx', ['all', kind('walk'), ['has', 'approx']], { 'line-color': WALK, 'line-width': zoomW(...W.walk), 'line-dasharray': [1, 1.2], 'line-opacity': op4 }),
       ln('route-walk-covered', kind('wcov'), { 'line-color': WALK_EDGE, 'line-width': zoomW(1, 2.2), 'line-dasharray': [2, 2], 'line-opacity': routeOpacity(0.3, 0.8) }, join, 15),
     ],
     above: [
@@ -75,9 +82,9 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
         ...fixed, 'symbol-placement': 'line', 'symbol-spacing': interp(14.5, 18, 18, 30), 'icon-image': 'arr|k|' + theme,
         'icon-size': interp(14.5, 0.6, 17, 1), 'icon-rotation-alignment': 'map', 'icon-padding': 0,
       }, { 'icon-opacity': op4, ...(u && { 'icon-translate-anchor': 'viewport' as const, 'icon-translate': S.tilted ? AWAY : [0, 0] }) }, 14.5)),
-      { id: 'route-interchange', type: 'circle', source: 'route', filter: ['all', stopVisible, ['any', eq('transfer', true), eq('next', true)]],
+      { id: 'route-interchange', type: 'circle', source: 'route', filter: ['all', stopVisible, ['!=', ['get', 'pinned'], true], ['any', eq('transfer', true), eq('next', true)]],
         layout: { visibility: schematic }, paint: { 'circle-radius': 10, 'circle-color': casing, 'circle-stroke-color': names, 'circle-stroke-width': 2 } },
-      circle('route-stops', ['all', kind('stop'), stopVisible], { 'circle-color': edge, 'circle-stroke-color': ink, 'circle-stroke-width': endCase(3, 2.5),
+      circle('route-stops', ['all', kind('stop'), stopVisible, ['!=', ['get', 'pinned'], true]], { 'circle-color': edge, 'circle-stroke-color': ink, 'circle-stroke-width': endCase(3, 2.5),
         'circle-radius': interp(9, endCase(5, 2.5), 14, endCase(6, 4), 17, endCase(7, 4.5)) }),
       sym('route-labels', ['all', stopVisible, ['has', 'name'], ['!=', ['get', 'done'], true], ['any', ['>=', ['zoom'], 14], eq('end', true), eq('next', true)]], {
         visibility: schematic, 'text-field': ['get', 'name'], 'text-font': ['Frutiger Neue Bold'], 'text-max-width': 11, 'text-padding': 6,
@@ -94,12 +101,15 @@ export function routeLayers(theme: Theme): { below: maplibregl.LayerSpecificatio
     ],
   };
 }
-const LINE_OPACITIES: [string, number, number?][] = [
+const LINE_OPACITIES: [string, number, number?][] = look13 ? [
+  ['route-ride-tunnel', 0.4, 0.75], ['route-walk-tunnel', 0.4, 0.5], ['route-ride-casing', 0.5], ['route-ride-casing-under', 0.5], ['route-ride', 0.4],
+  ['route-walk', 0.4], ['route-walk-approx', 0.4, 0.6], ['route-walk-covered', 0.4, 0.6],
+] : [
   ['route-ride-tunnel', 0.32, 0.76], ['route-walk-tunnel', 0.4], ['route-ride-casing', 0.5], ['route-ride-casing-under', 0.5], ['route-ride', 0.4],
   ['route-walk-casing', 0.3, 0.75], ['route-walk-casing-under', 0.3, 0.75], ['route-walk', 0.4], ['route-walk-approx', 0.4], ['route-walk-covered', 0.3, 0.8],
 ];
 const TILT_WIDTHS: [string, number, number][] = [
-  ['route-walk-tunnel', 3.5, 8], ['route-ride-tunnel', 7, 8], ['route-ride-casing-under', 12, 13], ['route-walk-casing-under', 5, 10.5],
+  ['route-walk-tunnel', ...W.walk], ['route-ride-tunnel', ...W.ride], ['route-ride-casing-under', ...W.edge], ['route-walk-casing-under', ...W.walkEdge],
 ];
 export function refreshRouteHighlight() {
   syncTransitView();
@@ -226,11 +236,29 @@ function syncTransitView() {
   if (!transitView) refreshRails();
 }
 export const friendPaths = (): LngLat[][] => (journey.join && !journey.join.asking ? journey.join.paths : []);
+const AT_START_M = 60;
+let youAt: LngLat | null = null;
+/** The new look has no pin for the start while you stand at it: your own dot is there (JourneyMapLayer's `atStart`). */
+export function startPin(you: LngLat | null = youAt) {
+  youAt = you;
+  if (!look13 || !map.getLayer('route-pins')) return;
+  const at = ROUTE_FC.features.find((f) => f.properties.kind === 'pin')?.geometry.coordinates as LngLat | undefined, seen = you && at && distM(you, at) <= AT_START_M ? 0 : 1;
+  if ((map.getPaintProperty('route-pins', 'icon-opacity') ?? 1) !== seen) setP('route-pins', 'icon-opacity', seen);
+}
 export function setRoute(steps: JourneyStep[]) {
   hasRides = steps.some((step) => step.type === 'ride');
   updateTransitView();
   const features = stepFeatures(steps, !transitView), depth = features.some((f) => f.properties.band);
   if (S.active !== (features.length > 0)) map.setMaxBounds((S.active = features.length > 0) ? [[0, 40], [17, 53]] : MAP_BOUNDS);
+  // (the new look has one mark for an end: under the trip's pin no ring of the line; its name stays)
+  if (lookIs13()) {
+    const from = searchState.tripStart?.lngLat, to = journey.dest?.lngLat, vias = viasOf(journey.via).map((v) => v.lngLat);
+    const near = (p: LngLat | undefined, at: LngLat, m: number) => !!p && distM(p, at) < m;
+    for (const { geometry: g, properties: p } of features) if (p.kind === 'stop' && p.end && g.type === 'Point') {
+      const at = g.coordinates as LngLat;
+      p.pinned = near(from, at, p.step ? PINNED_M : AT_STATION_M) || near(to, at, steps[p.step + 1]?.type === 'arrive' ? AT_STATION_M : PINNED_M) || vias.some((v) => near(v, at, AT_STATION_M));
+    }
+  }
   if (depth && !S.hasDepth && map.getLayer('route-depth-1')) syncDepth();
   S.hasDepth = depth;
   if (!S.listening) {
@@ -239,7 +267,7 @@ export function setRoute(steps: JourneyStep[]) {
       tiltRoute();
       if ((all || (S.hasDepth && !S.tilted)) && map.getLayer('route-depth-1')) syncDepth();
     };
-    for (const [ev, fn] of [['zoomend', syncTransitView], ['moveend', refreshRails], ['styledata', () => tiltRoute(true)], ['pitch', () => onPitch()]] as const) map.on(ev, fn);
+    for (const [ev, fn] of [['zoomend', syncTransitView], ['moveend', refreshRails], ['styledata', () => (tiltRoute(true), startPin())], ['pitch', () => onPitch()]] as const) map.on(ev, fn);
     map.on('sourcedata', (e) => e.sourceId === BASE_SOURCE && (e.tile || e.sourceDataType === 'content') && refreshRails());
     SETTINGS.onChange((patch) => 'stations3dMap' in patch && map.getLayer('route-depth-1') && onPitch(true));
   }
@@ -248,4 +276,6 @@ export function setRoute(steps: JourneyStep[]) {
     ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind: 'friend', step: -1 } })));
   ROUTE_FC.features = features;
   map.getSource<maplibregl.GeoJSONSource>('route')?.setData(ROUTE_FC);
+  startPin();
+  features.length ? handOver() : endQuickLine();
 }

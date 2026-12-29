@@ -16,7 +16,7 @@ nonisolated struct SportAreaInfo: Identifiable, Hashable, Sendable {
     /// "4 Vallées – Verbier/La Tzoumaz/…" → "4 Vallées – Verbier".
     var shortName: String { Self.short(name) }
     static func short(_ name: String) -> String {
-        String(name.prefix { $0 != "/" }).trimmingCharacters(in: .whitespaces)
+        String(name.prefix { $0 != "/" }).trimmingCharacters(in: .whitespaces).replacing(" - ", with: " – ") // (OpenStreetMap writes "Zermatt - Breuil-Cervinia")
     }
 }
 

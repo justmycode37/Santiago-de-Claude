@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page's background (index.html: body, light), shown before it has drawn: the window, the WebView, the
+         splash. values-night has the dark one. -->
+    <color name="app_background">#FCFCFC</color>
+    <!-- The departures widget (BoardWidget.java), in the page's colours -->
+    <color name="widget_bg">#FCFCFC</color>
+    <color name="widget_text">#14161A</color>
+    <color name="widget_text2">#4A515C</color>
+    <color name="widget_badge">#E6E9EE</color>
+    <color name="widget_alert">#A8456B</color>
+    <color name="widget_warn">#A64826</color>
+</resources>

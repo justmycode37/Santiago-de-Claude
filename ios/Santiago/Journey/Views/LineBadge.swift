@@ -7,10 +7,17 @@ extension LineColor {
     /// A line or bar in the colour (a ride on the map, the bar beside it in the timeline), moved off the background
     /// where the two would run together.
     var stroke: Color { Color(light: line, dark: darkLine) }
-    /// An outline for a badge whose colour is the page's, on the theme where it is (black on dark, white on light).
-    var outline: Color? {
-        guard edge != nil || darkEdge != nil else { return nil }
-        return Color(light: edge ?? bg, dark: darkEdge ?? bg)
+}
+
+/// The outline of a badge whose colour does not stand out from the page (`LineColors.edge`).
+struct BadgeEdge: ViewModifier {
+    let color: LineColor, radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let edge = LineColors.edge(color, dark: scheme == .dark, strong: contrast == .increased)
+        content.overlay { if let edge { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color(hex: edge), lineWidth: 1) } }
     }
 }
 
@@ -34,7 +41,6 @@ struct LineBadge: View {
 
     var body: some View {
         let color = LineColors.color(for: line)
-        let shape = RoundedRectangle(cornerRadius: icon ? 8 : 6, style: .continuous)
         Text(verbatim: line.label.isEmpty ? "?" : line.label)
             .font(.system(compact ? .caption : icon ? .callout : .subheadline, weight: .semibold))
             .foregroundStyle(color.badgeForeground)
@@ -42,8 +48,8 @@ struct LineBadge: View {
             .fixedSize()
             .padding(.horizontal, compact ? 6 : 8)
             .padding(.vertical, compact ? 1 : icon ? 5 : 2)
-            .background(color.badgeBackground, in: shape)
-            .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
+            .background(color.badgeBackground, in: .rect(cornerRadius: icon ? 8 : 6, style: .continuous))
+            .modifier(BadgeEdge(color: color, radius: icon ? 8 : 6))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }

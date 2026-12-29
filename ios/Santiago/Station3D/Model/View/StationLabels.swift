@@ -41,13 +41,14 @@ nonisolated enum StationLabels {
         case .arrive: String(localized: "Arrive")
         }
     }
+    /// "1", "−1", "0.5": as the journey's steps write it (`QuayText.level`), so without a plus.
     static func signed(_ l: Double, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
         let r = (l * 10).rounded() / 10
-        return SignedNumber.kept((r > 0 ? "+" : r < 0 ? "−" : "") + (abs(r) == abs(r).rounded() ? String(Int(abs(r))) : String(abs(r))), isRightToLeft: isRightToLeft)
+        return SignedNumber.kept((r < 0 ? "−" : "") + (abs(r) == abs(r).rounded() ? String(Int(abs(r))) : String(abs(r))), isRightToLeft: isRightToLeft)
     }
     static func levelName(_ l: Double, _ levels: [Station3D.Level]) -> String {
         guard let lv = levels.first(where: { $0.id == l }) ?? levels.first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return signed(l) }
-        return signed(lv.id) + (lv.name.isEmpty ? "" : " " + StationRouter.placeName(lv.name))
+        return signed(lv.number) + (lv.name.isEmpty ? "" : " " + StationRouter.placeName(lv.name))
     }
     static func arrow(_ s: Step, in levels: [Station3D.Level]) -> String {
         s.dir == "up" ? "↑" : s.dir == "down" ? "↓" : !levels.changes(in: s) ? "" : s.toLevel > s.level ? "↑" : "↓"
@@ -89,7 +90,7 @@ nonisolated enum StationLabels {
         if !plan.firstPerson {
             for lv in plan.levels where plan.onLevel(lv.id) {
                 guard let ring = plan.shownSlabs(at: lv.id).max(by: { $0.rings[0].count < $1.rings[0].count })?.rings[0], let c = ring.min(by: { $0.x - $0.y < $1.x - $1.y }) else { continue }
-                add(.level, "\(signed(lv.id))  \(StationRouter.placeName(lv.name))", c, lv.z, 60, up: 0.6)
+                add(.level, "\(signed(lv.number))  \(StationRouter.placeName(lv.name))", c, lv.z, 60, up: 0.6)
             }
         }
         for l in solid.labels {
@@ -129,7 +130,7 @@ nonisolated enum StationLabels {
             func label(_ style: StationLabel.Style, _ text: String, _ up: Float, _ priority: Int) -> StationLabel {
                 StationLabel(style: style, text: text, symbol: StationGlyph.symbol(s.kind, down: s.dir == "down"), at: plan.scene(p.xy, z, lift: up), priority: priority, z: z, room: room)
             }
-            guard i == next, let step else { return label(.step, "\(name(s.kind)) \(arrow(s, in: plan.levels)) \(signed(s.toLevel))", 3, 80) }
+            guard i == next, let step else { return label(.step, "\(name(s.kind)) \(arrow(s, in: plan.levels)) \(plan.levels.tag(s.toLevel))", 3, 80) }
             var l = label(.next, "\(name(s.kind)) \(arrow(s, in: plan.levels))".trimmingCharacters(in: .whitespaces), 3.4, 99)
             let ahead = i > step ? max(0, route.dists[s.from] - (along ?? route.dists[route.steps[step].from])) : 0
             if ahead > 4 { l.before = String(localized: "In \(ahead < 100 ? max(5, Int((ahead / 5).rounded()) * 5) : Int((ahead / 10).rounded()) * 10) m") }

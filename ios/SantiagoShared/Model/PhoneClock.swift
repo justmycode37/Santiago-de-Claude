@@ -47,4 +47,16 @@ nonisolated extension KeptBoard {
         let now = phone.addingTimeInterval(error), ahead = ahead(from: now)
         return (ahead.board, ahead.dates.map { Picture(at: $0.addingTimeInterval(-error), now: $0) }, nextAsk(now).addingTimeInterval(-error))
     }
+
+    /// Where a picture made ahead says something else before the next one comes: its minutes in place of a time and in one digit, and how old it is.
+    /// - Parameters:
+    ///   - dates: the timetable's time of each picture
+    ///   - oldS: from this age on it is said
+    ///   - minutesS: from so long before on the minutes are said, not the time
+    func turns(between dates: [Date], oldS: Double, minutesS: Double) -> [Date] {
+        var out = at.map { [$0.addingTimeInterval(oldS)] } ?? []
+        for d in dates { if let next = upcoming(d).first(where: { !$0.cancelled }) { out += [1 - minutesS, -599].map { next.date.addingTimeInterval($0) }.filter { $0 > d } } }
+        guard let first = dates.first, let last = dates.last else { return [] }
+        return Set(out).subtracting(dates).filter { $0 > first && $0 < last }.sorted()
+    }
 }

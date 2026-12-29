@@ -106,7 +106,11 @@ pub mod dsu {
 /// Shared reusable scratch-buffer pool with idle trimming.
 pub mod pool {
     use std::sync::{Mutex, Once};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    use std::time::Instant;
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    use web_time::Instant;
 
     pub struct Pool<T: Send + 'static> { idle: Mutex<Vec<(Instant, Box<T>)>>, make: fn() -> T, listed: Once }
     trait Trim: Sync { fn trim(&self, now: Instant, after: Duration) -> usize; }

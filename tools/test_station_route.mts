@@ -8,8 +8,9 @@ import {
   type StationRoutePrefs, type StationRouteResult, type StationRouteSnap, type StationRouteStepKind,
 } from '../src/station-route.ts';
 import { CLOCK } from '../src/now.ts';
+import { Mode, QuayPrecision, coord } from '../src/kante-api.ts';
 import { stationLayoutFile } from '../scripts/build.mts';
-import { ROOT, assert, eq, finish, group, loadStation, near, test, testAsync, withGlobals } from './test-util.mts';
+import { ROOT, assert, eq, finish, group, loadStation, near, test, testAsync, withGlobals, withMocks } from './test-util.mts';
 const { INDOORLOC } = await import(new URL('../src/indoorloc.ts', import.meta.url).href);
 const SHOW_SAMPLES = process.argv.includes('--samples');
 const kinds = (r: StationRouteResult) => r.steps.map((s) => s.kind);
@@ -103,7 +104,7 @@ function mk(nodes: XYL[], links: TestLink[], more: Partial<TestModel> = {}): Sta
       { id: -2, z: -9.6, name: 'Lower hall' }, { id: -1, z: -4.8, name: 'Underpass' },
       { id: 0, z: 0, name: 'Platforms' }, { id: 1, z: 6, name: 'Overpass' },
     ],
-    areas: [], tracks: [], connectors: [], shell: [], stops: [], sectors: [], entrances: [], pois: [], graph: { nodes, edges },
+    areas: [], tracks: [], connectors: [], stops: [], sectors: [], entrances: [], pois: [], graph: { nodes, edges },
   }, more) as StationModel;
 }
 const rtM = (n: XYL[], l: TestLink[], a: number, b: number, p?: StationRoutePrefs, more?: Partial<TestModel>) => rt(mk(n, l, more), nd(a), nd(b), p);
@@ -474,6 +475,55 @@ test('Bern: endpoints, sectorTimes, whole-platform agreement, from Zürich stree
   for (const to of [ep(find(null, '23'))!, ep(find('bus', 'R'))!]) for (const prefs of [{}, { stepFree: true }]) checkSectors(B, p7, to, prefs);
   const fromZh = rt(B, { ll: [8.5402, 47.3782] }, p7);
   assert(fromZh && Math.abs(fromZh.points[0][2]) <= 0.6 && fromZh.fromDist > 90000);
+});
+
+group('From where one train stands to where the next one does (the engine\'s changes of 25 and 28 December 2026)');
+// (the walk's seconds as the engine has them)
+const CHANGES: [string, string, string, LngLat, string, LngLat, number][] = [
+  ['zurich', '8503000', '33', [8.5367565, 47.3785234], '7', [8.5363921, 47.3786289], 76], ['bern', '8507000', '5', [7.4385269, 46.9490868], '8', [7.4367793, 46.9486417], 155],
+  ['basel', '8500010', '20', [7.5874321, 47.546604], '5', [7.5902628, 47.5469201], 247], ['luzern', '8505000', '5', [8.310196, 47.0482899], '6', [8.3103148, 47.0482417], 116],
+];
+const farM = (m: StationModel, p: XYL, q: LngLat) => ((xy) => Math.hypot(p[0] - xy[0], p[1] - xy[1]))(SR.toLocal(m, q));
+test('the way begins and ends at the quays\' own points, not where the platforms are nearest', () => {
+  let short = 0;
+  for (const [key, uic, a, pa, b, pb, engineS] of CHANGES) {
+    const m = loadStation(`${key}.js`, key), end = (ref: string, p: LngLat, spot?: boolean): StationRouteEndpoint => ({ stop: { uic, ref }, ll: p, spot }), prefs = { walkKmh: 4.7, date: '2026-12-28' };
+    const r = okRt(m, rt(m, end(a, pa, true), end(b, pb, true), prefs), key), whole = rt(m, end(a, pa), end(b, pb), prefs)!;
+    assert(farM(m, r.points[0], pa) < 4 && farM(m, r.points.at(-1)!, pb) < 4 && r.fromAt && r.toAt && r.toStop?.ref === b, `${key}: ${farM(m, r.points[0], pa)} m, ${farM(m, r.points.at(-1)!, pb)} m off`);
+    assert(Math.abs(r.seconds - engineS) <= 45, `${key}: ${r.seconds} s, the engine ${engineS} s`);
+    assert(whole.seconds <= r.seconds, `${key}: the platforms as a whole ${whole.seconds} s`);
+    short += +(engineS - whole.seconds > 60);
+  }
+  eq(short, 3, 'too short before in three of them');
+  const [, uic, , pa, , pb] = CHANGES[1], m = loadStation('bern.js', 'bern'), from: StationRouteEndpoint = { stop: { uic, ref: '5A-C' }, ll: pa, spot: true };
+  const r = rt(m, { stop: { uic, ref: '8' } }, from)!, sectors = rt(m, { stop: { uic, ref: '8' } }, { ...from, spot: false } as StationRouteEndpoint)!.toSectors;
+  assert(farM(m, r.points.at(-1)!, pa) < 4 && sectors!.length > 0, 'sectors known: at its place in them');
+  eq(r.toSectors, sectors, 'and they are still named');
+  const off: StationRouteEndpoint = { stop: { uic, ref: '8' }, ll: [pb[0], pb[1] + 0.001], spot: true };
+  eq(rt(m, from, off)!.length, rt(m, from, { ...off, spot: false } as StationRouteEndpoint)!.length, 'a point that is not on the platform: anywhere along it');
+});
+await testAsync('a journey\'s walk asks for them (s3Plan), but not by the station\'s own position; the best coach is asked for the platform as a whole', async () => {
+  const nothing = () => {}, journey = { steps: [] as object[], dest: null }, key = (c: { quay: { stationId: string } }) => c.quay.stationId;
+  await withMocks([
+    ['location.ts', { userLngLat: null }], ['quick-line.ts', { lineDrawn: nothing }], ['live-vehicles.ts', { platformOf: (c: { quay: { label: string } }) => c.quay.label || '–' }],
+    ['journey-steps.ts', { stopName: key, stopUic: key, viasAt: () => [] }], ['trip-ends.ts', { dateValue: String }], ['state.ts', { journey, searchState: {} }],
+    ['platforms.ts', { PLATFORMS: new Map(), startPlatforms: async () => {} }], ['../settings.ts', { SETTINGS: { journey: () => ({}) } }],
+    ['../station3d.ts', { Station3D: { has: () => 'bern' }, stationRouter: nothing }],
+  ], async () => {
+    const W = await import(new URL('../src/app/station-walk.ts?spot', import.meta.url).href), [, uic, , pa, , pb] = CHANGES[1];
+    const stop = (label: string, p: LngLat, precision: QuayPrecision) => ({ quay: { stationId: uic, label, pos: coord(p), precision } });
+    const leg = { line: { mode: Mode.RAIL, category: 'IC', name: '1' }, tripId: 't', serviceDate: '2026-12-28', straightHops: [], intermediate: [], geometry: '', path: '', from: { seq: 1 } };
+    const change = (precision: QuayPrecision) => {
+      const [off, on] = [stop('5', pa, QuayPrecision.EDGE), stop('8', pb, precision)], ride = (from: object, to: object) => ({ type: 'ride', s: { legs: [leg], stops: [from, to], from, to }, path: [] });
+      const [r1, r2] = [ride(on, off), ride(on, off)], st = { type: 'change', prev: r1.s, next: r2.s, prevRide: r1, nextRide: r2, points: [pa, pb], lines: [[pa, pb]] };
+      journey.steps = [r1, st, r2];
+      return W.s3Plan(st);
+    };
+    const plan = change(QuayPrecision.EDGE), spots = (p: { from: { spot?: boolean }; to: { spot?: boolean } }) => [!!p.from.spot, !!p.to.spot];
+    eq([spots(plan), plan.from.ll.map((x: number) => +x.toFixed(5)), plan.to.stop], [[true, true], pa.map((x) => +x.toFixed(5)), { uic, ref: '8' }]);
+    eq(spots(change(QuayPrecision.EDGE_AT_STATION)), [true, false], 'the station\'s position is no place on a platform');
+    eq([plan.board.board.walk.stop, !!plan.board.board.walk.spot], [{ uic, ref: '5' }, false], 'which coach: from anywhere on the platform');
+  });
 });
 
 group('All real station models (stations3d/*.js)');

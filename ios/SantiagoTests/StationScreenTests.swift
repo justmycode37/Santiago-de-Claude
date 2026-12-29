@@ -104,7 +104,7 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(StationLabels.manoeuvre(r, step: i, in: model.levels), i)
         if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0, in: model.levels), i) }
         XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1, in: model.levels).flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
-        XCTAssertEqual([StationLabels.signed(-1), StationLabels.signed(0), StationLabels.signed(1.5)], ["−1", "0", "+1.5"])
+        XCTAssertEqual([StationLabels.signed(-1), StationLabels.signed(0), StationLabels.signed(1.5)], ["−1", "0", "1.5"])
         XCTAssertEqual(StationLabels.levelName(-1, model.levels), "−1 Underpass")
         XCTAssertEqual(StationGlyph.symbol(.escalator, down: true), StationGlyph.escalatorDown)
         XCTAssertTrue(StationGlyph.isDrawn(StationGlyph.symbol(.escalator))); XCTAssertFalse(StationGlyph.isDrawn(StationGlyph.symbol(.stairs)))
@@ -120,26 +120,26 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: false, picked: nil, label: nil), "The way to platform 1")
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: true, picked: nil, label: nil), "Your walk through Test")
         XCTAssertEqual(StationSay.level(-1, in: model.levels), "Level −1, Underpass")
-        XCTAssertEqual(StationSay.level(4, in: model.levels), "Level +4")
+        XCTAssertEqual(StationSay.level(4, in: model.levels), "Level 4")
         let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) }), s = r.steps[i]
-        XCTAssertEqual(StationSay.change(s), "Stairs down to −1")
+        XCTAssertEqual(StationSay.change(s, in: model.levels), "Stairs down to −1")
         XCTAssertEqual(StationSay.step(i, of: r, in: model.levels), "Step \(i + 1) of \(r.steps.count) · level 0 → −1 · \(s.len) m")
         XCTAssertNil(StationSay.notice(r))
     }
 
     func testWhereYouAreInWords() {
         var u = StationFollower.State()
-        XCTAssertNil(StationSay.you(u))
-        u.away = 2340; XCTAssertEqual(StationSay.you(u)?.text, "You’re about 2.3 km from this station.")
-        u.away = 420; XCTAssertEqual(StationSay.you(u)?.text, "You’re about 400 m from this station.")
+        XCTAssertNil(StationSay.you(u, in: model.levels))
+        u.away = 2340; XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "You’re about 2.3 km from this station.")
+        u.away = 420; XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "You’re about 400 m from this station.")
         u.away = nil; u.visible = true; u.accuracy = 12.4
-        XCTAssertEqual(StationSay.you(u)?.text, "Floor unknown · ±12 m")
+        XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "Floor unknown · ±12 m")
         u.levelProbs = [0: 0.55, -1: 0.41, 1: 0.04]
-        XCTAssertEqual(StationSay.you(u)?.text, "Floor unsure: 0 55 % or −1 41 % · ±12 m")
+        XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "Floor unsure: 0 55 % or −1 41 % · ±12 m")
         u.level = 0; u.levelProb = 0.58
-        XCTAssertEqual(StationSay.you(u), .init(text: "Probably level 0 (58 %) · ±12 m", sure: false))
+        XCTAssertEqual(StationSay.you(u, in: model.levels), .init(text: "Probably level 0 (58 %) · ±12 m", sure: false))
         u.levelProb = 0.9; u.onWay = true
-        XCTAssertEqual(StationSay.you(u), .init(text: "You: level 0 · ±12 m · on the way", sure: true))
+        XCTAssertEqual(StationSay.you(u, in: model.levels), .init(text: "You: level 0 · ±12 m · on the way", sure: true))
     }
 
     func testFindYourWay() throws {
@@ -234,7 +234,7 @@ final class StationScreenTests: XCTestCase {
         var last = r
         last.steps[1] = up
         XCTAssertEqual(StationSay.changesOfFloor(last, in: levels).count, 1)
-        XCTAssertEqual(StationSay.step(1, of: last, in: levels), "Step 2 of 4 · level +0.5 → +1 · 5 m")
+        XCTAssertEqual(StationSay.step(1, of: last, in: levels), "Step 2 of 4 · level 0.5 → 1 · 5 m")
     }
 
     // MARK: - Where you are

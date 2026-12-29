@@ -62,7 +62,7 @@ nonisolated enum AppLink: Equatable, Sendable {
         switch self {
         case .go(.home): return hasHome
         case .go(.work): return hasWork
-        case .go(.board), .go(.search), .journey, .event, .hikes, .hike, .skiDay, .settings: return false
+        case .go(.board), .go(.search), .go(.journey), .journey, .event, .hikes, .hike, .skiDay, .settings: return false
         case .go(.departures), .go(.recent), .go(.saved): return true
         case .share(let s): return SharedPlace(s)?.at != nil
         }

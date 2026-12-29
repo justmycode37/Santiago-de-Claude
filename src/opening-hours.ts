@@ -1,9 +1,9 @@
 import { nowMs } from './now.ts';
 import { swissWallDate } from './swiss-time.ts';
 export interface OpenState { open: boolean | null; text: string }
-type Span = [number, number];
+export type Span = [number, number];
 type Week = Span[][];
-interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[] }
+export interface Hours { week: Week; holiday?: Span[]; later: Set<number>; eve?: Span[]; morrow?: Span[] }
 const DAY_NAMES = 'Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(' '), DAYS = DAY_NAMES.map((d) => d.slice(0, 2));
 const DAY = '(?:Mo|Tu|We|Th|Fr|Sa|Su)', DAY_ITEM = `(?:${DAY}(?:-${DAY})?|PH(?: [+-]1 days?)?)`;
 const DAY_LIST = new RegExp(`^(${DAY_ITEM}(?:,${DAY_ITEM})*)?\\s*(.*)$`), STARTS_WITH_DAY = new RegExp(`^(?:${DAY}|PH)\\b`);
@@ -72,8 +72,9 @@ function parse(value: string | null | undefined): Hours | null {
   return any ? hours : null;
 }
 const parsed = (value: string | null | undefined): Hours | null => { try { return parse(value); } catch { return null; } };
+export { parsed as readHours };
 export const parseOpeningHours = (value: string | null | undefined): Week | null => parsed(value)?.week ?? null;
-function easter(y: number): [number, number] {
+export function easter(y: number): [number, number] {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100;
   const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
   const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;

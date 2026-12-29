@@ -1,4 +1,4 @@
-import { CoverKind, Mode, lls, type RideLeg, type Walk } from './kante-api.ts';
+import { CoverKind, Mode, StopCover, lls, type Outside as Said, type RideLeg, type Walk } from './kante-api.ts';
 import { distKm } from './geo.ts';
 export type Cover = 'open' | 'roof' | 'under' | 'indoor' | 'vehicle';
 export interface OutsideSpan { t0: number; t1: number; cover: Cover }
@@ -12,6 +12,7 @@ type Page = {
 };
 declare const __SHELTER__: string | undefined;
 const WEIGHT: Record<Cover, number> = { open: 1, roof: 0.5, under: 0.25, indoor: 0, vehicle: 0 };
+const SAID: Record<StopCover, Cover> = { [StopCover.UNSPECIFIED]: 'open', [StopCover.OPEN]: 'open', [StopCover.ROOF]: 'roof', [StopCover.UNDERGROUND]: 'under', [StopCover.INDOORS]: 'indoor' };
 const CODE_COVER: Record<string, Cover> = { o: 'open', r: 'roof', u: 'under', i: 'indoor' };
 const WORTH = 2, CAP_S = 600, REFUGE_MARGIN_S = 60, SLACK_S = [0, 30, 60, 120, 240, 480], P_MISS = [0.49, 0.32, 0.2, 0.12, 0.06, 0.03];
 const pMiss = (slack: number) => P_MISS[Math.max(0, SLACK_S.findLastIndex((s) => slack >= s))];
@@ -97,6 +98,9 @@ export function outsideOf(j: JourneyLike): Outside {
   const sum = (f: (x: OutsideSpan) => number) => spans.reduce((s, x) => s + f(x) * (x.t1 - x.t0), 0);
   return { secs: sum((x) => +(x.cover === 'open' || x.cover === 'roof')), cost: sum((x) => WEIGHT[x.cover]), riskS, riskCost, spans, waits };
 }
+/** What the engine said, or else as reckoned here. */
+export const outsideShown = (j: JourneyLike & { outside?: Said }): Pick<Outside, 'secs' | 'waits'> => (j.outside ? { secs: j.outside.secs,
+  waits: j.outside.waits.map((w) => ({ ...w, cover: SAID[w.cover], refugeS: w.refugeS ?? null })) } : outside(j));
 export const outside = (j: JourneyLike): Outside =>
   ((m) => (m?.v === shelterV ? m.o : ((o) => (memo.set(j, { o, v: shelterV }), o))(outsideOf(j))))(memo.get(j));
 export function pickLessOutside<J extends JourneyLike>(list: J[], fastest: J, arriveBy = false): J {

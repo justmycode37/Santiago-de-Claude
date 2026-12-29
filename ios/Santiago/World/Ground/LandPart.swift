@@ -7,7 +7,7 @@ final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
     private weak var world: WorldContext?
     private var tree = LandTree(), around = LandAround()
-    private var pipeline: (any MTLRenderPipelineState)?
+    private var pipeline: (any MTLRenderPipelineState)?, cut: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
     private struct InnerSkirtKey: Hashable {
@@ -108,9 +108,10 @@ final class LandPart: WorldPart, WorldGround {
         try picture.begin(gpu)
         // (not waited for: `GroundPicture.getEncoder`)
         encoding = Task { [picture] in await picture.getEncoder(gpu) }
-        async let landPipeline = gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        let library = try await gpu.library(GroundShader.source + LandShader.source)
+        async let program = gpu.pipeline(library, "landVertex", "landFragment"), cut = gpu.pipeline(library, "landVertex", "landCut")
         async let touched: () = picture.touch(gpu)
-        pipeline = try await landPipeline
+        (pipeline, self.cut) = try await (program, cut)
         await touched
         _ = await (indexWarm, groundWarm, landWarm)
         landGPUVersion = await gpuVersion
@@ -269,12 +270,23 @@ final class LandPart: WorldPart, WorldGround {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid, let pipeline, !tree.runs.isEmpty || !innerSkirtRuns.isEmpty else { return }
+        guard pass == .solid, let pipeline, let cut, !tree.runs.isEmpty || !innerSkirtRuns.isEmpty else { return }
+        // (first all that is whole, then the few tiles one looks into a station through)
+        for isCut in world.cut == nil ? [false] : [false, true] { runs(e, isCut ? cut : pipeline, frame, world) { isCut == ($0 && world.cut != nil) } }
+    }
+
+    private func runs(_ e: any MTLRenderCommandEncoder, _ pipeline: any MTLRenderPipelineState, _ frame: WorldFrame, _ world: WorldContext, _ isOne: (Bool) -> Bool) {
+        // (a place is told from the eye)
+        func isMine(_ uniform: Int) -> Bool {
+            let p = tree.places[uniform].place, west = Double(p.x) + frame.eye.x, north = Double(p.y) + frame.eye.y
+            return isOne(world.isCut(SIMD3(west, north - Double(p.w), 0), SIMD3(west + Double(p.z), north, 0)))
+        }
         e.setRenderPipelineState(pipeline)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var last = -1
         for r in tree.runs {
             guard let place = store.places[r.place] else { continue }
+            guard isMine(r.uniform) else { continue }
             if last != r.uniform {
                 last = r.uniform
                 e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
@@ -285,7 +297,7 @@ final class LandPart: WorldPart, WorldGround {
         }
         if !innerSkirtRuns.isEmpty {
             e.setVertexBuffer(world.gpu.ring.buffer, offset: innerSkirtBufferOffset, index: 3)
-            for r in innerSkirtRuns {
+            for r in innerSkirtRuns where isMine(r.uniform) {
                 e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
                 e.drawPrimitives(type: .triangle, vertexStart: r.vertexOffset, vertexCount: r.vertexCount)
             }

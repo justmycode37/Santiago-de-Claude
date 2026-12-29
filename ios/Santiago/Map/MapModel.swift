@@ -101,6 +101,8 @@ final class MapModel {
     var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
     /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
     var showsJourney = false
+    /// The levels of the station it is near.
+    let levels = MapLevels()
     /// Why nothing of the map can be seen: another page is on show, or the camera, a station in 3D or a piste map lies over the whole screen, which need the
     /// phone for themselves.
     enum Away { case no, page, under }

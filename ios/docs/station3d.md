@@ -14,7 +14,8 @@ The native port of the web app's 3D station view (`docs/station3d-solid.md`, `do
 
 `JourneyStations` works out the request: both ends of the walk, the train you come from and the one you take, the walks at the
 other ends of the rides, and trains in a row. "Done" on the last step closes the view and goes on in the journey.
-`addons.offersStation3D(id)` says whether to offer it. `.stationsAhead(app)` reads the models of a chosen journey ahead.
+`addons.offersStation3D(id)` says whether to offer it. `.stationsAhead(app)` reads the models of a chosen journey ahead. The map's
+levels ([world-levels.md](world-levels.md)) use the same files, with the add-on or without.
 
 ## Walks for other features
 

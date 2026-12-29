@@ -9,11 +9,18 @@ import SwiftProtobuf
 /// too slow, a failure of the engine or too busy) or `.refused` (the engine answered with a gRPC status such as
 /// INVALID_ARGUMENT or NOT_FOUND: no route, an unknown station).
 nonisolated final class KanteClient: @unchecked Sendable {
+    #if DEBUG
+    /// (`-santiago.engine.url https://…`: another one, such as one's own)
+    static let defaultURL = UserDefaults.standard.string(forKey: "santiago.engine.url").flatMap(URL.init(string:)) ?? URL(string: "https://kante.omniroute.app")!
+    #else
     static let defaultURL = URL(string: "https://kante.omniroute.app")!
-    static let shared = KanteClient()
+    #endif
+    static let shared = KanteClient(local: LocalEngine.own(of: defaultURL))
 
     /// The engine's address; nil switches the engine off.
     var baseURL: URL?
+    /// The engine in the app, where there is one: it is asked first.
+    let sides: EngineSides?
     private let session: URLSession
     private let lock = NSLock()
     private var _isUp = true
@@ -47,10 +54,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
             if let t = metaTask { return (t, nil) }
             guard now - metaFailedAt >= Self.retryS else { return (nil, _meta) }
             let t = Task<Kante_V1_Meta?, Never> { [self] in
-                let m = try? await meta(), now = clock()
+                let m = try? await meta(), now = clock(), kept = m == nil ? keptMeta() : nil
                 return lock.withLock {
                     metaTask = nil
-                    if let m { (_meta, metaAt) = (m, now) } else { metaFailedAt = now }
+                    if let m { (_meta, metaAt) = (m, now) } else { (_meta, metaFailedAt) = (_meta ?? kept, now) }
                     return _meta
                 }
             }
@@ -66,9 +73,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     static func limit(pause: TimeInterval) -> TimeInterval { max(10, pause * 3) }
 
     /// - Parameters: `limit` and `clock` are the tests' own
-    init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil, limit: @escaping @Sendable (TimeInterval) -> TimeInterval = { KanteClient.limit(pause: $0) },
+    init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil, local: LocalEngine? = nil, limit: @escaping @Sendable (TimeInterval) -> TimeInterval = { KanteClient.limit(pause: $0) },
          clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow }) {
-        (self.limit, self.clock) = (limit, clock)
+        (self.limit, self.clock, sides) = (limit, clock, local.map { EngineSides($0, clock: clock) })
         self.baseURL = baseURL
         if let session { self.session = session } else {
             // nothing of a request (where you are, where you go) is kept on disk, and no cookie follows you
@@ -83,7 +90,17 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
 
     /// The device is online again: a failed `ready` is asked again at once.
-    func wake() { lock.withLock { metaFailedAt = -.infinity } }
+    func wake() {
+        lock.withLock { metaFailedAt = -.infinity }
+        sides?.wake()
+    }
+
+    /// The engine in the app has opened: without the server there is what that said last.
+    func localOpened() {
+        guard knownMeta == nil else { return }
+        lock.withLock { metaFailedAt = -.infinity }
+        Task { await ready() }
+    }
 
     /// Any answer says that the engine is there: what it can do is asked for now, when that is not known yet, or was asked long ago.
     private func mark(_ up: Bool) {
@@ -100,16 +117,40 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     // MARK: - The engine's calls
 
-    func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4) }
+    func meta() async throws -> Kante_V1_Meta {
+        let m: Kante_V1_Meta = try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4)
+        sides?.local.keep(meta: try m.serializedData())
+        return m
+    }
+    /// For the engine in the app while the server does not answer: what it said last, less what only it can do.
+    private func keptMeta() -> Kante_V1_Meta? {
+        guard let sides, sides.local.isReady, let kept = sides.local.meta, var m = try? Kante_V1_Meta(serializedBytes: kept) else { return nil }
+        m.features.removeAll { Self.servers.contains($0) }
+        m.clearRealtime()
+        return m
+    }
+    /// Features that are the server's alone.
+    private static let servers: Set = ["stream", "due", "match", "identify", "formation", "formation-stops", "search-tags"]
+    /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it.
+    func prepare(_ r: Kante_V1_PlanRequest) {
+        guard let sides, let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
+        sides.prepare(data)
+    }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r, timeout: 3) }
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r, timeout: 3) }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: Self.planPause(r)) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { EngineLevels.put(right: try await unary("Plan", r, timeout: Self.planPause(r))) { EngineLevels.put(&$0) } }
     /// How long a plan may take to begin to answer: twice as long through several vias.
     static func planPause(_ r: Kante_V1_PlanRequest) -> TimeInterval { r.via.count > 1 ? 30 : 15 }
-    func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
+    func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { EngineLevels.put(right: try await unary("PlanWalk", r)) { EngineLevels.put(&$0) } }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
-    func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }
-    func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { try await unary("GetTrip", r) }
+    func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { EngineLevels.put(right: try await unary("Departures", r)) { EngineLevels.put(&$0) } }
+    func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { EngineLevels.put(right: try await unary("GetTrip", r)) { EngineLevels.put(&$0) } }
+    /// `trip` for a ride whose times are known already: the timetable alone is no answer, the delay known last says more.
+    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
+        let (t, isTimetable): (Kante_V1_Trip, Bool) = try await said("GetTrip", r, 8)
+        guard !isTimetable else { throw KanteError(reason: .down, message: "Only the timetable is there") }
+        return EngineLevels.put(right: t) { EngineLevels.put(&$0) }
+    }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation { try await unary("GetFormation", r) }
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse { try await unary("Vehicles", r) }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse { try await unary("Due", r, timeout: 6) }
@@ -166,6 +207,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     // MARK: - gRPC-Web
 
     private func request<M: SwiftProtobuf.Message>(_ method: String, _ message: M, timeout: TimeInterval) throws -> URLRequest {
+        try request(method, payload: EngineTime.at(AppClock.shared.simS, message).serializedData(), timeout: timeout)
+    }
+    private func request(_ method: String, payload: Data, timeout: TimeInterval) throws -> URLRequest {
         guard let baseURL else { throw KanteError(reason: .off) }
         var request = URLRequest(url: baseURL.appendingPathComponent("kante.v1.Engine/\(method)"))
         request.httpMethod = "POST"
@@ -173,7 +217,6 @@ nonisolated final class KanteClient: @unchecked Sendable {
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
         request.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
-        let payload: Data = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         var body = Data([0])
         var length = UInt32(payload.count).bigEndian
         body.append(Data(bytes: &length, count: 4))
@@ -200,8 +243,20 @@ nonisolated final class KanteClient: @unchecked Sendable {
     @concurrent private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
         _ method: String, _ message: Req, timeout: TimeInterval = 8
     ) async throws -> Res {
+        try await said(method, message, timeout).0
+    }
+    /// The answer, and whether it is by the timetable alone, without live data.
+    @concurrent private func said<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(_ method: String, _ message: Req, _ timeout: TimeInterval) async throws -> (Res, isTimetable: Bool) {
+        let payload: Data = try EngineTime.at(AppClock.shared.simS, message).serializedData()
+        guard let sides, baseURL != nil else { return (try await asked(method, payload, timeout), false) }
+        let vias = (message as? Kante_V1_PlanRequest)?.via.count ?? 0
+        return try await sides.answer(method, payload, isServers: method == "Search" || vias > 0, vias: vias, read: { try Res(serializedBytes: $0) }) { try await self.asked(method, payload, timeout) }
+    }
+
+    /// The server's answer.
+    @concurrent private func asked<Res: SwiftProtobuf.Message>(_ method: String, _ payload: Data, _ timeout: TimeInterval) async throws -> Res {
         do {
-            let request = try request(method, message, timeout: timeout)
+            let request = try request(method, payload: payload, timeout: timeout)
             // (read as it comes, so an answer longer than any the engine gives is dropped, not taken whole into memory)
             let limit = GrpcWebFrameReader.maxFrameBytes
             var buffer = [UInt8]()

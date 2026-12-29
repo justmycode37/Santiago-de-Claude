@@ -22,7 +22,7 @@ struct TripSample {
         let at0 = at, start = Date.now.addingTimeInterval(-at * 60), at = start.timeIntervalSince1970
         let bar = TripLine(departure: at, arrival: at + 162 * 60, rides: rides.map { ($0.0, at + $0.1 * 60, at + $0.2 * 60) })
         let isLast = clock == .arrival && place == last, late = late > 0 ? SwissTime.shortDelay(late) : nil
-        return TripNow(tone: tone, symbol: symbol, title: title, verb: verb, verbShort: short, how: how, place: place, sign: sign, badge: line.map(TripNow.Badge.init), detail: detail, isThen: isThen, warning: warning, warningLevel: level,
+        return TripNow(tone: tone, symbol: symbol, title: title, verb: verb, verbShort: short, how: how, place: place, sign: sign, badge: line.map { TripNow.Badge($0) }, detail: detail, isThen: isThen, warning: warning, warningLevel: level,
                        until: isAhead ? nil : until.map { start.addingTimeInterval($0 * 60) }, clock: clock, untilText: until.map(text),
                        untilLabel: until.map(text).flatMap { t in clock == .departure ? String(localized: "Leaves \(t)") : clock == .arrival ? "\(String(localized: "Arrival")) \(t)" : nil }, untilLate: late, haste: haste, start: start, end: start.addingTimeInterval(162 * 60), legs: TripNow.legs(bar),
                        arrival: isLast ? text(until ?? 162) : text(162), late: isLast ? late : nil, isNow: isNow, asOf: .now, asOfText: String(localized: "As of \(text(at0))"), isAhead: isAhead)
@@ -75,7 +75,7 @@ struct TripWall: View {
         VStack(spacing: 8) {
             ForEach(TripSample.all.dropFirst(page * 5).prefix(5), id: \.name) { s in
                 TripLockCard(now: s.now, words: words, isStale: s.isStale)
-                    .background(s.now.ground(isDimmed: false, isFullscreen: false), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .background(TripGround.color, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
         }
         .padding(.horizontal, 13.5)

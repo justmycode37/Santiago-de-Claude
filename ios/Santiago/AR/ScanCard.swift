@@ -51,8 +51,7 @@ struct ScanCard: View {
             Image(systemName: sheet.mode.symbol)
                 .font(.title.weight(.regular))
                 .foregroundStyle(.primary)
-                .frame(minWidth: 40)
-                .accessibilityHidden(true)
+                .rowSymbol(width: 40)
             VStack(alignment: .leading, spacing: 3) {
                 if let s = sheet.state { StateMark(text: s, tone: sheet.tone) }
                 Text(sheet.name).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
@@ -102,7 +101,7 @@ struct ScanCard: View {
                 Divider()
                 Button { open(o.id, nil) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: o.mode.symbol).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                        Image(systemName: o.mode.symbol).foregroundStyle(.secondary).rowSymbol(width: 24)
                         Text(o.name).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                         if let m = o.metres { Text("\(m) m").foregroundStyle(.secondary).monospacedDigit() }
                         Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
@@ -142,7 +141,7 @@ struct ScanCard: View {
 
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: symbol).foregroundStyle(line.kind == .warning ? Palette.alert : line.good ? Palette.live : .secondary).frame(width: 20).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(line.kind == .warning ? Palette.alert : line.good ? Palette.live : .secondary).rowSymbol(width: 20)
                 Text(line.text).foregroundStyle(line.kind == .unsure ? .secondary : .primary).frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.subheadline)

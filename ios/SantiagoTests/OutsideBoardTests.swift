@@ -151,6 +151,17 @@ struct OutsideBoardTests {
         #expect(same.pictures.allSatisfy { $0.at == $0.now } && same.ask == board.nextAsk(now))
     }
 
+    /// Between the pictures: from a time to the minutes an hour before, from two digits to one, and that it is old.
+    @Test func theMinutesChangeHowTheyAreDrawnInTime() {
+        var off = departure(3)
+        off.cancelled = true
+        let made = KeptBoard(departures: [off, departure(70), departure(90)], at: now, tried: now).pictures(phone: now, error: 0), dates = made.pictures.map(\.now)
+        let turns = made.board.turns(between: dates, oldS: 900, minutesS: TripNow.countsS).map { $0.timeIntervalSince(now) }
+        let wanted: [Double] = [601, 900, 3601, 4801] // (an hour before the one in 70 minutes; old; ten minutes before it, and before the one in 90)
+        #expect(turns == wanted, "\(turns)")
+        #expect(KeptBoard(tried: now).turns(between: [now], oldS: 900, minutesS: TripNow.countsS).isEmpty)
+    }
+
     @Test func itSaysHowOldItIs() {
         let w = OutsideWords.own, hm = OutsideClock.hm(now)
         let good = KeptBoard(tried: now).after(.success([departure(5)]), now: now)

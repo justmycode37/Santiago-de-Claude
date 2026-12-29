@@ -223,7 +223,7 @@ nonisolated extension Station3D.Solid: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let key = try c.decode(String.self, forKey: .key)
-        self.init(key: key, name: c.text(.name, key), levels: c.list(.levels, Station3D.Level.self).sorted { $0.id < $1.id })
+        self.init(key: key, name: c.text(.name, key), levels: LevelNumbers.numbered(c.list(.levels, Station3D.Level.self).sorted { $0.id < $1.id }, at: key))
         slabs = c.list(.slabs); walls = c.list(.walls); rooms = c.list(.rooms); pins = c.list(.pins)
         connectors = c.list(.connectors); tracks = c.list(.tracks); labels = c.list(.labels); shell = c.list(.shell)
         inside = try? c.decodeIfPresent(Inside.self, forKey: .av)

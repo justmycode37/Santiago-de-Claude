@@ -20,6 +20,8 @@ import { focusOn } from '../announce.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { distKm } from '../geo.ts';
+import { icon as lookIcon } from '../shell/icons.ts';
+import { lookIs13 } from '../shell/look.ts';
 import { PositionState, ll as apiLL, type StopCall, type Trip, type Vehicle } from '../kante-api.ts';
 
 interface Followed { ride: JourneyRide | null; step: number; tripId: string; serviceDate: string; line: LineLike; headsign: string; seq?: number }
@@ -118,8 +120,9 @@ function renderCard() {
   if (cur) {
     const st = setSaid(h('small'), shownText.length ? shownText : ['Looking for it…']);
     st.setAttribute('role', 'status');
-    cardEl.replaceChildren(kBadge(cur.line, 'lg'), h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), st),
-      kBtn('pill-btn small', `Stop following ${lineName(cur.line)}`, stopFollowing, 'End'));
+    const stop = `Stop following ${lineName(cur.line)}`, text = h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), st);
+    cardEl.replaceChildren(...(lookIs13() ? [kBtn('fc-back', stop, stopFollowing, lookIcon('back', 22)), kBadge(cur.line, 'lg'), text]
+      : [kBadge(cur.line, 'lg'), text, kBtn('pill-btn small', stop, stopFollowing, 'End')]));
   } else if (lineSess) {
     const vs = vehAnswered() ? [...vehShown()] : lineSess.group.vehicles, you = gpsOn() && !!userLngLat && map.getBounds().contains(userLngLat);
     const at = you ? userLngLat! : map.getCenter().toArray(), pick = nearestVehicle(vs, at, you), near = (v: Vehicle) => distKm(at, apiLL(v.point || v.from));
@@ -227,7 +230,7 @@ export function start() {
   const wait = (e: { originalEvent?: Event }) => cur && e.originalEvent && (cam.gesture = true), multi = (e: Event) => 'touches' in e && (e as TouchEvent).touches.length > 1;
   for (const [ev, fn] of [
     ['dragstart', (e: { originalEvent?: Event }) => cur && e.originalEvent && (multi(e.originalEvent) ? (cam.gesture = true) : stopFollowing())],
-    ['zoomstart', wait], ['pitchstart', wait], ['rotatestart', (e: { originalEvent?: Event }) => cur && e.originalEvent && stopFollowing()],
+    ['zoomstart', wait], ['pitchstart', wait], ['rotatestart', (e: { originalEvent?: Event }) => cur && e.originalEvent && (lookIs13() ? wait(e) : stopFollowing())],
     ['moveend', () => cam.gesture && ([cam.gesture, cam.nextAt] = [false, 0])], ['resize', () => (resizedAt = performance.now())],
     ['movestart', (e: { originalEvent?: Event; vehicleFollow?: boolean }) =>
       cur && !e.originalEvent && !e.vehicleFollow && ((at) => setTimeout(() => resizedAt < at && stopFollowing(), 0))(performance.now())],

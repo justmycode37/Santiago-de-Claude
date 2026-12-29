@@ -896,6 +896,52 @@ public nonisolated enum Kante_V1_Hills: SwiftProtobuf.Enum, Swift.CaseIterable {
 
 }
 
+public nonisolated enum Kante_V1_StopCover: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case `open` // = 1
+  case roof // = 2
+  case underground // = 3
+  case indoors // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .open
+    case 2: self = .roof
+    case 3: self = .underground
+    case 4: self = .indoors
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .open: return 1
+    case .roof: return 2
+    case .underground: return 3
+    case .indoors: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Kante_V1_StopCover] = [
+    .unspecified,
+    .open,
+    .roof,
+    .underground,
+    .indoors,
+  ]
+
+}
+
 public nonisolated enum Kante_V1_AlertSeverity: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case unspecified // = 0
@@ -3990,6 +4036,16 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
     set {_uniqueStorage()._via = newValue}
   }
 
+  /// Set: the answer is the list to show, chosen and ordered here (PlanResponse.choice). Not set: every journey found, as they are.
+  public var choose: Kante_V1_Choose {
+    get {_storage._choose ?? Kante_V1_Choose()}
+    set {_uniqueStorage()._choose = newValue}
+  }
+  /// Returns true if `choose` has been explicitly set.
+  public var hasChoose: Bool {_storage._choose != nil}
+  /// Clears the value of `choose`. Subsequent reads from it will return its default value.
+  public mutating func clearChoose() {_uniqueStorage()._choose = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Start: Equatable, Sendable {
@@ -4001,6 +4057,146 @@ public nonisolated struct Kante_V1_PlanRequest: @unchecked Sendable {
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+public nonisolated struct Kante_V1_Choose: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Prefer less time outside, and look for ways that ride closer to the door too (docs/less-outside.md).
+  public var lessOutside: Bool = false
+
+  /// The options are those of whoever sent the journey: only what they find, no second search.
+  public var asSent: Bool = false
+
+  /// The journey to find again. It is the best one if it is found.
+  public var wanted: Kante_V1_Wanted {
+    get {_wanted ?? Kante_V1_Wanted()}
+    set {_wanted = newValue}
+  }
+  /// Returns true if `wanted` has been explicitly set.
+  public var hasWanted: Bool {self._wanted != nil}
+  /// Clears the value of `wanted`. Subsequent reads from it will return its default value.
+  public mutating func clearWanted() {self._wanted = nil}
+
+  /// With page: the choice of the answer before, as it came. The new one is of both together.
+  public var shown: Kante_V1_Choice {
+    get {_shown ?? Kante_V1_Choice()}
+    set {_shown = newValue}
+  }
+  /// Returns true if `shown` has been explicitly set.
+  public var hasShown: Bool {self._shown != nil}
+  /// Clears the value of `shown`. Subsequent reads from it will return its default value.
+  public mutating func clearShown() {self._shown = nil}
+
+  /// On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+  public var afterSeq: UInt32 {
+    get {_afterSeq ?? 0}
+    set {_afterSeq = newValue}
+  }
+  /// Returns true if `afterSeq` has been explicitly set.
+  public var hasAfterSeq: Bool {self._afterSeq != nil}
+  /// Clears the value of `afterSeq`. Subsequent reads from it will return its default value.
+  public mutating func clearAfterSeq() {self._afterSeq = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _wanted: Kante_V1_Wanted? = nil
+  fileprivate var _shown: Kante_V1_Choice? = nil
+  fileprivate var _afterSeq: UInt32? = nil
+}
+
+public nonisolated struct Kante_V1_Wanted: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+  public var rides: String = String()
+
+  /// The rides that matter, when the ones to and from them may be others.
+  public var core: String {
+    get {_core ?? String()}
+    set {_core = newValue}
+  }
+  /// Returns true if `core` has been explicitly set.
+  public var hasCore: Bool {self._core != nil}
+  /// Clears the value of `core`. Subsequent reads from it will return its default value.
+  public mutating func clearCore() {self._core = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _core: String? = nil
+}
+
+public nonisolated struct Kante_V1_Choice: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// What to show, in this order: the journeys of this answer and, with page, those of the answers before it.
+  public var offers: [Kante_V1_Offer] = []
+
+  /// The id of the one to show first, in offers or walk_only. Not set: there is nothing to offer.
+  public var best: String {
+    get {_best ?? String()}
+    set {_best = newValue}
+  }
+  /// Returns true if `best` has been explicitly set.
+  public var hasBest: Bool {self._best != nil}
+  /// Clears the value of `best`. Subsequent reads from it will return its default value.
+  public mutating func clearBest() {self._best = nil}
+
+  /// The id of the wanted one, if it was found.
+  public var wanted: String {
+    get {_wanted ?? String()}
+    set {_wanted = newValue}
+  }
+  /// Returns true if `wanted` has been explicitly set.
+  public var hasWanted: Bool {self._wanted != nil}
+  /// Clears the value of `wanted`. Subsequent reads from it will return its default value.
+  public mutating func clearWanted() {self._wanted = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _best: String? = nil
+  fileprivate var _wanted: String? = nil
+}
+
+/// A journey, as far as choosing among it and those of the next page needs it.
+public nonisolated struct Kante_V1_Offer: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String = String()
+
+  /// Alike for the same rides.
+  public var rides: String = String()
+
+  public var dep: UInt32 = 0
+
+  public var arr: UInt32 = 0
+
+  public var transfers: UInt32 = 0
+
+  public var cancelled: Bool = false
+
+  public var longWalk: Bool = false
+
+  /// Its time outside as it is weighed.
+  public var outsideMs: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Kante_V1_Via: Sendable {
@@ -4028,71 +4224,86 @@ public nonisolated struct Kante_V1_Via: Sendable {
   fileprivate var _place: Kante_V1_PlaceRef? = nil
 }
 
-public nonisolated struct Kante_V1_PlanResponse: Sendable {
+public nonisolated struct Kante_V1_PlanResponse: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   public var from: Kante_V1_Place {
-    get {_from ?? Kante_V1_Place()}
-    set {_from = newValue}
+    get {_storage._from ?? Kante_V1_Place()}
+    set {_uniqueStorage()._from = newValue}
   }
   /// Returns true if `from` has been explicitly set.
-  public var hasFrom: Bool {self._from != nil}
+  public var hasFrom: Bool {_storage._from != nil}
   /// Clears the value of `from`. Subsequent reads from it will return its default value.
-  public mutating func clearFrom() {self._from = nil}
+  public mutating func clearFrom() {_uniqueStorage()._from = nil}
 
   public var to: Kante_V1_Place {
-    get {_to ?? Kante_V1_Place()}
-    set {_to = newValue}
+    get {_storage._to ?? Kante_V1_Place()}
+    set {_uniqueStorage()._to = newValue}
   }
   /// Returns true if `to` has been explicitly set.
-  public var hasTo: Bool {self._to != nil}
+  public var hasTo: Bool {_storage._to != nil}
   /// Clears the value of `to`. Subsequent reads from it will return its default value.
-  public mutating func clearTo() {self._to = nil}
+  public mutating func clearTo() {_uniqueStorage()._to = nil}
 
-  public var journeys: [Kante_V1_Journey] = []
+  public var journeys: [Kante_V1_Journey] {
+    get {_storage._journeys}
+    set {_uniqueStorage()._journeys = newValue}
+  }
 
   public var walkOnly: Kante_V1_Journey {
-    get {_walkOnly ?? Kante_V1_Journey()}
-    set {_walkOnly = newValue}
+    get {_storage._walkOnly ?? Kante_V1_Journey()}
+    set {_uniqueStorage()._walkOnly = newValue}
   }
   /// Returns true if `walkOnly` has been explicitly set.
-  public var hasWalkOnly: Bool {self._walkOnly != nil}
+  public var hasWalkOnly: Bool {_storage._walkOnly != nil}
   /// Clears the value of `walkOnly`. Subsequent reads from it will return its default value.
-  public mutating func clearWalkOnly() {self._walkOnly = nil}
+  public mutating func clearWalkOnly() {_uniqueStorage()._walkOnly = nil}
 
   public var earlier: String {
-    get {_earlier ?? String()}
-    set {_earlier = newValue}
+    get {_storage._earlier ?? String()}
+    set {_uniqueStorage()._earlier = newValue}
   }
   /// Returns true if `earlier` has been explicitly set.
-  public var hasEarlier: Bool {self._earlier != nil}
+  public var hasEarlier: Bool {_storage._earlier != nil}
   /// Clears the value of `earlier`. Subsequent reads from it will return its default value.
-  public mutating func clearEarlier() {self._earlier = nil}
+  public mutating func clearEarlier() {_uniqueStorage()._earlier = nil}
 
   public var later: String {
-    get {_later ?? String()}
-    set {_later = newValue}
+    get {_storage._later ?? String()}
+    set {_uniqueStorage()._later = newValue}
   }
   /// Returns true if `later` has been explicitly set.
-  public var hasLater: Bool {self._later != nil}
+  public var hasLater: Bool {_storage._later != nil}
   /// Clears the value of `later`. Subsequent reads from it will return its default value.
-  public mutating func clearLater() {self._later = nil}
+  public mutating func clearLater() {_uniqueStorage()._later = nil}
 
-  public var tookMs: Double = 0
+  public var tookMs: Double {
+    get {_storage._tookMs}
+    set {_uniqueStorage()._tookMs = newValue}
+  }
 
-  public var realtime: Bool = false
+  public var realtime: Bool {
+    get {_storage._realtime}
+    set {_uniqueStorage()._realtime = newValue}
+  }
+
+  /// To a request with choose. The journeys are then only the new ones to show.
+  public var choice: Kante_V1_Choice {
+    get {_storage._choice ?? Kante_V1_Choice()}
+    set {_uniqueStorage()._choice = newValue}
+  }
+  /// Returns true if `choice` has been explicitly set.
+  public var hasChoice: Bool {_storage._choice != nil}
+  /// Clears the value of `choice`. Subsequent reads from it will return its default value.
+  public mutating func clearChoice() {_uniqueStorage()._choice = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _from: Kante_V1_Place? = nil
-  fileprivate var _to: Kante_V1_Place? = nil
-  fileprivate var _walkOnly: Kante_V1_Journey? = nil
-  fileprivate var _earlier: String? = nil
-  fileprivate var _later: String? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Kante_V1_Journey: Sendable {
@@ -4118,9 +4329,67 @@ public nonisolated struct Kante_V1_Journey: Sendable {
 
   public var alerts: [Kante_V1_JourneyAlert] = []
 
+  /// To a request with choose.
+  public var outside: Kante_V1_Outside {
+    get {_outside ?? Kante_V1_Outside()}
+    set {_outside = newValue}
+  }
+  /// Returns true if `outside` has been explicitly set.
+  public var hasOutside: Bool {self._outside != nil}
+  /// Clears the value of `outside`. Subsequent reads from it will return its default value.
+  public mutating func clearOutside() {self._outside = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _outside: Kante_V1_Outside? = nil
+}
+
+public nonisolated struct Kante_V1_Outside: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// In the open or under a roof only.
+  public var secs: Double = 0
+
+  public var waits: [Kante_V1_OutsideWait] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Kante_V1_OutsideWait: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Which of the rides you board, from 0 (staying seated for the next trip is one ride).
+  public var ride: UInt32 = 0
+
+  public var secs: UInt32 = 0
+
+  public var cover: Kante_V1_StopCover = .unspecified
+
+  /// To the nearest place indoors, on foot. refuge: the wait is long enough to go there and back.
+  public var refugeS: UInt32 {
+    get {_refugeS ?? 0}
+    set {_refugeS = newValue}
+  }
+  /// Returns true if `refugeS` has been explicitly set.
+  public var hasRefugeS: Bool {self._refugeS != nil}
+  /// Clears the value of `refugeS`. Subsequent reads from it will return its default value.
+  public mutating func clearRefugeS() {self._refugeS = nil}
+
+  public var refuge: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _refugeS: UInt32? = nil
 }
 
 public nonisolated struct Kante_V1_Leg: Sendable {
@@ -5491,6 +5760,10 @@ nonisolated extension Kante_V1_Stairs: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Kante_V1_Hills: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0HILLS_UNSPECIFIED\0\u{1}HILLS_IGNORE\0\u{1}HILLS_NORMAL\0\u{1}HILLS_AVOID\0")
+}
+
+nonisolated extension Kante_V1_StopCover: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STOP_COVER_UNSPECIFIED\0\u{1}STOP_COVER_OPEN\0\u{1}STOP_COVER_ROOF\0\u{1}STOP_COVER_UNDERGROUND\0\u{1}STOP_COVER_INDOORS\0")
 }
 
 nonisolated extension Kante_V1_AlertSeverity: SwiftProtobuf._ProtoNameProviding {
@@ -9201,7 +9474,7 @@ nonisolated extension Kante_V1_OnboardRef: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PlanRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}onboard\0\u{1}to\0\u{1}time\0\u{3}arrive_by\0\u{1}options\0\u{1}page\0\u{1}via\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}onboard\0\u{1}to\0\u{1}time\0\u{3}arrive_by\0\u{1}options\0\u{1}page\0\u{1}via\0\u{1}choose\0")
 
   fileprivate class _StorageClass {
     var _start: Kante_V1_PlanRequest.OneOf_Start?
@@ -9211,6 +9484,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
     var _options: Kante_V1_PlanOptions? = nil
     var _page: String? = nil
     var _via: [Kante_V1_Via] = []
+    var _choose: Kante_V1_Choose? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -9228,6 +9502,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
       _options = source._options
       _page = source._page
       _via = source._via
+      _choose = source._choose
     }
   }
 
@@ -9278,6 +9553,7 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
         case 6: try { try decoder.decodeSingularMessageField(value: &_storage._options) }()
         case 7: try { try decoder.decodeSingularStringField(value: &_storage._page) }()
         case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._via) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._choose) }()
         default: break
         }
       }
@@ -9319,6 +9595,9 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
       if !_storage._via.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._via, fieldNumber: 8)
       }
+      try { if let v = _storage._choose {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9335,10 +9614,213 @@ nonisolated extension Kante_V1_PlanRequest: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._options != rhs_storage._options {return false}
         if _storage._page != rhs_storage._page {return false}
         if _storage._via != rhs_storage._via {return false}
+        if _storage._choose != rhs_storage._choose {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Choose: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Choose"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}less_outside\0\u{3}as_sent\0\u{1}wanted\0\u{1}shown\0\u{3}after_seq\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.lessOutside) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.asSent) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._wanted) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._shown) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self._afterSeq) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.lessOutside != false {
+      try visitor.visitSingularBoolField(value: self.lessOutside, fieldNumber: 1)
+    }
+    if self.asSent != false {
+      try visitor.visitSingularBoolField(value: self.asSent, fieldNumber: 2)
+    }
+    try { if let v = self._wanted {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._shown {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try { if let v = self._afterSeq {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 5)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Choose, rhs: Kante_V1_Choose) -> Bool {
+    if lhs.lessOutside != rhs.lessOutside {return false}
+    if lhs.asSent != rhs.asSent {return false}
+    if lhs._wanted != rhs._wanted {return false}
+    if lhs._shown != rhs._shown {return false}
+    if lhs._afterSeq != rhs._afterSeq {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Wanted: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Wanted"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}rides\0\u{1}core\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.rides) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._core) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.rides.isEmpty {
+      try visitor.visitSingularStringField(value: self.rides, fieldNumber: 1)
+    }
+    try { if let v = self._core {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Wanted, rhs: Kante_V1_Wanted) -> Bool {
+    if lhs.rides != rhs.rides {return false}
+    if lhs._core != rhs._core {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Choice: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Choice"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}offers\0\u{1}best\0\u{1}wanted\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.offers) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._best) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._wanted) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.offers.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.offers, fieldNumber: 1)
+    }
+    try { if let v = self._best {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._wanted {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Choice, rhs: Kante_V1_Choice) -> Bool {
+    if lhs.offers != rhs.offers {return false}
+    if lhs._best != rhs._best {return false}
+    if lhs._wanted != rhs._wanted {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Offer: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Offer"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}rides\0\u{1}dep\0\u{1}arr\0\u{1}transfers\0\u{1}cancelled\0\u{3}long_walk\0\u{3}outside_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.rides) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.dep) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.arr) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.transfers) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.cancelled) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.longWalk) }()
+      case 8: try { try decoder.decodeSingularUInt32Field(value: &self.outsideMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.id.isEmpty {
+      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    }
+    if !self.rides.isEmpty {
+      try visitor.visitSingularStringField(value: self.rides, fieldNumber: 2)
+    }
+    if self.dep != 0 {
+      try visitor.visitSingularUInt32Field(value: self.dep, fieldNumber: 3)
+    }
+    if self.arr != 0 {
+      try visitor.visitSingularUInt32Field(value: self.arr, fieldNumber: 4)
+    }
+    if self.transfers != 0 {
+      try visitor.visitSingularUInt32Field(value: self.transfers, fieldNumber: 5)
+    }
+    if self.cancelled != false {
+      try visitor.visitSingularBoolField(value: self.cancelled, fieldNumber: 6)
+    }
+    if self.longWalk != false {
+      try visitor.visitSingularBoolField(value: self.longWalk, fieldNumber: 7)
+    }
+    if self.outsideMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.outsideMs, fieldNumber: 8)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Offer, rhs: Kante_V1_Offer) -> Bool {
+    if lhs.id != rhs.id {return false}
+    if lhs.rides != rhs.rides {return false}
+    if lhs.dep != rhs.dep {return false}
+    if lhs.arr != rhs.arr {return false}
+    if lhs.transfers != rhs.transfers {return false}
+    if lhs.cancelled != rhs.cancelled {return false}
+    if lhs.longWalk != rhs.longWalk {return false}
+    if lhs.outsideMs != rhs.outsideMs {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9390,68 +9872,125 @@ nonisolated extension Kante_V1_Via: SwiftProtobuf.Message, SwiftProtobuf._Messag
 
 nonisolated extension Kante_V1_PlanResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PlanResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}to\0\u{1}journeys\0\u{3}walk_only\0\u{1}earlier\0\u{1}later\0\u{3}took_ms\0\u{1}realtime\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}from\0\u{1}to\0\u{1}journeys\0\u{3}walk_only\0\u{1}earlier\0\u{1}later\0\u{3}took_ms\0\u{1}realtime\0\u{1}choice\0")
+
+  fileprivate class _StorageClass {
+    var _from: Kante_V1_Place? = nil
+    var _to: Kante_V1_Place? = nil
+    var _journeys: [Kante_V1_Journey] = []
+    var _walkOnly: Kante_V1_Journey? = nil
+    var _earlier: String? = nil
+    var _later: String? = nil
+    var _tookMs: Double = 0
+    var _realtime: Bool = false
+    var _choice: Kante_V1_Choice? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _from = source._from
+      _to = source._to
+      _journeys = source._journeys
+      _walkOnly = source._walkOnly
+      _earlier = source._earlier
+      _later = source._later
+      _tookMs = source._tookMs
+      _realtime = source._realtime
+      _choice = source._choice
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._from) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._to) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.journeys) }()
-      case 4: try { try decoder.decodeSingularMessageField(value: &self._walkOnly) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self._earlier) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self._later) }()
-      case 7: try { try decoder.decodeSingularDoubleField(value: &self.tookMs) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.realtime) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._from) }()
+        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._to) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._journeys) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._walkOnly) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._earlier) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._later) }()
+        case 7: try { try decoder.decodeSingularDoubleField(value: &_storage._tookMs) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._realtime) }()
+        case 9: try { try decoder.decodeSingularMessageField(value: &_storage._choice) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._from {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-    } }()
-    try { if let v = self._to {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
-    if !self.journeys.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.journeys, fieldNumber: 3)
-    }
-    try { if let v = self._walkOnly {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
-    } }()
-    try { if let v = self._earlier {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
-    } }()
-    try { if let v = self._later {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
-    } }()
-    if self.tookMs.bitPattern != 0 {
-      try visitor.visitSingularDoubleField(value: self.tookMs, fieldNumber: 7)
-    }
-    if self.realtime != false {
-      try visitor.visitSingularBoolField(value: self.realtime, fieldNumber: 8)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._from {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      try { if let v = _storage._to {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+      } }()
+      if !_storage._journeys.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._journeys, fieldNumber: 3)
+      }
+      try { if let v = _storage._walkOnly {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      try { if let v = _storage._earlier {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+      } }()
+      try { if let v = _storage._later {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+      } }()
+      if _storage._tookMs.bitPattern != 0 {
+        try visitor.visitSingularDoubleField(value: _storage._tookMs, fieldNumber: 7)
+      }
+      if _storage._realtime != false {
+        try visitor.visitSingularBoolField(value: _storage._realtime, fieldNumber: 8)
+      }
+      try { if let v = _storage._choice {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Kante_V1_PlanResponse, rhs: Kante_V1_PlanResponse) -> Bool {
-    if lhs._from != rhs._from {return false}
-    if lhs._to != rhs._to {return false}
-    if lhs.journeys != rhs.journeys {return false}
-    if lhs._walkOnly != rhs._walkOnly {return false}
-    if lhs._earlier != rhs._earlier {return false}
-    if lhs._later != rhs._later {return false}
-    if lhs.tookMs != rhs.tookMs {return false}
-    if lhs.realtime != rhs.realtime {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._from != rhs_storage._from {return false}
+        if _storage._to != rhs_storage._to {return false}
+        if _storage._journeys != rhs_storage._journeys {return false}
+        if _storage._walkOnly != rhs_storage._walkOnly {return false}
+        if _storage._earlier != rhs_storage._earlier {return false}
+        if _storage._later != rhs_storage._later {return false}
+        if _storage._tookMs != rhs_storage._tookMs {return false}
+        if _storage._realtime != rhs_storage._realtime {return false}
+        if _storage._choice != rhs_storage._choice {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -9459,7 +9998,7 @@ nonisolated extension Kante_V1_PlanResponse: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Kante_V1_Journey: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Journey"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}dep\0\u{1}arr\0\u{3}duration_s\0\u{1}transfers\0\u{3}walk_s\0\u{3}walk_m\0\u{1}legs\0\u{1}alerts\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}dep\0\u{1}arr\0\u{3}duration_s\0\u{1}transfers\0\u{3}walk_s\0\u{3}walk_m\0\u{1}legs\0\u{1}alerts\0\u{1}outside\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9476,12 +10015,17 @@ nonisolated extension Kante_V1_Journey: SwiftProtobuf.Message, SwiftProtobuf._Me
       case 7: try { try decoder.decodeSingularUInt32Field(value: &self.walkM) }()
       case 8: try { try decoder.decodeRepeatedMessageField(value: &self.legs) }()
       case 9: try { try decoder.decodeRepeatedMessageField(value: &self.alerts) }()
+      case 10: try { try decoder.decodeSingularMessageField(value: &self._outside) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
@@ -9509,6 +10053,9 @@ nonisolated extension Kante_V1_Journey: SwiftProtobuf.Message, SwiftProtobuf._Me
     if !self.alerts.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.alerts, fieldNumber: 9)
     }
+    try { if let v = self._outside {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9522,6 +10069,96 @@ nonisolated extension Kante_V1_Journey: SwiftProtobuf.Message, SwiftProtobuf._Me
     if lhs.walkM != rhs.walkM {return false}
     if lhs.legs != rhs.legs {return false}
     if lhs.alerts != rhs.alerts {return false}
+    if lhs._outside != rhs._outside {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_Outside: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".Outside"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}secs\0\u{1}waits\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.secs) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.waits) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.secs.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.secs, fieldNumber: 1)
+    }
+    if !self.waits.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.waits, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_Outside, rhs: Kante_V1_Outside) -> Bool {
+    if lhs.secs != rhs.secs {return false}
+    if lhs.waits != rhs.waits {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Kante_V1_OutsideWait: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".OutsideWait"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ride\0\u{1}secs\0\u{1}cover\0\u{3}refuge_s\0\u{1}refuge\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.ride) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.secs) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.cover) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self._refugeS) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.refuge) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.ride != 0 {
+      try visitor.visitSingularUInt32Field(value: self.ride, fieldNumber: 1)
+    }
+    if self.secs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.secs, fieldNumber: 2)
+    }
+    if self.cover != .unspecified {
+      try visitor.visitSingularEnumField(value: self.cover, fieldNumber: 3)
+    }
+    try { if let v = self._refugeS {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 4)
+    } }()
+    if self.refuge != false {
+      try visitor.visitSingularBoolField(value: self.refuge, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Kante_V1_OutsideWait, rhs: Kante_V1_OutsideWait) -> Bool {
+    if lhs.ride != rhs.ride {return false}
+    if lhs.secs != rhs.secs {return false}
+    if lhs.cover != rhs.cover {return false}
+    if lhs._refugeS != rhs._refugeS {return false}
+    if lhs.refuge != rhs.refuge {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

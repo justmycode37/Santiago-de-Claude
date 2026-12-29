@@ -14,13 +14,14 @@ mkdirSync(output, { recursive: true });
 const digest = data => createHash('sha256').update(data).digest('hex');
 const keyId = readFileSync('android-web/ota-key.sha256', 'utf8').trim();
 const groups = new Map();
-const independent = new Set(['bridges', 'event-images', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images']);
+const independent = new Set(['bridges', 'event-images', 'explore', 'landmarks3d', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images', 'vehicles3d']);
 const excluded = new Set(['android-v1', 'demo', 'demo.html', 'profile-website', 'scan-bench.html', 'config.js']);
 for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
   if (!file.isFile()) continue;
   const name = join(file.parentPath, file.name).split(sep).slice(1).join('/');
   const dir = name.split('/')[0];
-  if (excluded.has(dir) || name.endsWith('.map') || name.startsWith('pages/scan-bench-')) continue;
+  // (the engine in the browser is for the website)
+  if (excluded.has(dir) || /^kante-[0-9a-f]+\.wasm$/.test(name) || name.endsWith('.map') || name.startsWith('pages/scan-bench-')) continue;
   const group = independent.has(dir) || /^(ort|three|maplibre)-[0-9a-f]+$/.test(dir) ? dir : 'app';
   if (!groups.has(group)) groups.set(group, []);
   groups.get(group).push(name);

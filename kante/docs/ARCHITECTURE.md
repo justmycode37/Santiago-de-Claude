@@ -46,7 +46,9 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/shapes` | The way each pattern's vehicles take on OSM's rails and roads (`Shapes`, `shapes.bin`; `docs/LIVE-API.md`) |
 | `engine/crates/search` | Geocoder: stations, addresses, POIs |
 | `engine/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
-| `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
+| `engine/crates/answer` | Every answer of the API but the server's own calls: the planner's rules, live data, what is said of a trip. Used by both below |
+| `engine/crates/server` | `kante` binary: `kante build`, `kante serve`, `kante client` |
+| `engine/crates/client` | The same answers in the browser, over pieces of the map ([`client/README.md`](../client/README.md)) |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/URL` or `dem/swissaltiregio.tif` (optional: the terrain model, for hills; the build keeps the heights the walks read in `dem/terrain.bin`, see [FOOTPRINT.md](FOOTPRINT.md)) |
 | `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `walkindex.bin` (what the walk router derives from the graph, read in place), `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
@@ -472,8 +474,17 @@ server-streaming call (`StreamVehicles`). The web app calls it through `src/engi
 (`../proto/README.md` says how to regenerate both; CI fails when they are stale). `docs/LIVE-API.md` explains the live
 parts of the answers.
 
+Beside the API there are files for the engine in the browser (`crates/server/src/overlay.rs`): `/live/now`, `/live/profiles` and
+`/live/occupancy/<day>` hold what is known right now, `/client/` the timetable and the map in pieces, if `kante client` wrote them.
+
 Inside the server, `grpc.rs`, `plan.rs`, `liveapi.rs` and `live.rs` build the answers as the structs of `rt/src/lib.rs`,
 and `grpc.rs` turns them into the API's messages (and its requests into what the planner takes).
+
+A `Plan` with `choose` answers the list to show, not all that was found: `choose.rs` leaves out what another journey beats, finds the best
+and the wanted one, and merges a further page into the list the app sends back (the server keeps nothing between two requests).
+`outside.rs` reckons the time outside, with `shelter.json`. For less time outside `grpc.rs` runs a second search beside the first, in a slot
+of its own. Rules and reasons: [docs/journeys.md](../../docs/journeys.md), [docs/less-outside.md](../../docs/less-outside.md). Without `choose` the
+answer is as it was.
 
 Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big station;
 the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the server keeps

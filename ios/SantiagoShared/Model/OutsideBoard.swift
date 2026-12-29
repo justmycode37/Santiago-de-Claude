@@ -186,27 +186,35 @@ nonisolated enum OutsideBoard {
     }
 
     static func request(station: String, engine: String) -> URLRequest? {
+        var message = PbWriter()
+        message.string(1, station) // at.station
+        message.varint(4, UInt64(limit)) // limit
+        return request("Departures", message, engine: engine)
+    }
+
+    /// One call of the engine's.
+    static func request(_ call: String, _ message: PbWriter, engine: String) -> URLRequest? {
         guard let base = URL(string: engine), let scheme = base.scheme, ["http", "https"].contains(scheme), base.host() != nil else { return nil }
-        var r = URLRequest(url: base.appending(path: "kante.v1.Engine/Departures"), timeoutInterval: timeoutS)
+        var r = URLRequest(url: base.appending(path: "kante.v1.Engine/\(call)"), timeoutInterval: timeoutS)
         r.httpMethod = "POST"
         r.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
         r.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
         r.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
-        var message = PbWriter()
-        message.string(1, station) // at.station
-        message.varint(4, UInt64(limit)) // limit
         let n = message.bytes.count
         r.httpBody = Data([0, UInt8(n >> 24 & 255), UInt8(n >> 16 & 255), UInt8(n >> 8 & 255), UInt8(n & 255)] + message.bytes)
         return r
     }
 
-    static func read(_ data: Data, _ response: URLResponse) throws -> [OutsideDeparture] {
+    static func read(_ data: Data, _ response: URLResponse) throws -> [OutsideDeparture] { try departures(try message(data, response)) }
+
+    /// The message of an answer, whatever was asked.
+    static func message(_ data: Data, _ response: URLResponse) throws -> ArraySlice<UInt8> {
         guard let http = response as? HTTPURLResponse else { throw OutsideBoardError.noAnswer("no response") }
         try check(http.value(forHTTPHeaderField: "grpc-status"))
         guard http.statusCode == 200 else { throw OutsideBoardError.noAnswer("HTTP \(http.statusCode)") }
         // (not the engine: a Wi-Fi's sign-in page, say)
         guard http.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("application/grpc-web") == true, data.count <= maxBytes else { throw OutsideBoardError.noAnswer("not the engine's") }
-        return try departures(try message(in: [UInt8](data)))
+        return try message(in: [UInt8](data))
     }
 
     /// INVALID_ARGUMENT and NOT_FOUND: the engine has no such stop. Any other is a failure.
@@ -302,7 +310,7 @@ nonisolated extension OutsideDeparture {
             }
         }
         // (the line as the badges read it, and the platform: as `DepartureBoard.board` has them)
-        let upper = own.uppercased(), cat = LineColors.shownCategory(as: Self.lineMode(mode), upper), road = mode == 2 || mode == 3
+        let upper = own.uppercased(), cat = LineColors.shownCategory(as: LineMode(engine: mode), upper), road = mode == 2 || mode == 3
         let rest = !road && !cat.isEmpty && cat == upper && name.uppercased().hasPrefix(cat.uppercased()) ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
         let quay = quays[quayID], label = quay?.label ?? ""
         var platform: String?
@@ -312,16 +320,18 @@ nonisolated extension OutsideDeparture {
                   planned: !plannedLabel.isEmpty && PlatformPack.platformKey(plannedLabel) != PlatformPack.platformKey(label) ? plannedLabel : nil,
                   kind: mode == 5 ? .pier : [2, 3, 4, 10].contains(mode) ? .bay : .platform, isSigned: !headsign.isEmpty)
     }
+}
 
+nonisolated extension LineMode {
     /// The engine's `Mode`; nil where it does not say.
-    private static func lineMode(_ m: UInt64) -> LineMode? {
+    init?(engine m: UInt64) {
         switch m {
-        case 0: nil
-        case 1, 8: .train
-        case 2, 4: .tram
-        case 5: .boat
-        case 6, 7, 9: .cable
-        default: .bus
+        case 0: return nil
+        case 1, 8: self = .train
+        case 2, 4: self = .tram
+        case 5: self = .boat
+        case 6, 7, 9: self = .cable
+        default: self = .bus
         }
     }
 }

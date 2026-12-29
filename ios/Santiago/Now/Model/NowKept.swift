@@ -67,8 +67,12 @@ nonisolated struct NowKept: Codable, Sendable {
     /// How many times they were deleted since the app started: who has them in memory lets go of them too.
     @MainActor private(set) static var deletions = 0
 
+    /// What was made of them outside the app goes with them (`NowStore`).
+    @MainActor static var whenForgotten: () -> Void = {}
+
     @MainActor static func forget(_ defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
         deletions += 1
+        whenForgotten()
     }
 }

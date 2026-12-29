@@ -29,7 +29,7 @@ nonisolated enum TreeShader {
 
     // Where a tree stands and how large it is just now.
     struct Standing { float3 foot; float height, broad, away, grown; bool isFir, isBush; };
-    inline Standing treeStanding(constant Grove& t, const device Tree& tree) {
+    inline Standing treeStanding(constant World& w, texture2d_array<float> cut, constant Grove& t, const device Tree& tree) {
         Standing o;
         float up = mix(float(tree.before), float(tree.foot), t.settled) / 65535;
         o.foot = float3(t.place.x + float(tree.x) / 65535 * t.place.z, t.place.y - float(tree.y) / 65535 * t.place.w, t.heights.x + up * t.heights.y);
@@ -39,6 +39,9 @@ nonisolated enum TreeShader {
         float g = saturate((0.3 + 0.7 * float(tree.seed) / 255 - far) * 10);
         o.grown = g * g * (3 - 2 * g) * t.shown;
         for (int i = 0; i < 4 && t.bare[i].z > 0; i++) if (distance(o.foot.xy, t.bare[i].xy) < t.bare[i].z) o.grown = 0;
+        // (where one looks into a station, and where its crown would stand before that: one after the other, by chance)
+        float4 chance = float4(tree.seed, tree.turn, 0, 1);
+        if (cutAway(w, cut, chance, o.foot) || cutAway(w, cut, chance, o.foot + float3(0, 0, float(tree.tall) / 5 * w.rise))) o.grown = 0;
         o.isFir = tree.form >= \(TreeShape.firs.lowerBound) && tree.form < \(TreeShape.firs.upperBound);
         o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
         // (no two are alike: the heights are measured, so they differ less than the crowns, and those only get smaller, or one would grow into a house)
@@ -59,9 +62,9 @@ nonisolated enum TreeShader {
     }
 
     vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], const device TreePoint* shape [[buffer(2)]],
-                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+                              constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         const device Tree& tree = trees[n];
-        Standing s = treeStanding(t, tree);
+        Standing s = treeStanding(w, cut, t, tree);
         TreeOut o;
         if (s.grown <= 0) { o.at = float4(0, 0, -1, 1); o.p = 0; o.colour = 0; o.up = 0; return o; }
         const device TreePoint& v = shape[t.points + tree.form * t.each + id];
@@ -76,9 +79,9 @@ nonisolated enum TreeShader {
 
     // Far away: the half of the crown that one sees, a lid that always looks at the eye. It reaches the ground, for the trunk is too small to be seen.
     vertex TreeOut treeFarVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]],
-                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+                                 constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         const device Tree& tree = trees[n];
-        Standing s = treeStanding(t, tree);
+        Standing s = treeStanding(w, cut, t, tree);
         TreeOut o;
         if (s.grown <= 0) { o.at = float4(0, 0, -1, 1); o.p = 0; o.colour = 0; o.up = 0; return o; }
         float half_ = s.height * t.heights.z * (s.isBush ? 1.0 : 0.5), from = s.isBush || s.isFir ? 0.0 : 0.08;
@@ -112,9 +115,9 @@ nonisolated enum TreeShader {
     // The soft shade on the ground under a tree: it is what makes it stand.
     struct ShadeOut { float4 at [[position]]; float2 q; float much, nearer; };
     struct Shade { float4 colour [[color(0)]]; float depth [[depth(greater)]]; };
-    vertex ShadeOut treeShadeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]]) {
+    vertex ShadeOut treeShadeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Grove& t [[buffer(3)]], const device Tree* trees [[buffer(4)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         const device Tree& tree = trees[n];
-        Standing s = treeStanding(t, tree);
+        Standing s = treeStanding(w, cut, t, tree);
         ShadeOut o;
         o.q = float2(id & 1, id >> 1) * 2 - 1;
         o.much = s.grown * (w.satellite > 0 ? 0.16 : w.dark > 0 ? 0.42 : 0.24) * (1 - smoothstep(0.6, 1.0, s.away * t.shade));

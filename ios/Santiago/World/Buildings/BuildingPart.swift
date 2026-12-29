@@ -65,7 +65,7 @@ final class BuildingPart: WorldPart {
     /// Wishes chosen in the latest `wish` frame (exposed for tests).
     private(set) var lastWishes: [TileQueue.Wish] = []
     /// `low`: how much of their height the houses still lack.
-    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0 }
+    private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, low: Float = 0, isCut = false }
     private var draws: [Draw] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -132,6 +132,7 @@ final class BuildingPart: WorldPart {
             if waits, !has { world.soon(0.1); waits = false }
         }
 
+        if let o = world.opening { open(o, gpu) }
         draws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
         for c in store.cells.values {
@@ -140,15 +141,15 @@ final class BuildingPart: WorldPart {
             moving = moving || changes
             let box = c.box(frame)
             guard frame.sees(low: box.low, high: box.high) else { continue }
-            let t = Float(c.fade.share(now))
+            let t = Float(c.fade.share(now)), isCut = world.isCut(box.low, box.high)
             let each = c.canopies.reduce(c.parts.count) { $0 + ($1 ? 3 : 0) }
             if let l = c.fade.level {
                 let new = c.fade.coming(now, isCalm: world.isCalm)
                 calls += each
-                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low)))
+                draws.append(Draw(cell: c, level: l, shown: Float(new.shown), low: Float(new.low), isCut: isCut))
                 triangles += Int(c.triangles[l.rawValue])
             }
-            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1)); triangles += Int(c.triangles[l.rawValue]) }
+            if changes, let l = c.fade.before { calls += each; draws.append(Draw(cell: c, level: l, shown: t - 1, isCut: isCut)); triangles += Int(c.triangles[l.rawValue]) }
         }
         // (once more for what is under roofs, `cover`)
         if world.vehicles > 0 { for d in draws where d.cell.canopies.contains(true) { for (p, has) in zip(d.cell.parts, d.cell.canopies) where has { triangles += Int(d.cell.span(p, d.level).count) / 3 } } }
@@ -158,6 +159,29 @@ final class BuildingPart: WorldPart {
         if moving { isStale = true }
         return moving || waits
     }
+
+    /// A station stands ready whose levels can be looked at: which of them are under which house, a tile after the other.
+    private func open(_ o: WorldOpening, _ gpu: WorldGPU) {
+        guard !isOpening else { return }
+        for c in store.cells.values where c.opened != o.id {
+            guard o.isNear(c.frame, SIMD2<Double>(c.head.reach)) else {
+                if c.opened != 0 { c.open([], gpu) }
+                c.opened = o.id
+                continue
+            }
+            isOpening = true
+            Task {
+                let floors = await store.floors(of: c, by: o, gpu)
+                isOpening = false
+                guard let floors else { return }
+                c.opened = o.id
+                c.open(floors, gpu)
+                world?.feed.arrived()
+            }
+            return
+        }
+    }
+    private var isOpening = false
 
     /// The folder with the tiles is gone: swisstopo has made its buildings anew. They are taken from where they are now, at once.
     private func lost(_ sets: BuildingSets, _ fetch: TileFeed.Fetch) async {
@@ -266,7 +290,7 @@ final class BuildingPart: WorldPart {
 
     private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: any MTLRenderPipelineState, fading: Bool) {
         var isSet = false
-        for d in draws where (d.shown != 1) == fading {
+        for d in draws where (d.shown != 1 || d.isCut) == fading {
             if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
             bind(e, frame, d)
             if fading { var shown = d.shown; e.setFragmentBytes(&shown, length: 4, index: 2) }
@@ -302,13 +326,13 @@ final class BuildingPart: WorldPart {
         (place.a, place.b) = (d.shown, d.low)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(c.slice.buffer, offset: c.vertices, index: 3)
-        e.setVertexBuffer(c.slice.buffer, offset: c.infos, index: 4)
+        c.bind(e, at: 4)
     }
 
     private func part(_ e: any MTLRenderCommandEncoder, _ c: StandingCell, _ p: BuildingMesh.Part) {
         guard c.parts.count > 1 else { return }
         e.setVertexBufferOffset(c.vertices + Int(p.vertices.start) * MemoryLayout<BuildingVertex>.stride, index: 3)
-        e.setVertexBufferOffset(c.infos + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
+        e.setVertexBufferOffset(c.infos.offset + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
     }
 
     func shrink() {

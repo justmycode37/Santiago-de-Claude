@@ -358,12 +358,12 @@ final class WorldRenderer {
         let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
         if growing < 1, blend > 0 { growing = min(1, growing + min(step, 0.05) / Self.grows) }
         anchor.grown = growing * growing * (3 - 2 * growing)
-        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
+        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.foot(at: $0) }
         self.frame = frame
         // (while the camera goes along with something the plane moves in nearly every frame, and so does the map, with all that is on it: once it stands still they hear of it)
         let isOnlyLed = anchor.lead != .none && !isStill && lastHeights.y == frame.rise
         if !isOnlyLed, lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
-        if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
+        if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.foot(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
         let held = takeTurns(began)
         for p in parts where p.prepare(frame, context) { again = true }
@@ -439,6 +439,7 @@ final class WorldRenderer {
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         context.ground?.bind(e)
+        if let mask = context.cut?.mask ?? gpu.uncut { e.setFragmentTexture(mask, index: WorldShaders.cut); e.setVertexTexture(mask, index: WorldShaders.cut) }
         for pass in WorldPass.allCases {
             e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
             for p in parts { p.encode(pass, e, frame, context) }
@@ -611,12 +612,12 @@ final class WorldRenderer {
 
     /// Once the map stands still: where to put its middle and zoom, without an animation, so that the land in the middle of the
     /// screen is the map's middle and the picture stays as it is. nil: nothing to do.
-    func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
+    func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.foot(at: $0) } }
     /// The most the map may tilt for the eye to stay above the land.
-    func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
+    func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.foot(at: $0) } }
     /// The camera goes there: the land's height goes along in one curve.
     func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
-        if let h = context.height(at: p) {
+        if let h = context.foot(at: p) {
             anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly, isShown: blend > 0 && (frame?.rise ?? 0) > 0, over: p)
         } else { anchor.lose() }
         wantsFrame()
@@ -630,7 +631,7 @@ final class WorldRenderer {
     }
     func leap() { anchor.leap() }
     /// How high above the sea the map's plane is, or is on its way to, for a camera that looks at a place. (Along with something on the land: as that is there, though the plane is still on its way.)
-    func plane(at c: CLLocationCoordinate2D) -> Double { (anchor.lead == .land ? context.height(at: c) : nil) ?? anchor.plane }
+    func plane(at c: CLLocationCoordinate2D) -> Double { (anchor.lead == .land ? context.foot(at: c) : nil) ?? anchor.plane }
 
     /// The system is short of memory.
     func shrink() {
@@ -733,6 +734,7 @@ final class WorldRenderer {
         u.focal = Float(f.focal * f.scale) * Float(context.quality.resolution)
         (u.forward, u.sink, u.bareCliffs) = (forward, sink, bareCliffs)
         (u.dark, u.satellite, u.shade) = (l.isDark ? 1 : 0, l.satellite ? 1 : 0, l.shade)
+        if let c = context.cut { (u.cutAt, u.cutBy, u.cutUp) = c.uniforms(f) }
         return u
     }
 }

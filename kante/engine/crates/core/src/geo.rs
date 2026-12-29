@@ -379,6 +379,26 @@ pub mod polyline {
         }
         out
     }
+
+    /// What `encode` was given.
+    pub fn decode(s: &str) -> Vec<(i32, i32)> {
+        let mut bytes = s.bytes();
+        let mut next = || {
+            let (mut v, mut shift) = (0i64, 0);
+            loop {
+                let b = i64::from(bytes.next()?.wrapping_sub(63));
+                v |= (b & 0x1f) << shift;
+                shift += 5;
+                if b & 0x20 == 0 || shift > 55 { break Some(if v & 1 == 1 { !(v >> 1) } else { v >> 1 }); }
+            }
+        };
+        let (mut out, mut lat, mut lon) = (Vec::new(), 0i64, 0i64);
+        while let (Some(dlat), Some(dlon)) = (next(), next()) {
+            (lat, lon) = (lat.wrapping_add(dlat), lon.wrapping_add(dlon));
+            out.push((lat as i32, lon as i32));
+        }
+        out
+    }
 }
 
 /// Uniform square-cell spatial index (mutable `CellGrid` and mmap-friendly `FrozenGrid`).
@@ -584,6 +604,10 @@ mod tests {
     #[test]
     fn polyline_along() {
         use polyline::*;
+        for way in [vec![], vec![(0, 0)], vec![(473_769_000, 85_417_000), (473_768_999, -85_417_001), (-900_000_000, 1_800_000_000), (900_000_000, -1_800_000_000)]] {
+            assert_eq!(decode(&encode(way.iter().copied())), way);
+        }
+        assert_eq!(decode("_"), vec![]);
         let f = LocalFrame::at_deg(46.948, 7.4474);
         let l = [f.ll((0.0, 0.0)), f.ll((100.0, 0.0)), f.ll((100.0, 0.0)), f.ll((100.0, 200.0))];
         let cum = cum_m(&l);

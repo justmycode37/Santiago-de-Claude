@@ -14,6 +14,8 @@ packages:
   MapLibre: # (the map's engine, BSD-2: docs/map.md)
     url: https://github.com/maplibre/maplibre-gl-native-distribution.git
     exactVersion: "7.1.0"
+  KanteEngine: # (the engine as a library: docs/engine.md)
+    path: KanteEngine
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -23,7 +25,7 @@ settings:
     DEVELOPMENT_TEAM: UJD4RJ822T
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "16"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     STRING_CATALOG_GENERATE_SYMBOLS: "NO"
     COREML_CODEGEN_LANGUAGE: None # (the models are opened by name, off the main actor)
@@ -41,6 +43,7 @@ targets:
     dependencies:
       - package: SwiftProtobuf
       - package: MapLibre
+      - package: KanteEngine
       - target: SantiagoWidgets
       - target: SantiagoShare
     settings:
@@ -101,7 +104,7 @@ targets:
         type: syncedFolder
       - path: SantiagoShared
         type: syncedFolder
-        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift] # (needed by the app and the widgets only)
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift, Model/OutsideJourney.swift, Model/OutsideTrip.swift, Model/OutsideWay.swift] # (needed by the app and the widgets only)
       - path: Santiago/Design/Palette.swift
         group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift

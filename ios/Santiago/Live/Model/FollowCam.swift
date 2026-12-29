@@ -63,6 +63,8 @@ nonisolated enum FollowCam {
 
     static let walkZoom = 17.6, rideZoom = 14.0
     static let pitch = 45.0 // tilted: the way ahead fills the screen
+    /// Inside a station whose levels are shown: at least that close, and a little steeper, so that one sees over its walls.
+    static let levelZoom = 18.2, levelPitch = 40.0
     /// How far down the free part of the map they are shown: most of it is what lies ahead.
     static let dotAt = 0.7
     /// How often it looks again whether to move, and how long a move takes; the first one is quicker.

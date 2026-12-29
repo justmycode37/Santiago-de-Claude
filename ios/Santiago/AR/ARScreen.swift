@@ -122,10 +122,11 @@ private struct CameraAccessPage: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 10)
                     .accessibilityHidden(true)
-                Text("Camera access is off").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Text("Camera access is off").font(.title.bold()).wholeText().accessibilityAddTraits(.isHeader)
                 Text(restricted ? "This iPhone does not allow apps to use the camera (Screen Time or its management)."
                     : "Santiago reads stop signs and the displays of buses, trams and trains to show you your stop, your vehicle and the way. The pictures stay on your iPhone.")
                     .foregroundStyle(.secondary)
+                    .wholeText()
                 if !restricted {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -137,10 +138,11 @@ private struct CameraAccessPage: View {
             .multilineTextAlignment(.center)
             .foregroundStyle(.white)
             .padding(.horizontal, 32)
+            .padding(.vertical, 60) // (the ✕)
             .frame(maxWidth: 460)
             .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical, alignment: .center) { h, _ in h }
         }
+        .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topLeading) { GlassRound("xmark", label: "Close AR camera", action: close).padding(.horizontal, 16).padding(.top, 8) }
     }

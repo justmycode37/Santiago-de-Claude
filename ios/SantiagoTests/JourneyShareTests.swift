@@ -134,6 +134,29 @@ final class JourneyShareTests: XCTestCase {
 
     // MARK: Opened again (tools/test_via_plan.mts, group 31)
 
+    /// Among the engine's own choice too: its pages know of the one that joined.
+    func testOneThatJoinsTheEnginesChoiceStaysOnItsPages() async throws {
+        let its = Fx.direct("its", dep: 243), first = Fx.direct("first", dep: 4), next = Fx.direct("next", dep: 120)
+        let e = Engine { r in
+            let isIts = r.hasTime, j = r.page.isEmpty ? (isIts ? its : first) : next
+            return .with { a in
+                a.journeys = [j]
+                if r.page.isEmpty { a.later = "l1" }
+                a.choice.offers = r.choose.shown.offers + [.with { $0.id = j.id; $0.rides = "h" + j.id; $0.dep = j.dep; $0.arr = j.arr }]
+                a.choice.best = r.page.isEmpty ? j.id : r.choose.shown.best
+                if isIts { a.choice.wanted = j.id } else if r.choose.shown.hasWanted { a.choice.wanted = r.choose.shown.wanted }
+            }
+        }
+        let s = SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(240)), rides: Journey(its).ridesKey)
+        let f = try await e.planner.find(s, at: JourneyTimeQuery(), options: own, lessOutside: false), r = try XCTUnwrap(f.result)
+        XCTAssertEqual(r.list.map(\.id), ["first", "its"])
+        XCTAssertEqual(r.choice?.offers.map(\.id), ["first", "its"])
+        let more = try await e.planner.more(r, earlier: false, lessOutside: false)
+        XCTAssertEqual(more?.result.best.id, "its")
+        XCTAssertEqual(more?.result.shared?.id, "its")
+        XCTAssertEqual(more?.result.list.contains { $0.id == "its" }, true)
+    }
+
     /// Found at its own time, which is not taken for one picked: once, in the list of the time picked, wherever it is found.
     func testOneOpenedAgainJoinsTheListOfTheTimePicked() async throws {
         let now = JourneyTimeQuery(), at10 = JourneyTimeQuery(arriveBy: true, date: SwissTime.moment(date: "2026-12-27", time: "10:00")!)
@@ -153,7 +176,9 @@ final class JourneyShareTests: XCTestCase {
             XCTAssertFalse(f.bySender, what)
             let asked = await e.asked
             XCTAssertEqual(asked[0].hasTime ? asked[0].time : nil, (picked ?? s.query()).date?.kanteSeconds, what)
-            XCTAssertEqual(f.result?.request, asked[0], "more journeys are those of the time picked, \(what)")
+            var plain = asked[0]
+            plain.clearChoose()
+            XCTAssertEqual(f.result?.request, plain, "more journeys are those of the time picked, \(what)")
             // a shared link: at its sender's time, with the journeys of that
             let link = try await e.planner.find(s, options: own, lessOutside: false)
             XCTAssertEqual(link.result?.shared?.id, "its", what)

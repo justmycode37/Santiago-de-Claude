@@ -14,6 +14,8 @@ nonisolated enum WalkRerouteTuning {
     /// From `coarseAcc` on, it takes more to be sure.
     static let maxAcc = 60.0
     static let coarseAcc = 30.0
+    /// …and where the walk is below ground, no fix worse than this can: there GPS is often tens of metres off, and a walk from it would start on the street.
+    static let underAcc = 15.0
     /// Further off the walk's way than this (m) counts as off it; within `clearTol` you are back on it; between the two, neither (a
     /// fix wavering about one line does not start and stop it). Below the off-route tolerance (45 m and up).
     static func enterTol(_ acc: Double) -> Double { max(20, acc) + 12 }
@@ -212,17 +214,23 @@ nonisolated extension TripFollower {
             noteThere(s.i, leftM: leftM, at: fixAt / 1000)
             if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
         }
-        let line = st.lines.flatMap { $0 }, done = walkedKm(s.i)
+        let line = st.lines.flatMap { $0 }, done = walkedKm(s.i), near = LiveGeo.project(p, onto: line, LiveGeo.cumKm(line)) ?? (0, .infinity, 0)
         var eligible = WalkReroute.Eligible.no
         if !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, fixAge(now: now) <= 20_000, let end = line.last, st.routed, st.parts?.approximate == false,
            leftM > R.endM, LiveGeo.distKm(p, end) * 1000 > R.endM {
-            eligible = rawAccuracy > 0 && rawAccuracy <= R.maxAcc ? .yes : .coarse
+            eligible = rawAccuracy > 0 && rawAccuracy <= (Self.isUnder(st, at: near.km) ? R.underAcc : R.maxAcc) ? .yes : .coarse
         }
-        let near = LiveGeo.project(p, onto: line, LiveGeo.cumKm(line)) ?? (0, .infinity, 0)
         let out = reroute.noteFix(.init(step: s.i, version: version, p: p, acc: rawAccuracy, fixAt: fixAt, fresh: fresh, nowMs: nowMs, nearD: near.d,
                                         nearKm: done + near.km, tol: tol, eligible: eligible, offAlready: track?.off ?? false))
         if let c = out.ask { ask = walkAsk(c, from: p, now: now) }
         return out.hold
+    }
+
+    /// Whether walk `st` is below ground so far along its line.
+    private static func isUnder(_ st: JourneyStep, at km: Double) -> Bool {
+        guard let p = st.parts, st.lines.count == 1, p.levels.count == p.coordinates.count, p.levels.count > 1 else { return false }
+        let n = LiveGeo.segAt(LiveGeo.cumKm(p.coordinates), km)
+        return min(p.levels[n - 1] ?? 0, p.levels[n] ?? 0) < 0
     }
 
     private func walkAsk(_ c: WalkReroute.Candidate, from p: CLLocationCoordinate2D, now: Double) -> WalkAsk? {

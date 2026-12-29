@@ -5,12 +5,10 @@ nonisolated enum StationSay {
     typealias Route = StationRouter.Route
     typealias Step = StationRouter.Step
 
-    /// "+1", "−1", "0".
-    static func tag(_ level: Double) -> String { StationLabels.signed(level) }
     /// "Level −1, Underpass".
     static func level(_ id: Double, in levels: [Station3D.Level]) -> String {
-        guard let name = levels.first(where: { $0.id == id })?.name, !name.isEmpty else { return String(localized: "Level \(tag(id))") }
-        return String(localized: "Level \(tag(id)), \(StationRouter.placeName(name))")
+        guard let name = levels.first(where: { $0.id == id })?.name, !name.isEmpty else { return String(localized: "Level \(levels.tag(id))") }
+        return String(localized: "Level \(levels.tag(id)), \(StationRouter.placeName(name))")
     }
 
     static func changesOfFloor(_ r: Route, in levels: [Station3D.Level]) -> [Step] {
@@ -24,9 +22,9 @@ nonisolated enum StationSay {
         return layout ? String(localized: "\(m) m · \(min) min · station walk") : String(localized: "\(m) m · \(min) min · all on one floor")
     }
 
-    /// "Escalator up to +1".
-    static func change(_ s: Step) -> String {
-        let to = tag(s.toLevel), up = s.dir != "down"
+    /// "Escalator up to 1".
+    static func change(_ s: Step, in levels: [Station3D.Level]) -> String {
+        let to = levels.tag(s.toLevel), up = s.dir != "down"
         switch s.kind {
         case .escalator: return up ? String(localized: "Escalator up to \(to)") : String(localized: "Escalator down to \(to)")
         case .stairs: return up ? String(localized: "Stairs up to \(to)") : String(localized: "Stairs down to \(to)")
@@ -51,7 +49,7 @@ nonisolated enum StationSay {
 
     /// "Step 2 of 6 · level 0 → −1 · 25 m".
     static func step(_ i: Int, of r: Route, in levels: [Station3D.Level]) -> String {
-        let s = r.steps[i], a = tag(s.level), b = tag(s.toLevel), changes = levels.changes(in: s), n = r.steps.count
+        let s = r.steps[i], a = levels.tag(s.level), b = levels.tag(s.toLevel), changes = levels.changes(in: s), n = r.steps.count
         if s.len > 0 {
             return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b) · \(s.len) m") : String(localized: "Step \(i + 1) of \(n) · level \(a) · \(s.len) m")
         }
@@ -85,7 +83,7 @@ nonisolated enum StationSay {
 
     struct You: Hashable { var text: String; var sure: Bool }
     /// Where you are, and how sure that is; nil when it is not known.
-    static func you(_ u: StationFollower.State) -> You? {
+    static func you(_ u: StationFollower.State, in levels: [Station3D.Level]) -> You? {
         if let m = u.away {
             let far = m > 1500 ? "\((m / 100).rounded() / 10) km" : "\(Int((m / 50).rounded()) * 50) m"
             return You(text: String(localized: "You’re about \(far) from this station."), sure: false)
@@ -95,10 +93,10 @@ nonisolated enum StationSay {
         guard let level = u.level else {
             let top = u.levelProbs.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(2).filter { $0.value >= 0.05 }
             guard top.count > 1 else { return You(text: String(localized: "Floor unknown · ±\(acc) m"), sure: false) }
-            return You(text: String(localized: "Floor unsure: \(tag(top[0].key)) \(percent(top[0].value)) or \(tag(top[1].key)) \(percent(top[1].value)) · ±\(acc) m"), sure: false)
+            return You(text: String(localized: "Floor unsure: \(levels.tag(top[0].key)) \(percent(top[0].value)) or \(levels.tag(top[1].key)) \(percent(top[1].value)) · ±\(acc) m"), sure: false)
         }
-        if let p = u.levelProb, p <= 0.6 { return You(text: String(localized: "Probably level \(tag(level)) (\(percent(p))) · ±\(acc) m"), sure: false) }
-        return You(text: u.onWay ? String(localized: "You: level \(tag(level)) · ±\(acc) m · on the way") : String(localized: "You: level \(tag(level)) · ±\(acc) m"), sure: true)
+        if let p = u.levelProb, p <= 0.6 { return You(text: String(localized: "Probably level \(levels.tag(level)) (\(percent(p))) · ±\(acc) m"), sure: false) }
+        return You(text: u.onWay ? String(localized: "You: level \(levels.tag(level)) · ±\(acc) m · on the way") : String(localized: "You: level \(levels.tag(level)) · ±\(acc) m"), sure: true)
     }
     private static func percent(_ p: Double) -> String { "\(Int((p * 100).rounded())) %" }
 }

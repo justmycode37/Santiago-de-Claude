@@ -174,7 +174,7 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
 | On the way to a ride, a change | the platform, with its level if it is not at street level; from far away the stop | it leaves |
 | Too little time | the same | the clock is orange, and red once it is too late |
 | On board | the stop to get off at; under it the next line and its platform, near the stop "11 → 41/42" | it is there |
-| Get off now (the last two minutes, when the alarm rings) | the same, the whole card petrol | |
+| Get off now (the last two minutes, when the alarm rings) | the same; its sign stands on petrol and the clock is petrol, as in the small island | |
 | Missed, cancelled, no time to change | red: what it is, and a button to find another way (`FindWayIntent` opens the app and plans) | – |
 | No news for 4 minutes | the same, with "As of 20:29" | grey; it runs on, but they stay where they were on the line |
 | Arrived | the place | – |
@@ -183,7 +183,8 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
   It runs by itself. The system has no clock of minutes that is short enough, so this is the one of minutes and seconds with its seconds cut away (`MinutesClock`). In the extension a clock that runs takes all the width
   there is, and with `fixedSize` so much that the card is empty: it lies on digits nobody sees, which give it its width (`RunningClock`).
 - What has no room goes by what it means, from the end (`TripNow.shorter`): level, then time; "11 →" before either. A long name gets smaller, then has two lines. Nothing ends in "…".
-- The card is solid, white or dark grey: on glass the grey words are lost on a bright photo. (It paints that itself: iOS lets the wallpaper through `activityBackgroundTint`.) On a display that is always on it is black, in StandBy too.
+- The card is the opened island: solid black with the island's colours and margins, by day too, in StandBy and on a display that is always on. (On glass the grey words are lost on a bright photo. It paints the black itself: iOS lets the wallpaper
+  through `activityBackgroundTint`. How round it is iOS decides: behind a rounder shape of our own its glass shows in the corners, and nothing hides that.)
 - In the island: the platform, on board the vehicle's sign, and the clock; before the trip the time to leave, and where it no longer works the line.
 - What is said goes out at once, distances every 5 s at most, the place on the line in steps of a fiftieth of the trip (every 20 s to 2 min, `ActivityPace`).
 - At most 160 points high (iOS cuts the rest), so text grows up to `xLarge` only.

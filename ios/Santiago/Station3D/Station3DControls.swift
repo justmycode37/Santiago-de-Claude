@@ -54,7 +54,7 @@ struct Station3DControls: View {
             VStack(spacing: 1) {
                 Text(store.title).font(.headline).lineLimit(1)
                 if let sub { Text(line: sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
-                if let you = StationSay.you(store.user) {
+                if let you = StationSay.you(store.user, in: store.model?.levels ?? []) {
                     Text(line: you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
@@ -178,7 +178,7 @@ private struct FloorTag: View {
 
     var body: some View {
         let on = store.state.floor == id, p = store.user.visible ? store.user.levelProbs[id] ?? 0 : 0
-        Text(StationSay.tag(id))
+        Text((store.model?.levels ?? []).tag(id))
             .font(.system(size: 17, weight: .medium))
             .foregroundStyle(on ? Palette.onAccent : .primary)
             .frame(width: 40, height: 40)

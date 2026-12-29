@@ -2,7 +2,8 @@
 // on (navigator.wakeLock) and a status bar in the page's colour. This fills them in through the AppBridge plugin
 // (AppBridgePlugin.java). assets.mjs copies it into the APK and loads it first thing in index.html; the
 // app itself is unchanged and uses the same web APIs as in Chrome.
-window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/' };
+// (the engine in the browser is for the website: assets.mjs leaves its program out)
+window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/', kanteInBrowser: false };
 (function () {
   var plugin = function () { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppBridge; };
   var nav = navigator;

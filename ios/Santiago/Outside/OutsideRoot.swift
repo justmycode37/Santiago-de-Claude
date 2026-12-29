@@ -56,6 +56,9 @@ private struct OutsideTeller: View {
     @Environment(SearchStore.self) private var search
     @State private var isAttached = false
 
+    /// (the day of a journey is written in the app's language)
+    private struct Journeys: Equatable { var saved: [SavedJourney]; var language: String }
+
     private struct News: Equatable { var state: OutsideState; var icons: [IconShortcut] }
 
     private var news: News? {
@@ -80,6 +83,7 @@ private struct OutsideTeller: View {
                 tell(news.state)
                 await index(news.state.places)
             }
+            .onChange(of: Journeys(saved: app.journeys.saved.list(now: AppClock.now), language: AppText.language.code), initial: true) { _, j in OutsideJourneys.shared.tell(saved: j.saved) }
             .onChange(of: app.path.last) { _, route in
                 guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }
                 let isRemembered = search.history.isOn()
@@ -97,6 +101,9 @@ private struct OutsideTeller: View {
     private func tell(_ state: OutsideState) {
         let old = OutsideStore.shared.told
         guard OutsideStore.shared.tell(state) else { return }
+        // (Home is somewhere else now: when to leave for where it was says nothing)
+        let isSame = { (id: String) in old?.places.first { $0.id == id }?.detail == state.places.first { $0.id == id }?.detail }
+        if old != nil { OutsideStore.shared.tell(ways: OutsideStore.shared.ways.filter { isSame($0.key) }) }
         if old?.words != state.words || old?.engine != state.engine || old?.isRightToLeft != state.isRightToLeft {
             WidgetCenter.shared.reloadAllTimelines()
             ControlCenter.shared.reloadAllControls()

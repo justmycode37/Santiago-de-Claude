@@ -12,6 +12,8 @@ enum BuildingShader {
         /// Metres above the building's foot.
         float height;
         float tint [[flat]], isStation [[flat]];
+        /// The levels of a station that reach under it (`cutWhole`).
+        uint floors [[flat]];
     };
 
     /// As `BuildingFaces.way` has written it.
@@ -36,6 +38,7 @@ enum BuildingShader {
         // (reversed: what is further away by a part of its distance has a depth smaller by that part)
         o.at.z *= 1 - back / w.focal;
         o.isStation = info.flags & station ? 1 : 0;
+        o.floors = info.flags >> 16;
         o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;
         return o;
     }
@@ -89,7 +92,8 @@ enum BuildingShader {
         return cornerOut(c, info, (info.flags & hidden) || !(info.flags & canopy), w, place);
     }
 
-    fragment Sheet canopyFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment Sheet canopyFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutWhole(w, in.at, in.floors) || cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
         float3 n = normalize(in.n);
         if (n.z < 0.25 && dot(n, in.p) > 0) n = -n;
@@ -97,11 +101,12 @@ enum BuildingShader {
     }
 
     /// All four samples, for the depth (`WorldPass.moving`).
-    fragment void canopyCover(Out in [[stage_in]], constant float& shown [[buffer(2)]]) {
+    fragment void canopyCover(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutWhole(w, in.at, in.floors) || cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (shown != 1 && (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown))) discard_fragment();
     }
 
-    struct Shadow { float4 at [[position]]; float much; };
+    struct Shadow { float4 at [[position]]; float3 p; float much; uint floors [[flat]]; };
 
     // Four times, each a little to another side: that makes its edge soft.
     vertex Shadow canopyShadowVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
@@ -115,6 +120,8 @@ enum BuildingShader {
         p.xy += float2(copy & 1 ? 0.8 : -0.8, copy & 2 ? 0.8 : -0.8);
         float3 eye = place.at(p);
         Shadow o;
+        o.p = eye;
+        o.floors = info.flags >> 16;
         bool isOut = (info.flags & hidden) || !(info.flags & canopy) || n.z < 0.25 || high < 1;
         o.at = isOut ? float4(0, 0, 0, 1) : clipOf(w, eye);
         // (the land may lie a little higher than the survey says: the shadow is on it all the same)
@@ -124,9 +131,13 @@ enum BuildingShader {
     }
 
     // (its lower and its upper side both draw it)
-    fragment float4 canopyShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }
+    fragment float4 canopyShadowFragment(Shadow in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutWhole(w, in.at, in.floors) || cutAway(w, cut, in.at, in.p)) discard_fragment();
+        return float4(0, 0, 0, in.much);
+    }
 
-    fragment float4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 buildingFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutWhole(w, in.at, in.floors) || cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return buildingColour(in, w, g, pages, sight);
     }

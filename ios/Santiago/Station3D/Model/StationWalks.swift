@@ -9,7 +9,7 @@ nonisolated struct StationWalk: Sendable {
         var kind: Kind
         var text: String
         var coordinates: [CLLocationCoordinate2D]
-        /// Of a change of floor: "stairs", "escalator", "ramp" or "lift", and the two floors.
+        /// Of a change of floor: "stairs", "escalator", "ramp" or "lift", and the numbers of the two floors (`LevelNumbers`).
         var connector: String?
         var from: Double?
         var to: Double?
@@ -17,7 +17,7 @@ nonisolated struct StationWalk: Sendable {
     struct FloorChange: Sendable { var at: CLLocationCoordinate2D; var from: Double; var to: Double; var connector: String }
 
     var coordinates: [CLLocationCoordinate2D]
-    /// The floor at each point.
+    /// The floor at each point, by the number it is called by (`LevelNumbers`), as the engine's walks have it.
     var levels: [Double]
     /// Metres and seconds, at the traveller's walking speed, with the time stairs, escalators and lifts take.
     var length: Int
@@ -67,13 +67,13 @@ nonisolated final class StationWalks: Sendable {
                 return .init(kind: k == 0 && r.fromStop != nil ? .depart : .walk, text: s.text, coordinates: part)
             }
             return .init(kind: s.toLevel < s.level ? .stairsDown : .stairsUp, text: s.text, coordinates: part,
-                         connector: s.kind == .elevator ? "lift" : s.kind.rawValue, from: s.level, to: s.toLevel)
+                         connector: s.kind == .elevator ? "lift" : s.kind.rawValue, from: model.levels.number(s.level), to: model.levels.number(s.toLevel))
         }
         let floors = directions.compactMap { d -> StationWalk.FloorChange? in
             guard let from = d.from, let to = d.to, let c = d.connector, let at = d.coordinates.first else { return nil }
             return .init(at: at, from: from, to: to, connector: c)
         }
-        return StationWalk(coordinates: line, levels: r.points.map(\.level), length: r.length, seconds: r.seconds, directions: directions, floors: floors,
+        return StationWalk(coordinates: line, levels: r.points.map { model.levels.number($0.level) }, length: r.length, seconds: r.seconds, directions: directions, floors: floors,
                            startsAtPlatform: r.fromStop != nil, endsAtPlatform: r.toStop != nil, notice: r.notice)
     }
 

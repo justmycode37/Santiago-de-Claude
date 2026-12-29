@@ -2,6 +2,8 @@
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { is3dWanted, when3dWanted } from './map13-pace.ts';
 import { clamp, tileKey, tileOf } from '../geo.ts';
 
 const DEM = 'terrain-dem', SHADE = 'terrain-shade', TILT_TILES = 1.6, WARM_AFTER = 1500, DRAPE_TILE = 512, KEEP_DRAPES = 6, ANISOTROPY = 4;
@@ -12,7 +14,12 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium',
   tileSize: 512, maxzoom: 13, attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
-export const EXAGGERATION = 1.3;
+/** The new look has true heights, and shades the land in greys without a colour (its relief from the iPhone's: `RELIEF13`). */
+const look13 = lookIs13();
+export const EXAGGERATION = look13 ? 1 : 1.3;
+const RELIEF13 = { light: { much: 0.3, shadow: '#5B5F61', highlight: '#FFFFFF', accent: '#6E7274' }, dark: { much: 0.42, shadow: '#000000', highlight: '#77797B', accent: '#0A0A0A' } };
+/** Near by the relief steps back: in the land's model a cutting or an underpass is a pit, which a strong relief makes a black smudge among the houses. */
+const relief13 = (much: number) => ['interpolate', ['linear'], ['zoom'], 13, much, 15, much * 0.55, 16.5, much * 0.22] as unknown as number;
 let tiltedRelief = 0.38, demWarm = false, lastIndex: WeakRef<object> | null = null, lastMesh = 0, landVersion = 0, xrayP: Promise<unknown> | null = null;
 const safely = (fn: () => void) => { try { fn(); } catch {} };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) => t * t * (3 - 2 * t);
@@ -22,21 +29,24 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
-  tiltedRelief = satellite ? 0 : 0.38;
+  const own = look13 ? RELIEF13[dark ? 'dark' : 'light'] : null;
+  tiltedRelief = satellite ? 0 : own ? relief13(own.much) : 0.38;
   const before = style.layers.findIndex((l) => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM, layout: { visibility: demWarm ? 'visible' : 'none' },
     paint: {
       'hillshade-exaggeration': tilted ? tiltedRelief : 0, 'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
-      'hillshade-shadow-color': dark ? '#000006' : '#554e49', 'hillshade-highlight-color': dark ? '#55627e' : '#ffffff',
-      'hillshade-accent-color': dark ? '#0b0f18' : '#625c52', 'hillshade-illumination-anchor': 'map',
+      'hillshade-shadow-color': own?.shadow ?? (dark ? '#000006' : '#554e49'), 'hillshade-highlight-color': own?.highlight ?? (dark ? '#55627e' : '#ffffff'),
+      'hillshade-accent-color': own?.accent ?? (dark ? '#0b0f18' : '#625c52'), 'hillshade-illumination-anchor': 'map',
     },
   });
   style.layers = [...style.layers.filter((l) => DRAPED.has(l.type)), ...style.layers.filter((l) => !DRAPED.has(l.type))];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
+/** The new look's landmarks, trees and vehicles (model-layer.ts, map13-trees.ts): they find their own place among the others, which go by an order without them. */
+export const MODEL_LAYERS = ['landmarks', 'vehicles'], orderButModels = (own = '') => map.getLayersOrder().filter((id) => id === own || (id !== 'trees' && !MODEL_LAYERS.includes(id)));
 export const overDraped = (...skip: string[]): string | undefined =>
-  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(map.getLayersOrder().filter((id) => !skip.includes(id)));
+  ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(orderButModels().filter((id) => !skip.includes(id)));
 type Sampler = (x: number, y: number, extent: number) => number;
 type ProgramVariant = { name: string; programConfiguration?: unknown; projectionShaderVariant: unknown; showOverdrawInspector: boolean; useTerrain: boolean; defines?: string[] };
 type ProgramCache = { getProgram(v: ProgramVariant): object };
@@ -45,7 +55,7 @@ type Internals = {
     programCache?: ProgramCache; renderToTexture: { rttSize: number } | null; context: { extTextureFilterAnisotropicMax?: number };
     _rttObjectRecyclePool?: { texture: { destroy(): void } }[]; clearRTTPool(): void; releaseRTT?(obj: { texture: { context: unknown } }): void;
   };
-  style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[] } | undefined> };
+  style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[]; pause?(): void; resume?(): void } | undefined> };
 };
 type TerrainInternals = {
   meshSize?: number; _meshCache?: object; exaggeration: number; qualityFactor?: number;
@@ -113,18 +123,37 @@ function drapeLean() {
 }
 export const fewerTiles = () => safely(() => map.setSourceTileLodParams(9.314, TILT_TILES));
 const warmDem = () => ((demWarm = true), safely(() => map.getLayer(SHADE) && map.setLayoutProperty(SHADE, 'visibility', 'visible')));
+// The flat map's relief is not seen, only kept for the next tilt: while the flat map zooms it asks for no tiles (a flight across the
+// country asked for those of every zoom it passed, megabytes of them), only once it rests somewhere near enough to tilt.
+let restTimer = 0, demHeld = false;
+const dem = () => internals().style?.tileManagers[DEM];
+const holdDem = (on: boolean) => void (demHeld = on, safely(() => (on ? dem()?.pause?.() : dem()?.resume?.())));
+function resting() {
+  if (map.isMoving() || map.getPitch() > 0 || map.getZoom() < FROM_ZOOM) return;
+  if (!demWarm) warmDem();
+  if (demHeld) (holdDem(false), fewerTiles()); // (`resume()` asks for the tiles of where it was held; the latter makes the map ask for those here)
+  warmArea();
+}
+const rested = () => (clearTimeout(restTimer), void (restTimer = window.setTimeout(resting, WARM_AFTER)));
+function moving() {
+  clearTimeout(restTimer);
+  queue.splice(0).forEach((u) => done.delete(u)); // what the new view needs comes first
+  [lastArea, lastPlace] = ['', ''];
+}
 const xray = () => (xrayP ||= load(import.meta.url, () => import('./xray.ts')).then((m) => m.start()).catch((e: unknown) => ((xrayP = null), console.warn(e))));
 function syncTerrain() {
-  const on = map.getPitch() > 0;
+  const on = map.getPitch() > 0 && is3dWanted();
+  if (look13 && on) xray(); // (3D from the start: the houses need not wait for the map's first rest)
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   if (on && !demWarm) warmDem();
-  const dem = on ? internals().style?.tileManagers[DEM] : undefined, reload = dem?.reload;
+  if (on && demHeld) holdDem(false);
+  const tiles = on ? dem() : undefined, reload = tiles?.reload;
   try {
-    if (dem && reload && dem.getIds().length) dem.reload = () => {};
+    if (tiles && reload && tiles.getIds().length) tiles.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
     if (tiltedRelief) map.setPaintProperty(SHADE, 'hillshade-exaggeration', on ? tiltedRelief : 0);
     if (on) xray();
-  } catch {} finally { if (dem && reload) dem.reload = reload; }
+  } catch {} finally { if (tiles && reload) tiles.reload = reload; }
 }
 let shaderCache: ProgramCache | null = null, shaderCompile: ((v: ProgramVariant) => object) | null = null;
 let shaderQueue: ProgramVariant[] = [], shadersWarm = false, shaderWaiting = false, lastInput = 0;
@@ -203,13 +232,16 @@ function warmArea() {
 export function start() {
   for (const [ev, fn] of [
     ['pitch', syncTerrain], ['terrain', drapeLean], ['zoomend', meshDetail],
-    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (fewerTiles(), syncTerrain())],
+    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const) map.on(ev as never, fn as never);
+  if (!is3dWanted()) when3dWanted(() => map.getSource(DEM) && (syncTerrain(), map.triggerRepaint()));
   leanPainter();
   watchShaders();
   const settle = () => map.getSource(DEM) && (map.off('idle', settle), fewerTiles(), setTimeout(() => {
-    [warmDem, xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
-    map.once('idle', () => (map.on('styledata', () => styles++), map.on('idle', warmArea), warmArea()));
+    [xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
+    map.on('styledata', () => styles++);
+    for (const [ev, fn] of [['movestart', moving], ['zoomstart', () => demWarm && !demHeld && map.getPitch() === 0 && holdDem(true)], ['moveend', rested]] as const) map.on(ev, fn);
+    resting();
   }, WARM_AFTER));
   map.on('idle', settle);
 }

@@ -4,6 +4,9 @@ import Foundation
 // What the app makes of the engine's answer to a Plan (`offers`, `pick`, `prune`, `plans` and `more` of
 // src/engine-journey.ts): which journeys are worth showing, which one first, and the earlier / later pages. The
 // engine times everything with the traveller's settings; nothing is retimed or filtered by them afterwards.
+//
+// An engine with the feature "choose" says all of that itself (`chosen`, `adding(_:chosen:)`), alike for every app: its
+// word counts. The rules here are for one that does not yet, and go once the live one does.
 
 /// What the engine offers for a trip: journeys by public transport, and walking all the way where that is near enough
 /// (up to about 3.5 km and 50 minutes).
@@ -197,6 +200,8 @@ nonisolated struct PlanResult: Sendable {
     var wanted: Wanted?
     /// What was asked for, the via included even where it was left out: the pages before and after ask for it again.
     var request = Kante_V1_PlanRequest()
+    /// The engine's choice this is, for the pages before and after; nil: made here.
+    var choice: Kante_V1_Choice?
 
     var viaLeftOut: Bool { list.contains(where: \.viaLeftOut) || walk?.viaLeftOut == true }
     /// Asked for, and not (or not yet) offered.
@@ -236,6 +241,7 @@ nonisolated extension JourneyPlanning {
     /// changes are asked for too (the engine's answer has the quickest ones).
     static func closerRequest(_ r: Kante_V1_PlanRequest) -> Kante_V1_PlanRequest {
         var c = r
+        c.clearChoose()
         c.options.maxWalkMin = min(r.options.hasMaxWalkMin ? r.options.maxWalkMin : 20, 8)
         c.options.transferMarginS = (r.options.hasTransferMarginS ? r.options.transferMarginS : 0) + 120
         return c
@@ -308,11 +314,66 @@ nonisolated extension JourneyPlanning {
     }
 }
 
+// The engine's own choice.
+nonisolated extension JourneyPlanning {
+    /// What the engine chooses by; `shown`: its choice so far, for a page.
+    static func choose(lessOutside: Bool, asSent: Bool = false, wanted: PlanResult.Wanted?, shown: Kante_V1_Choice? = nil) -> Kante_V1_Choose {
+        .with { c in
+            c.lessOutside = lessOutside
+            c.asSent = asSent
+            if let wanted {
+                c.wanted.rides = wanted.rides
+                if let core = wanted.core { c.wanted.core = core }
+            }
+            if let shown { c.shown = shown }
+        }
+    }
+
+    /// The journeys of an answer (and its walk), with the engine's word on the time outside.
+    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool) -> [Journey] {
+        let weighed = Dictionary(res.choice.offers.map { ($0.id, Double($0.outsideMs) / 1000) }, uniquingKeysWith: { a, _ in a })
+        return (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
+            var j = Journey(api)
+            if api.hasOutside { j.outside = Outside(api.outside, cost: weighed[api.id] ?? 0) }
+            j.viaLeftOut = leftOut
+            return j
+        }
+    }
+
+    /// The list as the engine chose it; nil when it offers nothing.
+    static func chosen(_ res: Kante_V1_PlanResponse, request: Kante_V1_PlanRequest, wanted: PlanResult.Wanted? = nil, leftOut: Bool = false) -> PlanResult? {
+        let all = journeys(res, leftOut: leftOut), choice = res.choice
+        func of(_ id: String) -> Journey? { all.first { $0.id == id } }
+        guard let best = of(choice.best) else { return nil }
+        return PlanResult(list: choice.offers.compactMap { of($0.id) }, walk: res.hasWalkOnly ? of(res.walkOnly.id) : nil, best: best,
+                          earlier: res.earlier.isEmpty ? nil : res.earlier, later: res.later.isEmpty ? nil : res.later,
+                          shared: choice.hasWanted ? of(choice.wanted) : nil, wanted: wanted, request: request, choice: choice)
+    }
+
+    /// `old` with a page the engine chose from. What it does not know of stays: `chosen`, one on show, and those kept here (`keeping`).
+    static func adding(_ page: Kante_V1_PlanResponse, earlier: Bool, toChoice old: PlanResult, leftOut: Bool, chosen: Journey?) -> (result: PlanResult, moved: [String: String]) {
+        var r = old
+        let fresh = journeys(page, leftOut: leftOut), moved = replacements(in: old.list, by: fresh)
+        func of(_ id: String) -> Journey? { (fresh + old.list + [old.walk].compactMap { $0 }).first { $0.id == id } }
+        r.list = page.choice.offers.compactMap { of($0.id) }
+        let known = Set((old.choice?.offers ?? []).map(\.id)), listed = Set(r.list.map(\.id)), rides = Set(r.list.map(\.ridesKey))
+        let kept = old.list.filter { ($0.id == chosen?.id || !known.contains($0.id)) && !listed.contains($0.id) && ($0.ridesKey.isEmpty || !rides.contains($0.ridesKey)) }
+        if !kept.isEmpty { r.list = (r.list + kept).sorted(by: byDeparture) }
+        r.best = of(page.choice.best) ?? old.best
+        if page.choice.hasWanted { r.shared = of(page.choice.wanted) ?? old.shared }
+        r.choice = page.choice
+        if earlier { r.earlier = page.earlier.isEmpty ? nil : page.earlier } else { r.later = page.later.isEmpty ? nil : page.later }
+        return (r, moved)
+    }
+}
+
 /// Asks the engine for journeys (`plans`, `more`, `ask` of src/engine-journey.ts). The calls are handed in, so the
 /// tests answer them.
 nonisolated struct JourneyPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var shelter: Shelter = .empty
+    /// The engine is known to choose the list itself: nothing is searched for here on top.
+    var chooses = false
 
     /// What the engine says where the via is too close to an end to route through it.
     static func isViaAtEnd(_ e: Error) -> Bool { (e as? KanteError)?.message?.contains("a via station or place is an end of the journey") == true }
@@ -341,11 +402,14 @@ nonisolated struct JourneyPlanner: Sendable {
     /// The journeys for a request; `wanted`: the rides of a link or a saved journey, shown first where they are offered.
     /// `asSent`: the request has the sender's options, so what it finds is not changed by "Less outside".
     func journeys(_ request: Kante_V1_PlanRequest, lessOutside: Bool, wanted: PlanResult.Wanted? = nil, asSent: Bool = false) async throws -> PlanResult? {
-        async let first = ask(request)
-        async let second = lessOutside && !asSent ? (try? ask(JourneyPlanning.closerRequest(request))) ?? nil : nil
+        var asked = request
+        asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, asSent: asSent, wanted: wanted)
+        async let first = ask(asked)
+        async let second = lessOutside && !asSent && !chooses ? (try? ask(JourneyPlanning.closerRequest(request))) ?? nil : nil
         let (a, e) = try await (first, second)
         try Task.checkCancellation()
         guard let a else { return nil }
+        if a.answer.hasChoice { return JourneyPlanning.chosen(a.answer, request: request, wanted: wanted, leftOut: a.leftOut) }
         return JourneyPlanning.result(answer: a.answer, extra: e?.answer, request: request, lessOutside: lessOutside, shelter: shelter, wanted: wanted,
                                       leftOut: (a.leftOut, e?.leftOut ?? false))
     }
@@ -355,7 +419,9 @@ nonisolated struct JourneyPlanner: Sendable {
         guard let cursor = earlier ? r.earlier : r.later else { return nil }
         var page = r.request
         page.page = cursor
+        page.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: r.wanted, shown: r.choice)
         let res = try await ask(page)
+        if let res, res.answer.hasChoice { return JourneyPlanning.adding(res.answer, earlier: earlier, toChoice: r, leftOut: res.leftOut, chosen: chosen) }
         return JourneyPlanning.adding(res?.answer, earlier: earlier, to: r, leftOut: res?.leftOut ?? false, chosen: chosen, lessOutside: lessOutside, shelter: shelter)
     }
 }

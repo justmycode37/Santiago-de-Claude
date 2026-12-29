@@ -1,20 +1,23 @@
 import SwiftUI
 
-/// The symbol of a result, plain. It grows with the text, up to half as large again.
+/// The symbol of a result, plain. It grows with the text, up to half as large again; at the accessibility sizes it goes and the words have the row (as `rowSymbol()`).
 struct SearchIconView: View {
     let icon: SearchIcon
     var size: CGFloat = 30
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { size * min(max(scale, 1), 1.5) }
 
     var body: some View {
         let d = Self.width(size, scale)
-        Image(symbol: icon.symbol)
-            .font(.system(size: d * 0.67))
-            .foregroundStyle(.primary)
-            .frame(width: d, height: d)
-            .accessibilityHidden(true)
+        if !typeSize.isAccessibilitySize {
+            Image(symbol: icon.symbol)
+                .font(.system(size: d * 0.67))
+                .foregroundStyle(.primary)
+                .frame(width: d, height: d)
+                .accessibilityHidden(true)
+        }
     }
 }
 

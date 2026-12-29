@@ -17,7 +17,7 @@ struct LineCardScreen: View {
             .padding(.bottom, 24)
         }
         .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+        .footBar {
             TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -33,7 +33,7 @@ struct LineCardScreen: View {
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(verbatim: line.title).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).accessibilityAddTraits(.isHeader)
-                Text(all.isEmpty ? "None on the way nearby right now" : "\(all.count) on the way nearby · tap one on the map, or here")
+                PartsText(all.isEmpty ? String(localized: "None on the way nearby right now") : String(localized: "\(all.count) on the way nearby · tap one on the map, or here"))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let at {

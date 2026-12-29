@@ -1,71 +1,60 @@
-import './map-layers.ts';
-import './pricing-history.ts';
-import { SETTINGS } from './settings.ts';
-import './walk-pace.ts';
-import './onboarding.ts';
-import { KANTE } from './engine.ts';
-import { checkSwissRules, fromSwiss, swissDate, swissDayLabel, swissHm } from './swiss-time.ts';
-import './engine-departures.ts';
-import './engine-journey.ts';
-import './live.ts';
-import './places.ts';
-import './station3d.ts';
-import { map, setTwoFingerTurn } from './app/map.ts';
-import * as overlays from './app/overlays.ts';
-import * as location from './app/location.ts';
-import * as searchPins from './app/search-pins.ts';
-import * as tripEnds from './app/trip-ends.ts';
-import * as pins from './app/pins.ts';
-import * as platforms from './app/platforms.ts';
-import * as liveEngine from './app/live-engine.ts';
-import * as liveVehicles from './app/live-vehicles.ts';
-import * as sheet from './app/sheet.ts';
-import * as sheetContent from './app/sheet-content.ts';
-import * as pill from './app/pill.ts';
-import * as followCam from './app/follow-cam.ts';
-import * as terrain from './app/terrain.ts';
-import * as vehicleFollow from './app/vehicle-follow.ts';
-import * as savedPlaces from './app/saved-places-ui.ts';
-import { openRecent } from './app/search-history-ui.ts';
-import * as tripReminders from './app/trip-reminders.ts';
-import * as journeyActions from './app/journey-actions.ts';
-import { sharedIn, sharedPlace, withoutShare, type Shared } from './shared-journey.ts';
-import * as home from './app/home.ts';
-import { root } from './theme.ts';
-import { reloadAction, showToast } from './toast.ts';
-import { buildOf, updateWatcher } from './app-update.ts';
-import { inputs } from './app/search.ts';
-import * as journeyNav from './app/journey-nav.ts';
+import { fetchAhead, load, LoadError } from './lazy.ts';
 import { LAYERS, type LayerEntry } from './layers.ts';
-import { jsonKey } from './store.ts';
-import { CLOCK, nowMs } from './now.ts';
-import { SEARCH_HISTORY } from './search-history.ts';
-import { SAVED_PLACES, recentOf, recentShortcuts, type RecentShortcut } from './saved-places.ts';
-import * as addonsPage from './extensions/addons-page.ts';
-import { startExtensions } from './extensions/runtime.ts';
-declare global { interface Window { map: maplibregl.Map; showDestinationJourney: typeof tripEnds.showDestinationJourney } }
-type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean; Plugins?: { AppBridge?: { shortcuts?(o: { items: RecentShortcut[] }): Promise<unknown> } } } };
-Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJourney });
-const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const cap = () => (window as unknown as CapGlobal).Capacitor, RESUME_REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
+import { setAppLoader, visit } from './app/app-bridge.ts';
+import { askedFor } from './extensions/start-time.ts';
+import { bootNow, type BootHandle } from './shell/boot-now.ts';
+import { h, kBtn } from './dom.ts';
+
+type CapGlobal = { Capacitor?: { isNativePlatform?(): boolean } };
+const root = document.documentElement;
+const cap = () => (window as unknown as CapGlobal).Capacitor;
 const onHide = (fn: () => void) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fn(); });
-const RESUME_KEY = jsonKey<{ layers: LayerEntry[]; at: number } | null>('resume', {
-  clean(saved) {
-    const o = saved as { layers?: unknown; at?: unknown } | null;
-    if (!o || typeof o.at !== 'number' || !Array.isArray(o.layers)) return undefined;
-    const layers = o.layers.filter((l): l is LayerEntry => !!l && typeof l === 'object' && typeof l.k === 'string' && typeof l.id === 'string');
-    return layers.length ? { layers, at: o.at } : null;
-  }, default: () => null, empty: (k) => !k,
+
+// Hold geolocation synchronously before DOMContentLoaded if the onboarding tour is going to run.
+if (root.dataset.onboarding && window.EARLY_GEO) window.EARLY_GEO.held = true;
+
+// Inline tiny startup predicates so main.js stays minimal.
+const stylesCame = () => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]')].every((l) => {
+  try { return !!l.sheet?.cssRules.length; } catch { return false; }
 });
-function startResume() {
+const look13 = (() => {
+  if (root.dataset.look !== '13') return false;
+  if (!stylesCame()) { delete root.dataset.look; root.dataset.lookLost = ''; return false; }
+  return true;
+})();
+
+const LAYERS_13 = new Set(['page', 'trip-away', 'journey-map', 'trip-map', 'trip-menu', 'now-menu', 'look-menu', 'look-layers', 'look-card']);
+const REOPENS = new Set(['home', 'plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const PASSED = new Set(['step', 'journey-sheet', 'page', 'trip-away', 'journey-map', 'trip-map']);
+const isMark = (m: unknown): m is { layers: LayerEntry[] } => !!m && typeof m === 'object' && Array.isArray((m as { layers?: unknown }).layers);
+const needsFrame = (state: unknown): boolean => ((m) => isMark(m) && m.layers.some((l) => LAYERS_13.has(l.k)))((state as { layers?: unknown } | null)?.layers);
+const resumable = (layers: readonly LayerEntry[]): LayerEntry[] => {
+  const plan = layers.findIndex((l) => l.k === 'plan'), clean = layers.filter((l, i) => !PASSED.has(l.k) && (i > plan || REOPENS.has(l.k)));
+  const stop = clean.findIndex((l) => !REOPENS.has(l.k));
+  return stop < 0 ? clean : clean.slice(0, stop);
+};
+const RESUME_KEY = {
+  get(): { layers: LayerEntry[]; at: number } | null {
+    try {
+      const o = JSON.parse(localStorage.getItem('resume') || 'null') as { layers?: unknown; at?: unknown } | null;
+      if (!o || typeof o.at !== 'number' || !Array.isArray(o.layers)) return null;
+      const layers = o.layers.filter((l): l is LayerEntry => !!l && typeof l === 'object' && typeof l.k === 'string' && typeof l.id === 'string');
+      return layers.length ? { layers, at: o.at } : null;
+    } catch { return null; }
+  },
+  set(v: { layers: LayerEntry[]; at: number } | null) {
+    try { v ? localStorage.setItem('resume', JSON.stringify(v)) : localStorage.removeItem('resume'); } catch {}
+  },
+};
+
+function startResume(layersApi: { onChange(fn: () => void): void }) {
   if (!cap()?.isNativePlatform?.()) return;
   const keep = () => {
-    const raw = (Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[];
-    const clean = raw.filter((l) => l.k !== 'step' && l.k !== 'journey-sheet'), stop = clean.findIndex((l) => !RESUME_REOPENS.has(l.k));
-    const out = stop < 0 ? clean : clean.slice(0, stop);
+    const out = resumable((Array.isArray(history.state?.layers?.layers) ? history.state.layers.layers : []) as LayerEntry[]);
     RESUME_KEY.set(out.length ? { layers: out, at: Date.now() } : null);
   };
-  LAYERS.onChange(keep);
+  layersApi.onChange(keep);
   addEventListener('pagehide', keep);
   onHide(keep);
 }
@@ -76,150 +65,237 @@ function resumedLayers(): LayerEntry[] | null {
   history.replaceState(history.state, '', window.location.pathname + (q.toString() ? `?${q}` : '') + window.location.hash);
   return !kept || Date.now() - kept.at >= 12 * 3600_000 ? null : nofollow ? kept.layers.filter((l) => l.k !== 'follow') : kept.layers;
 }
-function startMapControls() {
-  const locateBtn = byId('locateBtn'), devDate = byId<HTMLInputElement>('devClockDate'), devTime = byId<HTMLInputElement>('devClockTime');
-  const devState = byId('devClockState'), devStop = byId<HTMLButtonElement>('devClockStop'), fmtClock = (t: number) => `${swissDayLabel(t, Date.now())} ${swissHm(t)}`;
-  let asking = false, chipTimer = 0;
-  const setAsking = (on: boolean) => locateBtn.setAttribute('aria-busy', String((asking = on)));
-  const centreOn = (ll: LngLat) => (vehicleFollow.stopFollowing(),
-    map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 }), locateBtn.classList.add('on'));
-  const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
-  const locate = async () => {
-    if (centreIfIn() || asking) return;
-    const err = !window.isSecureContext ? 'Open this page over HTTPS to use your location.'
-      : !('geolocation' in navigator) ? 'This browser does not support location.' : '';
-    if (err) return void showToast(err, 6000);
-    try { if ((await navigator.permissions.query({ name: 'geolocation' })).state === 'denied') return location.sayBlocked(); } catch {}
-    setAsking(true);
-    if (window.EARLY_GEO?.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
-    navigator.geolocation.getCurrentPosition((p) => {
-      setAsking(false);
-      location.recoverWatch();
-      location.onPosition(p);
-      location.isOutside() ? showToast('You are outside Switzerland') : centreIfIn();
-    }, (e) => {
-      setAsking(false);
-      if (centreIfIn()) return;
-      e.code === 1 ? location.sayBlocked()
-        : showToast(e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
-    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
-  };
-  const showClock = () => {
-    const on = CLOCK.simulated(), text = on ? fmtClock(nowMs()) : '';
-    document.querySelectorAll<HTMLButtonElement>('.clock-chip').forEach((c) => Object.assign(c, { hidden: !on }) && on &&
-      ((c.querySelector('.clock-chip-text')!.textContent = text), c.setAttribute('aria-label', `Simulated time: ${text}. Tap to go back to the real time`)));
-    chipTimer = on ? (chipTimer || setInterval(showClock, 5000)) : (clearInterval(chipTimer), 0);
-  };
-  const t0 = nowMs(), wasSim = CLOCK.simulated();
-  [devDate.value, devTime.value, devState.textContent, devStop.disabled] = [
-    devDate.value || swissDate(t0), devTime.value || swissHm(t0), wasSim ? `Running at ${fmtClock(t0)} (Swiss time).` : '', !wasSim,
-  ];
-  setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
-  SETTINGS.onChange((patch) => 'twoFingerTurn' in patch && setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn));
-  locateBtn.addEventListener('click', () => void locate());
-  map.on('movestart', (e) => e.originalEvent && locateBtn.classList.remove('on'));
-  document.addEventListener('click', (e) => (e.target as Element).closest?.('.clock-chip') && CLOCK.stop());
-  byId('devClockStart').addEventListener('click', () => ((at) =>
-    Number.isFinite(at) ? (CLOCK.start(at), window.location.reload()) : (devState.textContent = 'Choose a date and a time.'))(fromSwiss(devDate.value, devTime.value)));
-  devStop.addEventListener('click', () => CLOCK.stop());
-  CLOCK.onChange(() => wasSim && !CLOCK.simulated() && window.location.reload());
-  showClock();
-}
-function startRecentShortcuts() {
-  const plugin = () => cap()?.Plugins?.AppBridge;
-  if (!plugin()?.shortcuts) return;
-  let given = '', soon: ReturnType<typeof setTimeout> | undefined;
-  const give = () => {
-    const p = plugin(), items = recentShortcuts(), key = JSON.stringify(items);
-    if (!p?.shortcuts || key === given) return;
-    given = key;
-    p.shortcuts({ items }).catch(() => { if (given === key) given = ''; });
-  };
-  const giveSoon = () => (clearTimeout(soon), (soon = setTimeout(give, 2000)));
-  give();
-  onHide(() => (clearTimeout(soon), give()));
-  [SEARCH_HISTORY.KEY, SAVED_PLACES.KEY].forEach((k) => k.onChange(giveSoon));
-  SETTINGS.onChange((patch) => { if ('searchHistory' in patch) giveSoon(); });
-}
-function openShared(shared: Shared) {
-  const place = sharedPlace(shared), input = inputs.to;
-  if (!place) return void showToast('No place found in what was shared.');
-  if (place.at) return pins.dropPin('to', place.at, place.name);
-  tripEnds.setField('to', place.q!);
-  sheet.uncoverSearch();
-  input.focus();
-  try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-function keepResultsAboveKeyboard() {
-  const vv = window.visualViewport;
-  if (!vv) return;
-  const known = new Map<number, number>(), TYPES = /^(text|search|email|url|tel|password|number)$/;
-  const place = () => {
-    root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
-    const a = document.activeElement, w = innerWidth, h = innerHeight;
-    if (!(a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && TYPES.test(a.type))) || h > (known.get(w) ?? 0)) known.set(w, h);
-    root.style.setProperty('--fullh', known.get(w) + 'px');
-  };
-  ['resize', 'scroll'].forEach((ev) => vv.addEventListener(ev, place));
-  place();
-}
-// Back in the foreground after an hour, an installed app asks the server for its page: another build, and a reload is offered.
-const updates = updateWatcher({
-  running: buildOf(document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? ''),
-  hidden: () => document.hidden, following: () => document.body.classList.contains('following'), now: Date.now,
-  fetchPage: () => fetch(new URL('.', document.baseURI), { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')),
-  offer: () => showToast('A newer version of the app is there. Reload the page to use it.', 8000, reloadAction()),
-});
-document.addEventListener('visibilitychange', () => (document.hidden ? updates.hide() : updates.visible()));
 function cacheMap() {
   const sw = navigator.serviceWorker, answered = !!sw?.controller;
   if (!sw || !window.isSecureContext) return;
-  sw.addEventListener('message', (e) => (e.data as { newerVersion?: boolean } | null)?.newerVersion && updates.workerSaysNewer());
-  const register = () => {
-    sw.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    if (answered) return;
+  const keep = (worker: ServiceWorker | null) => {
     const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
     const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
-    void sw.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+    worker?.postMessage({ keepPage: { url, build } });
+  };
+  sw.addEventListener('message', (e) => (e.data as { whichPage?: boolean } | null)?.whichPage && keep(e.source as ServiceWorker | null));
+  const register = () => {
+    if (answered) void keepAppRest();
+    void sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      if (!answered) return;
+      reg.addEventListener('updatefound', () => keep(reg.installing));
+      keep(reg.installing ?? reg.waiting);
+    }, () => {});
+    if (!answered) void sw.ready.then((reg) => keep(reg.active)).catch(() => {});
   };
   document.readyState === 'complete' ? register() : addEventListener('load', register, { once: true });
 }
-overlays.startMapView();
-[overlays, location, searchPins, tripEnds, pins, platforms, liveEngine, liveVehicles, sheet, sheetContent, tripReminders, journeyActions].forEach((m) => m.start());
-addEventListener('app:stop-following', () => { if (journeyNav.followLayer.isOpen()) journeyNav.followLayer.close(); });
-[() => pill.start(), keepResultsAboveKeyboard, cacheMap, () => [followCam, terrain, vehicleFollow, journeyNav].forEach((m) => m.start()),
-  () => searchPins.startLineSearch(), startMapControls, () => savedPlaces.start(), startRecentShortcuts, () => addonsPage.start()].forEach((fn) => fn());
-startExtensions(overlays.firstView);
-overlays.firstView.then(() => {
-  KANTE.load();
-  const check = () => { try { checkSwissRules(Date.now()); } catch {} };
-  'requestIdleCallback' in window ? requestIdleCallback(check, { timeout: 5000 }) : setTimeout(check, 1000);
+
+const BOOT_WORDS: Record<string, readonly [string, string]> = {
+  en: ['Now', 'Where to?'], de: ['Jetzt', 'Wohin?'], fr: ['Maintenant', 'Où aller\u00a0?'], it: ['Adesso', 'Verso dove?'],
+};
+let savedLang: string | null = null;
+try { savedLang = localStorage.getItem('app-language'); } catch {}
+const knownLang = !savedLang || savedLang in BOOT_WORDS;
+visit.asked = askedFor(location.hash, location.search, history.state);
+const fastNow = look13 && knownLang && !visit.asked
+  && !root.dataset.onboarding && !needsFrame(history.state);
+
+let boot: BootHandle | null = null;
+let appP: Promise<void> | null = null;
+let mapP: Promise<unknown> | null = null;
+let frameStarted = false;
+let layersStarted = false;
+let swNewer = false;
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) swNewer = true;
 });
-if (!journeyNav.linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
-  tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
-  tripEnds.showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
+
+// The worker of a version before this one does not keep app-rest.css, and right after an update it still answers: the page keeps the file
+// itself (in the worker's store, where the next one finds it), and takes it from there when it starts again without a connection.
+async function keepAppRest() {
+  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
+  if (!link?.href || location.origin === 'https://localhost') return;
+  try {
+    const kept = await caches.open('santiago-map-code-v1'), file = link.href.replace(/\?.*$/, '');
+    if (!await kept.match(file)) await kept.add(file);
+  } catch {}
 }
-let shortcutAt = 0, shortcutHash = '';
-LAYERS.readAddress(10, (url) => {
-  const search = withoutShare(url.search), h = url.hash;
-  if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + h);
-  const role = savedPlaces.shortcutOf(h), recentId = role ? null : recentOf(h), boardId = role || recentId ? null : platforms.boardOf(h);
-  const nearby = !role && !recentId && !boardId && platforms.nearbyBoards(h), shared = role || recentId || boardId || nearby ? null : sharedIn(h, url.search);
-  const run = role ? () => savedPlaces.openShortcut(role)
-    : recentId ? () => !openRecent(recentId) && showToast('That trip is no longer in your search history.')
-    : boardId ? () => void platforms.openBoardById(boardId).then((ok) => !ok && showToast('That stop is not on the map.'))
-    : nearby ? () => void location.whenLocated().then(() => ((u) => platforms.openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
-      .then((ok) => !ok && showToast(u ? 'No stop within 1 km of you.' : 'No stop within 1 km of the map’s centre.')))(location.hereLately()))
-    : shared ? () => openShared(shared) : null;
-  if (run && (h !== shortcutHash || Date.now() - shortcutAt > 1500)) {
-    [shortcutAt, shortcutHash] = [Date.now(), h];
-    void overlays.firstView.then(run);
+async function keptAppRest(href: string): Promise<HTMLStyleElement | null> {
+  try { // (without https there is no store)
+    const css = await (await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }))?.text();
+    return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+  } catch { return null; }
+}
+
+function ensureAppRest(): Promise<void> {
+  const link = document.getElementById('appRestCss') as HTMLLinkElement | null;
+  if (!link) return Promise.resolve();
+  const hasRules = (el: HTMLLinkElement) => {
+    try { return !!el.sheet?.cssRules.length; } catch { return false; }
+  };
+  if (link.media === 'all' && hasRules(link)) return Promise.resolve();
+  if (hasRules(link)) { link.media = 'all'; return Promise.resolve(); }
+  const href = link.getAttribute('href') || '';
+  const insertFresh = () => new Promise<boolean>((resolve) => {
+    const fresh = document.createElement('link');
+    fresh.id = 'appRestCss';
+    fresh.rel = 'stylesheet';
+    fresh.href = href;
+    fresh.onload = () => resolve(true);
+    fresh.onerror = () => void keptAppRest(href).then((style) => {
+      style ? fresh.replaceWith(style) : fresh.remove();
+      resolve(!!style);
+    });
+    const before = document.querySelector('link[href*="look-pages-"]') || document.getElementById('lookPages');
+    if (link.isConnected) link.replaceWith(fresh);
+    else if (before?.parentNode) before.parentNode.insertBefore(fresh, before);
+    else document.head.append(fresh);
+  });
+  // (the app does not start without its styles: the search and Settings would be blank)
+  return new Promise<void>((resolve, reject) => {
+    let settled = false, failedOnce = false;
+    const done = () => { if (!settled) { settled = true; resolve(); } };
+    const onFail = () => {
+      if (failedOnce) return;
+      failedOnce = true;
+      void insertFresh().then((ok) => (ok ? done() : reject(new LoadError('Could not load ' + href, 'offline'))));
+    };
+    link.addEventListener('load', () => { link.media = 'all'; done(); }, { once: true });
+    link.addEventListener('error', onFail, { once: true });
+    if (link.sheet) {
+      if (hasRules(link)) { link.media = 'all'; done(); }
+      else onFail();
+    }
+  });
+}
+
+function handleBootFailure(e: unknown) {
+  console.error('App failed to start', e);
+  boot?.consume();
+  boot = null;
+  root.removeAttribute('data-shell');
+  root.removeAttribute('data-started');
+  root.removeAttribute('data-starting');
+  if (e instanceof LoadError && e.failure === 'updated' && typeof window.scriptFailed === 'function') {
+    window.scriptFailed(e.files?.[0] || import.meta.url);
+    return;
   }
-  return [];
-});
-window.__openAppLink = (h: string) => { if (h && h !== '#') (([shortcutHash, shortcutAt] = ['', 0]), LAYERS.replaceAddress(h.startsWith('#') ? h : '#' + h)); };
-LAYERS.start(resumedLayers(), home.start());
-startResume();
-// The last step: without it src/inline/start-guard.ts says that the page could not start.
-root.setAttribute('data-started', '');
+  window.startGaveUp?.();
+}
+
+function loadMapOnly(): Promise<unknown> {
+  return mapP ??= load(import.meta.url, () => import('./app/map.ts')).catch(() => { mapP = null; });
+}
+
+function startFrameFast(bootHandle: BootHandle | null): Promise<void> {
+  let pending: BootHandle | null = bootHandle, box: HTMLElement | null = null, behind: HTMLElement[] = [], busy = false;
+  const run = () => load(import.meta.url, () => import('./shell/frame.ts')).then(async (m) => {
+    if (m.needsImmediateTrip()) await m.preloadTrip();
+    const b = pending;
+    pending = null;
+    m.start(b);
+  });
+  const gone = () => {
+    removeEventListener('online', again);
+    behind.forEach((el) => { el.inert = false; });
+    box?.remove();
+    [box, behind] = [null, []];
+  };
+  const tell = (e: unknown) => {
+    console.warn('The new look did not start', e);
+    const why = e instanceof LoadError ? e.failure : 'stuck', reload = why !== 'offline', first = !box;
+    document.querySelector('.look-still')?.remove();
+    pending?.consume();
+    pending = null;
+    box ??= h('div', 'start-failure');
+    box.setAttribute('role', 'alert');
+    const text = why === 'updated' ? 'A newer version of the app is there. Reload the page to use it.' : 'The page could not be loaded. Check the connection and try again.';
+    const button = kBtn('', null, reload ? () => location.reload() : again, reload ? 'Reload' : 'Try again');
+    box.replaceChildren(h('div', null, h('p', null, text), button));
+    if (!first) return void button.focus();
+    behind = [...document.body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.inert);
+    behind.forEach((el) => { el.inert = true; });
+    document.body.append(box);
+    addEventListener('online', again);
+    button.focus();
+  };
+  const go = () => run().then(gone, tell);
+  function again() {
+    if (busy) return;
+    busy = true;
+    void go().finally(() => { busy = false; });
+  }
+  return go();
+}
+
+function loadApp(): Promise<void> {
+  return appP ??= Promise.all([
+    load(import.meta.url, () => import('./app-boot.ts')),
+    ensureAppRest(),
+  ]).then(([{ bootApp, home, setBootHandle, startFrame }]) => {
+    bootApp(look13, swNewer);
+    root.setAttribute('data-started', '');
+    if (!frameStarted) {
+      frameStarted = true;
+      setBootHandle(boot);
+      boot = null;
+      const frame = look13 ? startFrame() : null;
+      const openLayers = () => {
+        if (layersStarted) return;
+        layersStarted = true;
+        LAYERS.start(resumedLayers(), look13 ? undefined : home.start(), look13 ? LAYERS_OF_OLD : LAYERS_OF_13);
+        startResume(LAYERS);
+      };
+      frame && needsFrame(history.state) ? void frame.then(openLayers) : openLayers();
+    } else if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
+    if (!look13) {
+      const q = document.getElementById('q') as HTMLInputElement | null;
+      if (q && (q.value || document.activeElement === q)) q.dispatchEvent(new Event(q.value ? 'input' : 'focus', { bubbles: true }));
+    }
+  }).catch((e) => {
+    appP = null;
+    handleBootFailure(e);
+  });
+}
+
+setAppLoader(loadApp);
+cacheMap();
+
+if (fastNow) {
+  const winW = innerWidth, isDesktop = winW >= 1000;
+  boot = bootNow(() => { void loadApp(); }, BOOT_WORDS[savedLang || 'en'], winW);
+  frameStarted = true;
+  const takenBoot = boot;
+  boot = null;
+  // On desktop, start MapLibre canvas creation in parallel with the lightweight real shell (without waiting for app-boot).
+  if (isDesktop) void loadMapOnly();
+  const frameP = startFrameFast(takenBoot);
+  void frameP.then(() => {
+    if (!layersStarted) {
+      layersStarted = true;
+      LAYERS.start(resumedLayers(), undefined, LAYERS_OF_OLD);
+      startResume(LAYERS);
+    }
+    // Load the map canvas first on phones so MapLibre doesn't share 4G bandwidth with app-boot; on desktop overlap both.
+    const startRest = () => { if (!appP) void loadApp(); };
+    if (isDesktop || document.hidden) {
+      if (!isDesktop) void loadMapOnly();
+      startRest();
+    } else {
+      const map = loadMapOnly();
+      // (its files come behind the map's: the app then starts without another wait for the server)
+      fetchAhead(import.meta.url, () => import('./app-boot.ts'));
+      void map.then(startRest, startRest);
+    }
+  });
+} else {
+  if (look13 && innerWidth >= 1000) void loadMapOnly();
+  // (a link opens the search or a trip: their files are asked for with the app's, not after it)
+  if (look13) void load(import.meta.url, () => import('./shell/frame.ts')).then((m) => (m.needsImmediateTrip() ? m.preloadTrip() : undefined)).catch(() => {});
+  void loadApp();
+}
+
+// The last step: without it src/inline/start-guard.ts says that the page could not start. In the Android app the whole app has to have
+// come first: by data-started it keeps an update for good (WebActivity.java), and goes back to the version before without it.
+if (location.origin === 'https://localhost') root.setAttribute('data-starting', '');
+else root.setAttribute('data-started', '');

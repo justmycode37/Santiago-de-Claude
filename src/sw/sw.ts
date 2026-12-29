@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { buildOf } from '../app-update.ts';
-import { STATION_INDEX } from './names.ts';
+import { BOOT_FILES, LOOK_FILES, LOOK_STYLES, STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
@@ -15,14 +15,17 @@ const STORES: Store[] = ([
 const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES;
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]), MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 const OWN_STORES: [RegExp, Store][] = [
-  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
+  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [LOOK_STYLES, CODE], [/\/app-rest-[0-9a-f]{10}\.css$/, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS], [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA], [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [
   [/\.m?js$/, /^(text|application)\/(x-)?javascript\b/i], [/\.css$/, /^text\/css\b/i], [/\.json$/, /^application\/json\b/i],
   [/\.bin$/, /^application\/octet-stream\b/i], [/\.wasm$/, /^application\/wasm\b/i], [/\.webp$/, /^image\/webp\b/i],
 ];
-const scope = () => self.registration.scope, open = (s: Store) => caches.open(s.name), keptPage = () => open(PAGE).then((c) => c.match(scope()));
+const openCache = new Map<string, Promise<Cache>>();
+const scope = () => self.registration.scope;
+const open = (s: Store) => openCache.get(s.name) ?? openCache.set(s.name, caches.open(s.name).catch((e) => (openCache.delete(s.name), Promise.reject(e)))).get(s.name)!;
+const keptPage = () => open(PAGE).then((c) => c.match(scope()));
 const tryUrl = (s: string, base?: string) => { try { return new URL(s, base); } catch { return null; } };
 const cacheKey = (url: URL) => url.href.replace(/^https:\/\/vectortiles\d\./, 'https://vectortiles.');
 const isPageUrl = (url: URL) => url.origin === ORIGIN && ((p) => url.pathname === p || url.pathname === p + 'index.html')(new URL(scope()).pathname);
@@ -44,9 +47,13 @@ function stamped(body: BodyInit | null, res: Response, field = STORED_AT, strip 
   headers.set(field, String(Date.now()));
   return new Response(body, { status: res.status, statusText: res.statusText, headers });
 }
-self.addEventListener('install', () => { void self.skipWaiting(); });
+self.addEventListener('install', (e) => {
+  void self.skipWaiting();
+  // Which page runs, to keep it with this version's files (it answers with keepPage): the worker before this one knows only its own.
+  if (!LOCAL_APK) bg(e, self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((tabs) => tabs.forEach((tab) => tab.postMessage({ whichPage: true }))));
+});
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX)
-  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => caches.delete(k))))
+  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => (openCache.delete(k), caches.delete(k)))))
   .then(() => (LOCAL_APK ? undefined : self.registration.navigationPreload?.enable().catch(noop))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => {
   const d = e.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } } | null;
@@ -72,15 +79,21 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))));
 });
 async function keepTabPage(href: string, build: string): Promise<void> {
-  const url = tryUrl(href), res = url && isPageUrl(url) ? await sameOriginCache(Object.assign(url, { hash: '' }).href) : null, html = res?.ok ? await res.clone().text() : null;
-  if (res && html !== null && build && buildOf(html) === build) return keepPage(res);
-  await (await open(PAGE)).delete(scope());
+  const url = tryUrl(href), at = url && isPageUrl(url) && build ? Object.assign(url, { hash: '' }).href : '';
+  // The browser's cache may lack the page that runs, or after an update still have the one before: then the server's, if it is the same build
+  // (no-store: WebKit would answer the next start without a connection from the cache with this answer, and break off within it).
+  if (at) for (const get of [() => sameOriginCache(at), () => fetch(at, { cache: 'no-store', credentials: 'same-origin' }).catch(() => null)]) {
+    const res = await get();
+    if (res?.ok && buildOf(await res.clone().text()) === build) return keepPage(res);
+  }
+  const kept = await keptPage();
+  if (!kept || buildOf(await kept.text()) !== build) await (await open(PAGE)).delete(scope());
 }
 async function respond(e: FetchEvent, req: Request, s: Store, key: string): Promise<Response> {
   const cache = await open(s).catch(() => null), hit = cache && !FROM_SERVER.has(req.cache) ? await cache.match(key).catch(() => undefined) : undefined;
   if (hit) {
     const stored = Number(hit.headers.get(STORED_AT));
-    if (FIXED.has(s)) bg(e, touch(cache!, key, hit));
+    if (FIXED.has(s)) bg(e, touch(cache!, s, key, hit));
     else if ((stored > 0 ? Date.now() - stored : Infinity) >= s.maxAgeMs)
       bg(e, fetch(req.url, { mode: 'cors', credentials: 'omit' }).then((r) => (storable(r, s) ? put(cache!, s, key, r) : undefined)));
     return hit;
@@ -179,19 +192,24 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
   return hit ?? Response.error();
 }
 async function markCopy(copy: Response): Promise<Response> {
-  const text = await copy.text(), html = text.replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
+  const text = await copy.text(), code = await open(CODE), lost = await allInCode(code, startFiles(text, scope())) ? '' : ' data-look-lost';
+  const html = text.replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"${lost}`)
     .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
       (tag: string, start: string, file: string) => (storeFor(new URL(file, scope())) === CODE ? tag : `${start}${file}?${OFFLINE_MARK}"`));
   return new Response(html, { status: 200, headers: copy.headers });
 }
-function startFiles(html: string, base: string): string[] {
-  const files = new Set<string>();
+/** `look`: also the files of the new look. */
+function startFiles(html: string, base: string, look = true): string[] {
+  const files = new Set<string>(), keep = (ref: string) => ((url) => { if (url && storeFor(url) === CODE) files.add(cacheKey(url)); })(tryUrl(ref, base));
   for (const [, tag] of html.matchAll(/<(?:script|link)\b([^>]*)>/g)) {
     const ref = /\b(?:src|href)="([^"]+)"/.exec(tag);
     if (!ref || (/(?:^|\s)rel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
-    const url = tryUrl(ref[1].replace(/&amp;/g, '&'), base);
-    if (url && storeFor(url) === CODE) files.add(cacheKey(url));
+    keep(ref[1].replace(/&amp;/g, '&'));
   }
+  const boot = BOOT_FILES.exec(html);
+  if (boot) (JSON.parse(boot[1]) as string[]).forEach(keep);
+  const list = look && LOOK_FILES.exec(html);
+  if (list) (JSON.parse(list[1]) as string[]).forEach(keep);
   return [...files];
 }
 const keepable = (res: Response) => res.status === 200 && res.type === 'basic' && !res.redirected && /^text\/html/i.test(res.headers.get('content-type') || '');
@@ -214,10 +232,11 @@ async function keepPage(res: Response, wait = 0): Promise<void> {
   } finally { files.forEach((f) => (keeping.get(f)! > 1 ? keeping.set(f, keeping.get(f)! - 1) : keeping.delete(f))); }
   if (mine === keepsStarted) await pages.put(scope(), stamped(html, res));
 }
+// Whole with the page's own files: the worker before an update keeps a page without the new look's, and it then starts in the old one (markCopy()).
 async function offlinePage(): Promise<Response | null> {
   const copy = await keptPage(), code = copy ? await open(CODE) : null;
   if (!copy || !code) return null;
-  return await allInCode(code, startFiles(await copy.clone().text(), scope())) ? copy : null;
+  return await allInCode(code, startFiles(await copy.clone().text(), scope(), false)) ? copy : null;
 }
 // A worker before stored the stations' index scripts as named data (BIG_DATA): moved here, so the copy it kept still starts offline.
 async function inCode(code: Cache, file: string): Promise<boolean> {
@@ -244,10 +263,17 @@ async function put(cache: Cache, s: Store, key: string, res: Response): Promise<
   sinceTrim.set(s.name, n >= TRIM_EVERY ? 0 : n);
   if (n >= TRIM_EVERY) await trim(cache, s.max, s === CODE ? await safePageFiles() : undefined).catch(noop);
 }
-async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
+// The files stored last, half as many as the store may hold: its limit is far from them, so touch() leaves them where they are.
+// shortcut: with the device's storage full, put() trims a store below its limit too, by when a file was stored; it is then fetched again.
+const newest = new Map<string, Promise<Set<string>>>();
+const newestIn = (cache: Cache, s: Store) => newest.get(s.name)
+  ?? newest.set(s.name, cache.keys().then((ks) => new Set(ks.slice(-s.max / 2).map((k) => k.url)))).get(s.name)!;
+// Moves a file in use to the store's end, away from trim(). Until it is stored again it is missing: a page asking for it then
+// goes to the server, and keepPage() takes its copy for one that is not whole.
+async function touch(cache: Cache, s: Store, key: string, hit: Response): Promise<void> {
   if (touched.has(key)) return;
   touched.add(key);
-  if (Date.now() - Number(hit.headers.get(USED_AT) || hit.headers.get(STORED_AT) || 0) < TOUCH_EVERY) return;
+  if (Date.now() - Number(hit.headers.get(USED_AT) || hit.headers.get(STORED_AT) || 0) < TOUCH_EVERY || (await newestIn(cache, s)).has(key)) return;
   const now = await cache.match(key);
   if (!now || now.headers.get(STORED_AT) !== hit.headers.get(STORED_AT)) return;
   await cache.delete(key);
