@@ -969,8 +969,6 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
             roof = covered.has(j) && !under;
           if (j > a && (under !== lastUnder || roof !== lastCovered)) {
             emit(j);
-            if (under !== lastUnder && !isLift(l[j]))
-              pt(l[j], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, at) });
             [start, runAt] = [j, at];
           }
           [lastUnder, lastCovered] = [under, roof];
@@ -1002,7 +1000,6 @@ export function stepFeatures(steps: JourneyStep[], showTunnels: boolean) {
       if (tunnels)
         tunnels.reduce((km, part) => {
           doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
-          if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: doneAt(i, km) });
           return km + cumOf(part.coords).at(-1)!;
         }, 0);
       else doneLine(st.path, 'ride', i, 0, colors);
