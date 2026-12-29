@@ -7380,7 +7380,8 @@ details.set-foot > summary {
 #langPage {
   scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 118px);
 }
-#addonsPage {
+#addonsPage,
+#privacyPage {
   scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 58px);
 }
 .lang-page.open {
@@ -7410,6 +7411,38 @@ details.set-foot > summary {
       transform: translateX(100%);
     }
   }
+}
+.priv {
+  padding: 14px 16px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.priv p {
+  margin: 0 0 12px;
+}
+.priv p > *,
+.priv li > * {
+  display: block;
+}
+.priv ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.priv li + li {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, rgb(128 128 128 / 0.25));
+}
+.priv code {
+  font: inherit;
+  font-size: 13px;
+  color: var(--bar-secondary);
+}
+.priv b + span,
+.priv code + span {
+  margin-top: 2px;
 }
 .lang-page [hidden] {
   display: none !important;

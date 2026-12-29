@@ -21,6 +21,10 @@ The fifth, transport.opendata.ch, goes when fares come from the engine and its f
 either one it contacts, with the reason, or a link or credit, and a host on neither list fails the tests. Hosts that
 only data names (the map style's, Scan's photos) are listed in the table below by hand; the piste maps' are in `data/ski/maps.json`, counted below.
 
+Settings › Privacy (`apps/web/src/privacy-notice.ts`) says the same to the reader: which host gets what, and what stays on the
+device. `test_infra.mts` fails when a host the app contacts is missing there, or a sentence has no German, French or Italian.
+Whoever changes what is sent changes that page too.
+
 ## Runtime, browser
 
 | Service | Used for | Where | Verdict |

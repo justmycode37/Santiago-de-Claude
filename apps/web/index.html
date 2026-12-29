@@ -446,6 +446,11 @@
           <span class="set-value" id="setAddonsVal"></span>
           <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
+        <button class="set-row set-nav set-line" id="setPrivacyBtn" type="button" aria-haspopup="dialog">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5l7 2.6v5.4c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6.1z" /></svg></span>
+          <span class="set-text"><b>Privacy</b></span>
+          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
       </div>
 
       <h2 class="set-head" id="personalHead">Personal preferences</h2>
@@ -728,6 +733,16 @@
       </div>
     </div>
 
+    <!-- Settings → Privacy (URL #settings/privacy): what stays on the device and what is sent to whom (src/privacy-page.ts) -->
+    <div class="lang-page" id="privacyPage" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" aria-hidden="true">
+      <div class="set-inner">
+        <div class="lang-top"><button class="lang-back" id="privacyBack" type="button" aria-label="Back to Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
+        </button></div>
+        <h1 class="lang-title" id="privacyTitle">Privacy</h1>
+        <div id="privacyText"></div>
+      </div>
+    </div>
     <!-- Settings → Language (URL #settings/language): every language Google Translate offers (translate.js) -->
     <div class="lang-page" id="langPage" role="dialog" aria-modal="true" aria-labelledby="langTitle" aria-hidden="true">
       <div class="set-inner">
@@ -735,7 +750,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
         </button></div>
         <h1 class="lang-title" id="langTitle">Language</h1>
-        <p class="set-foot lang-note">Languages other than English use Google Translate, so text on the screen is sent to Google. Stop, line and place names stay as written on the signs.</p>
+        <p class="set-foot lang-note">English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.</p>
         <label class="lang-find">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5l5 5" /></svg>
           <input id="langSearch" type="search" placeholder="Search languages" aria-label="Search languages" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
