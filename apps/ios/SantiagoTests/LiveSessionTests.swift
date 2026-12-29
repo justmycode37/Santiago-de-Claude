@@ -112,6 +112,14 @@ final class LiveSessionTests: XCTestCase {
                 answer = try? Fx.chosen(
                     .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
                 ).serializedData()
+            case "CachedGetTrip":
+                answer = try? Wire.trip?.serializedData()
+            case "CachedRefresh":
+                answer = Wire.trip.flatMap { t in
+                    (try? Kante_V1_RefreshRequest(serializedBytes: request)).flatMap {
+                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
+                    }
+                }
             case "CachedVehicles":
                 guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
                     return tasks.append(.said(id, .none))
@@ -162,7 +170,8 @@ final class LiveSessionTests: XCTestCase {
             return Data(all.dropFirst(5))
         }
         override func startLoading() {
-            let privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
+            var privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
+            if request.url?.host() != "public.engine.test" { privateCalls += ["Refresh", "GetTrip"] }
             if let method = request.url?.lastPathComponent,
                method.hasPrefix("Cached") || privateCalls.contains(method)
             {
@@ -269,7 +278,7 @@ final class LiveSessionTests: XCTestCase {
     ) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
-        let engine = JourneyEngine(
+        var engine = JourneyEngine(
             known: { nil },
             ready: { nil },
             plan: { _ in throw KanteError(reason: .down) },
@@ -279,6 +288,10 @@ final class LiveSessionTests: XCTestCase {
                 }; return await rides.trip(r)
             }
         )
+        engine.publicRefresh = { _ in
+            XCTFail("A followed journey requested an online refresh")
+            throw KanteError(reason: .private)
+        }
         tracking = TrackingStore(
             app: app,
             live: LiveVehiclesStore(app: app, clock: clock),
@@ -353,12 +366,13 @@ final class LiveSessionTests: XCTestCase {
     }
 
     func testHeldRidesStillGetLiveTimesWhenThePhoneClosesTheEngine() async throws {
-        let client = wired, held = Kante_V1_HeldJourney(journey("a", in: 10, walk: 100).legs)
+        let engine = JourneyEngine(client(publicRides: true))
+        let held = Kante_V1_HeldJourney(journey("a", in: 10, walk: 100).legs)
         await device.isInFront(false)
         await until("engine closed") { self.device.state == .closed }
         Wire.trip = .with { $0.tripID = "trip-a"; $0.cancelled = true }
         defer { Wire.trip = nil }
-        let answer = try await client.refresh([held])
+        let answer = try await engine.publicRefresh([held])
         XCTAssertTrue(answer.realtime)
         XCTAssertEqual(answer.trips.first?.cancelled, true)
     }
@@ -369,7 +383,10 @@ final class LiveSessionTests: XCTestCase {
         defer { Wire.hasNoPlan = false }
         _ = try? await client.plan(.with { $0.from.pos = p; $0.page = "later" })
         _ = try? await client.planWalk(.with { $0.from.pos = p })
-        _ = try? await client.refresh([.init()])
+        let engine = JourneyEngine(client)
+        _ = try? await engine.cachedRefresh([Journey(journey("private", in: 10, walk: 100)).asked()])
+        _ = try? await engine.cachedTrip(.with { $0.id = "nearby" })
+        _ = try? await engine.cachedLiveTrip(.with { $0.id = "nearby" })
         _ = try? await client.cachedVehicles(.with { $0.bbox.southWest = p })
         _ = try? await client.due(.with { $0.near = p })
         _ = try? await client.identify(.with { $0.pos = p })
@@ -2366,7 +2383,7 @@ final class LiveSessionTests: XCTestCase {
         app.map.setCamera(center: Town.at(0, 3000), zoom: 15, duration: 0)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
-        let vehicles = LiveVehiclesStore(app: app, kante: wired), key = "trip|2026-12-08"
+        let vehicles = LiveVehiclesStore(app: app, kante: client(publicRides: true)), key = "trip|2026-12-08"
         func east() -> Double {
             Town.en(host.frame.center).e
         }
@@ -3475,11 +3492,12 @@ final class LiveSessionTests: XCTestCase {
         return window
     }
 
-    private var wired: KanteClient {
+    private var wired: KanteClient { client(publicRides: false) }
+    private func client(publicRides: Bool) -> KanteClient {
         let wired = URLSessionConfiguration.ephemeral
         wired.protocolClasses = [Wire.self]
-        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired),
-                           local: device)
+        let host = publicRides ? "https://public.engine.test" : "https://engine.test"
+        return KanteClient(baseURL: URL(string: host)!, session: URLSession(configuration: wired), local: device)
     }
     /// An app that asks its engine over the `Wire`.
     private func wire() {

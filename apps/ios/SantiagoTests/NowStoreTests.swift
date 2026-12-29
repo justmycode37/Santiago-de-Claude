@@ -29,10 +29,10 @@ final class NowStoreTests: XCTestCase {
                 await self.gate?.wait()
                 if let failure { throw failure }
                 return Fx.chosen(.with { $0.journeys = journeys }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
+            }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            }, refresh: { _ in throw KanteError(reason: .private) },
+            }, publicRefresh: { _ in throw KanteError(reason: .private) },
             reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
                 return .with { $0.realtime = true; $0.said = q.map(\.said) }

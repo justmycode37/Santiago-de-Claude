@@ -38,21 +38,17 @@ nonisolated struct JourneyEngine: Sendable {
     var ready: @Sendable () async -> Kante_V1_Meta?
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
-    var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
-    /// Journeys as they run now, and what each of them says.
-    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+    var cachedTrip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
+    /// Only for journeys from a fresh public station search.
+    var publicRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
     /// What a place is called: a station, or what stands at a point.
     var reverse: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
-    /// `trip` for a ride whose times are known already: it fails where only the timetable is there. nil: as `trip`.
+    /// For a trip whose times are known already. The timetable alone is no news.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
+    var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
 
-    /// A saved card stays on the device, including when the timetable no longer knows the ride.
-    var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse = { _ in
-        throw KanteError(reason: .private)
-    }
-
-    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        try await (newsOfTrip ?? trip)(r)
+    func cachedLiveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
+        try await (newsOfTrip ?? cachedTrip)(r)
     }
 }
 
@@ -92,7 +88,8 @@ nonisolated struct JourneyTrip: Sendable {
         }
         if let friend {
             // Keep the start as a position through the solo fallback. The transport routes it only to CachedPlan.
-            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip, refresh: engine.refresh)
+            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.cachedTrip,
+                                   refresh: engine.cachedRefresh)
             if let a = try await join.ways(
                 from: from.coordinate,
                 to: to,

@@ -138,10 +138,10 @@ final class KanteClientTests: XCTestCase {
         trip.via = [.with { $0.place.pos.lonE7 = 74_000_000 }]
         _ = try? await c.plan(trip)
         _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
-        _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }])
+        _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }], localOnly: false)
         var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
         unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
-        _ = try? await c.refresh([unknown])
+        _ = try? await c.refresh([unknown], localOnly: false)
         _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
         let point = trip.via[0].place.pos
         _ = try? await c.due(.with { $0.near = point })
@@ -156,6 +156,17 @@ final class KanteClientTests: XCTestCase {
         XCTAssertTrue(wire.asked.contains("Due"))
         _ = try? await c.reverse(.with { $0.station = "st:Bern" })
         XCTAssertTrue(wire.asked.contains("Reverse"))
+    }
+
+    func testPrivateRidesWentOnlineWhenTheLocalEngineWasMissing() async {
+        let c = client(), held = Journey(Fx.direct("held", dep: 10)).asked()
+        let trip = Kante_V1_TripRequest.with { $0.id = "trip-held"; $0.date = "2026-12-08" }
+        _ = try? await c.refresh([held])
+        _ = try? await c.cachedTrip(trip)
+        _ = try? await c.cachedTrip(trip, liveOnly: true)
+        XCTAssertEqual(wire.asked, [])
+        _ = try? await c.trip(trip)
+        XCTAssertEqual(wire.asked, ["GetTrip"], "a public vehicle is still available")
     }
 
     // MARK: How long it waits

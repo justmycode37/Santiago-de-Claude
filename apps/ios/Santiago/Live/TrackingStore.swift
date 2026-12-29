@@ -369,7 +369,7 @@ final class TrackingStore {
         guard var t = await Self.timeline(of: k) else { return nil }
         let at = now
         if let q = t.question(now: at, isFollowed: true) {
-            t.take(try? await engine.refresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
+            t.take(try? await engine.cachedRefresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
         }
         guard t.end > now else { return nil }
         var k = k
@@ -702,7 +702,7 @@ final class TrackingStore {
         let engine = engine, at = now
         guard let q = f.trip.question(now: at, isFollowed: true) else { askedAt = at; return }
         run("trips") { [weak self] isMine in
-            let answer = try? await engine.refresh([q.journey])
+            let answer = try? await engine.cachedRefresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
             askedAt = at
             if answer != nil { network.answered() }
@@ -1049,7 +1049,7 @@ final class TrackingStore {
         near = near.filter { at - $0.value.at <= 60 }
         let keys = picks.vehicles.map { (id: $0.tripID, date: $0.serviceDate, key: $0.tripKey) }
             .filter { near[$0.key] == nil }
-        let got = await Self.all(keys) { k in try? await engine.trip(.with { $0.id = k.id; $0.date = k.date }) }
+        let got = await Self.all(keys) { k in try? await engine.cachedTrip(.with { $0.id = k.id; $0.date = k.date }) }
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
         let trips = picks.vehicles.compactMap { near[$0.tripKey] }
@@ -1077,7 +1077,7 @@ final class TrackingStore {
             if wasReplanning { await self?.app.journeys.settled() }
             guard isMine() else { return }
             var p = o.proposal
-            if let fresh = try? await engine.liveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
+            if let fresh = try? await engine.cachedLiveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
                let self
             { (
                 p.trip,
@@ -1234,7 +1234,7 @@ final class TrackingStore {
         let journeys = app.journeys, asked = Date(timeIntervalSince1970: now)
         var offer: JourneyStore.OnboardOffer?, refusal: String?
         do {
-            let t = try await engine.trip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
+            let t = try await engine.cachedTrip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
             guard isMine() else { return false }
             offer = try await journeys.planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: next)
         } catch { refusal = JourneyPlanner.viaRefusal(error) }

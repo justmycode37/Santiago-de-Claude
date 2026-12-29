@@ -148,7 +148,7 @@ final class OnboardStore {
                     var r = Kante_V1_TripRequest()
                     r.id = parts[0]
                     r.date = parts[1]
-                    return try? await kante.trip(r)
+                    return try? await kante.cachedTrip(r)
                 }
             }
             var out: [Kante_V1_Trip] = []
@@ -173,7 +173,7 @@ final class OnboardStore {
             var r = Kante_V1_TripRequest()
             r.id = trip.tripID
             r.date = trip.serviceDate
-            if let fresh = try? await app.kante.trip(r) {
+            if let fresh = try? await app.kante.cachedTrip(r, liveOnly: true) {
                 guard id == generation else { return }
                 trip = fresh
                 at = AppClock.now.timeIntervalSince1970
@@ -219,10 +219,10 @@ final class OnboardStore {
         var r = Kante_V1_TripRequest()
         r.id = parts[0]
         r.date = parts[1]
-        guard let trip = try? await app.kante.trip(r), id == generation else { if id == generation { state = .fail(
-            .down,
-            line: nil
-        ) }; return }
+        guard let trip = try? await app.kante.cachedTrip(r), id == generation else {
+            if id == generation { state = .fail(.down, line: nil) }
+            return
+        }
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
         guard let c = OnboardModel.candidate(trip), let n = RideDetect.nearby(

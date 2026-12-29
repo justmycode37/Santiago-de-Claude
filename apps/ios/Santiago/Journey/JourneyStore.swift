@@ -182,6 +182,7 @@ final class JourneyStore {
         onboardJourney = offer?.journey
         guard let offer else { return }
         let j = offer.journey, via = named(offer.via)
+        publicIDs.remove(j.id)
         timelines[j.id] = JourneyTimeline(
             j,
             destination: app.to?.shownName ?? "",
@@ -203,6 +204,8 @@ final class JourneyStore {
 
     unowned let app: AppModel
     private var result: PlanResult?
+    /// A public list can also contain a restored, followed or onboard journey.
+    @ObservationIgnored private var publicIDs = Set<String>()
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     @ObservationIgnored private var planKey: PlanKey?
@@ -765,6 +768,7 @@ final class JourneyStore {
     func followed(_ t: JourneyTimeline) {
         guard let id = followedID, let j = journey(id: id) else { return }
         timelines[j.id] = t
+        publicIDs.remove(j.id)
         followedShown = j.id
         takeWalks(of: t, for: j.id)
     }
@@ -882,7 +886,8 @@ final class JourneyStore {
             // (a ride may leave at another minute by now)
             if let found = r.shared { shared?.rides = found.ridesKey }
             (copy, isReopening, plannedVia) = (nil, false, named(via))
-            show(r, timelines: lines, selected: kept?.id ?? r.best.id)
+            let ids = r.request.stationsOnly && r.wanted == nil ? Set(known.map(\.id)) : []
+            show(r, timelines: lines, selected: kept?.id ?? r.best.id, publicIDs: ids)
             phase = .loaded
             opened(r, trip: trip, isRefresh: keep != nil, wasMissing: wasMissing)
             tellOutcome(foundText)
@@ -929,7 +934,9 @@ final class JourneyStore {
         }
     }
 
-    private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
+    private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil,
+                      publicIDs: Set<String> = []) {
+        self.publicIDs = publicIDs
         let onboard = onboardJourney.flatMap { o in self.timelines[o.id].map { (o.id, $0) } }
         result = r
         fareless = []
@@ -937,7 +944,10 @@ final class JourneyStore {
         tellAwaited(timelines.values)
         beside = [:]
         followedShown = nil
-        if let onboard, r != nil { self.timelines[onboard.0] = onboard.1 }
+        if let onboard, r != nil {
+            self.timelines[onboard.0] = onboard.1
+            self.publicIDs.remove(onboard.0)
+        }
         nameTimelines()
         selectedID = selected
         // (the steps are new ones: a new round looks at them from the start)
@@ -1094,6 +1104,9 @@ final class JourneyStore {
             // a new plan (or none) has come since: this page belongs to the trip before
             guard mine == page else { return }
             (result, isPaged) = (r, true)
+            if r.request.stationsOnly, r.wanted == nil {
+                publicIDs.formUnion(lines.keys.filter { timelines[$0] == nil })
+            }
             timelines.merge(lines) { a, _ in a }
             tellAwaited(lines.values)
             selectedID = selectedID.map { moved[$0] ?? $0 }
@@ -1160,7 +1173,8 @@ final class JourneyStore {
         guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return }
         guard let q = t.question(now: now().timeIntervalSince1970) else { return }
         asking = true
-        let round = liveRound, answer = try? await engine.refresh([q.journey])
+        let refresh = publicIDs.contains(id) ? engine.publicRefresh : engine.cachedRefresh
+        let round = liveRound, answer = try? await refresh([q.journey])
         // (another journey is on show by now, and has its own round)
         guard round == liveRound, timelines[id] != nil else { return }
         asking = false
@@ -1231,7 +1245,7 @@ final class JourneyStore {
         // (the list has it too)
         let others = timelines.filter { $0.key != followedNow && a.hasRides(of: $0.value) }
             .map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
-        let answer = try? await engine.refresh([q.journey] + others.map(\.q.journey)), at = now()
+        let answer = try? await engine.cachedRefresh([q.journey] + others.map(\.q.journey)), at = now()
         guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.hasRides(of: a.timeline) == true else { return }
         awaited?.take(answer, to: q, at: at)
         for (n, o) in others.enumerated() where o.id != followedNow { take(answer, to: o.q, n + 1, for: o.id, at: at) }
@@ -1630,7 +1644,8 @@ final class JourneyStore {
         let j = t.journey
         if var r = result, phase == .loaded {
             r.list = JourneyPlanning.keeping(j, in: r).list
-            show(r, timelines: timelines.merging([j.id: t]) { $1 }, selected: j.id)
+            show(r, timelines: timelines.merging([j.id: t]) { $1 }, selected: j.id,
+                 publicIDs: publicIDs.subtracting([j.id]))
         } else {
             (plannedFrom, plannedTo, plannedOwn, plannedVia, plannedArriveBy) = (
                 from,
@@ -1848,10 +1863,10 @@ extension JourneyEngine {
             ready: { await kante.ready() },
             plan: { try await kante.plan($0) },
             walk: { try await kante.planWalk($0) },
-            trip: { try await kante.trip($0) },
-            refresh: { try await kante.refresh($0) },
+            cachedTrip: { try await kante.cachedTrip($0) },
+            publicRefresh: { try await kante.refresh($0, localOnly: false) },
             reverse: { try await kante.reverse($0) },
-            newsOfTrip: { try await kante.liveTrip($0) },
+            newsOfTrip: { try await kante.cachedTrip($0, liveOnly: true) },
             cachedRefresh: { try await kante.refresh($0, localOnly: true) }
         )
     }

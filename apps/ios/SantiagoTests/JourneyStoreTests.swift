@@ -13,6 +13,8 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
+        private var _publicRefreshes = 0
+        var publicRefreshes: Int { lock.withLock { _publicRefreshes } }
         private var _reversed = 0
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         /// How many places of links were asked for.
@@ -35,7 +37,7 @@ final class JourneyStoreTests: XCTestCase {
         var isOnline = true
         var fetched = 0
         var engine: JourneyEngine {
-            JourneyEngine(known: { self.meta }, ready: { self.meta },
+            var engine = JourneyEngine(known: { self.meta }, ready: { self.meta },
                           plan: { r in
                               self.lock.withLock { self._plans.append(r) }
                               let answer = Result { Fx.chosen(try self.plan(r), for: r) }
@@ -55,6 +57,12 @@ final class JourneyStoreTests: XCTestCase {
                               let name = try self.place()
                               return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
                           })
+            let refresh = engine.publicRefresh
+            engine.publicRefresh = { journeys in
+                self.lock.withLock { self._publicRefreshes += 1 }
+                return try await refresh(journeys)
+            }
+            return engine
         }
     }
     /// Holds answers back until it is opened.
@@ -128,6 +136,32 @@ final class JourneyStoreTests: XCTestCase {
     }
     private func plan() async {
         store.plan(); await store.settled()
+    }
+
+    func testAnOnboardOrPrivateRideInheritedThePublicSearchWithTheSameID() async throws {
+        let j = Fx.direct("same", dep: 10)
+        answer(j)
+        func station(_ p: AppPlace) -> AppPlace {
+            var s = p
+            s.kind = .stop
+            s.kanteID = "st:" + s.id
+            s.isPublicStation = true
+            return s
+        }
+        app.from = station(bern)
+        app.to = station(zurich)
+        await plan()
+        XCTAssertTrue(try XCTUnwrap(engine.plans.last).stationsOnly)
+        await store.poll()
+        XCTAssertEqual(engine.publicRefreshes, 1)
+        store.showOnboard(.init(journey: Journey(j), via: nil))
+        await store.poll()
+        app.from = bern
+        app.to = zurich
+        await plan()
+        await store.poll()
+        XCTAssertEqual(engine.trips, ["trip-same", "trip-same", "trip-same"])
+        XCTAssertEqual(engine.publicRefreshes, 1)
     }
 
     func testAPlanHasItsJourneysAsSteps() async {

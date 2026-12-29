@@ -391,6 +391,19 @@ struct LocalEngineTests {
         #expect(w.now.loaded.isEmpty)
     }
 
+    @Test func aNearbyRideLostItsLiveTimesToTheTimetable() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        let request = Kante_V1_TripRequest.with { $0.id = "near"; $0.date = "2026-12-08" }
+        let data = try Kante_V1_Trip.with { $0.tripID = request.id }.serializedData()
+        w.change { $0.replies["CachedGetTrip"] = .done(data, isLive: false) }
+        #expect(try await c.cachedTrip(request).tripID == "near")
+        await #expect(throws: KanteError.self) { try await c.cachedTrip(request, liveOnly: true) }
+        w.change { $0.replies["CachedGetTrip"] = .done(data, isLive: true) }
+        #expect(try await c.cachedTrip(request, liveOnly: true).tripID == "near")
+        #expect(w.now.asked == ["CachedGetTrip", "CachedGetTrip", "CachedGetTrip"])
+        #expect(w.now.loaded.isEmpty)
+    }
+
     @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let held = Journey(Fx.direct("saved", dep: 10)).asked()

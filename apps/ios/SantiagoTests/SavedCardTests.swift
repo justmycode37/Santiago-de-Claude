@@ -268,10 +268,10 @@ final class SavedCardTests: XCTestCase {
                 self.lock.withLock { self._plans.append(r) }
                 if let failure = self.planFailure { throw failure }
                 return Fx.chosen(.with { $0.journeys = self.offered }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in
+            }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { _ in
                 XCTFail("A saved card asked for an individual trip")
                 throw KanteError(reason: .down)
-            }, refresh: { _ in
+            }, publicRefresh: { _ in
                 XCTFail("A saved card used the online journey refresh")
                 throw KanteError(reason: .private)
             }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in

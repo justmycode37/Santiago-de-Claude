@@ -188,6 +188,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
             r
         )) { EngineLevels.put(&$0) }
     }
+    /// Trips picked by a position, a join or a followed journey stay on this device.
+    func cachedTrip(_ r: Kante_V1_TripRequest, liveOnly: Bool = false) async throws -> Kante_V1_Trip {
+        EngineLevels.put(right: try await cached("CachedGetTrip", r, liveOnly: liveOnly)) { EngineLevels.put(&$0) }
+    }
     /// For what is known already with its times: the timetable alone is no answer, the delay known last says more.
     private func live<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(_ method: String,
                                                                               _ r: Req) async throws -> Res
@@ -201,7 +205,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
         EngineLevels.put(right: try await live("GetTrip", r)) { EngineLevels.put(&$0) }
     }
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
-    func refresh(_ journeys: [Kante_V1_HeldJourney], localOnly: Bool = false) async throws -> Kante_V1_RefreshResponse {
+    func refresh(_ journeys: [Kante_V1_HeldJourney], localOnly: Bool = true) async throws -> Kante_V1_RefreshResponse {
         let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
         var answer: Kante_V1_RefreshResponse
         if !localOnly, !journeys.isEmpty, journeys.allSatisfy(\.canRefreshOnline) {
@@ -512,7 +516,7 @@ private nonisolated extension Kante_V1_HeldJourney {
     }
 }
 
-private nonisolated extension Kante_V1_PlanRequest {
+nonisolated extension Kante_V1_PlanRequest {
     var stationsOnly: Bool {
         func station(_ p: Kante_V1_PlaceRef, origin: Bool = false) -> Bool {
             p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && (origin || !p.exact)

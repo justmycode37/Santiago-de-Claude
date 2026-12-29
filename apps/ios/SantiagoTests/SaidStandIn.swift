@@ -262,9 +262,10 @@ nonisolated extension JourneyEngine {
                 return answer
             },
             walk: walk,
-            trip: trip,
-            refresh: { try await Self.refresh($0, trip) },
-            reverse: reverse
+            cachedTrip: trip,
+            publicRefresh: { try await Self.refresh($0, trip) },
+            reverse: reverse,
+            cachedRefresh: { try await Self.refresh($0, trip) }
         )
     }
     /// The engine is down where it has none of the trips for that; one it refuses it does not know.
