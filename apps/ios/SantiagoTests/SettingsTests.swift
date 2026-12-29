@@ -141,6 +141,15 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(s.effective.flatterChanges)
     }
 
+    func testTheEngineChoosesByThePreferences() {
+        var s = Settings()
+        XCTAssertEqual(s.routePreferences, .init())
+        (s.lessWalking, s.fewerChanges) = (true, true)
+        XCTAssertEqual(s.routePreferences, .with { ($0.lessWalking, $0.fewerChanges) = (true, true) })
+        (s.avoidHills, s.lessOutside) = (true, true)
+        XCTAssertTrue(s.routePreferences.flatter && s.routePreferences.lessOutside)
+    }
+
     func testEventTagsFollowTheInterests() {
         var s = Settings()
         XCTAssertEqual(s.eventTags, [])

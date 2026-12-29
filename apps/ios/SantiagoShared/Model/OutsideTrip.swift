@@ -7,7 +7,7 @@ nonisolated enum OutsideTrip {
     static func load(
         _ j: OutsideJourney,
         engine: String,
-        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+        send: (URLRequest) async throws -> (Data, URLResponse)
     ) async throws -> [OutsideJourney.Ride?] {
         var out: [OutsideJourney.Ride?] = []
         for r in j.rides {
@@ -20,18 +20,32 @@ nonisolated enum OutsideTrip {
         return out
     }
 
+    /// The same over one line for all of them.
+    static func ask(_ store: OutsideStore, now: Double) async -> [String: OutsideHeard] {
+        let line = OutsideLine()
+        defer { line.close() }
+        return await ask(store, now: now, send: line.send)
+    }
+
     /// Asks for the journeys that need it now, and keeps what came. An ask that failed leaves what was known.
     /// - Returns: what is known of all of them
     static func ask(
         _ store: OutsideStore,
         now: Double,
-        send: (URLRequest) async throws -> (Data, URLResponse) = OutsideBoard.send
+        send: (URLRequest) async throws -> (Data, URLResponse)
     ) async -> [String: OutsideHeard] {
         let heard = store.heard, engine = store.state.engine
         for j in OutsideJourney.due(of: store.journeys.map({ $0.with(heard[$0.id]) }), heard: heard, now: now) {
             var h = heard[j.id] ?? OutsideHeard(tried: now)
             h.tried = now
-            do { (h.rides, h.at, h.fails) = (try await load(j, engine: engine, send: send), now, 0) } catch {
+            do {
+                let new = try await load(j, engine: engine, send: send)
+                if let all = j.filled(new) {
+                    let isWhole = j.isWhole(new, now: now)
+                    (h.rides, h.at, h.isPart, h.since) = (all, now, isWhole ? nil : true, isWhole ? nil : j.asOf)
+                }
+                h.fails = 0
+            } catch {
                 h.fails += 1
             }
             store.keep(h, of: j.id)
@@ -45,9 +59,10 @@ nonisolated enum OutsideTrip {
         return OutsideBoard.request("GetTrip", message, engine: engine)
     }
 
-    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, where one gets on 17 and off 18. nil where it does not make the two stops.
+    /// Trip: line 3, headsign 4, number 5, calls 6, cancelled 12, live_info 14 (state 1), where one gets on 17 and off 18. nil where it does not make the two stops.
     static func ride(_ bytes: ArraySlice<UInt8>, _ ask: String) throws -> OutsideJourney.Ride? {
         var r = PbReader(bytes), name = "", own = "", mode: UInt64 = 0, op = "", headsign = "", cancelled = false,
+            isLive = false,
             calls: [Call] = [], from: UInt64?, to: UInt64?
         while let f = try r.next() {
             switch f.number {
@@ -66,6 +81,10 @@ nonisolated enum OutsideTrip {
             case 6:
                 calls.append(try Call(f.message()))
             case 12: cancelled = f.varint != 0
+            case 14:
+                // (observed or predicted, as `Kante_V1_Trip.isLive`)
+                var l = try f.message()
+                while let g = try l.next() { if g.number == 1 { isLive = g.varint == 1 || g.varint == 2 } }
             case 17: from = f.varint
             case 18: to = f.varint
             default: break
@@ -94,6 +113,8 @@ nonisolated enum OutsideTrip {
             planned: now.isEmpty || plan.isEmpty || plan == now ? nil : plan,
             kind: line.mode == .boat ? .pier : line.mode == .train || line.mode == .cable ? .platform : .bay,
             trouble: cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil,
+            skipsBoth: a.skipped && b.skipped ? true : nil,
+            isLive: isLive ? true : nil,
             ask: ask
         )
     }

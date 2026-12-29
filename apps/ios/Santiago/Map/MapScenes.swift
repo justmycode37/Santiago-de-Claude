@@ -77,6 +77,14 @@
                 fleet(app, 60)
                 go(app, at, or: zurich, zoom: 17)
             },
+            // one of each formation side by side: map-types:47.3785,8.5385,17.5,0,0,dpz,rabe511-6 (tilted: with `-santiago.world NO`)
+            "map-types": { app, at in
+                app.settings.settings.liveVehicles = false
+                app.detent = .peek
+                let words = at.split(separator: ",").map(String.init)
+                app.map.add(VehicleLayer(source: VehicleFleet(round: zurich, each: Array(words.dropFirst(5)))))
+                go(app, at, or: zurich, zoom: 17)
+            },
             // the hiking routes
             "map-tiles": { app, at in
                 app.detent = .peek

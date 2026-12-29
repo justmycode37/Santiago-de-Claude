@@ -42,7 +42,7 @@ class NativeStringsGapCoverageTest {
                 "See" to Triple("Anzeigen", "Voir", "Vedi"),
                 "Show" to Triple("Anzeigen", "Afficher", "Mostra"),
                 // Journeys, leeway alternatives, delay speech, ride block (partial web matches preserved)
-                "Change to" to Triple("Umsteigen auf", "Correspondance à", "Cambio per"),
+                "Change to" to Triple("Umsteigen:", "Correspondance vers", "Cambio:"),
                 "tight" to Triple("knapp", "juste", "stretto"),
                 "there {1}" to Triple("dort {1}", "arrivée {1}", "arrivo {1}"),
                 "then" to Triple("dann", "puis", "poi"),

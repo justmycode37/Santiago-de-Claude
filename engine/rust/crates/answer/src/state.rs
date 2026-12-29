@@ -85,6 +85,8 @@ pub struct App {
     pub stations: Option<crate::stations::Stations>,
     pub reaches: Mutex<ReachCache>,
     pub last_time: std::sync::OnceLock<Secs>,
+    /// How much longer a walk without a way on the map is said to take than its length would (1: as long). For an app without its map, not on a server.
+    pub guess: f32,
 }
 
 /// The timetable's stations and stops in the order of their ids, to find them by it without a second copy of all the ids.
@@ -345,6 +347,7 @@ impl App {
             walks_abroad: false,
             reaches: Default::default(),
             last_time: Default::default(),
+            guess: 1.0,
             tt,
         }
     }
@@ -893,7 +896,7 @@ impl App {
             if routed[i] || (have_network && (self.link(s).is_some() || d > 250.0)) {
                 continue;
             }
-            let secs = (d * 1.35 / speed).ceil() as Secs + ACCESS_BUFFER_S;
+            let secs = (d * 1.35 * self.guess / speed).ceil() as Secs + ACCESS_BUFFER_S;
             if secs <= max_s {
                 best.insert(s, secs);
                 via.insert(s, "line");

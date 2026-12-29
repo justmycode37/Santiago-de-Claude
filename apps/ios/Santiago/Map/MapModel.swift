@@ -275,10 +275,15 @@ final class MapModel {
     @ObservationIgnored private var isInside = false
 
     /// The vehicle the traveller is in, and how many metres ahead of its middle: the dot is at that place in it, on its track and as high, wherever the fixes are.
-    struct Carried: Equatable { var vehicle: String, metres: Double }
+    /// `isEntering`: they have just got in, and the vehicle still comes to them: the dot is where `carriedPlace` says.
+    struct Carried: Equatable { var vehicle: String, metres: Double, isEntering = false }
     var carried: Carried? { didSet { if carried == nil, oldValue != nil { host?.carry(nil) } } }
     /// Where that is some seconds from now.
     @ObservationIgnored var carriedPlace: (_ ahead: Double) -> CLLocationCoordinate2D? = { _ in nil }
+    /// Where the map shows them at this moment; nil: nobody sees it.
+    func shownPlace() -> CLLocationCoordinate2D? {
+        showsUser && !isAsleep ? host?.seenDot : nil
+    }
     /// The place is forgotten: then nobody is in a vehicle either.
     @ObservationIgnored var forgotten: () -> Void = {}
     /// The last one, for a map that is made after it (`DotStand`).

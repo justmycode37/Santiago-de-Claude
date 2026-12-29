@@ -238,6 +238,7 @@
             VStack(spacing: 24) {
                 BoardLine(shown: board).font(.headline)
                 row { BoardRectangle(shown: board) } _: { BoardCircle(shown: board) }
+                rare(now)
                 NextTripLine(shown: trip).font(.headline)
                 row { NextTripRectangle(shown: trip) } _: { NextTripCircle(shown: trip) }
                 PlaceLine(place: place, words: .own).font(.headline)
@@ -252,10 +253,25 @@
             .background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea())
         }
+        /// Old departures, a trip of tomorrow, and one on board with a change to come.
+        @ViewBuilder private func rare(_ now: Date) -> some View {
+            let old = BoardShown.sample(now: now, words: .own, isOffline: true),
+                later = TripShown.sample(86_400, now), aboard = TripShown.sample(-2700, now)
+            BoardLine(shown: old).font(.headline)
+            row { BoardRectangle(shown: old) } _: { BoardCircle(shown: old) }
+            NextTripLine(shown: later).font(.headline)
+            HStack(spacing: 24) {
+                circle { NextTripCircle(shown: later) }
+                circle { NextTripCircle(shown: aboard) }
+            }
+        }
+        private func circle(@ViewBuilder _ round: () -> some View) -> some View {
+            round().frame(width: 76, height: 76).background(.white.opacity(0.15), in: Circle())
+        }
         private func row(@ViewBuilder _ wide: () -> some View, @ViewBuilder _ round: () -> some View) -> some View {
             HStack(spacing: 24) {
                 wide().frame(width: 172, height: 76)
-                round().frame(width: 76, height: 76).background(.white.opacity(0.15), in: Circle())
+                circle(round)
             }
         }
     }

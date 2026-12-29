@@ -668,6 +668,13 @@ message Choose {
   Choice shown = 4;
   // On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
   optional uint32 after_seq = 5;
+  // Inclusive interval in seconds after time for departures or before time for arrivals. Zero keeps ordinary paging.
+  uint32 window_s = 6;
+  bool less_walking = 7;
+  bool flatter = 8;
+  bool fewer_changes = 9;
+  // Enforce max_walk_min for each walk, including walking the whole way.
+  bool strict_walk = 10;
 }
 message Wanted {
   // Of each ride "station|departure|station|line", joined by spaces: from.quay.station_id, from.aimed_dep, to.quay.station_id and line.name (or its category),
@@ -684,6 +691,8 @@ message Choice {
   optional string wanted = 3;
   // What is no longer as it was in the wanted one, to be told in any case: rides that run at another time by now, or no more.
   repeated WantedChange changes = 4;
+  // The engine understood the time window and route preferences.
+  bool ranked = 5;
 }
 message WantedChange {
   // Where one gets on, and when it left there.

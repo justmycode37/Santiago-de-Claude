@@ -56,6 +56,9 @@ import kotlinx.coroutines.CancellationException
 
 internal fun formatLevel(level: Float): String = if (level % 1f == 0f) level.toInt().toString() else level.toString()
 
+/** "Fewer stairs" is chosen in the settings: a walk that was not looked at for stairs says so. */
+internal val LocalFewerStairs = compositionLocalOf { false }
+
 internal val Walk.uncertain: Boolean
     get() =
         approximate ||
@@ -797,6 +800,8 @@ internal fun WalkBlock(
             )
         } else if (stepFree && !walk.stepFree && doorIssue == null && warnings.none { it.stationWarning }) {
             Notice(tr("Step-free access could not be confirmed"))
+        } else if (!stepFree && LocalFewerStairs.current && walk.uncertain) {
+            Notice(tr("Stairs not checked: part of this walk is not mapped"))
         }
         for (alert in warnings) {
             if (alert.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE) {

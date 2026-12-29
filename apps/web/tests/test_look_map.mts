@@ -141,6 +141,8 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
   for (const dark of [false, true]) {
     const layers = [
       'route-ride-casing',
+      'route-ride-casing-under',
+      'route-ride-tunnel',
       'route-ride',
       'route-depth-1',
       'route-walk-casing',
@@ -151,7 +153,11 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
     ].map((id) => way(id, id === 'route-ride' ? { 'line-color': '#123456' } : {}));
     const ids = layers.map((l) => l.id),
       by = (id: string) =>
-        layers.find((l) => l.id === id) as LayerSpecification & { paint: Record<string, unknown>; filter: unknown };
+        layers.find((l) => l.id === id) as LayerSpecification & {
+          paint: Record<string, unknown>;
+          layout?: Record<string, unknown>;
+          filter: unknown;
+        };
     routeLook(layers, dark);
     deepEq(
       layers.map((l) => l.id),
@@ -163,6 +169,7 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
         [TONES[dark ? 'dark' : 'light'].ink, [0.01, 1.75], 0.7],
       );
     eq(by('route-ride').paint['line-color'], '#123456');
+    deepEq(by('route-ride-tunnel'), way('route-ride-tunnel'), 'a tunnel is as journey-map.ts draws it, in both looks');
     eq(by('route-walk-arrows').minzoom, 15.5);
     deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
     assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));

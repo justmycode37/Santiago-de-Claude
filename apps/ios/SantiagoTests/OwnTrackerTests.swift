@@ -511,7 +511,7 @@ struct OwnTrackerTests {
                 to: 1
             )) }
             // (the walk of the journey begins when they are there, and the station says where they are as long as it may)
-            let isInside = t > there + 15 && t < other.dep[0] + 60 && tracker.walks(at: t)
+            let isInside = t > there + 15 && t < other.dep[0] + 60 && tracker.walks(at: t, isProven: true)
             if isInside { inside = inside ?? t; #expect(tracker.ride == nil) }
             if t < there - 5, t > one.dep[0] + 60,
                !isBelow { #expect(tracker.isUnderWay(at: t) || tracker.ride?.waits != nil) }

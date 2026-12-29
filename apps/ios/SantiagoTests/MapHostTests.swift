@@ -875,6 +875,8 @@ struct MapHostTests {
             MLNBackgroundStyleLayer(identifier: identifier)
         }
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
+        /// How high above the sea the map's plane lies, as in the app: at the land in the middle of the picture.
+        var plane = 0.0
         /// How high the land is at a place, where it is not the same all over.
         var slope: ((CLLocationCoordinate2D) -> Double)?
         /// Whether a walk's start goes uphill, where that is known, and how often it was asked.
@@ -890,16 +892,24 @@ struct MapHostTests {
             looks += 1; return slope?(c) ?? sea
         }
         func up(_ sea: Double) -> Double {
-            sea * blend
+            (sea - plane) * blend
         }
         var isSeen: Bool { blend > 0 }
+        /// How far the level that is looked at is open.
+        var pit = 0.0
+        func opened(_: String, _: Int) -> Double {
+            pit
+        }
         var drives = 0.0, takes = false, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?
         func drive(_ t: Traffic, now: Bool) {
             driven = (t.coaches, t.vehicles.count, t.zero); drove()
         }
         var drove: () -> Void = {}
         /// What the ways' heights are, when they are known, and the metres that were asked for.
-        var ways: WayHeights?, asked: [Double] = []
+        var ways: WayHeights?, asked: [Double] = [], isMaking = false
+        func awaits(_: RideWay, near _: Double) -> Bool {
+            isMaking
+        }
         func heights(of ride: RideWay,
                      near metres: Double) -> RideHeights?
         {

@@ -10,9 +10,38 @@
         let vehicles: [MapVehicle]
         let layout = VehicleLayout()
         var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
-        private let began = Date()
+        private var began = Date()
+        /// All of them where they were at first.
+        func restart() {
+            began = Date()
+        }
 
-        init(round middle: CLLocationCoordinate2D, count: Int) {
+        /// One of each formation (their names in `fleet.json`), side by side, 12 m apart, the first the northernmost: to look at them.
+        init(round middle: CLLocationCoordinate2D, each names: [String]) {
+            vehicles = names.enumerated().compactMap { n, name in
+                guard let make = VehicleRoster.shared?.make(name) else { return nil }
+                let c = LiveGeo.offset(middle, east: 0, north: (Double(names.count - 1) / 2 - Double(n)) * 12),
+                    a = LiveGeo.offset(c, east: -400, north: 0), b = LiveGeo.offset(c, east: 400, north: 0)
+                return MapVehicle(
+                    id: name,
+                    hop: VehicleHop(
+                        from: a,
+                        to: b,
+                        dep: -5e8,
+                        arr: 5e8,
+                        nextSeq: 2,
+                        way: HopWayData(path: Polyline.encode([a, c, b], precision: Polyline.hopPrecision)),
+                        mode: .rail
+                    ),
+                    make: make,
+                    line: ShownLine(category: "S", number: "\(n + 1)"),
+                    headsign: ""
+                )
+            }
+        }
+
+        /// - Parameter isReal: rail and trams as the models there are of them, else as plain ones
+        init(round middle: CLLocationCoordinate2D, count: Int, isReal: Bool = false) {
             var seed: UInt64 = 7
             func random(_ from: Double, _ to: Double) -> Double {
                 seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -82,10 +111,11 @@
                 ) }
                 hop.behind = hops[0].way
                 hop.lineName = name
+                let plain = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
                 return MapVehicle(
                     id: "fleet\(n)",
                     hop: hop,
-                    make: .of(mode: mode, category: category, operator: owner, name: name),
+                    make: isReal ? Self.real(mode, n) ?? plain : plain,
                     line: ShownLine(line, to: "Zürich"),
                     headsign: "Zürich, Bahnhof",
                     live: n % 9 != 0,
@@ -96,6 +126,11 @@
             Task { [layout] in layout.tunnels = await RailTunnels.load() }
         }
 
+        private static func real(_ mode: Kante_V1_Mode, _ n: Int) -> VehicleMake? {
+            let names = mode == .rail ? ["dpz", "rabe511-6", "rabe514-4", "sbb-icn", "sbb-ic2000-8"] : mode == .tram
+                ? ["vbz-flexity", "vbz-cobra", "vbz-tram2000"] : []
+            return names.isEmpty ? nil : VehicleRoster.shared?.make(names[n % names.count])
+        }
         private static let start = 120.0
         func engineNow() -> Double {
             Self.start + Date().timeIntervalSince(began)

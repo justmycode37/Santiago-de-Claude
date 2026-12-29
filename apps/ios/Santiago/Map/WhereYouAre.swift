@@ -58,7 +58,8 @@ final class WhereYouAre: MapLayer {
         }
         surface.setMarkers(list, moving: carried == nil ? Self.seconds(from: last, to: here.at) : 0)
         last = here.at
-        guard let r = here.accuracy,
+        // (nor in 3D: only the dot and which way the phone points)
+        guard !map.in3D, let r = here.accuracy,
               r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
         surface.setShapes([MapShape(
             id: "accuracy",
@@ -76,8 +77,8 @@ extension MapIcon {
         MapDraw.disc(g, c, 8, theme.accent)
     }
 
-    /// What it stands on: a soft shadow and a ring round it, flat on the ground.
-    static let youFoot = MapIcon(key: "|foot", size: CGSize(width: 46, height: 46)) { g, r, theme in
+    /// What it stands on: a soft shadow, flat on the ground.
+    static let youFoot = MapIcon(key: "|foot", size: CGSize(width: 36, height: 36)) { g, r, theme in
         let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor.black
         let colors = [
             ink.withAlphaComponent(theme.dark ? 0.55 : 0.32).cgColor,
@@ -86,9 +87,6 @@ extension MapIcon {
         if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.35, 1]) {
             g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: 17, options: [])
         }
-        g.setStrokeColor(theme.accent.withAlphaComponent(0.7).cgColor)
-        g.setLineWidth(2)
-        g.strokeEllipse(in: CGRect(x: c.x - 20, y: c.y - 20, width: 40, height: 40))
     }
 
     /// (points up, to the north; the map turns it)

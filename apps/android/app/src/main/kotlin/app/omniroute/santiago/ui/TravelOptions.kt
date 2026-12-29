@@ -70,10 +70,10 @@ private fun optionModeColor(mode: String, colors: SantiagoColors): Color =
 
 @Composable
 internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
-    val settings = model.settings
     val colors = santiagoColors
-    var draft by remember { mutableStateOf(settings.prefs) }
-    val original = settings.prefs
+    var draft by remember { mutableStateOf(model.routePreferences) }
+    val original = model.routePreferences
+    var save by remember { mutableStateOf(false) }
     val select = nearestOptionPaceIndex(draft.walkKmh)
     val maxWalkDetail = "${draft.maxWalkMin} min"
     val extraChangeDetail = "${draft.extraChangeMin} min"
@@ -100,6 +100,8 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                                 noEscalators = false,
                                 fewerStairs = false,
                                 autoSpeed = false,
+                                lessWalking = false,
+                                fewerChanges = false,
                                 lessOutside = false,
                                 ignoreHills = false,
                                 avoidHills = false,
@@ -117,6 +119,46 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("travel-options-scroll"),
             ) {
+                Section("For this trip")
+                Group {
+                    WebSettingsToggle(title = "Less walking", checked = draft.lessWalking, iconPath = WebIcons.Walk) {
+                        draft = draft.copy(lessWalking = it)
+                    }
+                    GroupDivider()
+                    WebSettingsToggle(
+                        title = "Flatter routes",
+                        checked = draft.avoidHills,
+                        iconPath = WebIcons.Hills,
+                        iconColor = colors.tang,
+                        modifier = Modifier.testTag("travel-options-avoid-hills"),
+                    ) {
+                        draft = draft.copy(avoidHills = it, ignoreHills = if (it) false else draft.ignoreHills)
+                    }
+                    GroupDivider()
+                    WebSettingsToggle(
+                        title = "Fewer changes",
+                        checked = draft.fewerChanges,
+                        iconPath = WebIcons.Train,
+                    ) {
+                        draft = draft.copy(fewerChanges = it)
+                    }
+                    GroupDivider()
+                    WebSettingsToggle(
+                        title = "Less outside",
+                        checked = draft.lessOutside,
+                        iconPath = WebIcons.LessOutside,
+                        iconColor = colors.navy,
+                        detail = "Prefer journeys with less time in the open.",
+                    ) {
+                        draft = draft.copy(lessOutside = it)
+                    }
+                }
+                if (draft != draft.withPriorities(model.settings.prefs) || save) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = save, onCheckedChange = { save = it })
+                        Text(tr("Use as defaults"), color = colors.barText)
+                    }
+                }
                 Section("Transport")
                 Group {
                     optionModeTitles.entries.forEachIndexed { index, (mode, labels) ->
@@ -196,16 +238,6 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                             )
                         },
                     )
-                    GroupDivider()
-                    WebSettingsToggle(
-                        title = "Less outside",
-                        checked = draft.lessOutside,
-                        iconPath = WebIcons.LessOutside,
-                        iconColor = colors.navy,
-                        detail = "Prefer journeys with less time in the open.",
-                    ) {
-                        draft = draft.copy(lessOutside = it)
-                    }
                 }
                 Section("Accessibility")
                 Group {
@@ -258,16 +290,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                             }
                         }
                     }
-                    GroupDivider()
-                    WebSettingsToggle(
-                        title = "Avoid hills",
-                        checked = draft.avoidHills,
-                        iconPath = WebIcons.Hills,
-                        iconColor = colors.tang,
-                        modifier = Modifier.testTag("travel-options-avoid-hills"),
-                    ) {
-                        draft = draft.copy(avoidHills = it, ignoreHills = if (it) false else draft.ignoreHills)
-                    }
+
                     GroupDivider()
                     WebSettingsToggle(
                         title = "Ignore hills",
@@ -316,7 +339,7 @@ internal fun OptionsScreen(model: Planner, modifier: Modifier = Modifier) {
                 Column(Modifier.fillMaxWidth()) {
                     HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
                     Button(
-                        onClick = { model.applyTravelPreferences(draft) },
+                        onClick = { model.applyTravelPreferences(draft, save) },
                         shape = RoundedCornerShape(14.dp),
                         colors =
                             ButtonDefaults.buttonColors(

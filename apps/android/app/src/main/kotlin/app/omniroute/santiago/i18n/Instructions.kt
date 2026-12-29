@@ -37,8 +37,8 @@ internal fun instructionTranslation(text: String, language: String): String? {
         val place = text.removePrefix("Walk to ")
         if (place.isNotBlank())
             return when (code) {
-                "de" -> "Fussweg nach $place"
-                "fr" -> "Marcher jusqu’à $place"
+                "de" -> "Fussweg zu $place"
+                "fr" -> "Aller vers $place"
                 else -> "A piedi fino a $place"
             }
     }

@@ -165,6 +165,23 @@ enum WorldShaders {
     }
     /// A house or a roof the level reaches under goes whole, not in slices. `floors`: a bit for each level it stands on.
     inline bool cutWhole(constant World& w, float4 at, uint floors) { int level = cutLevel(w, at); return level > 0 && (floors >> (level - 1) & 1); }
+    constant float kFieldReach = \(255.0 / 127 * Double(LevelField.reach));
+    /// How much there is of what goes away softly at a level's rim, the vehicles: all of it up to `LevelField.soft` metres before the rim, none from the rim on. `more`: metres it goes on inside.
+    inline float rimOf(constant World& w, texture2d_array<float> cut, float2 p, int level, float more) {
+        float2 q = (p - w.cutAt.xy) * w.cutAt.zw;
+        if (level == 0 || any(q <= 0) || any(q >= 1)) return 1;
+        return 1 - smoothstep(-\(LevelField.soft), 0.0, (cut.sample(cutSampler, q, uint(level)).r - kCutEdge) * kFieldReach - more);
+    }
+    inline float outOfLevel(constant World& w, texture2d_array<float> cut, float3 foot, int level, float top, float more) {
+        float out = rimOf(w, cut, foot.xy, level, more);
+        // (what stands on higher ground before the level: as far as its foot does, or it would be cut aslant)
+        return top < -0.5 && foot.z > top && foot.z < -0.1 ? min(out, rimOf(w, cut, foot.xy * (top / foot.z), level, more)) : out;
+    }
+    /// The same while one level goes over into another. `foot`: the place on the ground, or the rails, under what is drawn there; `by`: how much the level leaves it out, 0 for a train that is on it.
+    inline float outOf(constant World& w, texture2d_array<float> cut, float3 foot, float by, float more) {
+        if (w.cutAt.z <= 0 || by <= 0) return 1;
+        return 1 - by * (1 - mix(outOfLevel(w, cut, foot, int(w.cutBy.y), w.cutUp.x, more), outOfLevel(w, cut, foot, int(w.cutBy.z), w.cutUp.y, more), w.cutBy.x));
+    }
     /// All that hangs over a station's platforms goes with the first level one looks at.
     inline bool cutOver(constant World& w, texture2d_array<float> cut, float4 at, float3 p) {
         float2 q = (p.xy - w.cutAt.xy) * w.cutAt.zw;

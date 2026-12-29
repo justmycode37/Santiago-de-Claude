@@ -168,6 +168,7 @@ nonisolated enum ClearerEnglish {
         "The {1} at {2} from {3} is running after all.": "The {1} at {2} from {3} is no longer cancelled.",
         "The {1} at {2} from {3} stops at {4} after all.": "The {1} at {2} from {3} will stop at {4} as planned.",
         "Change to": "Switch to",
+        "Transfer": "Change trains or buses",
         "Head {1}": "Go towards {1}",
         "left": "departed",
         "leave": "departure",

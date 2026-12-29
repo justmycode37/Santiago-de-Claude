@@ -201,6 +201,16 @@ final class StationScreenTests: XCTestCase {
             StationSay.title(r, station: "Test", layout: false, picked: nil, label: nil),
             "The way to platform 1"
         )
+        var rOne = r; rOne.toSectors = ["B"]
+        XCTAssertEqual(
+            StationSay.title(rOne, station: "Test", layout: false, picked: nil, label: nil),
+            "The way to platform 1, sector B"
+        )
+        var rMany = r; rMany.toSectors = ["A", "D"]
+        XCTAssertEqual(
+            StationSay.title(rMany, station: "Test", layout: false, picked: nil, label: nil),
+            "The way to platform 1, sectors A–D"
+        )
         XCTAssertEqual(
             StationSay.title(r, station: "Test", layout: true, picked: nil, label: nil),
             "Your walk through Test"
@@ -307,6 +317,11 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(
             r.spoken(r.cars[1]),
             "2nd class, coach 5, wheelchair spaces, goes to Brig, sector B, get on here"
+        )
+        var multi = coach(6, "B"); multi.sectors = ["B", "C"]
+        XCTAssertEqual(
+            StationRide.spoken(StationRide.Car(id: 0, coach: multi, sector: "B", mine: false), isBoarding: true),
+            "2nd class, coach 6, sectors B and C"
         )
         r.plan = CoachPlan(missing: .travelClass); r.target = []
         XCTAssertEqual(say(1).lead, "No coach to suggest")

@@ -56,13 +56,15 @@ import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
 import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
-import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
+import { fromSwiss, nextDay, swissDate, swissHm } from '../swiss-time.ts';
 import { SETTINGS } from '../settings.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 export { sameEnds };
 export type TimeMode = 'dep' | 'arr';
 export interface JourneyQuery {
+  preferences?: import('../engine-journey.ts').RoutePreferences;
+  windowS?: number;
   mode: TimeMode;
   date: string;
   time: string;
@@ -100,6 +102,8 @@ on(document, 'visibilitychange', () => void takeWake());
 const [tSheet, tDim, tripBtn, jPillEl] = ['tSheet', 'tDim', 'tripBtn', 'jPill'].map(byId);
 const tDate = byId('tDate') as HTMLInputElement,
   tTime = byId('tTime') as HTMLInputElement,
+  tRange = byId('tRange') as HTMLInputElement,
+  tEnd = byId('tEnd') as HTMLInputElement,
   viaStay = byId('viaStay') as HTMLSelectElement;
 const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!,
   tSegBtns = () => document.querySelectorAll<HTMLButtonElement>('#tSeg button');
@@ -122,7 +126,16 @@ export const dateValue = (ms: number) => swissDate(ms),
   rememberMode = (mode: TimeMode) => {
     MODE_KEY.set(mode);
   };
-export function whenWords({ mode, date, time }: JourneyQuery) {
+function rangeTimes({ mode, date, time, windowS = 0 }: JourneyQuery) {
+  const anchor = fromSwiss(date, time);
+  const start = mode === 'arr' ? anchor - windowS * 1000 : anchor;
+  return { start, end: start + windowS * 1000 };
+}
+export function whenWords({ mode, date, time, windowS }: JourneyQuery) {
+  if (windowS) {
+    const { start, end } = rangeTimes({ mode, date, time, windowS });
+    return `${mode === 'arr' ? 'Arrive' : 'Leave'} ${swissHm(start)}–${swissHm(end)}${dateValue(start) !== dateValue(end) ? ' +1' : ''}${dateValue(start) === dateValue(nowMs()) ? '' : ' ' + dayLabel(start)}`;
+  }
   const noon = date ? fromSwiss(date, '12:00') : NaN,
     day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
   return !date && !time
@@ -147,6 +160,40 @@ const setTimeOpen = (open: boolean) => (
   attr(tSheet, 'aria-modal', open ? 'true' : null),
   (tSheet.inert = !open)
 );
+function showRange() {
+  byId('tEndRow').hidden = !tRange.checked;
+  for (const button of tSegBtns()) {
+    const arrive = button.dataset.mode === 'arr';
+    button.textContent = tRange.checked
+      ? arrive
+        ? 'Arrive between'
+        : 'Leave between'
+      : arrive
+        ? 'Arrive by'
+        : 'Depart at';
+  }
+  byId('tStartLabel').textContent = tRange.checked ? 'From' : 'Time';
+  byId('tEndLabel').textContent = tEnd.value && tEnd.value < tTime.value ? 'Until tomorrow' : 'Until';
+  tEnd.setCustomValidity(tRange.checked && tEnd.value === tTime.value ? 'Choose a different end time.' : '');
+}
+function submitTime() {
+  if (!tDate.reportValidity() || !tTime.reportValidity()) return;
+  const date = tDate.value,
+    time = tTime.value;
+  if (!tRange.checked) return applyQuery({ mode: tMode, date, time });
+  showRange();
+  if (!tEnd.reportValidity()) return;
+  const endDate = tEnd.value < time ? nextDay(date, 1) : date;
+  const windowS = (fromSwiss(endDate, tEnd.value) - fromSwiss(date, time)) / 1000;
+  if (!(windowS > 0)) {
+    tEnd.setCustomValidity('Choose a later end time.');
+    tEnd.reportValidity();
+    return;
+  }
+  applyQuery(
+    tMode === 'arr' ? { mode: tMode, date: endDate, time: tEnd.value, windowS } : { mode: tMode, date, time, windowS },
+  );
+}
 function openTimeSheet(mode: TimeMode) {
   if (!journey.dest && !lookIs13()) return;
   setTMode(mode);
@@ -156,6 +203,12 @@ function openTimeSheet(mode: TimeMode) {
     sw ? dateValue(ref) : journey.query.date || dateValue(ref),
     sw ? swissHm(ref) : journey.query.time || swissHm(ref),
   ];
+  tRange.checked = !!journey.query.windowS;
+  if (tRange.checked) {
+    const { start, end } = rangeTimes(journey.query);
+    [tDate.value, tTime.value, tEnd.value] = [dateValue(start), swissHm(start), swissHm(end)];
+  } else tEnd.value = swissHm(fromSwiss(tDate.value, tTime.value) + 3600000);
+  showRange();
   KANTE.ready().then(
     (m) => Object.assign(tDate, { min: m?.validFrom || '', max: m?.validTo || '' }),
     () => {},
@@ -191,7 +244,7 @@ export const applyQuery = (q: JourneyQuery) => (
   closeTimeSheet(),
   (journey.join = null),
   (journey.dest || lookIs13()) &&
-    (rememberMode((journey.query = q).mode),
+    (rememberMode((journey.query = { preferences: journey.query.preferences, ...q }).mode),
     planChanged(),
     updateWhenChip(),
     journey.dest ? startJourney(journey.dest, true) : renderSheet())
@@ -515,7 +568,7 @@ export function start() {
     ['jDepBtn', () => openTimeSheet('dep')],
     ['jArrBtn', () => openTimeSheet('arr')],
     ['tNow', () => applyQuery(emptyQuery())],
-    ['tDone', () => applyQuery({ mode: tMode, date: tDate.value, time: tTime.value })],
+    ['tDone', submitTime],
     [
       'tripBtn',
       () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true)),
@@ -527,6 +580,12 @@ export function start() {
   ] as [string, () => void][])
     on(byId(id), 'click', fn);
   on(document, 'pointerdown', (e) => !inEl(wrap, e.target) && bodyCls.remove('via-edit'));
+  on(tRange, 'change', () => {
+    if (tRange.checked && !journey.query.windowS && tTime.value && tDate.value)
+      tEnd.value = swissHm(fromSwiss(tDate.value, tTime.value) + 3600000);
+    showRange();
+  });
+  for (const input of [tTime, tEnd, tDate]) on(input, 'input', showRange);
   tSegBtns().forEach((b) => on(b, 'click', () => setTMode(b.dataset.mode as TimeMode)));
   on<KeyboardEvent>(tSheet, 'keydown', (e) => e.key === 'Escape' && (e.preventDefault(), closeTimeSheet()));
   if (window.ResizeObserver)

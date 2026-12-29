@@ -149,6 +149,9 @@ internal class EngineSides(
     ): Event<T> =
         when (val said = withTimeoutOrNull(withinMs) { local.ask(method, request, timetable) }) {
             null,
+            LocalEngine.Answer.Later,
+            LocalEngine.Answer.PathsLater,
+            LocalEngine.Answer.PathsHeld,
             LocalEngine.Answer.None -> Event("miss")
             LocalEngine.Answer.Servers -> Event("unavailable")
             is LocalEngine.Answer.Refused -> Event("refused", error = KanteException(said.code, said.said))

@@ -8,6 +8,7 @@ back with the next event for that request. Its fields are `server` and `local` (
 
 | Question | What the caller keeps |
 | --- | --- |
+| `boarding` | One state per trip. Send it back with each fix, or without one as time goes on. It says whether they already stand where the next ride is boarded. |
 | `ranking` | The original public, saved and recent rows. Rust returns their indices in display order. |
 | `ride` | Match and rank local trips against recent fixes. Keep the candidate order when reading indices and return the previous confirmation with the next fix. |
 | `guidance` | One state per walk. Send it back with each fix or reply, with the step and version that produced the event. |

@@ -44,6 +44,8 @@ struct Settings: Codable, Equatable, Sendable {
     var maxWalkMin = 20
     /// "Less outside": of the journeys, the one with the least time in the cold that is little later.
     var lessOutside = false
+    var lessWalking = false
+    var fewerChanges = false
     /// The transport types to travel with; nil = all.
     var modes: [TransportMode]? = nil
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
@@ -97,6 +99,8 @@ struct Settings: Codable, Equatable, Sendable {
         extraChangeMin = Settings.extraChangeRange.contains(extra) ? extra : d.extraChangeMin
         maxWalkMin = Settings.maxWalkRange.contains(walk) ? walk : d.maxWalkMin
         lessOutside = v(.lessOutside, d.lessOutside)
+        lessWalking = v(.lessWalking, d.lessWalking)
+        fewerChanges = v(.fewerChanges, d.fewerChanges)
         // (a type or a layer this build does not know is left out, not the whole list)
         modes = Settings.types(v(.modes, [String]()).compactMap(TransportMode.init(rawValue:)))
         if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
@@ -175,6 +179,16 @@ struct Settings: Codable, Equatable, Sendable {
         o.maxWalkMin = Float(s.maxWalkMin)
         if let modes = s.modes, !modes.isEmpty { o.modes = modes.flatMap(\.kanteModes) }
         return o
+    }
+
+    /// What the engine chooses journeys by, wherever a trip has no preferences of its own.
+    var routePreferences: Kante_V1_Choose {
+        .with {
+            $0.lessWalking = lessWalking
+            $0.flatter = avoidHills
+            $0.fewerChanges = fewerChanges
+            $0.lessOutside = lessOutside
+        }
     }
 }
 
