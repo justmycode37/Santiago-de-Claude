@@ -62808,25 +62808,25 @@
         }
       }
     },
-    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays.": {
+    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays. While the app is open, also the trains of such a journey you have set a reminder for, if this iPhone cannot work out their delays itself.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen."
+            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen. Solange die App offen ist, auch die Züge einer solchen Verbindung, für die Sie eine Erinnerung eingestellt haben, wenn dieses iPhone die Verspätungen nicht selbst berechnen kann."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards."
+            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards. Tant que l’application est ouverte, aussi les trains d’un tel trajet pour lequel vous avez réglé un rappel, si cet iPhone ne peut pas calculer lui-même leurs retards."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi."
+            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi. Finché l’app è aperta, anche i treni di un viaggio così per cui hai impostato un promemoria, se questo iPhone non può calcolare da solo i ritardi."
           }
         }
       }
