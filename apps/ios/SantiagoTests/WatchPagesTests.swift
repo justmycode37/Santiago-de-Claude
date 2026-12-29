@@ -639,12 +639,12 @@ import Testing
             let shared = OutsideStore(defaults: d, isShared: false), line = Line(), store = HeardStore(store: shared),
                 t = Date.now.timeIntervalSince1970, engine = how.engine
             store.send = { try await line.send($0) }
-            func trip(_ id: String, _ trouble: OutsideJourney.Ride.Trouble?) -> OutsideJourney {
+            @MainActor func trip(_ id: String, _ trouble: OutsideJourney.Ride.Trouble?) -> OutsideJourney {
                 var j = way(id, [ride(0, 0, trouble)])
                 (j.rides[0].dep, j.rides[0].arr, j.rides[0].ask, j.asOf) = (t - 300, t + 2400, id, t - 900)
                 return j
             }
-            func ask(_ j: OutsideJourney) async throws {
+            @MainActor func ask(_ j: OutsideJourney) async throws {
                 let page = Task { await store.keep(j, engine: engine) }
                 try await until { (store.heard[j.id]?.at ?? 0) >= t }
                 page.cancel()

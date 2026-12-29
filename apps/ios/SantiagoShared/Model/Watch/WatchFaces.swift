@@ -166,11 +166,8 @@ nonisolated extension OutsideWays {
         let left = kept.left(now, kept.from.map { WatchWhere.at($0) } ?? .missing).filter { $0.off(now) == nil }
         guard let at = kept.at, let best = left.first else { return nil }
         let first = OutsideWay(best, now: now)
-        // (`next` takes the one that is there first. One that would push before the app's choice, and leaves no later than that, is left out.)
-        let others = best.isOnFoot ? [] : left.dropFirst().map { OutsideWay($0, now: now) }.filter { w in
-            (w.arrive, -w.leave) >= (first.arrive, -first.leave) || (w.ride != nil && w.leave > first.leave)
-        }
-        self.init(ways: [first] + others, asked: at)
+        let others = best.isOnFoot ? [] : left.dropFirst().map { OutsideWay($0, now: now) }
+        self.init(ways: [first] + others, asked: at, first: best.isOnFoot ? nil : first)
         if next(now) == nil { return nil }
     }
 

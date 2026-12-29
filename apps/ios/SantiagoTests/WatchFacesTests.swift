@@ -576,6 +576,12 @@ struct WatchFacesTests {
         // The engine would take the later one.
         let chosen = try #require(OutsideWays(kept([a, b], chosen: "b", at: noon), now: noon))
         #expect(chosen.next(noon)?.leave == b.leave)
+        // One that leaves later and is there before it does not push in, and is the next once it has left.
+        var quick = journey("quick", shift: 2)
+        quick.rides[quick.rides.count - 1].arr -= 4 * min
+        let both = try #require(OutsideWays(kept([a, quick], chosen: "a", at: noon), now: noon))
+        #expect(quick.arrive < a.arrive && both.next(noon)?.leave == a.leave)
+        #expect(both.next(a.leave + OutsideJourney.grace + 1)?.leave == quick.leave)
         // One that does not work is none.
         #expect(try #require(OutsideWays(kept([off, b], at: noon), now: noon)).next(noon)?.leave == b.leave)
         #expect(OutsideWays(kept([off], at: noon), now: noon) == nil && OutsideWays(KeptWays(), now: noon) == nil)
