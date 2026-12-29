@@ -238,7 +238,7 @@ internal fun SharedTrip.fragment(): String? {
 internal fun readShareLink(fragment: String, nowS: Int): JSONObject? =
     Rules.ask("share", JSONObject().put("read", JSONObject().put("link", fragment).put("now", nowS))) as? JSONObject
 
-/** The trip that a link [said], with its places as the engine knows them; null: it does not know one of them. */
+/** A link needs its stations resolved. Coordinates already specify a place, even without a local label. */
 internal suspend fun KanteClient.sharedTrip(said: JSONObject): SharedTrip? = coroutineScope {
     val vias = said.optJSONArray("via") ?: JSONArray()
     val stays = List(vias.length()) { vias.getJSONObject(it) }
@@ -270,6 +270,7 @@ private suspend fun KanteClient.placeOf(end: JSONObject): Place? {
         try {
             reverse(asked.build())
         } catch (e: KanteException) {
+            if (pos != null) return coordinatePlace(pos, "Dropped pin")
             if (e.refused) return null
             throw e
         }

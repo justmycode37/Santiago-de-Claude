@@ -38,7 +38,8 @@ internal sealed interface EngineTask {
 
     data object More : EngineTask
 
-    class Get(val id: Long, val path: String, val etag: String?, val pauseMs: Int) : EngineTask
+    /** A disk-only request must never reveal a missing map piece to the server. */
+    class Get(val id: Long, val path: String, val etag: String?, val pauseMs: Int, val diskOnly: Boolean) : EngineTask
 
     class Drop(val path: String) : EngineTask
 
@@ -97,7 +98,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             1L -> EngineTask.More
             2L -> {
                 val (path, etag) = text().split('\n')
-                EngineTask.Get(id, path, etag, ms.toInt())
+                EngineTask.Get(id, path, etag, ms.toInt(), diskOnly = code == 1L)
             }
             3L -> EngineTask.Drop(text())
             4L -> EngineTask.Note(data)

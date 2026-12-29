@@ -10,13 +10,18 @@ import java.util.concurrent.TimeUnit
 import kante.v1.*
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -99,15 +104,41 @@ internal constructor(
         if (!request.hasPos() && request.station.startsWith("st:")) unary("Reverse", request, Place.parser(), 3_000)
         else cached("CachedReverse", request, Place.parser())
 
-    /** (through several places it takes the server many searches) */
+    private val PlanRequest.timeoutMs: Long
+        get() = if (viaCount > 1) 30_000L else 15_000L
+
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
     suspend fun plan(request: PlanRequest): PlanResponse =
-        unary("Plan", request, PlanResponse.parser(), if (request.viaCount > 1) 30_000 else 15_000).held()
+        unary("Plan", request, PlanResponse.parser(), request.timeoutMs).held()
+
+    /** Ask immediately so the engine can wake or decline. Opening has its own limit, as in sides.rs. */
+    private suspend fun LocalEngine.planLocally(
+        method: String,
+        request: PlanRequest,
+    ): LocalEngine.Answer = coroutineScope {
+        val answer = async { ask(method, request.toByteArray(), alone = true) }
+        val timeout = async {
+            val opened = withTimeoutOrNull(15_000) { state.first { it == LocalEngine.State.Open } }
+            if (opened != null) delay(request.timeoutMs)
+            LocalEngine.Answer.None
+        }
+        try {
+            select<LocalEngine.Answer> {
+                answer.onAwait { it }
+                timeout.onAwait { it }
+            }
+        } finally {
+            answer.cancel()
+            timeout.cancel()
+        }
+    }
 
     /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
     private suspend fun <T : MessageLite> cached(method: String, request: MessageLite, parser: Parser<T>): T {
         val local = sides?.local ?: throw KanteException(14, "No local timetable.")
-        val answer = withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
+        val answer =
+            if (request is PlanRequest) local.planLocally(method, request)
+            else withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
         if (answer !is LocalEngine.Answer.Done || method == "CachedRefresh" && !answer.isLive)
             throw KanteException(14, "No cached answer.")
