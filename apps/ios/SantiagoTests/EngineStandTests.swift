@@ -134,6 +134,33 @@ struct EngineStandTests {
         #expect(w.stand == .noStorage)
     }
 
+    /// Away for a moment only: the session closes for that when the app is back already.
+    @Test func theClosingForBeforeIsNoCause() {
+        var full = Self.begun()
+        full.room(memory: true, storage: false)
+        full.now(.closed)
+        full.front(false)
+        full.front(true)
+        full.now(.closed)
+        full.rests()
+        #expect(full.stand == .noStorage)
+        full.front(false)
+        #expect(full.lacksStorage)
+
+        var open = Self.begun()
+        open.now(.open)
+        open.front(false)
+        open.front(true)
+        open.now(.closed)
+        #expect(open.stand == .opening)
+        var closed = open
+        closed.rests()
+        #expect(closed.stand == .closed, "nothing more came")
+        open.room(memory: true, storage: true)
+        open.now(.open)
+        #expect(open.stand == .ready)
+    }
+
     @Test func whereTheStairsAreHasACauseOfItsOwn() {
         let files = ["step-free", "few"].map { "client/00000000000000aa/footpaths/\($0).bin" }
         var w = Self.begun()
@@ -227,7 +254,7 @@ struct EngineStandTests {
     private nonisolated final class World: Sendable {
         struct State {
             var sessions = 0, agains = 0, isOff = false, isSparing = false, holds = false, needsWays = false,
-                hasStorage = true
+                hasStorage = true, isHeld = false
             var loaded: [String] = [], answers: [LocalEngine.Answer] = []
         }
         let state = Mutex(State())
@@ -243,7 +270,11 @@ struct EngineStandTests {
                 get: { r, _ in
                     let path = String(r.url!.path().dropFirst())
                     self.state.withLock { $0.loaded.append(path) }
-                    while self.now.holds, EngineWatch.isBase(path) { try await Task.sleep(for: .milliseconds(5)) }
+                    while self.now.holds, EngineWatch.isBase(path) {
+                        self.state.withLock { $0.isHeld = true }
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
+                    self.state.withLock { $0.isHeld = false }
                     if self.now.isOff { throw URLError(.notConnectedToInternet) }
                     if self.now.isSparing, !r.allowsConstrainedNetworkAccess { throw URLError(
                         .notConnectedToInternet,
@@ -259,44 +290,52 @@ struct EngineStandTests {
             ))
         }
     }
-    private static func until(_ what: () -> Bool) async {
-        for _ in 0 ..< 2000 where !what() { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(what())
+    /// Waits until it is so, or until nothing more happens by itself: how fast the machine is does not matter.
+    private static func until(_ e: LocalEngine, _ w: World, _ what: () -> Bool,
+                              at: SourceLocation = #_sourceLocation) async
+    {
+        while !what(), !w.now.isHeld, await !e.isAtRest { try? await Task.sleep(for: .milliseconds(2)) }
+        #expect(what(), "\(e.stand)", sourceLocation: at)
+    }
+    /// Nobody gives up here for want of time.
+    private static let ever = 1e6
+    private static func sides(_ e: LocalEngine) -> EngineSides {
+        EngineSides(e, comesS: ever, opensS: ever)
     }
 
     @Test func aPlanAskedMeanwhileWaitsAndIsAnswered() async throws {
-        let w = World(), e = w.engine(), sides = EngineSides(e)
+        let w = World(), e = w.engine(), sides = Self.sides(e)
         w.state.withLock { $0.holds = true }
         await e.isInFront(true)
-        let plan = Task { try await sides.cached("CachedPlan", Data(), liveOnly: false, within: 60) { $0 } }
-        await Self.until { e.stand == .loading(nil) }
+        let plan = Task { try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 } }
+        await Self.until(e, w) { e.stand == .loading(nil) }
         w.state.withLock { $0.holds = false }
         #expect(try await plan.value == Data("plan".utf8))
         #expect(w.now.loaded == [EngineWatch.release, Self.base])
     }
 
     @Test func whoIsNotAnsweredHearsWhyAndWhetherToAskAgain() async throws {
-        let w = World(), e = w.engine(), sides = EngineSides(e)
+        let w = World(), e = w.engine(), sides = Self.sides(e)
         w.state.withLock { $0.isOff = true }
         await e.isInFront(true)
-        await Self.until { e.stand == .offline }
+        await Self.until(e, w) { e.stand == .offline }
         let gone = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedWalk", Data(), liveOnly: false, within: 0.2) { $0 }
+            try await sides.cached("CachedWalk", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(gone?.reason == .notYet && gone?.stand == .offline && gone?.canRetry == true)
         #expect(w.now.agains == 1, "asked for once more, not round and round")
         // The network is back.
         w.state.withLock { $0.isOff = false }
         await e.again(atOnce: true)
-        await Self.until { e.stand == .ready }
+        await Self.until(e, w) { e.stand == .ready }
         // Open, but a file it needs is still on its way (code 1), and what cannot be had at all (code 0).
         w.state.withLock { $0.answers = [.notYet, .none] }
         let later = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: 1) { $0 }
+            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(later?.reason == .notYet && later?.stand == .waysComing)
         let never = await #expect(throws: KanteError.self) {
-            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: 1) { $0 }
+            try await sides.cached("CachedPlan", Data(), liveOnly: false, within: Self.ever) { $0 }
         }
         #expect(never?.reason == .private)
     }
@@ -305,11 +344,11 @@ struct EngineStandTests {
         let w = World(), e = w.engine()
         w.state.withLock { ($0.isSparing, $0.needsWays) = (true, true) }
         await e.isInFront(true)
-        await Self.until { e.stand == .heldBack }
+        await Self.until(e, w) { e.stand == .heldBack }
         await e.load()
-        await Self.until { e.stand == .ready }
+        await Self.until(e, w) { e.stand == .ready }
         _ = await e.ask("CachedPlan", Data(), alone: true)
-        await Self.until { w.now.loaded.count(where: EngineWatch.isWays) == 2 && e.ways == nil }
+        await Self.until(e, w) { w.now.loaded.count(where: EngineWatch.isWays) == 2 && e.ways == nil }
         guard case .done = await e.ask("CachedPlan", Data(), alone: true) else {
             Issue.record("the ways without stairs are here"); return
         }
@@ -318,32 +357,35 @@ struct EngineStandTests {
     @Test func inLowDataModeTheStairsAreAskedForByThemselves() async {
         let w = World(), first = w.engine()
         await first.isInFront(true)
-        await Self.until { first.stand == .ready }
+        await Self.until(first, w) { first.stand == .ready }
         w.state.withLock { ($0.isSparing, $0.needsWays) = (true, true) }
         let e = w.engine()
         await e.isInFront(true)
-        await Self.until { e.stand == .ready }
+        await Self.until(e, w) { e.stand == .ready }
         _ = await e.ask("CachedPlan", Data(), alone: true)
-        await Self.until { e.ways == .waysHeldBack }
+        await Self.until(e, w) { e.ways == .waysHeldBack }
         await e.loadWays()
         #expect(e.ways == .waysComing)
         _ = await e.ask("CachedPlan", Data(), alone: true)
-        await Self.until { e.ways == nil }
+        await Self.until(e, w) { e.ways == nil }
     }
 
     @Test func onceThereIsRoomAgainItIsOpened() async {
         let w = World(), e = w.engine()
         w.state.withLock { $0.hasStorage = false }
         await e.isInFront(true)
-        await Self.until { e.stand == .noStorage }
+        await Self.until(e, w) { e.stand == .noStorage }
         await e.isInFront(false)
         await e.isInFront(true)
-        await Self.until { e.stand == .noStorage }
+        await Self.until(e, w) { e.stand == .noStorage }
         #expect(w.now.sessions == 1)
+        // away for longer: it has closed for that before the app is back
         await e.isInFront(false)
+        await Self.until(e, w) { e.stand == .away }
+        while await !e.isAtRest { await Task.yield() }
         w.state.withLock { $0.hasStorage = true }
         await e.isInFront(true)
-        await Self.until { e.stand == .ready }
+        await Self.until(e, w) { e.stand == .ready }
         #expect(w.now.sessions == 2)
     }
 
@@ -351,10 +393,10 @@ struct EngineStandTests {
         let w = World(), e = w.engine()
         w.state.withLock { $0.isOff = true }
         await e.isInFront(true)
-        await Self.until { e.stand == .offline }
+        await Self.until(e, w) { e.stand == .offline }
         w.state.withLock { $0.isOff = false }
         await e.startAgain()
-        await Self.until { e.stand == .ready }
+        await Self.until(e, w) { e.stand == .ready }
         #expect(w.now.sessions == 2)
         await e.startAgain()
         #expect(w.now.sessions == 2, "it is open")
