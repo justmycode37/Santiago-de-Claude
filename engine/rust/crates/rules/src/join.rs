@@ -154,8 +154,8 @@ fn rank(now: f64, ways: &[Way], alone: &[Solo]) -> Value {
     let solo = alone
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.ride && f64::from(s.dep) >= now)
-        .min_by_key(|(_, s)| Reverse((s.checked && s.runs, s.dep)));
+        .filter(|(_, s)| s.ride && s.runs && f64::from(s.dep) >= now)
+        .min_by_key(|(_, s)| Reverse((s.checked, s.dep)));
     let mut rows = Vec::new();
     let mut first_extra = None;
     // An unchecked way can neither displace nor come before a checked one.
@@ -174,7 +174,7 @@ fn rank(now: f64, ways: &[Way], alone: &[Solo]) -> Value {
             rows.push(json!({ "way": way, "offered": offered, "extraS": extra, "togetherS": w.together() }));
         }
         if let Some((index, s)) = solo {
-            if checked == (s.checked && s.runs) && first_extra.is_none_or(|extra| extra >= 300) {
+            if checked == s.checked && first_extra.is_none_or(|extra| extra >= 300) {
                 rows.push(json!({ "solo": index, "offered": true, "extraS": 0, "togetherS": 0 }));
             }
         }
@@ -278,6 +278,19 @@ mod tests {
         ways[2]["walkM"] = json!(101);
         let rows = ask(json!({"rank":{"now":0,"ways":ways,"alone":[]}}));
         assert_eq!(rows, json!([{"way":3,"offered":true,"extraS":0,"togetherS":501}]));
+    }
+
+    #[test]
+    fn a_cancelled_solo_neither_blocks_a_new_search_nor_counts_as_time_saved() {
+        let cancelled = json!({"dep":900,"ride":true,"checked":true,"runs":false});
+        let unchecked = json!({"dep":700,"ride":true,"checked":false,"runs":true});
+        let rank = |ways, alone| ask(json!({"rank":{"now":100,"ways":ways,"alone":alone}}));
+        assert_eq!(rank(json!([]), json!([cancelled])), json!([]));
+        assert_eq!(rank(json!([]), json!([cancelled, unchecked]))[0]["solo"], 1);
+        assert_eq!(
+            rank(json!([way(300, 600)]), json!([cancelled])),
+            json!([{"way":0,"offered":true,"extraS":0,"togetherS":600}])
+        );
     }
 
     #[test]
