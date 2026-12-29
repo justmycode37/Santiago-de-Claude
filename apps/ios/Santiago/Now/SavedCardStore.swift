@@ -148,7 +148,8 @@ final class SavedCardStore {
         do {
             let answer = try await engine.cachedRefresh([q.journey])
             guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0,
-                  answer.said[0].rides.count == timeline.rides.count else {
+                  answer.said[0].rides.count == timeline.rides.count
+            else {
                 throw KanteError(reason: .down)
             }
             // A missing trip is no observation, even after its scheduled arrival.
