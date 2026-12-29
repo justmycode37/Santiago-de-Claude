@@ -501,7 +501,8 @@
         /// The stop, the next departure and as of when that is. The name of the stop opened last is not read out while the watch is locked.
         func watchSpoken(_ hidden: RedactionReasons) -> String {
             let name = isPrivate && hidden.contains(.privacy) ? nil : name
-            let said = (first ?? rows.first).map { [name, $0.spoken(words)] } ?? [empty ?? name ?? words.departures]
+            let said: [String?] = (first ?? rows.first)
+                .map { [name, $0.spoken(words)] } ?? [empty ?? name ?? words.departures]
             return (said + [age]).compactMap(\.self).joined(separator: ", ")
         }
     }

@@ -715,7 +715,7 @@ struct WatchTripTests {
         // An answer says that it is 12:05: all of it again, by the right time.
         let again = books(t.rebook(clock: steady + 240, now: at(5)) ?? [])
         #expect(again.map(\.id) == ["trip.leave", "trip.off.0", "trip.off.1"])
-        #expect(again.first?.wait(at(5)) == 4 * 60)
+        #expect(again.first?.wait(at(5)) == 240.0)
         #expect(t.rebook(clock: steady + 240, now: at(5)) == nil)
         #expect(t.sync(texts, now: at(5)) == [])
 

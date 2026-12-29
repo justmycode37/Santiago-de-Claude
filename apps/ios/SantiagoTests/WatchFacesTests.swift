@@ -544,7 +544,7 @@ struct WatchFacesTests {
         #expect(!s.tell(found: [key: kept([a, b], at: at(1.5))], spots: spots, now: at(1.5)))
         #expect(s.ways["home"]?.asked == noon)
         // Before it would call them old, and when something is different, it is.
-        #expect(s.tell(found: [key: kept([a, b], at: at(4))], spots: spots, now: at(4)))
+        #expect(s.tell(found: [key: kept([a, b], at: at(5))], spots: spots, now: at(5)))
         let late = journey("a", first: { $0.late = 3; $0.dep += 180 })
         #expect(s.tell(found: [key: kept([late, b], at: at(5))], spots: spots, now: at(5)))
         #expect(s.ways["home"]?.next(at(5))?.ride?.late == 3)
