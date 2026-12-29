@@ -30,6 +30,7 @@ declare global {
     kanteInBrowser?: boolean;
     arCaptureUrl?: string;
     appUrl?: string;
+    journeyPreviewUrl?: string;
   }
   var APP_CONFIG: AppConfig | undefined;
 

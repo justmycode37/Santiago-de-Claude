@@ -82,6 +82,13 @@ final class SharedJourneyTests: XCTestCase {
         }
     }
 
+    func testSnapshotOpensTheOriginalRides() throws {
+        try RulesDoor.open()
+        let link = url("j1.Jsru3aQDnx5.13DzYqW8GKgIwaiBf8JtaDFHXQgV3h")
+        XCTAssertTrue(SharedJourney.isLink(link))
+        XCTAssertEqual(LinkTrip(link: link, now: Self.now)?.rides, Self.rides[0])
+    }
+
     func testALinkWithViasAndPoints() async throws {
         try RulesDoor.open()
         let pin = JourneyVia(place: JourneyEnd(title: "Café", latitude: 46.9481, longitude: 7.4501), stayS: 600)

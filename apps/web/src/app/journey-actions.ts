@@ -1,3 +1,4 @@
+import { snapshotLink, snapshotUrl } from '../trip-snapshot.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
@@ -270,7 +271,23 @@ export async function shareJourney() {
     const title = `${shared.from.title} to ${shared.to.title}`;
     const text = `${title}: ${shared.description || sharedWhen(shared)}`;
     if (!rulesNow()) await loadRules().catch(() => {});
-    const url = shareUrl(shared);
+    const snapshot =
+      shown &&
+      conn &&
+      snapshotLink(
+        shared,
+        conn.legs,
+        shared.from !== shown.from && shared.from.title !== 'Shared start',
+        shared.to !== shown.to && shared.to.title !== 'Shared destination',
+      );
+    // A walk-only or via link can still contain the sender's own pin. Keep it out of the preview request.
+    const preview =
+      shared.from.title === 'Shared start' || shared.to.title === 'Shared destination'
+        ? undefined
+        : window.APP_CONFIG?.journeyPreviewUrl;
+    const url = snapshot
+      ? snapshotUrl(linkPage(location.href, window.APP_CONFIG?.appUrl), snapshot, preview)
+      : shareUrl(shared);
     sharing = false;
     try {
       if (navigator.share) await navigator.share({ title, text, ...(url && { url }) });

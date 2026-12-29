@@ -772,9 +772,9 @@ in its place. A card that grew or shrank is fitted on the screen again, unless y
 
 ## Sharing a journey: `apps/web/src/shared-journey.ts`
 
-The link says the whole journey in some 11 to 22 characters, and no server keeps anything of it: [shared-trips.md](shared-trips.md) has the format, how the engine finds the very rides again
+Share on the website adds a scheduled itinerary to the short ride link. The address bar keeps the short form. [shared-trips.md](shared-trips.md) has the format, how the engine finds the very rides again
 after a new timetable, and what is said of one that has moved or is gone. "Your location" and "Map centre" would mean the reader's own,
-so a link starts at the first stop instead (not where you are; the point itself as "Shared start" on foot, or where a place one goes by comes before that stop or is it, `namedForAll()`). The address bar shows the same link while a journey is on show.
+so a link starts at the first stop instead (not where you are; the point itself as "Shared start" on foot, or where a place one goes by comes before that stop or is it, `namedForAll()`).
 
 ## Joining a friend's trip: `apps/web/src/join-trip.ts`, `joinTrip()` (`apps/web/src/app/journey-nav.ts`)
 

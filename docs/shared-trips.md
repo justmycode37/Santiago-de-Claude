@@ -5,8 +5,30 @@ timetable.
 
 `https://justmycode37.github.io/Santiago-de-Claude/#Jsru3aQDnx5`
 
-What comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
+In the short form, what comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
 ([`engine/rust/crates/share`](../engine/rust/crates/share/src/lib.rs)), and all three apps ask the [rules](../engine/rust/crates/rules/README.md) on the device for it.
+
+## Reading the schedule without a timetable
+
+Share on the website writes a snapshot when the selected journey has all its scheduled calls. The address bar, calendar, phones and trips that cannot be packed keep the short form.
+For example, this link includes the scheduled IC8 from Zürich HB to Olten.
+
+`https://justmycode37.github.io/Santiago-de-Claude/#j1.Jsru3aQDnx5.13DzYqW8GKgIwaiBf8JtaDFHXQgV3h`
+
+With the website and its rules already loaded or cached, opening the snapshot needs neither a timetable nor a connection. **Show journey** then looks up the rides against the current timetable.
+The phones use the same reader for the timetable lookup. Their offline view and snapshot sender are tracked in [#791](https://github.com/justmycode37/Santiago-de-Claude/issues/791).
+
+- `share.pack` takes the short trip and a schedule. `share.open` returns both. `share.read` accepts either format for planning.
+- `j1.<short link>.<details><check>` uses the existing base 62 packing. The details fix the four-year window, restore departure seconds and line names, and add arrival times, places, directions, platforms, through services and walk durations and distances. Vias and stays come from the short trip. Routing preferences, live estimates, geometry and lists of intermediate stops stay out.
+- [The codec](../engine/rust/crates/share/src/snapshot.rs) reuses earlier words. Its frozen 1,024-row dictionary comes from the December 2026 ATLAS data in `data/stops/platforms.js`. Rank names by their largest platform count at a stop, multiplied by 100 for rail, break ties by name and sort the selected rows by name. The other two columns are the mean latitude and longitude in units of 0.00001 degrees. They compress nearby platform coordinates by storing the difference. Other positions and names go into the link in full. Never regenerate this file for v1.
+- A three-character CRC-16 detects accidental damage. It cannot verify who made a link. The decoder limits the token to 1,800 characters and checks it by writing it back. Run `npm test -- test_trip_snapshot` for round trips and token lengths across the example journeys.
+
+### Link previews
+
+A host serving `GET /j/{token}` can render the title and scheduled times directly from the link. The [preview handler](../engine/rust/crates/server/src/preview.rs) uses no trip storage or planner. It forwards browsers to the published app with the snapshot in the fragment.
+To use it, set `journeyPreviewUrl` to the serving HTTPS origin in the sending website's config. Deploy the reader and handler first. Static GitHub Pages builds keep fragment links.
+
+Everyone with a link can read its contents. A preview URL also sends the itinerary to the host and its request logs. A private approach walk is dropped when the sender's position is replaced by the boarding stop, likewise at the end. Where the sender's own pin has to stay, the website uses a fragment even with previews enabled.
 
 ## How a ride is named
 
@@ -21,7 +43,7 @@ passenger would say of it:
 
 The same name is used for everything that is kept: the saved journeys, their cards on the first page, the reminders, Back and a reload.
 
-## What a link says
+## What a short link says
 
 The number of rides, their stations and departures, the checks of their lines, the places it goes by and how long one stays there; where it begins and ends only if that is not the first or
 the last stop. A place is a station's number or a point to about a metre and a half.

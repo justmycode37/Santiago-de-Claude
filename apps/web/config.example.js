@@ -15,7 +15,10 @@
 // appUrl: the address this copy of the app is published at, used for the links it shares (a shared journey). Only
 // for a copy whose own address no one else can open, such as an app package that serves the page at
 // https://localhost: set it to 'https://justmycode37.github.io/Santiago-de-Claude/'. Left out: the page's own address.
+// journeyPreviewUrl: HTTPS origin serving /j/{token}. The host sees the shared itinerary.
+// Leave unset on static hosting to keep it in the URL fragment.
 window.APP_CONFIG = {
+  // journeyPreviewUrl: 'https://preview.example.org',
   // kanteUrl: 'http://127.0.0.1:8080',
   // kanteInBrowser: false,
 };
