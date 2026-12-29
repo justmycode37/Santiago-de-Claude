@@ -178,6 +178,11 @@ final class TrackingStore {
             (own.position, own.onRide, own.isOld) = (place, true, false)
             return own
         }
+        live.own.walkedOff = { [weak self] in
+            guard let self, follower != nil else { return }
+            follower!.hear(self.live.own.tracker, now: now)
+            update()
+        }
         camera.vehicle = { [weak self] in self?.live.carried() }
         camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }

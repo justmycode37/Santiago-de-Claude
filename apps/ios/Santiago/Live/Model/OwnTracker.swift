@@ -28,7 +28,7 @@ nonisolated struct OwnTracker: Sendable {
     /// Where they get off the one their journey was with until now: once they are there, the next one is the journey's.
     private var before: (id: String, to: Int)?
     /// The one they got out of last, when and where: while they are about there they are not in it again, though it may go past them.
-    private var gotOut: (id: String, t: Double, at: CLLocationCoordinate2D, isExit: Bool)?
+    private var gotOut: (id: String, t: Double, at: CLLocationCoordinate2D, isExit: Bool, late: Double)?
     /// The stop where they want to get off the one they are in.
     private var exit: Int? { ride.flatMap { r in r.id == plan?.id ? plan?.to : r.id == before?.id ? before?.to : nil } }
     private var detect = OwnDetect()
@@ -63,9 +63,11 @@ nonisolated struct OwnTracker: Sendable {
     private static let staysS = (planned: 600.0, long: 180.0, other: 75.0)
     /// So long after it came to the stop where they want to get off they have (s).
     /// …and in a train that may stand at a signal before it.
-    private static let getsOffS = (sure: 60.0, unsure: 600.0)
+    private static let getsOffS = (there: 60.0, held: 600.0)
     /// For so long, and within so far of the place, they are not put back into the one they got out of: at the stop where they wanted to get off, and anywhere else.
     private static let staysOutS = 900.0, staysOutM = (exit: 800.0, other: 300.0)
+    /// …and nor are they later, where it would have to be so much later (s) than it was as they got out: it has gone on without them.
+    private static let goneS = 120.0
 
     /// The steps the phone has counted, as it told of them last: how many in all, and up to when. Somebody may go through the standing train to its door; on and on goes who has left it.
     private var steps: [(t: Double, n: Double, up: Double?)] = []
@@ -122,7 +124,7 @@ nonisolated struct OwnTracker: Sendable {
         // (nor while nobody but its first metres says that they are in it: the station still has the walk from before)
         guard trial == nil, !isUnderWay(at: now) else { return false }
         // (it may be held at a signal: a place on the station's ways is no walk there, only their steps are)
-        if !isProven, let ride, ride.isUnsure, let w = ride.waits {
+        if !isProven, let ride, ride.isUnsure, ride.isAt == nil || ride.isHeld(now), let w = ride.waits {
             guard let steps else { return false }
             if inside?.since != w.since { inside = (w.since, steps) }
             guard Double(steps - inside!.steps) >= Self.walksOff.unsure else { return false }
@@ -236,19 +238,16 @@ nonisolated struct OwnTracker: Sendable {
             let stays = isExit ? Self.staysS.other : isTheirs ? Self.staysS.planned : r.waitsLong ? Self.staysS
                 .long : Self
                 .staysS.other
-            let isOver = r.isOver(
-                t,
-                by: stays,
-                unsure: isExit || isTheirs ? Self.getsOffS.unsure : 0
-            ) || isExit && r.isAt.map {
-                t - $0.since > (r.isSurelyAt == nil ? Self.getsOffS.unsure : Self.getsOffS.sure)
+            let isOver = r.isOver(t, by: stays, isExit: isExit) || isExit && r.isAt.map {
+                r.isHeld(t) ? t - $0.since > Self.getsOffS.held :
+                    t - max($0.since, r.isUnsure ? r.expected ?? 0 : 0) > Self.getsOffS.there
             } == true
             ride = r
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
             // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
             if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(
                 since: w.since,
-                for: ride.isSurelyAt == nil ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
+                for: ride.isHeld(t) ? OwnDetect.Tuning.walksUnsureS : OwnDetect.Tuning.walksS
             ) { leave(t, .onFoot) }
             // (at a stop before that too, where they go away from its way: they have got off early)
             if let ride, trial == nil, let w = ride.waits, w.seq != exit || ride.isAt == nil,
@@ -293,7 +292,8 @@ nonisolated struct OwnTracker: Sendable {
         }
         if let g = gotOut, found?.id == g.id, ride == nil, t - g.t < Self.staysOutS,
            let here = detect.fixes.last?.coordinate,
-           LiveGeo.distM(here, g.at) < (g.isExit ? Self.staysOutM.exit : Self.staysOutM.other) { return }
+           LiveGeo.distM(here, g.at) < (g.isExit ? Self.staysOutM.exit : Self.staysOutM.other) ||
+           found!.late - g.late > Self.goneS { return }
         guard let found, found.id != ride?.id,
               let c = all.first(where: { $0.id == found.id }) else { rival = nil; return }
         if ride != nil {
@@ -410,7 +410,7 @@ nonisolated struct OwnTracker: Sendable {
     private func hasWalkedOff(_ t: Double) -> Bool {
         guard let ride, let exit else { return false }
         if let w = ride.isAt, w.seq == exit {
-            return hasGone(since: w.since, to: t, ride.isSurelyAt == nil ? Self.walksOff.unsure : Self.walksOff.seen)
+            return hasGone(since: w.since, to: t, ride.isHeld(t) ? Self.walksOff.unsure : Self.walksOff.seen)
         }
         guard !ride.isSeen(t), let since = ride.coastedTo, since.seq == exit else { return false }
         return hasGone(since: since.t, to: t, Self.walksOff.blind)
@@ -512,7 +512,7 @@ nonisolated struct OwnTracker: Sendable {
         guard let r = ride else { return }
         (unlikely, rival, out) = (nil, nil, why)
         let to = exit, isExit = to != nil && (r.waits?.seq == to || !r.isSeen(t) && r.coastedTo?.seq == to)
-        gotOut = here.map { (r.id, t, $0.at, isExit) }
+        gotOut = here.map { (r.id, t, $0.at, isExit, r.late ?? 0) }
         if isExit, plan != nil, let to { gotOff = GotOff(
             id: r.id,
             seq: to,
@@ -543,6 +543,6 @@ nonisolated struct OwnTracker: Sendable {
         guard ride != nil else { return nil }
         // (nobody knows for that long whether they are still in it, but for who follows a journey)
         if now - ride!.fixedAt > (ride!.id == plan?.id ? 3600 : 1800) { leave(now, .forgotten); return nil }
-        return ride!.show(at: now)
+        return ride!.show(at: now, onTrial: trial != nil)
     }
 }

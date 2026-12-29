@@ -18,6 +18,8 @@ final class OwnVehicle {
     @ObservationIgnored private var steady = OwnClock()
     /// They go in a vehicle, or no longer: only then its place is worth better fixes (`LocationNeed.vehicle`).
     @ObservationIgnored var goes: (Bool) -> Void = { _ in }
+    /// Their steps have said that they are out of it: who follows a trip is to know at once. At its next look, up to a second later, the dot and the camera would have been back at the last fix, kilometres away below ground.
+    @ObservationIgnored var walkedOff: () -> Void = {}
     @ObservationIgnored private var sense = RideSense()
     /// Writes down what the tracker is told, where its owner has turned that on.
     @ObservationIgnored private let rides = RideRecorder.shared
@@ -73,8 +75,10 @@ final class OwnVehicle {
     private func step(_ n: Int, _ up: Double?, _ at: Date) {
         let t = now() + min(0, at.timeIntervalSince(AppClock.now))
         rides.note(.steps(n, up: up), at: t)
+        let wasIn = tracker.ride != nil
         tracker.step(n, up: up, at: t)
         look()
+        if wasIn, tracker.ride == nil { walkedOff() }
     }
     @ObservationIgnored private let steps = StepWatch()
     /// Where the vehicle they are in stands, or has just stood.
