@@ -363,12 +363,24 @@ impl DerivedSlot {
 }
 
 pub const NO_LIVE: Secs = Secs::MIN;
+/// Maximum early running against our timetable when the feed has no index.
+pub const MAX_EARLY: Secs = 1800;
+
+#[derive(Clone, Copy, Debug)]
+pub struct DelayRange {
+    late: Secs,
+    early: Secs,
+}
+
+impl DelayRange {
+    const EMPTY: Self = Self { late: NO_LIVE, early: 0 };
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct DelayBounds<'a> {
     pub max: Secs,
-    pub pattern: &'a [Secs],
-    pub stop: &'a [Secs],
+    pub pattern: &'a [DelayRange],
+    pub stop: &'a [DelayRange],
 }
 
 impl DelayBounds<'_> {
@@ -380,22 +392,22 @@ impl DelayBounds<'_> {
     }
     #[inline]
     pub fn pattern(&self, p: PatternIdx) -> Option<Secs> {
-        Self::get(self.max, self.pattern, p as usize)
+        let late = self.pattern.get(p as usize).map_or(self.max, |b| b.late);
+        (late != NO_LIVE).then_some(late.max(0))
+    }
+    /// Include arrivals too. A later scheduled ride can arrive early without leaving early.
+    #[inline]
+    pub fn early(&self, p: PatternIdx) -> Secs {
+        self.pattern.get(p as usize).map_or(MAX_EARLY, |b| b.early)
     }
     #[inline]
     pub fn stop(&self, s: StopIdx) -> Option<Secs> {
-        Self::get(self.max, self.stop, s as usize)
+        let late = self.stop.get(s as usize).map_or(self.max, |b| b.late);
+        (late != NO_LIVE).then_some(late.max(0))
     }
     #[inline]
-    fn get(max: Secs, v: &[Secs], i: usize) -> Option<Secs> {
-        if max == NO_LIVE {
-            return None;
-        }
-        match v.get(i) {
-            Some(&NO_LIVE) => None,
-            Some(&b) => Some(b.max(0)),
-            None => Some(max.max(0)),
-        }
+    pub fn early_departure(&self, s: StopIdx) -> Secs {
+        self.stop.get(s as usize).map_or(MAX_EARLY, |b| b.early)
     }
     pub fn fit(mut self, n_patterns: usize, n_stops: usize) -> Self {
         if self.pattern.len() != n_patterns {
@@ -410,7 +422,7 @@ impl DelayBounds<'_> {
 
 #[derive(Clone, Debug, Default)]
 pub struct DelayIndex {
-    dates: Vec<(Date, Secs, Vec<Secs>, Vec<Secs>)>,
+    dates: Vec<(Date, Secs, Vec<DelayRange>, Vec<DelayRange>)>,
 }
 
 impl DelayIndex {
@@ -440,7 +452,7 @@ impl DelayIndex {
                         Some(tt) if counts.iter().any(|c| c.0 == date) => (tt.patterns.len(), tt.stops.len()),
                         _ => (0, 0),
                     };
-                    ix.dates.push((date, 0, vec![NO_LIVE; np], vec![NO_LIVE; ns]));
+                    ix.dates.push((date, 0, vec![DelayRange::EMPTY; np], vec![DelayRange::EMPTY; ns]));
                     ix.dates.len() - 1
                 }
             };
@@ -457,10 +469,14 @@ impl DelayIndex {
                 }
                 continue;
             };
-            e.2[t.pattern as usize] = e.2[t.pattern as usize].max(worst);
+            let pattern = &mut e.2[t.pattern as usize];
+            pattern.late = pattern.late.max(worst);
             for (i, &s) in tt.pattern_stops(t.pattern).iter().enumerate() {
+                let dep = l.dep_delay_at(i);
+                pattern.early = pattern.early.max(dep.min(l.arr_delay_at(i)).saturating_neg());
                 let b = &mut e.3[s as usize];
-                *b = (*b).max(l.dep_delay_at(i).max(0));
+                b.late = b.late.max(dep.max(0));
+                b.early = b.early.max(dep.saturating_neg());
             }
         }
         for e in &mut ix.dates {

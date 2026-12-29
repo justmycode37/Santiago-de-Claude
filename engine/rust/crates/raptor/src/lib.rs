@@ -11,6 +11,7 @@ pub use plan::stats;
 mod tests;
 
 use kante_core::geo::{BBox, CellGrid, LatLon};
+use kante_core::live::MAX_EARLY;
 use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::util::Fnv;
 use kante_core::{
@@ -26,8 +27,6 @@ use std::sync::{Arc, OnceLock};
 
 /// Upper limit on rides per journey (`max_transfers` is clamped to `MAX_RIDES - 1`).
 pub const MAX_RIDES: usize = 15;
-/// With live data a trip is assumed to leave at most this many seconds before schedule.
-pub const EARLY_SLACK: Secs = 300;
 /// Most stations a journey is planned through (`Query::via`); those after are left out.
 pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
@@ -107,6 +106,15 @@ impl Router {
     /// Pareto-optimal journeys (arrival time vs. number of rides) for every
     /// departure in `[q.from, q.from + q.window]`, sorted by departure.
     pub fn plan(&self, q: &Query) -> Vec<Journey> {
+        // Only a ride arrival can finish at an egress stop. Transfer walks only prepare
+        // another boarding. An onboard start or a direct walk from the last via can bypass this.
+        if q.modes & ALL_MODES != ALL_MODES
+            && q.onboard.is_none()
+            && q.via[..q.via.len().min(MAX_VIA)].last().and_then(|v| v.to_dest).is_none()
+            && !self.lb_graph.can_arrive(&self.tt, q.egress, q.modes)
+        {
+            return Vec::new();
+        }
         self.memo.plan(q, |q| plan::plan(self, q))
     }
 
@@ -620,6 +628,7 @@ pub(crate) struct PatDays {
     pub min: Secs,
     pub max: Secs,
     pub mode: u16,
+    pub through: bool,
 }
 
 impl PatDays {
@@ -755,7 +764,7 @@ impl DayCache {
                     }
                 }
                 sp_off.push(sp.len() as u32);
-                let pat = (0..tt.patterns.len())
+                let mut pat: Vec<_> = (0..tt.patterns.len())
                     .map(|p| PatDays {
                         col: std::array::from_fn(|d| if COMPACT { 0 } else { days[d].col_off[p] }),
                         lo: std::array::from_fn(|d| days[d].idx.pat_off[p]),
@@ -763,8 +772,12 @@ impl DayCache {
                         min: span[p].0,
                         max: span[p].1,
                         mode: tt.lines[tt.patterns[p].line as usize].mode.bit(),
+                        through: false,
                     })
                     .collect();
+                for c in &tt.continuations {
+                    pat[tt.trips[c.from as usize].pattern as usize].through = true;
+                }
                 DaySet { date, days, off: day_offsets(date), sp_off, sp, pat }
             },
         )
@@ -794,7 +807,8 @@ fn departures(
         return Vec::new();
     }
     let (tt, days) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date));
-    let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { EARLY_SLACK } else { 0 });
+    let max_delay = live.map_or(0, |l| l.max_delay().max(0));
+    let mut early = 0;
     let bounds = [0, 1, 2].map(|d| {
         live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len()))
     });
@@ -814,6 +828,9 @@ fn departures(
                 let col = days.column(tt, h, d, b.pos as usize);
                 let idx = col.first_at(lo.saturating_sub(shift));
                 if idx < col.trips.len() {
+                    if bd.any() {
+                        early = early.max(bd.early(b.pattern));
+                    }
                     heap.push(Reverse((col.at(idx) + shift, cursors.len() as u32)));
                     cursors.push(Cursor { col, shift, date: date + d as Date - 1, idx, pos: b.pos, stop: s });
                 }
@@ -940,7 +957,7 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
 fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let (tt, days, boxes, hop_boxes) =
         (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date), rt.pattern_boxes(), rt.hop_bbox.get());
-    let early = if live.is_some() { EARLY_SLACK } else { 0 };
+    let early = if live.is_some() { MAX_EARLY } else { 0 };
     let mut out = Vec::new();
     for d in 0..3usize {
         let (shift, day) = (days.shift(d as i32 - 1), &days.days[d]);

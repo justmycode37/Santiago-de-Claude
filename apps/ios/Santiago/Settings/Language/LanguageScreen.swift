@@ -5,6 +5,7 @@ struct LanguageScreen: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(LanguageStore.self) private var store
     @State private var query = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let current = AppText.language
@@ -38,7 +39,7 @@ struct LanguageScreen: View {
         .searchable(
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: Text("Search languages")
+            prompt: Text(typeSize.isAccessibilitySize ? "Search" : "Search languages") // (more would be cut)
         )
         .autocorrectionDisabled()
         .safeAreaBar(edge: .bottom) { status }

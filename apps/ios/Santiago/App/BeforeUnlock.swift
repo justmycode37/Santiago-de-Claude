@@ -13,6 +13,7 @@ final class AppParts {
 
     init() {
         CrashListener.shared.listen()
+        RideRecorder.shared.appStarts()
         app = AppModel()
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)

@@ -23,8 +23,10 @@ private struct Notices: ViewModifier {
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
                     if let ofJourneys {
-                        JourneyNoticeBar(text: ofJourneys.text) { journeys.noticeShown() }.id(ofJourneys.id)
-                            .transition(coming)
+                        JourneyNoticeBar(text: ofJourneys.text, isWide: ofSearch?.undo != nil) {
+                            journeys.noticeShown()
+                        }
+                        .id(ofJourneys.id).transition(coming)
                     }
                     if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
                 }

@@ -9,7 +9,6 @@ A Swiss community event map and public transport journey planner: a website, an 
 | [`apps/web/`](docs/development.md) | The website |
 | [`apps/ios/`](apps/ios/README.md) | The iPhone app (Swift) |
 | [`apps/android/`](apps/android/README.md) | The Android app (Kotlin) |
-| [`apps/android-web/`](apps/android-web/README.md) | The website packed as an Android app, from before the native one |
 | [`engine/`](engine/README.md) | The journey planner all of them use (Rust): on the server, in the browser and in the iPhone app |
 | `shared/` | What the apps share, written once: translations, test data |
 | [`data/`](data/README.md) | Map, 3D, ski, bike, station and picture files |

@@ -158,8 +158,8 @@ final class JourneyTimeTests: XCTestCase {
                 "b",
                 Fx.line("IC1", category: "IC", mode: .rail),
                 to: "Zürich HB",
-                at: Fx.at(9),
-                aimed: Fx.at(5),
+                at: Fx.at(9, 10),
+                aimed: Fx.at(5, 50),
                 live: true
             ),
             dep("a", Fx.line("S3", category: "S", mode: .rail), to: "Belp", at: Fx.at(2), quay: "qs"),

@@ -1,4 +1,6 @@
 export const SWISS_TZ = 'Europe/Zurich';
+/** Difference between the two clock minutes on screen. Inputs are Unix seconds. */
+export const delayMinutes = (expected: number, planned: number) => Math.floor(expected / 60) - Math.floor(planned / 60);
 export interface SwissParts {
   date: string;
   time: string;

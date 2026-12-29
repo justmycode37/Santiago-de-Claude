@@ -38,8 +38,7 @@ struct PisteMapScreen: View {
                 width: 30,
                 height: 30
             ) }
-            .buttonStyle(.feltGlass)
-            .buttonBorderShape(.circle)
+            .floatingRound()
             .accessibilityLabel("Close")
             .padding(.trailing, 16)
         }

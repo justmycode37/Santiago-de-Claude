@@ -185,6 +185,8 @@ nonisolated struct RidePhone: Sendable {
     var hasCourse = true
     /// Seconds after which it comes.
     var delay: ClosedRange<Double>?
+    /// From so many seconds after the start on, for so long, the speed is wrong by so much (m/s), and may be as it says.
+    var speedOff: (from: Double, for: Double, by: Double, accuracy: Double)?
     /// Who gets up and walks through the vehicle: from when, how fast, for how long.
     var walks: [(from: Double, speed: Double, for: Double)] = []
 
@@ -229,7 +231,8 @@ nonisolated struct RidePhone: Sendable {
             }
             let v = abs(r.speed(t - 0.4) + walks
                 .reduce(0) { $0 + (t > $1.from && t < $1.from + $1.for ? $1.speed : 0) })
-            let hasSpeed = hasSpeed && !isTower
+            let hasSpeed = hasSpeed && !isTower,
+                off = speedOff.flatMap { t - r.from >= $0.from && t - r.from < $0.from + $0.for ? $0 : nil }
             out.append((
                 t +
                     (delay.map { $0.lowerBound + ($0.upperBound - $0.lowerBound) * dice.share() } ?? 0.3 + 1.2 * dice
@@ -238,9 +241,10 @@ nonisolated struct RidePhone: Sendable {
                     coordinate: p,
                     accuracy: acc + bad * 1.5,
                     time: t * 1000,
-                    speed: hasSpeed ? max(0, v < 0.2 ? abs(dice.bell(0.1)) : v + dice.bell(0.35)) : nil,
+                    speed: hasSpeed ? max(0, (v < 0.2 ? abs(dice.bell(0.1)) : v + dice.bell(0.35)) + (off?.by ?? 0)) :
+                        nil,
                     course: hasSpeed && hasCourse && v > 1.5 ? LiveGeo.norm(c + dice.bell(4)) : nil,
-                    speedAccuracy: hasSpeed ? 0.5 : nil
+                    speedAccuracy: hasSpeed ? off?.accuracy ?? 0.5 : nil
                 )
             ))
         }

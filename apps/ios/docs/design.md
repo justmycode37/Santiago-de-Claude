@@ -74,7 +74,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 
 - SF Symbols only, in one colour, regular or medium weight, outlined; filled only where a symbol is chosen or stands on the map.
 - No tile, disc, gradient or border behind a symbol in a list. The round grey buttons of the saved places are the exception: they
-  are buttons.
+  are buttons. So is the petrol tile at the head of the departure board, which has been there since version 13 and stays.
 - What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
   is for saving only, never the sign of a kind of place (sights have binoculars).
 - None where the words are enough, and never two beside each other. A line's badge has its number only.
@@ -90,6 +90,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 
 Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
 for the one main button of a screen.
+With Increase Contrast on a floating button has an outline (`contrastEdge`): over a ground of its own colour the glass has no edge one could see.
 
 ## Haptics
 

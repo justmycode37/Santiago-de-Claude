@@ -409,7 +409,7 @@ private struct JourneyActions: View {
             .horizontal,
             6
         ).padding(.vertical, 4) }
-            .buttonStyle(.feltGlass)
+            .floating(isLarge: false)
             .foregroundStyle(.primary)
             .padding(.top, 8) // (the steps are gone before it: `cardEdges`)
             .transition(.opacity)

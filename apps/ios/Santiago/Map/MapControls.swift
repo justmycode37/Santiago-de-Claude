@@ -160,6 +160,7 @@ private struct MapCompass: View {
                 .rotationEffect(.degrees(-heading))
                 .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                 .contentShape(Circle())
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)

@@ -8,6 +8,8 @@ struct TourTitle: View {
     var note: LocalizedStringKey?
     var size = 38.0
     @ScaledMetric(relativeTo: .largeTitle) private var scale = 1.0
+    @Environment(TourPlace.self) private var place: TourPlace?
+    @Environment(\.tourPage) private var page
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -19,6 +21,7 @@ struct TourTitle: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
         .padding(.top, 60)
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { if let page { place?.words[page] = $0 } }
     }
 }
 
@@ -102,6 +105,7 @@ private struct FilmButton: View {
             Image(systemName: film.isPlaying ? "pause.fill" : film.isOver ? "arrow.counterclockwise" : "play.fill")
                 .font(.system(size: 15, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                 .frame(width: 44, height: 44).contentShape(Circle())
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
