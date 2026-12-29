@@ -81,6 +81,22 @@ final class LastWayTests: XCTestCase {
         XCTAssertNil(asks.last, "to another Home: nothing is known")
     }
 
+    func testWhatHadNoAnswerIsAskedAgainWhenTheEngineOpens() {
+        var asks = LastWayAsks()
+        let now = at("22:00")
+        asks.answered(asks.ask(from: here, key: key, now: now)!, .found(way("00:11")))
+        asks.engineOpened()
+        XCTAssertNil(asks.ask(from: here, key: key, now: now + 10), "it had one")
+        let turn = asks.ask(from: here, key: key, now: now + 700)!
+        asks.engineOpened()
+        XCTAssertNil(asks.ask(from: here, key: key, now: now + 701), "still being asked")
+        asks.answered(turn, .failed(isDown: true))
+        XCTAssertNil(asks.ask(from: here, key: key, now: now + 702))
+        asks.engineOpened()
+        XCTAssertNotNil(asks.last, "stays until the answer is there")
+        XCTAssertNotNil(asks.ask(from: here, key: key, now: now + 703))
+    }
+
     func testThatThereIsNoneIsKnownForHereOnly() {
         var asks = LastWayAsks()
         let now = at("22:00"), far = LatLon(lat: 46.96, lon: 7.44)

@@ -11,10 +11,9 @@ struct MapPage: View {
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
-    @Environment(\.layoutDirection) private var direction
     @State private var screen = Screen()
 
-    private nonisolated struct Screen: Equatable,
+    fileprivate nonisolated struct Screen: Equatable,
         Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
     var body: some View {
@@ -41,10 +40,7 @@ struct MapPage: View {
                     trailing: $0.safeAreaInsets.trailing
                 )
             } action: { screen = $0 }
-            .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
-            .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
-            .onChange(of: away, initial: true) { _, now in app.map.away = now }
+            .modifier(MapUnderSheet(screen: screen))
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)
@@ -54,6 +50,34 @@ struct MapPage: View {
             ) } }
             .onAppear(perform: addLayers)
             .modifier(MovedPinQuestion(isInSheet: false))
+    }
+
+    private func addLayers() {
+        guard app.map.layers.isEmpty else { return }
+        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        outdoors.addLayers(app)
+        app.map.add(LevelsMapLayer(app: app, tracking: tracking))
+        app.map.add(JourneyMapLayer(app: app, tracking: tracking, search: search))
+        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
+        app.map.add(VehicleLayer(source: live))
+        app.map.add(SearchPinsLayer(store: search, map: app.map))
+    }
+}
+
+/// Tells the map what lies over it. (The sheet's height is read here: the page is not made again at every step of a finger that pulls it.)
+private struct MapUnderSheet: ViewModifier {
+    let screen: MapPage.Screen
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(Outdoors.self) private var outdoors
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
+            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
+            .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
+            .onChange(of: away, initial: true) { _, now in app.map.away = now }
     }
 
     /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
@@ -86,17 +110,6 @@ struct MapPage: View {
     {
         app.isTouring || app.showAR || app.station3D != nil || outdoors.openMap != nil ? .under : app
             .page != .map ? .page : .no
-    }
-
-    private func addLayers() {
-        guard app.map.layers.isEmpty else { return }
-        if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
-        outdoors.addLayers(app)
-        app.map.add(LevelsMapLayer(app: app, tracking: tracking))
-        app.map.add(JourneyMapLayer(app: app, tracking: tracking, search: search))
-        app.map.add(PlacesMapLayer(app: app, places: places, events: events))
-        app.map.add(VehicleLayer(source: live))
-        app.map.add(SearchPinsLayer(store: search, map: app.map))
     }
 }
 

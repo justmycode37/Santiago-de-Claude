@@ -16,6 +16,8 @@ nonisolated enum RideLog {
         case plan(OwnTracker.Plan?)
         /// They walk on the ways of a station.
         case walks
+        /// The phone has counted so many steps in all.
+        case steps(Int, up: Double?)
         case reset
         /// The app came into sight, or went out of it.
         case isInFront(Bool)
@@ -121,10 +123,12 @@ nonisolated enum RideLog {
                         isLive: p.isLive,
                         follows: p.follows,
                         isSure: p.isSure,
+                        from: p.from,
                         to: p.to
                     )
                 }
             case .walks: line.walks = true
+            case .steps(let n, let up): (line.steps, line.up) = (n, up)
             case .reset: line.reset = true
             case .isInFront(let on): line.front = on
             case .said(let s):
@@ -132,11 +136,12 @@ nonisolated enum RideLog {
                 last = (s, t)
                 line.said = s
             }
-            out.append(Self.data(line))
+            out.append(data(line))
             return out
         }
 
-        private static func data(_ l: Line) -> Data {
+        /// One for all of its lines: to make one costs more than a short line does.
+        private let encoder: JSONEncoder = {
             let e = JSONEncoder()
             e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             // (a number that is none must not cost the whole line)
@@ -145,7 +150,10 @@ nonisolated enum RideLog {
                 negativeInfinity: "-inf",
                 nan: "nan"
             )
-            return ((try? e.encode(l)) ?? Data()) + Data([0x0A])
+            return e
+        }()
+        private func data(_ l: Line) -> Data {
+            ((try? encoder.encode(l)) ?? Data()) + Data([0x0A])
         }
 
         /// A way's number; one that is new is written before what goes on it.
@@ -155,7 +163,7 @@ nonisolated enum RideLog {
             paths[p] = paths.count
             var l = Line(t: t)
             l.path = Path(p)
-            out.append(Self.data(l))
+            out.append(data(l))
             return paths.count - 1
         }
         private mutating func way(_ w: HopWayData?, _ out: inout Data, _ t: Double) -> Way? {
@@ -211,6 +219,7 @@ nonisolated enum RideLog {
             }
             if let p = l.plan { out.append((l.t, .plan(p.plan(paths)))) }
             if l.walks == true { out.append((l.t, .walks)) }
+            if let n = l.steps { out.append((l.t, .steps(n, up: l.up))) }
             if l.reset == true { out.append((l.t, .reset)) }
             if let on = l.front { out.append((l.t, .isInFront(on))) }
             if let s = l.said { out.append((l.t, .said(s))) }
@@ -224,7 +233,7 @@ nonisolated enum RideLog {
     private struct Line: Codable {
         var t: Double
         var head: Head?, fix: Fix?, path: Path?, near: [Vehicle]?, still: [Int]?, plan: Planned?, walks: Bool?,
-            reset: Bool?, front: Bool?, said: Said?, stands: [Stand]?, shown: [Shown]?
+            steps: Int?, up: Double?, reset: Bool?, front: Bool?, said: Said?, stands: [Stand]?, shown: [Shown]?
         init(t: Double) {
             self.t = t
         }
@@ -372,7 +381,8 @@ nonisolated enum RideLog {
     }
 
     private struct Planned: Codable {
-        var id: String?, hops: [Hop] = [], length = 0.0, isLive = false, follows: String?, isSure = false, to: Int?
+        var id: String?, hops: [Hop] = [], length = 0.0, isLive = false, follows: String?, isSure = false, from: Int?,
+            to: Int?
         func plan(_ paths: [EncodedPath]) -> OwnTracker.Plan? {
             id.map { .init(
                 id: $0,
@@ -381,6 +391,7 @@ nonisolated enum RideLog {
                 isLive: isLive,
                 follows: follows,
                 isSure: isSure,
+                from: from,
                 to: to
             ) }
         }
@@ -395,6 +406,11 @@ nonisolated enum RideKeeping {
     /// Only who tests the app can record a ride: in the App Store's app there is no such thing, nor where nobody can tell for sure which one it is.
     static func isOffered(_ o: Origin) -> Bool {
         o == .debug || o == .testFlight
+    }
+
+    /// In TestFlight's app it records by itself while the app is used, until somebody turns that off.
+    static func isByItself(_ o: Origin) -> Bool {
+        o == .testFlight
     }
 
     /// It turns itself off after so long (s), once the ride is over for so long, and when a file is so large (bytes).

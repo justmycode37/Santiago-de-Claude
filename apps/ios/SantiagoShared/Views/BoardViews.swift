@@ -8,6 +8,8 @@ nonisolated struct BoardShown: Hashable, Sendable {
     /// "No connection · as of 09:41", and where that has no room "As of 09:41".
     var status: String
     var asOf = ""
+    /// "09:41" of it, for the circle; nil: never read.
+    var asOfTime: String?
     /// That has to be said: they are of a while ago, or nothing new came.
     var isOld = false
     /// In place of the rows.
@@ -38,13 +40,25 @@ nonisolated struct BoardShown: Hashable, Sendable {
         name = stop?.name ?? words.departures
         rows = Array((board?.upcoming(now) ?? []).prefix(Self.mostRows))
         status = board?.status(words) ?? ""
-        asOf = board?.at.map { OutsideWords.fill(words.asOf, OutsideClock.hm($0)) } ?? status
+        asOfTime = board?.at.map { OutsideClock.hm($0) }
+        asOf = asOfTime.map { OutsideWords.fill(words.asOf, $0) } ?? status
         isOld = board.map { b in b.fails > 0 || b.at.map { now.timeIntervalSince($0) >= Self.freshS } ?? true } ?? false
         empty = !rows.isEmpty ? nil : stop == nil ? words.noStop : board.map { $0.empty(words) } ?? ""
     }
 
     /// The one the large minutes count down to: the first that runs.
     var first: OutsideDeparture? { rows.first { !$0.cancelled } }
+    /// Beside the date: "S7 12:04 Rapperswil", and of a while ago "S7 12:04 · As of 09:41". nil: none runs.
+    var line: String? {
+        first.map { d in
+            let at = "\(d.line.label) \(d.time)"
+            return isOld ? LineOrder.line("\(at) · \(asOf)", isRightToLeft: isRightToLeft) : "\(at) \(d.to)"
+        }
+    }
+    /// All of the first one for VoiceOver, with its age.
+    func spoken(_ d: OutsideDeparture) -> String {
+        [d.spoken(words), isOld ? asOf : nil].compactMap(\.self).joined(separator: ", ")
+    }
     /// The others in their order; a cancelled one before `first` is among them, struck out.
     var others: [OutsideDeparture] {
         var left = rows
@@ -125,7 +139,7 @@ struct BoardSmall: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FittedName(name: shown.name, size: WidgetSize.place).foregroundStyle(ink.ink).widgetAccentable()
-                .privacySensitive(shown.isPrivate)
+                .hiddenName(shown.isPrivate)
             Spacer(minLength: 4)
             if let d = shown.first {
                 VStack(alignment: .leading, spacing: 5) {
@@ -235,7 +249,7 @@ struct BoardWide: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 FittedName(name: shown.name, size: WidgetSize.wide).foregroundStyle(ink.ink).widgetAccentable()
-                    .privacySensitive(shown.isPrivate).frame(
+                    .hiddenName(shown.isPrivate).frame(
                         maxWidth: .infinity,
                         alignment: .leading
                     )
@@ -300,21 +314,31 @@ struct BoardCircle: View {
     @Environment(\.redactionReasons) private var hidden
     var body: some View {
         if let d = shown.first {
-            LockCircle(until: d.date, label: d.line.label, words: shown.words)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? d
-                        .spoken(shown.words) : "\(shown.name), \(d.spoken(shown.words))"))
+            LockCircle(
+                until: d.date,
+                label: d.line.label,
+                words: shown.words,
+                age: shown.isOld ? shown.asOfTime.map { (shown.asOf, $0) } : nil
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? shown
+                    .spoken(d) : "\(shown.name), \(shown.spoken(d))"))
         } else {
-            Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
+            Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown
+                    .empty ?? (shown.isPrivate && hidden.contains(.privacy) ? shown.words.departures : shown.name)))
         }
     }
 }
 
-/// How long until then, and what then: "4" over "S3".
+/// How long until then, and what then: "4" over "S3"; under it, where they are old, as of when.
 struct LockCircle: View {
     let until: Date
     let label: String
     let words: OutsideWords
+    /// `label` is a stop's name: hidden while the iPhone is locked.
+    var isPrivate = false
+    /// "As of 09:41", and where that is too long the time alone, with a sign.
+    var age: (text: String, time: String)?
     @Environment(\.shownAt) private var shownAt
 
     var body: some View {
@@ -322,7 +346,19 @@ struct LockCircle: View {
         VStack(spacing: isFar ? 1 : -1) {
             WidgetClock(until: until, words: words, size: isFar ? 17 : 21).fixedSize()
             Text(verbatim: label).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                .widgetAccentable()
+                .widgetAccentable().hiddenName(isPrivate)
+            if let age {
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: age.text).fixedSize()
+                    HStack(spacing: 2) {
+                        Image(systemName: "clock.arrow.circlepath")
+                        Text(verbatim: age.time)
+                    }
+                    .fixedSize()
+                }
+                // (the circle is narrower down there)
+                .font(.system(size: 9, weight: .medium)).monospacedDigit().lineLimit(1).padding(.horizontal, 5)
+            }
         }
         .padding(.horizontal, 5)
     }
@@ -335,7 +371,7 @@ struct BoardRectangle: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 FittedName(name: shown.name, size: 17, isOneLine: true).widgetAccentable()
-                    .privacySensitive(shown.isPrivate).frame(
+                    .hiddenName(shown.isPrivate).frame(
                         maxWidth: .infinity,
                         alignment: .leading
                     )
@@ -347,8 +383,16 @@ struct BoardRectangle: View {
                 Text(verbatim: empty).font(.footnote).foregroundStyle(ink.quiet).lineLimit(3).minimumScaleFactor(0.75)
             } else {
                 let rows = [shown.first].compactMap(\.self) + shown.others
-                ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { i, d in
+                ForEach(Array(rows.prefix(shown.isOld ? 1 : 2).enumerated()), id: \.offset) { i, d in
                     row(d).foregroundStyle(i == 0 ? ink.ink : ink.quiet)
+                }
+                // (their age counts more than the second one, as in the small widget)
+                if shown.isOld {
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: shown.status).fixedSize()
+                        Text(verbatim: shown.asOf).minimumScaleFactor(0.8)
+                    }
+                    .font(.system(size: 13)).monospacedDigit().lineLimit(1).foregroundStyle(ink.quiet)
                 }
             }
         }
@@ -371,14 +415,16 @@ struct BoardRectangle: View {
     }
 }
 
-/// One line beside the date: "S7 12:04 Rapperswil".
+/// One line beside the date: "S7 12:04 Rapperswil"; an old one says as of when in place of where to.
 struct BoardLine: View {
     let shown: BoardShown
     var body: some View {
-        if let d = shown
-            .first { Label { Text(verbatim: "\(d.line.label) \(d.time) \(d.to)") } icon: { Image(systemName: "tram") } }
-        else {
-            Label { Text(verbatim: shown.name).privacySensitive(shown.isPrivate) } icon: { Image(systemName: "tram") }
+        if let line = shown.line {
+            Label { Text(verbatim: line) } icon: {
+                Image(systemName: shown.isOld ? "clock.arrow.circlepath" : "tram")
+            }
+        } else {
+            Label { Text(verbatim: shown.name).hiddenName(shown.isPrivate) } icon: { Image(systemName: "tram") }
         }
     }
 }

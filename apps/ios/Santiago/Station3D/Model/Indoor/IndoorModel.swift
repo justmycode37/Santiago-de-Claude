@@ -26,6 +26,8 @@ nonisolated final class IndoorModel: Sendable {
     /// The edges that leave a node, with the way along them.
     let out: [[(e: Int, d: Double)]]
     let landmarks: [Landmark]
+    /// Which edge of the model each is.
+    private let edges: [Int]
     private struct Cell: Hashable { var li: Int, x: Int, y: Int }
     private let grid: [Cell: [Int]]
     private static let cell = 10.0
@@ -41,10 +43,11 @@ nonisolated final class IndoorModel: Sendable {
                 $0.level,
                 levels
             ) }
-        let edges = m.graph.edges
-            .filter {
-                !($0.closed?.active(on: today) ?? false) && nodes.indices.contains($0.a) && nodes.indices.contains($0.b)
-            }
+        self.edges = m.graph.edges.indices.filter {
+            let e = m.graph.edges[$0]
+            return !(e.closed?.active(on: today) ?? false) && nodes.indices.contains(e.a) && nodes.indices.contains(e.b)
+        }
+        let edges = self.edges.map { m.graph.edges[$0] }
         var out = [[(e: Int, d: Double)]](repeating: [], count: nodes.count), grid: [Cell: [Int]] = [:]
         var ek: [Kind] = [], elen: [Double] = [], ebear: [Double] = []
         for (e, E) in edges.enumerated() {
@@ -109,6 +112,22 @@ nonisolated final class IndoorModel: Sendable {
     func index(ofLevel id: Double) -> Int? {
         levels.firstIndex { $0.id == id }
     }
+
+    /// The whole platform a place lies on, a guess every metre or so of its ways: who got off a train is somewhere along it, and nobody knows where. Empty: it lies on none.
+    func platform(_ px: Double, _ py: Double, li: Int) -> [Place] {
+        let g = StationRouter.prepare(raw)
+        func refs(_ e: Int) -> [String]? {
+            self.li[ea[e]] == li && self.li[eb[e]] == li ? g.platKeys[edges[e]] : nil
+        }
+        guard let on = near(px, py, li: li, r: Self.beside).first(where: { refs($0.e) != nil }).flatMap({ refs($0.e) })
+        else { return [] }
+        return ea.indices.filter { refs($0).map { !Set($0).isDisjoint(with: on) } == true }.flatMap { e in
+            let n = max(1, Int(elen[e].rounded()))
+            return (0 ..< n).map { Place(e: e, s: elen[e] * (Double($0) + 0.5) / Double(n)) }
+        }
+    }
+    /// So near a platform's ways (m) a place is on it.
+    private static let beside = 6.0
 
     func at(_ e: Int, _ s: Double) -> Point {
         let a = ea[e], c = eb[e], t = min(1, max(0, s / elen[e]))

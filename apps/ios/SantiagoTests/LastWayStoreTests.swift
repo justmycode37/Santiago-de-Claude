@@ -148,6 +148,19 @@ final class LastWayStoreTests: XCTestCase {
         XCTAssertEqual(said.count, 1)
     }
 
+    func testAskedAnewWithOtherPreferences() async {
+        await open()
+        await until("it is known") { store.here != nil }
+        XCTAssertFalse(engine.asked[0].choose.lessWalking)
+        app.settings.settings.lessWalking = true
+        look()
+        await until("it is asked again") { engine.asked.count == 2 }
+        await until("it is known again") { store.here != nil }
+        XCTAssertEqual(engine.asked.map(\.choose.lessWalking), [false, true])
+        look()
+        XCTAssertEqual(engine.asked.count, 2)
+    }
+
     func testNothingIsAskedWithoutAnEveningAHomeOrAPlace() async {
         now = at("16:59")
         run = Task { await store.run() }

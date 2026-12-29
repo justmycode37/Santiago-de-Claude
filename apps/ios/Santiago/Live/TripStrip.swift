@@ -16,7 +16,7 @@ extension TrackingStore {
         return .trip(.init(
             id: id,
             line: g.line,
-            symbol: g.symbol(isSoonOff: g.isSoonOff(now: now)),
+            symbol: g.symbol(),
             title: words.title,
             detail: words.detail,
             spoken: g.spoken,

@@ -1,5 +1,6 @@
 import CoreLocation
 import SwiftUI
+import Synchronization
 import XCTest
 @testable import Santiago
 
@@ -61,6 +62,7 @@ import XCTest
         (d.tripID, d.headsign, d.live, d.dep) = ("t", "Thun", true, UInt32(Fx.at(20)))
         d.line = Fx.s3
         res.departures = [d]
+        res.realtime = true
         return res
     }()
     private nonisolated static let departures = DepartureBoard.board(response)
@@ -102,6 +104,86 @@ import XCTest
         XCTAssertEqual(shown(m), "live")
     }
 
+    func testWithoutLiveDataTheBoardSaysSo() async {
+        var response = Self.response
+        response.realtime = false
+        for (answer, isTimetable) in [(response, true), (Self.response, false)] {
+            let m = NearbyDepartures(now: { [unowned self] in time }, boards: DepartureBoardLoader { _ in answer })
+            await m.refresh(near: bern, directory: stops)
+            XCTAssertEqual(m.stops.first.flatMap(m.board)?.isTimetable, isTimetable)
+        }
+    }
+
+    /// Notes what is asked for over the wire, which is down.
+    private nonisolated final class Wire: URLProtocol {
+        static let asked = Mutex<[String]>([])
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
+        override func startLoading() {
+            Self.asked.withLock { $0.append(request.url!.lastPathComponent) }
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        }
+        override func stopLoading() {}
+    }
+    func testATappedStopOpensTheSameBoardAsTheList() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Wire.self]
+        let kante = KanteClient(
+            baseURL: URL(string: "https://engine.test")!,
+            session: URLSession(configuration: config)
+        )
+        let stop = NearbyStop(id: "8507000", name: "Bern", coordinate: bern, distance: 80)
+        guard case .departures(let place) = stop.board else { return XCTFail("its board") }
+        XCTAssertEqual(place.kanteID, Station.id(uic: "8507000"))
+        let listed = DeparturesModel(kante: kante)
+        await listed.open(place, stops: nil)
+        for _ in 0 ..< 2 { await listed.load(place) }
+        XCTAssertEqual(Wire.asked.withLock { $0 }, [])
+        XCTAssertNil(OutsideStop(opened: stop.board), "nor do the widgets ask for it later")
+        // one that somebody looked for
+        XCTAssertNotNil(OutsideStop(opened: .departures(stop.place)))
+        await DeparturesModel(kante: kante).load(stop.place)
+        XCTAssertEqual(Wire.asked.withLock { $0 }.first, "Departures")
+    }
+
+    /// Without live data, and after the next start of the app too.
+    func testWhatIsCancelledStaysSoWithoutLiveData() async throws {
+        nonisolated final class Said: @unchecked Sendable { var r = NearbyDeparturesTests.response }
+        let said = Said(), d = try emptyDefaults(), at = time
+        said.r.departures[0].cancelled = true
+        func start() -> NearbyDepartures {
+            let m = NearbyDepartures(
+                now: { [unowned self] in time },
+                defaults: d,
+                boards: DepartureBoardLoader(now: { at }) { _ in said.r }
+            )
+            m.mayKeep = { true }
+            return m
+        }
+        func isOff(_ m: NearbyDepartures) -> Bool? {
+            m.stops.first.flatMap(m.board)?.departures.first?.cancelled
+        }
+        var m = start()
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(isOff(m), true)
+        (said.r.realtime, said.r.departures[0].cancelled) = (false, false)
+        await m.refresh(near: bern, directory: stops, force: true)
+        XCTAssertEqual(isOff(m), true)
+        m.keep()
+        await m.saving?.value
+        m = start()
+        m.showKept()
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(isOff(m), true, "after the next start")
+        said.r.realtime = true
+        await m.refresh(near: bern, directory: stops, force: true)
+        XCTAssertEqual(isOff(m), false, "live data takes it back")
+    }
+
     /// Lifts and small stops: there is nothing to try again.
     func testAStopTheEngineDoesNotKnowHasNoDepartures() async {
         let unknown = DepartureBoardLoader { _ in throw KanteError(reason: .refused, code: 5) },
@@ -125,6 +207,19 @@ import XCTest
         await boards.fail(false)
         await m.refresh(near: bern, directory: stops, force: true)
         XCTAssertEqual(shown(m), "live")
+    }
+
+    /// The timetable has been loaded: the stops fill by themselves, and none says until then that it has no departures.
+    func testWhenTheEngineOpensTheStopsAreAskedAgain() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        for _ in 0 ..< 2 { await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertEqual(shown(m), "unavailable")
+        await boards.fail(false)
+        m.engineOpened()
+        XCTAssertEqual(shown(m), "loading")
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "live", "at once, however short ago the last try was")
     }
 
     /// One of two boards is lost: it alone is asked for again after 2 s and 6 s, and only the second time it is said.

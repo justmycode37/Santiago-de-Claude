@@ -15,6 +15,10 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     /// The first ride leaves this many minutes late.
     var late = 0
     var changes = 0
+    /// A walk of it is only estimated: `leave` or `arrive` may be some minutes off. (nil: not, also in an answer kept by an earlier version.)
+    var guess: Bool?
+    /// Few stairs or none were asked for, and a walk of it was not checked for them.
+    var unchecked: Bool?
 
     struct Line: Hashable, Codable,
         Sendable { var category: String; var number: String; var `operator`: String; var to: String }
@@ -89,11 +93,14 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 
 nonisolated extension NowOption {
     /// A journey of the engine; nil for one that cannot be made (cancelled, a stop that is left out, a change that is missed).
-    init?(_ t: JourneyTimeline) {
+    /// - Parameter avoidsStairs: few stairs or none were asked for
+    init?(_ t: JourneyTimeline, avoidsStairs: Bool = false) {
         guard t.journey.canBeMade, !t.isBroken(now: t.start) else { return nil }
         let first = t.rides.first
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end
+        guess = t.steps.contains(where: \.isGuess) ? true : nil
+        unchecked = avoidsStairs && t.steps.contains(where: \.isWayUnknown) ? true : nil
         guard let first else { return }
         line = Line(
             category: first.line.category,
@@ -107,4 +114,17 @@ nonisolated extension NowOption {
         late = max(0, t.journey.saidLate)
         changes = t.rides.count - 1
     }
+}
+
+nonisolated extension NowOption {
+    /// "walk estimated", and that its stairs were not looked at.
+    static func note(guess: Bool?, unchecked: Bool?) -> String? {
+        let all = [
+            guess == true ? JourneyNotes.guessText : nil,
+            unchecked == true ? JourneyNotes.stairsUnknownText : nil
+        ]
+        .compactMap(\.self)
+        return all.isEmpty ? nil : all.joined(separator: " · ")
+    }
+    var walkNote: String? { Self.note(guess: guess, unchecked: unchecked) }
 }

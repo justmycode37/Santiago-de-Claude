@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// Where you are inside one station (station3d.ts `INDOORNAV`): the filter fed with GPS, the compass, steps, air
@@ -77,7 +78,8 @@ actor IndoorSession {
     private var steps = 0
 
     func reading(for key: String, now: Double) -> StationProgress.Reading? {
-        guard key == model.key, live, !away, isPlaced, let e = filter.last else { return nil }
+        // (placed by the journey is enough: below ground no fix may come for minutes)
+        guard key == model.key, !away, isPlaced, let e = filter.last else { return nil }
         return .init(
             estimate: e,
             height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil },
@@ -121,14 +123,18 @@ actor IndoorSession {
         changed = true
     }
 
+    /// You say which level you are on; `near`: where you were taken to be until then, which is wrong by the level and not by far else.
+    func here(level: Double, near c: CLLocationCoordinate2D?) {
+        here(level: level, xy: c.map(model.toLocal), within: 50)
+    }
     /// You say where you are.
-    func here(level: Double, xy: Station3D.XY? = nil) {
+    func here(level: Double, xy: Station3D.XY? = nil, within: Double = 15) {
         guard !graph.levels.isEmpty else { return }
         filter.prior(
             li: graph.index(ofLevel: level) ?? graph.floor(of: level),
             x: xy?.x,
             y: xy?.y,
-            r: xy == nil ? 60 : 15
+            r: xy == nil ? 60 : within
         )
         live = true; changed = true; isTold = true; isPlaced = true
     }
@@ -139,23 +145,42 @@ actor IndoorSession {
         begin("\(stop.uic):\(stop.ref)", level: p.level, x: p.x, y: p.y)
     }
     /// A walk that is followed, as far along it as they are when the station is first heard, or the platform they wait at; `key`: which of them.
-    func start(level: Double, at p: Station3D.XY, key: String) {
+    /// - Parameter within: to so many metres the place is known; nil: only which platform it is
+    func start(level: Double, at p: Station3D.XY, within: Double? = nil, key: String) {
         begin(
             key,
             level: level,
             x: p.x,
             y: p.y,
+            within: within,
             unless: isTold || isPlaced && filter.knowsHeight
         )
     }
 
+    /// From where they sat to the door and a few steps on (m).
+    private static let offM = 15.0
     /// - Parameter isSure: it may be sure already that they are somewhere else (by GPS alone it is of the street, wherever they are)
-    private func begin(_ key: String, level: Double, x: Double, y: Double, unless isSure: Bool = true) {
+    private func begin(
+        _ key: String,
+        level: Double,
+        x: Double,
+        y: Double,
+        within: Double? = nil,
+        unless isSure: Bool = true
+    ) {
         if away || graph.levels.isEmpty || key == fromKey { return }
         (fromKey, isPlaced) = (key, true)
         let li = graph.floor(of: level)
         if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 { return }
-        filter.prior(li: li, x: x, y: y, r: 60)
+        if let within {
+            filter.prior(li: li, x: x, y: y, r: max(Self.offM, 2 * within))
+            changed = true
+            return
+        }
+        // (who got off a train may be anywhere along it)
+        let on = graph.platform(x, y, li: li)
+        if on.isEmpty { filter.prior(li: li, x: x, y: y, r: 60) }
+        else { filter.prior(on: on, li: li, x: x, y: y, r: 60) }
         changed = true
     }
 

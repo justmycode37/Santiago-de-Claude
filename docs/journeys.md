@@ -71,6 +71,35 @@ show. For "Earlier" and "Later" the app sends the last `choice` back as it came,
 the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
 iPhone app and the native Android app do so.
 
+## Flexible times and route preferences
+
+In **When**, turn on **Time range** to reveal the second time. The date belongs to the start. An earlier
+end time means the next day, in Swiss local time. Both ends are included. Departure windows constrain when
+you leave the starting point and arrival windows constrain when you reach the destination, including walks.
+
+**Options** lets you combine less walking, flatter routes, fewer changes and less time outside. These choices
+last for one trip. Change defaults in walking settings on web and iPhone, or select **Use as defaults** in
+Android travel options. Accessibility, transport modes, walking pace and transfer margins still apply.
+
+The engine searches the interval before the usual six-journey page cut. It can make a second search with
+closer stops, more transfer time or fewer changes, then merges the rides. Within a window the baseline is
+door-to-door duration. With no priorities the fastest wins. With priorities the engine averages their costs
+in seconds, counting walking time, climb weighted by the average grade of each walk, four minutes per
+change and exposure adjusted for shelter. It adds twice this average to the baseline and accounts for missed
+connections when exposure matters. The recommendation can take up to ten extra minutes. This is a preference
+among the routes found. The router can still discard slower ways before the comparison.
+
+A window returns up to twelve public transport options, with the recommendation first and room for the
+fastest and the strongest alternatives for each selected priority. A direct walk is separate. There are no
+earlier or later pages outside the window. A single time keeps ordinary paging.
+
+In the API, set `Choose.window_s` to the interval length, up to 25 hours to cover the autumn clock change.
+`PlanRequest.time` is the start for departures and the end for `arrive_by`. Set `less_walking`, `flatter`,
+`fewer_changes` and `less_outside` independently. The apps check `Choice.ranked` before accepting a range
+or the new preferences, since older engines ignore unknown fields. With `strict_walk`, the maximum walk
+applies to each individual walk, including transfers and the direct walk. The engine skips its longer-walk
+fallback in that case.
+
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
@@ -78,7 +107,7 @@ iPhone app and the native Android app do so.
   minute for a traveller who walks slower than Normal, step-free or in a wheelchair: their walks take longer than
   planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
-  town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
+  town buses, three trains and three valley buses are no exception. For legacy requests with no priorities or strict walk limit, the one shown first is
   the one that arrives first, where one change less is worth three minutes (`quickest()` in `choose.rs`).
   For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
   list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
@@ -86,13 +115,13 @@ iPhone app and the native Android app do so.
 - **How far ahead.** The journeys leaving in the next four hours; where that gives fewer than three, in the next
   sixteen; where nothing leaves in sixteen hours (a bus that does not run on Sundays), the first ones after that,
   as far as the day after next.
-- **The maximum walk** of Settings holds for the walk to the first stop and from the last. A longer walk is
+- **Legacy requests without `strict_walk`** can exceed the maximum for the walk to the first stop and from the last. A longer walk is
   offered where it is far better: the stops up to twice as far (an hour and a half at most) are searched too, and a
   journey that walks to or from one is listed beside the others where it gets there half an hour sooner than
   those within the maximum, or lets you leave that much later. The list tints its walk, and the walk says "Longer
   than your maximum walk". The journeys within the maximum are all still listed. Not for step-free or wheelchair
   routing, and not for a search that arrives by a time (nor its earlier and later pages).
-- **Rather a long walk than no journey.** Where even that leaves nothing — no stop, or only stops nothing calls
+- **Fallback without `strict_walk`.** Where even that leaves nothing — no stop, or only stops nothing calls
   at these days — the engine takes the stops within twice the maximum walk as if within it, then those within an
   hour, before it answers that there is no journey.
 

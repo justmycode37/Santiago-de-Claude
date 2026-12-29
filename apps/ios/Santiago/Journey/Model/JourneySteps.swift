@@ -42,6 +42,12 @@ nonisolated struct JourneyStep: Sendable {
     /// The routed way, where there is one; `routed`: it is the engine's, not a line drawn for want of one.
     var parts: WalkParts?
     var routed = false
+    /// Its way is not known: its line is a straight one. Nobody is guided along it, and nothing is said of floors or stairs on it.
+    var isWayUnknown: Bool {
+        isFoot && !routed && !isStations && (estimated || walks.contains(where: \.approximate))
+    }
+    /// Its time is not known either, but estimated by the distance. (That of a change is the timetable's, until one of its platforms moves.)
+    var isGuess: Bool { isWayUnknown && (kind != .change || estimated && parts == nil) }
     /// Its way is the 3D station's own (StationWay.swift), and what is to be said about that: closed stairs, none without steps.
     var isStations = false
     /// The engine's walk on from the station's edge, and how far into the line the station begins (km): the way inside may become another one on the way.
@@ -801,6 +807,17 @@ nonisolated struct JourneyTimeline: Sendable {
 
     /// A way is a third longer than its straight line.
     private static let straightFactor = 1.35
+    /// Where the engine had no way either it takes so much longer than that, and to or from a stop so many seconds more (its GUESSED and ACCESS_BUFFER_S).
+    private static let carefulFactor = 1.25, stopS = 30.0
+
+    /// How far a walk is whose way is not known, by what its time was estimated from: the engine's distance, or since its platform moved its straight line's.
+    func estimatedMetres(_ i: Int) -> Int? {
+        let st = steps[i]
+        guard st.isWayUnknown else { return nil }
+        if !st.estimated { return st.walks.reduce(0) { $0 + Int($1.distanceM) } }
+        guard let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
+        return Int((GuidanceMath.distance(a, b) * Self.straightFactor).rounded())
+    }
 
     /// A walk routed again (`leg`), or where there is no way its straight line, timed at `speed` m/s.
     mutating func rewalked(_ i: Int, _ leg: Kante_V1_Walk?, speed: Double) {
@@ -818,7 +835,10 @@ nonisolated struct JourneyTimeline: Sendable {
             steps[i].minutes = Int((Double(Journey.shownSeconds(leg)) / 60).rounded())
         } else {
             (steps[i].parts, steps[i].routed, steps[i].estimated) = (nil, false, true)
-            let metres = GuidanceMath.distance(a, b) * Self.straightFactor, s = metres / max(0.1, speed)
+            let metres = GuidanceMath.distance(a, b) * Self.straightFactor,
+                isCareful = steps[i].walks.contains(where: \.approximate),
+                atStop = isCareful && steps[i].kind == .walk && (steps[i].prevRide != nil || steps[i].nextRide != nil),
+                s = metres * (isCareful ? Self.carefulFactor : 1) / max(0.1, speed) + (atStop ? Self.stopS : 0)
             (steps[i].walkS, steps[i].minutes) = (s, Int(((metres >= 10 ? max(30, s) : s) / 60).rounded()))
         }
         // (you still have to be there when you had to: a longer walk starts earlier)

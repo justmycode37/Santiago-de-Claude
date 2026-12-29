@@ -365,6 +365,15 @@ private struct ViaMoves: ViewModifier {
 private struct TripOptionsSheet: View {
     let openSettings: () -> Void
 
+    private func preference(_ key: WritableKeyPath<Kante_V1_Choose, Bool>) -> Binding<Bool> {
+        Binding(get: { store.routePreferences[keyPath: key] }, set: { value in
+            var choice = store.routePreferences
+            choice[keyPath: key] = value
+            store.tripPreferences = choice
+            if app.to != nil { app.planTripAgain() }
+        })
+    }
+
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
@@ -378,10 +387,10 @@ private struct TripOptionsSheet: View {
                     app.planTripAgain()
                 }
                 Section {
-                    Toggle("Less outside", isOn: Binding(get: { settings.settings.lessOutside }, set: {
-                        settings.settings.lessOutside = $0
-                        if app.to != nil { app.planTripAgain() }
-                    }))
+                    Toggle("Less walking", isOn: preference(\.lessWalking))
+                    Toggle("Flatter routes", isOn: preference(\.flatter))
+                    Toggle("Fewer changes", isOn: preference(\.fewerChanges))
+                    Toggle("Less outside", isOn: preference(\.lessOutside))
                     Button(action: openSettings) {
                         HStack {
                             Text("Walking and accessibility").foregroundStyle(.primary)

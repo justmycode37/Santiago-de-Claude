@@ -18,6 +18,8 @@ export interface Settings {
   flatterChanges: boolean;
   extraChangeMin: number;
   maxWalkMin: number;
+  lessWalking: boolean;
+  fewerChanges: boolean;
   lessOutside: boolean;
   modes: TransportMode[] | null;
   mapHidden: MapGroupKey[];
@@ -52,6 +54,8 @@ export const DEFAULTS: Settings = {
   flatterChanges: true,
   extraChangeMin: 0,
   maxWalkMin: 20,
+  lessWalking: false,
+  fewerChanges: false,
   lessOutside: false,
   modes: null,
   mapHidden: LAYER_KEYS.filter((k) => !FIRST_LAYERS.includes(k)),

@@ -37,6 +37,9 @@ Evidence, all optional, each weighed for what it is worth:
 | Journey | the route opened in 3D | starting on platform 7 = you just got off there | — |
 | The traveller | `INDOORNAV.here({ level, xy })` (no button for it in the station view yet) | resets the floor / place | — |
 
+(iPhone:) a train sets the traveller down anywhere along its platform, so the guesses start all along it. Below ground GPS is
+weighed as a rough hint of the place and says nothing of the floor.
+
 It never pretends: the estimate carries per-floor probabilities and `confident: false` until one floor clearly wins,
 and then hands the view a wide accuracy circle and no floor (the station view would write "Floor unsure" with the
 two likeliest floors).

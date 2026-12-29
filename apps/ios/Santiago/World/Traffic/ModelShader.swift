@@ -2,22 +2,22 @@
 enum ModelShader {
     /// Before `TrafficShader`'s own text.
     static let common = """
-    struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128, kClear = 256;
+    struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; float4 sight; };
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128;
     /// The pages of all models, in pieces of a few layers.
     constant uint kLayers = \(VehicleModel.layers);
     typedef array<texture2d_array<float>, \(VehicleModel.pieces)> Pages;
     /// A list of coaches says which, and with its highest bit that this is the shape that gives way (`TrafficPart.going`).
     constant uint kWhich = 0x7fff;
     /// `TrafficModels.Car`
-    struct Car { float4 side, left, front, rear, roof, size, join, turns; float page, born, turnsAt, a; };
+    struct Car { float4 side, left, front, rear, roof, size, join, turns; float page, turnsAt, a, b; };
     constexpr sampler paints(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
 
     /// A vehicle nobody has painted, and one whose picture is not there yet.
     inline float3 unpainted(constant World& w) { return w.dark > 0 ? float3(0.44, 0.45, 0.46) : float3(0.80, 0.81, 0.82); }
 
-    /// It goes over from plain grey to its colours when its pictures have come.
-    inline float freshOf(constant World& w, Car m) { return w.time < m.born ? 1 : saturate((w.time - m.born) * 4); }
+    /// The place on the ground under a point of a vehicle: `p.xy`, and as high as its floor is there. `u`: the way it goes, from `a`, its rear.
+    inline float footOf(float3 p, float3 a, float3 u) { return a.z + dot(p - a, u) * u.z; }
 
     /// Paint in the map's light: colours a little calmer than they are, matte like clay, and panes that have some of the sky in them (in the dark some of the light behind them).
     /// `glass`: how much of it is a pane; `open`: how open to the sky it is.
@@ -38,11 +38,11 @@ enum ModelShader {
         uint2 px = uint2(at.xy) & 3;
         return masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))];
     }
-    /// How much of this shape there is while one takes the place of another: 0…255 of the finer one, and 256 more for the other, which has the samples that one leaves; 512: it is on the level that is looked at.
-    inline uint mixOf(Coach c, ushort which) { return (c.flags >> 9 & 127) * 255 / 127 | (which & 0x8000 ? 256 : 0) | (c.flags & kClear ? 512 : 0); }
+    /// How much of this shape there is while one takes the place of another: 0…255 of the finer one, and 256 more for the other, which has the samples that one leaves.
+    inline uint mixOf(Coach c, ushort which) { return (c.flags >> 9 & 127) * 255 / 127 | (which & 0x8000 ? 256 : 0); }
     inline uint partOf(uint mix, float4 at) { uint m = samplesOf(float(mix & 255) / 255, at); return mix & 256 ? 15 & ~m : m; }
     /// In the air between; round a station that is looked into it steps back with everything there.
-    inline float3 standing(constant World& w, float3 c, float3 p, uint mix) { return mix & 512 ? aired(w, c, p) : hazed(w, c, p); }
+    inline float3 standing(constant World& w, float3 c, float3 p, float clear) { return mix(hazed(w, c, p), aired(w, c, p), clear); }
     /// A lamp: white ahead, red behind; dark where the vehicle goes on.
     inline float3 lamp(bool isLit, bool isAhead) { return !isLit ? float3(0.32, 0.33, 0.34) : isAhead ? float3(1.0, 0.98, 0.90) : float3(0.86, 0.09, 0.07); }
 
@@ -53,7 +53,7 @@ enum ModelShader {
     static let source = common + """
     struct Corner { short x, y, z; uchar material, open; char nx, ny, nz; uchar turns; ushort u, v; };
 
-    struct Seen { float4 at [[position]]; float3 p, n; float2 uv; float open; float3 plain [[flat]]; float gloss [[flat]]; float there [[flat]]; int page [[flat]]; float fresh [[flat]]; uint mix [[flat]]; };
+    struct Seen { float4 at [[position]]; float3 p, n; float2 uv; float open; float3 plain [[flat]]; float gloss [[flat]]; float there [[flat]]; int page [[flat]]; float fresh [[flat]]; uint mix [[flat]]; float foot, clear; float cut [[flat]]; };
 
     vertex Seen modelVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
                             const device Corner* corners [[buffer(4)]], const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]]) {
@@ -90,8 +90,12 @@ enum ModelShader {
             o.gloss = 2;
         }
         o.there = float(c.colour >> 24) / 255;
-        o.fresh = freshOf(w, m);
+        o.fresh = c.sight.w;
         o.mix = mixOf(c, which[i]);
+        float3 along = way / len;
+        o.foot = footOf(o.p, a, along);
+        o.clear = mix(c.sight.y, c.sight.z, saturate(dot(o.p - a, along) / len));
+        o.cut = c.sight.x;
         o.at = clipOf(w, o.p);
         o.at = forward(w, o.at, o.p, c.before);
         return o;
@@ -111,7 +115,7 @@ enum ModelShader {
 
     struct Drawn { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
-    fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], Pages pages [[texture(4)]]) {
+    fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], Pages pages [[texture(4)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         float3 n = normalize(in.n), c = in.plain;
         float glass = 0;
         // (asked for everywhere, or its size on the screen would not be known at the edges)
@@ -120,11 +124,11 @@ enum ModelShader {
         if (in.page >= 0) { c = t.rgb; glass = t.a; }
         c = in.gloss > 1 && in.gloss < 4 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
         if (in.gloss > 3) c = shining(w, c, n, in.p, in.gloss < 4.5, in.open);
-        return { float4(standing(w, c, in.p, in.mix), 1), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
+        return { float4(standing(w, c, in.p, in.clear), 1), samplesOf(in.there * outOf(w, cut, float3(in.p.xy, in.foot), in.cut, 0), in.at) & partOf(in.mix, in.at) };
     }
 
     // The soft shade a vehicle has under it: it is what makes it stand on the ground.
-    struct Shade { float4 at [[position]]; float2 along; float2 half_ [[flat]]; float there [[flat]], isShip [[flat]]; };
+    struct Shade { float4 at [[position]]; float3 p; float cut [[flat]]; float2 along; float2 half_ [[flat]]; float there [[flat]], isShip [[flat]]; };
     vertex Shade shadeVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
                              const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]]) {
         Coach c = coaches[which[i]];
@@ -139,15 +143,17 @@ enum ModelShader {
         o.isShip = c.flags >> 16 && cars[(c.flags >> 16) - 1].size.y > 4.5;
         o.there = (c.flags & (kDisc | kJoint)) || c.link < 0 ? 0 : float(c.colour >> 24) / 255;
         float3 p = (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06 * t.rise);
+        o.p = p;
+        o.cut = c.sight.x;
         o.at = forward(w, clipOf(w, p), p, c.before);
         return o;
     }
-    fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]]) {
+    fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         float2 at = abs(in.along), h = in.half_;
         // A ship's gets narrow towards its bow and its stern.
         if (in.isShip > 0) h.y *= 1 - 0.85 * pow(saturate(at.x / h.x * 1.6 - 0.6), 2.0);
         float2 d = max(at - h + 0.25, 0);
-        float dark = (1 - smoothstep(0.0, 0.95, length(d))) * (w.dark > 0 ? 0.5 : 0.3) * in.there;
+        float dark = (1 - smoothstep(0.0, 0.95, length(d))) * (w.dark > 0 ? 0.5 : 0.3) * in.there * outOf(w, cut, in.p, in.cut, 0);
         return float4(0, 0, 0, dark);
     }
     """

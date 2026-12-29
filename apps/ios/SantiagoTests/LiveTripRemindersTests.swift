@@ -118,7 +118,7 @@ final class LiveTripRemindersTests: XCTestCase {
             [
                 "-santiago.leave",
                 "Stop skipped",
-                "The 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way.",
+                "The Bus 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way.",
                 "now"
             ]
         )
@@ -843,18 +843,24 @@ final class LiveTripRemindersTests: XCTestCase {
         live(&m, 1) { $0.cancelled = true }
         XCTAssertEqual(
             said(),
-            ["Ride cancelled", "\(moved) The 8 at \(clock(50)) from Thun is cancelled. Open the app for another way."]
+            [
+                "Ride cancelled",
+                "\(moved) The Bus 8 at \(clock(50)) from Thun is cancelled. Open the app for another way."
+            ]
         )
         live(&m, 1)
         XCTAssertEqual(said(), ["Platform changed", moved])
         XCTAssertEqual(r.shown(), [.cancel(TripReminders.changeID), .cancel(TripReminders.missedID)])
         r.hidden(m.f, now: m.now)
         live(&m, 1, platform: "C")
-        XCTAssertEqual(said(), ["Platform changed", "The 8 at \(clock(50)) from Thun leaves from Bay C, not B."])
+        XCTAssertEqual(said(), ["Platform changed", "The Bus 8 at \(clock(50)) from Thun leaves from Bay C, not B."])
         live(&m, 1, platform: "C") { $0.calls[0].skipped = true }
         XCTAssertEqual(
             said(),
-            ["Stop skipped", "The 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way."]
+            [
+                "Stop skipped",
+                "The Bus 8 at \(clock(50)) from Thun no longer stops at Thun. Open the app for another way."
+            ]
         )
         wanted = false
         live(&m, 0, platform: "13")
