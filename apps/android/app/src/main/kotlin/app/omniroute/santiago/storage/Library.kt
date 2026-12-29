@@ -338,11 +338,11 @@ internal class Library(private val storage: NativeStorage) {
 
     suspend fun card(saved: SavedTrip) = storage.cards.read(saved)
 
-    /** A result for a removed or renewed bookmark must never overwrite its replacement. */
-    fun updateCard(saved: SavedTrip, card: SavedCard) {
+    /** A confirmed miss clears only the snapshot. A late result must never change a replacement bookmark. */
+    fun updateCard(saved: SavedTrip, card: SavedCard?) {
         if (saved !in trips) return
         storage.cards.write(saved, card)
-        extendTrip(saved.id, card.journey.said.arrive)
+        if (card != null) extendTrip(saved.id, card.journey.said.arrive)
     }
 
     /** Keep the bookmark until two hours after the latest known arrival (saved-journeys.ts). */

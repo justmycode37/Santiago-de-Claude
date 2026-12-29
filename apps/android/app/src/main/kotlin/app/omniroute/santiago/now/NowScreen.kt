@@ -47,7 +47,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 
-/** Reading cards never runs the planner. Only a tap on a restored bookmark opens its shared journey. */
+/** Only an explicit tap opens the shared journey, including from a written bookmark. */
 @Composable
 internal fun NowScreen(
     model: Planner,
@@ -108,19 +108,22 @@ internal fun NowScreen(
         val request = saved.id to query
         var result by remember(request) { mutableStateOf<SavedResult?>(null) }
         var restored by remember(request, ready, revision) { mutableStateOf(false) }
-        session.refresh(request, card.refresh) {
-            val previous = result?.card ?: if (restored) null else library.card(saved)
-            val next =
-                query.refreshSaved(previous, now, model.client::cachedRefresh, restored) {
-                    query.loadCached(local, now)?.also { restored = true }
-                }
-            currentCoroutineContext().ensureActive()
-            next.card?.let {
-                if (it.journey != previous?.journey || it.journey.said.arrive > saved.arr) library.updateCard(saved, it)
-            }
-            result = next
+        // Show the last confirmed calls before asking the engine, even when it is still starting up.
+        LaunchedEffect(request, ready, revision) {
+            if (result?.card == null) result = SavedResult(library.card(saved), stale = true)
         }
         val current = result?.card
+        if (current != null) {
+            session.refresh(request, card.refresh) {
+                val next =
+                    query.refreshSaved(current, now, model.client::cachedRefresh, restored) {
+                        query.loadCached(local, now)?.also { restored = true }
+                    }
+                currentCoroutineContext().ensureActive()
+                next.persist(library, saved, current)
+                result = next
+            }
+        }
         val whenText =
             when {
                 card.arrived -> tr("Arrived")
@@ -136,7 +139,7 @@ internal fun NowScreen(
             if (current == null) {
                 val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
                 val written = trip.description?.takeIf { it.isNotBlank() } ?: times + via
-                whenText + " · " + tr("Timetable") + "\n" + written
+                if (result == null) written else whenText + " · " + tr("Timetable") + "\n" + written
             } else {
                 savedText(current, now) + via
             }
@@ -145,7 +148,7 @@ internal fun NowScreen(
                 title,
                 Icons.Rounded.Bookmark,
                 withFreshness(detail, current?.at?.takeIf { result?.stale == true }),
-                onClick = { if (current != null) openShared(trip) else written = saved.id },
+                onClick = { if (result == null || current != null) openShared(trip) else written = saved.id },
             ) {
                 Pin(card.key)
             }
@@ -277,7 +280,7 @@ internal fun NowScreen(
         }
     }
     selected?.let { NowDetails(model, it) { selected = null } }
-    if (stored != null) WrittenDetails(stored) { written = null }
+    if (stored != null) WrittenDetails(stored, openShared) { written = null }
 }
 
 internal data class NowSnapshot(val answer: NowAnswer, val at: Int, val stale: Boolean = false)

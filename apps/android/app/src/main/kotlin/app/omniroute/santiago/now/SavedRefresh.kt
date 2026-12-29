@@ -2,14 +2,22 @@ package app.omniroute.santiago.now
 
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.live.askRefresh
+import app.omniroute.santiago.storage.Library
 import app.omniroute.santiago.storage.SavedCard
+import app.omniroute.santiago.storage.SavedTrip
 import app.omniroute.santiago.tracking.key
 import java.io.IOException
 import kante.v1.HeldJourney
 import kante.v1.RefreshResponse
 
 /** Null card means the written bookmark. A failed refresh leaves the last confirmed calls on screen. */
-internal data class SavedResult(val card: SavedCard?, val stale: Boolean = false)
+internal data class SavedResult(val card: SavedCard?, val stale: Boolean = false, val noMatch: Boolean = false) {
+    fun persist(library: Library, saved: SavedTrip, previous: SavedCard) {
+        if (noMatch) library.updateCard(saved, null)
+        else if (card != null && (card.journey != previous.journey || card.journey.said.arrive > saved.arr))
+            library.updateCard(saved, card)
+    }
+}
 
 /** Now already scheduled this card. Ask for every leg together, even outside the open planner's live window. */
 internal suspend fun NowQuery.refreshSaved(
@@ -30,7 +38,7 @@ internal suspend fun NowQuery.refreshSaved(
             // Timetable changed. Only the engine's exact wanted match can replace these obsolete ride IDs.
             if (restored) return SavedResult(null)
             val plan = restore() ?: return failed
-            val exact = plan.read(now)?.selected?.journey ?: return SavedResult(null)
+            val exact = plan.read(now)?.selected?.journey ?: return SavedResult(null, noMatch = true)
             return SavedResult(previous.copy(journey = exact, at = now, live = plan.live))
         }
     if (!answer.realtime) return failed

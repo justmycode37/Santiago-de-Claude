@@ -13,8 +13,12 @@ import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.now.NowAnswer
+import app.omniroute.santiago.now.NowQuery
 import app.omniroute.santiago.now.departureJourney
+import app.omniroute.santiago.now.refreshSaved
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.json
@@ -24,6 +28,8 @@ import app.omniroute.santiago.sports.SportsStore
 import java.io.File
 import kante.v1.JourneySaid
 import kante.v1.Place
+import kante.v1.PlanOptions
+import kante.v1.PlanResponse
 import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -173,9 +179,31 @@ class SettingsLibraryTest {
         val before = library.trips.single()
         library.renewTrip(record, moved, now + 120, now + 1320, journey("renamed"))
         library.updateCard(before, replacement)
+        library.updateCard(before, null)
         val renewed = requireNotNull(library.card(library.trips.single()))
         assertEquals("renamed", renewed.journey.getLegs(0).ride.tripId)
         assertNull(library.card(before))
+    }
+
+    @Test
+    fun onlyAConfirmedMissRemovesTheCardAndTheWrittenBookmarkSurvives() = runBlocking {
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val library = Library(NativeStorage(app))
+        val record = kept("Bern", "Biel", now, "st:1|${now + 60}|st:2|IC1")
+        assertTrue(library.saveTrip(record, now, now + 1200, trip("one", ride("old", 60, 1200))))
+        val saved = library.trips.single()
+        val query = NowQuery(record.from, record.to, PlanOptions.getDefaultInstance(), false, saved = record)
+        suspend fun poll(plan: NowAnswer?) {
+            val card = requireNotNull(library.card(saved))
+            val reply = query.refreshSaved(card, now, { throw KanteException(5, "unknown") }) { plan }
+            reply.persist(library, saved, card)
+        }
+        poll(null)
+        assertNotNull(library.card(saved))
+        poll(NowAnswer(query, PlanResponse.getDefaultInstance(), false, 0))
+        val reopened = Library(NativeStorage(app)).apply { load() }
+        assertEquals(saved.id, reopened.findTrip(record)?.id)
+        assertNull(reopened.card(saved))
     }
 
     @Test

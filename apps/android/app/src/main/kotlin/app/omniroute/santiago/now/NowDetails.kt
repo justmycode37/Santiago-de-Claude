@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import app.omniroute.santiago.journeys.JourneyDetails
 import app.omniroute.santiago.journeys.duration
 import app.omniroute.santiago.journeys.phrase
 import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.storage.SavedTrip
 import app.omniroute.santiago.toggleReminder
@@ -87,7 +89,7 @@ internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Un
 }
 
 @Composable
-internal fun WrittenDetails(saved: SavedTrip, close: () -> Unit) {
+internal fun WrittenDetails(saved: SavedTrip, openShared: (SharedTrip) -> Unit, close: () -> Unit) {
     val trip = saved.trip
     Dialog(onDismissRequest = close) {
         Surface {
@@ -100,6 +102,15 @@ internal fun WrittenDetails(saved: SavedTrip, close: () -> Unit) {
                 }
                 Text(trip.description.orEmpty().ifBlank { swissTime(saved.dep) + " – " + swissTime(saved.arr) })
                 Text(tr("No live data for this trip"), Modifier.padding(top = 12.dp))
+                Button(
+                    onClick = {
+                        close()
+                        openShared(trip)
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) {
+                    Text(tr("Show journey"))
+                }
             }
         }
     }
