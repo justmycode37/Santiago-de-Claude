@@ -230,7 +230,8 @@ nonisolated extension TripFollower {
         }
         if let t, t.off {
             var g = off(.offRoute, "off")
-            g.metres = t.d
+            // (off it early they may still be beside its line: how far that is says nothing)
+            g.metres = leftEarly == nil ? t.d : nil
             return g
         }
         if let t, let m = t.missed {
@@ -356,11 +357,18 @@ nonisolated extension TripFollower {
     /// On a walk they wait once they are where the ride is boarded; or near its end, unless the station has them somewhere else or there are still stairs.
     private func waits(_ t: TrackState, left: Double, now: Double) -> Bool {
         if isAtBoarding(t.i) { return true }
-        guard left < 30, !(isStationMatched(t.i, now: now) && stationMatch?.isElsewhere == true) else { return false }
+        // (who waits already is some steps further off before they are to walk again)
+        let near = trip.steps[t.i].nextRide.map { $0 == waitsFor } == true ? 50.0 : 30.0
+        guard left < near, !(isStationMatched(t.i, now: now) && stationMatch?.isElsewhere == true) else { return false }
         return trip.steps[t.i].changesLevel(from: t.kmIn - walkedKm(t.i)) != true
     }
-    private func waitsToBoard(_ i: Int, kmIn: Double, now: Double) -> Bool {
-        !movedOff(i, kmIn: kmIn) && (now < trip.steps[i].t0 ?? 0 || !isGone(trip.steps[i].ride!, now: now))
+    /// The ride they stand waiting for, by this place on their way.
+    func ridesFrom(_ t: TrackState, now: Double) -> Int? {
+        guard !t.off, !t.arrived, t.missed == nil else { return nil }
+        let st = trip.steps[t.i]
+        if st.kind == .ride { return waitsToBoard(t.i, kmIn: t.kmIn, now: now) ? st.ride : nil }
+        guard !st.isFinal, let n = st.nextRide else { return nil }
+        return waits(t, left: max(0, layout.lens[t.i] - t.kmIn) * 1000 + t.aside, now: now) ? n : nil
     }
     /// The first step whose boarding is still ahead of them.
     func firstUnboarded(now: Double) -> Int {

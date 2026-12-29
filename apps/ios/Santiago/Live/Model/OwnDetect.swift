@@ -109,6 +109,8 @@ nonisolated struct OwnDetect: Sendable {
         static let planned = 3.0, stays = 2.0
         /// Somebody on foot (m/s), and for how long that has to be seen (s).
         static let walks = 0.5 ... 2.3, walksS = 8.0
+        /// So long (s), and so much further beside its way (m), goes who has got off where they were not to.
+        static let awayS = 8.0, awayM = 15.0
         /// How late one may be (s) to be looked at.
         static let late = -150.0 ... 900.0, latePlanned = -200.0 ... 1800.0
         /// Later than this nothing speaks for the ride of a journey but that no other one does.
@@ -187,6 +189,17 @@ nonisolated struct OwnDetect: Sendable {
             .prefix { $0.time / 1000 > t && $0.accuracy < 40 && $0.speed.map(Tuning.walks.contains) == true }
         guard let z = on.first, let a = on.last, z.time - a.time >= Tuning.walksS * 1000 else { return false }
         return LiveGeo.distM(a.coordinate, z.coordinate) > max(6, z.accuracy / 2)
+    }
+    /// …and away from this way, further beside it than they were by more than the fixes hop: through a carriage nobody gets there.
+    func isWalkingAway(from way: OwnWay, since t: Double) -> Bool {
+        let on = fixes.reversed()
+            .prefix { $0.time / 1000 > t && $0.accuracy <= 20 && $0.speed.map(Tuning.walks.contains) == true }
+        func beside(_ f: LiveFix) -> Double? {
+            (0 ..< way.runCount).compactMap { way.project(f.coordinate, run: $0).map { abs($0.right) } }.min()
+        }
+        guard let z = on.first, let a = on.last, z.time - a.time >= Tuning.awayS * 1000,
+              let from = beside(a), let to = beside(z) else { return false }
+        return to - from > max(Tuning.awayM, 1.2 * z.accuracy)
     }
     private func hasGone(
         metres: Double,

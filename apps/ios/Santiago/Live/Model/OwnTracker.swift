@@ -165,6 +165,7 @@ nonisolated struct OwnTracker: Sendable {
         if let old = plan, let to = old.to, old.id != p?.id { before = (old.id, to) }
         plan = p
         // (nobody follows a journey any more: the next one, or the same again, begins anew)
+        if p?.id != gotOffEarly?.id { gotOffEarly = nil }
         guard let p else { gotOff = nil; return }
         if ride?.id == p.id { ride?.take(p.hops); return }
         var way = OwnWay(mode: p.mode)
@@ -219,6 +220,9 @@ nonisolated struct OwnTracker: Sendable {
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
             // (no steps are told of, or they come late: where they want to get off, going on at a walk is having got off)
             if let ride, let w = ride.isAt, w.seq == exit, detect.isWalking(since: w.since) { leave(t, .onFoot) }
+            // (at a stop before that too, where they go away from its way: they have got off early)
+            if let ride, trial == nil, let w = ride.waits, w.seq != exit,
+               detect.isWalkingAway(from: ride.way, since: w.since) { leave(t, .onFoot) }
             // (nobody has left with them: it goes without them, and they may still get into it, or into the next one)
             if let ride,
                trial?.holds(fix) == false || trial != nil && OwnStart
@@ -299,7 +303,7 @@ nonisolated struct OwnTracker: Sendable {
             ride == nil && isShort ? from.map { .init(from: $0.coordinate, now: fix, length: c.length) } : nil,
             nil
         )
-        (ride, began) = (r, t)
+        (ride, began, gotOffEarly) = (r, t, nil)
         isDoubtful = c.isPlanned && !c.isSure && found.late > OwnDetect.Tuning.doubtful && t - knownAt > 60
         detect.last = (r.id, t)
     }
@@ -350,7 +354,7 @@ nonisolated struct OwnTracker: Sendable {
             nil,
             false
         )
-        (began, lookedAt) = (t, t)
+        (began, lookedAt, gotOffEarly) = (t, t, nil)
         return true
     }
     private static func entry(_ way: OwnWay, _ run: Int, _ dot: CLLocationCoordinate2D?, body: Double?,
@@ -411,6 +415,15 @@ nonisolated struct OwnTracker: Sendable {
         var place: CLLocationCoordinate2D?, sigma: Double
     }
     private(set) var gotOff: GotOff?
+    /// They have got off the ride of their journey on foot at a stop where they were not to: which vehicle, and when. Until they are in one again, or their journey is another one.
+    private(set) var gotOffEarly: (id: String, t: Double)?
+
+    /// They are in it, as far as anybody can tell, and it does not stand where they get off, nor has come there out of sight: where they are on their journey is where it is.
+    func isAboard(at now: Double) -> Bool {
+        guard let ride else { return false }
+        guard let exit else { return true }
+        return ride.waits?.seq != exit && (ride.isSeen(now) || ride.coastedTo?.seq != exit)
+    }
 
     /// What it thinks now, for a recorded ride (`RideLog`). The times are what it would say if it were asked now.
     func said(at now: Double) -> RideLog.Said {
@@ -469,6 +482,9 @@ nonisolated struct OwnTracker: Sendable {
             place: r.way.point(at: r.middle + r.seat),
             sigma: r.seatSigma
         ) }
+        // (on foot by the phone's own word: whom a rough fix has beside the way is still in it)
+        if !isExit, to != nil, trial == nil, r.id == plan?.id, why == .onFoot || why == .platform || why == .beside,
+           let v = detect.fixes.last?.speed, OwnDetect.Tuning.walks.contains(v) { gotOffEarly = (r.id, t) }
         ways[r.id] = (r.way, r.length, true, r.id == plan?.id ? .infinity : t)
         (ride, trial) = (nil, nil)
         // (who has not left with it may still do so: what is known of the ways stays)
