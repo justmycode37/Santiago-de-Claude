@@ -545,6 +545,7 @@ internal fun SettingsScreen(
                                             detail = "Keep recent places and trips on this device until cleared.",
                                         ) {
                                             settings.update(prefs.copy(searchHistory = it))
+                                            if (!it) app.omniroute.santiago.now.NowCache.clear(context)
                                         }
                                         SantiagoSectionVisibility(model.library.recents.isNotEmpty()) {
                                             Column {
@@ -990,7 +991,12 @@ internal fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (clear) model.library.clear() else settings.reset()
+                        if (clear) {
+                            model.library.clear()
+                            app.omniroute.santiago.now.NowCache.clear(context)
+                        } else {
+                            settings.reset()
+                        }
                         clear = false
                         reset = false
                     },

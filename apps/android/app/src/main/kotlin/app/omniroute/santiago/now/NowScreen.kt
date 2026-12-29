@@ -93,7 +93,12 @@ internal fun NowScreen(
     val home = library.places.firstOrNull { it.role == "home" }
     val work = library.places.firstOrNull { it.role == "work" }
     val origin = here?.let { coordinatePlace(it, "Your location") }
-    val session = NowSession(local, ready, revision, now, visible)
+    val cache = remember(context) { NowCache.of(context) }
+    val keepCache = prefs.searchHistory && context.hasLocation() && precise
+    LaunchedEffect(keepCache) {
+        if (!keepCache) cache.clear() else cache.dropExpired(now)
+    }
+    val session = NowSession(local, ready, revision, now, visible, cache, keepCache)
     @Composable
     fun Pin(key: String) {
         val pinned = key in pins
@@ -189,11 +194,17 @@ internal fun NowScreen(
                     }
                 val name = if (target.recent == null) to.displayName() else ""
                 val query = origin?.let { NowQuery(it, to, options, prefs.lessOutside) }
-                val result = query?.let { session.plan(it) }
+                val cacheKey = "target:${target.key}"
+                val result =
+                    if (query != null) {
+                        session.plan(cacheKey, query)
+                    } else {
+                        session.keptOnly(cacheKey, to, options, prefs.lessOutside, evening = null)
+                    }
                 val pick = result?.reading?.selected
                 val status =
                     when {
-                        query == null -> ""
+                        query == null && pick == null -> ""
                         result == null -> tr("Finding a connection…")
                         result.reading == null -> tr("Journeys unavailable right now.")
                         pick == null -> tr("No connection found right now")
@@ -217,11 +228,15 @@ internal fun NowScreen(
                     }
                 }
             }
-            if (home != null && origin != null && page.evening != null) {
+            if (home != null && page.evening != null) {
                 item(key = "last") {
                     val evening = remember(page.evening) { Evening.of(page.evening, home = true) } ?: return@item
-                    val query = NowQuery(origin, home.place, options, prefs.lessOutside, evening)
-                    val result = session.plan(query)
+                    val result =
+                        if (origin != null) {
+                            session.plan("last", NowQuery(origin, home.place, options, prefs.lessOutside, evening))
+                        } else {
+                            session.keptOnly("last", home.place, options, prefs.lessOutside, evening)
+                        }
                     val reading = result?.reading
                     val pick = reading?.selected
                     if (pick != null) {
@@ -304,6 +319,8 @@ private class NowSession(
     val revision: Int,
     val now: Int,
     val visible: Boolean,
+    val cache: NowCache,
+    val keepCache: Boolean,
 ) {
     @Composable
     fun refresh(request: Any, interval: Int, load: suspend () -> Unit): Boolean {
@@ -319,19 +336,52 @@ private class NowSession(
     }
 
     @Composable
-    fun plan(query: NowQuery): Result? {
+    fun keptOnly(
+        cacheKey: String,
+        to: kante.v1.Place,
+        options: kante.v1.PlanOptions,
+        lessOutside: Boolean,
+        evening: Evening?,
+    ): Result? {
+        if (!keepCache) return null
+        val kept =
+            remember(cacheKey, to, options, lessOutside, evening, keepCache) {
+                cache.read(cacheKey, to, null, options, lessOutside, evening, now, keepCache)
+            } ?: return null
+        val reading = remember(kept.answer, now) { kept.answer.read(now) } ?: return null
+        return Result(reading, kept.answer.live, kept.at)
+    }
+
+    @Composable
+    fun plan(cacheKey: String, query: NowQuery): Result? {
         var anchor by remember(revision) { mutableStateOf(query.from) }
         val distance = metres(anchor.pos, query.from.pos)
         val threshold = if (query.evening == null) 200 else 500
         val from = if (distance >= threshold) query.from else anchor
         SideEffect { anchor = from }
         val request = query.copy(from = from)
-        var snapshot by remember(request) { mutableStateOf<NowSnapshot?>(null) }
+        var snapshot by
+            remember(request, keepCache) {
+                mutableStateOf(
+                    cache.read(
+                        cacheKey,
+                        request.to,
+                        request.from,
+                        request.options,
+                        request.lessOutside,
+                        request.evening,
+                        now,
+                        keepCache,
+                    ),
+                )
+            }
         val answer = snapshot?.answer
         val reading = remember(answer, now) { answer?.read(now) }
         val tried =
             refresh(request, reading?.refresh ?: 60) {
-                snapshot = request.refreshed(snapshot, request.loadCached(local, now), now)
+                val loaded = request.loadCached(local, now)
+                if (loaded != null) cache.write(cacheKey, request, loaded, now, keepCache)
+                snapshot = request.refreshed(snapshot, loaded, now)
             }
         if (!tried && snapshot == null) return null
         return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at)
