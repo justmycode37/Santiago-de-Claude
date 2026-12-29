@@ -36,73 +36,67 @@ final class SavedCardTests: XCTestCase {
             t: 1
         )
     }
-    private func ride(
-        _ from: String,
-        _ to: String,
-        _ dep: Double,
-        _ arr: Double,
-        _ change: (inout SavedRide) -> Void = { _ in }
-    ) -> SavedRide {
-        var r = SavedRide(label: "IC 8", from: from, to: to, dep: t + dep * min, arr: t + arr * min)
-        change(&r)
-        return r
-    }
-    private func both(_ a: (inout SavedRide) -> Void = { _ in }, _ b: (inout SavedRide) -> Void = { _ in
-    }) -> SavedHeard {
-        SavedHeard(rides: [ride("Bern", "Olten", 0, 27, a), ride("Olten", "Zürich HB", 35, 65, b)], at: t)
-    }
-    private func says(_ now: Double, _ heard: SavedHeard? = nil, _ s: SavedJourney? = nil) -> SavedSays {
-        SavedSays(
-            s ?? saved(),
-            heard: heard,
-            now: now
-        )
+    private func plan(_ s: SavedJourney, first: String = "a", walk: Int = 0) -> JourneyTimeline {
+        let dep = UInt32(s.dep + walk)
+        var legs: [Kante_V1_Leg] = []
+        if walk > 0 { legs.append(Fx.walk(.access, dep: UInt32(s.dep), arr: dep)) }
+        legs += [
+            Fx.ride(first, line: Fx.ic, headsign: "Olten", from: Fx.call(1, "Bern", id: "st:be", dep: dep),
+                    to: Fx.call(2, "Olten", id: "st:ol", arr: dep + 1620)),
+            Fx.walk(.transfer, dep: dep + 1620, arr: dep + 1800),
+            Fx.ride("b", line: Fx.line("107", category: "B", mode: .bus), headsign: "Zürich HB",
+                    from: Fx.call(1, "Olten", id: "st:ol", dep: dep + 2100),
+                    to: Fx.call(2, "Zürich HB", id: "st:zh", arr: dep + 3900))
+        ]
+        return JourneyTimeline(Journey(Fx.journey(first, legs)), destination: s.j.to.title)
     }
 
-    // MARK: What was written down with it
+    private func kept(_ id: String = "a", _ dep: Double? = nil) -> SavedJourney {
+        var s = saved(id, dep)
+        let t = plan(s)
+        s.j.rides = t.journey.ridesKey
+        s.plan = KeptJourney(t, withLive: true)
+        return s
+    }
+
+    private func says(_ now: Double, _ s: SavedJourney? = nil) -> SavedSays {
+        let s = s ?? saved()
+        return SavedSays(s, timeline: s.timeline, now: now)
+    }
 
     func testItsRidesForTheQuestionsToTheEngine() {
         XCTAssertEqual(saved().j.rideKeys, ["st:be|1|st:ol|IC8", "st:ol|2|st:zh|107"])
     }
 
     func testLinesStopsAndTimesWithoutAnyAnswer() {
-        let w = SavedWritten(saved())
-        XCTAssertEqual(w.rides, [ride("Bern", "Olten", 0, 27), ride("Olten", "Zürich HB", 35, 65) { $0.label = "107" }])
-        XCTAssertEqual([w.before, w.after], [0, 0])
-        let walked = SavedWritten(saved("a", t - 10 * min, "13:55 – 15:16 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8"))
-        XCTAssertEqual([walked.before, walked.after, walked.rides[0].dep], [600, 360, t])
-        let night = SavedWritten(saved("a", t, "23:50 – 00:20 · S1\n23:58 Bern → 00:20 Thun · S1"))
-        XCTAssertEqual([night.before, night.after, night.rides[0].arr - night.rides[0].dep], [480, 0, 22 * min])
-        XCTAssertEqual(
-            SavedWritten(saved("a", t, "14:04 – 15:10 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8")).before,
-            0,
-            "a minute is no walk"
-        )
-        XCTAssertEqual(SavedWritten(saved("a", t, "whatever it was")).rides, [])
+        let v = says(t, kept())
+        XCTAssertEqual(v.rides.map(\.label), ["IC 8", "107"])
+        XCTAssertEqual(v.rides.map(\.from), ["Bern", "Olten"])
+        XCTAssertEqual(v.rides.map(\.dep), [t, t + 35 * min])
+        XCTAssertEqual(says(t).written, Self.two)
+        XCTAssertTrue(says(t).rides.isEmpty, "a description is never parsed into a timetable")
     }
 
-    /// What the app itself writes down is what is read here.
-    func testItReadsWhatTheAppWrites() {
-        let j = Fx.direct("a", dep: 10), line = JourneyTimeline(Journey(j), destination: "")
-        let e = SavedJourney(
-            id: "a",
-            j: SharedJourney(
-                from: Self.end("Bern", 7.4),
-                to: Self.end("Zürich HB", 8.5),
-                arriveBy: false,
-                at: Int(line.start),
-                rides: line.journey.ridesKey,
-                description: line.description
-            ),
-            dep: Int(line.start),
-            arr: Int(line.end),
-            t: 1
-        )
-        let w = SavedWritten(e), r = line.rides[0]
-        XCTAssertEqual(w.rides.map(\.dep), [r.from.live(arrival: false)!])
-        XCTAssertEqual(w.rides.map(\.arr), [r.to.live(arrival: true)!])
-        XCTAssertEqual(w.rides.map(\.label), [r.line.label])
-        XCTAssertEqual(e.j.rideKeys, [r.legs[0].key])
+    func testItReadsWhatTheAppWrites() throws {
+        let saved = saved(), line = plan(saved, walk: 600)
+        let draft = line.toKeep(line.shown(from: saved.j.from, to: saved.j.to, arriveBy: false))
+        let suite = UUID().uuidString, d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let now = Date(timeIntervalSince1970: t)
+        var log = SavedJourneyLog()
+        XCTAssertTrue(log.add(draft.journey, dep: draft.dep, arr: draft.arr, now: now, plan: draft.plan))
+        d.set(log.data, forKey: SavedJourneyLog.key)
+        let e = try XCTUnwrap(SavedJourneyLog.read(d).list(now: now).first)
+        XCTAssertEqual(e.timeline?.wholeQuestion.journey, line.wholeQuestion.journey)
+        XCTAssertEqual(e.j.rides, draft.journey.rides)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(e.j), as: UTF8.self).contains("\"plan\""))
+        var here = saved.j.from
+        here.title = JourneyEnd.yourLocation
+        let board = line.toKeep(line.shown(from: here, to: saved.j.to, arriveBy: false))
+        let copy = try XCTUnwrap(board.plan?.timeline(to: "Zürich HB"))
+        XCTAssertEqual(copy.wholeQuestion.journey.legs, Array(line.wholeQuestion.journey.legs.dropFirst()))
+        XCTAssertEqual(copy.rides.first?.said?.firstLeg, 0)
+        XCTAssertEqual(copy.start, t + 600)
     }
 
     // MARK: What a card says
@@ -127,11 +121,8 @@ final class SavedCardTests: XCTestCase {
         func when(_ minutes: Double, _ s: SavedJourney? = nil) -> SavedSays
             .When
         {
-            let now = t - minutes * min; return says(
-                now,
-                nil,
-                s
-            ).when(now: now)
+            let now = t - minutes * min
+            return says(now, s).when(now: now)
         }
         XCTAssertEqual(when(12), .minutes(12))
         XCTAssertEqual(when(0), .minutes(0))
@@ -147,55 +138,37 @@ final class SavedCardTests: XCTestCase {
                 )
             )
         )
-        let walk = saved("a", t - 10 * min, "13:55 – 15:10 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8")
+        var walk = saved("a", t - 10 * min)
+        walk.plan = KeptJourney(plan(walk, walk: 600))
         XCTAssertEqual(when(22, walk), .minutes(12), "it begins on foot: it is you who leaves")
-        XCTAssertTrue(says(t - h, nil, walk).isWalk)
+        XCTAssertTrue(says(t - h, walk).isWalk)
         XCTAssertEqual(when(-1), .left(t))
         XCTAssertEqual(when(-66), .arrived(t + 65 * min))
     }
 
-    func testLateItLeavesAndArrivesLaterAndTheWalkGoesWithIt() {
-        let v = says(t, both({ $0.dep += 240; $0.late = 4 }, { $0.arr += 300 }))
-        XCTAssertEqual(v.stage, .ahead)
-        XCTAssertEqual([v.leave, v.arrive], [t + 4 * min, t + 70 * min])
-        XCTAssertEqual(v.when(now: t), .minutes(4))
-        let walk = saved("a", t - 10 * min, "13:55 – 15:16 · IC 8\n14:05 Bern → 15:10 Zürich HB · IC 8")
-        let w = says(t - h, SavedHeard(rides: [ride("Bern", "Zürich HB", 5, 70)], at: t), walk)
-        XCTAssertEqual([w.leave, w.arrive], [t - 5 * min, t + 76 * min])
-    }
-
-    func testCancelledAStopLeftOutAChangeMissed() {
-        func off(_ heard: SavedHeard, _ now: Double? = nil) -> SavedSays {
-            says(now ?? t - 12 * min, heard)
-        }
-        XCTAssertNil(off(both()).off)
-        let cancelled = both({ $0.off = .cancelled })
-        XCTAssertEqual(off(cancelled).off, .ride(.cancelled, cancelled.rides[0]!))
-        XCTAssertEqual(off(cancelled).when(now: t - 12 * min), .at(t, day: nil), "it is not counted down to")
-        if case .ride(.to, let r)? = off(both({ _ in }, { $0.off = .to })).off { XCTAssertEqual(r.to, "Zürich HB") }
-        else { XCTFail() }
-        if case .missed(let r)? = off(both({ $0.arr = self.t + 36 * 60 })).off { XCTAssertEqual(r.from, "Olten") }
-        else { XCTFail() }
-        XCTAssertNil(off(both({ $0.arr = self.t + 35 * 60 })).off, "to the minute it is still one")
-        XCTAssertNil(off(cancelled, t + 10 * min).off, "it has left by now, whatever is said of it")
-        XCTAssertNotNil(off(both({ $0.off = .to }), t + 10 * min).off, "on the way there it matters where it stops")
-    }
-
-    func testALineKeepsTheNameItWasSavedWith() {
-        XCTAssertEqual(says(t, both({ $0.label = "IC" }, { $0.label = "" })).rides.map(\.label), ["IC 8", "107"])
-    }
-
-    func testARideTheEngineDoesNotKnowIsToldAsItWasSaved() {
-        let v = says(t - h, SavedHeard(rides: [nil, ride("Olten", "Zürich HB", 35, 68)], at: t))
-        XCTAssertEqual([v.leave, v.arrive], [t, t + 68 * min])
-        XCTAssertEqual(v.rides.map(\.label), ["IC 8", "107"])
+    func testMissedChangeWasHiddenWhenTheTrainsDidNotOverlap() async throws {
+        let s = kept(), e = Engine(), now = Date(timeIntervalSince1970: t - 600)
+        let store = SavedCardStore(list: { _ in [s] }, engine: e.engine, now: { now })
+        var said = plan(s).journey.api.said
+        said.changes[0].level = .missed
+        e.response = .with { $0.said = [said]; $0.realtime = true }
+        await store.refresh()
+        let v = try XCTUnwrap(store.cards(now: t - 600).first?.says)
+        XCTAssertEqual(v.off, .missed(v.rides[1]))
+        XCTAssertEqual(v.when(now: t - 600), .at(t, day: nil))
+        said.changes[0].level = .tight
+        e.response = .with { $0.said = [said]; $0.realtime = true }
+        await store.refresh(all: true)
+        let tight = try XCTUnwrap(store.cards(now: t - 600).first?.says)
+        XCTAssertTrue(tight.tight)
+        XCTAssertNil(tight.off)
     }
 
     // MARK: Which are shown, and where
 
     private func card(_ id: String, _ inHours: Double, pinned: Bool = false) -> SavedCard {
         let s = saved(id, t + inHours * h)
-        return SavedCard(saved: s, says: says(t, nil, s), isPinned: pinned)
+        return SavedCard(saved: s, says: says(t, s), isPinned: pinned)
     }
     private func at(_ cards: [SavedCard], all: Bool = false) -> [String] {
         let p = SavedCard.placed(cards, now: t, all: all)
@@ -267,90 +240,146 @@ final class SavedCardTests: XCTestCase {
         )
     }
 
-    func testAVehiclesTripAsARide() {
-        var trip = Kante_V1_Trip()
-        trip.line = Fx.line("IC 8", category: "IC", mode: .rail)
-        trip.calls = [
-            Fx.call(1, "Thun"),
-            Fx.call(2, "Bern", label: "7", dep: Fx.at(3), aimedDep: Fx.at(0), live: true, planned: "4"),
-            Fx.call(3, "Olten", arr: Fx.at(30))
-        ]
-        XCTAssertNil(SavedRide(trip), "nobody says where they get on")
-        (trip.fromSeq, trip.toSeq) = (2, 3)
-        XCTAssertEqual(
-            SavedRide(trip),
-            SavedRide(
-                label: "IC 8",
-                from: "Bern",
-                to: "Olten",
-                dep: Double(Fx.at(3)),
-                arr: Double(Fx.at(30)),
-                late: 3,
-                category: "IC",
-                quay: .init(kind: .platform, label: "7", planned: "4")
-            )
-        )
-        var other = trip
-        other.toSeq = 9
-        XCTAssertNil(SavedRide(other), "a stop it does not make at all")
-        other = trip
-        other.calls[2].skipped = true
-        XCTAssertEqual(SavedRide(other)?.off, .to)
-        trip.cancelled = true
-        XCTAssertEqual(SavedRide(trip)?.off, .cancelled)
-    }
-
     // MARK: Asked and changed (the store)
 
-    private final class Engine: @unchecked Sendable {
+    private nonisolated final class Engine: @unchecked Sendable {
         private let lock = NSLock()
-        private var _asked: [String] = []
-        var asked: [String] { lock.withLock { _asked } }
+        private var _asked: [[Kante_V1_HeldJourney]] = [], _plans: [Kante_V1_PlanRequest] = []
+        var asked: [[Kante_V1_HeldJourney]] { lock.withLock { _asked } }
+        var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
         var failure: KanteError?
-        func trip(_ r: Kante_V1_TripRequest) throws -> Kante_V1_Trip {
-            lock.withLock { _asked.append("\(r.id) \(r.date)") }
-            if let failure { throw failure }
-            return Kante_V1_Trip()
+        var response: Kante_V1_RefreshResponse?
+        var offered: [Kante_V1_Journey] = []
+        var engine: JourneyEngine {
+            JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
+                self.lock.withLock { self._plans.append(r) }
+                return Fx.chosen(.with { $0.journeys = self.offered }, for: r)
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in
+                XCTFail("A saved card asked for an individual trip")
+                throw KanteError(reason: .down)
+            }, refresh: { q in
+                self.lock.withLock { self._asked.append(q) }
+                if let failure = self.failure { throw failure }
+                return self.response ?? .with { $0.realtime = true; $0.said = q.map(\.said) }
+            }, reverse: { _ in throw KanteError(reason: .down) })
         }
+    }
+
+    func testPartialRefreshLostTheLastConfirmedDelay() throws {
+        let s = kept(), now = Date(timeIntervalSince1970: t - 120)
+        var timeline = plan(s)
+        let trip = Kante_V1_Trip.with {
+            $0.tripID = "a"
+            $0.serviceDate = "2026-12-08"
+            $0.calls = [Fx.call(1, "Bern", label: "7", dep: UInt32(t + 180), aimedDep: UInt32(t),
+                                live: true, planned: "4"), timeline.rides[0].to]
+        }
+        let q = timeline.wholeQuestion
+        timeline.take(SaidStandIn.refresh([q.journey], [trip]), to: q, at: now)
+        var updated = try XCTUnwrap(KeptJourney(timeline, withLive: true)?.timeline(to: s.j.to.title))
+        let next = updated.wholeQuestion
+        XCTAssertEqual(next.journey.legs.first?.ride.lastDep, UInt32(t + 180))
+        updated.take(.with { $0.realtime = true; $0.said = [next.journey.said] }, to: next, at: now)
+        let card = SavedSays(s, timeline: updated, now: t)
+        XCTAssertEqual(card.rides.first?.late, 3)
+        XCTAssertEqual(card.rides.first?.quay, .init(kind: .platform, label: "7", planned: "4"))
+        XCTAssertEqual(card.leave, t + 180)
+    }
+
+    func testReissuedTripCouldBeReplacedByTheBestTrain() async throws {
+        let e = Engine(), s = kept(), now = Date(timeIntervalSince1970: t - 60)
+        let store = SavedCardStore(list: { _ in [s] }, engine: e.engine, now: { now })
+        e.failure = .status(KanteError.notFound, message: nil)
+        e.offered = [Fx.direct("other", dep: 10)]
+        await store.refresh()
+        XCTAssertEqual(e.asked.count, 1)
+        XCTAssertEqual(e.plans.count, 1)
+        let request = try XCTUnwrap(e.plans.first)
+        XCTAssertTrue(request.from.hasPos, "the saved request must go to CachedPlan")
+        XCTAssertEqual(request.choose.wanted.rides, s.j.rides)
+        XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
+        await store.refresh(all: true)
+        XCTAssertEqual(e.plans.count, 1)
+        let restored = SavedCardStore(list: { _ in [s] }, engine: e.engine, now: { now })
+        e.offered.append(plan(s, first: "new").journey.api)
+        await restored.refresh()
+        XCTAssertEqual(e.plans.count, 2)
+        e.failure = nil
+        await restored.refresh(all: true)
+        XCTAssertEqual(e.asked.last?.first?.legs.first?.ride.tripID, "new")
+        XCTAssertEqual(e.plans.count, 2)
+    }
+
+    func testReplyForAnOlderBookmarkOverwroteTheNewOne() async {
+        var s = kept()
+        let start = Gate(), finish = Gate(), now = Date(timeIntervalSince1970: t - 60)
+        var engine = Engine().engine
+        engine.refresh = { q in
+            await start.open()
+            await finish.wait()
+            return .with { $0.said = [q[0].said]; $0.realtime = true }
+        }
+        let store = SavedCardStore(list: { _ in [s] }, engine: engine, now: { now })
+        let pending = Task { await store.refresh() }
+        await start.wait()
+        s = kept("a", t + 600)
+        await finish.open()
+        await pending.value
+        XCTAssertEqual(store.cards(now: t).first?.says.leave, t + 600)
+    }
+
+    func testMissingAndWalkingCopiesWereAskedFor() async {
+        let e = Engine(), now = Date(timeIntervalSince1970: t - 60)
+        var walk = saved("walk")
+        let line = JourneyTimeline(Journey(Fx.journey("walk", [
+            Fx.walk(.access, dep: UInt32(t), arr: UInt32(t + 600))
+        ])), destination: "Zürich HB")
+        walk.plan = KeptJourney(line)
+        let list = [saved(), walk]
+        let store = SavedCardStore(list: { _ in list }, engine: e.engine, now: { now })
+        await store.refresh(all: true)
+        XCTAssertTrue(e.asked.isEmpty && e.plans.isEmpty)
+        XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
     }
 
     func testOnlyWhatIsOnShowIsAskedAndSeldom() async throws {
         let d = try XCTUnwrap(UserDefaults(suiteName: "saved-card-tests"))
         d.removePersistentDomain(forName: "saved-card-tests")
         defer { d.removePersistentDomain(forName: "saved-card-tests") }
-        let engine = Engine(), list = (1 ... 4).map { saved("\($0)", t + Double($0) * 4 * h) }
+        let engine = Engine(), list = (1 ... 4).map { kept("\($0)", t + Double($0) * 4 * h) }
         var now = t, secs = 0.0
         let store = SavedCardStore(
             list: { _ in list },
-            trip: { try engine.trip($0) },
+            engine: engine.engine,
             defaults: d,
             now: { Date(timeIntervalSince1970: now) },
             secs: { secs }
         )
         await store.refresh()
-        XCTAssertEqual(engine.asked.count, 6, "three cards of two rides")
-        XCTAssertEqual(Set(engine.asked), ["st:be|1|st:ol|IC8 ", "st:ol|2|st:zh|107 "])
+        XCTAssertEqual(engine.asked.count, 3, "one refresh per visible card")
+        XCTAssertTrue(engine.asked.allSatisfy { $0.count == 1 && $0[0].trips.count == 2 })
+        XCTAssertEqual(engine.asked.first?.first?.legs[1].walk.durationS, 180)
         now += 100
         await store.refresh()
-        XCTAssertEqual(engine.asked.count, 6)
+        XCTAssertEqual(engine.asked.count, 3)
         store.showsAll = true
         await store.refresh()
-        XCTAssertEqual(engine.asked.count, 8, "the fourth is on show now")
+        XCTAssertEqual(engine.asked.count, 4, "the fourth is on show now")
         await store.refresh(all: true)
-        XCTAssertEqual(engine.asked.count, 16, "pulled down: every one")
-        // no answer: again after two seconds; and a ride the engine does not know is no failure
+        XCTAssertEqual(engine.asked.count, 8, "pulled down: every one")
+        // no answer: again after two seconds
         engine.failure = KanteError(reason: .down)
         await store.refresh(all: true)
         XCTAssertEqual(store.waiting.count, 4)
         secs = 3
-        engine.failure = KanteError(reason: .refused)
+        engine.failure = nil
         await store.refresh()
         XCTAssertEqual(store.waiting.count, 0)
         XCTAssertEqual(store.cards(now: now)[0].says.rides.map(\.label), ["IC 8", "107"])
         // pinned, it stands on top, also the next time
         store.pin("3", true)
         XCTAssertEqual(store.placed(now: now).above.map(\.saved.id), ["3"])
-        XCTAssertTrue(SavedCardStore(list: { _ in list }, trip: { try engine.trip($0) }, defaults: d).isPinned("3"))
+        XCTAssertTrue(SavedCardStore(list: { _ in list }, engine: engine.engine, defaults: d).isPinned("3"))
         XCTAssertEqual(Set(store.ends(now: now).map(\.title)), ["Zürich HB"])
     }
 }

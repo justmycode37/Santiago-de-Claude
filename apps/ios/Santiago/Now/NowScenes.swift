@@ -227,16 +227,14 @@ enum NowScenes {
                 _ category: String,
                 _ platform: String,
                 planned: String? = nil,
-                late: Int = 0,
-                off: RideTrouble? = nil
+                late: Int = 0
             ) -> SavedRide {
                 let delay = Double(late), left: Double = now + (dep + delay) * 60,
                     there: Double = now + (arr + delay) * 60
                 var r = SavedRide(label: line, from: from, to: to, dep: left, arr: there)
                 r.late = late
                 r.category = category
-                r.quay = NowOption.Quay(kind: .platform, label: platform, planned: planned)
-                r.off = off
+                if !platform.isEmpty { r.quay = NowOption.Quay(kind: .platform, label: platform, planned: planned) }
                 return r
             }
         }
@@ -261,7 +259,7 @@ enum NowScenes {
             _ now: Double,
             walk: Double = 0,
             via: String? = nil
-        ) -> SavedJourney {
+        ) -> SavedCard {
             func time(_ m: Double) -> Double {
                 now + m * 60
             }
@@ -283,7 +281,12 @@ enum NowScenes {
                 description: text.joined(separator: "\n")
             )
             if let via { j.via = JourneyVia(place: sceneEnd(via), stayS: 0) }
-            return SavedJourney(id: id, j: j, dep: dep, arr: arr, t: 1)
+            let saved = SavedJourney(id: id, j: j, dep: dep, arr: arr, t: 1)
+            var says = SavedSays(saved, timeline: nil, now: now)
+            says.written = nil
+            says.rides = rides.map { $0.heard(now, "", "") }
+            says.isWalk = walk > 0
+            return SavedCard(saved: saved, says: says)
         }
 
         /// (the app runs at 13:52: the times are those a journey was saved with)
@@ -297,12 +300,13 @@ enum NowScenes {
                 now,
                 walk: 9
             )
-            var list: [SavedJourney] = [], heard: [String: SavedHeard] = [:], pinned: [String] = []
+            var list: [SavedCard] = []
             switch scene {
             case "now-saved", "now-saved-pinned":
                 list = [soon, later]
-                heard["1"] = SavedHeard(rides: [ic.heard(now, "IC", "7", late: 3), on.heard(now, "IR", "8")], at: now)
-                if scene == "now-saved-pinned" { pinned = ["2"] }
+                list[0].says.rides = [ic.heard(now, "IC", "7", late: 3), on.heard(now, "IR", "8")]
+                list[0].says.leave += 180
+                list[1].isPinned = scene == "now-saved-pinned"
             case "now-saved-days":
                 list = [later]
                 for d in 2 ... 6 {
@@ -325,15 +329,15 @@ enum NowScenes {
                     "IR 15"
                 )
                 list = [sceneJourney("3", [left], now), soon, sceneJourney("4", [gone], now, walk: 8)]
-                heard["3"] = SavedHeard(rides: [left.heard(now, "S", "1", late: 2)], at: now)
-                heard["1"] = SavedHeard(
-                    rides: [ic.heard(now, "IC", "9", planned: "7", late: 14), on.heard(now, "IR", "8")],
-                    at: now
-                )
-                heard["4"] = SavedHeard(rides: [gone.heard(now, "IR", "3", off: .cancelled)], at: now)
+                list[0].says.rides = [left.heard(now, "S", "1", late: 2)]
+                list[1].says.rides = [ic.heard(now, "IC", "9", planned: "7", late: 14), on.heard(now, "IR", "8")]
+                list[1].says.leave += 840
+                list[1].says.off = .missed(list[1].says.rides[1])
+                list[2].says.rides = [gone.heard(now, "IR", "3")]
+                list[2].says.off = .ride(.cancelled, list[2].says.rides[0])
             default: break
             }
-            store.show(list, heard: heard, pinned: pinned)
+            store.standIn = list
         }
     #endif
 }

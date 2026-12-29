@@ -3,7 +3,7 @@ import SwiftProtobuf
 
 /// A journey as it was planned, as it is kept on the device with a reminder to leave: its live times can be asked for whatever is on the page,
 /// also after the app was ended, and it can be shown again once the planner offers it no more, for a ride of it is cancelled.
-nonisolated struct KeptJourney: Codable, Sendable, Equatable {
+nonisolated struct KeptJourney: Codable, Sendable, Hashable {
     /// The rides it makes (`Journey.ridesKey`).
     var rides: String
     /// When it was kept.
@@ -17,14 +17,32 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
     private var extraMin: Int
     /// What was heard last of its rides: delays, other platforms, cancellations. nil: it is kept by the plan alone.
     private var heard: [Heard]?
-    private struct Heard: Codable, Sendable, Equatable { var ride: Int, leg: Int, at: Date, trip: Data }
+    private struct Heard: Codable, Sendable, Hashable { var ride: Int, leg: Int, at: Date, trip: Data }
 
     /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
-    init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false) {
-        var api = t.journey.api
+    init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false, fromBoard: Bool = false) {
+        var api = t.journey.api, asked = t.journey.held
         if let said = t.journey.engineSaid { api.said = said }
+        // A bookmark from the traveller's position starts at the boarding stop. Drop the way there.
+        let skip = fromBoard ? t.rides.first?.leg ?? 0 : 0
+        if skip > 0 {
+            guard api.legs.indices.contains(skip), asked.legs.indices.contains(skip),
+                  api.said.rides.allSatisfy({ $0.firstLeg >= skip && $0.lastLeg >= skip }) else { return nil }
+            api.legs.removeFirst(skip)
+            asked.legs.removeFirst(skip)
+            api.dep = api.legs[0].ride.from.dep
+            if api.hasSaid {
+                api.said.leave = t.rides[0].from.dep
+                api.said.clearBeThere()
+                api.said.clearFirst()
+                for i in api.said.rides.indices {
+                    api.said.rides[i].firstLeg -= UInt32(skip)
+                    api.said.rides[i].lastLeg -= UInt32(skip)
+                }
+            }
+        }
         guard let record = try? api.serializedData(),
-              let held = try? t.journey.held.serializedData() else { return nil }
+              let held = try? asked.serializedData() else { return nil }
         (rides, self.at, self.record, self.held, via, extraMin) = (
             t.journey.ridesKey,
             at,
@@ -40,7 +58,7 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
         .compactMap { JourneyStations.part(ofStep: $0, in: t) })
         walks = t.journey.engineWalks.keys
             .reduce(into: [:]) { out, p in
-                if !old.contains(p) { out[p] = try? t.journey.parts[p].walk?.serializedData() }
+                if p >= skip, !old.contains(p) { out[p - skip] = try? t.journey.parts[p].walk?.serializedData() }
             }
         guard withLive else { return }
         heard = t.rides.enumerated().flatMap { i, r in

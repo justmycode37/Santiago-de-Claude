@@ -1,90 +1,28 @@
 import Foundation
 
-/// A ride of a saved journey: as it was written down when it was saved, or as its vehicle's trip has it now. Times are Unix seconds.
+/// A ride as shown on a bookmark. Times are Unix seconds.
 nonisolated struct SavedRide: Hashable, Sendable {
-    /// "IC 8", "107".
-    var label: String
-    var from: String
-    var to: String
-    var dep: Double
-    var arr: Double
-    /// It leaves this many minutes late.
+    var label: String, from: String, to: String
+    var dep: Double, arr: Double
     var late = 0
-    /// Of the timetable ("IC", "B"); nil before the first answer.
     var category: String?
-    /// Where it leaves from, where that is known.
     var quay: NowOption.Quay?
-    /// What live data has taken from it.
-    var off: RideTrouble?
 }
 
 nonisolated extension SavedRide {
-    /// The trip of one ride (`Kante_V1_RideLeg.key`), where one gets on and off as the engine says; nil where it does not make the two stops.
-    init?(_ trip: Kante_V1_Trip) {
-        guard trip.hasFromSeq, trip.hasToSeq, let a = trip.calls.first(where: { $0.seq == trip.fromSeq }),
-              let b = trip.calls.first(where: { $0.seq == trip.toSeq }),
-              let dep = a.expectedDep ?? a.timetabledDep, let arr = b.expectedArr ?? b.timetabledArr else { return nil }
-        let line = ShownLine(trip.line, to: trip.headsign)
+    init(_ ride: JourneyRide, in t: JourneyTimeline) {
+        let q = QuayInfo(ride, arrival: false)
         self.init(
-            label: line.label,
-            from: a.stopName,
-            to: b.stopName,
-            dep: Double(dep),
-            arr: Double(arr),
-            late: max(0, a.lateMinutes(arrival: false)),
-            category: line.category,
-            off: trip.cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil
+            label: ride.line.label,
+            from: ride.from.stopName,
+            to: ride.to.stopName,
+            dep: ride.from.live(arrival: false) ?? t.start,
+            arr: ride.to.live(arrival: true) ?? t.end,
+            late: Int(ride.said?.board.lateMin ?? 0),
+            category: ride.line.category,
+            quay: q.label.isEmpty ? nil : .init(kind: q.kind, label: q.label, planned: q.planned)
         )
-        let now = QuayText.split(a.quay.label).num, plan = a.hasPlannedLabel ? QuayText.split(a.plannedLabel).num : ""
-        if !now
-            .isEmpty { quay = .init(kind: .init(line), label: now, planned: plan.isEmpty || plan == now ? nil : plan) }
     }
-}
-
-/// What was written down as it was saved ("14:05 – 15:10 · IC 8", then a line a ride): its rides, and how long the walks to the first and from the last take.
-nonisolated struct SavedWritten: Equatable, Sendable {
-    var rides: [SavedRide] = []
-    var before = 0.0, after = 0.0
-
-    init(_ s: SavedJourney) {
-        let lines = (s.j.description ?? "").components(separatedBy: "\n"),
-            ends = lines[0].components(separatedBy: " – ").map(Self.time)
-        var first: Double?, last: Double?
-        for line in lines.dropFirst() {
-            guard let m = line.wholeMatch(of: #/(\d\d?:\d\d) (.*) → (\d\d?:\d\d) (.*) · (.*)/#) else { continue }
-            let dep = Self.time(m.1), arr = Self.time(m.3), at = Double(s.dep) + Self.gap(ends.first ?? nil, dep)
-            rides.append(SavedRide(
-                label: String(m.5),
-                from: String(m.2),
-                to: String(m.4),
-                dep: at,
-                arr: at + Self.gap(dep, arr)
-            ))
-            (first, last) = (first ?? dep, arr)
-        }
-        guard !rides.isEmpty else { return }
-        // (a minute is none: the ride was a little late as it was saved)
-        let walk = Self.gap(ends.first ?? nil, first)
-        before = walk < 120 ? 0 : walk
-        after = ends.count > 1 ? Self.gap(last, ends[1]) : 0
-    }
-
-    private static func time(_ s: some StringProtocol) -> Double? {
-        guard let m = String(s).firstMatch(of: #/(\d\d?):(\d\d)/#), let h = Double(m.1),
-              let min = Double(m.2) else { return nil }
-        return h * 3600 + min * 60
-    }
-    /// From one time of day to a later one, over midnight too.
-    private static func gap(_ a: Double?, _ b: Double?) -> Double {
-        guard let a, let b else { return 0 }
-        return (b - a + 86_400).truncatingRemainder(dividingBy: 86_400)
-    }
-}
-
-/// The rides as they were heard at `at`; nil for one the engine does not know (any more).
-nonisolated struct SavedHeard: Hashable, Sendable {
-    var rides: [SavedRide?]
-    var at: Double
 }
 
 /// What the card of a saved journey says: its own rides and times, with what is known of them now.
@@ -102,35 +40,29 @@ nonisolated struct SavedSays: Hashable, Sendable {
     var arrive: Double
     var rides: [SavedRide]
     var off: Off?
+    var tight = false
+    var written: String?
 
-    init(_ s: SavedJourney, heard: SavedHeard?, now: Double) {
-        let w = SavedWritten(s), n = max(w.rides.count, heard?.rides.count ?? 0)
-        func told(_ i: Int) -> SavedRide? {
-            heard.flatMap { $0.rides.indices.contains(i) ? $0.rides[i] : nil }
-        }
-        rides = (0 ..< n).compactMap { i in
-            let was = w.rides.indices.contains(i) ? w.rides[i] : nil
-            guard var ride = told(i) else { return was }
-            // (a vehicle's trip may only say "S": the line keeps the name it was saved with)
-            if let was, !was.label.isEmpty { ride.label = was.label }
-            return ride
-        }
-        isWalk = w.before > 0
-        let first = rides.first
-        leave = first.map { $0.dep - w.before } ?? Double(s.dep)
-        arrive = told(n - 1).map { $0.arr + w.after } ?? max(Double(s.arr), leave)
-        stage = arrive <= now ? .there : (first?.dep ?? leave) <= now - NowOption.grace ? .gone : .ahead
+    init(_ s: SavedJourney, timeline: JourneyTimeline?, now: Double) {
+        let said = timeline?.journey.api.said ?? Kante_V1_JourneySaid()
+        leave = said.leave > 0 ? Double(said.leave) : Double(s.dep)
+        arrive = said.arrive > 0 ? Double(said.arrive) : Double(s.arr)
+        isWalk = timeline?.steps.first?.kind == .walk
+        rides = timeline.map { t in t.rides.map { SavedRide($0, in: t) } } ?? []
+        stage = arrive <= now ? .there : (rides.first?.dep ?? leave) <= now - NowOption.grace ? .gone : .ahead
+        guard let t = timeline else { written = s.j.description; return }
         guard stage != .there else { return }
-        // (a ride that has left took them along, whatever is heard of it now; where they get off matters until then)
-        if let r = rides
-            .first(where: { r in r.off.map { ($0 == .to ? r.arr : r.dep + NowOption.grace) > now } ?? false }),
-           let why = r.off
-        {
-            off = .ride(why, r)
-        } else if let i = rides.indices.dropFirst()
-            .first(where: { rides[$0].off == nil && rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr })
-        {
-            off = .missed(rides[i])
+        for (i, ride) in t.rides.enumerated() {
+            let r = rides[i]
+            if let why = ride.trouble(), (why == .to ? r.arr : r.dep + NowOption.grace) > now {
+                off = .ride(why, r)
+                return
+            }
+        }
+        for i in rides.indices where rides[i].dep > now {
+            let change: Kante_V1_SaidChange? = i == 0 ? said.first : t.journey.saidChange(to: i)
+            if change?.level == .missed { off = .missed(rides[i]); return }
+            if change?.level == .tight { tight = true }
         }
     }
 

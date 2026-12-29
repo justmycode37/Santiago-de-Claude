@@ -13,6 +13,7 @@ struct SavedJourneyCard: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var says: SavedSays { card.says }
+    private var warning: String? { says.off?.text ?? (says.tight ? String(localized: "Tight connection") : nil) }
     /// (with larger text nothing is cut off: it breaks where it has to, and takes as many lines)
     private var isRoomy: Bool { typeSize <= .xLarge }
     /// The whole way, for VoiceOver.
@@ -84,8 +85,11 @@ struct SavedJourneyCard: View {
 
     @ViewBuilder private var detail: some View {
         Group {
-            PartsText(["\(Self.clock(says.leave)) – \(Self.clock(says.arrive))", card.saved.viaText].compactMap(\.self)
-                .joined(separator: "\u{A0}· ")).monospacedDigit()
+            if let written = says.written { Text(verbatim: written) }
+            else {
+                PartsText(["\(Self.clock(says.leave)) – \(Self.clock(says.arrive))", card.saved.viaText]
+                    .compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+            }
             if let first = says.rides.first {
                 let from = says.stage == .ahead && first.quay?.planned == nil ? first.quay?.title : nil
                 // (the delay stands with the lines, also where the platform has no room beside them)
@@ -99,7 +103,7 @@ struct SavedJourneyCard: View {
                 }
                 if says.stage == .ahead, let quay = first.quay, quay.planned != nil { alert(quay.text) }
             }
-            if let off = says.off { alert(off.text) }
+            if let warning { alert(warning) }
             if let note { Text(verbatim: note.text) }
         }
         .font(.subheadline)
@@ -149,7 +153,7 @@ struct SavedJourneyCard: View {
                                     says.stage == .there ? nil : first.flatMap { SheetTime.spoken(late: $0.late) }
                                 ].compactMap(\.self).joined(separator: ", "),
                                 says.stage == .there ? nil : String(localized: "arrive \(Self.clock(says.arrive))"),
-                                says.off?.text, note?.text]
+                                says.written, warning, note?.text]
         return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ". ")
     }
 

@@ -37,7 +37,7 @@ final class SavedJourneyStore {
             remove(e.id, now: now)
             return nil
         }
-        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now)) else {
+        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now), plan: d.plan) else {
             return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog
                 .Message.failed
         }

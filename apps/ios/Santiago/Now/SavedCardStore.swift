@@ -1,46 +1,64 @@
 import Foundation
 import Observation
 
-/// The saved journeys on the Now page: each its own rides and times, not the place it goes to (that is `NowTargets`). Their live times are asked for by the
-/// rides, only while the page is on show, only of the cards on it, and seldom while it is long until then (`SavedSays.restS`).
+/// The cards on show ask for news of their whole journey, each in its own rhythm.
 @Observable
 final class SavedCardStore {
     /// "Show all".
     var showsAll = false
 
-    private var heard: [String: SavedHeard] = [:]
-    private var pins: JourneyPins
-    private var retries: [String: NowRetry] = [:]
-    @ObservationIgnored private var tried: [String: Double] = [:]
+    @Observable private final class Record {
+        let saved: SavedJourney
+        var timeline: JourneyTimeline?
+        var asked: Double?
+        var retry = NowRetry()
+        @ObservationIgnored var tried: Double?
+        @ObservationIgnored var turn = 0
 
+        init(_ saved: SavedJourney) {
+            self.saved = saved
+            timeline = saved.timeline
+        }
+    }
+    @ObservationIgnored private var records: [String: Record] = [:]
+    private var pins: JourneyPins
+    @ObservationIgnored private var turn = 0
+    @ObservationIgnored private let engine: JourneyEngine
+    @ObservationIgnored private let options: () -> Kante_V1_PlanOptions
     @ObservationIgnored private let list: (Date) -> [SavedJourney]
-    @ObservationIgnored private let trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let secs: () -> Double
 
     init(
         list: @escaping (Date) -> [SavedJourney],
-        trip: @escaping @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip,
+        engine: JourneyEngine,
+        options: @escaping () -> Kante_V1_PlanOptions = { .init() },
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = { AppClock.now },
         secs: @escaping () -> Double = NowRetry.clock
     ) {
-        (self.list, self.trip, self.defaults, self.now, self.secs) = (list, trip, defaults, now, secs)
+        (self.list, self.engine, self.options) = (list, engine, options)
+        (self.defaults, self.now, self.secs) = (defaults, now, secs)
         pins = .read(defaults)
+    }
+
+    /// Rebuild the timeline once, also when the card is shown without a connection.
+    private func record(_ s: SavedJourney) -> Record {
+        if let r = records[s.id], r.saved == s { return r }
+        let r = Record(s)
+        records[s.id] = r
+        return r
     }
 
     func cards(now: Double) -> [SavedCard] {
         #if DEBUG
-            let saved = standIn ?? list(Date(timeIntervalSince1970: now))
-        #else
-            let saved = list(Date(timeIntervalSince1970: now))
+            if let standIn { return standIn }
         #endif
-        return saved.map { SavedCard(
-            saved: $0,
-            says: SavedSays($0, heard: heard[$0.id], now: now),
-            isPinned: pins.ids.contains($0.id)
-        ) }
+        return list(Date(timeIntervalSince1970: now)).map { s in
+            SavedCard(saved: s, says: SavedSays(s, timeline: record(s).timeline, now: now),
+                      isPinned: pins.ids.contains(s.id))
+        }
     }
     func placed(now: Double) -> SavedCard.Placed {
         SavedCard.placed(cards(now: now), now: now, all: showsAll)
@@ -60,71 +78,76 @@ final class SavedCardStore {
 
     /// As of when its live times are, where that has to be said.
     func note(_ c: SavedCard, now: Double, isOnline: Bool) -> NowShown.Note? {
-        guard let h = heard[c.saved.id], c.says.isOld(asked: h.at, now: now) else { return nil }
-        return .init(why: !isOnline ? .noInternet : retries[c.saved.id]?.isSaid() == true ? .failed : .old, asked: h.at)
+        guard let r = records[c.saved.id], r.saved == c.saved, let at = r.asked,
+              c.says.isOld(asked: at, now: now) else { return nil }
+        return .init(why: !isOnline ? .noInternet : r.retry.isSaid() ? .failed : .old, asked: at)
     }
 
     // MARK: Asking
 
-    /// Those that had no answer: when to ask again.
-    var waiting: [NowRetry] { Array(retries.values) }
+    var waiting: [NowRetry] { records.values.map(\.retry).filter(\.isFailing) }
 
-    /// Asks for the cards on show that need it, side by side; `all`: for every one (pulled down).
     func refresh(all: Bool = false) async {
         #if DEBUG
             if standIn != nil { return }
         #endif
-        let t = now().timeIntervalSince1970
-        let due = placed(now: t).all.filter { c in
-            let id = c.saved.id
-            return c.says.stage != .there && (all || retries[id]?.isDue(secs()) == true || c.says.isDue(
-                asked: heard[id]?.at,
-                tried: tried[id],
-                now: t
-            ))
-        }
-        for c in due { tried[c.saved.id] = t }
-        var open = Set(due.map(\.saved.id))
-        await withTaskGroup(of: NowAnswer<[SavedRide?]>.self) { group in
-            for c in due {
-                let id = c.saved.id, asks = c.saved.j.rideKeys, trip = trip
-                group.addTask {
-                    do { return NowAnswer(id: id, result: .success(try await Self.rides(asks, trip))) } catch {
-                        return NowAnswer(
-                            id: id,
-                            result: .failure(error)
-                        )
-                    }
+        let at = now(), t = at.timeIntervalSince1970, options = options()
+        turn += 1
+        let current = turn
+        let saved = list(at)
+        records = records.filter { saved.contains($0.value.saved) }
+        await withTaskGroup(of: NowAnswer<JourneyTimeline?>.self) { group in
+            for c in placed(now: t).all where c.says.stage != .there {
+                let s = c.saved, r = record(s)
+                guard let timeline = r.timeline, !timeline.rides.isEmpty, !s.j.rides.isEmpty,
+                      all || r.retry.isDue(secs()) || c.says.isDue(asked: r.asked, tried: r.tried, now: t)
+                else { continue }
+                (r.tried, r.turn) = (t, current)
+                group.addTask { [engine] in
+                    do {
+                        let updated = try await Self.update(timeline, s.j, engine, options, at)
+                        return NowAnswer(id: s.id, result: .success(updated))
+                    } catch { return NowAnswer(id: s.id, result: .failure(error)) }
                 }
             }
             for await a in group {
-                guard !Task.isCancelled else { continue }
-                open.remove(a.id)
+                guard let r = records[a.id], r.turn == current else { continue }
+                guard list(now()).contains(r.saved) else { records[a.id] = nil; continue }
+                if Task.isCancelled { r.tried = nil; continue }
                 switch a.result {
-                case .success(let rides): (heard[a.id], retries[a.id]) = (SavedHeard(rides: rides, at: t), nil)
-                case .failure(let error):
-                    var retry = retries[a.id] ?? NowRetry()
-                    retry.miss(error, at: secs())
-                    retries[a.id] = retry
+                case .success(let timeline):
+                    r.timeline = timeline
+                    r.asked = timeline == nil ? nil : t
+                    r.retry = NowRetry()
+                case .failure(let error): r.retry.miss(error, at: secs())
                 }
             }
         }
-        for id in open { tried[id] = nil } // (the page was left: asked for at once when it is back)
-        let there = Set(list(now()).map(\.id))
-        if retries.keys.contains(where: { !there.contains($0) }) { retries = retries.filter { there.contains($0.key) } }
     }
 
-    /// A journey's rides, one after the other: there are two or three. One the engine does not know, as it is too far ahead, is none to ask for again at once.
-    private nonisolated static func rides(
-        _ asks: [String],
-        _ trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
-    ) async throws -> [SavedRide?] {
-        var out: [SavedRide?] = []
-        for ask in asks {
-            do { out.append(SavedRide(try await trip(.with { $0.id = ask }))) }
-            catch let e as KanteError where e.reason == .refused { out.append(nil) }
+    private nonisolated static func update(
+        _ timeline: JourneyTimeline, _ saved: SharedJourney, _ engine: JourneyEngine,
+        _ options: Kante_V1_PlanOptions, _ at: Date
+    ) async throws -> JourneyTimeline? {
+        let q = timeline.wholeQuestion
+        do {
+            let answer = try await engine.refresh([q.journey])
+            var updated = timeline
+            updated.take(answer, to: q, at: at)
+            return updated
+        } catch let e as KanteError where e.code == KanteError.notFound {
+            // The timetable may have renumbered a train. With the position this can only go to CachedPlan.
+            try Task.checkCancellation()
+            var request = JourneyPlanning.request(
+                from: saved.from.coordinate, to: saved.to.coordinate, toKanteID: saved.to.kanteID,
+                at: saved.query.date, arriveBy: saved.arriveBy, options: options, via: saved.via
+            )
+            request.from = saved.from.ref
+            request.choose = JourneyPlanning.choose(lessOutside: false, wanted: saved.rides)
+            guard let answer = try? await engine.plan(request),
+                  let match = JourneyPlanning.chosen(answer, request: request)?.shared else { return nil }
+            return JourneyTimeline(match, destination: saved.to.title, via: saved.via)
         }
-        return out
     }
 
     // MARK: Changed by hand
@@ -138,11 +161,6 @@ final class SavedCardStore {
     }
 
     #if DEBUG
-        /// Journeys that are not asked for (scenes).
-        func show(_ journeys: [SavedJourney], heard: [String: SavedHeard], pinned: [String]) {
-            (standIn, self.heard) = (journeys, heard)
-            for id in pinned { pins.set(id, pinned: true, among: journeys.map(\.id)) }
-        }
-        private var standIn: [SavedJourney]?
+        var standIn: [SavedCard]?
     #endif
 }

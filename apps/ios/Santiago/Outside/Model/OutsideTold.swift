@@ -3,28 +3,12 @@ import Foundation
 // What the widgets are told of the app's journeys and of the Now page's answers.
 
 nonisolated extension OutsideJourney {
-    /// As it was saved: its live times the widget asks for itself. nil: it has no ride.
+    /// The widget gets the same display fields, without any request keys for a saved journey.
     init?(_ s: SavedJourney) {
-        let written = SavedWritten(s), asks = s.j.rideKeys, isWhole = asks.count == written.rides.count
-        let rides = written.rides.enumerated().map { i, r in
-            Ride(
-                label: r.label,
-                from: r.from,
-                to: r.to,
-                dep: r.dep,
-                arr: r.arr,
-                ask: isWhole ? asks[i] : nil
-            )
-        }
-        if rides.isEmpty { return nil }
-        self.init(
-            id: s.id,
-            rides: rides,
-            before: written.before,
-            after: written.after,
-            destination: JourneyEnd.shown(s.j.to.title),
-            day: SwissTime.day(Date(timeIntervalSince1970: Double(s.dep)))
-        )
+        guard let t = s.timeline else { return nil }
+        self.init(followed: t)
+        id = s.id
+        for i in rides.indices { rides[i].ask = nil }
     }
 
     /// The one that is followed, to the minute, so that it is not news with every second. nil: on foot all the way.

@@ -32,7 +32,10 @@ final class NowStoreTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
-            })
+            }, refresh: { q in
+                self.lock.withLock { self._trips += q.flatMap(\.trips) }
+                return .with { $0.realtime = true; $0.said = q.map(\.said) }
+            }, reverse: { _ in throw KanteError(reason: .down) })
         }
     }
     private nonisolated struct Down: Error {}
@@ -128,22 +131,26 @@ final class NowStoreTests: XCTestCase {
         let without = newStore()
         without.update()
         XCTAssertEqual(without.cards.map(\.target.to.title).last, "Thun")
+        let line = JourneyTimeline(Journey(Fx.journey("saved", [
+            Fx.ride("ic6", line: Fx.ic, headsign: "Thun", from: Fx.call(1, "Bern", dep: Fx.at(20)),
+                    to: Fx.call(2, "Thun", arr: Fx.at(40)))
+        ])), destination: "Thun")
         let j = SharedJourney(
             from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace),
             to: end,
             arriveBy: false,
             at: t + 1200,
-            rides: "st:be|1|st:th|IC6",
+            rides: line.journey.ridesKey,
             description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6"
         )
         let kept = SavedJourneyStore(defaults: defaults)
-        XCTAssertNotNil(kept.toggle(SavedJourneyDraft(journey: j, dep: t + 1200, arr: t + 2400), now: answers.now))
+        XCTAssertNotNil(kept.toggle(line.toKeep(j), now: answers.now))
         let s = newStore(saved: kept)
         s.update()
         await s.refreshAll()
         XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
         XCTAssertEqual(answers.asked.count, 2, "no plan for it")
-        XCTAssertEqual(answers.trips, ["st:be|1|st:th|IC6"])
+        XCTAssertEqual(answers.trips, ["ic6|2026-12-08"])
         let shown = s.journeys.placed(now: Double(t))
         XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
         XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))
