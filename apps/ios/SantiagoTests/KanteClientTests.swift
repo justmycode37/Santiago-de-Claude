@@ -121,6 +121,12 @@ final class KanteClientTests: XCTestCase {
     func testPrivateRequestsNeverGoOverTheWireWithoutALocalEngine() async throws {
         let c = client()
         var trip = publicTrip
+        trip.from.exact = false
+        _ = try? await c.plan(trip)
+        trip = publicTrip
+        trip.choose.wanted.rides = "st:Bern|1|st:Thun|IC"
+        _ = try? await c.plan(trip)
+        trip = publicTrip
         trip.from.pos.latE7 = 469_500_000
         _ = try? await c.plan(trip)
         trip.page = "later"
@@ -133,6 +139,9 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.plan(trip)
         _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
         _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }])
+        var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
+        unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
+        _ = try? await c.refresh([unknown])
         _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
         let point = trip.via[0].place.pos
         _ = try? await c.due(.with { $0.near = point })

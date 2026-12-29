@@ -114,14 +114,16 @@ nonisolated extension JourneyPlanning {
             r.time = time.kanteSeconds
             r.arriveBy = arriveBy
         }
-        r.via = (via?.all ?? []).map { via in
+        let stops = via?.all ?? []
+        r.via = stops.map { via in
             var v = Kante_V1_Via()
             v.stayS = UInt32(clamping: via.stayS)
             v.place = via.place.ref
             return v
         }
         // At a public start, exact asks for the walk from the station's known position to the platform.
-        if let fromStation, fromStation.hasPrefix("st:"), dest.hasID, r.via.allSatisfy({ $0.place.hasID }) {
+        if let fromStation, fromStation.hasPrefix("st:"), dest.hasID,
+           stops.allSatisfy({ $0.place.isPublicStation && $0.place.station != nil }) {
             r.from = .with { $0.id = fromStation; $0.exact = true }
             r.to.clearPos()
             for i in r.via.indices { r.via[i].place.clearPos() }

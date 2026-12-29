@@ -160,7 +160,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
         if r.stationsOnly {
             answer = try await unary("Plan", r, timeout: Self.planPause(r))
         } else {
-            answer = try await cached("CachedPlan", r)
+            answer = try await cached("CachedPlan", r, within: Self.planPause(r))
         }
         EngineLevels.put(&answer)
         return answer
@@ -203,7 +203,12 @@ nonisolated final class KanteClient: @unchecked Sendable {
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
     func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
         let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
-        var answer: Kante_V1_RefreshResponse = try await cached("CachedRefresh", r, liveOnly: true)
+        var answer: Kante_V1_RefreshResponse
+        if !journeys.isEmpty, journeys.allSatisfy(\.canRefreshOnline) {
+            answer = try await live("Refresh", r)
+        } else {
+            answer = try await cached("CachedRefresh", r, liveOnly: true)
+        }
         guard answer.realtime else { throw KanteError(reason: .down) }
         EngineLevels.put(&answer)
         return answer
@@ -285,11 +290,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     /// Session-only methods have no network transport, even on builds without a local engine.
     @concurrent private func cached<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
-        _ method: String, _ message: Req, liveOnly: Bool = false
+        _ method: String, _ message: Req, liveOnly: Bool = false, within seconds: Double = 8
     ) async throws -> Res {
-        guard let sides else { throw KanteError(reason: .down) }
+        guard let sides else { throw KanteError(reason: .private) }
         let payload = try EngineTime.at(AppClock.shared.simS, message).serializedData()
-        return try await sides.cached(method, payload, liveOnly: liveOnly) { try Res(serializedBytes: $0) }
+        return try await sides.cached(method, payload, liveOnly: liveOnly, within: seconds) { try Res(serializedBytes: $0) }
     }
 
     // MARK: - gRPC-Web
@@ -483,19 +488,37 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
     }
 }
 
+private nonisolated extension Kante_V1_HeldJourney {
+    /// Held rides carry trip IDs, stop numbers, times, platform changes and walk lengths. No places or points.
+    /// A newer engine may have added fields to its live assessment. Keep those on the phone.
+    var canRefreshOnline: Bool {
+        guard unknownFields == .init(), legs.contains(where: { !$0.ride.tripID.isEmpty }),
+              legs.allSatisfy({ $0.unknownFields == .init() && $0.walk.unknownFields == .init()
+                  && $0.ride.unknownFields == .init() }) else { return false }
+        return said.unknownFields == .init() && said.first.unknownFields == .init()
+            && said.changes.allSatisfy { $0.unknownFields == .init() }
+            && said.rides.allSatisfy {
+                $0.unknownFields == .init() && $0.board.unknownFields == .init() && $0.alight.unknownFields == .init()
+            }
+    }
+}
+
 private nonisolated extension Kante_V1_PlanRequest {
     var stationsOnly: Bool {
         func station(_ p: Kante_V1_PlaceRef, origin: Bool = false) -> Bool {
             p.id.hasPrefix("st:") && !p.hasPos && !p.hasName && !p.hasHeading && !p.hasQuay && (origin || !p.exact)
         }
-        return station(from, origin: true) && station(to) && via.allSatisfy { station($0.place) && $0.station.isEmpty }
+        return from.exact && !choose.hasWanted && station(from, origin: true) && station(to)
+            && via.allSatisfy { station($0.place) && $0.station.isEmpty }
     }
 }
 
 /// Why a call to the engine failed. What is said of it is up to who asked: `message` is for the log, not for a reader.
 nonisolated struct KanteError: Error, Sendable {
-    enum Reason: Sendable { case off, down, refused }
+    /// A private request needs data missing on this device. Retrying online would expose its places.
+    enum Reason: Sendable { case off, down, refused, `private` }
     var reason: Reason
+    var canRetry: Bool { reason != .off && reason != .private }
     /// The gRPC status code, when the engine answered with one.
     var code: Int?
     var message: String?

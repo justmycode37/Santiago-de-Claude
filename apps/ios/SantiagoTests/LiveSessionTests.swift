@@ -91,7 +91,7 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
-    /// Private plans and refreshed journeys must reach this session, even when a followed trip is restored.
+    /// Private plans must reach this session, even when a followed trip is restored.
     private nonisolated final class Device: EngineSession {
         private var tasks: [EngineTask] = []
         func front(_ on: Bool, _ now: Int64) { tasks.append(.state(on ? .open : .closed)) }
@@ -108,12 +108,6 @@ final class LiveSessionTests: XCTestCase {
                 answer = try? Fx.chosen(
                     .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
                 ).serializedData()
-            case "CachedRefresh":
-                answer = Wire.trip.flatMap { t in
-                    (try? Kante_V1_RefreshRequest(serializedBytes: request)).flatMap {
-                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
-                    }
-                }
             case "CachedVehicles":
                 guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
                     return tasks.append(.said(id, .none))
@@ -154,13 +148,27 @@ final class LiveSessionTests: XCTestCase {
             request
         }
         override func stopLoading() {}
+        private var sent: Data {
+            guard let s = request.httpBodyStream
+            else { return request.httpBody.map { Data($0.dropFirst(5)) } ?? Data() }
+            var all = Data(), part = [UInt8](repeating: 0, count: 4096)
+            s.open()
+            defer { s.close() }
+            while case let n = s.read(&part, maxLength: part.count), n > 0 { all.append(contentsOf: part[..<n]) }
+            return Data(all.dropFirst(5))
+        }
         override func startLoading() {
-            let privateCalls = ["Plan", "PlanWalk", "Refresh", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
+            let privateCalls = ["Plan", "PlanWalk", "Vehicles", "StreamVehicles", "Due", "Identify", "Reverse"]
             if let method = request.url?.lastPathComponent, method.hasPrefix("Cached") || privateCalls.contains(method) {
                 XCTFail("Private journey request reached the wire: \(method)")
             }
             let answer: Data? = switch request.url?.lastPathComponent {
             case "GetTrip": try? Self.trip?.serializedData()
+            case "Refresh": Self.trip.flatMap { t in
+                    (try? Kante_V1_RefreshRequest(serializedBytes: sent)).flatMap {
+                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
+                    }
+                }
             default: nil
             }
             guard let answer else {
@@ -336,6 +344,17 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(Wire.plans.contains { $0.arriveBy })
         XCTAssertEqual(Wire.plans.last?.arriveBy, false)
         XCTAssertTrue(Wire.plans.allSatisfy { $0.from.hasPos })
+    }
+
+    func testHeldRidesStillGetLiveTimesWhenThePhoneClosesTheEngine() async throws {
+        let client = wired, held = Kante_V1_HeldJourney(journey("a", in: 10, walk: 100).legs)
+        await device.isInFront(false)
+        await until("engine closed") { self.device.state == .closed }
+        Wire.trip = .with { $0.tripID = "trip-a"; $0.cancelled = true }
+        defer { Wire.trip = nil }
+        let answer = try await client.refresh([held])
+        XCTAssertTrue(answer.realtime)
+        XCTAssertEqual(answer.trips.first?.cancelled, true)
     }
 
     func testAnOpenEngineMissNeverRetriesPrivatePointsOnTheServer() async {

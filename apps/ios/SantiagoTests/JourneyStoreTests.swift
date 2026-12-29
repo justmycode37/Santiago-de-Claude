@@ -1118,6 +1118,10 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
         XCTAssertFalse(store.canRetry)
+        engine.plan = { _ in throw KanteError(reason: .private) }
+        await plan()
+        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.privateData))
+        XCTAssertFalse(store.canRetry)
     }
 
     /// VoiceOver is told what came of a search the traveller asked for, and nothing of what the app asks by itself.
@@ -1666,6 +1670,24 @@ final class JourneyStoreTests: XCTestCase {
         return try XCTUnwrap(link(j).link)
     }
 
+    func testStationLinksAndRestoredTripsNeverBecomePublicSearches() async throws {
+        try RulesDoor.open()
+        let j = Fx.direct("b", dep: 40)
+        answer(j)
+        var s = link(j)
+        s.from.kanteID = "st:Parentch:1:sloid:7000"
+        s.to.kanteID = "st:Parentch:1:sloid:3000"
+        s.from.isPublicStation = true
+        s.to.isPublicStation = true
+        let restored = try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s))
+        XCTAssertNil(restored.from.publicStart(to: restored.to))
+        _ = await store.reopen(restored)
+        await store.open(link: try XCTUnwrap(s.link))
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
+        XCTAssertTrue(engine.plans.allSatisfy { $0.from.hasPos && !$0.from.exact && $0.choose.hasWanted })
+    }
+
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {
         let b = Fx.direct("b", dep: 40)
         answer(Fx.direct("a", dep: 10), b)
@@ -1843,8 +1865,11 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     func testALinkThatCannotBeRead() async throws {
-        let url = try link(to: Fx.direct("b", dep: 40))
-        // its places are none, or cannot be asked for: then it is opened with "Try again"
+        try RulesDoor.open()
+        var shared = link(Fx.direct("b", dep: 40))
+        shared.from.kanteID = "st:Parentch:1:sloid:7000"
+        let url = try XCTUnwrap(shared.link)
+        // A station needs an answer. A point can be used without a label.
         engine.place = { throw KanteError(reason: .refused) }
         await store.open(link: url)
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)

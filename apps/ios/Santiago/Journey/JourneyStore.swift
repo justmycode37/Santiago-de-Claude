@@ -380,10 +380,12 @@ final class JourneyStore {
         /// The start as chosen; nil: where the traveller is, once that is known.
         var from: String?, isStartKnown: Bool
         var to: String?, arriveBy: Bool, at: UInt32?, via: JourneyVia?
+        var publicFrom: Bool, publicTo: Bool
 
         func differsOnlyInStart(from other: TripKey) -> Bool {
             var other = other
             (other.from, other.isStartKnown) = (from, isStartKnown)
+            other.publicFrom = publicFrom
             return other == self
         }
     }
@@ -394,7 +396,9 @@ final class JourneyStore {
             to: app.to?.id,
             arriveBy: query.arriveBy,
             at: query.date?.kanteSeconds,
-            via: via?.unnamed
+            via: via?.unnamed,
+            publicFrom: app.from?.isPublicStation == true,
+            publicTo: app.to?.isPublicStation == true
         )
     }
     /// What decides that the journeys are planned again.
@@ -486,7 +490,7 @@ final class JourneyStore {
         let last = try await JourneyPlanner(plan: engine.plan)
             .lastConnection(
                 from: from.coordinate,
-                fromStation: join == nil ? JourneyEnd(from).station : nil,
+                fromStation: isOwnTrip && restoring == nil ? JourneyEnd(from).publicStart(to: to) : nil,
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 date: day,
@@ -889,7 +893,7 @@ final class JourneyStore {
             let text = if let refusal { refusal } else { await failure(error) }
             if started == generation { fail(
                 text,
-                canRetry: !isOutside && refusal == nil && (error as? KanteError)?.reason != .off
+                canRetry: !isOutside && refusal == nil && (error as? KanteError)?.canRetry != false
             ) }
         }
     }
@@ -954,6 +958,7 @@ final class JourneyStore {
         switch (error as? KanteError)?.reason {
         case .down: isOnline ? JourneyTrip.Message.unavailable : JourneyTrip.Message.offline
         case .off: JourneyTrip.Message.unavailable
+        case .private: JourneyTrip.Message.privateData
         case .refused, nil: JourneyTrip.Message.wrong
         }
     }
@@ -1480,7 +1485,7 @@ final class JourneyStore {
             // (another link was opened meanwhile, which may have left the journeys alone)
             if Task.isCancelled { closeLink() } else if (error as? KanteError)?.reason == .refused { noLink() } else {
                 let text = await failure(error)
-                if started == generation { fail(text, canRetry: (error as? KanteError)?.reason != .off) }
+                if started == generation { fail(text, canRetry: (error as? KanteError)?.canRetry != false) }
             }
         }
         return true

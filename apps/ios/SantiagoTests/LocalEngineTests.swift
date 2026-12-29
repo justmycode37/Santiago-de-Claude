@@ -29,6 +29,7 @@ struct LocalEngineTests {
         }
         func memoryIsShort(_ now: Int64) {}
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
+            if method == "CachedPlan" { says.append(.state(.open)) }
             line.append(Question(id: id, method: method, alone: alone))
         }
         func prepare(_ request: Data, wakes: Bool, _ now: Int64) {
@@ -66,11 +67,14 @@ struct LocalEngineTests {
                     ids += 1
                     coming[ids] = name
                     let path = name.hasPrefix("live/") ? name : "client/\(World.release)/\(name).bin"
-                    says.append(.get(ids, path: path, etag: w.etag, pauseS: 20))
+                    says.append(.get(ids, path: path, etag: w.etag, pauseS: 20, diskOnly: q.method == "CachedPlan"))
                 }
                 return .more
             }
             at = nil
+            if q.method == "CachedPlan", missing.isEmpty, w.replies[q.method] == nil {
+                return .said(q.id, .done(Data(), isLive: false))
+            }
             return .said(
                 q.id,
                 w.replies[q.method] ?? (!isLive && !q.alone || !missing.isEmpty ? .none : LocalEngineTests
@@ -194,6 +198,30 @@ struct LocalEngineTests {
         w.change { ($0.wants, $0.isOff) = (["ground/1", "ground/3"], true) }
         #expect(await w.opened().ask("Plan", Data(), alone: true) == .none)
         #expect(w.now.got["ground/1"]?.code == 200 && w.now.got["ground/3"]?.code == 0)
+    }
+
+    @Test func aPrivatePlanWakesFromDiskAndDoesNotDownloadMissingFiles() async throws {
+        let w = World(), e = await w.opened()
+        w.change { $0.wants = ["ground/1"] }
+        _ = await e.ask("Plan", Data(), alone: true)
+        #expect(w.has("\(World.release)/ground/1.bin"))
+        let reopened = await w.opened(), phone = KanteClient(baseURL: nil, local: reopened)
+        await Self.hears(reopened, w, .state(.asleep))
+        w.change { $0.loaded = []; $0.got = [:] }
+        let r = Kante_V1_PlanRequest.with { $0.from.pos.latE7 = 469_500_000 }
+        _ = try await phone.plan(r)
+        #expect(w.now.got["ground/1"]?.code == 200)
+        w.change { $0.wants = ["ground/2", "live/unavailable"] }
+        do {
+            _ = try await phone.plan(r)
+            Issue.record("A missing file should end a private request")
+        } catch let error as KanteError { #expect(error.reason == .private) }
+        #expect(w.now.got["ground/2"]?.code == 0)
+        #expect(w.now.got["live/unavailable"]?.code == 0)
+        #expect(w.now.loaded.isEmpty)
+        w.change { $0.t += 60; $0.wants = ["live/profiles"] }
+        _ = await reopened.ask("Refresh", Data(), alone: true)
+        #expect(w.now.loaded == ["/live/profiles"])
     }
 
     @Test func whatIsOnItsWayIsNotLoadedTwice() async {

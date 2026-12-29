@@ -11,6 +11,7 @@ nonisolated extension JourneyEnd {
             at: p.coordinate,
             kanteID: p.kind == .currentLocation ? nil : p.kanteID
         )
+        isPublicStation = p.kind == .stop && p.isPublicStation
     }
     /// It as a place to travel from or to. One that was where they stood is that again, not a place they chose: a new way starts where they are by then.
     var place: AppPlace {
@@ -75,7 +76,7 @@ nonisolated struct JourneyTrip: Sendable {
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(
                 from: from.coordinate,
-                fromStation: friend == nil ? from.station : nil,
+                fromStation: friend == nil && wanted == nil ? from.publicStart(to: to) : nil,
                 to: to.coordinate,
                 toKanteID: to.kanteID,
                 at: q.date,
@@ -127,6 +128,9 @@ nonisolated struct JourneyTrip: Sendable {
         static var noWay: String { String(localized: "No public transport connection found for this trip.") }
         static var wrong: String { String(localized: "Something went wrong while looking for connections.") }
         static var unavailable: String { String(localized: "Journeys unavailable right now.") }
+        static var privateData: String {
+            String(localized: "This trip needs data that is not available on this device. Try choosing two stops in search.")
+        }
         static var offline: String { String(localized: "No connection. Journeys load once you're back online.") }
         static var stays: String { String(localized: "Couldn’t replan. Your journey stays as it was.") }
         static func pageFailed(earlier: Bool) -> String {

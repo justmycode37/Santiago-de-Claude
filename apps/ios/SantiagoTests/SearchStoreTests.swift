@@ -377,6 +377,20 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: While Home is set
 
+    func testAStationSelectedAsHomeIsPrivateEvenWhenItWasFoundInSearch() throws {
+        let row = KanteSearch.result(.with {
+            ($0.id, $0.kind, $0.name, $0.pos) = ("st:Bern", .station, "Bern", Kante_V1_Coord(spot))
+        })
+        XCTAssertTrue(JourneyEnd(row.appPlace).isPublicStation)
+        store.startAssigning(.home)
+        store.pick(row)
+        store.pick(saved: try XCTUnwrap(store.saved.get(.home)))
+        let home = JourneyEnd(try XCTUnwrap(app.to))
+        XCTAssertEqual(home.station, "st:Bern")
+        XCTAssertNil(JourneyEnd(row.appPlace).publicStart(to: home))
+        XCTAssertNil(home.publicStart(to: JourneyEnd(row.appPlace)))
+    }
+
     func testOnlyAPlaceOfTheHistoryCanBeHome() {
         let bern = place("Bern", 7.44).historyPlace, thun = place("Thun", 7.63).historyPlace
         store.history.record(.category(HistoryCategory(key: "restaurants", label: "Restaurants")))

@@ -16,7 +16,7 @@ extension SearchResult {
         else if kind == .station || (kanteID?.hasPrefix("st:") ?? false) { appKind = .stop }
         else if [.address, .city, .postcode].contains(kind) { appKind = .address }
         else { appKind = .poi }
-        return AppPlace(
+        var place = AppPlace(
             id: id,
             name: title,
             ownName: ownName,
@@ -28,6 +28,8 @@ extension SearchResult {
             category: category,
             info: info
         )
+        place.isPublicStation = isPublicStation && appKind == .stop && info[PlaceInfo.kept] == nil
+        return place
     }
 
     /// A place of the app as a row again (a pin on the map, an entry of the history).
