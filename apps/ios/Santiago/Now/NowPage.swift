@@ -142,8 +142,8 @@ private struct NowPageContent: View {
                         4
                     )
                 }
-                // (said once, not on each card)
-                if store.here != nil, store.isOnline { EngineLine() }
+                // (said once, not on each card and at each stop)
+                if store.here != nil || nearby.phase == .shown, store.isOnline { EngineLine() }
                 ForEach(store.cards) { c in LeaveCard(
                     card: c,
                     shown: store.shown(c, now: now),

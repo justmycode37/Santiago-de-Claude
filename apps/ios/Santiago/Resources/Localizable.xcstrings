@@ -62325,25 +62325,25 @@
         }
       }
     },
-    "Low Data Mode is on. To plan from your location or to a saved place, the app needs to load the timetable once.": {
+    "Low Data Mode is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Datensparmodus ist eingeschaltet. Um ab Ihrem Standort oder zu einem gespeicherten Ort zu planen, muss die App den Fahrplan einmal laden."
+            "value": "Der Datensparmodus ist eingeschaltet. Für Abfahrten in Ihrer Nähe und Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort muss die App den Fahrplan einmal laden."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le mode Données réduites est activé. Pour planifier depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois."
+            "value": "Le mode Données réduites est activé. Pour les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré, l’app doit charger l’horaire une fois."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La modalità Dati ridotti è attiva. Per pianificare dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta."
+            "value": "La modalità Dati ridotti è attiva. Per le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta."
           }
         }
       }
@@ -62440,25 +62440,48 @@
         }
       }
     },
-    "Trips from your location or to a saved place cannot be planned on this iPhone right now.": {
+    "Without the timetable, the app cannot show departures near you or plan from your location.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort können auf diesem iPhone zurzeit nicht geplant werden."
+            "value": "Ohne den Fahrplan kann die App weder Abfahrten in Ihrer Nähe zeigen noch ab Ihrem Standort planen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les trajets depuis votre position ou vers un lieu enregistré ne peuvent pas être planifiés sur cet iPhone pour le moment."
+            "value": "Sans l’horaire, l’app ne peut ni afficher les départs près de vous ni planifier depuis votre position."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al momento su questo iPhone non si possono pianificare viaggi dalla tua posizione o verso un luogo salvato."
+            "value": "Senza l’orario l’app non può mostrare le partenze vicino a te né pianificare dalla tua posizione."
+          }
+        }
+      }
+    },
+    "Departures near you and trips from your location or to a saved place are not available on this iPhone right now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrten in Ihrer Nähe und Verbindungen ab Ihrem Standort oder zu einem gespeicherten Ort sind auf diesem iPhone zurzeit nicht verfügbar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les départs près de vous et les trajets depuis votre position ou vers un lieu enregistré ne sont pas disponibles sur cet iPhone pour le moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento su questo iPhone le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato non sono disponibili."
           }
         }
       }
@@ -62808,25 +62831,25 @@
         }
       }
     },
-    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays.": {
+    "When you plan between two stops that you picked in the search: these stops, those on the way and the time. While such a journey is shown or followed, also its trains, for their delays. While the app is open, also the trains of such a journey you have set a reminder for, if this iPhone cannot work out their delays itself.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen."
+            "value": "Wenn Sie zwischen zwei Haltestellen planen, die Sie in der Suche gewählt haben: diese Haltestellen, die Zwischenhalte und die Zeit. Solange eine solche Verbindung angezeigt oder verfolgt wird, auch ihre Züge, für die Verspätungen. Solange die App offen ist, auch die Züge einer solchen Verbindung, für die Sie eine Erinnerung eingestellt haben, wenn dieses iPhone die Verspätungen nicht selbst berechnen kann."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards."
+            "value": "Quand vous planifiez entre deux arrêts choisis dans la recherche : ces arrêts, ceux en chemin et l’heure. Tant qu’un tel trajet est affiché ou suivi, aussi ses trains, pour leurs retards. Tant que l’application est ouverte, aussi les trains d’un tel trajet pour lequel vous avez réglé un rappel, si cet iPhone ne peut pas calculer lui-même leurs retards."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi."
+            "value": "Quando pianifichi tra due fermate scelte nella ricerca: queste fermate, quelle intermedie e l’ora. Finché un viaggio così è visualizzato o seguito, anche i suoi treni, per i ritardi. Finché l’app è aperta, anche i treni di un viaggio così per cui hai impostato un promemoria, se questo iPhone non può calcolare da solo i ritardi."
           }
         }
       }

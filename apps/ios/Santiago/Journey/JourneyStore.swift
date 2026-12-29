@@ -1301,8 +1301,13 @@ final class JourneyStore {
         let others = timelines.filter {
             $0.key != followedNow && a.hasRides(of: $0.value) && a.canUse($0.value)
         }.map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
-        // (nobody looks at it: it is worked out here, however it was planned)
-        let answer = try? await engine.cachedRefresh([q.journey] + others.map(\.q.journey)), at = now()
+        // (nobody looks at it: it is worked out here where that is possible. Where it is not, one between two public stops goes the way it was planned:
+        // that its train is cancelled matters all the same)
+        let batch = [q.journey] + others.map(\.q.journey)
+        var answer = try? await engine.cachedRefresh(batch)
+        if answer == nil, a.allowsPublicRefresh, !Task.isCancelled, awaited?.trip == a.trip,
+           awaited?.allowsPublicRefresh == true { answer = try? await engine.publicRefresh(batch) }
+        let at = now()
         guard !Task.isCancelled, awaited?.trip == a.trip, awaited?.allowsPublicRefresh == a.allowsPublicRefresh,
               awaited?.timeline.journey.held == a.timeline.journey.held,
               awaited?.hasRides(of: a.timeline) == true else { return }

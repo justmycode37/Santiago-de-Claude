@@ -6,6 +6,26 @@ import XCTest
 final class NearbyBoardTests: XCTestCase {
     private let read = Date(kante: Fx.noon)
 
+    /// Without the timetable on this device no stop near you has departures: the page says so once, above, and no stop offers to try again.
+    func testAStopOffersToTryAgainOnlyWhereThatCanHelp() {
+        let without: [EngineStand] = [
+            .offline, .heldBack, .noStorage, .closed, .leftAlone, .outdated, .nothingThere, .unfit
+        ]
+        for s in without {
+            XCTAssertEqual(NearbyBoard.gap(s, isOnline: true), .saidAbove, "\(s)")
+            let said = [s.text, s.lacks].compactMap(\.self).joined(separator: " ")
+            XCTAssertTrue(said.localizedCaseInsensitiveContains("departures near you"), "\(s): \(said)")
+        }
+        for s in [EngineStand.opening, .loading(nil), .loading(0.4)] {
+            XCTAssertEqual(NearbyBoard.gap(s, isOnline: true), .coming, "\(s)")
+            XCTAssertNotNil(s.text)
+        }
+        XCTAssertEqual(NearbyBoard.gap(.ready, isOnline: true), .tryAgain, "this one alone had no answer")
+        for s in without + [.ready, .loading(nil)] {
+            XCTAssertEqual(NearbyBoard.gap(s, isOnline: false), .noConnection)
+        }
+    }
+
     private func board(_ minutes: Double...) -> NearbyBoard {
         var res = Kante_V1_DeparturesResponse()
         res.departures = minutes.enumerated().map { i, m in
