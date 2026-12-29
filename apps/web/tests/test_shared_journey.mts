@@ -6,7 +6,7 @@ import { fromSwiss } from '../src/swiss-time.ts';
 import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync, withRules } from './test-util.mts';
 
 withRules();
-const { isLink, linkOf, linkPage, namedForAll, sameEnds, sharedQuery, valid } = await loadMod(
+const { isLink, linkOf, linkPage, linkTrip, namedForAll, sameEnds, sharedQuery, valid } = await loadMod(
     'shared-journey.ts',
     SRC_URL,
   ),
@@ -33,7 +33,9 @@ await testAsync('a link: as few characters as the crate has them, the same in ev
     [2, 7000, 'RFZc5nLA2Kx5D4nM'],
     [3, 8590, '1fF1mzIXP0Qw9FW6LhfwYX'],
   ] as const) {
-    eq(linkOf({ ...full, to: stop(to, 'there'), rides: rides.slice(0, n).join(' ') }), link);
+    const trip = { ...full, to: stop(to, 'there'), rides: rides.slice(0, n).join(' ') };
+    eq(linkOf(trip), link);
+    eq(ask('share', { send: { trip: linkTrip(trip) } }), '/j/' + link);
     assert(isLink(`#${link}`), link);
   }
   const via = { title: 'Pin', lngLat: [7.56, 46.48], stayS: 600, next: { ...stop(7000, 'Bern'), stayS: 0 } },

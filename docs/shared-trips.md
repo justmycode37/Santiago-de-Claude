@@ -1,12 +1,32 @@
 # Shared trips
 
-A shared trip is its link and nothing else: no server keeps anything of it. The link opens as long as the app does, and shows the very trains that were on show, also after a new
-timetable.
+Share makes the link on the device. It needs no upload, account or stored trip. Web, iPhone and Android use the same
+[Rust rules](../engine/rust/crates/share/src/lib.rs). A direct ride can fit in 11 characters, a trip with one change in 16.
 
-`https://justmycode37.github.io/Santiago-de-Claude/#Jsru3aQDnx5`
+`https://samuelserver.tail41f314.ts.net:10000/j/Jsru3aQDnx5`
 
-What comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
-([`engine/rust/crates/share`](../engine/rust/crates/share/src/lib.rs)), and all three apps ask the [rules](../engine/rust/crates/rules/README.md) on the device for it.
+## Who sees what
+
+- A chat service fetching a preview, or a browser opening the link, sends the path to the [engine](../shared/server.json).
+  The [preview handler](../engine/rust/crates/server/src/preview.rs) matches the rides against the current timetable.
+  It returns Open Graph tags with station names, scheduled times in Swiss local time and lines. If a ride is missing,
+  it leaves out the times. If a station is unknown, it still offers a link to Santiago.
+- The picture in the preview is `/j/<key>.png`, 1200 × 630, drawn by [`card.rs`](../engine/rust/crates/server/src/card.rs) as the
+  apps draw a trip: when each ride leaves and from where, its line in its [colour](line-colours.md), and when one arrives.
+  With more than four rides the changes are only counted. A trip on foot, or one whose rides are gone, has the app's icon.
+  `CARDS=<folder> cargo test -p kante-server card` writes examples.
+- A browser continues to the website with the short key after `#`. The native apps can read a path directly.
+  All three resolve the names and plan the trip as described below. A fresh server can do this with the timetable
+  and map alone. It needs no old share records. A browser still needs the preview host to be reachable.
+- For a trip with any coordinates, only the public rides go in the path. The complete key, including points and stays,
+  goes after `#`. The browser uses that key when opening the app. The preview request omits it. A walk with a point
+  has no rides to preview and links straight to the website with a fragment.
+- Anyone with the complete URL can read it, including any coordinates. The chat service that receives the message
+  has that URL too. A preview request can happen before anyone taps the link.
+
+## Older links
+
+The website's own short fragments, such as `https://justmycode37.github.io/Santiago-de-Claude/#Jsru3aQDnx5`, open as before in all three apps. The address bar shows that form.
 
 ## How a ride is named
 
@@ -16,7 +36,7 @@ passenger would say of it:
     <station>|<planned departure, seconds since 1970>|<station>|<line>      st:Parentch:1:sloid:7000|1798459620|st:Parentch:1:sloid:3000|IC1
 
 - The stations are `from.quay.stationId` and `to.quay.stationId`, the departure is `from.aimedDep`: the planned one, never the one with a delay.
-- The line is `line.name`, or `line.category` where that is empty, without spaces and `|`. A link has only a check of it, one of 62: `~17`.
+- The line is `line.name`, or `line.category` where that is empty, without spaces and `|`. A link has only a check of it, one of 61: `~17`.
 - The rides of a trip are joined by spaces. On foot there are none: `""`.
 
 The same name is used for everything that is kept: the saved journeys, their cards on the first page, the reminders, Back and a reload.
@@ -39,7 +59,8 @@ The minute of departure starts over after four years: the one nearest to now is 
     {"share":{"write":{"trip":{"from":{"id":"st:…"},"to":{"lat":47.37,"lon":8.54},"via":[{"id":"st:…","stay":600}],"rides":"…","at":1798459560}}}}
     {"share":{"read":{"link":"Jsru3aQDnx5","now":1798459000}}}
 
-`write` answers with the text after the `#`, or null where the trip cannot be said (a place outside of the area, more than 15 rides). `read` answers with the same `trip`, or null: this is no
+`send` returns the path and optional fragment for Share, or just the fragment for a walk with points.
+`write` answers with the short key, or null where the trip cannot be said (a place outside of the area, more than 15 rides). `read` answers with the same `trip`, or null: this is no
 link of ours. `at` is when to look from: a minute before the first departure, a quarter of an hour where one walks there.
 
 A link of before December 2026 (`#r=…`) is read as well, with its names and `arrive_by`. It did not say which rides they were, only a number made of the old trip numbers: `rides` is

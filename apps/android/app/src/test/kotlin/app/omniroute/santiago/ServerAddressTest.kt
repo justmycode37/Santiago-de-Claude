@@ -39,9 +39,11 @@ class ServerAddressTest {
     }
 
     @Test
-    fun publishedTripLinksOpenTheAppAndServerPathsDoNot() {
+    fun publishedTripLinksAndTheEnginesTripPathsOpenTheApp() {
         val host = URI(ENGINE).host
         assertEquals(MainActivity::class.java.name, opens("$SITE#Jsru3aQDnx5"))
+        assertEquals(MainActivity::class.java.name, opens("$ENGINE/j/Jsru3aQDnx5"))
+        assertNull(opens("https://$host:8481/j/Jsru3aQDnx5"))
         assertNull(opens("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(opens("https://$host:8481/s/Ab3dE6fG9h"))
         assertNull(opens("https://engine.example/s/Ab3dE6fG9h"))
@@ -49,8 +51,11 @@ class ServerAddressTest {
     }
 
     @Test
-    fun onlyThePublishedSiteSuppliesTripFragments() {
+    fun onlyThePublishedSiteAndTheEnginesTripPathsSupplyTrips() {
         assertEquals("Jsru3aQDnx5", appFragment("$SITE#Jsru3aQDnx5"))
+        assertEquals("Jsru3aQDnx5", appFragment("$ENGINE/j/Jsru3aQDnx5"))
+        assertEquals("RFZc5nLA2Kx5D4nM", appFragment("$ENGINE/j/Jsru3aQDnx5#RFZc5nLA2Kx5D4nM"))
+        assertNull(appFragment("https://engine.example/j/Jsru3aQDnx5"))
         assertNull(appFragment("$ENGINE/s/Ab3dE6fG9h"))
         assertNull(appFragment("https://${URI(ENGINE).host}:8481/s/Ab3dE6fG9h"))
         assertNull(appFragment("https://engine.example/s/Ab3dE6fG9h"))
