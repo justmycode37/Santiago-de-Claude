@@ -180,6 +180,7 @@ private constructor(
                 maxY = stMaxY + SEAM_EPS,
                 plates = shapes.toTypedArray(),
                 roofs = null,
+                isLevel = true,
                 isCut = isPit,
             )
         }
@@ -392,9 +393,12 @@ internal constructor(
     }
 
     /** Whether a station's opened level is among them. */
+    val hasLevel: Boolean = stations.any { it.isLevel }
+
+    /** Whether it is a pit under the ground. */
     val hasCut: Boolean = stations.any { it.isCut }
 
-    /** Whether the opened level lies under this point. */
+    /** Whether the opened pit lies under this point. */
     fun isOverCut(x: Double, y: Double): Boolean {
         for (i in stations.indices) {
             if (stations[i].isCut && stations[i].containsLocal(dx[i] + x * stretch, dy[i] + y * stretch)) return true
@@ -421,6 +425,10 @@ internal class StationFootprint(
     private val maxY: Double,
     private val plates: Array<PlateShape>,
     private val roofs: RoofGrid?,
+    /**
+     * The outline of a station's opened level, in the street or under it: no shell hides what is left of a building.
+     */
+    val isLevel: Boolean = false,
     /** The outline of a station's opened pit: a building over it goes as a whole, not only what lies over it. */
     val isCut: Boolean = false,
 ) {

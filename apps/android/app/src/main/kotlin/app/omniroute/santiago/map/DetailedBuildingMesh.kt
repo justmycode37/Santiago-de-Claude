@@ -396,6 +396,12 @@ internal object DetailedMesher {
                 val uncov = total - cov
                 val share = cov / total
                 if (cov >= SPLIT_MIN_AREA && uncov >= SPLIT_MIN_AREA && share in SPLIT_MIN_SHARE..SPLIT_MAX_SHARE) {
+                    if (glass.hasLevel) {
+                        // The shell that hides the torn edge is away while a level is open.
+                        hidden[p] = true
+                        hiddenCount++
+                        continue
+                    }
                     split[p] = true
                     anySplit = true
                 } else if (share >= 0.5) {

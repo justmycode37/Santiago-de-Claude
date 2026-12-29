@@ -343,6 +343,13 @@ class GlassFootprintsTest {
         val beside = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, street)!!
         assertEquals(0, beside.hiddenPieces)
 
+        // A building with a good part over them goes as a whole, it is not torn.
+        val platforms = listOf(XY(-100.0, -20.0), XY(-40.0, -20.0), XY(-40.0, 4.0), XY(-100.0, 4.0))
+        val part = GlassFootprints.of(emptyList(), levelCut = bernFrame to listOf(platforms), cutIsPit = false)
+        val whole = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, part)!!
+        assertEquals(1, whole.hiddenPieces)
+        assertEquals(12.0, whole.top, 0.03)
+
         val closed = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, GlassFootprints.EMPTY)!!
         assertEquals(0, closed.hiddenPieces)
         assertEquals(20.0, closed.top, 0.03)
