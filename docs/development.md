@@ -524,8 +524,7 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   as `npm test` runs it).
 - They have their own type checks: `tools/tsconfig.json`, and `tools/tsconfig.page.json` for the few that import a
   module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
-- `npm run search-eval` scores the search bar against about 2,100 queries for real targets, offline, from
-  recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
+- The search evaluation suite was retired when search moved into the Kante engine.
 - `tools/perf/` holds benchmarks: `kante.mts latency` times the Kante engine's calls as the app makes them, and
   `kante.mts plans` plans ten trips the app's way and keeps the answers, to compare two engine builds
   (`engine/docs/ARCHITECTURE.md`, API); `kante.mts boards` builds the app's departure boards with and without the

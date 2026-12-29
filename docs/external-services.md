@@ -418,7 +418,7 @@ until the next build.
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon --group place,category`
    (against `baseline-photon.json`), `--suite kinds` (category lists) and `--suite reverse` (pin labels), each with
    `--kante <the new engine> --fresh --check`; the references were recorded on 2026-12-09
-   ([tools/search-eval](../tools/search-eval/README.md)). Done in the app (December 2026):
+   (`tools/search-eval`, since retired). Done in the app (December 2026):
    they are asked only while the engine does not answer; the Overpass fallback is gone ([measured above](#measurement-the-app-on-the-engine)).
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval` and
    `search-eval --suite li`. Liechtenstein needs an input of its own: the engine's OpenStreetMap extract (Geofabrik's
