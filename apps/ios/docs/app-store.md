@@ -6,15 +6,17 @@ something new.
 ## Upload a build
 
 1. Open `Santiago.xcodeproj`. Target **Santiago** › *Signing & Capabilities*: *Automatically manage signing* is on, the
-   team is set, also on **SantiagoWidgets** and **SantiagoShare**. The first time, Xcode registers with your account what the three need:
+   team is set, also on **SantiagoWidgets**, **SantiagoShare**, **SantiagoWatch** and **SantiagoWatchWidgets**. The first time, Xcode registers with your account what the five need:
 
    | Bundle ID | Capabilities |
    |---|---|
    | `app.omniroute.santiago` | App Groups, Time Sensitive Notifications |
    | `app.omniroute.santiago.widgets` | App Groups |
    | `app.omniroute.santiago.share` | App Groups |
+   | `app.omniroute.santiago.watchkitapp` | App Groups, Time Sensitive Notifications |
+   | `app.omniroute.santiago.watchkitapp.widgets` | App Groups |
 
-   The group is `group.app.omniroute.santiago` for all three. Time Sensitive Notifications are for "time to leave" and "get off at the next stop", which must come through a Focus.
+   The group is `group.app.omniroute.santiago` for all five. Time Sensitive Notifications are for "time to leave" and "get off at the next stop", which must come through a Focus.
 2. In App Store Connect: *Apps* › **+** › *New App*, iOS, bundle ID `app.omniroute.santiago`, a SKU of your choice.
 3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
 4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
@@ -38,7 +40,7 @@ never makes it. As a warning it can be left. Only if the upload is refused for i
 |---|---|
 | Category | Navigation (second: Travel) |
 | Encryption | Only HTTPS by the system: `ITSAppUsesNonExemptEncryption` is `NO`, so no question at each upload |
-| Devices | iPhone, iOS 26 or later |
+| Devices | iPhone, iOS 26 or later, and Apple Watch, watchOS 26 or later ([watch.md](watch.md)) |
 | Sign-in for the review | None: the app has no accounts |
 | Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are in or near an area (it begins within 1 km of a run, trail or lift and ends about 2 km from them): to measure your speed with the phone in a pocket. The area's card and Settings › Privacy say so while it goes on, with "Stop measuring". By itself it ends at the latest 3 hours after the last run, or 60 minutes after the app was last opened if that is later; before the first run, moving more than 1 km in the area or climbing starts the 60 minutes again. It does not begin between 23:00 and 6:00 (unless "Measure again" is tapped), nor on board while a journey is followed |
 | Content rights | "Yes, it contains third-party content, and I have the rights": timetable, map and places are open data, credited in Settings › Acknowledgements; photos of places come from Wikimedia, a few from another website that OpenStreetMap names. Events are name, date, place and a short description with a link to the organiser; the organisers' pictures are left out, as nobody has permitted them yet ([below](#pictures-of-events)) |
@@ -46,7 +48,7 @@ never makes it. As a warning it can be left. Only if the upload is refused for i
 | Age rating | No to violence, gambling, medical content, chat, advertising and user-generated content. *Unrestricted web access*: no, links open in Safari. *Shared Location* (asked since November 2026: "sharing of real-world location with another person or group"): yes, as a shared journey names its exact start, which can be where you stand. It is one journey, not a live position. In Brazil this gives A16 |
 | EU trader (Digital Services Act) | To be declared in *Business* before the first submission, also without the EU among the countries. Whoever publishes must judge it: a trader's address, phone number and e-mail are verified by Apple and shown on the App Store page in the EU |
 | iPhone app on Mac and Vision Pro | Switch both off (*Pricing and Availability*): they are on at first, and following a trip, AR and the Lock Screen are made for and tested on an iPhone only |
-| Screenshots | One to ten for each language, PNG or JPEG without transparency, from a large iPhone (1320 × 2868); the smaller sizes are made from them. `dev.sh shot` takes them at the size of its simulator, an iPhone 17 Pro: for the large size run the app on a Pro Max. Not with the map of a place still loading, and none with a picture we may not use |
+| Screenshots | One to ten for each language, PNG or JPEG without transparency, from a large iPhone (1320 × 2868); the smaller sizes are made from them. `dev.sh shot` takes them at the size of its simulator, an iPhone 17 Pro: for the large size run the app on a Pro Max. Not with the map of a place still loading, and none with a picture we may not use. The watch needs its own, at least one: 416 × 496 (46 mm), as `scripts/watch.sh shot` takes them |
 
 ### App Privacy
 
