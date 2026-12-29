@@ -7,7 +7,6 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.URLDecoder
-import kante.v1.SharedJourney
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -42,9 +41,6 @@ private const val MAX_TRAILERS = 16 * 1024
 
 /** One uncompressed protobuf message. OkHttp handles any HTTP compression separately. */
 internal class GrpcBody(private val message: MessageLite) : RequestBody() {
-    // Only SaveShare changes server state. Never replay it after a connection failure.
-    override fun isOneShot() = message is SharedJourney
-
     override fun contentType() = GRPC_WEB.toMediaType()
 
     override fun contentLength() = 5L + message.serializedSize

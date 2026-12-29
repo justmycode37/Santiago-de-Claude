@@ -13,6 +13,15 @@ nonisolated extension Kante_V1_Leg {
 nonisolated extension Kante_V1_RideLeg {
     /// Every call of the leg, boarding and getting off included.
     var calls: [Kante_V1_StopCall] { [from] + intermediate + [to] }
+
+    /// How a ride is named wherever it is kept or shared (docs/shared-trips.md), also after a new timetable: "station|planned departure|station|line".
+    var key: String {
+        let name = (line.name.isEmpty ? line.category : line.name).filter { !$0.isWhitespace && $0 != "|" }
+        return "\(from.quay.stationID)|\(from.aimedDep)|\(to.quay.stationID)|\(name)"
+    }
+
+    /// The very vehicle, wherever one gets on: only for while it runs, the next timetable numbers it anew.
+    var vehicle: String { "\(tripID)@\(serviceDate)" }
 }
 
 nonisolated extension Kante_V1_StopCall {
@@ -392,26 +401,8 @@ nonisolated struct Journey: Identifiable, Sendable {
         w.distanceM >= 10 ? max(30, Int(w.durationS)) : Int(w.durationS)
     }
 
-    /// The rides it makes: the same trips on the same service days between the same stops, in order ("" with none).
-    var ridesKey: String { Journey.ridesKey(api) }
-
-    static func ridesKey(_ j: Kante_V1_Journey) -> String {
-        j.legs.compactMap(\.rideLeg)
-            .map { "\($0.tripID)|\($0.serviceDate)|\($0.from.seq)|\($0.to.seq)" }
-            .joined(separator: " ")
-    }
-
-    /// The rides that make a journey what it is: a bus, tram or metro (or a call bus) to the first of the others or
-    /// from the last is only the way to it, and left out ("" when that leaves out nothing).
-    var coreKey: String {
-        let legs = api.legs.compactMap(\.rideLeg)
-        let local: Set<Kante_V1_Mode> = [.bus, .tram, .metro, .onDemand]
-        var a = 0, b = legs.count
-        while a < b, local.contains(legs[a].line.mode) { a += 1 }
-        while b > a, local.contains(legs[b - 1].line.mode) { b -= 1 }
-        if a >= b || (a == 0 && b == legs.count) { return "" }
-        return legs[a ..< b].map { "\($0.tripID)|\($0.serviceDate)|\($0.from.seq)|\($0.to.seq)" }.joined(separator: " ")
-    }
+    /// The rides it makes, by their names ("" with none).
+    var ridesKey: String { api.legs.compactMap(\.rideLeg?.key).joined(separator: " ") }
 
     /// The walks the journey makes that are longer than the maximum walk of Settings (to the first stop: access, from
     /// the last: egress).

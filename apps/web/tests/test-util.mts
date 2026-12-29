@@ -399,7 +399,11 @@ interface Answered {
 const ridesIn = (j: { legs: Leg[] }) =>
   j.legs
     .flatMap(({ kind: { case: is, value: v } }) =>
-      is === 'ride' ? [`${v.tripId}|${v.serviceDate}|${v.from?.seq}|${v.to?.seq}`] : [],
+      is === 'ride'
+        ? [
+            `${v.from?.quay?.stationId}|${v.from?.aimedDep}|${v.to?.quay?.stationId}|${(v.line?.name || '').replace(/\s/g, '')}`,
+          ]
+        : [],
     )
     .join(' ');
 /** `answer` with a choice, as every answer of the engine to `ask` has one: all its journeys by departure (and those shown before), the first one there

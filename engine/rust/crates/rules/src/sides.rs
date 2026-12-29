@@ -77,6 +77,8 @@ pub(super) struct Decision {
 // On the same network as the phone, the server won all 30 plans, 90% within 343 ms.
 // Let it answer before starting a second plan and loading the walking graph.
 const HEAD_START: u32 = 343;
+/// The app has just been started, perhaps by a link: its engine is there in a few seconds, or it says that it does not open.
+const OPENING: u32 = 15_000;
 
 impl Decision {
     fn ask_server(&mut self) {
@@ -179,11 +181,12 @@ impl Question {
         if d.state.server == Server::Rejected {
             return d.finish("failure");
         }
-        if self.ready && !self.live_only && matches!(d.state.local, Local::Idle | Local::Delayed) {
+        let may_ask = self.ready || d.state.server == Server::Down;
+        if may_ask && !self.live_only && matches!(d.state.local, Local::Idle | Local::Delayed) {
             if !preferred && d.state.server == Server::Running {
                 d.online = Some(false);
             }
-            d.ask_local(true, 60_000);
+            d.ask_local(true, if self.ready { 60_000 } else { OPENING });
         } else if d.state.server != Server::Running {
             let refused = d.state.local == Local::Refused;
             return d.finish(if refused { "refusal" } else { "failure" });
@@ -369,7 +372,12 @@ mod tests {
         assert_eq!(direct("start")["finish"], "direct");
         let mut closed = race(json!({"method":"Plan","ready":false,"awayForMs":1}));
         assert_eq!(closed("start")["server"], true);
-        assert_eq!(closed("down")["finish"], "failure");
+        let opening = closed("down");
+        assert_eq!((&opening["withinMs"], &opening["timetable"]), (&json!(15_000), &json!(true)));
+        assert_eq!(closed("miss")["finish"], "failure");
+        let mut other = race(json!({"method":"Plan","ready":false}));
+        other("start");
+        assert_eq!(other("rejected")["finish"], "failure");
         let mut only = race(json!({"method":"Refresh","ready":true,"liveOnly":true}));
         only("start");
         only("miss");

@@ -7,6 +7,7 @@ import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRid
 import { categoryMode } from '../line-colors.ts';
 import { LAYERS } from '../layers.ts';
 import { rideTrouble, type RideTrouble } from './ride-trouble.ts';
+import { rideName } from '../ride-name.ts';
 interface RemindPlugin {
   schedule(o: { id: number; at: number; title: string; body: string; ask?: boolean }): Promise<unknown>;
   cancel(o: { id: number }): Promise<unknown>;
@@ -105,15 +106,15 @@ const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({
 });
 const leaveTime = (): number | null =>
   (journey.steps[0]?.type === 'walk' ? journey.steps[0].t0 : rides()[0]?.t0) ?? null;
-const tripId = (): string | null =>
-  ((c, ride) =>
-    c
-      ? [
-          journey.dest?.title ?? '',
-          ride?.s.legs[0] ? `${ride.s.legs[0].tripId}@${ride.s.legs[0].serviceDate}` : String(c.t0),
-          ride ? stopName(ride.s.from) : '',
-        ].join('|')
-      : null)(journey.conn, rides()[0]);
+/** As the native app writes it too (DepartureBridge.kt): its first ride by the name it has in a link, without where one gets off. */
+const tripId = (): string | null => {
+  const to = journey.dest?.title ?? '',
+    ride = rides()[0];
+  if (!journey.conn) return null;
+  if (!ride) return `${to}|${journey.conn.t0}|`;
+  const [station, dep, , line] = rideName(ride.s).split('|');
+  return `${to}|${station}@${dep}@${line}|${stopName(ride.s.from)}`;
+};
 const leaveText = (): { title: string; body: string } =>
   ((ride) =>
     !ride

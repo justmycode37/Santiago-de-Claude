@@ -50,7 +50,7 @@ The app asks the server named in [`shared/server.json`](../../shared/server.json
 .\gradlew.bat :app:assembleDebug "-PsantiagoEngine=https://my-engine.example:8480"
 ```
 
-Classic and the short links of that server go with it. Release builds do not read the property.
+Classic goes with it. Release builds do not read the property.
 
 ## The engine in the app
 

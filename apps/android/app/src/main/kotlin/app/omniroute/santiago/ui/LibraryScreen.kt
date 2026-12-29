@@ -65,8 +65,6 @@ import app.omniroute.santiago.community.GlyphIcon
 import app.omniroute.santiago.i18n.languageTagOf
 import app.omniroute.santiago.places.localizedPlaceDetail
 import app.omniroute.santiago.search.localizedPlaceSubtitle
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
 import java.time.Instant
@@ -180,7 +178,7 @@ internal fun SavedFlatRow(
 
 @Composable
 internal fun TripEntry(trip: SavedTrip, open: () -> Unit, remove: (() -> Unit)? = null) {
-    val label = shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName()
+    val label = trip.trip.from.displayName() + " → " + trip.trip.to.displayName()
     SavedFlatRow(
         title = label,
         iconPath = WebIcons.Bookmark,
@@ -420,7 +418,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
                                 if (index > 0) GroupDivider()
                                 TripEntry(
                                     trip = trip,
-                                    open = { model.openShared(trip.share) },
+                                    open = { model.openShared(trip.trip) },
                                     remove = { removeTrip = trip },
                                 )
                             }
@@ -598,7 +596,7 @@ internal fun SavedScreen(model: Planner, modifier: Modifier = Modifier) {
 
     removeTrip?.let { trip ->
         RemoveJourneyDialog(
-            routeLabel = shareFrom(trip.share).displayName() + " → " + shareTo(trip.share).displayName(),
+            routeLabel = trip.trip.from.displayName() + " → " + trip.trip.to.displayName(),
             onConfirm = {
                 library.removeTrip(trip.id)
                 removeTrip = null

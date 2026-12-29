@@ -109,7 +109,7 @@ extension View {
             "journeys-offer": { app, trip in await list(app, trip); app.detent = .large },
             "journey-offer": { app, trip in await one(app, trip) },
             "journeys-link": { app, trip in await shared(app, trip) },
-            "journeys-gone": { app, trip in await shared(app, trip) { ($0.rides, $0.core) = ("gone", nil) } },
+            "journeys-gone": { app, trip in await shared(app, trip) { $0.rides = "st:gone|0|st:gone|1" } },
             "journeys-join": { app, trip in
                 await shared(app, trip)
                 await ready(app)
@@ -297,7 +297,7 @@ extension View {
             app.journeys.pretend(phase)
             app.detent = .large
         }
-        /// Opens the trip's best journey from its own (long) link, as a friend would.
+        /// Opens the trip's best journey as a friend would who has its link.
         private static func shared(
             _ app: AppModel,
             _ trip: String,
@@ -308,14 +308,10 @@ extension View {
             var s = t.forAll(t.shown(
                 from: JourneyEnd(from),
                 to: JourneyEnd(to),
-                arriveBy: false,
-                options: app.settings.settings.planOptions
+                arriveBy: false
             ))
             change(&s)
-            if let link = await s.shareLink(
-                save: { _ in throw KanteError(reason: .off) },
-                engine: KanteClient.defaultURL
-            ) { await app.journeys.open(link: link.url) }
+            app.journeys.open(shared: s)
         }
     }
 

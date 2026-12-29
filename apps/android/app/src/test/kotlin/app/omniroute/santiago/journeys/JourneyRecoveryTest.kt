@@ -23,7 +23,6 @@ import kante.v1.OnboardRef
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.PlanRequest
-import kante.v1.TimeMode
 import kante.v1.WalkKind
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -683,14 +682,14 @@ class JourneyRecoveryTest {
         model.active = tripA
 
         val detached = model.shareRecord()!!
-        assertEquals(TimeMode.TIME_MODE_DEPART, detached.mode)
+        assertFalse(detached.arriveBy)
         assertEquals(tripA.dep, detached.at)
 
         // Once the journey is listed in the active plan (even via a live-refreshed copy), arriveBy belongs to it.
         val refreshed = tripA.toBuilder().setId("trip-a-refreshed").build()
         model.plan = offer(refreshed)
         val listed = model.shareRecord()!!
-        assertEquals(TimeMode.TIME_MODE_ARRIVE, listed.mode)
+        assertTrue(listed.arriveBy)
         assertEquals(tripA.arr, listed.at)
     }
 }

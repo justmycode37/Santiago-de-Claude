@@ -87,7 +87,7 @@ switch() {
   [[ -x incoming/release/kante && $(head -c 40 incoming/release/COMMIT) == "${new##*-}"* ]] || { say "$new is not complete" >&2 && exit 1; }
   rm -rf "releases/$new"
   mv incoming/release "releases/$new"
-  for d in occupancy profiles shares state secrets; do rm -rf "releases/$new/data/$d" && ln -s "../../../$d" "releases/$new/data/$d"; done
+  for d in occupancy profiles state secrets; do rm -rf "releases/$new/data/$d" && ln -s "../../../$d" "releases/$new/data/$d"; done
 
   point next "$new"
   if ! ctl start next; then
