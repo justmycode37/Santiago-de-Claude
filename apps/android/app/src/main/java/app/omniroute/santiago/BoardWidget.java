@@ -47,10 +47,10 @@ import java.util.regex.Pattern;
 /**
  * The departures widget: a stop's next departures on the home screen (res/layout/widget_board.xml).
  *
- * <p>The app names the stop: its UIC number,
- * the engine's id of it, its name and the engine's address. A widget placed from a stop's card gets
- * that stop (pinBoard: ACTION_PINNED with the widget's id); one added from the launcher's list gets
- * the stop whose card was opened last (boardSeen).
+ * <p>The app names the stop: its UIC number, the engine's id of it, its name and the engine's
+ * address. A widget placed from a stop's card gets that stop (pinBoard: ACTION_PINNED with the
+ * widget's id); one added from the launcher's list gets the stop whose card was opened last
+ * (boardSeen).
  *
  * <p>It asks the Kante engine itself, as the page does: a gRPC-Web call of Engine/Departures
  * (engine/proto/kante/v1/ engine.proto), read with a few lines of protobuf here rather than a
@@ -284,8 +284,8 @@ public class BoardWidget extends AppWidgetProvider {
     }
 
     /**
-     * "At 05:02" in the app's language, for a caller that draws the widget itself
-     * (the launcher's preview).
+     * "At 05:02" in the app's language, for a caller that draws the widget itself (the launcher's
+     * preview).
      */
     public static String atText(Context ctx, long ms) {
         return WidgetText.of(ctx).at(hm(ms));
@@ -417,10 +417,7 @@ public class BoardWidget extends AppWidgetProvider {
                 .getAppWidgetIds(new ComponentName(ctx, BoardWidget.class));
     }
 
-    /**
-     * A stop's card was opened: the widgets that had none yet show it
-     * now.
-     */
+    /** A stop's card was opened: the widgets that had none yet show it now. */
     static void seen(Context ctx) {
         SharedPreferences p = prefs(ctx);
         List<Integer> without = new ArrayList<>();

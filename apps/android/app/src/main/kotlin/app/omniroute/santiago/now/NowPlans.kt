@@ -117,9 +117,7 @@ internal class NowAnswer(
             val wanted = plan.choice.wanted
             val match =
                 plan.journeysList.firstOrNull { it.id == wanted } ?: walk?.takeIf { it.id == wanted } ?: return null
-            val exact =
-                if (trip.vias.isEmpty()) match
-                else match.toBuilder().clearVia().addAllVia(trip.vias).build()
+            val exact = if (trip.vias.isEmpty()) match else match.toBuilder().clearVia().addAllVia(trip.vias).build()
             return Reading(NowSelection(query, exact), null, match.arr, false, false, 90)
         }
         val data = JSONObject().put("now", now).put("ways", options)

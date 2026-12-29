@@ -68,7 +68,9 @@ nonisolated enum RideDetect {
         var distM: Double?, turn: Double?, toward: Bool?
     }
 
-    private static func ll(_ p: CLLocationCoordinate2D) -> [Double] { [p.longitude, p.latitude] }
+    private static func ll(_ p: CLLocationCoordinate2D) -> [Double] {
+        [p.longitude, p.latitude]
+    }
 
     private struct Fix: Encodable {
         var ll: [Double], t: Double, acc: Double, speed: Double?, course: Double?
@@ -87,7 +89,13 @@ nonisolated enum RideDetect {
     ) -> T? {
         Rules.ask("ride", Question(
             ask: ask,
-            fixes: fixes.map { Fix(ll: ll($0.coordinate), t: $0.time, acc: $0.accuracy, speed: $0.speed, course: $0.course) },
+            fixes: fixes.map { Fix(
+                ll: ll($0.coordinate),
+                t: $0.time,
+                acc: $0.accuracy,
+                speed: $0.speed,
+                course: $0.course
+            ) },
             now: now,
             cands: cands.map { Candidate(key: $0.key, planned: $0.planned, live: $0.live,
                                          path: $0.path.points.map(ll), stops: $0.stops) },
@@ -111,7 +119,9 @@ nonisolated enum RideDetect {
         ask("snapshot", fixes, [c], now)
     }
 
-    static func nearby(_ fixes: [LiveFix], _ c: RideCandidate, now: Double, dest: CLLocationCoordinate2D?) -> Snapshot? {
+    static func nearby(_ fixes: [LiveFix], _ c: RideCandidate, now: Double,
+                       dest: CLLocationCoordinate2D?) -> Snapshot?
+    {
         ask("nearby", fixes, [c], now, dest: dest)
     }
 }

@@ -59,10 +59,10 @@ export function savedTimes(s: SavedJourney) {
           parts = rides(conn);
         if (!current()) return;
         if (!answer?.realtime || answer.said.length !== 1 || !said?.leave || said.rides.length !== parts.length)
-          throw new Error('No live assessment for the saved journey');
+          throw new Error('saved journey: incomplete live assessment');
         const news = parts.flatMap((r) => r.legs.map((_, n) => KanteJourney.take(r, n, answer, now * 1000)));
         // The engine can repeat the last assessment when no trip has a new observation.
-        if (!news.some(Boolean)) throw new Error('No live observation for the saved journey');
+        if (!news.some(Boolean)) throw new Error('saved journey: no live observation');
         hear(conn, said);
         state.asked = now;
       } catch (e) {

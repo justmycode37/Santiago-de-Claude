@@ -213,9 +213,10 @@ class SettingsLibraryTest {
         val gps = kept("Your location", "Biel", now, "st:1|${now + 600}|st:2|IC1")
         val start = now - T
         val access = walk(start, 480, WalkKind.WALK_KIND_ACCESS)
-        val first = ride("train", start + 600, start + 1200) {
-            setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setStationId("st:1").setPos(coord(46.96, 7.44))))
-        }
+        val first =
+            ride("train", start + 600, start + 1200) {
+                setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setStationId("st:1").setPos(coord(46.96, 7.44))))
+            }
         val transfer = walk(start + 1200, 120)
         val journey = trip("one", access, first, transfer, ride("bus", start + 1500, start + 1800))
         val bookmark = requireNotNull(bookmarkFor(gps, journey))

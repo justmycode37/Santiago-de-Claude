@@ -73,7 +73,7 @@ nonisolated struct RideWatch: Sendable {
         let others = hasLooked ? near.filter { !own.contains($0.cand.key) || first.contains($0.cand.key) } : []
         guard let result = RideDetect.detect(fixes, planned + others.map(\.cand), now: now * 1000,
                                              seen: seen, fixAt: at, crowded: hasLooked && crowded),
-              let motion = result.motion else { seen = nil; return nil }
+            let motion = result.motion else { seen = nil; return nil }
         seen = result.seen
         if result.local.strong == true, let key = result.local.key {
             // The way on from the vehicle the ride goes by now stays offered.
@@ -83,7 +83,8 @@ nonisolated struct RideWatch: Sendable {
         if result.local.kind == .unsure { offer = nil; return nil }
         var look: Want?
         if offer == nil, !isHidden, !isLooking, now >= nextLook,
-           let last = result.indices.last, fixes.indices.contains(last) {
+           let last = result.indices.last, fixes.indices.contains(last)
+        {
             idle = hasLooked ? (hit ? 0 : idle + 1) : idle
             (hit, isLooking) = (false, true)
             look = .look(Look(

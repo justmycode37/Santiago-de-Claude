@@ -1,8 +1,8 @@
 package app.omniroute.santiago.tracking
 
 /**
- * The app passes tracking settings to Follow.preferences() whenever they change. Follow keeps them across
- * process death so the system can restart the service without the activity.
+ * The app passes tracking settings to Follow.preferences() whenever they change. Follow keeps them across process death
+ * so the system can restart the service without the activity.
  */
 data class FollowPrefs(
     /**
@@ -62,9 +62,7 @@ internal object FollowPolicy {
     }
 }
 
-/**
- * FollowAlarm schedules this get-off alert with AlarmManager so it can fire even when the service is asleep.
- */
+/** FollowAlarm schedules this get-off alert with AlarmManager so it can fire even when the service is asleep. */
 data class TimedAlert(
     val id: Int,
     val atMs: Long,
@@ -82,8 +80,8 @@ internal object TimetableAlerts {
     const val STOP_LEAD_MS = 120_000L
 
     /**
-     * Future get-off alerts from the current leg (`fromLeg`) onward. Each is due two minutes before the
-     * latest known arrival, or at boarding if the ride is shorter.
+     * Future get-off alerts from the current leg (`fromLeg`) onward. Each is due two minutes before the latest known
+     * arrival, or at boarding if the ride is shorter.
      */
     fun stopAlerts(
         m: TripModel,
