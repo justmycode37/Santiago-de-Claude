@@ -1,6 +1,7 @@
 // Settings page UI DOM wiring, loaded lazily on first SETTINGS.open().
 import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY } from './search-history.ts';
+import { clearHistory } from './history-undo.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
 import { followSystem, onThemeChange, setTheme, themeChoice } from './theme.ts';
@@ -201,7 +202,7 @@ export function mountSettingsUI(host: SettingsHost) {
       searchHistoryClear,
       searchHistoryStatus,
       'Clear your recent and frequent searches on this device? Your saved places and journeys stay.',
-      SEARCH_HISTORY.clear,
+      () => clearHistory(renderSearchHistory),
       'Search history cleared.',
       'Could not clear the search history.',
       renderSearchHistory,

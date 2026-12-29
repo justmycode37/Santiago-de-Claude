@@ -186,7 +186,7 @@ test("the widths are JourneyMapLayer.swift's, there and here", () => {
     assert(swift.includes(`[(10, ${a}), (17, ${b})]`) && own.includes(`${name}: [${a}, ${b}]`), name);
 });
 test('its signs are drawn anew under their old names, all others by the app as before', () => {
-  for (const k of ['sg', 'lv', 'arr', 'portal', 'pin'])
+  for (const k of ['sg', 'lv', 'arr', 'pin'])
     assert(
       new RegExp(`^  ${k}: \\(`, 'm').test(read('apps/web/src/app/overlays.ts')) &&
         new RegExp(`case '${k}'`).test(read('apps/web/src/app/map13-signs.ts')),

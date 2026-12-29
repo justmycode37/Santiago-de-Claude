@@ -76,7 +76,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
   let cards: Card[] = [],
     here: LngLat | null = null,
     place: Place = { is: 'looking' },
-    kept = stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false);
+    kept = SEARCH_HISTORY.isOn() ? stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false) : {};
   const plans = questions({ secs, passes }),
     tried = new Map<string, number>(),
     turns = new Map<string, number>();
@@ -84,8 +84,10 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
     askedWith = '',
     mine = false,
     undoToast = 0;
-  ANSWERS_KEY.set(kept);
-  const keep = () => ANSWERS_KEY.set((kept = stillGood(kept, nowS())));
+  // (with "Remember searches" off they are for this visit only)
+  const store = () => (SEARCH_HISTORY.isOn() ? ANSWERS_KEY.set(kept) : ANSWERS_KEY.remove()),
+    keep = () => ((kept = stillGood(kept, nowS())), store());
+  store();
   /** The history was cleared or switched off: what tells where you go goes with it, and the way back too. */
   function forgetAll() {
     kept = {};

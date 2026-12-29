@@ -30,7 +30,7 @@ const map = {
 };
 Object.assign(globalThis, { matchMedia: () => ({ matches: false }) });
 fakeModule('map.ts', { map });
-fakeModule('follow-cam.ts', { followCamOn: () => at.camera });
+fakeModule('follow-cam.ts', { followCamOn: () => at.camera, onDoubleTap() {}, toggleMapTilt() {} });
 const { set3D, start } = await loadMod('map13-camera.ts');
 start();
 const rest = async () => {
