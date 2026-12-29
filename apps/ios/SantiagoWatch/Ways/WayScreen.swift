@@ -43,10 +43,13 @@ struct WayScreen: View {
                         Says(text: model.noPosition ?? model.watchWords.noPosition, symbol: "location.slash")
                     } else {
                         if let age = age(heard, kept, from, now) { Age(age, at: heard.at, words).padding(.bottom, 2) }
+                        else if place == nil ? model.heard.isPlan(j, now: now) : kept?.isPlan(heard) == true {
+                            Age(model.watchWords.timetable, at: nil, words).padding(.bottom, 2)
+                        }
                         top(j, now, start, words, isPale: from.map { kept?.isAway($0) ?? false } ?? false)
+                        StepsList(steps: WatchStep.all(j, now: j.isOnFoot ? start : now), words: words)
+                            .padding(.top, 18).id("end")
                     }
-                    StepsList(steps: WatchStep.all(j, now: j.isOnFoot ? start : now), words: words)
-                        .padding(.top, 18).id("end")
                 }
                 .onChange(of: heard, initial: true) { last = heard }
                 .task(id: Asked(isOnShow: isOnShow, key: there?.key)) {

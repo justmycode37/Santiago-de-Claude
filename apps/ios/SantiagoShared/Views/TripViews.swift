@@ -449,6 +449,8 @@ struct RunningClock: View {
                     }
             }
             .clipped()
+            // (also where one reads from the right: what is cut away are the seconds)
+            .environment(\.layoutDirection, .leftToRight)
     }
 
     private func styled(_ t: Text) -> some View {

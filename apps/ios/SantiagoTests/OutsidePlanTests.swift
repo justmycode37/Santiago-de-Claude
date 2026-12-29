@@ -327,6 +327,7 @@ struct OutsidePlanTests {
         let a = try await load(body(try res.serializedData()))
         let best = try #require(a.ways.first { $0.id == a.best })
         #expect(best.rides.count == 2 && best.destination == "Zürich HB" && best.asOf == (res.realtime ? now : nil))
+        #expect(a.isLive == res.realtime)
         await #expect(throws: OutsideBoardError.self) {
             try await OutsidePlan.load(from: bern, to: zurich, name: "", options: Data(), engine: "")
         }

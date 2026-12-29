@@ -38,6 +38,12 @@ import Observation
         )
     }
 
+    /// It leaves soon, and the engine has an answer but nothing live of any of its rides.
+    func isPlan(_ j: OutsideJourney, now: Double) -> Bool {
+        guard let h = heard[j.id], h.tried > 0, h.fails == 0 else { return false }
+        return j.asOf == nil && j.leave - now < 3600 && j.rides.contains { $0.ask != nil }
+    }
+
     /// What a complication has heard meanwhile.
     func look(_ id: String) {
         guard var h = store.heard[id], h.tried > heard[id]?.tried ?? 0 else { return }

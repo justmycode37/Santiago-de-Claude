@@ -23,6 +23,8 @@ struct BoardScreen: View {
                     }
                     if let age = rows.isEmpty ? nil : board?.age(words, now: now) {
                         Age(age, at: board?.at?.timeIntervalSince1970, words)
+                    } else if !rows.isEmpty, board?.isPlan == true {
+                        Age(model.watchWords.timetable, at: nil, words)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

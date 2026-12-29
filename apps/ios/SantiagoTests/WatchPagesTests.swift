@@ -469,6 +469,46 @@ import Testing
         #expect(age(server, 12) == asOf(now))
     }
 
+    @Test func theyAreSaidToBeByTheTimetableWhereThereIsNoLiveData() {
+        let foot = OutsidePlan.Walk(leave: now, arrive: now + 900, metres: 1000)
+        func shown(_ a: OutsidePlan.Answer) -> WaysShown {
+            KeptWays().after(.success(a), to: "Thun", from: bern, now: now).shown(.own, here, now: now)
+        }
+        let one = way("a", [ride(25, 50)])
+        #expect(shown(.init(ways: [one], isLive: false)).isPlan && !shown(.init(ways: [one])).isPlan)
+        // (a walk needs no live data)
+        #expect(!shown(.init(walk: foot, isLive: false)).isPlan)
+        // One that is on show by itself, until the next answer has it with live data, or no longer has it.
+        let k = KeptWays().after(.success(.init(ways: [one], isLive: false)), to: "Thun", from: bern, now: now)
+        #expect(k.isPlan(WayHeard(journey: one, at: now)) && !k.isPlan(WayHeard(journey: one, at: now - 90)))
+        #expect(k.after(.failure(NoAnswer()), to: "Thun", from: bern, now: now + 90).isPlan == true)
+        #expect(k.after(.success(.init(ways: [one])), to: "Thun", from: bern, now: now + 90).isPlan == nil)
+    }
+
+    @Test func aWayIsReadOutWithWhatItsTimesAre() {
+        let w = OutsideWords.own, j = way("a", [ride(10, 30), ride(40, 60)], before: 6)
+        #expect(j.spoken(w, now: now, start: now) == [
+            "\(w.leaveAt) \(hm(now + 240))", "\(w.mode(j.rides[0].line.mode)) S3", "\(w.mode(j.rides[1].line.mode)) S3",
+            "\(w.arrival) \(hm(now + 3600))"
+        ].joined(separator: ", "))
+        var late = j
+        late.rides[1].lateArr = 4
+        #expect(late.spoken(w, now: now, start: now).hasSuffix("\(w.arrival) \(hm(now + 3600)), +4"))
+        let off = way("b", [ride(10, 30, .cancelled)])
+        #expect(off.spoken(w, now: now, start: now).hasSuffix(off.said(w, now: now).title))
+        #expect(way("c", [], before: 14).spoken(w, now: now, start: now + 600)
+            == "\(w.walk) 14 \(w.minutes), \(w.arrival) \(hm(now + 24 * 60))")
+    }
+
+    @Test func theStopsOfATripAreKnownByTheirIDs() {
+        var j = way("a", [ride(10, 30), ride(40, 60)])
+        (j.rides[0].ask, j.rides[1].ask) = (nil, "st:1|1430|st:2|S3")
+        (j.rides[0].from, j.rides[0].to, j.rides[1].from) = ("Olten", "Bern", "Bern")
+        #expect(j.station(of: "Bern") == "st:1" && j.station(of: "Thun") == "st:2" && j.station(of: "Olten") == nil)
+        j.rides[1].ask = "a trip"
+        #expect(j.station(of: "Bern") == nil)
+    }
+
     // MARK: The stores
 
     /// In place of the line to the engine: it says that there is no way and no such stop, or nothing at all.
@@ -476,12 +516,21 @@ import Testing
         private(set) var asks = 0
         var takesS = 0.05
         var error: Error?
+        /// It says this instead.
+        var says: PbWriter?
+        private(set) var last = Data()
         func send(_ r: URLRequest) async throws -> (Data, URLResponse) {
             asks += 1
+            last = r.httpBody ?? Data()
             try await Task.sleep(for: .seconds(takesS))
             if let error { throw error }
-            let url = try #require(r.url), head = ["Content-Type": "application/grpc-web+proto", "grpc-status": "3"]
-            return (Data(), try #require(HTTPURLResponse(
+            let url = try #require(r.url), status = says == nil ? "3" : "0",
+                head = ["Content-Type": "application/grpc-web+proto", "grpc-status": status]
+            func frame(_ flag: UInt8, _ bytes: [UInt8]) -> [UInt8] {
+                [flag] + withUnsafeBytes(of: UInt32(bytes.count).bigEndian) { Array($0) } + bytes
+            }
+            let body = says.map { Data(frame(0, $0.bytes) + frame(0x80, Array("grpc-status: 0\r\n".utf8))) }
+            return (body ?? Data(), try #require(HTTPURLResponse(
                 url: url,
                 statusCode: 200,
                 httpVersion: nil,
@@ -607,6 +656,54 @@ import Testing
             line.error = URLError(.timedOut)
             await store.ask(bern, engine: engine)
             #expect(store.boards[bern.uic]?.isOffline == false && store.boards[bern.uic]?.fails == 2)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aBoardSaysWhetherThereIsLiveData() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = BoardStore(store: OutsideStore(defaults: d, isShared: false)),
+                bern = OutsideStop(uic: "8507000", name: "Bern")
+            store.send = { try await line.send($0) }
+            var said = PbWriter()
+            line.says = said
+            await store.ask(bern, engine: how.engine)
+            #expect(store.boards[bern.uic]?.isPlan == true && store.boards[bern.uic]?.at != nil)
+            said.varint(4, 1)
+            line.says = said
+            await store.ask(bern, engine: how.engine)
+            #expect(store.boards[bern.uic]?.isPlan == nil && store.boards[bern.uic]?.fails == 0)
+        }
+    }
+
+    /// A stop that is no part of a station has another id with the engine: it is asked for by where it is, and only then there is no way.
+    @Test(.timeLimit(.minutes(1))) func aStopThatIsNotKnownByItsIDIsAskedForByItsPlace() async throws {
+        let line = Line(), place = WatchSpot(latitude: 46.95, longitude: 7.45, station: "st:Parentch:1:sloid:7000")
+        func ask(_ to: WatchSpot) async throws -> OutsidePlan.Answer {
+            try await OutsidePlan.load(from: bern, to: to, name: "", options: Data(), engine: how.engine, now: { now },
+                                       send: { try await line.send($0) })
+        }
+        #expect(try await ask(place).isEmpty && line.asks == 2)
+        #expect([UInt8](line.last.dropFirst(5))
+            == OutsidePlan.request(from: bern, to: place.withoutStation, options: Data()).bytes)
+        #expect(try await ask(place.withoutStation).isEmpty && line.asks == 3)
+        line.says = PbWriter()
+        #expect(try await ask(place).isEmpty && line.asks == 4)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aSavedJourneyOfWhichNothingLiveIsKnownSaysSo() async throws {
+        try await withDefaults { d in
+            let line = Line(), store = HeardStore(store: OutsideStore(defaults: d, isShared: false)),
+                t = Date.now.timeIntervalSince1970, engine = how.engine
+            var j = way("a", [ride(0, 0)])
+            (j.rides[0].dep, j.rides[0].arr, j.rides[0].ask) = (t + 1200, t + 2400, "t")
+            #expect(!store.isPlan(j, now: t))
+            store.send = { try await line.send($0) }
+            let journey = j, page = Task { await store.keep(journey, engine: engine) }
+            try await until { store.heard["a"] != nil }
+            page.cancel()
+            #expect(store.isPlan(j, now: t) && !store.isPlan(j, now: t - 7200))
+            j.asOf = t - 60
+            #expect(!store.isPlan(j, now: t))
         }
     }
 

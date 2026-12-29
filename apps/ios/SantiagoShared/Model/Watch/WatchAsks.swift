@@ -183,6 +183,8 @@ nonisolated struct WaysShown: Equatable, Sendable {
     var age: String?
     /// They have gone on since it was asked: the minutes are others.
     var isPale = false
+    /// By the timetable alone: there was no live data.
+    var isPlan = false
 
     /// The one to take now; nil where none works.
     func best(_ now: Double) -> OutsideJourney? {
@@ -212,6 +214,8 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
     var fails = 0
     /// The last failure was the network's, not the engine's.
     var isOffline = false
+    /// They are by the timetable alone: there was no live data.
+    var isPlan: Bool?
 
     /// - Parameter name: what the place is called
     func after(_ answer: Result<OutsidePlan.Answer, Error>, to name: String, from: WatchSpot, now: Double) -> KeptWays {
@@ -230,7 +234,8 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
                 chosen: all.best ?? walk?.id,
                 from: from,
                 at: now,
-                tried: now
+                tried: now,
+                isPlan: all.isLive || all.ways.isEmpty ? nil : true
             )
         case .failure(let e):
             var k = self
@@ -292,7 +297,10 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
     func shown(_ w: OutsideWords, _ here: WatchWhere, now: Double) -> WaysShown {
         let there = left(now, here)
         guard there.isEmpty else {
-            return WaysShown(ways: there, age: age(at, isOther: isAway(here), w, now: now), isPale: isAway(here))
+            return WaysShown(
+                ways: there, age: age(at, isOther: isAway(here), w, now: now), isPale: isAway(here),
+                isPlan: isPlan == true && there.contains { !$0.isOnFoot }
+            )
         }
         return WaysShown(why: why(here, now: now))
     }
@@ -310,6 +318,10 @@ nonisolated struct KeptWays: Codable, Equatable, Sendable {
         }
     }
 
+    /// One of them that is on show by itself is by the timetable alone.
+    func isPlan(_ way: WayHeard) -> Bool {
+        isPlan == true && way.at == at && !way.journey.isOnFoot
+    }
     /// How old one of them is that is on show by itself.
     func age(_ way: WayHeard, _ here: WatchWhere, _ w: OutsideWords, now: Double) -> String? {
         age(way.at, isOther: isAway(here) || way.at != at, w, now: now)
@@ -343,6 +355,35 @@ nonisolated extension OutsideJourney {
         guard !isOnFoot, !WatchMinutes.counts(leave, now) else { return nil }
         let days = SwissMidnight.days(leave, from: now)
         return days < 1 ? nil : days == 1 ? w.tomorrow : day
+    }
+
+    /// The engine's id of one of its stops, as a ride is asked for ("station|departure|station|line"); nil: none of them has it.
+    func station(of name: String) -> String? {
+        for r in rides {
+            let ask = (r.ask ?? "").split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard ask.count >= 3 else { continue }
+            if r.from == name { return ask[0] }
+            if r.to == name { return ask[2] }
+        }
+        return nil
+    }
+
+    /// As it is read out in a list, with what each time is the time of: "Leave at 14:32, S-Bahn S15, Arrival 15:05".
+    /// - Parameter start: when they can set out at the earliest
+    func spoken(_ w: OutsideWords, now: Double, start: Double) -> String {
+        func hm(_ t: Double) -> String {
+            OutsideClock.hm(Date(timeIntervalSince1970: t))
+        }
+        func late(_ minutes: Int) -> String? {
+            minutes > 0 ? SignedNumber.text(minutes, isRightToLeft: false) : nil
+        }
+        let way: [String?] = isOnFoot ? ["\(w.walk) \(walkMin) \(w.minutes)"]
+            : [otherDay(w, now), "\(w.leaveAt) \(hm(leave))"] + rides.map { "\(w.mode($0.line.mode)) \($0.line.label)" }
+        let there: [String?] = [
+            "\(w.arrival) \(hm(end(start)))", late(rides.last?.lateArr ?? 0),
+            off(now) == nil ? nil : said(w, now: now).title
+        ]
+        return (way + there).compactMap(\.self).joined(separator: ", ")
     }
 
     /// Where somebody goes on from whose trip does not work any more.

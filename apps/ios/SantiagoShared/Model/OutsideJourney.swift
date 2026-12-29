@@ -46,9 +46,13 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var off: Trouble? {
             trouble == .from && isAboard == true ? skipsBoth == true ? .to : nil : trouble
         }
-        /// Whether this answer can stand in place of what was known: the timetable alone takes no trouble away.
+        /// Whether this answer can stand in place of what was known: the timetable alone takes nothing away that live data has said, no trouble, delay or other platform.
+        /// (A delay without the word "live" is what the engine still has of it.)
         func isNews(after known: Ride) -> Bool {
-            isLive == true || trouble != nil || known.trouble == nil
+            if isLive == true || trouble != nil { return true }
+            guard known.trouble == nil else { return false }
+            return late > 0 || lateArr > 0 || !(known.isLive == true || known.late > 0 || known.lateArr > 0
+                || (known.planned != nil && planned == nil))
         }
     }
 

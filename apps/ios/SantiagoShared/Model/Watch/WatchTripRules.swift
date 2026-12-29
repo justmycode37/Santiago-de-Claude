@@ -293,6 +293,8 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
     private var bookedBy: Double?
     /// How long the watch had been on when this was kept last (`stamp`).
     private var steady: Double?
+    /// How new the trip's times were when the complication was drawn last: watchOS draws it only so often a day, and starts the app anew each time it wakes it.
+    var drawn: Double?
 
     init() {}
 
@@ -646,13 +648,10 @@ nonisolated struct WatchTrips: Codable, Equatable, Sendable {
         // (what it says nothing of is as old as it was. Its own answers follow each other, and each is heard to the second: none has to wait for the iPhone's step.)
         var h = h, isAged = false
         let at = h.at ?? 0
-        // (where its live data has stopped the engine goes on by the timetable: that takes away nothing the live data had said. And what it still has of it after five minutes, a delay
-        // without the word "live", is no younger than what was known.)
-        for (i, known) in old.rides.enumerated() where h.rides.count == old.rides.count {
-            guard let r = h.rides[i], r.isLive != true, r.trouble == nil else { continue }
-            if r.late > 0 || r.lateArr > 0 { isAged = isAged || r.arr > at }
-            else if known.isLive == true || known.late > 0 || known.lateArr > 0 || known.planned != nil && r
-                .planned == nil { h.rides[i] = nil }
+        // (where its live data has stopped the engine goes on by the timetable, which is no news: `Ride.isNews`. And what it still has of it after five minutes, a delay without the
+        // word "live", is no younger than what was known.)
+        for r in h.rides.compactMap(\.self) where r.isLive != true && r.trouble == nil && r.arr > at {
+            isAged = isAged || r.late > 0 || r.lateArr > 0
         }
         if h.isPart != true, isAged || !old.isWhole(h.rides, now: at) {
             (h.isPart, h.since) = (true, old.asOf ?? (isAged ? at - agedS : nil))

@@ -129,6 +129,10 @@ private struct StepRow: View {
     @ViewBuilder private func sign(_ r: OutsideJourney.Ride) -> some View {
         if let p = r.platform, r.trouble != .cancelled {
             TripSign(sign: p, size: p.count > 2 ? 14 : 17, isOutline: true, isChanged: r.planned != nil)
+                .accessibilityLabel(Text(verbatim: ["\(words.noun(r.kind)) \(p)", r.planned.map { OutsideWords.fill(
+                    words.instead,
+                    $0
+                ) }].compactMap(\.self).joined(separator: ", ")))
         }
     }
 

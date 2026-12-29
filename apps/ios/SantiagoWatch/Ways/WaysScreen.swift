@@ -26,7 +26,9 @@ struct WaysScreen: View {
                         Text(verbatim: from).font(.footnote).foregroundStyle(Palette.small)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let age = shown.age { Age(age, at: kept?.at, words) }
+                    if let age = shown.age { Age(age, at: kept?.at, words) } else if shown.isPlan {
+                        Age(model.watchWords.timetable, at: nil, words)
+                    }
                     // (once for all of them what the two numbers of a row are)
                     if let first = left.first(where: { !$0.isOnFoot }) {
                         HStack {
@@ -126,7 +128,8 @@ struct WayRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: journey.spoken(words, now: now, start: start)))
     }
     /// They can set out at once, or when they are there: how long it takes stands with "Walk", for the minutes here are those until one leaves.
     @ViewBuilder private var onFoot: some View {

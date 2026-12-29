@@ -158,6 +158,11 @@ nonisolated extension OutsideStore {
     }
 }
 
+nonisolated extension OutsideWay {
+    /// Minutes of a way on foot.
+    var walkMin: Int { max(1, Int(((arrive - leave) / 60).rounded(.up))) }
+}
+
 nonisolated extension OutsideWays {
     /// What the watch app has found, as the complication says it: only what works, and first the one that the app has first. nil: nothing that still holds.
     /// - Parameter now: the timetable's time
@@ -327,7 +332,9 @@ nonisolated struct WatchFaceTrips: Equatable, Sendable {
             let before = out[out.count - 1]
             if t > before { out.append(max(t, before + OutsideJourney.apartS)) }
         }
-        return Array(out.prefix(OutsideJourney.maxEntries))
+        // (the last one is the one without a journey: it stays, however many there are)
+        return out.count <= OutsideJourney.maxEntries ? out : out
+            .prefix(OutsideJourney.maxEntries - 1) + [out[out.count - 1]]
     }
 }
 
@@ -629,7 +636,8 @@ nonisolated enum WatchFaceLabels {
             title,
             way.ride == nil ? w.walk : "\(w.leaveAt) \(hm(way.leave))",
             way.ride.map { "\(w.mode($0.line.mode)) \($0.line.label), \(hm($0.dep))" },
-            "\(w.arrival) \(hm(way.arrive))",
+            // (a walk is over later the later it begins: of an earlier answer only how long it takes is still right)
+            way.ride == nil && age != nil ? "\(way.walkMin) \(w.minutes)" : "\(w.arrival) \(hm(way.arrive))",
             age
         ], ", ")
     }

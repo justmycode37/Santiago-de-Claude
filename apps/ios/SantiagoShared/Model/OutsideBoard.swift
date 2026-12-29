@@ -93,6 +93,8 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
     var isOffline = false
     /// How often in a row an answer said nothing new.
     var same = 0
+    /// They are by the timetable alone: there was no live data. nil: there was, or nobody has looked.
+    var isPlan: Bool?
 
     /// The board after an ask.
     func after(_ answer: Result<[OutsideDeparture], Error>, now: Date) -> KeptBoard {
@@ -271,12 +273,21 @@ nonisolated enum OutsideBoard {
         engine: String,
         send: (URLRequest) async throws -> (Data, URLResponse)
     ) async -> Result<[OutsideDeparture], Error> {
+        await answer(stop, engine: engine, send: send).map(\.departures)
+    }
+    /// The same, and whether there is any live data at the moment.
+    static func answer(
+        _ stop: OutsideStop,
+        engine: String,
+        send: (URLRequest) async throws -> (Data, URLResponse)
+    ) async -> Result<(departures: [OutsideDeparture], isLive: Bool), Error> {
         for station in stop.stations {
             guard let request = request(station: station, engine: engine)
             else { return .failure(OutsideBoardError.noAnswer("no address")) }
             do {
                 let (data, response) = try await send(request)
-                return .success(try read(data, response))
+                let message = try message(data, response)
+                return .success((try departures(message), try isLive(message)))
             } catch OutsideBoardError.unknownStop { continue } catch { return .failure(error) }
         }
         return .failure(OutsideBoardError.unknownStop)
@@ -360,6 +371,13 @@ nonisolated enum OutsideBoard {
         }
         guard isWhole, at == body.count, let message else { throw OutsideBoardError.noAnswer("cut off") }
         return message
+    }
+
+    /// DeparturesResponse: realtime (4).
+    static func isLive(_ bytes: ArraySlice<UInt8>) throws -> Bool {
+        var r = PbReader(bytes)
+        while let f = try r.next() { if f.number == 4 { return f.varint != 0 } }
+        return false
     }
 
     /// DeparturesResponse: quays (2) and departures (3), soonest first.

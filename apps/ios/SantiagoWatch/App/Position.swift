@@ -90,6 +90,18 @@ import Observation
         }
     }
 
+    /// They have changed what may be known. While no page needs it nothing is looked for, but what may not be known goes at once.
+    private func allowed() {
+        guard pages.isEmpty else { return look() }
+        switch manager.authorizationStatus {
+        case .denied, .restricted: stop(.refused)
+        case .authorizedWhenInUse, .authorizedAlways:
+            if manager.accuracyAuthorization != .fullAccuracy { stop(.imprecise) }
+            else if state == .refused || state == .imprecise { say(.unknown) }
+        default: break
+        }
+    }
+
     private func take(_ l: CLLocation) {
         let now = Date()
         guard looking != nil, NearFix.takes(l, over: known, now: now) else { return }
@@ -132,7 +144,7 @@ import Observation
 extension Position: CLLocationManagerDelegate {
     /// They have answered, or changed it in Settings. (It is also said once the manager has a delegate.)
     nonisolated func locationManagerDidChangeAuthorization(_: CLLocationManager) {
-        Task { @MainActor in if !pages.isEmpty { look() } }
+        Task { @MainActor in allowed() }
     }
     nonisolated func locationManager(_: CLLocationManager, didUpdateLocations fixes: [CLLocation]) {
         Task { @MainActor in fixes.last.map(take) }

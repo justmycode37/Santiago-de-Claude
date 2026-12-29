@@ -43,14 +43,16 @@ import Observation
     }
 
     private func load(_ stop: OutsideStop, _ engine: String) async {
-        var answer = await OutsideBoard.load(stop, engine: engine, send: send)
+        let all = await OutsideBoard.answer(stop, engine: engine, send: send)
         // (nobody waits for it any more)
         guard !Task.isCancelled else { return }
+        var answer = all.map(\.departures)
         if case .failure(let e as URLError) = answer, !WatchAsks.isOffline(e) {
             answer = .failure(OutsideBoardError.noAnswer("timed out"))
         }
         let now = Date(timeIntervalSince1970: time)
-        let board = (boards[stop.uic] ?? KeptBoard(tried: now)).after(answer, now: now)
+        var board = (boards[stop.uic] ?? KeptBoard(tried: now)).after(answer, now: now)
+        if case .success(let new) = all, !new.isLive { board.isPlan = true }
         boards[stop.uic] = board
         store.keep(board, of: stop.uic)
     }

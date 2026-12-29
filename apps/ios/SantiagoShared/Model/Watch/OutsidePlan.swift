@@ -12,6 +12,8 @@ nonisolated enum OutsidePlan {
         var walk: Walk?
         /// The id of the one to show first; nil: the walk, or there is no way at all.
         var best: String?
+        /// false: there is no live data at all at the moment, and all of it is by the timetable.
+        var isLive = true
 
         /// The engine knows no way there.
         var isEmpty: Bool { ways.isEmpty && walk == nil }
@@ -42,14 +44,25 @@ nonisolated enum OutsidePlan {
         now: () -> Double = { Date().timeIntervalSince1970 + OutsideStore.shared.clockError },
         send: (URLRequest) async throws -> (Data, URLResponse) = WatchAsks.send
     ) async throws -> Answer {
-        let message = request(from: from, to: to, options: options, lessOutside: lessOutside, time: time)
-        guard let request = OutsideBoard.request("Plan", message, engine: engine)
-        else { throw OutsideBoardError.noAnswer("no address") }
-        let (data, response) = try await send(request)
-        let plan: ArraySlice<UInt8>
-        // (its word for a place that it does not know is the one for a place it has no way to)
-        do { plan = try OutsideBoard.message(data, response) } catch OutsideBoardError.unknownStop { return Answer() }
-        return try answer(plan, name: name, now: now())
+        // (a stop that is no part of a station has another id there than the one it is known by here: `OutsideStop.stations`. Where it is is right in any case.)
+        let byPlace = (from: from.withoutStation, to: to.withoutStation)
+        for ends in [(from: from, to: to)] + (station(from) == nil && station(to) == nil ? [] : [byPlace]) {
+            let message = request(
+                from: ends.from, to: ends.to, options: options, lessOutside: lessOutside, time: time
+            )
+            guard let request = OutsideBoard.request("Plan", message, engine: engine)
+            else { throw OutsideBoardError.noAnswer("no address") }
+            let (data, response) = try await send(request)
+            let plan: ArraySlice<UInt8>
+            // (its word for a place that it does not know is the one for a place it has no way to)
+            do { plan = try OutsideBoard.message(data, response) } catch OutsideBoardError.unknownStop { continue }
+            return try answer(plan, name: name, now: now())
+        }
+        return Answer()
+    }
+    /// Its id, where it is a station that can be asked for by it.
+    private static func station(_ s: WatchSpot) -> String? {
+        s.station.flatMap { $0.hasPrefix("st:") ? $0 : nil }
     }
 
     // MARK: What is asked
@@ -59,9 +72,6 @@ nonisolated enum OutsidePlan {
     static func request(from: WatchSpot, to: WatchSpot, options: Data, lessOutside: Bool = false,
                         time: Double? = nil) -> PbWriter
     {
-        func station(_ s: WatchSpot) -> String? {
-            s.station.flatMap { $0.hasPrefix("st:") ? $0 : nil }
-        }
         let goal = station(to), start = goal == nil ? nil : station(from)
         var r = PbWriter(), choose = PbWriter()
         r.message(1, start.map { place(id: $0, isExact: true) } ?? place(from))
@@ -120,6 +130,7 @@ nonisolated enum OutsidePlan {
         }
         var out = Answer()
         guard !best.isEmpty else { return out } // (it offers nothing)
+        out.isLive = isLive
         // (each once, whatever the list says)
         for id in offers {
             guard let way = found.removeValue(forKey: id)?.way(to: name, asOf: isLive ? now : nil) else { continue }
@@ -128,6 +139,13 @@ nonisolated enum OutsidePlan {
         if let foot, foot.isWhole { out.walk = foot.walk }
         if out.ways.contains(where: { $0.id == best }) { out.best = best }
         return out
+    }
+}
+
+nonisolated extension WatchSpot {
+    /// Where it is alone.
+    var withoutStation: WatchSpot {
+        WatchSpot(latitude: latitude, longitude: longitude)
     }
 }
 

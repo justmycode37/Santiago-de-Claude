@@ -20,6 +20,8 @@ struct Minutes: View {
     let now: Double
     let unit: String
     let size: CGFloat
+    /// The time itself, where it is not `until`: what the trip says counts by the watch's clock, which may be off, and names the timetable's.
+    private var time: String?
     private let weight = Font.Weight.semibold
 
     /// "14:05", also once that is over.
@@ -30,13 +32,8 @@ struct Minutes: View {
     init(lasting minutes: Int, words: OutsideWords, size: CGFloat) {
         (what, until, now, unit, self.size) = (.length, Double(minutes) * 60, 0, words.minutes, size)
     }
-    init(until: Double, now: Double, unit: String, size: CGFloat) {
-        (self.until, self.now, self.unit, self.size) = (
-            until,
-            now,
-            unit,
-            size
-        )
+    init(until: Double, now: Double, unit: String, size: CGFloat, time: String? = nil) {
+        (self.until, self.now, self.unit, self.size, self.time) = (until, now, unit, size, time)
     }
     init(until: Double, now: Double, words: OutsideWords, size: CGFloat) {
         self.init(
@@ -52,15 +49,15 @@ struct Minutes: View {
             if what == .length || (what == .left && WatchMinutes.counts(until, now)) {
                 number("\(WatchMinutes.left(until, now))")
                 Text(verbatim: unit).font(.system(size: max(12, size * 0.57), weight: weight))
-            } else { number(OutsideClock.hm(Date(timeIntervalSince1970: until))) }
+            } else { number(clock) }
         }
         .lineLimit(1)
         .fixedSize()
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: what == .length ? "\(WatchMinutes.left(until, now)) \(unit)" : OutsideClock
-                .hm(Date(timeIntervalSince1970: until))))
+        .accessibilityLabel(Text(verbatim: what == .length ? "\(WatchMinutes.left(until, now)) \(unit)" : clock))
     }
+    private var clock: String { time ?? OutsideClock.hm(Date(timeIntervalSince1970: until)) }
     private func number(_ s: String) -> some View {
         Text(verbatim: s).font(.system(size: size, weight: weight)).monospacedDigit()
     }

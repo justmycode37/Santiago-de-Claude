@@ -114,12 +114,15 @@ nonisolated enum WatchPage: Hashable, Sendable {
         await trip.refresh()
     }
 
+    /// A complication or a control was tapped to come here: what it opened stays, also where a trip is under way (`WatchRoot`).
+    @ObservationIgnored var isLinked = false
     /// A tap on a complication (`OutsideLink`).
     func open(_ url: URL) {
         guard let hash = url.fragment(percentEncoded: true), let link = OutsideLink(hash: "#" + hash) else { return }
         open(link)
     }
     func open(_ link: OutsideLink) {
+        isLinked = true
         switch link {
         case .home: ways(OutsidePlace.home)
         case .work: ways(OutsidePlace.work)
@@ -251,26 +254,27 @@ nonisolated enum WatchPage: Hashable, Sendable {
             own = state.places.first { $0.title == journey.destination }.flatMap { place($0.id) }
         Task {
             var there = own, trip = BrokenTrip(journey: journey)
-            if there == nil { there = await place(called: journey.rides.last?.to) }
+            if there == nil { there = await place(called: journey.rides.last?.to, in: journey) }
             if let next = journey.goesOn(t, isBroken: isBroken) {
-                trip.stops[next.stop] = await place(called: next.stop)?.spot
+                trip.stops[next.stop] = await place(called: next.stop, in: journey)?.spot
             }
             broken = trip
             path = there.map { [.ways(trip.place($0, isBroken: isBroken, now: t))] } ?? []
             // (the others, for when they are further on)
             for name in trip.names where trip.stops[name] == nil {
-                trip.stops[name] = await place(called: name)?.spot
+                trip.stops[name] = await place(called: name, in: journey)?.spot
             }
             if broken?.journey == journey { broken = trip }
         }
     }
-    private func place(called name: String?) async -> WatchPlace? {
-        guard let name, let pack = await PlatformStore.shared.pack(), let stop = StopSearch.find(
-            name,
-            in: pack,
-            limit: 1
-        ).first else { return nil }
-        return await place(of: stop)
+    /// A stop of a trip: by its id, else the one of exactly this name. (One with a name like it would be somewhere else.)
+    private func place(called name: String?, in journey: OutsideJourney) async -> WatchPlace? {
+        guard let name, let pack = await PlatformStore.shared.pack() else { return nil }
+        let id = journey.station(of: name)
+        guard let stop = id.flatMap(PlatformPack.uic).flatMap({ StopSearch.stop(String($0), in: pack) })
+            ?? StopSearch.named(name, in: pack), var place = await place(of: stop) else { return nil }
+        if let id { place.spot.station = id }
+        return place
     }
 
     // MARK: The trip

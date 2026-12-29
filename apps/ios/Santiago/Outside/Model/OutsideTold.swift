@@ -44,8 +44,10 @@ nonisolated extension OutsideJourney {
                 kind: OutsideDeparture.Kind(rawValue: q.kind.rawValue) ?? .platform,
                 trouble: r.trouble(aboard: aboard.contains(n)),
                 skipsBoth: r.skippedStop(aboard: false) == .from && r.skippedStop(aboard: true) == .to ? true : nil,
+                isLive: r.live.contains { $0.trip?.isLive == true } ? true : nil,
                 isAboard: aboard.contains(n) ? true : nil,
-                ask: key(r)
+                ask: key(r),
+                isMissed: !aboard.contains(n) && t.journey.saidChange(to: n)?.level == .missed ? true : nil
             )
         }
         guard let first = rides.first, let last = rides.last else { return nil }

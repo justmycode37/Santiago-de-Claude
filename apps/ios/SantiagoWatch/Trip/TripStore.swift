@@ -39,8 +39,6 @@ import WidgetKit
     @ObservationIgnored private var askRound = 0
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var askedPhone = 0.0
-    /// How new the trip's times were when the complication was drawn last.
-    @ObservationIgnored private var drawn = 0.0
     /// Up to here what has come was seen to; nil: not on screen.
     @ObservationIgnored private var felt: Double?
     /// Since when the iPhone has been out of reach with the app in front (`PhoneClock.steady`); nil: it is not.
@@ -165,11 +163,7 @@ import WidgetKit
         show(t)
         // (the complications read whose trip it is: kept before they are drawn)
         let isOthers = (trips.own != nil) != (kept.own != nil) || trips.broken?.title != kept.broken?.title
-        if trips != kept {
-            trips.stamp(steady: steady)
-            store.keep(trips)
-            kept = trips
-        }
+        if trips != kept { keep() }
         tell(t, isOthers: isOthers)
         clock?.cancel()
         clock = nil
@@ -189,6 +183,11 @@ import WidgetKit
         }
     }
 
+    private func keep() {
+        trips.stamp(steady: PhoneClock.steady)
+        store.keep(trips)
+        kept = trips
+    }
     private func carry(_ orders: [WatchTrips.Order], _ t: Double) {
         for order in orders {
             switch order {
@@ -229,8 +228,11 @@ import WidgetKit
             all.map { var j = $0; j.asOf = nil; return j }
         }
         let asOf = trip?.asOf ?? 0, isOther = store.tell(all) && rides(store.journeys) != rides(before)
-        guard isOther || isOthers || asOf - drawn >= WatchFaceTrips.oldS / 2 else { return }
-        drawn = asOf
+        guard isOther || isOthers || asOf - (trips.drawn ?? 0) >= WatchFaceTrips.oldS / 2 else { return }
+        if trips.drawn ?? 0 != asOf {
+            trips.drawn = asOf
+            keep()
+        }
         WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip)
         if isOther || isOthers { WidgetCenter.shared.invalidateRelevance(ofKind: OutsideKind.nextTrip) }
     }

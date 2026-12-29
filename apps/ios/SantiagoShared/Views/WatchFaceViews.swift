@@ -124,7 +124,7 @@
         var body: some View {
             if way.ride == nil {
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.1) {
-                    Text(verbatim: "\(Self.walkMinutes(way))")
+                    Text(verbatim: "\(way.walkMin)")
                         .font(.system(size: size, weight: .semibold))
                         .monospacedDigit()
                     Text(verbatim: words.minutes)
@@ -142,10 +142,6 @@
             } else {
                 WidgetClock(until: Date(timeIntervalSince1970: way.leave), words: words, size: size)
             }
-        }
-
-        static func walkMinutes(_ way: OutsideWay) -> Int {
-            max(1, Int(((way.arrive - way.leave) / 60).rounded(.up)))
         }
     }
 
@@ -720,8 +716,15 @@
     private extension PlaceShown {
         /// The name of a starred place and the stop to walk to are not read out while the watch is locked.
         func watchSpoken(_ w: OutsideWords, _ hidden: RedactionReasons) -> String {
-            guard hidden.contains(.privacy), isPrivate || way != nil else { return spoken(w) }
-            return WatchFaceLabels.placeLocked(title: isPrivate ? nil : title, way: way, words: w, age: asOf)
+            let isLocked = hidden.contains(.privacy) && (isPrivate || way != nil),
+                isOldWalk = asOf != nil && way?.ride == nil
+            guard isLocked || (isOldWalk && way != nil) else { return spoken(w) }
+            return WatchFaceLabels.placeLocked(
+                title: isLocked && isPrivate ? nil : title,
+                way: way,
+                words: w,
+                age: asOf
+            )
         }
     }
 
@@ -755,7 +758,7 @@
                         )
                     } else {
                         VStack(spacing: 0) {
-                            Text(verbatim: "\(WatchWayClock.walkMinutes(way))")
+                            Text(verbatim: "\(way.walkMin)")
                                 .font(.system(size: 19, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(place.asOf != nil ? ink.quiet : ink.ink)
@@ -819,7 +822,7 @@
                     .padding(.horizontal, 2)
                     .widgetCurvesContent()
                 } else {
-                    Text(verbatim: "\(WatchWayClock.walkMinutes(way))")
+                    Text(verbatim: "\(way.walkMin)")
                         .font(.system(size: 19, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(place.asOf != nil ? ink.quiet : ink.ink)
@@ -918,7 +921,10 @@
                                     .minimumScaleFactor(0.75)
                             }
                         }
-                        Text(verbatim: "\(words.arrival) \(OutsideClock.hm(Date(timeIntervalSince1970: way.arrive)))")
+                        // (of an earlier answer only how long it takes is still right)
+                        Text(verbatim: place.asOf == nil
+                            ? "\(words.arrival) \(OutsideClock.hm(Date(timeIntervalSince1970: way.arrive)))"
+                            : "\(way.walkMin) \(words.minutes)")
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(ink.quiet)

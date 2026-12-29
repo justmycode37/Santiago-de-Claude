@@ -491,6 +491,21 @@ struct WatchFacesTests {
         #expect(WatchFaceTrips([], now: noon).dates(from: noon) == [noon])
     }
 
+    /// However many there are, the one that is drawn without a journey comes when the last of them is over, not before.
+    @Test func ofManyPicturesTheLastOneStays() {
+        let all = (0 ..< 8).map { i in
+            var j = journey(i == 0 ? OutsideJourney.followed : "\(i)", shift: Double(i) * 107)
+            j.asOf = noon + Double(i)
+            return j
+        }
+        for n in 1 ... all.count {
+            let some = Array(all.prefix(n)), dates = WatchFaceTrips(some, now: noon).dates(from: noon),
+                every = OutsideJourney.dates(of: some, from: noon)
+            #expect(dates.count <= OutsideJourney.maxEntries && (dates.last ?? 0) >= (every.last ?? 0), "\(n)")
+            #expect(zip(dates, dates.dropFirst()).allSatisfy { $0 < $1 }, "\(n)")
+        }
+    }
+
     // MARK: - Old times
 
     @Test func oldTimesSayAsOfWhenTheyAre() {
@@ -545,6 +560,11 @@ struct WatchFacesTests {
         #expect(isSilent(place) && place.contains("S15") && place.hasSuffix("As of 14:05"))
         #expect(WatchFaceLabels.placeLocked(title: "Home", way: way, words: w, age: nil).hasPrefix("Home, "))
         #expect(WatchFaceLabels.placeLocked(title: nil, way: nil, words: w, age: nil) == w.plans)
+        // (when they are there on foot goes by when they set out: of an earlier answer only how long it takes is said)
+        let walk = OutsideWay(leave: at(0), arrive: at(12))
+        #expect(WatchFaceLabels.placeLocked(title: "Home", way: walk, words: w, age: nil).contains(w.arrival))
+        #expect(WatchFaceLabels.placeLocked(title: "Home", way: walk, words: w, age: "As of 14:05")
+            == "Home, \(w.walk), 12 \(w.minutes), As of 14:05")
     }
 
     // MARK: - The ways to the saved places

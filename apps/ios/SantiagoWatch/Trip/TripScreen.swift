@@ -177,7 +177,7 @@ private struct TripTime: View {
         if let until = page.now.until?.timeIntervalSince1970, until > at {
             // (the last minutes to the second; on a display that is always on none run)
             if until - at < TripNow.secondsS, !isDimmed { TripClock(now: page.now, unit: unit, size: size) } else {
-                Minutes(until: until, now: at, unit: unit, size: size)
+                Minutes(until: until, now: at, unit: unit, size: size, time: page.now.untilText)
             }
         } else if let t = page.now.untilText {
             Text(verbatim: t).font(.system(size: size, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize()

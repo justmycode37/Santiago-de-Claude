@@ -309,7 +309,7 @@
         static func sample(_ state: String, now: Double, _ w: OutsideWords, _ watch: WatchWords) -> TripPage {
             /// Minutes since setting out.
             let at: [String: Double] = [
-                "before": -24, "walk": 3.3, "tight": 7.2, "wait": 9.3, "ride": 48, "now": 88.8, "change": 92.5,
+                "before": -24, "walk": 3.3, "tight": 7.2, "wait": 9.3, "ride": 48, "now": 89.9, "change": 92.5,
                 "moved": 93.5, "last": 107, "long": 107, "old": 48,
                 "cancelled": 5, "missed": 92, "skipped": 48, "arrived": 123.5, "steps": 48, "end": 48, "ask": 48,
             ]

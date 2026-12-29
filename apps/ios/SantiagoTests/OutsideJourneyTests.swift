@@ -406,6 +406,28 @@ struct OutsideJourneyTests {
         #expect(journey().filled(journey().rides)?.count == 2 && journey().isWhole(journey().rides, now: at(0)))
     }
 
+    /// Where the live data has stopped the timetable takes no delay and no other platform away either: they stay, and are as old as they were.
+    @Test func onlyLiveDataTakesADelayAway() {
+        let plan = journey().rides
+        var live = plan
+        live[0].isLive = true
+        let all = [
+            journey(first: { $0.late = 5 }), journey(first: { $0.lateArr = 5 }), journey(first: { $0.isLive = true }),
+            journey(first: { ($0.platform, $0.planned) = ("7", "2") })
+        ]
+        for known in all {
+            var j = known
+            j.asOf = at(-10)
+            #expect(j.filled(plan)?[0] == known.rides[0] && !j.isWhole(plan, now: at(0)))
+            let after = j.with(OutsideHeard(rides: plan, at: at(5), tried: at(5)))
+            #expect(after.rides[0] == known.rides[0] && after.asOf == at(-10))
+            #expect(j.filled(live)?[0] == live[0] && j.isWhole(live, now: at(0)))
+        }
+        // (what the engine still has of it, though not live any more, is news)
+        let less = journey(first: { $0.late = 3 }).rides
+        #expect(journey(first: { $0.late = 5 }).filled(less)?[0]?.late == 3)
+    }
+
     /// Where they were to get on is left out: it did not take them along, unless the app has seen them on it. The widget's own ask does not know that.
     @Test func aRideThatLeavesOutTheirStopTookNobodyUnlessSeenAboard() {
         let skips = journey(first: { $0.trouble = .from })
@@ -704,6 +726,31 @@ struct OutsideJourneyTests {
         #expect(j.isFollowed && j.destination == "Uster" && j.rides.count == 1)
         #expect(j.rides[0].ask == timeline(0).journey.ridesKey)
         #expect(OutsideJourney(followed: timeline(20)) == j && OutsideJourney(followed: timeline(90)) != j)
+    }
+
+    @Test func theAppTellsWhatIsLiveAndWhichChangeCannotBeMade() throws {
+        let a = Fx.call(1, "Bern", dep: Fx.at(20)), b = Fx.call(2, "Olten", arr: Fx.at(46)),
+            c = Fx.call(1, "Olten", dep: Fx.at(55)), d = Fx.call(2, "Zürich HB", arr: Fx.at(90))
+        var api = SaidStandIn.said(Fx.journey("t", [
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: a, to: b),
+            Fx.ride("s", line: Fx.s3, headsign: "Zürich HB", from: c, to: d)
+        ]))
+        func told(_ t: JourneyTimeline, aboard: Set<Int> = []) throws -> [OutsideJourney.Ride] {
+            try #require(OutsideJourney(followed: t, aboard: aboard)).rides
+        }
+        var t = JourneyTimeline(Journey(api), destination: "Zürich HB")
+        #expect(try told(t).allSatisfy { $0.isLive == nil && $0.isMissed == nil })
+        for (state, isLive) in [(Kante_V1_LiveState.timetable, false), (.stale, false), (.observed, true)] {
+            t.apply(.with { ($0.calls, $0.liveInfo.state) = ([a, b], state) }, ride: 0, leg: 0,
+                    at: Date(timeIntervalSince1970: at(10)))
+            #expect(try told(t).map(\.isLive) == [isLive ? true : nil, nil], "\(state)")
+        }
+        // the engine says that the walk from one to the other takes longer than there is, whatever the two times look like
+        #expect(!api.said.changes.isEmpty)
+        for i in api.said.changes.indices { api.said.changes[i].level = .missed }
+        t = JourneyTimeline(Journey(api), destination: "Zürich HB")
+        #expect(try told(t).map(\.isMissed) == [nil, true])
+        #expect(try told(t, aboard: [1]).map(\.isMissed) == [nil, nil], "they are on it")
     }
 
     /// The watch must know how old the times are to the second.

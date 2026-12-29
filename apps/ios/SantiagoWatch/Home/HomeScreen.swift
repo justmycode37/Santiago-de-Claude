@@ -39,6 +39,8 @@ struct HomeScreen: View {
                     Age(age, at: model.ways.kept[old.place.key]?.at, words).plainRow()
                 } else if let why = none(ways.map(\.shown.why)) {
                     Says(text: why.text, symbol: why.symbol).plainRow()
+                } else if ways.contains(where: \.shown.isPlan) {
+                    Age(w.timetable, at: nil, words).plainRow()
                 }
                 if let why = model.noPosition { Says(text: why, symbol: "location.slash").plainRow() }
                 // (which town they are in they know. How far a stop is only while it is known where they are)
@@ -119,6 +121,9 @@ private struct TripCard: View {
                     ViewThatFits(in: .horizontal) {
                         task(now.verb ?? "", .headline).fixedSize()
                         task(now.verbShort ?? now.verb ?? "", .headline).fixedSize()
+                        // (a long word on the smallest watch: rather without its picture than cut off)
+                        Text(verbatim: now.verbShort ?? now.verb ?? "").font(.footnote.weight(.semibold)).lineLimit(1)
+                            .fixedSize()
                         task(now.verbShort ?? now.verb ?? "", .footnote.weight(.semibold)).minimumScaleFactor(0.7)
                     }
                     .foregroundStyle(ink)
@@ -180,7 +185,8 @@ private struct TripCard: View {
                 until: until,
                 now: at,
                 unit: unit,
-                size: 22
+                size: 22,
+                time: page.now.untilText
             ) }
         }
     }
@@ -200,19 +206,17 @@ struct PlaceRow: View {
     @Environment(\.layoutDirection) private var direction
 
     /// "Leave in", "Tomorrow · Leave at"
-    /// - Parameter isSpoken: with the time itself after it (`Minutes`)
-    private func says(isSpoken: Bool = false) -> String? {
+    private var label: String? {
         guard let best else { return nil }
-        let what = WatchMinutes.counts(best.leave, now) && !isSpoken ? words.leaveIn : words.leaveAt
+        let what = WatchMinutes.counts(best.leave, now) ? words.leaveIn : words.leaveAt
         let all = [best.otherDay(words, now), isFirst ? what : nil].compactMap(\.self).joined(separator: " · ")
         return all.isEmpty ? nil : LineOrder.line(all, isRightToLeft: direction == .rightToLeft)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let label = says() {
+            if let label {
                 Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.7)
-                    .accessibilityLabel(Text(verbatim: says(isSpoken: true) ?? label))
                     .font(.footnote).foregroundStyle(Palette.small).frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(
                         .bottom,
@@ -233,18 +237,32 @@ struct PlaceRow: View {
                 }
             }
             if let best {
-                HStack(spacing: 6) {
-                    if let r = best.rides.first {
-                        TripBadge(badge: r.badge(words), isCompact: true)
-                        Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep)))
-                        Late(minutes: r.late)
-                    } else { Image(systemName: "figure.walk"); Text(verbatim: words.walk) }
-                    Spacer(minLength: 0)
-                    Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: best.end(now))))
+                // (with large letters the arrival goes below: no time is broken in two)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { sets(out: best); Spacer(minLength: 0); arrives(best) }
+                    HStack(spacing: 6) { sets(out: best); Spacer(minLength: 0); arrives(best) }.font(.footnote)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) { sets(out: best) }
+                        arrives(best).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
                 .font(.callout).monospacedDigit().foregroundStyle(Palette.small)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [place.title, best?.spoken(words, now: now, start: now)]
+                .compactMap(\.self).joined(separator: ", ")))
+    }
+
+    /// "S15 14:32 +3"
+    @ViewBuilder private func sets(out way: OutsideJourney) -> some View {
+        if let r = way.rides.first {
+            TripBadge(badge: r.badge(words), isCompact: true)
+            Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).fixedSize()
+            Late(minutes: r.late)
+        } else { Image(systemName: "figure.walk"); Text(verbatim: words.walk).fixedSize() }
+    }
+    private func arrives(_ way: OutsideJourney) -> some View {
+        Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: way.end(now)))).fixedSize()
     }
 }

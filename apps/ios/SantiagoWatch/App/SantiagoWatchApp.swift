@@ -75,12 +75,13 @@ struct WatchRoot: View {
             }
         }
         .onChange(of: model.isUnderWay, initial: true) { _, isUnderWay in
-            if isUnderWay, model.path.isEmpty { model.path = [.trip] }
+            if isUnderWay, model.path.isEmpty, !model.isLinked { model.path = [.trip] }
         }
         // (back after a while, the page opened then is no longer what they look for)
         .onChange(of: model.isInFront) { _, isInFront in
-            if !isInFront { left = .now } else if model.isUnderWay,
-                                                  left.timeIntervalSinceNow < -120 { model.path = [.trip] }
+            // (watchOS may say what was tapped before the app is in front, or after it)
+            if !isInFront { (left, model.isLinked) = (.now, false) }
+            else if model.isUnderWay, !model.isLinked, left.timeIntervalSinceNow < -120 { model.path = [.trip] }
         }
     }
 }
