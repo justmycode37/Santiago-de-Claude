@@ -40,6 +40,11 @@ import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.guidanceSettings
 import app.omniroute.santiago.ui.placeIcon
 import app.omniroute.santiago.ui.tr
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 
 /** Reading cards never runs the planner. Only a tap on a restored bookmark opens its shared journey. */
@@ -79,6 +84,7 @@ internal fun NowScreen(
     val visible = lifecycle == Lifecycle.State.RESUMED && selected == null && stored == null
     val local = model.client.sides?.local
     val ready = local?.opened?.collectAsStateWithLifecycle()?.value
+    val timetable = remember(local) { local?.let { NowTimetable(it.state, it::prepare) } }
     val recents = if (prefs.searchHistory) library.recents else emptyList()
     val page =
         remember(now, here, riding, library.places, recents, library.trips, pins, all) {
@@ -88,7 +94,7 @@ internal fun NowScreen(
     val home = library.places.firstOrNull { it.role == "home" }
     val work = library.places.firstOrNull { it.role == "work" }
     val origin = here?.let { coordinatePlace(it, "Your location") }
-    val session = NowSession(local, ready, revision, now, visible)
+    val session = NowSession(local, timetable, ready, revision, now, visible)
     @Composable
     fun Pin(key: String) {
         val pinned = key in pins
@@ -113,16 +119,18 @@ internal fun NowScreen(
             if (trip.vias.isEmpty()) ""
             else " · " + tr("Via") + " " + trip.vias.joinToString(" → ") { it.place.name }
         val title = trip.from.displayName() + " → " + trip.to.displayName()
+        val detail =
+            if (pick == null) {
+                val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
+                whenText + " · " + times + via + "\n" + tr("Timetable")
+            } else {
+                journeyText(pick, result, now) + via
+            }
         Group {
             Entry(
                 title,
                 Icons.Rounded.Bookmark,
-                if (pick == null) {
-                    val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
-                    whenText + " · " + times + via + "\n" + tr("Timetable")
-                } else {
-                    journeyText(pick, result, now) + via
-                },
+                result.withFreshness(detail),
                 onClick = { if (pick != null) openShared(pick.trip) else written = saved.id },
             ) {
                 Pin(card.key)
@@ -182,7 +190,7 @@ internal fun NowScreen(
                             "work" -> Icons.Rounded.Work
                             else -> placeIcon(to)
                         },
-                        listOf(name, status).filter { it.isNotEmpty() }.joinToString("\n"),
+                        result.withFreshness(listOf(name, status).filter { it.isNotEmpty() }.joinToString("\n")),
                         onClick = pick?.let { { selected = it } },
                     ) {
                         Pin(target.key)
@@ -210,7 +218,7 @@ internal fun NowScreen(
                             Entry(
                                 tr("Last way home"),
                                 Icons.Rounded.NightsStay,
-                                whenText + "\n" + rideText(j, result.live),
+                                result.withFreshness(whenText + "\n" + rideText(j, result.live)),
                                 onClick = { selected = pick },
                             )
                         }
@@ -255,11 +263,44 @@ internal fun NowScreen(
     if (stored != null) WrittenDetails(stored) { written = null }
 }
 
-private data class Result(val reading: Reading?, val live: Boolean)
+/** An empty Prepare can reopen the retained timetable without asking for any files or revealing a place. */
+internal class NowTimetable(
+    private val state: StateFlow<LocalEngine.State>,
+    private val prepare: (ByteArray, Boolean) -> Unit,
+) {
+    private val waking = Mutex()
+
+    suspend fun ready(): Boolean {
+        if (state.value != LocalEngine.State.Asleep) return state.value == LocalEngine.State.Open
+        // Several visible cards can be due together. If the timetable is gone, the engine stays asleep.
+        return withTimeoutOrNull(8_000) {
+            waking.withLock {
+                if (state.value == LocalEngine.State.Asleep) prepare(byteArrayOf(), true)
+                state.first { it != LocalEngine.State.Asleep }
+            }
+        } == LocalEngine.State.Open
+    }
+}
+
+internal data class NowSnapshot(val answer: NowAnswer, val at: Int, val stale: Boolean = false)
+
+/** A successful empty plan supersedes the previous one. Only a failed request keeps it. */
+internal fun NowQuery.refreshed(previous: NowSnapshot?, answer: NowAnswer?, now: Int): NowSnapshot? =
+    if (answer != null) NowSnapshot(answer, now)
+    else previous?.takeIf { it.answer.query == this }?.copy(stale = true)
+
+private data class Result(val reading: Reading?, val live: Boolean, val staleAt: Int?)
+
+@Composable
+private fun Result?.withFreshness(detail: String): String {
+    val at = this?.staleAt ?: return detail
+    return phrase("Not updated · as of {1}", swissTime(at)) + "\n" + detail
+}
 
 /** A visible card owns its request. A changed address, options or evening discards its answer immediately. */
 private class NowSession(
     val local: LocalEngine?,
+    val timetable: NowTimetable?,
     val opened: Int?,
     val revision: Int,
     val now: Int,
@@ -273,18 +314,21 @@ private class NowSession(
         val from = if (distance >= threshold) query.from else anchor
         SideEffect { anchor = from }
         val request = query.copy(from = from)
-        var answer by remember(request, revision, opened) { mutableStateOf<NowAnswer?>(null) }
+        var snapshot by remember(request) { mutableStateOf<NowSnapshot?>(null) }
         var tried by remember(request, revision, opened) { mutableStateOf<Int?>(null) }
+        val answer = snapshot?.answer
         val reading = remember(answer, now) { answer?.read(now) }
         val interval = savedRefresh ?: reading?.refresh ?: 60
         val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
         if (visible && due) {
             LaunchedEffect(local, opened, request, revision) {
-                answer = request.loadCached(local, now)
+                val next = if (timetable?.ready() == true) request.loadCached(local, now) else null
+                snapshot = request.refreshed(snapshot, next, now)
                 tried = now
             }
         }
-        return if (tried == null) null else Result(reading, answer?.live == true)
+        if (tried == null && snapshot == null) return null
+        return Result(reading, answer?.live == true, snapshot?.takeIf { it.stale }?.at)
     }
 }
 
