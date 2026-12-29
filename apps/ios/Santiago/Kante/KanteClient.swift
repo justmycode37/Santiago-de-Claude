@@ -150,7 +150,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func reverse(_ r: Kante_V1_ReverseRequest) async throws
         -> Kante_V1_Place
     {
-        try await unary("Reverse", r, timeout: 3)
+        try await cached("CachedReverse", r)
     }
     /// Only a trip between public stops can go to the server. Check the full request again on every page and retry.
     func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse {
@@ -223,13 +223,11 @@ nonisolated final class KanteClient: @unchecked Sendable {
         )
     }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse {
-        try await unary("Due", r, timeout: 6)
+        if case .near? = r.at { return try await cached("CachedDue", r) }
+        return try await unary("Due", r, timeout: 6)
     }
     func identify(_ r: Kante_V1_IdentifyRequest) async throws -> Kante_V1_IdentifyResponse {
-        try await unary(
-            "Identify",
-            r
-        )
+        try await cached("CachedIdentify", r)
     }
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse {
         try await unary("Match", r)

@@ -313,13 +313,18 @@ struct LocalEngineTests {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         w.change {
             $0.replies = ["CachedPlan": .done(Data(), isLive: false), "CachedWalk": .done(Data(), isLive: false),
-                          "CachedRefresh": .servers, "CachedVehicles": .none]
+                          "CachedRefresh": .servers, "CachedVehicles": .none, "CachedDue": .none,
+                          "CachedIdentify": .none, "CachedReverse": .none]
         }
         _ = try await c.plan(.with { $0.from.pos.latE7 = 469_500_000; $0.page = "later" })
         _ = try await c.planWalk(.with { $0.from.pos.lonE7 = 74_000_000 })
         await #expect(throws: KanteError.self) { try await c.refresh([.init()]) }
         await #expect(throws: KanteError.self) { try await c.cachedVehicles(.init()) }
-        #expect(w.now.asked == ["CachedPlan", "CachedWalk", "CachedRefresh", "CachedVehicles"])
+        await #expect(throws: KanteError.self) { try await c.due(.with { $0.near = .init() }) }
+        await #expect(throws: KanteError.self) { try await c.identify(.init()) }
+        await #expect(throws: KanteError.self) { try await c.reverse(.init()) }
+        #expect(w.now.asked == ["CachedPlan", "CachedWalk", "CachedRefresh", "CachedVehicles",
+                                "CachedDue", "CachedIdentify", "CachedReverse"])
         #expect(w.now.loaded.isEmpty)
     }
 

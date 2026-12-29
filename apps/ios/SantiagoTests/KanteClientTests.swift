@@ -134,10 +134,16 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
         _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }])
         _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
+        let point = trip.via[0].place.pos
+        _ = try? await c.due(.with { $0.near = point })
+        _ = try? await c.identify(.with { $0.pos = point })
+        _ = try? await c.reverse(.with { $0.pos = point })
         XCTAssertEqual(wire.asked, [])
         let answer = try await c.plan(publicTrip)
         XCTAssertEqual(answer.later, "p")
         XCTAssertEqual(wire.asked.first, "Plan")
+        _ = try? await c.due(.with { $0.station = "st:Bern" })
+        XCTAssertTrue(wire.asked.contains("Due"))
     }
 
     // MARK: How long it waits
