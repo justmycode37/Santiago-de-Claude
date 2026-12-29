@@ -63,6 +63,7 @@ struct RootView: View {
             // (Siri and Shortcuts only leave what they want done)
             app.started(isOpenedFor: AppRouter.shared.wasOpenedFor || AppRouter.shared.waiting != nil)
         }
+        .onChange(of: places.setState) { search.placesCame() }
         .onChange(of: wantsMap, initial: true) { _, on in if on { hasMap = true } }
         .onChange(of: wantsExplore, initial: true) { _, on in if on { hasExplore = true } }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)

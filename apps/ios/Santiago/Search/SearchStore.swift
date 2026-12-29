@@ -180,6 +180,12 @@ final class SearchStore {
         if tiles?.store !== places { tiles = MapPlacesSearch(places) }
     }
 
+    /// The whole set of places has come, or will not: what said that it was awaited looks again.
+    func placesCame() {
+        sessions.allObjects.forEach { $0.placesCame() }
+        if let l = list, l.places.isEmpty, !l.loading, l.waitsForPlaces, let c = l.category { load(c) }
+    }
+
     /// A search of its own for a field ("from", "via"), with everything this one knows. Whoever shows it keeps it.
     func makeSession(_ field: SearchField) -> SearchSession {
         let s = SearchSession(field: field, env: SearchEnvironment(
@@ -200,8 +206,9 @@ final class SearchStore {
             self.store = store
         }
         var kinds: [MapPlaceCategory] { store?.tiles?.kinds ?? [] }
-        func load(_ box: GeoBox) async {
-            await store?.tiles?.load(box)
+        var setState: PlaceSet.State { store?.tiles?.setState ?? .coming }
+        func load(_ box: GeoBox, onlyKept: Bool) async {
+            await store?.tiles?.load(box, onlyKept: onlyKept)
         }
         func searchIndex() async -> BundledPlaces.Index {
             await store?.tiles?.searchIndex() ?? .empty
