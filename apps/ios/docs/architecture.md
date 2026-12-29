@@ -117,7 +117,7 @@ scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pu
 scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-Without a Mac, none of this is needed for a merge ([rule 8](../../../docs/repository.md#the-rules)): GitHub runs the iPhone tests of a pull request, and
+Without a Mac, none of this is needed for a merge ([merge checklist](../../../docs/repository.md#merge-checklist)): GitHub runs the iPhone tests of a pull request, and
 its merge does not wait for that queue.
 
 With one, `mac-tests.sh` runs all of them: no scripts of one's own beside it, and no files copied there. It takes one commit at

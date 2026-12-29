@@ -1,6 +1,6 @@
 Keep `README.md` short and high-level—do not dump implementation details, endpoint specs, UI walkthroughs, or verbose feature changelog slop into it; put detailed documentation in `docs/` or the relevant component's README instead.
 
-Before starting, read [the rules](docs/repository.md#the-rules). Run the tests on the machine you are on. No Mac is needed: without one, say in the pull request that the iPhone tests have not run, and do not ask for one. On a Mac they run with `apps/ios/scripts/mac-tests.sh`.
+Before starting, read [the rules](docs/repository.md#the-rules). Follow the [merge checklist](docs/repository.md#merge-checklist) on this machine. Without a Mac, say in the pull request that the iPhone tests have not run and do not ask for one.
 
 ## GitHub Issues
 

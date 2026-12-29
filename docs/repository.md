@@ -46,11 +46,27 @@ In `data/`:
 5. **Written once.** What two apps need goes to `shared/` or `data/`. Where an app needs a copy in a form of its own, `npm run shared` writes it.
 6. **Done means all three.** A change is finished when the website, the iPhone app and the Android app have it, or when the gap is written down: in the pull request, and in [android-parity.md](android-parity.md) or the [iPhone app's README](../apps/ios/README.md).
 7. **Addresses stay.** Installed apps fetch files from the website by their address. A file may move here, never there.
-8. **Tested on your own machine.** While writing, only the tests a change is about. Before a merge, all the tests of the parts it touches that your own machine can run; what it cannot run is left to GitHub. Nobody needs a certain computer, or a way into somebody else's. The iPhone app's tests need a Mac: if you have one, run `apps/ios/scripts/mac-tests.sh`; if not, say in the pull request that they have not run. Its merge does not wait for GitHub's queue of Macs. What fails there later, or in `mac-tests.sh main`, is repaired before the next merge. [More](../apps/ios/docs/architecture.md#working-on-it)
+8. **Tested on your own machine.** While writing, run the tests for the change. Follow the [merge checklist](#merge-checklist) before merging.
 9. **Tested together, merged together.** Parts that build on each other become one branch on the newest `main`, get one full test, and are merged once. When `main` itself fails a test, that is repaired before anything else is merged.
 10. **Finish before starting.** Nothing new while a part is open. A part is done when its old code is deleted, in all three apps. What stands still for ten minutes is looked at, and the cause is measured, not guessed.
 
 `npm run check` fails when a file is in a place this page does not name (`tools/check-layout.mts`).
+
+## Merge checklist
+
+1. Test the affected parts together on current `main`. Run all their tests your machine supports. For iPhone changes on a Mac, run [`apps/ios/scripts/mac-tests.sh`](../apps/ios/docs/architecture.md#working-on-it). Otherwise say in the PR which tests could only run on GitHub. No other machine or SSH access is required.
+2. Link the issue, describe any platform gaps (rule 6) and check the results for the latest commit. Fix failures caused by the PR. Anyone with write access can [retry a failed or cancelled run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) in Actions.
+3. Merge once the applicable tests pass. The hosted Mac queue may finish later. Maintainers fix any later failure there or in `mac-tests.sh main` before the next merge.
+
+| PR check | What starts it |
+| --- | --- |
+| [Layout and format](../.github/workflows/format.yml) | Every PR checks file locations and links. Formatters check changed source files, or all files when their configuration changes. |
+| [Site build and tests](../tools/pr-checks.mts) | Web, shared data, engine and other build inputs. Tools, web tests and native files used by the checks run tests without a release build. |
+| [Android tests and APK](../.github/workflows/android.yml) | Android, engine, shared inputs and the web packers and data used by the APK. |
+| [iPhone logic and simulator](../.github/workflows/ios.yml) | iPhone, shared inputs used by iOS and the Rust crates listed in the workflow. |
+| [Engine and schema](../.github/workflows/engine.yml) | Rust, protocol, clients, engine data, fixtures and deployment inputs. |
+
+Markdown documentation alone needs only the layout and link checks. Files shipped as data, including model notices, still exercise their builds. Each workflow also runs for changes to its own definition.
 
 ## Before the new layout
 

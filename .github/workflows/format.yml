@@ -1,8 +1,13 @@
-# Is all code in the form its formatter gives it? (tools/format.mts; `npm run format` puts it right)
+# Check the layout and changed source files, and select the web jobs for this PR.
 name: Format
 
 on:
-  pull_request:
+  workflow_call:
+    outputs:
+      build:
+        value: ${{ jobs.format.outputs.build }}
+      check:
+        value: ${{ jobs.format.outputs.check }}
   workflow_dispatch:
 
 permissions:
@@ -16,14 +21,24 @@ jobs:
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      build: ${{ steps.web.outputs.build }}
+      check: ${{ steps.web.outputs.check }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 2 }
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - run: node tools/check-layout.mts
+      - id: web
+        if: github.event_name == 'pull_request'
+        run: node tools/pr-checks.mts >> "$GITHUB_OUTPUT"
       # The formatters' programs, each at the version and with the hash that tools/format.mts names
       - uses: actions/cache@v6
+        if: steps.web.outputs.docs != 'true'
         with:
           path: node_modules/.cache/format
           key: format-${{ hashFiles('tools/format.mts') }}
-      - run: node tools/format.mts --check
+      - if: steps.web.outputs.docs != 'true'
+        run: node tools/format.mts --check ${{ github.event_name == 'pull_request' && '--changed' || '' }}

@@ -110,6 +110,8 @@ const COPIES: Copy[] = [
       fs.writeFileSync(at(SWIFT_SERVER), swiftServer((JSON.parse(read(SERVER)) as { engine: string }).engine)),
   },
 ];
+export const sharedCopies = new Set(COPIES.flatMap(({ to }) => to));
+
 /** What a file says, whatever its line ends; the platforms, however they were zipped. */
 const said = (f: string, b: Buffer) =>
   f === PLATFORMS

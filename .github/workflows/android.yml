@@ -35,6 +35,8 @@ on:
       - "data/stop-images/**"
       - "data/stops/platforms.js"
       - ".github/workflows/android.yml"
+      - "!**/*.md"
+      - "data/models/**/NOTICE.md"
   workflow_dispatch:
 
 permissions:

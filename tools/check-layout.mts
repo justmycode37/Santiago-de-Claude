@@ -45,7 +45,9 @@ const matches = (glob: string) => {
   return files.some((f) => re.test(f));
 };
 for (const f of files.filter((f) => /^\.github\/workflows\/.*\.yml$/.test(f)))
-  for (const [, inline, block] of read(f).matchAll(/^ +paths: *(?:\[(.*)\]|((?:\r?\n +(?:- .*|#.*))+))/gm))
+  for (const [, inline, block] of read(f).matchAll(
+    /^ +paths: *(?:&[\w-]+ *)?(?:\[(.*)\]|((?:\r?\n +(?:- .*|#.*))+))/gm,
+  ))
     for (const [, , p] of (inline ?? block).matchAll(/(["'])([^"'\n]+)\1/g))
       if (!matches(p.replace(/^!/, ''))) wrong.push(`${f}: no file matches the path "${p}"`);
 for (const line of read('.gitattributes').split(/\r?\n/)) {

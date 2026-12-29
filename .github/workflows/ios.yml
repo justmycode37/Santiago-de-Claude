@@ -4,10 +4,20 @@ name: iOS
 on:
   push:
     branches: [native-ios-dev]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", "engine/rust/crates/ways/**", ".github/workflows/ios.yml"]
+    paths: &ios
+      - "apps/ios/**"
+      - "shared/**"
+      - "!shared/catalogs/categories.mts"
+      - "!shared/catalogs/languages.mts"
+      - "engine/rust/crates/rules/**"
+      - "engine/rust/crates/sight/**"
+      - "engine/rust/crates/text/**"
+      - "engine/rust/crates/ways/**"
+      - ".github/workflows/ios.yml"
+      - "!**/*.md"
   pull_request:
     branches: [native-ios-dev, main]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/crates/rules/**", "engine/rust/crates/sight/**", "engine/rust/crates/text/**", "engine/rust/crates/ways/**", ".github/workflows/ios.yml"]
+    paths: *ios
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
@@ -48,7 +58,7 @@ jobs:
           apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
-          exit $ok
+          exit "$ok"
       - name: Decode safety under AddressSanitizer
         if: ${{ !cancelled() }}
         run: |
@@ -56,7 +66,7 @@ jobs:
           apps/ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
           { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit $ok
+          exit "$ok"
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
@@ -138,7 +148,7 @@ jobs:
           print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
           sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
           { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $ok
+          exit "$ok"
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
         with: { name: "app-logs-${{ matrix.part }}", path: "*.txt", retention-days: 5 }
