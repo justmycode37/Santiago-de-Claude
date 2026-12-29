@@ -301,6 +301,85 @@ import Testing
         #expect(c.mix == 255)
     }
 
+    /// What the shader leaves of a train at the rim of an open level: all of it outside, none within, and in between softly, each pixel by itself, in the middle of a coach too. By the mask of that level and of no other: by another one's it is there where it must not be.
+    @MainActor @Test func aTrainEndsAtTheRimOfItsLevel() async throws {
+        let part = TrafficPart(), traffic = Traffic(), low = SIMD2(-100.0, -60), wide = 200, high = 120
+        let made =
+            await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory
+                    .appending(path: "no-world")))
+            { $0.add(GridPart(
+                Self.bern,
+                height: 540
+            )); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 60),
+            d = MTLTextureDescriptor()
+        part.blend = { 1 }
+        (d.textureType, d.pixelFormat, d.width, d.height, d.arrayLength, d.usage) = (
+            .type2DArray, .r8Unorm, wide, high, 3, .shaderRead
+        )
+        let mask = try #require(MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: d))
+        // (nothing; a pit east of the rim; another level's, west of it)
+        let rim = 20.0
+        for n in 0 ..< 3 {
+            let row = (0 ..< wide).map { i in
+                let inside = (low.x + Double(i) + 0.5 - rim) * (n == 1 ? 1 : -1)
+                return n == 0 ? UInt8(0) : UInt8(max(0, min(255, 128 + 127 * inside / Double(LevelField.reach))))
+            }
+            mask.replace(
+                region: MTLRegionMake2D(0, 0, wide, high), mipmapLevel: 0, slice: n,
+                withBytes: (0 ..< high).flatMap { _ in row }, bytesPerRow: wide, bytesPerImage: wide * high
+            )
+        }
+        let places = [-35.0, -20, 10, 16, 18.75, 21, 30, 40]
+        /// The colours along its side.
+        func side(_ level: (was: Int, now: Int, share: Double)?, isThere: Bool = true) async throws -> [SIMD3<Double>] {
+            p.renderer.context.cut = level.map { WorldCut(
+                frame: LocalFrame(Self.bern),
+                low: low,
+                size: SIMD2(Double(wide), Double(high)),
+                mask: mask,
+                was: $0.was,
+                now: $0.now,
+                share: $0.share,
+                tops: (545, 545),
+                dim: 0
+            ) }
+            traffic.begin(round: Self.bern)
+            if isThere {
+                traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540).map { var c = $0; c.cut = 1; return c })
+            }
+            part.drive(traffic)
+            for _ in 0 ..< 3 { await p.draw(camera) }
+            let f = try #require(p.renderer.frame)
+            return try places.map { x in
+                // (a little of its side, not one pixel)
+                let all = p.colours(try stride(from: -0.3, through: 0.3, by: 0.1).map { try #require(f.point(f.metres(
+                    LocalFrame(Self.bern).place(SIMD2(x + $0, 10.4)),
+                    height: 541
+                ))) })
+                return all.reduce(.zero, +) / Double(all.count)
+            }
+        }
+        let empty = try await side(nil, isThere: false), full = try await side(nil)
+        func there(_ level: (was: Int, now: Int, share: Double)) async throws -> [Double] {
+            try await zip(side(level), zip(empty, full)).map { simd_distance($0, $1.0) / simd_distance($1.1, $1.0) }
+        }
+        #expect(zip(empty, full).allSatisfy { simd_distance($0, $1) > 0.2 })
+        let own = try await there((0, 1, 1)), other = try await there((0, 2, 1)), half = try await there((0, 1, 0.5))
+        #expect(
+            own[...3].allSatisfy { $0 > 0.9 } && (0.15 ... 0.85).contains(own[4]) && own[5...].allSatisfy { $0 < 0.1 },
+            "\(own)"
+        )
+        #expect(
+            other[...3].allSatisfy { $0 < 0.1 } && other[6...].allSatisfy { $0 > 0.9 },
+            "by another level's: \(other)"
+        )
+        #expect(
+            half[...3].allSatisfy { $0 > 0.9 } && half[6...].allSatisfy { (0.25 ... 0.75).contains($0) },
+            "half open: \(half)"
+        )
+    }
+
     /// The shade under a train lies on its tracks, on a map that lies nearly flat too: what is above a train in a tunnel or under a bridge has none of it.
     @MainActor @Test func aShadeStaysUnderItsTrainOnAFlatMap() async throws {
         let part = TrafficPart(), traffic = Traffic()

@@ -9,18 +9,26 @@ import UIKit
     private final class Clock { var now = 100.0 }
     /// Which files were read, how many at once, and whether there are any.
     private final class Files: Sendable {
-        struct State { var read: [String] = [], open = 0, most = 0, isThere = true }
+        struct State { var read: [String] = [], open = 0, most = 0, isThere = true, hasWalls = true }
         let state = Mutex(State())
         var files: TrafficModels.Files {
             { [self] name in
-                let isThere = state.withLock { s in s.read.append(name); s.open += 1; s.most = max(
+                let (isThere, hasWalls) = state.withLock { s in s.read.append(name); s.open += 1; s.most = max(
                     s.most,
                     s.open
-                ); return s.isThere }
+                ); return (s.isThere, s.hasWalls) }
                 Thread.sleep(forTimeInterval: 0.05)
                 defer { state.withLock { $0.open -= 1 } }
-                return isThere ? VehicleRosterTests.file(name) : nil
+                return isThere ? VehicleRosterTests.file(name).map { hasWalls ? $0 : Self.withoutPages($0) } : nil
             }
+        }
+        /// A file whose painted pages are damaged: its roofs can be read, its walls cannot.
+        private static func withoutPages(_ d: Data) -> Data {
+            guard let m = try? VehicleModel(d) else { return d }
+            let head = d.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)) }
+            var d = Data(d)
+            for p in m.head.pages { let at = 8 + head + p.data[0]; d.resetBytes(in: at ..< at + p.data[1]) }
+            return d
         }
         var read: [String] { state.withLock { $0.read } }
     }
@@ -128,5 +136,40 @@ import UIKit
         files.state.withLock { $0.isThere = true }
         clock.now += 31
         #expect(await until { t.has(cars[0]) } && files.read.count == 2)
+    }
+
+    /// The map is tilted: the walls of what is there already are read. Meanwhile its roof stays, and it says that more is to come, also while it waits for its turn behind two others.
+    @Test func roofsStayWhileTheWallsAreRead() async throws {
+        let t = tops()
+        #expect(await until { cars.map(t.has).allSatisfy(\.self) })
+        for c in cars {
+            #expect(!t.has(c, walls: true) && t.isComing(c, walls: true) && t.picture(c) != nil && t.has(c))
+        }
+        var gone = 0, quiet = 0
+        #expect(await until {
+            for c in cars where !t.has(c, walls: true) {
+                if t.picture(c) == nil { gone += 1 }
+                if !t.isComing(c, walls: true) { quiet += 1 }
+            }
+            return cars.allSatisfy { t.walls($0) != nil }
+        })
+        #expect(gone == 0 && quiet == 0 && cars.allSatisfy { !t.isComing($0, walls: true) })
+        let bytes = t.bytes
+        clock.now += 10
+        t.keep(0)
+        #expect(t.has(cars[0]) || t.bytes < bytes)
+    }
+
+    /// Walls that cannot be read are not there, whatever was asked for; the roof is, and nobody waits. After a while they are tried again.
+    @Test func wallsThatFailAreNotThere() async throws {
+        let t = tops()
+        files.state.withLock { $0.hasWalls = false }
+        #expect(!t.has(cars[0], walls: true))
+        #expect(await until { !t.isComing(cars[0], walls: true) })
+        for _ in 0 ..< 5 { #expect(!t.has(cars[0], walls: true) && t.has(cars[0]) && t.walls(cars[0]) == nil) }
+        #expect(files.read.count == 1)
+        files.state.withLock { $0.hasWalls = true }
+        clock.now += 31
+        #expect(await until { t.has(cars[0], walls: true) } && files.read.count == 2 && t.walls(cars[0]) != nil)
     }
 }
