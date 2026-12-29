@@ -163,8 +163,8 @@
                     task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
                 }
             }
-            guard status == KERN_SUCCESS else { return "unknown" }
-            return "\(info.phys_footprint) peak \(info.ledger_phys_footprint_peak)"
+            guard status == KERN_SUCCESS else { return "–" }
+            return "\(info.phys_footprint)/\(info.ledger_phys_footprint_peak)"
         }
 
         /// Same decoded plan, through construction of drawable SceneKit nodes for both paths.
@@ -181,7 +181,7 @@
                 }
             }
             var swift: [Double] = [], rustTimes: [Double] = []
-            print("BERN785 before footprint \(memory())")
+            print("BERN785 before footprint/peak \(memory())")
             for i in 0 ... 110 {
                 try Task.checkCancellation()
                 let first = i.isMultiple(of: 2) == rustFirst
@@ -189,7 +189,7 @@
                     let ms = try sample(native)
                     if i == 0 {
                         let name = native ? "Rust" : "Swift"
-                        print("BERN785 first \(name) \(ms) ms footprint \(memory())")
+                        print("BERN785 first \(name) \(ms) ms footprint/peak \(memory())")
                     } else if i > 10 {
                         if native { rustTimes.append(ms) } else { swift.append(ms) }
                     }
@@ -201,7 +201,7 @@
             }
             let a = stats(swift), b = stats(rustTimes)
             let pass = b.median <= a.median && b.p95 <= a.p95
-            print("BERN785 warm n=100 ms Swift \(a) Rust \(b) noRegression \(pass) footprint \(memory())")
+            print("BERN785 warm n=100 ms Swift \(a) Rust \(b) noRegression \(pass) footprint/peak \(memory())")
         }
 
         @MainActor static func run(rustFirst: Bool) async throws {
