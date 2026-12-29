@@ -84,7 +84,7 @@ final class WatchLine: NSObject, WatchPost {
     ) {
         guard let what: WatchAsk = WatchParcel.open(message, WatchParcel.ask) else { answer?([:]); return }
         let at = message[WatchParcel.at] as? Double ?? sent, answer = Answer(give: answer)
-        Task { @MainActor in hear(WatchAsked(what: what, at: at, answer: answer.give)) }
+        WatchParcel.inOrder { self.hear(WatchAsked(what: what, at: at, answer: answer.give)) }
     }
 }
 
@@ -92,17 +92,17 @@ extension WatchLine: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith _: WCSessionActivationState,
                              error _: Error?)
     {
-        Task { @MainActor in changed(session) }
+        WatchParcel.inOrder { self.changed(session) }
     }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
-        Task { @MainActor in changed(session) }
+        WatchParcel.inOrder { self.changed(session) }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        Task { @MainActor in changed(session) }
+        WatchParcel.inOrder { self.changed(session) }
     }
     /// Another watch is worn now.
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {
-        Task { @MainActor in changed(session) }
+        WatchParcel.inOrder { self.changed(session) }
     }
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
         session.activate()

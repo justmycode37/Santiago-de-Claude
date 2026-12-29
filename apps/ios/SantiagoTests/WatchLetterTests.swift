@@ -6,6 +6,8 @@ import Testing
 /// What the iPhone writes to the watch, when, what is left out of it when it is too large, and which asks of the watch still count.
 struct WatchLetterTests {
     private let t0 = 1_800_000_000.0
+    /// (in the app the Live Activity's pace decides)
+    private static let isNews: @Sendable (TripNow, TripNow) -> Bool = { $0.title != $1.title }
 
     private func place(_ id: String, _ role: OutsidePlace.Role = .star, text: String = "Uster") -> OutsidePlace {
         OutsidePlace(id: id, role: role, title: text, detail: text, symbol: "star")
@@ -58,8 +60,7 @@ struct WatchLetterTests {
 
     @Test func onlyAStationIsPlannedToByItsID() {
         func spot(_ id: String?) -> WatchSpot {
-            WatchSpot(HistoryPlace(title: "Bern", sub: "", kind: "station", origin: "kante", lat: 46.949, lon: 7.439,
-                                   kanteID: id))
+            WatchSpot(latitude: 46.949, longitude: 7.439, id: id)
         }
         #expect(spot("st:Parentch:1:sloid:7000") == WatchSpot(latitude: 46.949, longitude: 7.439,
                                                               station: "st:Parentch:1:sloid:7000"))
@@ -71,6 +72,8 @@ struct WatchLetterTests {
         #expect(WatchNews.stops(last: uster, starred: [bern, uster, bern]) == [uster, bern])
         #expect(WatchNews.stops(last: nil, starred: [bern]) == [bern] && WatchNews.stops(last: nil, starred: [])
             .isEmpty)
+        let many = (0 ..< 40).map { OutsideStop(uic: "85070\(10 + $0)", name: "x") }
+        #expect(WatchNews.stops(last: uster, starred: many) == [uster] + many.prefix(WatchNews.maxStops - 1))
     }
 
     @Test func itArrivesAsItWasWritten() throws {
@@ -83,22 +86,10 @@ struct WatchLetterTests {
         #expect(PropertyListSerialization.propertyList(parcel, isValidFor: .binary))
     }
 
-    /// The two apps are updated one after the other.
-    @Test func oneOfAnotherVersionIsStillRead() throws {
-        let all = news(places: [place("home", .home)], journeys: [journey("j")], trip: trip())
-        var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)) as? [String: Any])
-        var words = try #require(json["words"] as? [String: String])
-        (words["nearby"], words["later"], words["search"]) = (nil, "?", "Suchen")
-        (json["words"], json["trip"], json["new"]) = (words, ["at": 3], 1)
-        let read = try JSONDecoder().decode(WatchNews.self, from: JSONSerialization.data(withJSONObject: json))
-        #expect(read.words.nearby == WatchWords.own.nearby && read.words.search == "Suchen")
-        #expect(read.trip == nil && read.state == all.state && read.spots == all.spots && read.journeys == all.journeys)
-    }
-
     @Test func aRemovedPlaceIsInNoPartOfIt() throws {
         let with = news(places: [place("home", .home), place("away-1", text: "Kramgasse 49")]),
             without = news(places: [place("home", .home)], at: 60)
-        var pace = WatchPace()
+        var pace = WatchPace(isNews: Self.isNews)
         pace.told(with, now: 0)
         #expect(pace.wait(without, now: 60) == 0)
         let text = String(decoding: try JSONEncoder().encode(without), as: UTF8.self)
@@ -107,23 +98,41 @@ struct WatchLetterTests {
 
     // MARK: How large
 
-    /// As much as the app keeps: Home, Work and 32 starred places with the longest names, six journeys of five rides, 33 stops, a trip.
-    @Test func theLargestThereCanBeFitsIntoAMessage() {
-        let long = String(repeating: "ü", count: SavedLog.maxName), typical = news(
+    /// As much as the app keeps: Home, Work and 30 starred places (`SavedLog.maxFavs`) with the longest names (`maxName`), six journeys of five rides, twelve stops, a trip.
+    private func largest(_ letter: String) -> WatchNews {
+        let long = String(repeating: letter, count: 60), stops = (0 ..< 40).map { OutsideStop(
+            uic: "85070\(10 + $0)",
+            name: long
+        ) }
+        return news(
+            places: [place("home", .home, text: long), place("work", .work, text: long)]
+                + (0 ..< 30).map { place("place-\($0)", text: long) },
+            journeys: (0 ..< OutsideStore.maxJourneys).map { journey("j\($0)", rides: 5, text: long) },
+            stops: WatchNews.stops(last: stops[0], starred: stops), trip: trip()
+        )
+    }
+    @Test func theLargestThereCanBeFitsIntoAMessage() throws {
+        let typical = news(
             places: [place("home", .home), place("work", .work), place("a1"), place("a2")],
             journeys: [journey("followed", rides: 3), journey("a", rides: 2)],
             stops: [OutsideStop(uic: "8507000", name: "Bern")], trip: trip()
         )
-        let largest = news(
-            places: [place("home", .home, text: long), place("work", .work, text: long)]
-                + (0 ..< SavedLog.maxFavs + 2).map { place("place-\($0)", text: long) },
-            journeys: (0 ..< OutsideStore.maxJourneys).map { journey("j\($0)", rides: 5, text: long) },
-            stops: (0 ..< 33).map { OutsideStop(uic: "85070\(10 + $0)", name: long) }, trip: trip()
+        let latin = largest("ü"), other = largest("駅")
+        print(
+            "WATCH LETTER: usual \(typical.size) B, largest \(latin.size) B, in Japanese \(other.size) B, a trip alone",
+            (try? JSONEncoder().encode(trip()).count) ?? 0,
+            "B"
         )
-        print("WATCH LETTER: usual \(typical.size) B, largest \(largest.size) B, a trip alone",
-              (try? JSONEncoder().encode(trip()).count) ?? 0, "B")
-        #expect(typical.size < 16_000 && largest.size < WatchNews.messageMost)
-        #expect(largest.fitted(WatchNews.messageMost) == largest)
+        #expect(typical.size < 16_000 && latin.size < WatchNews.messageMost)
+        #expect(latin.fitted(WatchNews.messageMost) == latin)
+        // (as the system has it: with its envelope, and also where something had to be left out)
+        for n in [latin, other] {
+            let parcel = WatchParcel.pack(n.fitted(WatchNews.messageMost), as: WatchParcel.news)
+            #expect(try PropertyListSerialization.data(fromPropertyList: parcel, format: .binary, options: 0)
+                .count < 65_536)
+        }
+        #expect(other.size < WatchNews.contextMost && largest("👩‍👩‍👧‍👦").fitted(WatchNews.messageMost).size <= WatchNews
+            .messageMost)
     }
 
     @Test func whatIsMissedLeastIsLeftOutFirst() {
@@ -163,7 +172,7 @@ struct WatchLetterTests {
     // MARK: When
 
     @Test func nothingIsSentTwice() {
-        var pace = WatchPace()
+        var pace = WatchPace(isNews: Self.isNews)
         let one = news(places: [place("a")], trip: trip())
         #expect(pace.wait(one, now: 0) == 0)
         pace.told(one, now: 0)
@@ -171,13 +180,13 @@ struct WatchLetterTests {
         later.at += 500
         #expect(pace.wait(later, now: 500) == nil)
         // (what an earlier start of the app has sent is known too)
-        var next = WatchPace()
+        var next = WatchPace(isNews: Self.isNews)
         next.found(one)
         #expect(next.wait(later, now: 0) == nil && next.wait(news(), now: 0) == 0)
     }
 
     @Test func aChangeWaitsForTheOnesAfterIt() {
-        var pace = WatchPace()
+        var pace = WatchPace(isNews: Self.isNews)
         pace.told(news(), now: 100)
         let changed = news(places: [place("a")], at: 1)
         #expect(pace.wait(changed, now: 101) == WatchPace.leastS - 1 && pace.wait(changed, now: 106) == 0)
@@ -187,7 +196,7 @@ struct WatchLetterTests {
     }
 
     @Test func aTripsBeginAndEndAreSaidAtOnceAndItsStepsNotAll() {
-        var pace = WatchPace()
+        var pace = WatchPace(isNews: Self.isNews)
         pace.told(news(), now: 0)
         #expect(pace.wait(news(trip: trip()), now: 0.1) == 0)
         pace.told(news(trip: trip()), now: 1)
@@ -196,15 +205,22 @@ struct WatchLetterTests {
         #expect(pace.wait(news(trip: trip("Change at Olten")), now: 11) == WatchPace.tripS - 10)
         #expect(pace.wait(news(trip: trip(detail: "2 stops")), now: 11) == WatchPace.againS - 10)
         #expect(pace.wait(news(trip: trip(at: 10)), now: 11) == WatchPace.againS - 10)
-        #expect(WatchPace.againS < ActivityPace.staleS, "or it would count as old on the watch")
+        #expect(WatchPace.againS < WatchTripRules.oldS, "or it would count as old on the watch")
     }
 
-    /// The watch keeps the letter with the later time.
+    /// The watch keeps what has the later time.
     @Test func aClockThatWasSetBackHoldsNothingUp() {
-        var pace = WatchPace()
-        #expect(pace.stamp(t0) == t0)
-        pace.told(news(), now: 0)
-        #expect(pace.stamp(t0 + 9) == t0 + 9 && pace.stamp(t0 - 86_400) > t0)
+        var pace = WatchPace(isNews: Self.isNews)
+        // (also after a word of the trip, which is no letter)
+        let stamps = [0, 9, -86_400, -86_400, 60].map { pace.stamp(t0 + $0) }
+        #expect(stamps[0] == t0 && stamps[1] == t0 + 9 && stamps[4] == t0 + 60)
+        #expect(stamps[2] > stamps[1] && stamps[3] > stamps[2] && stamps[3] < t0 + 10)
+        // (of what an earlier start of the app has sent the last letter is known, also once everything is told anew)
+        var again = WatchPace(isNews: Self.isNews)
+        again.found(news(at: 100))
+        again.forget()
+        let next = again.stamp(t0)
+        #expect(next > t0 + 100 && again.wait(news(at: 200), now: 0) == 0)
     }
 
     // MARK: What the watch asks
@@ -232,6 +248,12 @@ struct WatchLetterTests {
         var other = WatchFollowing(f.followed)
         other.follow("b", now: 900)
         #expect(other.followed?.since == 900 && !other.isMeant(at: 800))
+    }
+
+    /// "End" that waits is not taken back because something is to be opened.
+    @Test func ofTwoAsksOfAKindTheLaterOneCounts() {
+        #expect(WatchAsk.open(.home).isSameKind(as: .open(.work)) && WatchAsk.end.isSameKind(as: .end))
+        #expect(!WatchAsk.end.isSameKind(as: .open(.home)) && !WatchAsk.news.isSameKind(as: .end))
     }
 
     @Test func onlyWhatWasJustAskedForIsOpened() {

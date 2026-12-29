@@ -19,8 +19,7 @@ final class WatchTellerTests: XCTestCase {
         func say(_ message: [String: Any]) {
             said.append(message)
         }
-        var trips: [WatchTrip] { said.compactMap { WatchParcel.open($0, WatchParcel.trip) } }
-        var news: [WatchNews] { said.compactMap { WatchParcel.open($0, WatchParcel.news) } }
+        var words: [WatchTripWord] { said.compactMap { WatchParcel.open($0, WatchParcel.trip) } }
     }
     private final class Notices: NoticeCenter {
         private(set) var there: [String: UNNotificationRequest] = [:]
@@ -128,6 +127,11 @@ final class WatchTellerTests: XCTestCase {
         XCTAssertEqual(n.spots["home"], WatchSpot(latitude: 46.94791, longitude: 7.44979))
         XCTAssertEqual(n.spots[star.id]?.station, "st:Parentch:1:sloid:7000")
         XCTAssertEqual(n.stops.map(\.uic), ["8503125", "8507000"])
+        XCTAssertEqual(n.last?.uic, "8503125")
+        // (the history is cleared: the starred one does not take its place)
+        store.forgetStops()
+        await until("a letter without it") { post.letters.last?.last == nil }
+        XCTAssertEqual(post.letters.last?.stops.map(\.uic), ["8507000"])
         XCTAssertEqual(try Kante_V1_PlanOptions(serializedBytes: n.options), app.settings.settings.planOptions)
         XCTAssertNil(n.trip)
     }
@@ -170,8 +174,8 @@ final class WatchTellerTests: XCTestCase {
         post.isReachable = true
         start("a", in: 10)
         await until("the letter with the trip") { post.letters.last?.trip != nil }
-        await until("a message") { !post.trips.isEmpty }
-        let trip = try XCTUnwrap(post.trips.last)
+        await until("a message") { !post.words.isEmpty }
+        let trip = try XCTUnwrap(post.words.last?.trip)
         XCTAssertEqual(trip.now.badge?.label, "IC")
         XCTAssertEqual(trip.since, post.letters.last?.trip?.since)
         XCTAssertEqual(try XCTUnwrap(trip.since), tracking.now, accuracy: 30)
@@ -182,8 +186,10 @@ final class WatchTellerTests: XCTestCase {
         // (no wait: iOS may put the app to sleep right after)
         XCTAssertNil(post.letters.last?.trip)
         XCTAssertEqual(post.letters.last?.journeys, [])
-        XCTAssertEqual(post.news.count, 1)
-        XCTAssertNil(post.news.last?.trip)
+        let over = try XCTUnwrap(post.words.last)
+        XCTAssertNil(over.trip)
+        XCTAssertEqual(post.words.map(\.at), post.words.map(\.at).sorted())
+        XCTAssertGreaterThan(over.at, trip.at)
         let count = post.said.count
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(post.said.count, count, "it is over")

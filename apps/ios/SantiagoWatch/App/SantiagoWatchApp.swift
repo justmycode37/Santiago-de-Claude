@@ -22,7 +22,8 @@ struct SantiagoWatchApp: App {
             model.isInFront = now == .active
             model.trip.sight = now == .active ? .front : now == .inactive ? .dimmed : .away
         }
-        .backgroundTask(.appRefresh(TripStore.refreshID)) { await model.trip.refresh() }
+        .backgroundTask(.appRefresh(TripStore.refreshID)) { await model.refresh() }
+        .backgroundTask(.watchConnectivity) { await model.phone.settle() }
     }
 }
 

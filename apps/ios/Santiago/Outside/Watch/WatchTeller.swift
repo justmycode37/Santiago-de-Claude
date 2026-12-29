@@ -20,7 +20,7 @@ final class WatchTeller {
         }
     }
     static let key = "santiago.watch.followed"
-    private var pace = WatchPace()
+    private var pace = WatchPace(isNews: WatchTeller.isNews)
     /// Of the messages while the watch app is in front.
     private var tripPace = ActivityPace()
     private var isWatching = false, hasGone = false
@@ -61,7 +61,8 @@ final class WatchTeller {
         if !isWatching {
             isWatching = true
             // (one that was away may be another watch, or have the app anew: it gets everything)
-            pace.found(hasGone ? nil : WatchParcel.open(post.kept, WatchParcel.news))
+            pace.found(WatchParcel.open(post.kept, WatchParcel.news))
+            if hasGone { pace.forget() }
             // (what the app tells its widgets, the watch has too: the words, the engine, the journeys, the stop opened last)
             observer = NotificationCenter.default.addObserver(
                 forName: UserDefaults.didChangeNotification,
@@ -93,7 +94,10 @@ final class WatchTeller {
         let saved = search.saved.list.map { (place: OutsidePlace($0), p: $0.p, isStar: $0.role == .fav) }
         return Own(
             places: saved.map(\.place),
-            spots: Dictionary(saved.map { ($0.place.id, WatchSpot($0.p)) }) { a, _ in a },
+            spots: Dictionary(saved.map { (
+                $0.place.id,
+                WatchSpot(latitude: $0.p.lat, longitude: $0.p.lon, id: $0.p.kanteID)
+            ) }) { a, _ in a },
             starred: saved.filter(\.isStar).compactMap { OutsideStop($0.p.searchResult.appPlace) },
             options: (try? app.settings.settings.planOptions.serializedData()) ?? Data()
         )
@@ -102,7 +106,7 @@ final class WatchTeller {
     /// Everything the watch may know, as it is now; nil: the app has not been opened yet.
     func news() -> WatchNews? {
         guard var state = store.told else { return nil }
-        let own = own, now = pace.stamp(tracking.now)
+        let own = own, now = pace.stamp(tracking.now), last = store.lastStop
         // (as they are saved at this moment: one that was removed is gone from the watch with the next letter)
         state.places = own.places
         return WatchNews(
@@ -111,7 +115,8 @@ final class WatchTeller {
             words: .own,
             spots: own.spots,
             journeys: store.journeys,
-            stops: WatchNews.stops(last: store.lastStop, starred: own.starred),
+            stops: WatchNews.stops(last: last, starred: own.starred),
+            last: last,
             options: own.options,
             trip: trip(now)
         )
@@ -134,10 +139,18 @@ final class WatchTeller {
     private func tell() {
         guard post.isThere, let news = news(), let wait = pace.wait(news, now: Self.uptime) else { return }
         guard wait <= 0 else { return look(in: wait) }
+        let parcel = WatchParcel.pack(news.fitted(WatchNews.contextMost), as: WatchParcel.news)
+        guard !parcel.isEmpty else { return }
         do {
-            try post.keep(WatchParcel.pack(news.fitted(WatchNews.contextMost), as: WatchParcel.news))
+            try post.keep(parcel)
             pace.told(news, now: Self.uptime)
         } catch { look(in: 60) }
+    }
+    /// What the Live Activity too says at once: at the same moment, its pace knows of nothing else.
+    private nonisolated static func isNews(_ new: TripNow, after old: TripNow) -> Bool {
+        var pace = ActivityPace()
+        pace.told(old, now: 0)
+        return pace.isDue(new, now: 0)
     }
     private static var uptime: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -155,7 +168,7 @@ final class WatchTeller {
         // (over: said at once, for the app may be put to sleep right after)
         guard was.followed != nil || was.isOn == true else { return }
         tell()
-        if post.isReachable { sayNews() }
+        if post.isReachable { say(WatchTripWord(at: pace.stamp(tracking.now), trip: nil)) }
         goRound()
     }
 
@@ -189,7 +202,7 @@ final class WatchTeller {
     private func sayTrip() -> Bool {
         guard post.isReachable, following.isOn == true else { return false }
         if let trip = trip(pace.stamp(tracking.now)), tripPace.isDue(trip.now, now: Self.uptime) {
-            post.say(WatchParcel.pack(trip, as: WatchParcel.trip))
+            say(WatchTripWord(at: trip.at, trip: trip))
             tripPace.told(trip.now, now: Self.uptime)
         }
         return true
@@ -197,8 +210,8 @@ final class WatchTeller {
     private var message: [String: Any] {
         news().map { WatchParcel.pack($0.fitted(WatchNews.messageMost), as: WatchParcel.news) } ?? [:]
     }
-    private func sayNews() {
-        let message = message
+    private func say(_ word: WatchTripWord) {
+        let message = WatchParcel.pack(word, as: WatchParcel.trip)
         if !message.isEmpty { post.say(message) }
     }
 
@@ -208,7 +221,7 @@ final class WatchTeller {
         switch asked.what {
         case .news:
             if let answer = asked.answer { return answer(message) }
-            pace.found(nil)
+            pace.forget()
             look(in: 0)
         case .end:
             Task {

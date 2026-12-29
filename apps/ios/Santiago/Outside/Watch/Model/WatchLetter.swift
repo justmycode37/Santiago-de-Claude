@@ -3,17 +3,17 @@ import Foundation
 // What goes into a letter to the watch (docs/watch.md, "Between iPhone and watch").
 
 nonisolated extension WatchSpot {
-    init(_ p: HistoryPlace) {
-        // (only a station is planned to by its id: any other is where it is)
-        self.init(latitude: p.lat, longitude: p.lon, station: p.kanteID.flatMap { $0.hasPrefix("st:") ? $0 : nil })
+    /// - Parameter id: the engine's. (Only a station is planned to by its id: any other is where it is.)
+    init(latitude: Double, longitude: Double, id: String?) {
+        self.init(latitude: latitude, longitude: longitude, station: id.flatMap { $0.hasPrefix("st:") ? $0 : nil })
     }
 }
 
 nonisolated extension WatchNews {
-    /// The stop opened last, then the starred ones, each once. (The first is the one the watch's complication shows without a choice.)
+    /// The stop opened last, then the starred ones, each once and not more than the watch has room for.
     static func stops(last: OutsideStop?, starred: [OutsideStop]) -> [OutsideStop] {
         var seen: Set<String> = []
-        return ([last].compactMap(\.self) + starred).filter { seen.insert($0.uic).inserted }
+        return Array(([last].compactMap(\.self) + starred).filter { seen.insert($0.uic).inserted }.prefix(maxStops))
     }
 
     // MARK: How large it is
