@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -1413,6 +1414,8 @@ internal fun Stations3dSheet(model: Planner, modifier: Modifier = Modifier) {
     val items = filtered.orEmpty()
     val stationKeys = remember(items) { stableStationModelKeys(items.map { it.first to it.second }) }
     val phase = modelListUiPhase(filtered, query)
+    // (another search begins at the top: the list would stay with the row that was there)
+    val listState = rememberSaveable(query, saver = LazyListState.Saver) { LazyListState() }
     val open3dTpl = tr("Open 3D view: {1}")
 
     Column(modifier) {
@@ -1429,6 +1432,7 @@ internal fun Stations3dSheet(model: Planner, modifier: Modifier = Modifier) {
             ModelListUiPhase.EMPTY_CATALOG -> Notice("No stops found")
             ModelListUiPhase.LIST ->
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {

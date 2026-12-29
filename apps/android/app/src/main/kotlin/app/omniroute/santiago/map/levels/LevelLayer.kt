@@ -202,6 +202,7 @@ internal class LevelLayer(
             if (released) return@launch
             val chosenScene = places.pickActive(activeScene, candScene, center, zoom)
             if (chosenScene !== activeScene) {
+                if (activeScene != null) handPick = null
                 activeScene = chosenScene
                 expanded = false
                 if (chosenScene == null) {
@@ -212,7 +213,13 @@ internal class LevelLayer(
                     syncAll(forceGeoJson = true)
                     return@launch
                 }
-                val decision = guide.update(chosenScene, lastFollow)
+                var decision = guide.update(chosenScene, lastFollow)
+                handPick
+                    ?.takeIf { it.station == chosenScene.key }
+                    ?.let {
+                        guide.pickByHand(it.floorId)
+                        decision = guide.update(chosenScene, lastFollow)
+                    }
                 guidedFollow = lastFollow
                 hereId = decision.here
                 byHand = decision.byHand
@@ -243,6 +250,7 @@ internal class LevelLayer(
         if (follow === guidedFollow && !refsChanged) return
         guidedFollow = follow
         val decision = guide.update(scene, follow)
+        if (!decision.byHand) handPick = null
         val nextFloor = decision.chosen?.let(scene::floor)
         val changed =
             nextFloor?.id != activeFloor?.id || decision.here != hereId || decision.byHand != byHand || refsChanged
@@ -259,6 +267,7 @@ internal class LevelLayer(
         val scene = activeScene ?: return
         guide.pickByHand(floorId)
         val decision = guide.update(scene, lastFollow)
+        handPick = if (decision.byHand) HandPick(scene.key, floorId) else null
         val nextFloor = decision.chosen?.let(scene::floor)
         val floorChanged = nextFloor?.id != activeFloor?.id
         hereId = decision.here
@@ -303,6 +312,7 @@ internal class LevelLayer(
     private fun clearActiveScene() {
         loadJob?.cancel()
         loadJob = null
+        handPick = null
         activeScene = null
         activeFloor = null
         hereId = null
@@ -442,7 +452,13 @@ internal class LevelLayer(
         }
     }
 
+    /** What was chosen by hand at a station, null for "From above". */
+    private data class HandPick(val station: String, val floorId: Double?)
+
     companion object {
+        /** Outlives the layer: a change between day and night builds the whole screen anew. */
+        private var handPick: HandPick? = null
+
         val SIGN_TAP_LAYERS = arrayOf("level-sign-platform-bg", "level-sign-platform-solo-bg", "level-sign-island-bg")
         private val PLAN_LAYERS =
             arrayOf(

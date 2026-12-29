@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import app.omniroute.santiago.stations.XY
 import app.omniroute.santiago.terrain.B3dm
 import app.omniroute.santiago.terrain.BuildingCell
 import app.omniroute.santiago.terrain.BuildingCellData
@@ -320,6 +321,26 @@ class GlassFootprintsTest {
         assertEquals(20, restored.triangles)
         assertEquals(-24.0, restored.minX, 0.03)
         assertEquals(24.0, restored.top, 0.03)
+    }
+
+    @Test
+    fun openLevelTakesAwayWholeBuildingsAboveItAndLeavesTheNeighbour() {
+        // A hall 200 m long over a passage of 20 × 8 m: only a small part of its roof lies above the passage.
+        val passage = listOf(XY(-10.0, -4.0), XY(10.0, -4.0), XY(10.0, 4.0), XY(-10.0, 4.0))
+        val cut = GlassFootprints.of(emptyList(), levelCut = bernFrame to listOf(passage))
+        val (hall, hallTris) = box(-100.0, -20.0, 100.0, 4.0, 500.0, 520.0, 0)
+        val (next, nextTris) = box(-30.0, 4.0, 30.0, 24.0, 500.0, 512.0, hall.size)
+        val points = hall + next
+        val cell = buildCell(points, hallTris + nextTris, IntArray(points.size) { if (it < hall.size) 0 else 1 })
+
+        val open = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, cut)!!
+        assertEquals(1, open.hiddenPieces)
+        assertEquals(12.0, open.top, 0.03)
+        assertEquals(4.0, open.minY, 0.05)
+
+        val closed = DetailedMesher.build("open-level", bernLon, bernLat, cell, worldFrame, GlassFootprints.EMPTY)!!
+        assertEquals(0, closed.hiddenPieces)
+        assertEquals(20.0, closed.top, 0.03)
     }
 
     @Test
