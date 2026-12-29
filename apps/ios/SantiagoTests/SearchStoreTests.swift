@@ -45,7 +45,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertTrue(store.context.publicMap)
     }
 
-    func testProgrammaticMapMoveRevokesPlaceRequests() async {
+    func testProgrammaticMapMoveRevokesPlaceRequests() {
         panMap()
         app.journeys.via = JourneyVia(place: JourneyEnd(title: "A", latitude: 46.96, longitude: 7.42), stayS: 600)
         XCTAssertFalse(store.context.publicMap)
@@ -53,8 +53,7 @@ final class SearchStoreTests: XCTestCase {
         app.map.show(spot)
         XCTAssertFalse(store.context.publicMap)
         engine.reverses { _ in XCTFail("private pin sent for lookup"); return nil }
-        store.dropPin(at: spot)
-        await aMoment()
+        XCTAssertNil(store.dropPin(at: spot))
         XCTAssertTrue(web.asked.isEmpty)
     }
 
@@ -665,7 +664,7 @@ final class SearchStoreTests: XCTestCase {
                                 pictures: WikidataMemory()
                             ))
         s.attach(app)
-        s.dropPin(at: spot)
+        XCTAssertNotNil(s.dropPin(at: spot))
         guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
         s.toggleStar(pin)
         XCTAssertEqual(s.saved.favs.map(\.label), [SearchStore.pinName])
