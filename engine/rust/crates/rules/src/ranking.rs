@@ -150,6 +150,16 @@ impl Question {
         // Engine records lead. Among fallback sources prefer the map's own places, then online, then swisstopo.
         for source in [Engine, Kind, Name, Online, Swiss] {
             for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.source == source) {
+                // A park can be a landscape label in the engine but an actionable place on the map.
+                // Keep the place in a category search, without hiding a nearby stop of the same name.
+                if self.category
+                    && source == Engine
+                    && !r.place
+                    && r.id.as_deref().is_some_and(|id| id.starts_with("poi:"))
+                    && rows.iter().any(|p| p.place && matches!(p.source, Kind | Name) && r.same(p))
+                {
+                    continue;
+                }
                 if !hits.iter().any(|&j| {
                     rows[j].source != source && rows[j].same(r) && (!self.category || rows[j].place == r.place)
                 }) {
@@ -284,6 +294,17 @@ mod tests {
             json!([1, 0])
         );
         assert_eq!(order("Bellevue", json!([{"title":"Bellevue"},{"title":"Zürich, Bellevue"}])), json!([0, 1]));
+    }
+
+    #[test]
+    fn category_keeps_one_playground_and_the_stop_of_the_same_name() {
+        let hits = json!([
+            {"title":"Playground","id":"poi:1","kind":"nature","ll":[8.541541,47.050454]},
+            {"title":"Playground","id":"st:1","kind":"station","ll":[8.541541,47.050454]},
+            {"title":"Playground","id":"poi:2","kind":"nature","ll":[8.55,47.05]},
+            {"title":"Playground","source":"name","place":true,"ll":[8.541401,47.050137]}
+        ]);
+        assert_eq!(rank(json!({"category":true,"hits":hits}))["hits"], json!([3, 1, 2]));
     }
 
     #[test]

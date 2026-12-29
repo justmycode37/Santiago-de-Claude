@@ -138,10 +138,51 @@ fn a_platform_and_its_approach_can_share_a_closure_notice() {
 }
 
 #[test]
-fn zurich_whole_platform_and_quay_are_different() {
+fn bad_edges_leave_the_good_edges_and_their_closures_in_place() {
+    let station = Station::new(&json!({
+        "graph":{"nodes":[[4,4,0],[20,4,0],[36,4,0],[36,16,0]],
+        "edges":[{"a":0,"b":1},{"a":-1,"b":1},{"a":1,"b":2,"closed":{"until":"2026-12-08"}},
+                 {"a":0,"b":99},{"a":2,"b":3}]}
+    }))
+    .unwrap();
+    assert_eq!(station.closed("2026-12-07"), [false, false, true, false, false]);
+    let prefs = Prefs { day: "2026-12-08".into(), ..Default::default() };
+    let walk = station.route(&node(0), &node(3), &prefs).unwrap();
+    assert!(!walk.blocked);
+    assert_eq!(walk.nodes, [0, 1, 2, 3]);
+    let edges: Vec<_> = walk.segs.iter().map(|s| json!(s)["edge"].as_u64().unwrap()).collect();
+    assert_eq!(edges, [0, 2, 4]);
+    for edge in [1, 3] {
+        assert!(station.resolve(&json!({"edge":edge,"s":0.5}), &prefs.day).is_empty());
+    }
+}
+
+fn zurich() -> Station {
     let file = include_str!("../../../../../data/stations3d/zurich.js");
     let model: Value = serde_json::from_str(file.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap();
-    let g = Station::new(&model).unwrap();
+    Station::new(&model).unwrap()
+}
+
+#[test]
+fn zurich_three_to_eleven_across_the_sihl_stairs_reopening() {
+    let g = zurich();
+    let stop = |name: &str| {
+        let s = g.stops.iter().find(|s| s["ref"] == name).unwrap();
+        json!({"stop":{"ref":name, "uic":s["uic"], "at":s["xy"]}})
+    };
+    let stairs = g.closures.iter().find(|(c, _)| c["name"] == "Aufgang Sihl").unwrap().1[0];
+    for (day, closed) in [("2026-12-22", true), ("2026-12-23", false), ("2026-12-28", false)] {
+        assert_eq!(g.closed(day)[stairs], closed);
+        let prefs = Prefs { day: day.into(), ..Default::default() };
+        let walk = g.route(&stop("3"), &stop("11"), &prefs).unwrap();
+        assert!(walk.src_cand.at && walk.dst_cand.at && !walk.blocked);
+        assert_eq!((walk.seconds, walk.length), (128, 149));
+    }
+}
+
+#[test]
+fn zurich_whole_platform_and_quay_are_different() {
+    let g = zurich();
     let p = Prefs { day: "2026-12-28".into(), ..Default::default() };
     let a = json!({"stop":{"ref":"41/42"}});
     let b = json!({"stop":{"ref":"14"}});
