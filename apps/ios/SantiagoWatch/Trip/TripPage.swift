@@ -1,0 +1,37 @@
+import Foundation
+
+/// The trip as its pages draw it.
+struct TripPage: Equatable {
+    var now: TripNow
+    var words: TripNowWords
+    /// Its rides and times; nil: they are not known here.
+    var journey: OutsideJourney?
+    var isStale = false
+}
+
+extension WatchModel {
+    /// nil: none is followed.
+    var tripPage: TripPage? {
+        #if DEBUG
+            if let made = made.trip { return made }
+        #endif
+        return trip.now.map {
+            TripPage(
+                now: $0,
+                words: trip.words ?? .own(words, watchWords, destination: trip.journey?.destination ?? ""),
+                journey: trip.journey,
+                isStale: trip.isStale
+            )
+        }
+    }
+}
+
+nonisolated extension TripNowWords {
+    /// Of a trip the iPhone has not said a word of.
+    static func own(_ w: OutsideWords, _ watch: WatchWords, destination: String) -> TripNowWords {
+        TripNowWords(
+            destination: destination, next: w.then, end: watch.end, stale: w.offline, arrival: w.arrival,
+            then: w.then, minutes: w.minutes, leaveAt: w.leaveAt, leaveIn: w.leaveIn, otherWay: watch.otherWay
+        )
+    }
+}

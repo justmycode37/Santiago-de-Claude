@@ -4,7 +4,11 @@ import SwiftUI
 /// iPhone near.
 @main
 struct SantiagoWatchApp: App {
-    @State private var model = WatchModel()
+    #if DEBUG
+        @State private var model = WatchScene.model()
+    #else
+        @State private var model = WatchModel()
+    #endif
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -28,17 +32,23 @@ struct WatchRoot: View {
 
     var body: some View {
         @Bindable var model = model
+        // (whoever is on the way sees that first)
         NavigationStack(path: $model.path) {
-            HomeScreen()
+            HomeScreen().sceneLooks()
                 .navigationDestination(for: WatchPage.self) { page in
-                    switch page {
-                    case .trip: TripScreen()
-                    case .board(let stop): BoardScreen(stop: stop)
-                    case .ways(let place): WaysScreen(place: place)
-                    case .way(let journey): WayScreen(journey: journey)
-                    case .search: SearchScreen()
+                    Group {
+                        switch page {
+                        case .trip: TripScreen()
+                        case .board(let stop): BoardScreen(stop: stop)
+                        case .ways(let place): WaysScreen(place: place)
+                        case .way(let journey): WayScreen(journey: journey)
+                        case .search: SearchScreen()
+                        }
                     }
+                    .sceneLooks()
                 }
         }
+        .onChange(of: model.needsPosition, initial: true) { _, needs in model.position.want(needs) }
+        .onAppear { if model.path.isEmpty, model.tripPage != nil { model.path = [.trip] } }
     }
 }

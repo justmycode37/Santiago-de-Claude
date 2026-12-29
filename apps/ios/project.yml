@@ -136,6 +136,7 @@ targets:
     type: application
     platform: watchOS
     sources:
+      # (its icon is a copy of its own, the train well inside the circle: SantiagoWatch/AppIcon.icon)
       - path: SantiagoWatch
         type: syncedFolder
         excludes: [SantiagoWatch.entitlements]
@@ -152,9 +153,6 @@ targets:
         group: SantiagoExtensions
       - path: Santiago/Design/Symbols.swift
         group: SantiagoExtensions
-      - path: Santiago/AppIcon.icon
-        group: SantiagoExtensions
-        buildPhase: resources
       - path: Santiago/Resources/Assets.xcassets
         group: SantiagoExtensions
       - path: Santiago/Resources/Data/Journey/journey-line-colors.json

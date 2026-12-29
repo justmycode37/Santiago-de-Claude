@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WatchKit
 import WidgetKit
 
 /// A page of the watch app.
@@ -31,6 +32,15 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
 
     let trip = TripStore()
     let position = Position()
+    let ways = WaysStore()
+    let boards = BoardStore()
+    let near = NearStore()
+    /// What was typed or said for the search.
+    var typed = ""
+    #if DEBUG
+        /// In place of what the devices say, for pictures (`WatchScene`).
+        var made = WatchMade()
+    #endif
     @ObservationIgnored let phone: PhoneLink
     private let own: UserDefaults
 
@@ -75,8 +85,13 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
         case .saved(let id): ways(id)
         case .board(let uic):
             path = [.board(news?.stops.first { $0.uic == uic } ?? OutsideStop(uic: uic, name: words.departures))]
-        case .journey: path = [.trip]
-        case .search: path = [.search]
+        case .journey(let id):
+            // (a saved one that is not followed is shown with its steps and Start)
+            let saved = tripPage == nil ? news?.journeys.first { $0.id == id && !$0.isOver(Date.now.timeIntervalSince1970) } : nil
+            path = [saved.map { .way($0) } ?? .trip]
+        case .search:
+            typed = ""
+            path = [.search]
         case .departures, .recent: path = []
         }
     }
@@ -88,5 +103,72 @@ nonisolated struct WatchPlace: Codable, Hashable, Sendable {
     func place(_ id: String) -> WatchPlace? {
         guard let p = state.places.first(where: { $0.id == id }), let spot = news?.spots[id] else { return nil }
         return WatchPlace(title: p.title, symbol: p.symbol, spot: spot)
+    }
+
+    // MARK: Where they are
+
+    var whereabouts: Position.State {
+        #if DEBUG
+            if let made = made.position { return made }
+        #endif
+        return position.state
+    }
+    /// Well enough known to plan from; a fix of a whole district is not.
+    var here: WatchSpot? {
+        guard case .at(let c, let metres) = whereabouts, metres <= 500 else { return nil }
+        return WatchSpot(latitude: c.latitude, longitude: c.longitude)
+    }
+    /// How to ask for the ways to a place now.
+    var ask: WaysStore.Ask? {
+        here.map { WaysStore.Ask(from: $0, options: news?.options ?? Data(), engine: state.engine) }
+    }
+
+    // MARK: What is on show
+
+    /// The page is the one somebody looks at now: only that one asks.
+    func isOnShow(_ page: WatchPage) -> Bool { isInFront && path.last == page }
+    var isHomeOnShow: Bool { isInFront && path.isEmpty }
+    /// The place whose ways are on show, or one of them.
+    var placeOnShow: WatchPlace? {
+        guard isInFront else { return nil }
+        for case .ways(let place) in path.suffix(2) { return place }
+        return nil
+    }
+    var needsPosition: Bool { isHomeOnShow || placeOnShow != nil }
+
+    /// A stop as somewhere to go to.
+    func place(of stop: OutsideStop) async -> WatchPlace? {
+        guard let uic = Int(stop.uic), let pack = await PlatformStore.shared.pack(), let s = pack.stop(uic: uic),
+              let edge = s.edges.first else { return nil }
+        return WatchPlace(
+            title: stop.name,
+            symbol: s.mode == .train ? "tram" : s.mode == .boat ? "ferry" : s.mode == .cable ? "cablecar" : s.mode == .tram ? "tram" : "bus",
+            spot: WatchSpot(latitude: edge.latitude, longitude: edge.longitude, station: stop.stations.first)
+        )
+    }
+
+    /// The trip does not work any more: the ways to where it was to go.
+    func findOtherWay() {
+        guard let journey = tripPage?.journey else { return path = [] }
+        if let own = state.places.first(where: { $0.title == journey.destination }).flatMap({ place($0.id) }) { return path = [.ways(own)] }
+        guard let name = journey.rides.last?.to else { return path = [] }
+        Task {
+            guard let pack = await PlatformStore.shared.pack(), let stop = StopSearch.find(name, in: pack, limit: 1).first,
+                  let p = await place(of: stop) else { return path = [] }
+            path = [.ways(p)]
+        }
+    }
+
+    // MARK: The trip
+
+    func start(_ journey: OutsideJourney) {
+        WKInterfaceDevice.current().play(.start)
+        trip.start(journey)
+        path = [.trip]
+    }
+    func endTrip() {
+        WKInterfaceDevice.current().play(.stop)
+        trip.end()
+        path = []
     }
 }
