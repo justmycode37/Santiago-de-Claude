@@ -130,9 +130,10 @@ fun BoardSheet(
     onPlatformChange: ((String?) -> Unit)? = null,
     /** Like [onModel], with the platform filter in force when tapped (null: whole station). */
     onModelAt: ((String?) -> Unit)? = null,
+    localOnly: Boolean = false,
     onFollowVehicle: ((String, String, Int, kante.v1.Line, String) -> Unit)? = null,
 ) {
-    val dataSource = remember(client) { KanteBoardDataSource(client) }
+    val dataSource = remember(client, localOnly) { KanteBoardDataSource(client, localOnly) }
     internalBoardSheet(
         dataSource = dataSource,
         station = station,

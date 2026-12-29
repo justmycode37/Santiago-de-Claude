@@ -864,7 +864,7 @@ object Follow {
             recompute()
         }
 
-        /** The GPS box stays on this device. Only public trip IDs and service dates go to GetTrip. */
+        /** The GPS box and the trips selected by it stay on this device. */
         private fun lookAround(fixes: List<Fix>, now: Long) {
             if (near.busy || EngineClock.elapsedMs() < near.next || (!serviceOn && !visible) || offline) return
             val win = RideDetect.recentFixes(fixes, now)
@@ -905,7 +905,7 @@ object Follow {
                 return it.first
             }
             return try {
-                val t = kante().getTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
+                val t = kante().cachedTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
                 tripCache[key] = t to EngineClock.elapsedMs()
                 while (tripCache.size > 30) tripCache.remove(tripCache.keys.first())
                 t

@@ -28,6 +28,7 @@ import app.omniroute.santiago.search.SEARCH_HEADER_SURFACE_TAG
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.storage.TaskStore
+import app.omniroute.santiago.storage.restorePage
 import app.omniroute.santiago.storage.savePage
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.PlannerBar
@@ -82,6 +83,13 @@ class RestoredProcessTest {
     fun tearDown() {
         host?.pause()?.stop()?.destroy()
         host = null
+    }
+
+    @Test
+    fun aNearbyBoardAndItsTripsStayLocalAfterRestart() {
+        val board = Panel.Board(bern, localOnly = true)
+        val trip = Panel.TripInfo(kante.v1.TripRequest.getDefaultInstance(), localOnly = true)
+        for (page in listOf(board, trip)) assertEquals(page, page.savePage()?.restorePage())
     }
 
     /**

@@ -946,22 +946,23 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     val initial = remember(panel) { panel.filter }
     val available = model.settings.addons["station-3d"] == true
     val key by
-        produceState<String?>(null, station, available) {
+        produceState<String?>(null, station, available, panel.localOnly) {
             value = if (available) stationKey(context, station.id) ?: stationKey(context, station.name) else null
-            context.widgetStop(station)
+            if (!panel.localOnly) context.widgetStop(station)
         }
     BoardSheet(
         client = model.client,
+        localOnly = panel.localOnly,
         station = station,
         onClose = { model.back() },
         onTrip = {
             model.trip = null
-            model.push(Panel.TripInfo(it))
+            model.push(Panel.TripInfo(it, localOnly = panel.localOnly))
         },
         onDirections = { model.choose(it) },
         onTripAt = { request, quay ->
             model.trip = null
-            model.push(Panel.TripInfo(request, quay))
+            model.push(Panel.TripInfo(request, quay, panel.localOnly))
         },
         onFollowVehicle = { tripId, date, seq, line, headsign ->
             model.gesture()
@@ -986,6 +987,7 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
 internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier = Modifier) {
     TripSheet(
         client = model.client,
+        localOnly = panel.localOnly,
         request = panel.request,
         onClose = { model.back() },
         initialPlatform = panel.quayId,
@@ -1006,7 +1008,7 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
                     )
                 }
             else null,
-        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
+        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank), localOnly = panel.localOnly) },
         onRide = { ref ->
             val label = model.trip?.let { lineLabel(it.line) + " · " + it.headsign }.orEmpty()
             model.fromRide(ref, label)

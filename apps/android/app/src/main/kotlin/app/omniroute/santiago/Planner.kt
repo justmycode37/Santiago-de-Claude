@@ -66,11 +66,11 @@ internal sealed interface Panel {
 
     data class Info(val place: Place) : Panel
 
-    data class Board(val station: Place, val platform: String? = null) : Panel {
+    data class Board(val station: Place, val platform: String? = null, val localOnly: Boolean = false) : Panel {
         var filter by mutableStateOf(platform)
     }
 
-    data class TripInfo(val request: TripRequest, val quayId: String? = null) : Panel
+    data class TripInfo(val request: TripRequest, val quayId: String? = null, val localOnly: Boolean = false) : Panel
 
     data class Station(
         val id: String,
@@ -734,6 +734,7 @@ constructor(
             next is Panel.Board &&
                 top is Panel.Board &&
                 next.platform == top.platform &&
+                next.localOnly == top.localOnly &&
                 (samePlace(top.station, next.station) ||
                     (uicOf(next.station.id) != null && uicOf(next.station.id) == uicOf(top.station.id)))
         )
@@ -1594,7 +1595,7 @@ constructor(
                 nearestBoardJob = null
                 if (panel != Panel.Nearby) return@launch
                 if (closest != null && closest.withinBoardRange()) {
-                    show(closest)
+                    show(closest, localOnly = true)
                     if (here == null) tell("Showing departures near the map centre.")
                 } else if (here != null) {
                     move(here, 15.5)
@@ -1637,7 +1638,7 @@ constructor(
         route()
     }
 
-    fun show(place: Place, platform: String? = null) {
+    fun show(place: Place, platform: String? = null, localOnly: Boolean = false) {
         gesture()
         if (place.hasPos())
             move(
@@ -1645,7 +1646,7 @@ constructor(
                 maxOf(zoom, if (place.isStation) 16.2 else 15.5),
                 revealOnly = !place.isStation,
             )
-        if (place.isStation) push(Panel.Board(place, platform))
+        if (place.isStation) push(Panel.Board(place, platform, localOnly))
         else {
             if (panel is Panel.Info) back()
             if (panel !is Panel.Search || place !in pins) pins = listOf(place)

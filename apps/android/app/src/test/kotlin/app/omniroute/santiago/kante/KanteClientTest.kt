@@ -1,5 +1,6 @@
 package app.omniroute.santiago.kante
 
+import app.omniroute.santiago.board.KanteBoardDataSource
 import app.omniroute.santiago.journeys.planJourneys
 import com.google.protobuf.MessageLite
 import java.io.IOException
@@ -81,6 +82,11 @@ class KanteClientTest {
         failure(14) { client.reverse(ReverseRequest.newBuilder().setPos(fix).build()) }
         failure(14) { client.identify(IdentifyRequest.newBuilder().setPos(fix).build()) }
         failure(14) { client.due(DueRequest.newBuilder().setNear(fix).build()) }
+        val nearby = KanteBoardDataSource(client, localOnly = true)
+        failure(14) { nearby.departures(DeparturesRequest.getDefaultInstance()) }
+        failure(14) { nearby.getTrip(TripRequest.getDefaultInstance()) }
+        failure(14) { nearby.liveTrip(TripRequest.getDefaultInstance()) }
+        failure(9) { nearby.getFormation(FormationRequest.getDefaultInstance()) }
         client.due(DueRequest.newBuilder().setStation("st:1").build())
         assertEquals(listOf("Due"), calls)
     }

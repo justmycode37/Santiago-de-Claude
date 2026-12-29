@@ -67,4 +67,5 @@ message SessionPage {
   string platform = 4;
   // A covered sheet keeps its own detent. Zero uses the page default in older snapshots.
   float sheet_fraction = 5;
+  bool local_only = 6;
 }

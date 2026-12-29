@@ -134,13 +134,18 @@ internal constructor(
     }
 
     /** No remote fallback or geographic file downloads, even if the local engine is sleeping. */
-    private suspend fun <T : MessageLite> cached(method: String, request: MessageLite, parser: Parser<T>): T {
+    private suspend fun <T : MessageLite> cached(
+        method: String,
+        request: MessageLite,
+        parser: Parser<T>,
+        liveOnly: Boolean = false,
+    ): T {
         val local = sides?.local ?: throw KanteException(14, "No local timetable.")
         val answer =
             if (request is PlanRequest) local.planLocally(method, request)
             else withTimeoutOrNull(8_000) { local.ask(method, request.toByteArray(), alone = true) }
         if (answer is LocalEngine.Answer.Refused) throw KanteException(answer.code, answer.said)
-        if (answer !is LocalEngine.Answer.Done || method == "CachedRefresh" && !answer.isLive)
+        if (answer !is LocalEngine.Answer.Done || liveOnly && !answer.isLive)
             throw KanteException(14, "No cached answer.")
         return parser.parseFrom(answer.data)
     }
@@ -154,7 +159,18 @@ internal constructor(
         cached("CachedVehicles", request, VehiclesResponse.parser())
 
     internal suspend fun cachedRefresh(journeys: List<HeldJourney>): RefreshResponse =
-        cached("CachedRefresh", RefreshRequest.newBuilder().addAllJourneys(journeys).build(), RefreshResponse.parser())
+        cached(
+            "CachedRefresh",
+            RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
+            RefreshResponse.parser(),
+            liveOnly = true,
+        )
+
+    internal suspend fun cachedDepartures(request: DeparturesRequest): DeparturesResponse =
+        cached("CachedDepartures", request, DeparturesResponse.parser())
+
+    internal suspend fun cachedTrip(request: TripRequest, liveOnly: Boolean = false): Trip =
+        cached("CachedGetTrip", request, Trip.parser(), liveOnly)
 
     suspend fun planWalk(request: WalkRequest): Walk = unary("PlanWalk", request, Walk.parser())
 
