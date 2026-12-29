@@ -31,9 +31,6 @@ fn split(n: &mut Vec<u32>, by: u32) -> u32 {
 #[derive(Default)]
 pub struct Fields(Vec<(u32, u32)>);
 impl Fields {
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
     pub fn put(&mut self, value: u32, less_than: u32) {
         debug_assert!(value < less_than);
         self.0.push((value, less_than));

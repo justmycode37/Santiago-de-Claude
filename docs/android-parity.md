@@ -60,7 +60,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Incoming | Result |
 | --- | --- |
 | `#settings`, `#settings/addons`, `#hikes`, `#hike/<id>`, `#event/<id>` | Native panel. An add-on that is off is offered first |
-| Snapshots (`#j1.…`), letters and digits (`#Jsru3aQDnx5`), older `#r=…` | Native [shared trip](shared-trips.md), after the words below. A bad one says "This shared journey could not be read." |
+| Letters and digits (`#Jsru3aQDnx5`), older `#r=…` | Native [shared trip](shared-trips.md), after the words below. A bad one says "This shared journey could not be read." |
 | `#go=home`, `#go=work`, `#go=recent` | Native shortcut trip |
 | `#go=board&id=<UIC>`, `#go=departures` | Native stop board. Departures opens the nearest board within 1 km. It waits up to five seconds for a permitted location fix, then uses the map centre. **Search places → Departures** opens the list directly. |
 | `#go=share…`, `geo:`, shared text | Native place and trip. Outside Switzerland the pin is refused |

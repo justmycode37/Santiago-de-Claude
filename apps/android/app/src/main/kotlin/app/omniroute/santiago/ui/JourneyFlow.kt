@@ -23,7 +23,6 @@ import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.search.coordinatePlace
-import app.omniroute.santiago.sharing.SentRide
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
@@ -58,7 +57,6 @@ private class ResultsExitHolder {
     var outOfCoverage: Boolean = false
     var showLeaveNow: Boolean = false
     var constraintsSummary: String = ""
-    var sent: List<SentRide> = emptyList()
 
     fun recordPlan(
         plan: PlanResponse,
@@ -107,7 +105,6 @@ private class ResultsExitHolder {
         outOfCoverage: Boolean,
         showLeaveNow: Boolean,
         constraintsSummary: String,
-        sent: List<SentRide>,
     ) {
         this.plan = null
         this.selected = null
@@ -117,7 +114,6 @@ private class ResultsExitHolder {
         this.outOfCoverage = outOfCoverage
         this.showLeaveNow = showLeaveNow
         this.constraintsSummary = constraintsSummary
-        this.sent = sent
     }
 }
 
@@ -157,47 +153,6 @@ private class DetailExitHolder {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-/** The planned rides a link came with, while the trip cannot be looked up. */
-@Composable
-private fun SentTimetable(rides: List<SentRide>) {
-    val kj = kjColors()
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = kj.card,
-        border = BorderStroke(1.dp, kj.line),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val day = dayLabel(swissDate(rides[0].dep), swissDate(EngineClock.nowS()))
-            Text(
-                phrase("The timetable as it was shared · {1}", day),
-                color = kj.ink,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            for (ride in rides) {
-                Column {
-                    Text(
-                        "${swissTime(ride.dep)} ${ride.line} · ${sentStop(ride.from, ride.fromPlatform)}",
-                        color = kj.ink,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        "${swissTime(ride.arr)} ${sentStop(ride.to, ride.toPlatform)}",
-                        color = kj.ink2,
-                        fontSize = 14.sp,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun sentStop(name: String, platform: String): String =
-    if (platform.isEmpty()) name else "$name, ${tr(if (platform[0].isDigit()) "Platform" else "Bay")} $platform"
-
 @Composable
 internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
     val exiting = LocalSheetExiting.current
@@ -221,29 +176,19 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                 val message: String
                 val showLeaveNow: Boolean
                 val constraintsSummary: String
-                val sent: List<SentRide>
                 if (exiting) {
                     outOfCoverage = holder.outOfCoverage
                     message = holder.errorMessage.orEmpty()
                     showLeaveNow = holder.showLeaveNow
                     constraintsSummary = holder.constraintsSummary
-                    sent = holder.sent
                 } else {
                     val asked = swissDate(model.time ?: (EngineClock.nowMs() / 1_000).toInt())
                     outOfCoverage = asked !in model.coverage
                     message = if (outOfCoverage) coverageText(model.coverage) else tr(error ?: "No connections found")
                     showLeaveNow = model.time != null
                     constraintsSummary = activeConstraintsSummary(prefs)
-                    sent = if (outOfCoverage) emptyList() else model.sentTimetable
                     SideEffect {
-                        holder.recordError(
-                            headerDestination,
-                            message,
-                            outOfCoverage,
-                            showLeaveNow,
-                            constraintsSummary,
-                            sent,
-                        )
+                        holder.recordError(headerDestination, message, outOfCoverage, showLeaveNow, constraintsSummary)
                     }
                 }
 
@@ -322,7 +267,6 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                             }
                         }
                     }
-                    if (sent.isNotEmpty()) SentTimetable(sent)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = kj.card,

@@ -5,30 +5,8 @@ timetable.
 
 `https://justmycode37.github.io/Santiago-de-Claude/#Jsru3aQDnx5`
 
-In the short form, what comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
+What comes after the `#` is 11 characters for a direct trip, 16 with one change, 22 with two. It is written and read once, in Rust
 ([`engine/rust/crates/share`](../engine/rust/crates/share/src/lib.rs)), and all three apps ask the [rules](../engine/rust/crates/rules/README.md) on the device for it.
-
-## The timetable in the link
-
-Share always sends the longer form, which has the planned rides in it: times, stops, platforms, lines and directions. For the trip above:
-
-`https://justmycode37.github.io/Santiago-de-Claude/#j1.Jsru3aQDnx5.E9pXjpfgSfJxRoXA2MSB4P30USrO`
-
-It opens like the short one: the app looks the rides up and shows the trip as it is now. Only where that fails, as there is neither a connection nor a timetable on the device, does the page
-with **Try again** show the timetable from the link, headed "The timetable as it was shared". The app itself must be on the device, or in the browser's cache.
-
-The address bar and the calendar have the short form. So does a trip on foot, and one the longer form cannot say.
-
-- `share.pack` takes the trip and its `schedule`, `share.open` answers with both, `share.read` accepts either form.
-- `j1.<short link>.<details><check>` is packed as the short link is ([the code](../engine/rust/crates/share/src/snapshot.rs)). The details are the four-year window, the seconds of a departure
-  and what the short link leaves out. Vias and stays are those of the short link. No walks, delays, settings or stops in between.
-- A name that was there before is not written again, and the 1,024 names of [the list](../engine/rust/crates/share/src/stations-v1.tsv) are a number: from the ATLAS data of December 2026
-  in `data/stops/platforms.js`, those with the most platforms at one stop, a railway's counted a hundred times. Its two columns are the mean position in units of 0.00001 degrees, to which
-  a platform's is a small difference. The list never changes: the links that were sent count its rows.
-- The check of three characters finds damage. It does not say who made a link. A link has at most 1,800 characters, and what was read must give the same link again.
-- `node apps/web/tests/test_sent_timetable.mts` prints how long the links of the example journeys are.
-
-Whoever has the link can read all of it: the names of both ends too, which the text sent with it has as well.
 
 ## How a ride is named
 
@@ -43,7 +21,7 @@ passenger would say of it:
 
 The same name is used for everything that is kept: the saved journeys, their cards on the first page, the reminders, Back and a reload.
 
-## What a short link says
+## What a link says
 
 The number of rides, their stations and departures, the checks of their lines, the places it goes by and how long one stays there; where it begins and ends only if that is not the first or
 the last stop. A place is a station's number or a point to about a metre and a half.

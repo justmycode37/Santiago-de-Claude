@@ -226,18 +226,12 @@ nonisolated struct SharedJourney: Hashable, Sendable {
     /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): six letters and digits or more, or a link
     /// of before December 2026 (`isLink` of apps/web/src/shared-journey.ts).
     static func isLink(_ url: URL) -> Bool {
-        url.fragment(percentEncoded: true)?.wholeMatch(of: #/j1[.].*|r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
+        url.fragment(percentEncoded: true)?.wholeMatch(of: #/r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
     }
 
     /// The link, which says all of it; nil where one cannot say it (a place outside of the area).
-    /// - Parameter rides: with their timetable in it, for whoever has no way to look them up; the short link where that cannot be said
-    func link(with rides: [SentRide] = []) -> URL? {
-        struct Schedule: Encodable { var from: String, to: String, rides: [SentRide] }
-        struct Pack: Encodable { var trip: LinkTrip, schedule: Schedule }
-        let trip = LinkTrip(self), schedule = Schedule(from: from.title, to: to.title, rides: rides)
-        let long = rides.isEmpty ? nil
-            : Rules.ask("share", ["pack": Pack(trip: trip, schedule: schedule)], as: String.self)
-        return (long ?? Rules.ask("share", ["write": ["trip": trip]], as: String.self))
+    var link: URL? {
+        Rules.ask("share", ["write": ["trip": LinkTrip(self)]], as: String.self)
             .flatMap { URL(string: Self.webApp + "#" + $0) }
     }
 }
